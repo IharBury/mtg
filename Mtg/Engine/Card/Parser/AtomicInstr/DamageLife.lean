@@ -327,6 +327,10 @@ open Mtg.Engine.OracleNorm
   if let some rest := sl.dropPrefixLow? "you may choose new targets for " then
     if let some (obj, ctx1) := parseObjWithCtx ctx rest then
       return some (.stack (.chooseNewTargets obj true), false, ctx1)
+  if sl.low == "you may cast spells from your graveyard this turn" ||
+      sl.low == "you may cast spells from your graveyard until end of turn" ||
+      sl.low == "you may cast spells from your graveyard" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .graveyard .anyObject (landsAllowed := false)))), false, ctx)
   if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
     return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
   if let some rest := (sl.dropPrefixLow? "you have protection from ").orElse

@@ -225,7 +225,7 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
     ({} : ExprTransform).mapObjectExpr oe = oe := by
   match oe with
   | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .grantor
-  | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand => unfold mapObjectExpr; rfl
+  | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard => unfold mapObjectExpr; rfl
   | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedExile o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
@@ -267,6 +267,8 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i who pred _ _ _; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
     · rename_i _ pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+    · rename_i pf _ _; rw [id_mapPlayerFilter pf]
+    · rename_i pf _ _; rw [id_mapPlayerFilter pf]
     · rename_i _ a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
     · exact id_mapValueExprLeaf _
 termination_by sizeOf ve

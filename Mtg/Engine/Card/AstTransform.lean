@@ -261,6 +261,8 @@ def mapGroupTargetConstraint (tr : AstTransform) : GroupTargetConstraint → Gro
   | .distinctNames => .distinctNames
   | .distinctCardTypes => .distinctCardTypes
   | .sameOwner => .sameOwner
+  | .sameController => .sameController
+  | .distinctPowers => .distinctPowers
 
 def mapRecipientPred (tr : AstTransform) : RecipientPred → RecipientPred
   | .any => .any
@@ -347,8 +349,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .lastCounterRemoved k subj => .lastCounterRemoved k (tr.expr.mapObjectPred subj)
   | .championed subj byObj =>
     .championed (tr.expr.mapObjectPred subj) (tr.expr.mapObjectPred byObj)
-  | .attacks att tgt al ma mp mis ea =>
-    .attacks (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt) al ma mp mis ea
+  | .attacks att tgt al ma mp mis ea ftet =>
+    .attacks (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt) al ma mp mis ea ftet
   | .attacksWithGreaterPower s => .attacksWithGreaterPower (tr.expr.mapObjectPred s)
   | .attackersUnblocked att tgt =>
     .attackersUnblocked (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt)
@@ -360,7 +362,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .exploits a b => .exploits (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
-  | .turnedFaceUp s => .turnedFaceUp (tr.expr.mapObjectPred s)
+  | .turnedFaceUp s actor? =>
+    .turnedFaceUp (tr.expr.mapObjectPred s) (actor?.map tr.expr.mapPlayerFilter)
   | .connives s => .connives (tr.expr.mapObjectPred s)
   | .evolves s => .evolves (tr.expr.mapObjectPred s)
   | .trains s => .trains (tr.expr.mapObjectPred s)
@@ -394,6 +397,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .playLandOrCastSpell w => .playLandOrCastSpell (tr.expr.mapPlayerFilter w)
   | .gainCardAdvantage w => .gainCardAdvantage (tr.expr.mapPlayerFilter w)
   | .enchantedZoneCardMove => .enchantedZoneCardMove
+  | .unlockThisDoor => .unlockThisDoor
+  | .fullyUnlockRoom who => .fullyUnlockRoom (tr.expr.mapPlayerFilter who)
   | other => other
 
 def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPattern
@@ -445,6 +450,7 @@ def mapStaticSubject (tr : AstTransform) : StaticSubject → StaticSubject
 
 def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerRule
   | .maxHandSize w lim => .maxHandSize (tr.expr.mapPlayerFilter w) lim
+  | .maxHandSizeExpr w lim => .maxHandSizeExpr (tr.expr.mapPlayerFilter w) (tr.expr.mapValueExpr lim)
   | .additionalLands w n => .additionalLands (tr.expr.mapPlayerFilter w) n
   | .cantGainLife w => .cantGainLife (tr.expr.mapPlayerFilter w)
   | .cantLoseLife w => .cantLoseLife (tr.expr.mapPlayerFilter w)
@@ -533,6 +539,7 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .cascadeMayPutLandTapped w => .cascadeMayPutLandTapped (tr.expr.mapPlayerFilter w)
   | .cantSpendManaToCast => .cantSpendManaToCast
   | .mulliganAction k => .mulliganAction k
+  | .lookAtOpponentsFaceDown w => .lookAtOpponentsFaceDown (tr.expr.mapPlayerFilter w)
 
 def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatRule
   | .cantAttack s => .cantAttack (tr.mapStaticSubject s)
@@ -618,6 +625,8 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .cantTransform s => .cantTransform (tr.mapStaticSubject s)
   | .cantEnterFromZones p zs => .cantEnterFromZones (tr.expr.mapObjectPred p) zs
   | .maxUntapsDuringUntapStep w n => .maxUntapsDuringUntapStep (tr.expr.mapPlayerFilter w) n
+  | .cantBeTurnedFaceUp s => .cantBeTurnedFaceUp (tr.mapStaticSubject s)
+  | .ignoreHexproofAndWard sc => .ignoreHexproofAndWard (tr.expr.mapObjectFilter sc)
 
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .thisSpell => .thisSpell
@@ -627,6 +636,7 @@ def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .abilities act tag? sc tgt? nth dyt =>
     .abilities (tr.expr.mapPlayerFilter act) (tag?.map tr.mapActivationMechanicTag)
       (tr.expr.mapObjectFilter sc) (tgt?.map tr.expr.mapObjectPred) nth dyt
+  | .unlockDoors who => .unlockDoors (tr.expr.mapPlayerFilter who)
 
 def mapCostModification (tr : AstTransform) : CostModification → CostModification
   | .reduceGeneric v => .reduceGeneric (tr.expr.mapValueExpr v)
@@ -791,6 +801,7 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
   | .double k? => .double k?
   | .putAnotherOfChosen => .putAnotherOfChosen
   | .putEventCounters => .putEventCounters
+  | .putChoiceOf ks => .putChoiceOf ks
 
 def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .setTapped o t ch? =>
@@ -833,6 +844,8 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .hostAtRealm c r => .hostAtRealm (tr.expr.mapObjectExpr c) (tr.expr.mapObjectExpr r)
   | .swapEquipmentWithHand e => .swapEquipmentWithHand (tr.expr.mapObjectExpr e)
   | .spellEntersWithCounters s cs => .spellEntersWithCounters (tr.expr.mapObjectExpr s) cs
+  | .changeRoomDoor o m => .changeRoomDoor (tr.expr.mapObjectExpr o) m
+  | .revealAndMayTurnFaceUp o cco => .revealAndMayTurnFaceUp (tr.expr.mapObjectExpr o) cco
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
@@ -841,7 +854,7 @@ def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .exileUntilTotalMv w c =>
     .exileUntilTotalMv (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .millCards w c => .millCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
-  | .allButBottom w => .allButBottom (tr.expr.mapPlayerExpr w)
+  | .allButBottom w k => .allButBottom (tr.expr.mapPlayerExpr w) k
   | .exileAsManyAsYouChoose w => .exileAsManyAsYouChoose (tr.expr.mapPlayerExpr w)
   | .outsideTheGame w n => .outsideTheGame (tr.expr.mapPlayerExpr w) n
   | .revealSideboardRandomUntil w p => .revealSideboardRandomUntil (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectPred p)
@@ -984,6 +997,10 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .chooseRandomDigits n => .chooseRandomDigits n
   | .crossOutDigitAndCheckWin o => .crossOutDigitAndCheckWin (tr.expr.mapObjectExpr o)
   | .passTheBall => .passTheBall
+  | .manifestDread w times => .manifestDread (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr times)
+  | .opponentPicksOneOfTwoTargets dmg => .opponentPicksOneOfTwoTargets (tr.expr.mapValueExpr dmg)
+  | .eachMayDiscardOrSacrifice pf cp pp =>
+    .eachMayDiscardOrSacrifice (tr.expr.mapPlayerFilter pf) (tr.expr.mapObjectPred cp) (tr.expr.mapObjectPred pp)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1044,9 +1061,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
       (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco
-  | .preventDamageToPlayer w amt? co srcPred? ab? db pcs? nto dbc =>
+  | .preventDamageToPlayer w amt? co srcPred? ab? db pcs? nto dbc meo =>
     .preventDamageToPlayer (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
-      (srcPred?.map tr.expr.mapObjectPred) ab? db pcs? nto dbc
+      (srcPred?.map tr.expr.mapObjectPred) ab? db pcs? nto dbc meo
   | .redirectDamage fromRec toObj amt? =>
     .redirectDamage (tr.expr.mapRecipientFilter fromRec) (tr.expr.mapObjectExpr toObj) (amt?.map tr.expr.mapValueExpr)
   | .modifyDamage sc nc rec mult addAmt =>
@@ -1056,8 +1073,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .unspentManaBecomesColorless w c? => .unspentManaBecomesColorless (tr.expr.mapPlayerFilter w) c?
   | .shuffleIntoLibraryInsteadOfGraveyard subj rev =>
     .shuffleIntoLibraryInsteadOfGraveyard (tr.mapStaticSubject subj) rev
-  | .exileInsteadOfGraveyard owner incTok wc? pred =>
-    .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred)
+  | .exileInsteadOfGraveyard owner incTok wc? pred notCtrl =>
+    .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred) notCtrl
   | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
   | .discardSelfToBattlefieldIfOpponent => .discardSelfToBattlefieldIfOpponent
   | .umbraArmor => .umbraArmor

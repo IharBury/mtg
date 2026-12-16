@@ -281,6 +281,17 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     return some (.cmp .gt (.stepMetric .excessDamage stepVar) (.const 0))
   if l == "that creature dies this way" || l == "it dies this way" || l == "that permanent dies this way" then
     return some (.exists (.inZones .anyGraveyard (.sameAs (.stepVar stepVar))))
+  if l == "a creature card is put into a graveyard this way" ||
+      l == "a creature card was put into a graveyard this way" then
+    return some (.exists (.inZones .anyGraveyard (.all #[.sameAs (.stepVar stepVar), .isKind .card, .hasType .creature])))
+  if l == "a player is dealt damage this way" || l == "that player is a player" then
+    return some (.playerPred (.stepPlayers stepVar) .any)
+  if l == "the discarded card wasn't a land card" || l == "the discarded card was not a land card" then
+    return some (.not (.exists (.filter .costPaidObjects (.hasType .land))))
+  if l == "you discarded a card this way" || l == "you discard a card this way" then
+    return some (.exists (.filter (.stepObjects stepVar) (.ownedBy .you)))
+  if l == "you put no cards into your hand this way" || l == "you didn't put a card into your hand this way" then
+    return some (.cmp .eq (.stepMetric .movedCount stepVar) (.const 0))
   if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
       l == "you win" || l == "you win the clash" ||
       l == "a card is exiled this way" || l == "a card was exiled this way" ||
@@ -331,6 +342,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "two nonland cards that share a color were milled this way" then
     let nonlandMilled : ObjectExpr := .filter (.stepObjects stepVar) (.not (.hasType .land))
     return some (.all #[.cmp .eq (.aggregate .count .one nonlandMilled) (.const 2), .allShare nonlandMilled .color])
+  if l == "two cards that share a card type were milled this way" then
+    let milled : ObjectExpr := .stepObjects stepVar
+    return some (.all #[.cmp .eq (.aggregate .count .one milled) (.const 2), .allShare milled .cardType])
   if let some restAll := slI.dropPrefixLow? "all " then
     for (sfx, ch) in [
         (" share a card type", SharedCharacteristic.cardType),
@@ -406,6 +420,11 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
     if cLow == "it" || cLow.startsWith "that " then
       if let some obj := opts.parseObj? ctrlObjStr then
         return some (.not (.exists (.filter obj (.controlledBy .you))))
+  if let some ctrlRest := slI.dropPrefixLow? "an opponent controls " then
+    let cLow := lower ctrlRest
+    if cLow == "it" || cLow.startsWith "that " then
+      if let some obj := opts.parseObj? ctrlRest then
+        return some (.exists (.filter obj (.controlledBy .opponent)))
   if let some ctrlRest := slI.dropPrefixLow? "you control " then
     let cLow := lower ctrlRest
     if cLow == "it" || cLow.startsWith "that " then

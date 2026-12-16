@@ -30,6 +30,7 @@ def name : PredefinedToken → String
   | .monsterRole => "Monster Role"
   | .royalRole => "Royal Role"
   | .questingRole => "Questing Role"
+  | .shard => "Shard"
 
 def oracleNoun (p : PredefinedToken) : String :=
   s!"{p.name} token"
@@ -52,6 +53,7 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
   | "questing role" => some .questingRole
+  | "shard" => some .shard
   | _ => none
 
 end PredefinedToken

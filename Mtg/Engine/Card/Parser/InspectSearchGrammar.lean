@@ -607,6 +607,12 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           if let some v := parseValueExpr vStr then
             gc? := some (.totalManaValueAtMost v)
             whatPart := wPre
+      else if let some wPre := pDropSuffixCI? whatPart " with different powers" then
+        gc? := some .distinctPowers
+        whatPart := wPre
+      else if let some wPre := pDropSuffixCI? whatPart " with different names" then
+        gc? := some .distinctNames
+        whatPart := wPre
       if let some d := pDropPrefixCI? destPart "at random " then
         atRand := true; destPart := d
       if let some d := pDropPrefixCI? destPart "back " then
@@ -944,17 +950,40 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       rest := .leaveInPlace
     }), 1, ctx)
 
-  -- 1. `"Exile all but the bottom card of <player>'s library"`
-  if let some libWho := (pDropPrefixCI? s0 "exile all but the bottom card of ").orElse
-      (fun _ => pDropPrefixCI? s0 "exile all cards from ") then
-    let whoRaw := (pDropSuffixCI? libWho " library except the bottom card").orElse
-      (fun _ => pDropSuffixCI? libWho " library") |>.getD libWho
-    if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
-      return some (.player (.inspectLibrary {
-        source := .allButBottom who
-        action := .moveAll .exile
-        rest := .leaveInPlace
-      }), 1, ctx1)
+  -- 1. `"Exile all but the bottom [card | N cards] of <player>'s library[ face down]"`
+  -- and `"<player> exiles all but the bottom [card | N cards] of their library[ face down]"`
+  let (s0ExBot, exBotFaceDown) :=
+    match pDropSuffixCI? s0 " face down" with
+    | some pre => (pre, true)
+    | none => (s0, false)
+  let allButBotSpec? : Option (PlayerExpr × Nat × DiscourseCtx) := Id.run do
+    if let some libWho := (pDropPrefixCI? s0ExBot "exile all but the bottom card of ").orElse
+        (fun _ => pDropPrefixCI? s0ExBot "exile all cards from ") then
+      let whoRaw := (pDropSuffixCI? libWho " library except the bottom card").orElse
+        (fun _ => pDropSuffixCI? libWho " library") |>.getD libWho
+      if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        return some (who, 1, ctx1)
+    if let some restBot := pDropPrefixCI? s0ExBot "exile all but the bottom " then
+      if let some (nStr, libWho) := pSplitFirstCI? restBot " cards of " then
+        if let some n := parseNatWord? nStr then
+          let whoRaw := (pDropSuffixCI? libWho " library").getD libWho
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            return some (who, n, ctx1)
+    if let some (whoStr, restBot) := (pSplitFirstCI? s0ExBot " exiles all but the bottom ").orElse
+        (fun _ => pSplitFirstCI? s0ExBot " exile all but the bottom ") then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some _ := pDropPrefixCI? restBot "card of " then
+          return some (who, 1, ctx1)
+        if let some (nStr, _) := pSplitFirstCI? restBot " cards of " then
+          if let some n := parseNatWord? nStr then
+            return some (who, n, ctx1)
+    return none
+  if let some (who, keepN, ctx1) := allButBotSpec? then
+    return some (.player (.inspectLibrary {
+      source := .allButBottom who keepN
+      action := .moveAll .exile { enterFaceDown := exBotFaceDown }
+      rest := .leaveInPlace
+    }), 1, ctx1)
 
   -- 2. `"You may choose/reveal [exactly] N card(s) ... from outside the game"`
   if let some res := parseInspectOutsideGame? ctx sents idx s0 l0 then

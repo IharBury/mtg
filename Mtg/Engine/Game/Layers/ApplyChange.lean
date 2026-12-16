@@ -409,6 +409,7 @@ def applyRulesEvent (g : Game) (r : RulesEvent) (evIdx? : Option Nat := none) : 
   | .rules (.permanent (.transformed _ _))
   | .rules (.permanent (.turnedFaceUp _))
   | .rules (.permanent (.turnedFaceDown _))
+  | .rules (.permanent (.doorChanged ..))
   | .rules (.permanent (.attached ..))
   | .rules (.permanent (.unattached ..))
   | .rules (.permanent (.counters (.object _) _ _ _)) =>

@@ -81,18 +81,47 @@ theorem legendRuleGroups_size_ge_two (g : Game)
     intro p legs
     unfold legendGroupsForPlayer
     rw [← Array.foldl_toList]
-    let step : (Array String × Array (PlayerId × String × Array ObjectId)) → GameObject →
+    let innerStep : (Array String × Array (PlayerId × String × Array ObjectId)) → String →
         (Array String × Array (PlayerId × String × Array ObjectId)) :=
-      fun (seen, out) o =>
-        let nm := g.name o
-        if seen.contains nm then (seen, out)
+      fun (seen, out) nm =>
+        if nm.isEmpty || seen.contains nm then (seen, out)
         else
-          let rawGroup := legs.filter (fun x => g.name x == nm)
+          let rawGroup := legs.filter (fun x => g.hasName x nm)
           if rawGroup.size < 2 then (seen.push nm, out)
           else
             let group := rawGroup.filter (fun x => !g.legendRuleExemptForObject p x)
-            let out' := if group.size ≥ 2 then out.push (p, nm, group.map (·.id)) else out
+            let ids := group.map (·.id)
+            let out' :=
+              if group.size ≥ 2 && !out.any (fun e => e.2.2 == ids) then out.push (p, nm, ids)
+              else out
             (seen.push nm, out')
+    have hinner : ∀ (nms : List String)
+        (init : Array String × Array (PlayerId × String × Array ObjectId)),
+        (∀ entry ∈ init.2, 2 ≤ entry.2.2.size) →
+        ∀ entry ∈ (nms.foldl innerStep init).2, 2 ≤ entry.2.2.size := by
+      intro nms
+      induction nms with
+      | nil => intro init hinit; exact hinit
+      | cons nm rest ih =>
+        intro ⟨seen, out⟩ hinit
+        simp only [List.foldl_cons]
+        apply ih
+        intro entry hentry
+        dsimp only [innerStep] at hentry
+        split at hentry
+        · exact hinit entry hentry
+        · split at hentry
+          · exact hinit entry hentry
+          · split at hentry
+            · rename_i hcond
+              rcases Array.mem_push.mp hentry with hold | rfl
+              · exact hinit entry hold
+              · simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+                simpa [Array.size_map] using hcond.1
+            · exact hinit entry hentry
+    let step : (Array String × Array (PlayerId × String × Array ObjectId)) → GameObject →
+        (Array String × Array (PlayerId × String × Array ObjectId)) :=
+      fun acc o => (g.effectiveNames o).foldl innerStep acc
     have hfold : ∀ (xs : List GameObject)
         (init : Array String × Array (PlayerId × String × Array ObjectId)),
         (∀ entry ∈ init.2, 2 ≤ entry.2.2.size) →
@@ -101,21 +130,12 @@ theorem legendRuleGroups_size_ge_two (g : Game)
       induction xs with
       | nil => intro init hinit; exact hinit
       | cons o rest ih =>
-        intro ⟨seen, out⟩ hinit
+        intro init hinit
         simp only [List.foldl_cons]
         apply ih
-        intro entry hentry
-        dsimp only [step] at hentry
-        split at hentry
-        · exact hinit entry hentry
-        · split at hentry
-          · exact hinit entry hentry
-          · split at hentry
-            · rename_i hge
-              rcases Array.mem_push.mp hentry with hold | rfl
-              · exact hinit entry hold
-              · simpa [Array.size_map] using hge
-            · exact hinit entry hentry
+        dsimp only [step]
+        rw [← Array.foldl_toList]
+        exact hinner (g.effectiveNames o).toList init hinit
     exact hfold legs.toList (#[], #[]) (by intro _ h; simp at h)
   unfold legendRuleGroups
   rw [← Array.foldl_toList]

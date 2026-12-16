@@ -468,24 +468,33 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
     | none => 0
   else
     let cv := g.copiableValues o
-    let mc :=
-      if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
-          (o.status.transformed ||
-            (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
-        (cv.otherFace.map (·.manaCost)).getD cv.manaCost
-      else cv.manaCost
-    let splitExtra :=
-      if o.zone != .stack && !o.isLkiSnapshot then
-        (cv.splitFace.map (·.manaCost.manaValue)).getD 0
-      else 0
-    if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
-    else if o.isLkiSnapshot then
-      match o.chosenX with
-      | some x => (mc.substituteX x).manaValue + splitExtra
-      | none => mc.manaValue + splitExtra
+    if o.zone == .battlefield && cv.isRoomCard then
+      -- CR 709.5 / 202.3a: On the battlefield, the CR 709.5 static abilities remove each
+      -- locked half's mana cost, and an object with no mana cost has mana value 0 (CR 202.3a).
+      let leftMv := if o.status.leftDoorUnlocked then cv.manaCost.manaValue else 0
+      let rightMv :=
+        if o.status.rightDoorUnlocked then (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+        else 0
+      leftMv + rightMv
     else
-      let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
-      (mc.substituteX x).manaValue + splitExtra
+      let mc :=
+        if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
+            (o.status.transformed ||
+              (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
+          (cv.otherFace.map (·.manaCost)).getD cv.manaCost
+        else cv.manaCost
+      let splitExtra :=
+        if o.zone != .stack && !o.isLkiSnapshot then
+          (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+        else 0
+      if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
+      else if o.isLkiSnapshot then
+        match o.chosenX with
+        | some x => (mc.substituteX x).manaValue + splitExtra
+        | none => mc.manaValue + splitExtra
+      else
+        let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
+        (mc.substituteX x).manaValue + splitExtra
 
 /-- Convert an `EventObject` snapshot from `g.events` into a lightweight LKI `GameObject`
 with masked face-down copiable values (CR 708.2a), preserved stack `{X}` mana cost
@@ -502,12 +511,39 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       adjustTokenCardDef eo.token rawCard
   let kws := if eo.changeling then KeywordAbility.merge eo.keywords #[Keyword.changeling] else eo.keywords
   let kws := if eo.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic eo.toxic) else kws
+  let (lkiName, lkiSubFaces) : String × Array SubFace :=
+    if isFaceDownMasked then ("", #[])
+    else if eo.zone == .battlefield && basePrinted.isRoomCard then
+      let activeDisplay := (basePrinted.roomActiveCardDef eo.leftDoorUnlocked eo.rightDoorUnlocked).name
+      let hasSetNameOverride := !eo.name.isEmpty && eo.name != activeDisplay
+      if !hasSetNameOverride && eo.subtypes.contains .room then
+        -- CR 201.2a / 709.4a / 709.5: retain the unmasked left-half name and `subFaces`
+        -- so `objectNames` / `roomUnlockedNames` recover every unlocked half name on LKI.
+        (basePrinted.name, basePrinted.subFaces)
+      else
+        -- Either Layer 3 `setName` overrode the Room's name or Layer 4 removed `.room`:
+        -- mirror `eo.effectiveNames` exactly so `objectNames` agrees on every half count.
+        let eff := eo.effectiveNames
+        if eff.size >= 2 then (basePrinted.name, basePrinted.subFaces)
+        else if h : 0 < eff.size then (eff[0], #[])
+        else ("", #[])
+    else if eo.zone != .stack && basePrinted.splitFace.isSome then
+      if !eo.name.isEmpty && eo.name != basePrinted.name && eo.name != basePrinted.combinedName then
+        (eo.name, #[])
+      else
+        (basePrinted.name, basePrinted.subFaces)
+    else (eo.name, basePrinted.subFaces)
+  let lkiIsRoom :=
+    eo.zone == .battlefield && eo.subtypes.contains .room && lkiSubFaces.any (·.kind == .split)
   let manaCost : ManaCost :=
     if isFaceDownMasked then ManaCost.empty
     else
       let bcMc := basePrinted.manaCost
       let bcMv :=
         if eo.zone == .stack then (bcMc.substituteX (eo.chosenX.getD 0)).manaValue
+        else if lkiIsRoom then
+          (if eo.leftDoorUnlocked then bcMc.manaValue else 0) +
+          (if eo.rightDoorUnlocked then (basePrinted.splitFace.map (·.manaCost.manaValue)).getD 0 else 0)
         else bcMc.manaValue
       if bcMv == eo.manaValue then bcMc
       else ManaCost.ofGeneric eo.manaValue
@@ -518,7 +554,8 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
     | none => if isFaceDownMasked || !retains then #[] else basePrinted.allActivatedAbilities
   let printed : CardDef :=
     { basePrinted with
-      name := eo.name
+      name := lkiName
+      subFaces := lkiSubFaces
       manaCost := manaCost
       colorIndicator := some eo.colors
       lkiColors? := some eo.colors
@@ -576,6 +613,8 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenPlayer := eo.chosenPlayer
       pairedWith := eo.pairedWith
       protector := eo.protector
+      leftDoorUnlocked := eo.leftDoorUnlocked
+      rightDoorUnlocked := eo.rightDoorUnlocked
     }
     attachedTo := eo.attachedTo
     adventurerCard := eo.adventurerCard

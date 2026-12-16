@@ -240,6 +240,11 @@ def effectiveMaxHandSize (g : Game) (p : PlayerId) : Option Nat :=
               match rm with
               | .player (.maxHandSize who limit?) =>
                 if EvalExpr.matchesPlayerFilter g env who p then acc.push (ts, limit?) else acc
+              | .player (.maxHandSizeExpr who valExpr) =>
+                if EvalExpr.matchesPlayerFilter g env who p then
+                  let v := EvalExpr.evalValue g env valExpr
+                  acc.push (ts, some (if v < 0 then 0 else v.toNat))
+                else acc
               | _ => acc) acc
         match ab with
         | .ruleModifying cond? r => pushRules acc cond? r

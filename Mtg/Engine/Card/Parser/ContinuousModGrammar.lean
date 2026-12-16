@@ -162,6 +162,12 @@ private def rebindSharedTriggerTr : ExprTransform := {
             (fun _ => dropPrefixCI? eachStr "colors among ") then
           (parseNounPhrase amongStr).map fun np =>
             ValueExpr.colorCountAmong (.inZones np.filter.zones np.filter.pred)
+        else if eachLow == "creature tapped this way" || eachLow == "permanent tapped this way" ||
+            eachLow == "creature exiled this way" || eachLow == "card exiled this way" ||
+            eachLow == "card discarded this way" || eachLow == "card milled this way" then
+          match ctx.lastActionVar? with
+          | some v => some (.stepMetric .movedCount v)
+          | none => some .eventAmount
         else ((parseNounPhrase eachStr).map fun np =>
           let pred :=
             if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
@@ -431,6 +437,9 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       (sl.dropPrefixLow? "have base power and toughness ").orElse fun _ =>
       (sl.dropPrefixLow? "base power and toughness become ").orElse fun _ =>
       sl.dropPrefixLow? "base power and toughness becomes " then
+    if let some eqRest := (dropPrefixCI? ptRest "each equal to ").orElse (fun _ => dropPrefixCI? ptRest "equal to ") then
+      if let some v := (parseCountVal? eqRest).orElse (fun _ => parseValueExpr eqRest) then
+        return some (.setBasePT (some v) (some v), ctx)
     match ptRest.splitOn "/" with
     | [p0, p1] =>
       let parsePtVal (s : String) : Option ValueExpr :=

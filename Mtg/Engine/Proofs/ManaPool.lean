@@ -249,6 +249,12 @@ private theorem tierPred_imp_spendPriorityTier (u : ManaUnit) (spend : ManaSpend
   · exact (Bool.and_eq_true_iff.mp h1).2
   · exact (Bool.and_eq_true_iff.mp h2).2
 
+private theorem abilityPred_satisfies_forGeneric (p : ManaAbilityPred) (spend : ManaSpend) :
+    p.satisfies { spend with forGeneric := true } = p.satisfies spend := by
+  induction p with
+  | or a b iha ihb => simp only [ManaAbilityPred.satisfies, iha, ihb]
+  | _ => rfl
+
 private theorem spendPriorityTier_forGeneric_imp (u : ManaUnit) (spend : ManaSpend)
     (h : (u.spendPriorityTier { spend with forGeneric := true }).isSome = true) :
     (u.spendPriorityTier spend).isSome = true := by
@@ -257,6 +263,10 @@ private theorem spendPriorityTier_forGeneric_imp (u : ManaUnit) (spend : ManaSpe
   have hfg := h r hr
   cases r with
   | cantPayGeneric => simp [ManaSpendRestriction.allows] at hfg
+  | onlyForAbilities ab =>
+    simpa [ManaSpendRestriction.allows, abilityPred_satisfies_forGeneric] using hfg
+  | onlyForSpellsOrAbilities sp ab rs =>
+    simpa [ManaSpendRestriction.allows, abilityPred_satisfies_forGeneric] using hfg
   | _ => exact hfg
 
 private theorem spendOneUnit?_take_sound (p : ManaPool) (t : ManaType) (pred : ManaUnit → Bool)

@@ -765,6 +765,18 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                 g := g.addPlusOnePlusOneTo cur share (byPlayer := some ctx.controller) (cause := some cause)
               else
                 g := g.putCountersDeferredLog cur.id kind share (some ctx.controller) .isPutOn (cause := some cause)
+          | .putChoiceOf kinds =>
+            if h1 : kinds.size = 1 then
+              let k := kinds[0]'(by omega)
+              if k == .plusOnePlusOne then
+                g := g.addPlusOnePlusOneTo cur 1 (byPlayer := some ctx.controller) (cause := some cause)
+              else
+                g := g.putCountersDeferredLog cur.id k 1 (some ctx.controller) .isPutOn (cause := some cause)
+            else if kinds.size > 1 && g.stillInGame ctx.controller then
+              let kindStr := String.intercalate ", " (kinds.toList.map CounterKind.oracleName)
+              g := g.beginResolutionChoice ctx.controller
+                (.chooseOption (.counterModify cur.id kinds (.putChoice cause)))
+                s!"{g.playerName ctx.controller} chooses a counter kind ({kindStr}) to put on {g.name cur}"
           let rem := ids.extract (i + 1) ids.size
           let remShares? : Option (Array Nat) :=
             match mode with
@@ -1419,6 +1431,60 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])
+  | .changeRoomDoor objsExpr mode => Id.run do
+    let live := (resolveLiveObjects g env objsExpr).filter fun o =>
+      o.isOnBattlefield && !o.status.faceDown && (g.copiableValues o).isRoomCard
+    let mut opts : Array (ObjectId × Bool × Bool × String) := #[]
+    for o in live do
+      let cv := g.copiableValues o
+      let leftName := cv.name
+      let rightName := (cv.splitFace.map (·.name)).getD cv.name
+      if (mode == .unlock || mode == .lockOrUnlock) && !o.status.leftDoorUnlocked then
+        opts := opts.push (o.id, false, true, s!"Unlock {leftName}")
+      if (mode == .lock || mode == .lockOrUnlock) && o.status.leftDoorUnlocked then
+        opts := opts.push (o.id, false, false, s!"Lock {leftName}")
+      if (mode == .unlock || mode == .lockOrUnlock) && !o.status.rightDoorUnlocked then
+        opts := opts.push (o.id, true, true, s!"Unlock {rightName}")
+      if (mode == .lock || mode == .lockOrUnlock) && o.status.rightDoorUnlocked then
+        opts := opts.push (o.id, true, false, s!"Lock {rightName}")
+    if opts.isEmpty || !g.stillInGame ctx.controller then
+      return (g, #[])
+    else if h1 : opts.size = 1 then
+      let (oid, rightDoor, toUnlock, _) := opts[0]'(by omega)
+      let g1 :=
+        if toUnlock then g.unlockPermanentDoor ctx.controller oid rightDoor (cause := cause)
+        else g.lockPermanentDoor ctx.controller oid rightDoor (cause := cause)
+      return (g1, #[])
+    else
+      let labels := opts.map (fun (_, _, _, lbl) => lbl)
+      let rawOpts := opts.map (fun (oid, rd, tu, _) => (oid, rd, tu))
+      let avail := (List.range opts.size).toArray
+      let prompt := String.intercalate ", " ((List.range labels.size).map fun i => s!"{i} = {labels[i]?.getD ""}")
+      let g1 := g.beginResolutionChoice ctx.controller
+        (.chooseOption (.mode .interp avail s!"choose a Room door action: {prompt}"))
+        s!"{g.playerName ctx.controller} chooses a Room door to lock or unlock"
+      return (g1, #[.ext (.changeRoomDoorChoice rawOpts cause)])
+  | .revealAndMayTurnFaceUp objsExpr creatureCardOnly =>
+    let live := (resolveLiveObjects g env objsExpr).filter fun o =>
+      o.isOnBattlefield && o.status.faceDown
+    match live[0]? with
+    | none => (g, #[])
+    | some o =>
+      let unmasked := g.unmaskedCopiableValues o
+      let g1 := (g.record (GameEvent.revealed g.turnNumber ctx.controller #[o.id] (cause := some cause))).logMsg
+        s!"{g.playerName ctx.controller} reveals {unmasked.name}"
+      let canTurn :=
+        (!creatureCardOnly || unmasked.types.contains .creature) &&
+          !unmasked.isInstantOrSorcery &&
+          !g1.cantBeTurnedFaceUp o
+      if canTurn && g1.stillInGame ctx.controller then
+        let g2 := g1.beginResolutionChoice ctx.controller
+          (.chooseBool s!"may turn {unmasked.name} face up, or decline"
+            (defaultAns := .accept) (kind := .interp))
+          s!"{g1.playerName ctx.controller} may turn {unmasked.name} face up"
+        (g2, #[.ext (.revealAndMayTurnFaceUp o.id cause)])
+      else
+        (g1, #[])
   | .phaseOut objs _ =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
     (if live.isEmpty then g else g.phaseOutPermanents live (cause := some cause), #[])

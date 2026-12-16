@@ -608,6 +608,13 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .castFrom z => { acc with thatClauses := acc.thatClauses ++ [s!"that wasn't cast from {renderZonePhrase z}"] }
   | .any #[.combatRole .attacking, .combatRole .blocking] =>
     { acc with thatClauses := acc.thatClauses ++ ["that isn't attacking or blocking"] }
+  | .shares .name o =>
+    let oS := printObjectExpr { ctx with capitalize := false } o
+    let oWithArt :=
+      match o with
+      | .inZones .. => s!"{indefinite oS} {oS}"
+      | _ => oS
+    { acc with thatClauses := acc.thatClauses ++ [s!"that doesn't have the same name as {oWithArt}"] }
   | _ => { acc with thatClauses := acc.thatClauses ++ [s!"that isn't {printObjectPredParts ctx inner zones}"] }
 
 @[noinline] private partial def addObjectPredAtomRelStat (ctx : PrintCtx)
@@ -863,7 +870,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
        | .all #[.isKind .card, .any #[a, b]] =>
          let hasTrailing (x : ObjectPred) : Bool :=
            match x with
-           | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ | .hasSubtype _ => true | _ => false
+           | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ | .hasSubtype _ | .not (.hasSubtype _) => true | _ => false
            | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true
            | _ => false
          if hasTrailing a || hasTrailing b then some (a, b) else none
@@ -960,6 +967,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     String.intercalate " and " (es.toList.map (printObjectExpr { ctx with capitalize := false }))
   | .diff a b =>
     s!"{printObjectExpr { ctx with capitalize := false } a} other than {printObjectExpr { ctx with capitalize := false } b}"
+  | .manifestDreadGraveyard => "a card you put into your graveyard this way"
 
 @[noinline] private partial def printValueBinary (ctx : PrintCtx) (op : ArithOp)
     (a b : ValueExpr) : String :=
@@ -1113,6 +1121,14 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .noncreatureSubtypeCount objs =>
     let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
     s!"the number of noncreature subtypes among {objsS}"
+  | .unlockedDoorCount who =>
+    if who == .you then "the number of unlocked doors among Rooms you control"
+    else if who == .any then "the number of unlocked doors among Rooms on the battlefield"
+    else s!"the number of unlocked doors among Rooms {printPlayerFilter { ctx with capitalize := false } who} controls"
+  | .distinctUnlockedDoorNames who =>
+    if who == .you then "the number of unlocked doors with different names among Rooms you control"
+    else if who == .any then "the number of unlocked doors with different names among Rooms on the battlefield"
+    else s!"the number of unlocked doors with different names among Rooms {printPlayerFilter { ctx with capitalize := false } who} controls"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1305,6 +1321,14 @@ where
         | .firebend => "firebent"
         | .airbend => "airbent"
       s!"{whoS} {past} {whenS}"
+    | .turnedFaceUp pred =>
+      let objS :=
+        if pred == .anyObject || pred == .all #[] then "a permanent"
+        else
+          let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+          s!"{indefinite noun} {noun}"
+      if who == .any then s!"{objS} was turned face up {whenS}"
+      else s!"{whoS} turned {objS} face up {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -1405,6 +1429,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       s!"{ctx.selfRef} is in the command zone or on the battlefield"
     else if zs == .anyGraveyard && (match pred with | .sameAs (.stepVar _) => true | _ => false) then
       "that creature dies this way"
+    else if zs == .anyGraveyard && (match pred with | .all #[.sameAs (.stepVar _), .isKind .card, .hasType .creature] => true | _ => false) then
+      "a creature card is put into a graveyard this way"
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
       "you control your commander"
     else
@@ -1504,6 +1530,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "an opponent has more cards in hand than you"
   | .playerPred (.matching .opponent (.metric .life op v)) .any =>
     s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
+  | .playerPred (.matching .anyPlayer (.metric .life op v)) .any =>
+    s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer .any) (.metric .life op v) =>
     s!"each player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer (.metric .handSize op v)) .any =>

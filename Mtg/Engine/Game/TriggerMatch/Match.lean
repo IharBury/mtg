@@ -138,7 +138,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
     perms.foldl (fun (w, fs) o =>
       match post.controllerOf o with
       | some c =>
-        if o.isOnBattlefield && c != actor && !post.areTeammates c actor then
+        if o.isOnBattlefield && c != actor && !post.areTeammates c actor && !post.ignoresHexproofAndWard o then
           (post.wardCostsOn o).foldl (fun (w, fs) cost =>
             let ab := TriggeredAbility.onWard cost
             queueTriggerAb post post c o ab ab.pattern

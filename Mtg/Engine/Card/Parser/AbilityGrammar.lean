@@ -41,7 +41,8 @@ open Mtg.Engine.OracleNorm
 private def inferActiveZonesFromCost (cost : CostSpec) (rawCost : String) : Array ZoneKind :=
   let l := lower rawCost
   if l.contains "this card from your graveyard" || l.contains "this permanent from your graveyard" ||
-      l.contains "this card is in your graveyard" then
+      l.contains "this card is in your graveyard" ||
+      (l.contains "this card" && l.contains "from your graveyard") then
     #[.graveyard]
   else if l.contains "discard this" || l.contains "this card from your hand" then
     #[.hand]
@@ -226,7 +227,8 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
 private def isSelfTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .this) .. => true
   | .attacks (.sameAs .this) .. => true
-  | .attacks _ _ _ _ _ true _ => true
+  | .attacks _ _ _ _ _ true _ _ => true
+  | .unlockThisDoor => true
   | .attacksWithGreaterPower (.sameAs .this) => true
   | .blocks (.sameAs .this) => true
   | .blocksCreature .. => false
@@ -589,6 +591,22 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
     if let some ctrV := interv?.bind findIntervCounterVal? then
       let tr : AstTransform := {
         expr := { onValueExpr := fun | .eventAmount => ctrV | other => other }
+      }
+      eff := { eff with body := tr.mapInstruction eff.body }
+    -- On `"if you sacrificed one or more <pred> this turn, ... that much / that many"` (`Sawblade Skinripper`),
+    -- resolve `.eventAmount` to `.countSacrificedThisTurn whoExpr pred false`.
+    let mkSacVal (who : PlayerFilter) (pred : ObjectPred) : ValueExpr :=
+      let whoExpr : PlayerExpr := if who == .you then .you else .matching who.relation who.pred
+      .countSacrificedThisTurn whoExpr pred false
+    let findIntervSacrificedVal? : Condition → Option ValueExpr
+      | .turnHistory (.eventOccurredThisTurn who (.sacrificedPermanent pred)) => some (mkSacVal who pred)
+      | .all cs => cs.findSome? fun
+          | .turnHistory (.eventOccurredThisTurn who (.sacrificedPermanent pred)) => some (mkSacVal who pred)
+          | _ => none
+      | _ => none
+    if let some sacV := interv?.bind findIntervSacrificedVal? then
+      let tr : AstTransform := {
+        expr := { onValueExpr := fun | .eventAmount => sacV | other => other }
       }
       eff := { eff with body := tr.mapInstruction eff.body }
     -- On `"if ... and you control a prime number of <lands>, ... put that many +1/+1 counters"` (`Zimone, All-Questioning`),

@@ -288,7 +288,7 @@ theorem evalTriggerPred_prowess_faceDown_stack_false (g : Game) (src : GameObjec
   have hbc : g.baseCard spell =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask]
+    simp [hmask, hfd]
   have hty : g.types spell = #[.creature] := by
     unfold types
     simp only [hnotLki, hnotBA, hnotBf, hmask, hbc, Bool.false_eq_true, Bool.not_true,
@@ -328,8 +328,7 @@ theorem evalTriggerPred_prowess_bestow_stack_true (g : Game) (src : GameObject)
     unfold evalLayer4Full
     simp only [hnotLki, hnotBf, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
     unfold evalLayer4NonBattlefieldWithPeers
-    dsimp only
-    split <;> rfl
+    rfl
   have hnoCrea : (g.evalLayer4NonBattlefield spell).types.contains .creature = false := by
     unfold evalLayer4NonBattlefield
     simp only [hba, ↓reduceIte]
@@ -1227,9 +1226,11 @@ theorem snapshotPT_prowess_layer7c_7d (g : Game) (o : GameObject)
     (hnoPtSet : g.layerSummary.hasPtSet = false)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
-      (src.attachedTo == some o.id → src.status.hone = 0))
+      (src.attachedTo == some o.id → src.status.hone = 0) ∧
+      src.printed.isRoomCard = false)
     (honly : ∀ p ∈ g.activeEffects, isEotObjectPtOrSwitchEffectPr p.2 = true) :
     let baseP := o.printed.powerValue.getD 0
     let baseT := o.printed.toughnessValue.getD 0
@@ -1247,7 +1248,7 @@ theorem snapshotPT_prowess_layer7c_7d (g : Game) (o : GameObject)
     g.power o = (if switchCnt % 2 == 1 then preT else preP) ∧
     g.toughness o = (if switchCnt % 2 == 1 then preP else preT) :=
   TriggerCombatShared.snapshotPT_eotObjectPtOrSwitch_layer7c_7d g o hnotLki hfaceUp hnoCopy
-    hnoPtSet hnoGrantStat hnoCda hnoBfStatic honly
+    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoBfStatic honly
 
 /-- CR 702.108a / CR 514.2: A Prowess pump's duration is `.untilEndOfTurn`. -/
 theorem duration_pump_prowess (oid : ObjectId) :

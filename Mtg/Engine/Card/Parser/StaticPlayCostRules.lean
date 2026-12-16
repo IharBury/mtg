@@ -101,7 +101,8 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
       return some (some #[StaticAbility.costReductionIfCreatureDied k])
     if isPlainGeneric && selfLow.contains "if you've cast a noncreature spell this turn" then
       return some (some #[StaticAbility.costsLessIfCastNoncreature k])
-    if let some (_, condStr) := splitFirstCI? cleaned " less to cast if " then
+    if let some (_, condStr) := (splitFirstCI? cleaned " less to cast if ").orElse
+        (fun _ => splitFirstCI? cleaned " less to cast as long as ") then
       if let some tgtPredStr := dropPrefixCI? condStr "it targets " then
         if let some np := parseNounPhrase tgtPredStr then
           return some (some #[.costModifier (some (.exists (.filter (.target 0) np.filter.pred))) .thisSpell cm])
@@ -223,6 +224,10 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
                   | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
                   | other => other
                 return some (some #[.costModifier none (.spells .you sp (nthEachTurn? := some nth) (duringYourTurnOnly := yourTurn)) (.reduceGeneric (.const (Int.ofNat k)))])
+  if let some rest := sl.dropPrefixLow? "unlock costs you pay cost " then
+    if let some amtStr := dropSuffixCI? rest " less" then
+      if let some k := firstGenericBraceNat? amtStr then
+        return some (some #[.costModifier none (.unlockDoors .you) (.reduceGeneric (.const (Int.ofNat k)))])
   if selfLow.contains "from anywhere other than your hand cost" then
     let some k := firstGenericBraceNat? cleaned | return some none
     return some (some #[StaticAbility.costReductionNotFromHand k])
@@ -456,6 +461,18 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       sl.startsWithLow "you may cast this permanent from your graveyard." then
     if selfLow.contains "enters with a finality counter on it" then
       return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false (enterCounter? := some .finality)))]
+  if let some restIf := (sl.dropPrefixLow? "you may cast this card from your graveyard if ").orElse
+      (fun _ => sl.dropPrefixLow? "you may cast this permanent from your graveyard if ") then
+    if let some (condStr, afterDot) := splitFirstCI? restIf "." then
+      if let some cond := parseStaticCondition? condStr cardName then
+        let aLow := lower (cleanClause afterDot)
+        let enterCtr? : Option CounterKind :=
+          if aLow.contains "+1/+1 counter" then some .plusOnePlusOne
+          else if aLow.contains "finality counter" then some .finality
+          else none
+        if aLow.isEmpty || enterCtr?.isSome then
+          return some #[.ruleModifying (some cond) (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false
+            (enterCounter? := enterCtr?) (thisCardOnly := true)))]
   if sl.startsWithLow "once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard." then
     if selfLow.contains "exile it and you gain 2 life" then
       let pred : ObjectPred := .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]]
@@ -628,9 +645,15 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           if let some pred := pred? then
             return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn))]
 
-  -- Dragon's Smile: `"Once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
+  -- Dragon's Smile / Warped Space: `"Once [during each of your turns / each turn], you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
   if selfLow == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
     return some #[.costModifier none (.spells .you .anyObject none none #[.battlefield] (some .exile) true true) .alternativeFree]
+  if selfLow == "once each turn, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
+    return some #[.costModifier none (.spells .you .anyObject none none #[.battlefield] (some .exile) false true) .alternativeFree]
+
+  -- Found Footage: `"You may look at face-down creatures your opponents control any time."`
+  if selfLow == "you may look at face-down creatures your opponents control any time" then
+    return some #[.ruleModifying none (.play (.lookAtOpponentsFaceDown .you))]
 
   -- Darksteel Monolith: `"Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."`
   if selfLow == "once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand" then

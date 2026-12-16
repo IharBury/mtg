@@ -216,6 +216,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       | none => g.answerResolutionChoice p (.name name)
     | _ => g.answerResolutionChoice p (.name name)
   | .chooseReplacement id => g.chooseReplacement p id
+  | .unlockDoor id rightDoor => g.unlockDoor p id rightDoor
 
 /-- Seat whose turn, priority, or pending prompt is currently active, before
 mapping through `playerControl` (CR 724.5). -/

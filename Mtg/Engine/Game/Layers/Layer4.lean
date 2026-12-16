@@ -104,15 +104,47 @@ def hasNonBfAllCreatureTypesGrant (g : Game) (o : GameObject) (isCreature : Bool
               sc.zones.zones.contains o.zone.kind
             | _ => false
 
+/-- Chosen creature types granted by battlefield permanents (e.g. Leyline of Transformation)
+to non-battlefield creature spells/cards (CR 613.1d / 205.3m). -/
+def nonBfChosenCreatureTypesGrants (g : Game) (o : GameObject) (isCreature : Bool) :
+    Array CardSubtype :=
+  if !isCreature then #[]
+  else
+    g.battlefield.foldl (fun acc src =>
+      if isFaceDownMasked src then acc
+      else
+        match src.status.chosenCreatureType with
+        | none => acc
+        | some chosenSub =>
+          let srcBc := g.baseCard src
+          let srcCtrl := (g.controllerOf src).getD src.owner
+          let ownerMatch : Bool :=
+            if o.zone == .stack then o.controller == some srcCtrl
+            else !o.printed.isToken && !o.isCopy && o.owner == srcCtrl
+          if ownerMatch &&
+              srcBc.staticAbilities.any (fun
+                | .continuous none sc mod =>
+                  sc.zones.zones.contains o.zone.kind &&
+                    mod.flatten.any (fun | .addChosenCreatureType => true | _ => false)
+                | _ => false) then
+            if acc.contains chosenSub then acc else acc.push chosenSub
+          else acc) #[]
+
 /-- Non-battlefield Layer 4 evaluation extended with battlefield static abilities that grant
-all creature types to non-battlefield creature spells/cards (e.g. Maskwood Nexus). -/
+all creature types or a chosen creature type to non-battlefield creature spells/cards
+(e.g. Maskwood Nexus, Leyline of Transformation). -/
 def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result :=
   let base := g.evalLayer4NonBattlefield o
-  if g.hasNonBfAllCreatureTypesGrant o (base.types.contains .creature) then
-    let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
-      elems.foldl (fun a x => if a.contains x then a else a.push x) acc
-    { base with subtypes := pushDedup base.subtypes CardSubtype.allCreatureSubtypes }
-  else base
+  let isCr := base.types.contains .creature
+  let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
+    elems.foldl (fun a x => if a.contains x then a else a.push x) acc
+  let subs1 :=
+    if g.hasNonBfAllCreatureTypesGrant o isCr then
+      pushDedup base.subtypes CardSubtype.allCreatureSubtypes
+    else base.subtypes
+  let chosenSubs := g.nonBfChosenCreatureTypesGrants o isCr
+  let subs2 := if chosenSubs.isEmpty then subs1 else pushDedup subs1 chosenSubs
+  { base with subtypes := subs2 }
 
 /-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/
 def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
@@ -145,7 +177,7 @@ def hasActiveBasicLandSetEffect (g : Game) (ls? : Option LayerSummary := none) :
   effHas ||
   g.battlefield.any (fun src =>
     !src.status.faceDown &&
-      let bc := if hasCopy then g.baseCard src else src.printed
+      let bc := g.fastBaseCard hasCopy src
       !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsBasicLandSet 3)) ||
   (g.zoneObjects .command).any (fun src =>
     !src.printed.staticAbilities.isEmpty &&
@@ -218,10 +250,10 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     | .fromStep _ => false
   | .colorCount op n => cmpOpEvalL4 op (Int.ofNat (g.baseCard cand).colors.count) (Int.ofNat n)
   | .named nref =>
-    let nm := (g.baseCard cand).name
+    let nms := g.effectiveNames cand
     match nref with
-    | .literal s => nm == s
-    | .chosenOnSource => src.status.chosenName == some nm
+    | .literal s => !s.isEmpty && nms.contains s
+    | .chosenOnSource => src.status.chosenName.any fun nm => !nm.isEmpty && nms.contains nm
   | .isToken v => cand.printed.isToken == v
   | .isFaceDown v => cand.status.faceDown == v
   | .isCopy v => cand.isCopy == v
@@ -365,8 +397,8 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         | .hasColor (.literal c) => eo.colors.contains c
         | .hasColor .chosenOnSource => src.status.chosenColor.any eo.colors.contains
         | .colorCount op n => cmpOpEvalL4 op (Int.ofNat eo.colors.count) (Int.ofNat n)
-        | .named (.literal s) => eo.name == s
-        | .named .chosenOnSource => src.status.chosenName == some eo.name
+        | .named (.literal s) => !s.isEmpty && eo.effectiveNames.contains s
+        | .named .chosenOnSource => src.status.chosenName.any fun nm => !nm.isEmpty && eo.effectiveNames.contains nm
         | .isToken v => eo.token == v
         | .isFaceDown v => eo.faceDown == v
         | .isCopy v => eo.isCopy == v
@@ -462,6 +494,17 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     return true
                 | _ => pure ()
             return false
+        | .turnedFaceUp pred =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.permanent (.turnedFaceUp eo)) =>
+                  if (anyPlayer || matchesCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) && evalEventObjPred eo pred then
+                    return true
+                | _ => pure ()
+            return false
         | _ => false
     match hp with
     | .eventOccurredThisTurn who pat => evalHistOnTurn g.turnNumber who pat
@@ -537,7 +580,7 @@ battlefield permanent `o`. -/
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let ls := ls?.getD g.layerSummary
   let hasCopy := ls.hasCopy
-  let bc := if hasCopy || o.status.faceDown then g.baseCard o else o.printed
+  let bc := g.fastBaseCard hasCopy o
   let oTcs := if ls.hasText then g.evalLayer3 o else #[]
   let initTypes0 :=
     if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
@@ -586,7 +629,7 @@ battlefield permanent `o`. -/
   let isStrippedByBasicLandSet (src : GameObject) : Bool :=
     if !anyBasicLandSet || src.status.faceDown then false
     else
-      let srcBc := if hasCopy then g.baseCard src else src.printed
+      let srcBc := g.fastBaseCard hasCopy src
       if !srcBc.types.contains .land then false
       else
         let srcL4 : Array CardType × Array CardSubtype × Array Supertype :=
@@ -608,7 +651,7 @@ battlefield permanent `o`. -/
         let staticStrips :=
           bf.any fun moon =>
             moon.id != src.id && !moon.status.faceDown &&
-              let moonBc := if hasCopy then g.baseCard moon else moon.printed
+              let moonBc := g.fastBaseCard hasCopy moon
               !moonBc.types.contains .land && !moonBc.staticAbilities.isEmpty &&
                 let moonCtrl := (g.controllerOf moon).getD moon.owner
                 moonBc.staticAbilities.any fun ab =>
@@ -631,7 +674,7 @@ battlefield permanent `o`. -/
     let collectSource (accIn : Array (L4TsSource × Layer4Entry)) (src : GameObject)
         (isBf isEmb : Bool) : Array (L4TsSource × Layer4Entry) := Id.run do
       let mut acc := accIn
-      let srcBc := if isEmb then src.printed else (if hasCopy then g.baseCard src else src.printed)
+      let srcBc := if isEmb then src.printed else g.fastBaseCard hasCopy src
       -- CR 702.161a: Living metal — "During your turn, this permanent is an artifact creature
       -- in addition to its other types." Functions on the battlefield only (CR 113.6) and
       -- applies in Layer 4 from Layer 1a copiable keywords (CR 613.1d / 613.6).
@@ -846,7 +889,7 @@ def hasAnyL4StaticMatching (g : Game) (o : GameObject)
     (modPred : ContinuousModification → Bool) (hasCopy : Bool := g.layerSummary.hasCopy) : Bool :=
   let srcMatches (src : GameObject) : Bool :=
     !src.status.faceDown &&
-      let bc := if hasCopy then g.baseCard src else src.printed
+      let bc := g.fastBaseCard hasCopy src
       (src.id == o.id && bc.hasSimpleKeyword (.mechanic .livingMetal) &&
         modPred (.modifyTypes KeywordAbility.livingMetalTypeMod)) ||
       (!bc.staticAbilities.isEmpty &&
@@ -904,7 +947,7 @@ def types (g : Game) (o : GameObject) : Array CardType :=
           | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
           | _ => false
       if !g.hasAnyL4StaticMatching o modChangesTypes ls.hasCopy then
-        let bc := if ls.hasCopy || o.status.faceDown then g.baseCard o else o.printed
+        let bc := g.fastBaseCard ls.hasCopy o
         if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
             bc.staticAbilities.any (fun
               | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
@@ -975,7 +1018,7 @@ def supertypes (g : Game) (o : GameObject) : Array Supertype :=
           | .modifyTypes tm => !tm.supertypes.isEmpty || !tm.removeSupertypes.isEmpty
           | _ => false
       if !g.hasAnyL4StaticMatching o modChangesSups ls.hasCopy then
-        (if ls.hasCopy || o.status.faceDown then g.baseCard o else o.printed).supertypes
+        (g.fastBaseCard ls.hasCopy o).supertypes
       else (g.evalLayer4Full o (some ls)).supertypes
 
 def hasSupertype (g : Game) (o : GameObject) (st : Supertype) : Bool :=
@@ -1000,7 +1043,7 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
   else if isBestowAura o then (g.evalLayer4Full o).subtypes.contains s
   else
     let ls := g.layerSummary
-    let bc := if ls.hasCopy || isFaceDownMasked o then g.baseCard o else o.printed
+    let bc := g.fastBaseCard ls.hasCopy o
     if !o.isOnBattlefield then
       let hasSubCda :=
         !isFaceDownMasked o &&
@@ -1009,7 +1052,8 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
             | .characteristicDefining (.setTypes tm) => !tm.subtypes.isEmpty
             | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling && !hasSubCda &&
-          !g.hasNonBfAllCreatureTypesGrant o (bc.types.contains .creature) then false
+          !g.hasNonBfAllCreatureTypesGrant o (bc.types.contains .creature) &&
+          (g.nonBfChosenCreatureTypesGrants o (bc.types.contains .creature)).isEmpty then false
       else (g.subtypes o).contains s
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=

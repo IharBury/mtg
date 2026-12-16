@@ -592,7 +592,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           | _ => false
         let costNorm := replaceCardNameOutsideQuotes ((dropPrefixCI? mayAct "pay ").getD mayAct) cardName "this permanent"
         if !refersToTarget then
-          if let some cost := parseCostSpec costNorm then
+          if let some cost := (parseCostSpec mayAct).orElse (fun _ => parseCostSpec costNorm) then
             if let some (onNo, _, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } afterIfDont then
               let instr :=
                 if ml.startsWith "pay " then Instruction.unlessPays who cost onNo

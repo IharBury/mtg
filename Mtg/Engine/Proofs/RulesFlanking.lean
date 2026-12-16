@@ -1555,9 +1555,11 @@ theorem snapshotPT_flanking_layer7c_7d (g : Game) (o : GameObject)
     (hnoPtSet : g.layerSummary.hasPtSet = false)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
-      (src.attachedTo == some o.id → src.status.hone = 0))
+      (src.attachedTo == some o.id → src.status.hone = 0) ∧
+      src.printed.isRoomCard = false)
     (honly : ∀ p ∈ g.activeEffects, isEotObjectPtOrSwitchEffectFl p.2 = true) :
     let baseP := o.printed.powerValue.getD 0
     let baseT := o.printed.toughnessValue.getD 0
@@ -1575,7 +1577,7 @@ theorem snapshotPT_flanking_layer7c_7d (g : Game) (o : GameObject)
     g.power o = (if switchCnt % 2 == 1 then preT else preP) ∧
     g.toughness o = (if switchCnt % 2 == 1 then preP else preT) :=
   TriggerCombatShared.snapshotPT_eotObjectPtOrSwitch_layer7c_7d g o hnotLki hfaceUp hnoCopy
-    hnoPtSet hnoGrantStat hnoCda hnoBfStatic honly
+    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoBfStatic honly
 
 /-- CR 613.4c / CR 702.25a–b: Under clean Layer 7 hypotheses with `o.status.plusOnePlusOne = 0`
 and printed toughness `≤ es.size`, applying `es : Array EffectId` resolved Flanking `-1 / -1` pumps
@@ -1584,9 +1586,11 @@ theorem toughness_le_zero_of_flanking_multi (g : Game) (o : GameObject) (es : Ar
     (hnotLki : o.isLkiSnapshot = false)
     (hfaceUp : o.status.faceDown = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
-      (src.attachedTo == some o.id → src.status.hone = 0))
+      (src.attachedTo == some o.id → src.status.hone = 0) ∧
+      src.printed.isRoomCard = false)
     (heff : g.activeEffects = es.map fun eid => (eid, ContinuousEffectSpec.pump o.id (-1) (-1)))
     (hnoPlus : o.status.plusOnePlusOne = 0)
     (htle : o.printed.toughnessValue.getD 0 ≤ Int.ofNat es.size) :
@@ -1615,7 +1619,7 @@ theorem toughness_le_zero_of_flanking_multi (g : Game) (o : GameObject) (es : Ar
     rw [TriggerCombatShared.layerSummary_eq_foldl, heff, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
     exact hlsFold es.toList {} rfl rfl rfl rfl
   have hpt := snapshotPT_flanking_layer7c_7d g o hnotLki hfaceUp hflags.1 hflags.2.1 hflags.2.2.1
-    hnoCda hnoBfStatic honly
+    hnoCda hnotRoom hnoBfStatic honly
   have hsw0 :
       g.activeEffects.foldl (fun cnt (_, s) =>
         match s with

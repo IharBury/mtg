@@ -35,17 +35,20 @@ private inductive DestModPeelResult where
         return .peeled b { mods with enterAsPredefined? := some pt }
     return .stopped
   else if let some (b, tyModStr) := sl.splitLastLow? " as " then
-    if let some core := dropSuffixCI? tyModStr " in addition to its other types" then
-      let core := ((dropPrefixCI? core "a ").orElse fun _ => dropPrefixCI? core "an ") |>.getD core
-      let mut tys : Array CardType := #[]
-      let mut subs : Array CardSubtype := #[]
-      let mut ok := true
-      for w in splitWordsRaw core do
-        if let some t := CardType.ofOracle? (lower w) then tys := tys.push t
-        else if let some sb := CardSubtype.ofOracle? w then subs := subs.push sb
-        else ok := false
-      if ok && (!tys.isEmpty || !subs.isEmpty) then
-        return .peeled b { mods with enterTypeMod? := some { mode := .add, types := tys, subtypes := subs } }
+    let (core0, isAdd) : String × Bool :=
+      match dropSuffixCI? tyModStr " in addition to its other types" with
+      | some c => (c, true)
+      | none => (tyModStr, false)
+    let core := ((dropPrefixCI? core0 "a ").orElse fun _ => dropPrefixCI? core0 "an ") |>.getD core0
+    let mut tys : Array CardType := #[]
+    let mut subs : Array CardSubtype := #[]
+    let mut ok := true
+    for w in splitWordsRaw core do
+      if let some t := CardType.ofOracle? (lower w) then tys := tys.push t
+      else if let some sb := CardSubtype.ofOracle? w then subs := subs.push sb
+      else ok := false
+    if ok && (!tys.isEmpty || !subs.isEmpty) then
+      return .peeled b { mods with enterTypeMod? := some { mode := if isAdd then .add else .set, types := tys, subtypes := subs } }
     return .stopped
   else if let some (lhsIf, ifPredPart) := sl.splitLastLow? " on it if it's " then
     if let some np := parseNounPhrase ifPredPart then

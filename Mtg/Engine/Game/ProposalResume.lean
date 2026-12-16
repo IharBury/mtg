@@ -95,7 +95,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
     | some prop =>
       prop.caster == caster &&
         (g.findObject? prop.spellId).any (fun o =>
-          if prop.kind == .turnFaceUp then o.isOnBattlefield else o.zone == .stack) &&
+          if prop.kind.isSpecialAction then o.isOnBattlefield else o.zone == .stack) &&
         (prop.kind == .activatedAbility || g.sourceStillPayable prop) &&
         match p with
         | .resolutionChoice q (.payProposalCost sid kind) =>
@@ -296,6 +296,15 @@ def finalizeSpellProposalCoreWith (g : Game) (drain : TrampolineDrain)
       return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
     let g := g.changes #[.pending .none, .consecutivePasses 0]
     return g.completeTurnFaceUpWith drain prop.caster prop.spellId
+  else if let .unlockDoor rightDoor := prop.kind then
+    if !(g.stillInGame prop.caster &&
+        (g.findObject? prop.spellId).any (fun o =>
+          o.isOnBattlefield && !o.status.faceDown && g.controlledBy o prop.caster &&
+            (g.copiableValues o).isRoomCard &&
+            !(if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked))) then
+      return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+    let g := g.changes #[.pending .none, .consecutivePasses 0]
+    return g.completeUnlockDoorWith drain prop.caster prop.spellId rightDoor
   else
     if !(g.stillInGame prop.caster && (g.findObject? prop.spellId).any (fun sp =>
         sp.zone == .stack && prop.maxCastManaValue?.all (fun mx => g.objectManaValue sp ≤ mx))) then
@@ -505,6 +514,18 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
         g.reverseProposedSpell?With drain (resumeContinuation := true)
       else
         return g.completeTurnFaceUpWith drain prop.caster prop.spellId
+    else if let .unlockDoor rightDoor := prop.kind then
+      if let .chooseReplacement .. := g.pending then
+        return (g.change (.consecutivePasses 0)).chainWork
+          (.finishUnlockDoor prop.caster prop.spellId rightDoor)
+      else if !(g.stillInGame prop.caster &&
+          (g.findObject? prop.spellId).any (fun o =>
+            o.isOnBattlefield && !o.status.faceDown && g.controlledBy o prop.caster &&
+              (g.copiableValues o).isRoomCard &&
+              !(if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked))) then
+        g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else
+        return g.completeUnlockDoorWith drain prop.caster prop.spellId rightDoor
     else if let .chooseReplacement .. := g.pending then
       return (g.change (.consecutivePasses 0)).chainWork .completeActivation
     else

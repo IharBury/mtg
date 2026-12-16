@@ -94,7 +94,11 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         classLevel := after.classLevel
         echoUnpaid := echoUnpaid
         echoControlEventIdx := if echoUnpaid then evIdx? else none
-        bestowed := bestowed }
+        bestowed := bestowed
+        leftDoorUnlocked := !faceDown && after.leftDoorUnlocked
+        rightDoorUnlocked := !faceDown && after.rightDoorUnlocked
+        leftDoorUnlockedEventIdx := if !faceDown && after.leftDoorUnlocked then evIdx? else none
+        rightDoorUnlockedEventIdx := if !faceDown && after.rightDoorUnlocked then evIdx? else none }
     else if toZone == .stack then
       { faceDown := faceDown, transformed := after.transformed, bestowed := bestowed }
     else if toZone == .exile then
@@ -134,6 +138,12 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     attachedToPlayer := attachedToPlayer
     adventurerCard := if toZone == .stack then after.adventurerCard else none
     chosenX := chosenX
+    linkedExile :=
+      if toZone == .battlefield then
+        match existing? with
+        | some ex => if ex.zone == .stack then ex.linkedExile else #[]
+        | none => #[]
+      else #[]
     leaveTriggerExile :=
       if toZone == .battlefield then
         match existing? with
@@ -264,7 +274,11 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         classLevel := object.classLevel
         echoUnpaid := echoUnpaid
         echoControlEventIdx := if echoUnpaid then evIdx? else none
-        bestowed := bestowed }
+        bestowed := bestowed
+        leftDoorUnlocked := !faceDown && object.leftDoorUnlocked
+        rightDoorUnlocked := !faceDown && object.rightDoorUnlocked
+        leftDoorUnlockedEventIdx := if !faceDown && object.leftDoorUnlocked then evIdx? else none
+        rightDoorUnlockedEventIdx := if !faceDown && object.rightDoorUnlocked then evIdx? else none }
     else if object.zone == Zone.stack || object.zone == Zone.exile then
       { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }
     else {}

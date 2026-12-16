@@ -66,6 +66,9 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until the beginning of your next turn", .untilNextTurnOf .you),
   (" until your next upkeep step", .untilYourNextStep .upkeep),
   (" until your next upkeep", .untilYourNextStep .upkeep),
+  (" until the beginning of the next end step", .untilStepOrPhase (.step .end)),
+  (" until the next end step", .untilStepOrPhase (.step .end)),
+  (" until the end step", .untilStepOrPhase (.step .end)),
   (" until the end of your next turn", .untilEndOfNextTurnOf .you),
   (" until your next turn", .untilNextTurnOf .you),
   (" until end of combat", .untilEndOfCombat),
@@ -346,7 +349,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if let some sm := ctx.resolveStepMetric? s then
     return some sm
   if l == "x" then return some .chosenX
-  if l == "that many" || l == "that much" || l == "that amount" ||
+  if l == "that many" || l == "that much" || l == "that amount" || l == "that amount of" ||
       l == "the damage dealt" || l == "the amount of damage dealt" ||
       l == "the amount of damage this creature dealt to that player" ||
       l == "the amount of damage this permanent dealt to that player" then

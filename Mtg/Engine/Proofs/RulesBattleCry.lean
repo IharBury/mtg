@@ -384,6 +384,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
     | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
+    | .doorChanged .. => { m with hasDoorChange := true }
     | _ => m
   | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
@@ -403,7 +404,8 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
-  | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
+  | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
+  | .player (.manifestedDread ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
@@ -2155,9 +2157,11 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
     (hnoPtSet : g.layerSummary.hasPtSet = false)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
-      (src.attachedTo == some o.id → src.status.hone = 0))
+      (src.attachedTo == some o.id → src.status.hone = 0) ∧
+      src.printed.isRoomCard = false)
     (honly : ∀ p ∈ g.activeEffects, isEotObjectPtOrSwitchEffectBc p.2 = true) :
     let baseP := o.printed.powerValue.getD 0
     let baseT := o.printed.toughnessValue.getD 0
@@ -2183,14 +2187,17 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
     · simp only [hst, Bool.false_eq_true, ↓reduceIte, Option.getD_some]
       have hbf : g.battlefield.any (fun src =>
           !src.status.faceDown &&
-            (!src.printed.staticAbilities.isEmpty &&
-              src.printed.staticAbilities.any (staticMayAffectTargetLayer6 src o pred))) = false := by
+            let bc := g.fastBaseCard false src
+            !bc.staticAbilities.isEmpty &&
+              bc.staticAbilities.any (staticMayAffectTargetLayer6 src o pred)) = false := by
         rw [← Array.any_toList]
         simp only [List.any_eq_false]
         intro src hsrc
         have hmem := mem_battlefieldAndEmblems_of_mem_battlefield_bc g src (Array.mem_toList_iff.mp hsrc)
-        have ⟨hpr, _, _⟩ := hnoBfStatic src hmem
-        simp [hpr]
+        have ⟨hpr, _, _, hnr⟩ := hnoBfStatic src hmem
+        cases hfd : src.status.faceDown
+        · simp [Game.fastBaseCard, hfd, hnr, hpr]
+        · simp
       have hcmd : (g.zoneObjects .command).any (fun src =>
           !src.printed.staticAbilities.isEmpty &&
             src.printed.types.isEmpty &&
@@ -2212,9 +2219,10 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
               rw [hz]
               cases src.status.faceDown <;> rfl
             simp only [hnotFd, Bool.false_eq_true, ↓reduceIte]
-            cases src.isLkiSnapshot <;> simp [hnoCopy, hty]
+            have hcmdNeBf : (Zone.command == Zone.battlefield) = false := rfl
+            cases src.isLkiSnapshot <;> simp [hz, hcmdNeBf, hnoCopy, hty]
           have hmem := mem_battlefieldAndEmblems_of_mem_command_emblem_bc g src hsrcCmd hbcSrc
-          have ⟨hpr, _, _⟩ := hnoBfStatic src hmem
+          have ⟨hpr, _, _, _⟩ := hnoBfStatic src hmem
           simp [hpr]
         · simp [hty]
       have hor0 : ∀ (a b : Bool), a = false → b = false → (a || b) = false := by
@@ -2473,7 +2481,9 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
         exact ih (fun q hq => hxs q (List.mem_cons_of_mem p hq))
   have hmain0 :=
     snapshotPT_of_clean_layer7 g o hnotLki hfaceUp hnoCopy hnoPtSet hnoGrantStat hnoCda
-      hnoPeerBase hart huntilTurn hnoBfStatic
+      hnoPeerBase hart huntilTurn
+      (fun src h => let ⟨a, b, c, _⟩ := hnoBfStatic src h; ⟨a, b, c⟩)
+      (hnotRoom := hnotRoom)
   let baseP := o.printed.powerValue.getD 0
   let baseT := o.printed.toughnessValue.getD 0
   let cN : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)

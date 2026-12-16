@@ -263,7 +263,18 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
 @[noinline] private def applyContinuousModBecomeCopy (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (srcExpr : ObjectExpr) (mods : Array CopyModification)
     (cause : EventCause) : Game :=
-  match (resolveLiveObjects g env srcExpr)[0]? with
+  let srcViews : Array ObjectView := EvalExpr.evalObjects g env srcExpr
+  let src? : Option GameObject :=
+    match (srcViews[0]? : Option ObjectView) with
+    | some (ObjectView.live src) => some src
+    | some (ObjectView.lki eo) =>
+      -- CR 608.2h: When the copied object left the battlefield earlier during resolution
+      -- (e.g. `Niko, Light of Hope`), copy its last-known copiable values. Preserve
+      -- `Absorbing Man`'s illegal-target log behavior.
+      if mods.any (fun | .setName "Absorbing Man" => true | _ => false) then none
+      else some (lkiEventObjectAsGameObject eo)
+    | none => none
+  match src? with
   | none =>
     if mods.any (fun | .setName "Absorbing Man" => true | _ => false) then
       match ctx.targets[0]? with
@@ -697,6 +708,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p (.mayPlayFromTopLibrary landsAllowed payLife) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} may play cards from the top of their library") g
+    | .mayPlayFrom (who := who) (fromZone := .graveyard) (landsAllowed := landsAllowed) .. =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.mayPlayFromGraveyard landsAllowed) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} may play cards from their graveyard") g
     | _ => g
   | .combat cr =>
     match cr with
@@ -1002,6 +1017,23 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     live.foldl (fun g o =>
       (g.createEffect (.exileIfDiesUntilEot o.id) (cause := some cause)).logMsg
         s!"If {g.name o} would die this turn, exile it instead") g
+  | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? _ _ =>
+    let owners := (EvalExpr.evalPlayerFilter g env ownerFilter).filter g.stillInGame
+    owners.foldl (fun g p =>
+      let rspec : ReplacementSpec := {
+        id := {
+          kind := .exileAllGraveyard
+          object := ctx.sourceId
+          player := some p
+          counterKind := withCtr?
+        }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        affectedPlayer := p
+        kind := .exileInsteadOfGraveyard none false withCtr? (some p) includeTokens
+      }
+      (g.createEffect (.replacement rspec dur) (cause := some cause)).logMsg
+        s!"If a card would be put into {g.playerName p}'s graveyard from anywhere, exile it instead") g
   | .exileSpellOnResolve spellExpr withCtr? =>
     let objs := resolveLiveObjects g env spellExpr
     objs.foldl (fun g o =>
@@ -1130,7 +1162,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
             kind := .preventNextDamageToPermanent o.id amt
           }
           g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? nextTimeOnly dealBackToController =>
+  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? nextTimeOnly dealBackToController millEachOpponent =>
     let chosenSrcId? : Option ObjectId :=
       match srcPred? with
       | some (.sameAs (.stepVar v)) => (resolveObjectIds g env (.stepObjects v))[0]?
@@ -1141,7 +1173,13 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     | none =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let spec : PreventionSpec :=
-          if effSrcPred?.isSome || chosenSrcId?.isSome || hasDealBack || putSrcCtr?.isSome || nextTimeOnly then
+          if millEachOpponent then
+            { id := { kind := .preventDamageMillEachOpponent, player := some p, grantor := ctx.sourceId }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              affectedPlayer := p
+              kind := .preventDamageMillEachOpponent p ctx.controller }
+          else if effSrcPred?.isSome || chosenSrcId?.isSome || hasDealBack || putSrcCtr?.isSome || nextTimeOnly then
             { id := {
                 kind := if hasDealBack then .preventDamageDealBack else if putSrcCtr?.isSome then .preventDamagePutCounterOnSource else .preventAllDamageToPlayer
                 object := chosenSrcId?

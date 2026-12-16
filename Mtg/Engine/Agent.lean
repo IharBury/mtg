@@ -257,7 +257,7 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
         (if prop.needsJumpStartDiscard then #[.discardACard] else #[])
     (some prop.spellId, sacPick ++ discPick, false, false,
       prop.sneakAttacker.toArray ++ prop.beamMeUpCreature.toArray, none)
-  | .turnFaceUp =>
+  | .turnFaceUp | .unlockDoor _ =>
     let picks :=
       (if prop.needsSacrificeOther then #[.sacrificeAnotherCreatureOrArtifact] else #[]) ++
         (if prop.needsDiscardCard then #[.discardACard] else #[])
@@ -737,7 +737,7 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     let manaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
     let actSpend : ManaSpend :=
       g.withSpendAsAnyColor p
-        (if isTurnFaceUp then {}
+        (if isTurnFaceUp then ManaSpend.forTurnFaceUp
          else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless))
         (forSource? := if isTurnFaceUp then none else some o.id)
     let costForX (x : Nat) : ManaCost :=
@@ -826,7 +826,20 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     match firstAbility o with
     | some idx => some (.activate o.id idx)
     | none => chooseCast g p
-  | none => chooseCast g p
+  | none =>
+    let roomUnlock? : Option Action :=
+      (g.permanentsOf p).findSome? fun o =>
+        [false, true].findSome? fun rightDoor =>
+          if g.canUnlockDoor p o rightDoor then
+            match g.unlockDoorManaCost? p o rightDoor with
+            | some mc =>
+              if g.canPayUnlockDoorCostFromSources p mc then some (.unlockDoor o.id rightDoor)
+              else none
+            | none => none
+          else none
+    match roomUnlock? with
+    | some act => some act
+    | none => chooseCast g p
 
 /-- Choose legal blockers for `p`, satisfying the maximum number of `mustBeBlockedIfAble`
 requirements (CR 509.1c) while otherwise declaring no blocks. -/

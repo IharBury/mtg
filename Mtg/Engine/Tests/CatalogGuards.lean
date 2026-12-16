@@ -42,6 +42,7 @@ import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
 import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.MysteryBooster2Eternal
+import Mtg.Engine.Catalog.Duskmourn
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1007,5 +1008,42 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   velukanDragon.hasSimpleKeyword .flying &&
   velukanDragon.hasSubtype .dragon &&
   velukanDragon.modellingError?.isNone
+
+/-! ### Duskmourn: House of Horror (DSK) spot checks -/
+
+#guard #[
+  (valgavothTerrorEater, "Valgavoth, Terror Eater"),
+  (kaitoBaneOfNightmares, "Kaito, Bane of Nightmares"),
+  (theMindskinner, "The Mindskinner"),
+  (abhorrentOculus, "Abhorrent Oculus"),
+  (screamingNemesis, "Screaming Nemesis"),
+  (overlordOfTheHauntwoods, "Overlord of the Hauntwoods"),
+  (enduringInnocence, "Enduring Innocence"),
+  (marinaVendrell, "Marina Vendrell"),
+  (nikoLightOfHope, "Niko, Light of Hope"),
+  (doomsdayExcruciator, "Doomsday Excruciator"),
+  (nowhereToRun, "Nowhere to Run"),
+  (unableToScream, "Unable to Scream"),
+  (hauntwoodsShrieker, "Hauntwoods Shrieker"),
+  (paranormalAnalyst, "Paranormal Analyst"),
+  (twitchingDoll, "Twitching Doll"),
+  (unidentifiedHovership, "Unidentified Hovership"),
+  (reluctantRoleModel, "Reluctant Role Model"),
+  (ripSpawnHunter, "Rip, Spawn Hunter"),
+  (trialOfAgony, "Trial of Agony"),
+  (osseousSticktwister, "Osseous Sticktwister"),
+  (inquisitiveGlimmer, "Inquisitive Glimmer"),
+  (grievousWound, "Grievous Wound"),
+  (marvinMurderousMimic, "Marvin, Murderous Mimic"),
+  (fearOfMissingOut, "Fear of Missing Out"),
+  (ghostVacuum, "Ghost Vacuum")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := dollmakersShopPorcelainGallery; c.name == "Dollmaker's Shop" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Porcelain Gallery") && c.modellingError?.isNone) &&
+  (let c := centralElevatorPromisingStairs; c.name == "Central Elevator" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Promising Stairs") && c.modellingError?.isNone) &&
+  (let c := roaringFurnaceSteamingSauna; c.name == "Roaring Furnace" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Steaming Sauna") && c.modellingError?.isNone) &&
+  (let c := walkInClosetForgottenCellar; c.name == "Walk-In Closet" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Forgotten Cellar") && c.modellingError?.isNone) &&
+  (let c := mirrorRoomFracturedRealm; c.name == "Mirror Room" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Fractured Realm") && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

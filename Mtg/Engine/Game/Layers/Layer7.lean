@@ -1082,6 +1082,27 @@ def anyStaticRuleFor (g : Game) (o : GameObject)
   (if o.zone != .battlefield then checkSrc o else false) ||
     g.battlefield.any checkSrc
 
+/-- Whether an active static `ignoreHexproofAndWard` rule (e.g. Nowhere to Run)
+allows `target` to be targeted as though it didn't have hexproof or ward
+(without removing those keywords from `target`). -/
+def ignoresHexproofAndWard (g : Game) (target : GameObject) : Bool :=
+  target.isOnBattlefield &&
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.ignoreHexproofAndWard sc) =>
+        g.ruleScopeMatches src srcCtrl target outerScope? (.matching sc)
+      | _ => false
+
+/-- Whether an active static `cantBeTurnedFaceUp` rule (e.g. Unable to Scream)
+forbids `target` from being turned face up (CR 101.2 / 708.7). -/
+def cantBeTurnedFaceUp (g : Game) (target : GameObject) : Bool :=
+  target.isOnBattlefield &&
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantBeTurnedFaceUp rs) =>
+        g.ruleScopeMatches src srcCtrl target outerScope? rs
+      | _ => false
+
 /-- Whether `o` may attack any target as though it didn't have defender (CR 702.3b;
 Surveillance Phantasm; Ghalta the Immovable; High Alert). -/
 def mayAttackDespiteDefenderUnconditionally (g : Game) (o : GameObject) : Bool :=
@@ -1252,7 +1273,8 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
       | _ => acc) (0, 0) = (0, 0))
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
-      (src.attachedTo == some o.id → src.status.hone = 0)) :
+      (src.attachedTo == some o.id → src.status.hone = 0))
+    (hnotRoom : o.printed.isRoomCard = false := by decide) :
     let baseP := o.printed.powerValue.getD 0
     let baseT := o.printed.toughnessValue.getD 0
     let cN : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
@@ -1272,7 +1294,7 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
     g.snapshotPT o = if switchCnt % 2 == 1 then (preT, preP) else (preP, preT) := by
   have hbc : g.baseCard o = o.printed := by
     unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked
-    simp [hnoCopy, hfaceUp, hnotLki]
+    simp [hnoCopy, hfaceUp, hnotLki, hnotRoom]
   have hcda : ∀ recFn, g.cdaBasePTAux recFn #[] o =
       (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0) := by
     intro recFn

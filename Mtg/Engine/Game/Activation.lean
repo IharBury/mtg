@@ -212,7 +212,7 @@ def canActivate (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbilit
     (idx? : Option Nat := none) : Bool :=
   if o.status.faceDown && ab.isTurnFaceUp then
     let unmasked := g.unmaskedCopiableValues o
-    g.hasPriority p && o.isOnBattlefield && g.controlledBy o p &&
+    g.hasPriority p && o.isOnBattlefield && g.controlledBy o p && !g.cantBeTurnedFaceUp o &&
       (unmasked.morph.isSome ||
         (o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty))
   else
@@ -235,6 +235,8 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
       throw s!"{g.name o} is not on the battlefield"
     if !g.controlledBy o p then
       throw "You don't control that permanent"
+    if g.cantBeTurnedFaceUp o then
+      throw s!"{g.name o} can't be turned face up"
     let unmasked := g.unmaskedCopiableValues o
     let turnUpCost? : Option ManaCost :=
       if o.status.manifested && unmasked.types.contains .creature &&
@@ -477,6 +479,59 @@ def putCompanionIntoHand (g : Game) (p : PlayerId) : Except String Game := do
     (actor := some p) (cause := some cause)
   return (g'.change (.consecutivePasses 0)).logMsg
     s!"{pl.name} pays \{3} and puts companion {comp.name} into their hand (CR 702.139a)"
+
+/-- Whether `p` may currently perform the CR 116.2m special action to unlock the
+left (`rightDoor = false`) or right (`rightDoor = true`) locked door of Room `o`. -/
+def canUnlockDoor (g : Game) (p : PlayerId) (o : GameObject) (rightDoor : Bool) : Bool :=
+  g.hasPriority p && g.activePlayer == p &&
+    (g.step == .precombatMain || g.step == .postcombatMain) &&
+    g.stack.isEmpty && o.isOnBattlefield && !o.status.faceDown &&
+    g.controlledBy o p && (g.unlockDoorManaCost? p o rightDoor).isSome
+
+/-- Begin the CR 116.2m / 709.5 special action to pay the unlock cost and unlock
+a locked door of a Room permanent you control during your main phase with an
+empty stack. Doesn't use the stack and can't be responded to. -/
+def unlockDoor (g : Game) (p : PlayerId) (id : ObjectId) (rightDoor : Bool) :
+    Except String Game := do
+  if !g.hasPriority p then
+    throw "You don't have priority"
+  if g.activePlayer != p || (g.step != .precombatMain && g.step != .postcombatMain) || !g.stack.isEmpty then
+    throw "You can unlock a door only during your main phase while the stack is empty (CR 116.2m)"
+  let some o := g.findObject? id | throw "no such object"
+  if !o.isOnBattlefield then
+    throw s!"{g.name o} is not on the battlefield"
+  if o.status.faceDown then
+    throw s!"{g.name o} is face down"
+  if !g.controlledBy o p then
+    throw "You don't control that permanent"
+  let full := g.copiableValues o
+  if !full.isRoomCard then
+    throw s!"{g.name o} is not a Room"
+  let alreadyUnlocked := if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked
+  if alreadyUnlocked then
+    throw "That door is already unlocked (CR 709.5)"
+  let some cost := g.unlockDoorManaCost? p o rightDoor
+    | throw "That door has no payable unlock cost"
+  let doorName := (full.roomDoorCardDef? rightDoor).map (·.name) |>.getD "door"
+  let g := (g.pushProposalScope p (.unlockDoor rightDoor)).change (.consecutivePasses 0)
+  if cost.includesManaPayment then
+    let prop : ProposedSpell := {
+      caster := p
+      cost
+      spellId := o.id
+      sourceId := some o.id
+      original := o
+      originalSnapshot := g.snapshot o
+      kind := .unlockDoor rightDoor
+    }
+    if g.costHasLifePayableSymbol p cost then
+      return g.advanceProposalWindow .afterTargets (prop? := some prop)
+        (beginCastingLog? := some s!"{g.playerName p} begins unlocking {doorName} (CR 116.2m)")
+    else
+      let g := g.changes #[.pending (.activateManaAbilities p), .proposedSpell (some prop)]
+      return g.logMsg s!"{g.playerName p} may activate mana abilities to unlock {doorName} (CR 116.2m / 601.2g)"
+  else
+    return g.completeUnlockDoor p o.id rightDoor
 
 end Game
 end Mtg.Engine

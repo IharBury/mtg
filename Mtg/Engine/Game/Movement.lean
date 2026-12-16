@@ -135,6 +135,12 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     | .assimilate =>
       let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
       g' := addEff g' (.layered (.objects #[newId]) borgLayer .indefinite) baseCause
+    | .typeMod tm =>
+      let typeLayer : LayerEffect :=
+        .types tm.mode tm.types tm.subtypes tm.supertypes
+          tm.removeTypes tm.removeSubtypes tm.removeSupertypes
+          tm.removeAllCreatureTypes tm.removeAllLandTypes
+      g' := addEff g' (.layered (.objects #[newId]) typeLayer .indefinite) baseCause
     | _ => pure ()
   return g'
 
@@ -330,8 +336,12 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                 | .replacement cond? spec =>
                   if cond?.all (EvalExpr.evalCondition board env) then
                     spec.flatten.findSome? fun
-                      | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? cardPred =>
-                        if (includeTokens || !old.printed.isToken) &&
+                      | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? cardPred notControlledByYou =>
+                        let notCtrlOk :=
+                          !notControlledByYou ||
+                            !((old.zone == .battlefield || old.zone == .stack) &&
+                                board.controllerOf old == some srcCtrl)
+                        if (includeTokens || !old.printed.isToken) && notCtrlOk &&
                             EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner &&
                             (cardPred == .anyObject || EvalExpr.evalObjectPred board env (.live old) cardPred) then
                           some withCtr?
@@ -345,7 +355,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                   source := some src.id
                   controller := some srcCtrl
                   affectedPlayer := affected
-                  kind := .exileInsteadOfGraveyard (some old.id) false withCtr? }, none, false)
+                  kind := .exileInsteadOfGraveyard (some old.id) false withCtr? }, some src, false)
         -- CR 614.1c–d / 614.12: exile-if-not-cast replacement (Containment Priest,
         -- rulings 8452, 8482, 8483, 8504).
         -- Only checks permanents already on the battlefield before this entry (`bf`, excluding `old`).
@@ -469,11 +479,14 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileInsteadOfStackLeave tid =>
                 if (tid.isNone || tid == some old.id) && proposed.watches .wouldLeaveStack && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
-              | .exileInsteadOfGraveyard tid wolf _ =>
+              | .exileInsteadOfGraveyard tid wolf _ ownerOnly? includeTokens =>
                 if spec.id.kind != .exileInstantSorceryInstead &&
                     spec.id.kind != .untilEotExileIfDies &&
                     (tid.isNone || tid == some old.id) &&
-                    (match curDest with | .graveyard _ => true | _ => false) && curDest != .exile then
+                    (includeTokens || !old.printed.isToken) &&
+                    (match curDest with
+                     | .graveyard gyOwner => ownerOnly?.all (· == gyOwner)
+                     | _ => false) && curDest != .exile then
                   let srcObj := if wolf then spec.source.bind board.findObject? else none
                   specs := specs.push ({ spec with affectedPlayer := affected }, srcObj, false)
               | .exileIfLeavesBattlefield tid =>
@@ -493,7 +506,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
       (fun st chosen (spec, hSrc, isFinality) =>
         let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
         match spec.kind with
-        | .exileInsteadOfGraveyard _ _ withCtr? =>
+        | .exileInsteadOfGraveyard _ _ withCtr? _ _ =>
           let exCtrs :=
             match withCtr? with
             | some k => st.exileCounters.push k
@@ -676,6 +689,13 @@ private structure MoveArrivalResult where
   let castBackFace :=
     (targetZone == .stack && nightBack) ||
     (targetZone == .battlefield && old.zone == .stack && old.status.transformed)
+  -- CR 709.5d / 707.10: A Room permanent enters with its left or right unlocked
+  -- designation only if that half was cast as a spell. An uncast Room spell (including
+  -- a copy of a Room spell on the stack) enters with neither designation.
+  let isStackRoomEnter :=
+    targetZone == .battlefield && old.zone == .stack && !faceDown && printed.isRoomCard &&
+      !GameEvent.isUncastStackCopy g.events old.id && GameEvent.wasCast g.events old.id
+  let stackRoomRightDoor := isStackRoomEnter && old.printed.name != printed.name
   let baseStatus : Status :=
     if targetZone == .battlefield then
       { faceDown := faceDown
@@ -685,7 +705,9 @@ private structure MoveArrivalResult where
         attackingTarget := resolvedAttackTarget
         prepared := prepared
         transformed := castBackFace
-        bestowed := old.status.bestowed && attachedTo.isSome }
+        bestowed := old.status.bestowed && attachedTo.isSome
+        leftDoorUnlocked := isStackRoomEnter && !stackRoomRightDoor
+        rightDoorUnlocked := isStackRoomEnter && stackRoomRightDoor }
     else if targetZone == .stack then
       { faceDown := faceDown, transformed := castBackFace, bestowed := old.status.bestowed }
     else if targetZone == .exile then
@@ -1012,6 +1034,20 @@ private structure MoveArrivalResult where
       match g.findObject? newId with
       | some newObj =>
         g.logMsg s!"{g.nameWithToken newObj} enters with {arr.weaverBonus} additional +1/+1 counter(s)"
+      | none => g
+    else g
+  let g :=
+    if dest == .battlefield && old.zone == .stack && !arr.faceDown &&
+        arr.fresh.printed.isRoomCard then
+      match g.findObject? newId with
+      | some curObj =>
+        if curObj.isOnBattlefield && (g.copiableValues curObj).isRoomCard &&
+            (curObj.status.leftDoorUnlocked || curObj.status.rightDoorUnlocked) then
+          let rightDoor := curObj.status.rightDoorUnlocked && !curObj.status.leftDoorUnlocked
+          let fullyUnlocked := curObj.status.leftDoorUnlocked && curObj.status.rightDoorUnlocked
+          g.record (GameEvent.doorChanged g.turnNumber (g.snapshot curObj) rightDoor true
+            (fullyUnlocked := fullyUnlocked) (actor := g.controllerOf curObj) (cause := baseHappenedCause))
+        else g
       | none => g
     else g
   reconcileControlAfterTransitionWith preMove g localHooks (cause := some baseHappenedCause)

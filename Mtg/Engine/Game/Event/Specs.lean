@@ -257,9 +257,10 @@ inductive ReplacementKind where
   | exileInsteadOfStackLeave (object : Option ObjectId)
   /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
   | reboundExile (object : ObjectId) (controller : PlayerId)
-  /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger or putting a `withCounter?` counter on the exiled card). -/
+  /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger, putting a `withCounter?` counter on the exiled card, or restricting to `ownerOnly` / non-tokens). -/
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
       (withCounter? : Option CounterKind := none)
+      (ownerOnly : Option PlayerId := none) (includeTokens : Bool := true)
   /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; does not apply if countered). -/
   | exileSpellOnResolve (object : ObjectId) (withCounter? : Option CounterKind := none)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
@@ -415,6 +416,8 @@ inductive PreventionKind where
       (combatOnly : Bool := false) (nextTimeOnly : Bool := false)
       (controller : PlayerId) (reflexiveEffect : Effect)
       (chosenSourceId? : Option ObjectId := none)
+  /-- CR 615: Prevent damage to `player` and each opponent of `controller` mills that many cards (The Mindskinner). -/
+  | preventDamageMillEachOpponent (player : PlayerId) (controller : PlayerId)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -651,6 +654,9 @@ inductive PlayerRule where
   /-- This player may play cards (and lands when `landsAllowed`) from the top of their library
   (CR 601.3 / 305.1, e.g. Gwenom, Remorseless), optionally paying life equal to mana value instead of mana cost. -/
   | mayPlayFromTopLibrary (landsAllowed : Bool := true) (payLifeInsteadOfMana : Bool := false)
+  /-- This player may cast spells (and play lands when `landsAllowed`) from their graveyard
+  (CR 601.3 / 305.1, e.g. Forgotten Cellar). -/
+  | mayPlayFromGraveyard (landsAllowed : Bool := false)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/

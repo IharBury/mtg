@@ -368,6 +368,20 @@ open Mtg.Engine.OracleNorm
         else if !sLowNoThen.contains "with " then
           let dr : DelayedReturnSpec := .immediately tap retOwner atk
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
+    | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ _)) =>
+      -- `Niko, Light of Hope`: `"Exile <obj>. Shards you control become copies of it until the next end step. Return it to the battlefield under its owner's control at the beginning of the next end step."`
+      if hge2 : steps.size >= 2 then
+        let (vPrev?, prevEx) := steps[steps.size - 2]'(by omega)
+        match prevEx with
+        | .moveZone obj .exile .exile mods =>
+          if mods.delayedReturn?.isNone && (frontEndStep || sLowNoThen.contains "at the beginning of the next end step") then
+            let tap := sLowNoThen.contains " tapped"
+            let retOwner : DestOwnerSpec :=
+              if sLowNoThen.contains "under your control" then .controller
+              else .owner
+            let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
+            return some { st with steps := steps.set (steps.size - 2) (vPrev?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
+        | _ => pure ()
     | _ => pure ()
 
   -- `"If a <pred> enters this way, it enters tapped."` (`Silver Surfer, Cosmic Voyager`)
@@ -696,7 +710,7 @@ open Mtg.Engine.OracleNorm
           | _, _ => pure ()
         | _ => pure ()
 
-  -- `"It's/That creature is a <color/type/subtype> in addition to its other [colors and ]types[ and has no abilities]."` (`Xu-Ifit`, `Necromantic Selection`, `Liliana, Death's Majesty`)
+  -- `"It's/That creature is a <color/type/subtype> [in addition to its other [colors and ]types][ and has no abilities]."` (`Xu-Ifit`, `Necromantic Selection`, `Liliana, Death's Majesty`, `Enduring` cycle)
   if let some itsRest := (sl.dropPrefixLow? "it's ").orElse
       (fun _ => (sl.dropPrefixLow? "it is ").orElse
         (fun _ => (sl.dropPrefixLow? "that creature is ").orElse
@@ -706,16 +720,24 @@ open Mtg.Engine.OracleNorm
       match dropSuffixCI? itsRest " and has no abilities" with
       | some pre => (pre, true)
       | none => (itsRest, false)
-    let (tyPartOpt, addColors) : Option String × Bool :=
+    let (tyPartOpt, addColors, setTypesOnly) : Option String × Bool × Bool :=
       match dropSuffixCI? core0 " in addition to its other colors and types" with
-      | some p => (some p, true)
+      | some p => (some p, true, false)
       | none =>
         match dropSuffixCI? core0 " in addition to its other types and colors" with
-        | some p => (some p, true)
+        | some p => (some p, true, false)
         | none =>
           match dropSuffixCI? core0 " in addition to its other colors" with
-          | some p => (some p, true)
-          | none => (dropSuffixCI? core0 " in addition to its other types", false)
+          | some p => (some p, true, false)
+          | none =>
+            match dropSuffixCI? core0 " in addition to its other types" with
+            | some p => (some p, false, false)
+            | none =>
+              -- Pure type-setting sentence after battlefield return (`Enduring` cycle: `"It's an enchantment."`)
+              let coreLow := lower core0
+              if coreLow == "an enchantment" || coreLow == "an artifact" || coreLow == "a land" then
+                (some core0, false, true)
+              else (none, false, false)
     if let some tyPart0 := tyPartOpt then
       let tyPart := ((dropPrefixCI? tyPart0 "an ").orElse fun _ => dropPrefixCI? tyPart0 "a ") |>.getD tyPart0
       let mut tys : Array CardType := #[]
@@ -729,7 +751,8 @@ open Mtg.Engine.OracleNorm
         else ok := false
       if ok && (!tys.isEmpty || !subs.isEmpty || !cols.isColorless) then
         let tm? : Option TypeSetMod :=
-          if !tys.isEmpty || !subs.isEmpty then some { mode := .add, types := tys, subtypes := subs }
+          if !tys.isEmpty || !subs.isEmpty then
+            some { mode := if setTypesOnly then .set else .add, types := tys, subtypes := subs }
           else none
         let cm? : Option ColorSetMod :=
           if !cols.isColorless then some { mode := if addColors then .add else .set, colors := cols }
@@ -1182,6 +1205,15 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     if let some st' := tryFoldRestPlacement? steps sl st then return some st'
     if let some st' := tryFoldInlinePostStepB? qp steps hsteps v? prev sl st then return some st'
 
+    -- `"If <cond>, draw a card and repeat this process."` (`The Tale of Tamiyo`)
+    if let some ifRest := sl.dropPrefixLow? "if " then
+      if let some condStr := dropSuffixCI? ifRest ", draw a card and repeat this process" then
+        let (vLoop, ctx1) := ctx.allocLoopVar
+        let condCtx := { ctx1 with lastActionVar? := some vLoop }
+        if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
+          let stepBody : Instruction :=
+            .bind vLoop prev (.ifCond cond (.player (.drawCards .you (.const 1))) .noop)
+          return some { ctx := ctx1, steps := steps.set (steps.size - 1) (none, .repeatWhile cond vLoop stepBody false) (by omega), idx := idx + 1 }
     -- `"If <cond>, repeat this process."` (`Sphinx's Tutelage`, `Hoarder's Greed`)
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", repeat this process" then

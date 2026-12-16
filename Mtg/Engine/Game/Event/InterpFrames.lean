@@ -179,6 +179,7 @@ inductive PostStep where
   | exileOpponentLibrariesLoop (remainingOpps : Array PlayerId)
       (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
       (movedAnyForCur : Bool := false) (pendingId : Option ObjectId := none)
+      (keepCount : Nat := 1) (faceDown : Bool := false)
   /-- Log `msg` only if `cardId` arrived in `owner`'s graveyard (CR 614.6); also
   used for the CR 303.4g stack-Aura graveyard log. -/
   | logDiscardIfInGraveyard (cardId : ObjectId) (owner : PlayerId) (msg : String)
@@ -434,6 +435,11 @@ inductive InterpObjectsAction where
   | soulbondPairChosen (aId : ObjectId) (cause : EventCause)
   /-- Liliana of the Veil −6: `splitter` selected Pile 1 from `allPerms`; prompt `victim` to pick a pile to sacrifice. -/
   | lilianaSeparatePiles (splitter victim : PlayerId) (allPerms : Array ObjectId) (cause : EventCause)
+  /-- CR 701.62 Manifest Dread: chosen card from top two is manifested; the other goes to `player`'s graveyard. -/
+  | manifestDreadPick (player : PlayerId) (cTop cSecond : ObjectId)
+      (restQueue : Array PlayerId) (manifestedIds : Array ObjectId) (cause : EventCause)
+  /-- Trial of Agony: opponent chooses one of `(c0, c1)` to be dealt `dmg`; the other can't block this turn. -/
+  | trialOfAgonyPick (c0 c1 : ObjectId) (dmg : Nat) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -483,6 +489,31 @@ inductive MultiPlayerAfterBatch where
   | temptRing (controller : PlayerId)
   /-- Shuffle each searching player's library once after simultaneous battlefield entry (CR 701.23h / 701.23i). -/
   | shufflePlayers (players : Array PlayerId)
+deriving Inhabited, BEq
+
+/-- Additional interpreter continuation sub-frames (keeping `InterpCont` compact). -/
+inductive InterpContExt where
+  /-- CR 701.62 Manifest Dread loop across `queue`, accumulating manifested object IDs. -/
+  | manifestDreadStep (queue : Array PlayerId) (manifestedIds : Array ObjectId) (cause : EventCause)
+  /-- Pause-safe CR 701.62 step: after manifesting `manifestedFromId`, move `otherId?` into `player`'s graveyard. -/
+  | manifestDreadAfterManifest (player : PlayerId) (manifestedFromId : ObjectId)
+      (otherId? : Option ObjectId) (restQueue : Array PlayerId)
+      (manifestedIds : Array ObjectId) (cause : EventCause)
+  /-- Pause-safe CR 701.62 step: emit `GameEvent.manifestedDread` and continue `restQueue`. -/
+  | manifestDreadFinish (player : PlayerId) (manifestedFromId : ObjectId)
+      (otherId? : Option ObjectId) (restQueue : Array PlayerId)
+      (manifestedIds : Array ObjectId) (cause : EventCause)
+  /-- Osseous Sticktwister: iterate `opps` in APNAP order asking each to sacrifice a matching permanent,
+  discard a matching card, or decline; deliver `StepOutcome.players := didntAct`. -/
+  | eachMayDiscardOrSacrificeStep (cardPred permPred : ObjectPred) (opps : Array PlayerId)
+      (idx : Nat) (didntAct : Array PlayerId) (cause : EventCause)
+      (sacCands : Array ObjectId := #[]) (discCands : Array ObjectId := #[])
+      (chosen? : Option (Array ObjectId) := none)
+  /-- Room door lock/unlock choice: `options` are `(roomId, rightDoor, toUnlock)`. -/
+  | changeRoomDoorChoice (options : Array (ObjectId × Bool × Bool)) (cause : EventCause)
+      (chosenIdx? : Option Nat := none)
+  /-- Hauntwoods Shrieker: after revealing a face-down creature card, optionally turn it face up. -/
+  | revealAndMayTurnFaceUp (objId : ObjectId) (cause : EventCause) (answer? : Option Bool := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
@@ -828,6 +859,8 @@ inductive InterpCont where
   /-- Lim-Dûl's Vault finish continuation: after shuffling the rest of the library, put `topIds`
   back on top of `player`'s library in any order. -/
   | limDulsVaultTop (player : PlayerId) (topIds : Array ObjectId) (cause : EventCause)
+  /-- Extended interpreter continuation sub-frame (`InterpContExt`). -/
+  | ext (sub : InterpContExt)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

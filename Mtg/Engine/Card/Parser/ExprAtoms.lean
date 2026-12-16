@@ -190,6 +190,8 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
         some (.ownerOf .this)
       else if pre == "that object" || pre == "that creature" || pre == "that permanent" then
         some (.ownerOf .triggerSubject)
+      else if pre == "the exiled card" || pre == "exiled card" then
+        some (.ownerOf (.linkedExile .this))
       else none
     else none
 
@@ -287,8 +289,11 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   match s with
   | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this land" | "this planeswalker" | "this spell" | "this card" | "this token"
-  | "this saga" | "this case" | "this class" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
+  | "this saga" | "this case" | "this class" | "this room" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
   | "it" | "~" => some .this
+  | "a card you put into your graveyard this way" | "the card you put into your graveyard this way"
+  | "a card put into your graveyard this way" => some .manifestDreadGraveyard
+  | "those exiled cards" => some .costPaidObjects
   | "the permanent that granted this ability" | "the source that granted this ability" => some .grantor
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)

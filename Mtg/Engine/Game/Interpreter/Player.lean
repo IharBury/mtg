@@ -1047,7 +1047,8 @@ def promptInspectTakeMatching (g : Game) (chooser : PlayerId)
     (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
     (distinctNames : Bool := false)
     (maxTotalManaValue? : Option Nat := none)
-    (attachEquipmentTo? : Option ObjectExpr := none) :
+    (attachEquipmentTo? : Option ObjectExpr := none)
+    (distinctPowers : Bool := false) :
     Game × Option StepOutcome × Array InterpCont :=
   let loEff := min lo eligible.size
   let hiEff := min hi eligible.size
@@ -1106,6 +1107,8 @@ def promptInspectTakeMatching (g : Game) (chooser : PlayerId)
       s!"{g.playerName chooser} chooses card(s) from among them"
   let defaultPick : ObjectChoiceDefault :=
     if mods.mayTransformOnEnter && canDecline then .decline
+    else if distinctPowers then .distinctPowers hiEff
+    else if distinctNames then .distinctNames hiEff
     else if anyNum then .all
     else .first (if loEff > 0 then loEff else hiEff)
   (g.beginResolutionChoice chooser
@@ -1116,6 +1119,7 @@ def promptInspectTakeMatching (g : Game) (chooser : PlayerId)
       defaultPick
       action := .resumeInterp
       autoResolveOnSingle := loEff > 0 && loEff == hiEff
+      distinctPowers := distinctPowers
     })
     logMsg,
    none,
@@ -1405,11 +1409,12 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let (lo, hi) := evalInterpCountRange g env cnt
     let eligible := allHits.filter fun id =>
       (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
-    let (distinctNames, maxTotalMv?) : Bool × Option Nat :=
+    let (distinctNames, distinctPowers, maxTotalMv?) : Bool × Bool × Option Nat :=
       match groupConstraint? with
-      | some .distinctNames => (true, none)
-      | some (.totalManaValueAtMost capExpr) => (false, some (EvalExpr.evalValue g env capExpr).toNat)
-      | _ => (false, none)
+      | some .distinctNames => (true, false, none)
+      | some .distinctPowers => (false, true, none)
+      | some (.totalManaValueAtMost capExpr) => (false, false, some (EvalExpr.evalValue g env capExpr).toNat)
+      | _ => (false, false, none)
     let attachExpr? := attachEqPred?.map (.inZones .battlefield ·)
     let finishOrSecond (g0 : Game) (skipIds : Array ObjectId) (moveCs : Array InterpCont) :
         Game × Option StepOutcome × Array InterpCont :=
@@ -1439,7 +1444,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | none => (g, none, restContsFor #[])
       | some chooser =>
         promptInspectTakeMatching g chooser ownersLooked eligible lo hi dest mods rest
-          effCause revealTaken secondTake? splitDest? distinctNames maxTotalMv? attachExpr?
+          effCause revealTaken secondTake? splitDest? distinctNames maxTotalMv? attachExpr? distinctPowers
   | .excludeOneThenCast excludeChooserExpr castPerm =>
     let liveHits := allHits.filter fun id => (g.findObject? id).any (·.zone == .exile)
     if liveHits.isEmpty then
@@ -1723,11 +1728,12 @@ any leftover cards via `rest`. -/
   let (lo, hi) := evalInterpCountRange g env cnt
   let eligible := looked.filter fun id =>
     (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
-  let (distinctNames, maxTotalMv?) : Bool × Option Nat :=
+  let (distinctNames, distinctPowers, maxTotalMv?) : Bool × Bool × Option Nat :=
     match groupConstraint? with
-    | some .distinctNames => (true, none)
-    | some (.totalManaValueAtMost capExpr) => (false, some (EvalExpr.evalValue g env capExpr).toNat)
-    | _ => (false, none)
+    | some .distinctNames => (true, false, none)
+    | some .distinctPowers => (false, true, none)
+    | some (.totalManaValueAtMost capExpr) => (false, false, some (EvalExpr.evalValue g env capExpr).toNat)
+    | _ => (false, false, none)
   let attachExpr? := attachEqPred?.map (.inZones .battlefield ·)
   let isLandFilter : Bool :=
     filter == .hasType .land || filter == .all #[.hasType .land, .isKind .card]
@@ -1767,7 +1773,7 @@ any leftover cards via `rest`. -/
     match chooser? with
     | some chooser =>
       promptInspectTakeMatching g chooser #[(p, looked)] eligible lo hi dest mods rest
-        cause revealTaken secondTake? splitDest? distinctNames maxTotalMv? attachExpr?
+        cause revealTaken secondTake? splitDest? distinctNames maxTotalMv? attachExpr? distinctPowers
     | none =>
       let g :=
         if rest == .leaveInPlace then g
@@ -2003,10 +2009,14 @@ any leftover cards via `rest`. -/
             g.millThenChooseForHand p n (fun o => EvalExpr.evalObjectPred g env (.live o) filter) hi (lo > 0) (types := types)
         | _ => g.mill p n (cause := some cause)
       (g, none, #[])
-  | .allButBottom whoExpr =>
+  | .allButBottom whoExpr keepCount =>
+    let faceDown : Bool :=
+      match spec.action with
+      | .moveAll _ mods => mods.enterFaceDown
+      | _ => false
     let pids := EvalExpr.evalPlayer g env whoExpr
     let g := g.withBatch (some cause) fun g =>
-      g.exileOpponentLibrariesLoop pids
+      g.exileOpponentLibrariesLoop pids (keepCount := keepCount) (faceDown := faceDown)
     (g, none, #[])
   | .outsideTheGame whoExpr _ =>
     match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
@@ -3268,6 +3278,53 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, none, #[])
     else
       (g, none, #[.killingWaveStep xLife entries 0 #[] #[] cause])
+  | .manifestDread whoExpr timesExpr =>
+    let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let times := (EvalExpr.evalValue g env timesExpr).toNat
+    if pids.isEmpty || times == 0 then
+      (g, some { objects := #[], movedCount := 0, succeeded := false }, #[])
+    else
+      let queue : Array PlayerId :=
+        pids.foldl (fun acc p => acc ++ Array.replicate times p) #[]
+      (g, none, #[.ext (.manifestDreadStep queue #[] cause)])
+  | .opponentPicksOneOfTwoTargets dmgExpr =>
+    let live := (resolveLiveObjects g env (.target 0)).filter (fun o => o.isOnBattlefield && g.isCreature o)
+    let dmg := (EvalExpr.evalValue g env dmgExpr).toNat
+    match live[0]?, live[1]? with
+    | none, _ =>
+      (g, none, #[])
+    | some target, none =>
+      let srcObj? := ctx.sourceId.bind g.findObject?
+      let srcSnap? := (srcObj?.map g.snapshot).orElse (fun _ => ctx.sourceSnapshot)
+      let srcName := (srcObj?.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "it"
+      let g1 :=
+        if dmg > 0 then
+          g.dealDamageFrom srcName target (Int.ofNat dmg)
+            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+        else g
+      (g1, none, #[])
+    | some c0, some c1 =>
+      let chooser := ((g.controllerOf c0).filter g.stillInGame).getD ctx.controller
+      if !g.stillInGame chooser then
+        (g, none, #[])
+      else
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := #[c0.id, c1.id]
+            prompt := s!"choose a creature to be dealt {dmg} damage (the other can't block this turn)"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName chooser} chooses a creature to be dealt {dmg} damage"
+        (g1, none, #[.onObjectsChoice (.trialOfAgonyPick c0.id c1.id dmg cause)])
+  | .eachMayDiscardOrSacrifice playersFilter cardPred permPred =>
+    let opps := (EvalExpr.evalPlayerFilter g env playersFilter).filter g.stillInGame
+    if opps.isEmpty then
+      (g, some { players := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.eachMayDiscardOrSacrificeStep cardPred permPred opps 0 #[] cause)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

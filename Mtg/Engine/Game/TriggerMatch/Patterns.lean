@@ -189,6 +189,7 @@ structure BatchEventMask where
   hasStackResolve : Bool := false
   hasTriggered : Bool := false
   hasTurnedFaceUp : Bool := false
+  hasDoorChange : Bool := false
   hasManaSpent : Bool := false
 
 @[noinline] private def BatchEventMask.addZoneChange (m : BatchEventMask) :
@@ -235,6 +236,7 @@ structure BatchEventMask where
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
+  | .doorChanged .. => { m with hasDoorChange := true }
   | _ => m
 
 @[noinline] private def BatchEventMask.addRuleChange (m : BatchEventMask) :
@@ -259,7 +261,8 @@ structure BatchEventMask where
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
-  | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
+  | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
+  | .player (.manifestedDread ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
@@ -295,7 +298,8 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .becomesTapped .. | .saddlesOrCrews .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .transformsInto .. => m.hasTransform
-  | .turnedFaceUp _ => m.hasTurnedFaceUp
+  | .turnedFaceUp _ _ => m.hasTurnedFaceUp
+  | .unlockThisDoor | .fullyUnlockRoom _ => m.hasDoorChange
   | .attacksInBand .. => m.hasAttack
   | .paysTax .. => m.hasManaSpent
   | .playLandOrCastSpell _ => m.hasPlayLand || m.hasCast
@@ -1123,13 +1127,27 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
     match pat, e.change with
-    | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk?,
+    | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk? firstTimeEachTurn,
         .rules (.combat (.attackersDeclared _ decls)) =>
       let allAttacking := post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)
+      let declaredCountThisTurn (oid : ObjectId) : Nat :=
+        let (lo, hi) := post.turnEventRange post.turnNumber
+        let hi' := min hi post.events.size
+        Id.run do
+          let mut cnt : Nat := 0
+          for h : i in [lo:hi'] do
+            let ev := post.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi post.events.size))
+            if ev.turn == post.turnNumber then
+              if let .rules (.combat (.attackersDeclared _ ds)) := ev.change then
+                if ds.any (fun (eo', _) => eo'.id == some oid) then
+                  cnt := cnt + 1
+          return cnt
       let matched : Array (GameObject × AttackTarget) :=
         decls.filterMap fun (eo, tgt) =>
           let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
-          if post.evalTriggerPred src srcCtrl aObj attPred (matchCtx? := matchCtx?) && attackTargetMatches tgt tgtFilter then
+          if post.evalTriggerPred src srcCtrl aObj attPred (matchCtx? := matchCtx?) &&
+              attackTargetMatches tgt tgtFilter &&
+              (!firstTimeEachTurn || declaredCountThisTurn aObj.id == 1) then
             let aloneOk :=
               if !alone then true
               else
@@ -1773,6 +1791,11 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
     | .playerAction who .winCoinFlip, .rules (.player (.coinFlipped p true)) =>
       if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .manifestDread, .rules (.player (.manifestedDread p _ gyId?)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        let gyObj? := gyId?.bind post.findObject?
+        let gyIds := match gyId? with | some gid => #[gid] | none => #[]
+        hits := hits.push { eventIdx := eIdx, cause := gyObj?, causeIds := gyIds, causeController := some p, groupPlayer? := some p }
     | .stepBegins step whoseTurn firstOnly, .rules (.turn (.stepBegan evStep ap)) =>
       if evStep == step then
         let seatOk : Bool :=
@@ -1895,7 +1918,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .playerAction .. | .bend .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)
-  | .turnedFaceUp subjPred =>
+  | .turnedFaceUp subjPred actor? =>
     let hits : Array TriggerMatchPayload := Id.run do
       let mut out : Array TriggerMatchPayload := #[]
       for h : ei in [0:batch.size] do
@@ -1905,11 +1928,63 @@ applying `ab.grouping` for families that do not self-aggregate. -/
           let matchesSubj :=
             if subjPred == .sameAs .this then eo.id == some src.id
             else post.evalTriggerPred src srcCtrl obj subjPred (matchCtx? := matchCtx?)
-          if matchesSubj then
+          let effActor? := (e.cause?.bind EventCause.actor?).orElse (fun _ => eo.controller.orElse (fun _ => post.controllerOf obj))
+          let actorOk :=
+            match actor? with
+            | none => true
+            | some pf =>
+              effActor?.any (post.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?))
+          if matchesSubj && actorOk then
             out := out.push {
               eventIdx := ei
               cause := some obj
-              causeController := eo.controller.orElse (fun _ => post.controllerOf obj)
+              causeController := effActor?
+              groupSourceId? := eo.id
+            }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .unlockThisDoor =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.permanent (.doorChanged eo rightDoor true _ evActor?)) := e.change then
+          if eo.id == some src.id then
+            let full := post.copiableValues src
+            let doorHasAb : Bool :=
+              if full.isRoomCard then
+                match full.roomDoorCardDef? rightDoor with
+                | some doorCard =>
+                  let tcs := post.evalLayer3 src
+                  let doorTrigs :=
+                    if tcs.isEmpty then doorCard.triggeredAbilities
+                    else doorCard.triggeredAbilities.map (TextChange.applyTriggeredAbility tcs)
+                  doorTrigs.contains ab
+                | none => false
+              else true
+            if doorHasAb then
+              let obj := findTriggerEventObj post eo
+              out := out.push {
+                eventIdx := ei
+                cause := some obj
+                causeController := evActor?.orElse (fun _ => eo.controller.orElse (fun _ => post.controllerOf obj))
+                groupSourceId? := eo.id
+              }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .fullyUnlockRoom who =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.permanent (.doorChanged eo _ true true evActor?)) := e.change then
+          let obj := findTriggerEventObj post eo
+          let effActor? := evActor?.orElse (fun _ => eo.controller.orElse (fun _ => post.controllerOf obj))
+          if effActor?.any (post.matchTriggerPlayerFilter src srcCtrl who · (matchCtx? := matchCtx?)) then
+            out := out.push {
+              eventIdx := ei
+              cause := some obj
+              causeController := effActor?
               groupSourceId? := eo.id
             }
       return out

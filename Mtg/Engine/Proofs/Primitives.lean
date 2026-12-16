@@ -302,7 +302,8 @@ private def counterKindOfIdx : Nat → CounterKind
   | 74 => .feeding | 75 => .bait | 76 => .divinity | 77 => .fellowship
   | 78 => .incubation | 79 => .revival | 80 => .stash | 81 => .wish
   | 82 => .minusTwoMinusOne | 83 => .level | 84 => .soot | 85 => .primeval
-  | 86 => .basePowerFour | 87 => .baseToughnessFour | 88 => .milk | _ => .release
+  | 86 => .basePowerFour | 87 => .baseToughnessFour | 88 => .milk | 89 => .release
+  | 90 => .possession | 91 => .rev | _ => .nest
 
 private theorem counterKindOfIdx_ctorIdx (k : CounterKind) :
     counterKindOfIdx k.ctorIdx = k := by

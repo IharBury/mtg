@@ -119,6 +119,29 @@ open Mtg.Engine.OracleNorm
           return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .library combinedPred true
             (enterCounter? := enterCtr?) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
 
+  -- `Valgavoth, Terror Eater`: during your turn, play cards exiled with ~ paying life equal to MV instead of mana cost
+  if ((cond? == some .isYourTurn &&
+        (bSl.startsWithLow "you may play cards exiled with " ||
+         bSl.startsWithLow "you may play cards from among cards exiled with ")) ||
+       bSl.startsWithLow "during your turn, you may play cards exiled with " ||
+       bSl.startsWithLow "during your turn, you may play cards from among cards exiled with ") &&
+      bSl.low.contains "pay life equal to its mana value rather than pay its mana cost" then
+    let outCond? := if cond? == some .isYourTurn then none else cond?
+    return some #[.ruleModifying outCond? (.play (.mayPlayFrom .you .exile .anyObject
+      (landsAllowed := true) (linkedExile := true) (duringYourTurnOnly := true)
+      (payLifeInsteadOfMana := true)))]
+
+  -- `Undead Sprinter` (printed conditional form): `As long as <cond>, you may cast this card from your graveyard. If you do, it enters with <ctr> on it.`
+  if (bSl.startsWithLow "you may cast this card from your graveyard." ||
+      bSl.startsWithLow "you may cast this permanent from your graveyard.") && cond?.isSome then
+    let ctrKind? : Option CounterKind :=
+      if bSl.low.contains "+1/+1 counter" then some .plusOnePlusOne
+      else if bSl.low.contains "finality counter" then some .finality
+      else none
+    if ctrKind?.isSome then
+      return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false
+        (enterCounter? := ctrKind?) (thisCardOnly := true)))]
+
   -- `Azula, Cunning Usurper`: during your turn, cast exiled cards as though flash + mana of any type
   if ((cond? == some .isYourTurn && bSl.startsWithLow "you may cast cards exiled with ") ||
       bSl.startsWithLow "during your turn, you may cast cards exiled with ") &&
@@ -1179,6 +1202,14 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some nStr := b1Sl.dropPrefixLow? "your maximum hand size is " then
     if let some n := parseNatWord? nStr then
       return some #[.ruleModifying cond? (.player (.maxHandSize .you (some n)))]
+  if let some (whoPart, valStr0) := b1Sl.splitFirstLow? " maximum hand size is " then
+    let whoClean := (dropSuffixCI? whoPart "'s").getD whoPart
+    let who? : Option PlayerFilter :=
+      if lower whoClean == "your" || lower whoClean == "you" then some .you
+      else parsePlayerFilter? whoClean
+    let valStr := (dropPrefixCI? valStr0 "equal to ").getD valStr0
+    if let (some who, some v) := (who?, parseValueExpr valStr) then
+      return some #[.ruleModifying cond? (.player (.maxHandSizeExpr who v))]
   if let some r := b1Sl.dropPrefixLow? "if a triggered ability of " then
     if let some (scopeStr, _) := (splitFirstUnquotedCI? r " triggers, that ability triggers an additional time").orElse
         (fun _ => splitFirstUnquotedCI? r " triggers, it triggers an additional time") then
@@ -1327,6 +1358,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         .ruleModifying cond? (.game (.cantBecomeUntapped subj)),
         .ruleModifying cond? (.game (.cantHaveCountersPutOn scope none))
       ]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't be turned face up" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.game (.cantBeTurnedFaceUp subj))]
   if let some subjStr := b1Sl.dropSuffixLow? " can't become untapped" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.game (.cantBecomeUntapped subj))]
@@ -1990,6 +2024,9 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- `Maskwood Nexus`: `"Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
   if normSl.low == "creatures you control are every creature type. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
     return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addAllCreatureTypes]
+  -- `Leyline of Transformation`: `"Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
+  if normSl.low == "creatures you control are the chosen type in addition to their other types. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
+    return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addChosenCreatureType]
   -- `Duplicant`: `"As long as a card exiled with this creature is a creature card, this creature has the power, toughness, and creature types of the last creature card exiled with it. It's still a Shapeshifter."`
   if normSl.low.contains "has the power, toughness, and creature types of the last creature card exiled with it" then
     if let some (_, afterEx) := normSl.splitFirstLow? "has the power, toughness, and creature types of the last creature card exiled with it" then
@@ -2063,6 +2100,22 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 3f. Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements)
   if let some sas := parseExtendedReplacementStatic? qp cond? normSl b1Sl cardName then
     return some sas
+
+  -- 3f2. Conditional board/replacement statics (`"As long as <cond>, if a source you control would deal noncombat damage, ..."`)
+  if let some c := cond? then
+    if let some sas := parseStaticBoardReplRules body1 b1Sl cardName then
+      if !sas.isEmpty then
+        let attachC : StaticAbility → StaticAbility
+          | .continuous none sc m => .continuous (some c) sc m
+          | .continuous (some c0) sc m => .continuous (Condition.andAll #[c, c0]) sc m
+          | .ruleModifying none r => .ruleModifying (some c) r
+          | .ruleModifying (some c0) r => .ruleModifying (Condition.andAll #[c, c0]) r
+          | .costModifier none t m => .costModifier (some c) t m
+          | .costModifier (some c0) t m => .costModifier (Condition.andAll #[c, c0]) t m
+          | .replacement none s => .replacement (some c) s
+          | .replacement (some c0) s => .replacement (Condition.andAll #[c, c0]) s
+          | other => other
+        return some (sas.map attachC)
 
   -- 3g–4. Paired hexproof, graveyard-ability copy, general continuous mod, novel fallback
   if let some sas := parseContinuousTailStatic? qp cond? normSl b1Sl body1 cardName then
