@@ -98,7 +98,7 @@ def beginSurveil (g : Game) (p : PlayerId) (n : Nat) : Game :=
 
 /-- Start fatesealing `n` on a chosen opponent `opp`'s library during resolution
 (CR 701.29a). Requires `p` and `opp` still in game, `opp` an opponent of `p`
-(CR 102.2 / 102.3 / 810.5), and `n > 0`; otherwise does nothing. -/
+(CR 102.1 / 102.2 / 102.3 / 104.5 / 800.4), and `n > 0`; otherwise does nothing. -/
 def beginFatesealWithOpponent (g : Game) (p opp : PlayerId) (n : Nat) : Game :=
   g.withContinuationFrame fun g =>
     if !g.stillInGame p || !g.stillInGame opp || opp == p || g.areTeammates p opp then g

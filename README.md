@@ -1898,10 +1898,13 @@ The first slice of the engine models the two-player game:
   selection (CR 115.10a, bypassing opponent Hexproof CR 702.11c and not
   committing a crime CR 700.13) auto-selecting a sole opponent and prompting
   across multiple living opponents in 3-player FFA and Two-Headed Giant while
-  excluding self and teammates (CR 102.2 / 102.3 / 810.5); arbitrary top/bottom
+  excluding self (CR 102.2) and teammates (CR 102.3), with each fateseal
+  looking at one player's non-shared library (CR 810.5); arbitrary top/bottom
   ordering of the top `min N opponent.library.size` cards preserving untouched
-  lower cards, other libraries, and CR 400.7 object identities; `Fateseal 0` /
-  negative `X` clamping (CR 107.1b) and empty-library boundaries; CR 605.1a
+  lower cards, other libraries, and CR 400.7 object identities; negative `X`
+  clamping to `0` (CR 107.1b), `Fateseal 0` as a log-only no-op (no prompt or
+  event, consistent with scry 0 under CR 701.22b), and empty-library
+  boundaries; CR 605.1a
   mana-ability compatibility (`movesToOrFromLibrary = false`); Scry/Surveil
   separation; *Spin into Myth* self-vs-opponent tuck, fizzle (CR 608.2b), and
   3-player FFA different-opponent ruling; *Mesmeric Sliver* self-trigger,

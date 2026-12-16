@@ -31,8 +31,9 @@ covering **CR 701.29** (sole subrule **CR 701.29a**):
    - Oversized `N > library.size` clamping (`Fateseal 3` on 1-card and 2-card libraries)
    - Empty opponent library (`count = 0, asked = 2`): no interactive prompt, emits
      `PlayerEvent.fatesealed` with `lookedAt = 0, asked = 2`, no empty-library loss
-   - `Fateseal 0` and negative dynamic `X` clamped to `0` (CR 107.1b): no prompt and
-     no `PlayerEvent.fatesealed`
+   - Negative dynamic `X` clamped to `0` (CR 107.1b), and `Fateseal 0` as a
+     log-only no-op (no prompt and no `PlayerEvent.fatesealed`, consistent with
+     scry 0 under CR 701.22b)
    - Validation rejections: wrong player, duplicate card IDs, non-permutation / wrong
      library card IDs, and cross-verb errors (`scry`/`surveil` during `Pending.fateseal`,
      `fateseal` during `Pending.scry`/`Pending.surveil`/`.none`)
@@ -57,8 +58,10 @@ covering **CR 701.29** (sole subrule **CR 701.29a**):
      opponent with an empty library, APNAP `"Each player fateseals 1."` (CR 101.4),
      CR 800.4a opponent departure during `fatesealOpponent` and during `Pending.fateseal`,
      and CR 800.4a actor departure during `Pending.fateseal`
-   - Two-Headed Giant (CR 102.3 / 810.5): teammate excluded from `fatesealOpponent`;
-     fatesealing one opposing head leaves the other head's and teammate's libraries intact
+   - Two-Headed Giant: teammate excluded from `fatesealOpponent` (CR 102.3);
+     each fateseal looks at one player's library since libraries are not a shared
+     team resource (CR 810.5), leaving the other opposing head's and teammate's
+     libraries intact
    - CR 724.5 controlling another player (*Mindslaver*): controller decides opponent's
      fateseal and controlled player is rejected
    - `Agent.choose` handling both `OptionChoiceKind.fatesealOpponent` and `Pending.fateseal`
@@ -629,7 +632,7 @@ private def fsCardE : CardDef := parseOracleCard! "Epsilon Card\n{G}\nCreature â
   --     (iii) actor ap3 leaves during `Pending.fateseal ap3 opp2` -> clears cleanly!
   let gLeaveActorFs := mustApply g3pChooseOpp2 ap3 .concede
   let leaveActorFsOk := gLeaveActorFs.pending == .none && !gLeaveActorFs.over
-  -- (e) Two-Headed Giant (CR 102.3 / 810.5): teammate excluded, only opposing heads eligible
+  -- (e) Two-Headed Giant: teammate excluded (CR 102.3); libraries are per-player, not shared (CR 810.5)
   let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
   let p0 := g2h0.activePlayer
   let g2h0 := fsEveryColor g2h0 p0 6

@@ -4228,6 +4228,19 @@ def fatesealIdNamed (name : String) : String :=
   match scryLookBlock fatesealBearsGiant (some ⟨1⟩) with
   | some b => Tests.mentions b "is fatesealing 2" && !Tests.mentions b "Grizzly Bears"
   | none => false
+-- CR 724.5: When P0 controls P1 during P1's fateseal, rejecting P1 names the controlling player P0
+#guard
+  let gCtrl := (Tests.afterDraw.createEffect (.playerControl ⟨0⟩ ⟨1⟩)).beginFateseal ⟨1⟩ 2
+  let rejOk :=
+    match applyFateseal gCtrl ⟨1⟩ [] with
+    | .error e =>
+      e == s!"{(gCtrl.player ⟨0⟩).name} controls {(gCtrl.player ⟨1⟩).name} and makes their choices (CR 724.5)"
+    | .ok _ => false
+  let allowOk :=
+    match applyFateseal gCtrl ⟨0⟩ [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  rejOk && allowOk
 
 
 #guard

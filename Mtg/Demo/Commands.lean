@@ -707,7 +707,11 @@ def applyLibraryPileLook (g : Game) (p : PlayerId) (tokens : List String)
     | .surveil => "surveil"
     | .fateseal => "fateseal"
   if !g.decidesFor p q then
-    throw s!"Only {g.playerName q} may {verb}"
+    match g.controllingPlayerOf? q with
+    | some ctrl =>
+      throw s!"{g.playerName ctrl} controls {g.playerName q} and makes their choices (CR 724.5)"
+    | none =>
+      throw s!"Only {g.playerName q} may {verb}"
   let usage :=
     match kind with
     | .scry => scryUsage

@@ -22,7 +22,7 @@ library in any order and the rest on top of that library in any order."*):
     `false` because fateseal reorders within a library without moving cards to or
     from it (CR 605.1a).
   - `fateseal_doesNothing_false`: `Instruction.doesNothing` returns `false`.
-- **CR 102.2–102.3 / CR 800.4a / CR 810.5 Opponent Eligibility (`Game.livingOpponents`)**:
+- **CR 102.1–102.3 / CR 104.5 / CR 800.4 Opponent Eligibility (`Game.livingOpponents`)**:
   - `fateseal_mem_livingOpponents_iff`: exact biconditional characterizing eligible opponents.
   - `self_not_mem_livingOpponents`, `teammate_not_mem_livingOpponents`,
     `departed_not_mem_livingOpponents`.
@@ -142,9 +142,9 @@ theorem fateseal_doesNothing_false (who : PlayerExpr) (amt : ValueExpr) :
 
 namespace Game
 
-/-! ### 2. CR 102.2–102.3 / CR 800.4a / CR 810.5 Opponent Eligibility -/
+/-! ### 2. CR 102.1–102.3 / CR 104.5 / CR 800.4 Opponent Eligibility -/
 
-/-- Exact membership characterization of `Game.livingOpponents` (CR 102.2 / 102.3 / 800.4a / 810.5). -/
+/-- Exact membership characterization of `Game.livingOpponents` (CR 102.1 / 102.2 / 102.3 / 104.5 / 800.4). -/
 theorem fateseal_mem_livingOpponents_iff (g : Game) (p : PlayerId) (pl : Player) :
     pl ∈ g.livingOpponents p ↔
       pl ∈ g.players ∧ !pl.lost = true ∧ !pl.leftTheGame = true ∧
@@ -163,7 +163,7 @@ theorem self_not_mem_livingOpponents (g : Game) (p : PlayerId) (pl : Player) (hi
   intro hmem
   exact ((fateseal_mem_livingOpponents_iff g p pl).mp hmem).2.2.2.1 hid
 
-/-- CR 102.3 / 810.5: A Two-Headed Giant teammate is never an opponent. -/
+/-- CR 102.3: A Two-Headed Giant teammate is never an opponent. -/
 theorem teammate_not_mem_livingOpponents (g : Game) (p : PlayerId) (pl : Player)
     (ht : g.areTeammates p pl.id = true) :
     pl ∉ g.livingOpponents p := by
@@ -172,7 +172,7 @@ theorem teammate_not_mem_livingOpponents (g : Game) (p : PlayerId) (pl : Player)
   rw [ht] at hnt
   cases hnt
 
-/-- CR 800.4a: A player who has lost or left the game is excluded from `livingOpponents`. -/
+/-- CR 102.1 / 104.5 / 800.4: A player who has lost or left the game is excluded from `livingOpponents`. -/
 theorem departed_not_mem_livingOpponents (g : Game) (p : PlayerId) (pl : Player)
     (hdead : pl.lost = true ∨ pl.leftTheGame = true) :
     pl ∉ g.livingOpponents p := by
