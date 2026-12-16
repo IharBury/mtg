@@ -741,5 +741,82 @@ theorem isCopyObject_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
       g.isCopyObject o := by
   rfl
 
+/-! ### Composable Tier-A Suspect Copiable-Value Independence Lemmas (CR 701.60b) -/
+
+private theorem objectEntryTimestamp_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.objectEntryTimestamp { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.objectEntryTimestamp o := by
+  unfold objectEntryTimestamp
+  cases o.isLkiSnapshot
+  · cases g.findObject? o.id <;> rfl
+  · rfl
+
+private theorem evalLayer1CopyChain_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) (ignoreDurationFor : Array EffectId := #[]) :
+    g.evalLayer1CopyChain
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } }
+        ignoreDurationFor =
+      g.evalLayer1CopyChain o ignoreDurationFor := by
+  rfl
+
+/-- CR 701.60b / CR 613.2a / CR 707.2: Toggling `o.status.suspected` and
+`o.status.suspectedEventIdx` leaves Layer 1a unmasked copiable values and timestamp unchanged. -/
+theorem unmaskedCopiableValuesWithTs_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.unmaskedCopiableValuesWithTs
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.unmaskedCopiableValuesWithTs o := by
+  unfold unmaskedCopiableValuesWithTs
+  rw [objectEntryTimestamp_suspected_indep]
+  rfl
+
+/-- CR 701.60b / CR 613.2a / CR 707.2: Toggling `o.status.suspected` and
+`o.status.suspectedEventIdx` leaves Layer 1a unmasked copiable values unchanged. -/
+theorem unmaskedCopiableValues_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.unmaskedCopiableValues
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.unmaskedCopiableValues o := by
+  rfl
+
+/-- CR 701.60b / CR 613.2a–c / CR 707.2: Toggling `o.status.suspected` and
+`o.status.suspectedEventIdx` leaves Layer 1 copiable values (including Layer 1b face-down masking)
+and timestamp unchanged. -/
+theorem copiableValuesWithTs_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.copiableValuesWithTs
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.copiableValuesWithTs o := by
+  unfold copiableValuesWithTs
+  rw [objectEntryTimestamp_suspected_indep, unmaskedCopiableValuesWithTs_suspected_indep]
+  rfl
+
+/-- CR 701.60b / CR 613.2a–c / CR 707.2: Toggling `o.status.suspected` and
+`o.status.suspectedEventIdx` leaves Layer 1 copiable values unchanged. -/
+theorem copiableValues_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.copiableValues
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.copiableValues o := by
+  rfl
+
+/-- CR 701.60b / CR 613.2a / CR 707.2: Toggling `o.status.suspected` and
+`o.status.suspectedEventIdx` leaves `activeLayer1CopyChain` and `isCopyObject` unchanged. -/
+theorem activeLayer1CopyChain_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) (ignoreDurationFor : Array EffectId := #[]) :
+    g.activeLayer1CopyChain
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } }
+        ignoreDurationFor =
+      g.activeLayer1CopyChain o ignoreDurationFor := by
+  rfl
+
+theorem isCopyObject_suspected_indep (g : Game) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.isCopyObject
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.isCopyObject o := by
+  rfl
+
 end Game
 end Mtg.Engine

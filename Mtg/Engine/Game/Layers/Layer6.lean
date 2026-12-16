@@ -97,22 +97,15 @@ structure Layer6BoardScan where
       if !srcBc.staticAbilities.isEmpty then
         for ab in srcBc.staticAbilities do
           if let .continuous .. := ab then
-            if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
-              boardBasic := true
-            if !boardAnyL6 && staticAffectsAnyL6 ab then
-              boardAnyL6 := true
-            if !boardKwL6 && staticAffectsKeywordsL6 ab then
-              boardKwL6 := true
-            if !boardGrant && staticTransitivelyGrants staticAffectsAnyL6 3 ab then
-              boardGrant := true
-            if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
-              boardStripOrGrant := true
-            if !peerGrantOrStrip &&
-                ((!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
-                  staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
-              peerGrantOrStrip := true
-            if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
-              boardKwDep := true
+            boardBasic := boardBasic || (checkBasic && staticIsBasicLandSet 3 ab)
+            boardAnyL6 := boardAnyL6 || staticAffectsAnyL6 ab
+            boardKwL6 := boardKwL6 || staticAffectsKeywordsL6 ab
+            boardGrant := boardGrant || staticTransitivelyGrants staticAffectsAnyL6 3 ab
+            boardStripOrGrant := boardStripOrGrant || staticGrantsOrStripsStatic ab
+            peerGrantOrStrip := peerGrantOrStrip ||
+              ((!isAttachedHostStatic ab && staticGrantsOrStripsStatic ab) ||
+                staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab)
+            boardKwDep := boardKwDep || (checkKwDep && isKwDepL6Static 3 ab)
           else if !o.isOnBattlefield && staticAffectsKeywordsL6 ab then
             boardAnyL6 := true
             boardKwL6 := true
@@ -122,22 +115,15 @@ structure Layer6BoardScan where
       embs := embs.push emb
       for ab in emb.printed.staticAbilities do
         if let .continuous .. := ab then
-          if checkBasic && !boardBasic && staticIsBasicLandSet 3 ab then
-            boardBasic := true
-          if !boardAnyL6 && staticAffectsAnyL6 ab then
-            boardAnyL6 := true
-          if !boardKwL6 && staticAffectsKeywordsL6 ab then
-            boardKwL6 := true
-          if !boardGrant && staticTransitivelyGrants staticAffectsAnyL6 3 ab then
-            boardGrant := true
-          if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
-            boardStripOrGrant := true
-          if !peerGrantOrStrip &&
-              (staticGrantsOrStripsStatic ab ||
-                staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab) then
-            peerGrantOrStrip := true
-          if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
-            boardKwDep := true
+          boardBasic := boardBasic || (checkBasic && staticIsBasicLandSet 3 ab)
+          boardAnyL6 := boardAnyL6 || staticAffectsAnyL6 ab
+          boardKwL6 := boardKwL6 || staticAffectsKeywordsL6 ab
+          boardGrant := boardGrant || staticTransitivelyGrants staticAffectsAnyL6 3 ab
+          boardStripOrGrant := boardStripOrGrant || staticGrantsOrStripsStatic ab
+          peerGrantOrStrip := peerGrantOrStrip ||
+            (staticGrantsOrStripsStatic ab ||
+              staticTransitivelyGrants staticGrantsOrStripsStatic 3 ab)
+          boardKwDep := boardKwDep || (checkKwDep && isKwDepL6Static 3 ab)
         else if !o.isOnBattlefield && staticAffectsKeywordsL6 ab then
           boardAnyL6 := true
           boardKwL6 := true
@@ -303,7 +289,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
     | none => kws.filter (!isSourceBoundProtection ·)
   else kws
 
-@[noinline] private def extractManaTypesFromActivated (acts : Array ActivatedAbility) :
+@[noinline] def extractManaTypesFromActivated (acts : Array ActivatedAbility) :
     Array ManaType :=
   acts.foldl (fun ms act =>
     match act.manaProduction? with
@@ -376,12 +362,12 @@ private def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
   if ix.indexedEventsSize == g.events.size && !ix.hasEvokeCast then false
   else GameEvent.castForEvoke g.events id
 
-@[inline] private def castForBlitzFast (g : Game) (id : ObjectId) : Bool :=
+@[inline] def castForBlitzFast (g : Game) (id : ObjectId) : Bool :=
   let ix := g.stateIndex
   if ix.indexedEventsSize == g.events.size && !ix.hasBlitzCast then false
   else GameEvent.castForBlitz g.events id
 
-@[inline] private def castForDashFast (g : Game) (id : ObjectId) : Bool :=
+@[inline] def castForDashFast (g : Game) (id : ObjectId) : Bool :=
   let ix := g.stateIndex
   if ix.indexedEventsSize == g.events.size && !ix.hasDashCast then false
   else GameEvent.castForDash g.events id
@@ -595,12 +581,17 @@ def runLayer6Entries (needStaticsTs : Bool) (mode : Layer6Mode) (trackKw isOnBf 
     let resolveTs := mkResolveTs objTs
     let raw : Array Layer6UnifiedEntry := pending.map fun (src, e) =>
       { e with ts := resolveTs src }
+    let entryLt (a b : Layer6UnifiedEntry) : Bool :=
+      if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+      else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+      else a.idx < b.idx
     let sorted :=
       if raw.size < 2 then raw
-      else raw.qsort fun a b =>
-        if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
-        else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
-        else a.idx < b.idx
+      else if raw.size == 2 then
+        match raw[0]?, raw[1]? with
+        | some a, some b => if entryLt b a then #[b, a] else #[a, b]
+        | _, _ => raw
+      else raw.qsort entryLt
     let staticTsOf : Layer6UnifiedEntry → Nat × Nat :=
       if needStaticsTs then fun e => maxTs objTs e.ts else fun _ => (0, 0)
     let applyStep := applyLayer6Entry mode trackKw isOnBf staticTsOf
@@ -793,7 +784,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
               pending := pushDeltaObj pending (.objEntry emb) d
   return pending
 
-@[noinline] private def appendLayer6EffectsPending (g : Game) (o : GameObject)
+@[noinline] def appendLayer6EffectsPending (g : Game) (o : GameObject)
     (oCtrl : PlayerId) (ctrl? : Option PlayerId) (mode : Layer6Mode)
     (isFull isKwMode trackKw isStackAb : Bool)
     (srcRelPred : StaticAbility → Bool)

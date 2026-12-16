@@ -598,6 +598,21 @@ theorem evalObjectPredWith_hasDesignation_harnessed (ops : CharacteristicOps) (g
   unfold evalObjectPredLeaf viewHasDesignation
   cases v <;> rfl
 
+/-- CR 701.60b: Evaluating `ObjectPred.hasDesignation .suspected` reads the permanent's
+`status.suspected` flag on live objects and `eo.suspected` on LKI snapshots, letting other
+spells and abilities identify suspected permanents. -/
+theorem evalObjectPredWith_hasDesignation_suspected (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (v : ObjectView) (hoist : HoistedPredCtx := {}) :
+    evalObjectPredWith ops g env v (.hasDesignation .suspected) hoist =
+      match v with
+      | .live o => o.status.suspected
+      | .lki eo => eo.suspected := by
+  unfold evalObjectPredWith defaultEvalFuel
+  rw [evalObjectPredFuel.eq_def]
+  change evalObjectPredLeaf ops g env (boardState g env) v hoist (.hasDesignation .suspected) = _
+  unfold evalObjectPredLeaf viewHasDesignation
+  cases v <;> rfl
+
 /-- Evaluating `ObjectExpr.this` under `evalObjectsWith` delegates directly to
 `resolveRefViewsWith ops g env .this`. -/
 theorem evalObjectsWith_this (ops : CharacteristicOps) (g : Game) (env : EvalEnv) :
