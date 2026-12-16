@@ -31,16 +31,19 @@ def legendRuleExemptForObject (g : Game) (p : PlayerId) (o : GameObject) : Bool 
 
 def legendGroupsForPlayer (g : Game) (p : PlayerId) (legs : Array GameObject) :
     Array (PlayerId × String × Array ObjectId) :=
-  (legs.foldl (fun (seen, out) o =>
-    let nm := g.name o
-    if seen.contains nm then (seen, out)
-    else
-      let rawGroup := legs.filter (fun x => g.name x == nm)
-      if rawGroup.size < 2 then (seen.push nm, out)
+  (legs.foldl (fun acc o =>
+    (g.effectiveNames o).foldl (fun (seen, out) nm =>
+      if nm.isEmpty || seen.contains nm then (seen, out)
       else
-        let group := rawGroup.filter (fun x => !g.legendRuleExemptForObject p x)
-        let out' := if group.size ≥ 2 then out.push (p, nm, group.map (·.id)) else out
-        (seen.push nm, out')) (#[], #[])).2
+        let rawGroup := legs.filter (fun x => g.hasName x nm)
+        if rawGroup.size < 2 then (seen.push nm, out)
+        else
+          let group := rawGroup.filter (fun x => !g.legendRuleExemptForObject p x)
+          let ids := group.map (·.id)
+          let out' :=
+            if group.size ≥ 2 && !out.any (fun e => e.2.2 == ids) then out.push (p, nm, ids)
+            else out
+          (seen.push nm, out')) acc) (#[], #[])).2
 
 /-- All legend-rule groups that need a choice (CR 704.5j / 201.2a): two or
 more legendary permanents with the same name controlled by the same player,

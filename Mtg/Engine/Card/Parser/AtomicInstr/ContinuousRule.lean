@@ -161,6 +161,8 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
     return none
 
   | "until" =>
+    if sl.low == "until end of turn, you may cast spells from your graveyard" then
+      return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .graveyard .anyObject (landsAllowed := false)))), false, ctx)
     if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
       return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
     if let some (durStr, bodyStr) := sl.splitFirstLow? ", " then
@@ -283,6 +285,10 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
   if low == "you may play cards from the top of your library" ||
       low == "you may play lands and cast spells from the top of your library" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .library .anyObject (landsAllowed := true)))), false, ctx)
+  if low == "you may cast spells from your graveyard this turn" ||
+      low == "you may cast spells from your graveyard until end of turn" ||
+      low == "you may cast spells from your graveyard" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .graveyard .anyObject (landsAllowed := false)))), false, ctx)
   if let some (subjStr, otherTail) :=
       (sl.splitFirstLow? " attacks each combat if able and attacks a player other than ").orElse
         (fun _ => sl.splitFirstLow? " attack each combat if able and attack a player other than ") then
@@ -399,6 +405,20 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
 @[noinline] private def parseSubjectPlayerRestrictionRule? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   -- 15e. `"<player> can't attack [dur]"` / `"<player> can't cast ..."` / `"<player> can't activate abilities"` / `"<player> plays with their hand revealed"` / `"you may play lands and cast spells from <player>'s hand"`
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't gain life" then
+    let (core, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    if cleanClause core == "x" then
+      let wl := lower whoStr
+      if wl == "they" || wl == "that player" || wl == "that opponent" || wl == "target player" ||
+          wl == "target opponent" || wl == "your opponents" || wl == "players" || wl == "you" then
+        let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
+          match parsePlayerFilter? whoStr with
+          | some pf0 => (pf0, ctx)
+          | none =>
+            match parsePlayerWithCtx ctx whoStr with
+            | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
+            | none => (.any, ctx)
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantGainLife pf))), false, ctx1)
   if let some (whoStr, tail) := sl.splitFirstLow? " can't attack" then
     let (core, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
     if cleanClause core == "x" then

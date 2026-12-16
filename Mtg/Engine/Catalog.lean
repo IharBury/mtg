@@ -66,7 +66,8 @@ Cards from Magic: The Gathering Foundations (FDN) live in
 Commander (FDC) live in `Mtg.Engine.Catalog.FoundationsCommander`. Cards from
 Mystery Booster 2 (MB2) live in `Mtg.Engine.Catalog.MysteryBooster2`. Cards from
 Mystery Booster 2: Convention Edition Eternal (EB2) live in
-`Mtg.Engine.Catalog.MysteryBooster2Eternal`.
+`Mtg.Engine.Catalog.MysteryBooster2Eternal`. Cards from Duskmourn: House of
+Horror (DSK) live in `Mtg.Engine.Catalog.Duskmourn`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

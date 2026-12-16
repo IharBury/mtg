@@ -409,6 +409,7 @@ def applyRulesEvent (g : Game) (r : RulesEvent) (evIdx? : Option Nat := none) : 
   | .rules (.permanent (.transformed _ _))
   | .rules (.permanent (.turnedFaceUp _))
   | .rules (.permanent (.turnedFaceDown _))
+  | .rules (.permanent (.doorChanged ..))
   | .rules (.permanent (.attached ..))
   | .rules (.permanent (.unattached ..))
   | .rules (.permanent (.counters (.object _) _ _ _)) =>
@@ -1158,6 +1159,249 @@ theorem applyChange_permanent_designation_harnessed (g : Game) (eo : EventObject
 /-- `Game.applyChange` on `EngineChange.logMsg` leaves `g.objects` unchanged. -/
 theorem applyChange_logMsg_objects (g : Game) (msg : String) (evIdx? : Option Nat) :
     (g.applyChange (.engine (.logMsg msg)) evIdx?).objects = g.objects := by
+  unfold applyChange captureExilePermsOnMove changeMayAffectLayer2
+  rfl
+
+/-! ### Composable Tier-A Suspect Persistence & Transition Lemmas (CR 701.60) -/
+
+private theorem setPhasedFields_objects_suspected (st : Game) (oid : ObjectId)
+    (pIdx? : Option Nat) (pCtrl? : Option PlayerId) :
+    (setPhasedFields st oid pIdx? pCtrl?).objects.size = st.objects.size ∧
+    ∀ (k : Nat) (hk : k < st.objects.size)
+      (hk' : k < (setPhasedFields st oid pIdx? pCtrl?).objects.size),
+      ((setPhasedFields st oid pIdx? pCtrl?).objects[k]'hk').id = (st.objects[k]'hk).id ∧
+      ((setPhasedFields st oid pIdx? pCtrl?).objects[k]'hk').zone = (st.objects[k]'hk).zone ∧
+      ((setPhasedFields st oid pIdx? pCtrl?).objects[k]'hk').status.suspected = (st.objects[k]'hk).status.suspected ∧
+      ((setPhasedFields st oid pIdx? pCtrl?).objects[k]'hk').status.suspectedEventIdx = (st.objects[k]'hk).status.suspectedEventIdx := by
+  unfold setPhasedFields
+  split
+  · refine ⟨by simp [Game.setObjectAt], fun k hk hk' => ?_⟩
+    simp only [Game.setObjectAt, Array.getElem_set]
+    split
+    · rename_i heq; subst heq; exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+
+private theorem updatePhasedOutTracking_objects_suspected (g g1 : Game) (c : GameChange)
+    (evIdx? : Option Nat) :
+    (updatePhasedOutTracking g g1 c evIdx?).objects.size = g1.objects.size ∧
+    ∀ (k : Nat) (hk : k < g1.objects.size)
+      (hk' : k < (updatePhasedOutTracking g g1 c evIdx?).objects.size),
+      ((updatePhasedOutTracking g g1 c evIdx?).objects[k]'hk').id = (g1.objects[k]'hk).id ∧
+      ((updatePhasedOutTracking g g1 c evIdx?).objects[k]'hk').zone = (g1.objects[k]'hk).zone ∧
+      ((updatePhasedOutTracking g g1 c evIdx?).objects[k]'hk').status.suspected = (g1.objects[k]'hk).status.suspected ∧
+      ((updatePhasedOutTracking g g1 c evIdx?).objects[k]'hk').status.suspectedEventIdx = (g1.objects[k]'hk).status.suspectedEventIdx := by
+  have hcomp : ∀ (s0 s1 s2 : Game),
+      (s1.objects.size = s0.objects.size ∧
+        ∀ (k : Nat) (hk0 : k < s0.objects.size) (hk1 : k < s1.objects.size),
+          (s1.objects[k]'hk1).id = (s0.objects[k]'hk0).id ∧
+          (s1.objects[k]'hk1).zone = (s0.objects[k]'hk0).zone ∧
+          (s1.objects[k]'hk1).status.suspected = (s0.objects[k]'hk0).status.suspected ∧
+          (s1.objects[k]'hk1).status.suspectedEventIdx = (s0.objects[k]'hk0).status.suspectedEventIdx) →
+      (s2.objects.size = s1.objects.size ∧
+        ∀ (k : Nat) (hk1 : k < s1.objects.size) (hk2 : k < s2.objects.size),
+          (s2.objects[k]'hk2).id = (s1.objects[k]'hk1).id ∧
+          (s2.objects[k]'hk2).zone = (s1.objects[k]'hk1).zone ∧
+          (s2.objects[k]'hk2).status.suspected = (s1.objects[k]'hk1).status.suspected ∧
+          (s2.objects[k]'hk2).status.suspectedEventIdx = (s1.objects[k]'hk1).status.suspectedEventIdx) →
+      (s2.objects.size = s0.objects.size ∧
+        ∀ (k : Nat) (hk0 : k < s0.objects.size) (hk2 : k < s2.objects.size),
+          (s2.objects[k]'hk2).id = (s0.objects[k]'hk0).id ∧
+          (s2.objects[k]'hk2).zone = (s0.objects[k]'hk0).zone ∧
+          (s2.objects[k]'hk2).status.suspected = (s0.objects[k]'hk0).status.suspected ∧
+          (s2.objects[k]'hk2).status.suspectedEventIdx = (s0.objects[k]'hk0).status.suspectedEventIdx) := by
+    intro s0 s1 s2 ⟨h1sz, h1p⟩ ⟨h2sz, h2p⟩
+    refine ⟨h2sz.trans h1sz, fun k hk0 hk2 => ?_⟩
+    have hk1 : k < s1.objects.size := by omega
+    rcases h1p k hk0 hk1 with ⟨hi1, hz1, hs1, he1⟩
+    rcases h2p k hk1 hk2 with ⟨hi2, hz2, hs2, he2⟩
+    exact ⟨hi2.trans hi1, hz2.trans hz1, hs2.trans hs1, he2.trans he1⟩
+  unfold updatePhasedOutTracking
+  cases c with
+  | rules r =>
+    cases r with
+    | permanent pe =>
+      cases pe with
+      | phasedOut obj _ =>
+        dsimp only
+        split
+        · exact setPhasedFields_objects_suspected ..
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+      | _ => exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+    | zone ze =>
+      cases ze with
+      | moved before after fromZ toZ _ _ _ _ _ =>
+        cases toZ with
+        | battlefield =>
+          dsimp only
+          split
+          · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+          · cases hprev : before.id.bind (fun bid => if after.id == some bid then g.findObject? bid else none) with
+            | none =>
+              dsimp only
+              exact hcomp _ _ _ (setPhasedFields_objects_suspected ..) (setPhasedFields_objects_suspected ..)
+            | some prev =>
+              dsimp only
+              split
+              · exact setPhasedFields_objects_suspected ..
+              · exact hcomp _ _ _ (setPhasedFields_objects_suspected ..) (setPhasedFields_objects_suspected ..)
+        | _ => exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+      | created obj _ =>
+        dsimp only
+        split
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+        · exact hcomp _ _ _ (setPhasedFields_objects_suspected ..) (setPhasedFields_objects_suspected ..)
+      | _ => exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+    | _ => exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+  | engine e =>
+    cases e with
+    | materializeObject obj _ isInit =>
+      dsimp only
+      split
+      · split
+        · exact setPhasedFields_objects_suspected ..
+        · exact hcomp _ _ _ (setPhasedFields_objects_suspected ..) (setPhasedFields_objects_suspected ..)
+      · split
+        · exact setPhasedFields_objects_suspected ..
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+    | _ => exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+
+private theorem syncBattlefieldControlChangesStep_objects_suspected (g2 : Game)
+    (nonInitMatId? : Option ObjectId) (preBf : Array (ObjectId × Option PlayerId))
+    (evIdx? : Option Nat) (gOut : Game) (o' : GameObject) :
+    (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').objects.size = gOut.objects.size ∧
+    ∀ (k : Nat) (hk : k < gOut.objects.size)
+      (hk' : k < (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').objects.size),
+      ((syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').objects[k]'hk').id = (gOut.objects[k]'hk).id ∧
+      ((syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').objects[k]'hk').zone = (gOut.objects[k]'hk).zone ∧
+      ((syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').objects[k]'hk').status.suspected = (gOut.objects[k]'hk).status.suspected ∧
+      ((syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? gOut o').objects[k]'hk').status.suspectedEventIdx = (gOut.objects[k]'hk).status.suspectedEventIdx := by
+  unfold syncBattlefieldControlChangesStep
+  dsimp only
+  split
+  · split
+    · refine ⟨by simp [Game.setObjectAt], fun k hk hk' => ?_⟩
+      simp only [Game.setObjectAt, Array.getElem_set]
+      split
+      · rename_i heq; subst heq; exact ⟨rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+  · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+
+private theorem syncBattlefieldControlChanges_objects_suspected (g2 : Game) (c : GameChange)
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat) :
+    (syncBattlefieldControlChanges g2 c preBf evIdx?).objects.size = g2.objects.size ∧
+    ∀ (k : Nat) (hk : k < g2.objects.size)
+      (hk' : k < (syncBattlefieldControlChanges g2 c preBf evIdx?).objects.size),
+      ((syncBattlefieldControlChanges g2 c preBf evIdx?).objects[k]'hk').id = (g2.objects[k]'hk).id ∧
+      ((syncBattlefieldControlChanges g2 c preBf evIdx?).objects[k]'hk').zone = (g2.objects[k]'hk).zone ∧
+      ((syncBattlefieldControlChanges g2 c preBf evIdx?).objects[k]'hk').status.suspected = (g2.objects[k]'hk).status.suspected ∧
+      ((syncBattlefieldControlChanges g2 c preBf evIdx?).objects[k]'hk').status.suspectedEventIdx = (g2.objects[k]'hk).status.suspectedEventIdx := by
+  unfold syncBattlefieldControlChanges
+  dsimp only
+  let nonInitMatId? : Option ObjectId :=
+    match c with
+    | .engine (.materializeObject obj _ false) => some obj.id
+    | _ => none
+  rw [← Array.foldl_toList]
+  suffices ∀ (xs : List GameObject) (init : Game),
+      (xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).objects.size = init.objects.size ∧
+      ∀ (k : Nat) (hk : k < init.objects.size)
+        (hk' : k < (xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).objects.size),
+        ((xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).objects[k]'hk').id = (init.objects[k]'hk).id ∧
+        ((xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).objects[k]'hk').zone = (init.objects[k]'hk).zone ∧
+        ((xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).objects[k]'hk').status.suspected = (init.objects[k]'hk).status.suspected ∧
+        ((xs.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) init).objects[k]'hk').status.suspectedEventIdx = (init.objects[k]'hk).status.suspectedEventIdx from
+    this _ g2
+  intro xs
+  induction xs with
+  | nil => intro init; exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+  | cons x rest ih =>
+    intro init
+    simp only [List.foldl_cons]
+    rcases syncBattlefieldControlChangesStep_objects_suspected g2 nonInitMatId? preBf evIdx? init x with ⟨hsz1, hp1⟩
+    rcases ih (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? init x) with ⟨hsz2, hp2⟩
+    refine ⟨hsz2.trans hsz1, fun k hk hk' => ?_⟩
+    have hk1 : k < (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx? init x).objects.size := by omega
+    rcases hp1 k hk hk1 with ⟨hi1, hz1, hs1, he1⟩
+    rcases hp2 k hk1 hk' with ⟨hi2, hz2, hs2, he2⟩
+    exact ⟨hi2.trans hi1, hz2.trans hz1, hs2.trans hs1, he2.trans he1⟩
+
+/-- CR 701.60a: Post-processing in `Game.applyChange` (`captureExilePermsOnMove`,
+`updatePhasedOutTracking`, and `syncBattlefieldControlChanges`) preserves `objects.size` and
+every object's `id`, `zone`, `status.suspected`, and `status.suspectedEventIdx` across every
+`GameChange`. -/
+theorem applyChange_objects_suspected_step (g : Game) (c : GameChange) (evIdx? : Option Nat) :
+    let g1 := match c with
+      | .rules r => g.applyRulesEvent r evIdx?
+      | .engine e => g.applyEngineChange e evIdx?
+    (g.applyChange c evIdx?).objects.size = g1.objects.size ∧
+    ∀ (k : Nat) (hk : k < g1.objects.size) (hk' : k < (g.applyChange c evIdx?).objects.size),
+      ((g.applyChange c evIdx?).objects[k]'hk').id = (g1.objects[k]'hk).id ∧
+      ((g.applyChange c evIdx?).objects[k]'hk').zone = (g1.objects[k]'hk).zone ∧
+      ((g.applyChange c evIdx?).objects[k]'hk').status.suspected = (g1.objects[k]'hk).status.suspected ∧
+      ((g.applyChange c evIdx?).objects[k]'hk').status.suspectedEventIdx = (g1.objects[k]'hk).status.suspectedEventIdx := by
+  dsimp only
+  unfold applyChange
+  dsimp only
+  let g1 := match c with
+    | .rules r => g.applyRulesEvent r evIdx?
+    | .engine e => g.applyEngineChange e evIdx?
+  let gCap := match captureExilePermsOnMove g c with
+    | some (newId, perms) =>
+      match h : g1.findObjectIdx? newId with
+      | some i =>
+        have hi : i < g1.objects.size := g1.findObjectIdx?_lt newId i h
+        let o := g1.objects[i]
+        g1.setObjectAt i { o with exilePlayPermissions := some perms } hi rfl rfl
+      | none => g1
+    | none => g1
+  have hcap : gCap.objects.size = g1.objects.size ∧
+      ∀ (k : Nat) (hk : k < g1.objects.size) (hk' : k < gCap.objects.size),
+        (gCap.objects[k]'hk').id = (g1.objects[k]'hk).id ∧
+        (gCap.objects[k]'hk').zone = (g1.objects[k]'hk).zone ∧
+        (gCap.objects[k]'hk').status.suspected = (g1.objects[k]'hk).status.suspected ∧
+        (gCap.objects[k]'hk').status.suspectedEventIdx = (g1.objects[k]'hk).status.suspectedEventIdx := by
+    dsimp only [gCap]
+    cases captureExilePermsOnMove g c with
+    | none => exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+    | some pair =>
+      rcases pair with ⟨newId, perms⟩
+      dsimp only
+      split
+      · refine ⟨by simp [Game.setObjectAt], fun k hk hk' => ?_⟩
+        simp only [Game.setObjectAt, Array.getElem_set]
+        split
+        · rename_i heq; subst heq; exact ⟨rfl, rfl, rfl, rfl⟩
+        · exact ⟨rfl, rfl, rfl, rfl⟩
+      · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+  rcases hcap with ⟨hszCap, hpCap⟩
+  rcases updatePhasedOutTracking_objects_suspected g gCap c evIdx? with ⟨hszPh, hpPh⟩
+  let g2 := updatePhasedOutTracking g gCap c evIdx?
+  change (if (!g.changeMayAffectLayer2 c) = true then g2
+          else syncBattlefieldControlChanges g2 c _ evIdx?).objects.size = g1.objects.size ∧ _
+  split
+  · refine ⟨hszPh.trans hszCap, fun k hk hk' => ?_⟩
+    have hkCap : k < gCap.objects.size := by rw [hszCap]; exact hk
+    rcases hpCap k hk hkCap with ⟨hi1, hz1, hs1, he1⟩
+    rcases hpPh k hkCap hk' with ⟨hi2, hz2, hs2, he2⟩
+    exact ⟨hi2.trans hi1, hz2.trans hz1, hs2.trans hs1, he2.trans he1⟩
+  · rcases syncBattlefieldControlChanges_objects_suspected g2 c _ evIdx? with ⟨hszSy, hpSy⟩
+    refine ⟨(hszSy.trans hszPh).trans hszCap, fun k hk hk' => ?_⟩
+    have hkCap : k < gCap.objects.size := by rw [hszCap]; exact hk
+    have hk2 : k < g2.objects.size := by rw [hszPh, hszCap]; exact hk
+    rcases hpCap k hk hkCap with ⟨hi1, hz1, hs1, he1⟩
+    rcases hpPh k hkCap hk2 with ⟨hi2, hz2, hs2, he2⟩
+    rcases hpSy k hk2 hk' with ⟨hi3, hz3, hs3, he3⟩
+    exact ⟨(hi3.trans hi2).trans hi1, (hz3.trans hz2).trans hz1,
+      (hs3.trans hs2).trans hs1, (he3.trans he2).trans he1⟩
+
+/-- CR 701.60a: `Game.applyChange` on a `.suspected` designation event reduces directly
+to `Game.applyPermanentDesignationEvent g eo .suspected gained evIdx?`. -/
+theorem applyChange_permanent_designation_suspected (g : Game) (eo : EventObject)
+    (gained : Bool) (evIdx? : Option Nat) :
+    g.applyChange (.rules (.permanent (.designation eo .suspected gained))) evIdx? =
+      g.applyPermanentDesignationEvent eo .suspected gained evIdx? := by
   unfold applyChange captureExilePermsOnMove changeMayAffectLayer2
   rfl
 

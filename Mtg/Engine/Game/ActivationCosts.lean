@@ -143,7 +143,11 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
               g := (g.move id .exile none (cause := some (.costPayment .exile p forObj))).1
               if g.sbaPaused then
                 g := g.chainWork (.finishPostStep (.logExiledIfInExile id msg))
-              else if (g.followMovedToZone? id (· == .exile)).isSome then
+              else if let some exObj := g.followMovedToZone? id (· == .exile) then
+                if let some targetLinkId := forObj.orElse (fun _ => sourceId) then
+                  if (g.findObject? targetLinkId).isSome then
+                    g := g.change (.object targetLinkId (.pushLeaveTriggerExile exObj.id))
+                    g := g.change (.object exObj.id (.exiledBy (some targetLinkId)))
                 g := g.logMsg msg
             | .custom (.returnToHand ..) =>
               let oName := g.name o

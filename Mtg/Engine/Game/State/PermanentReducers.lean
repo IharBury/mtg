@@ -443,6 +443,22 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with protector := prot? } } hi rfl rfl
     | none => g
+  | .doorChanged object rightDoor unlocked _ _ =>
+    match h : findEventObjectIdx? g object.id with
+    | some i =>
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+      let o := g.objects[i]
+      let st' :=
+        if rightDoor then
+          { o.status with
+            rightDoorUnlocked := unlocked
+            rightDoorUnlockedEventIdx := if unlocked then evIdx? else none }
+        else
+          { o.status with
+            leftDoorUnlocked := unlocked
+            leftDoorUnlockedEventIdx := if unlocked then evIdx? else none }
+      g.setObjectAt i { o with status := st' } hi rfl rfl
+    | none => g
   | .counters target kind delta _ =>
     applyPermanentCounterEvent g target kind delta evIdx?
   | .attached .. | .unattached .. | .attachedToPlayer .. | .unattachedFromPlayer .. =>
@@ -507,6 +523,73 @@ theorem applyPermanentDesignationEvent_other_preserves_harnessed (g : Game)
       · rename_i heq; subst heq; exact ⟨rfl, rfl, hst _⟩
       · exact ⟨rfl, rfl, rfl⟩
   · split <;> exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+
+/-- CR 701.60a / CR 613.7: Applying `PermanentEvent.designation object .suspected gained`
+updates solely `status.suspected := gained` and
+`status.suspectedEventIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none`
+on the matching object and leaves `g` unchanged when `object.id` is absent. -/
+theorem applyPermanentDesignationEvent_suspected (g : Game) (object : EventObject)
+    (gained : Bool) (evIdx? : Option Nat) :
+    applyPermanentDesignationEvent g object .suspected gained evIdx? =
+      match h : findEventObjectIdx? g object.id with
+      | some i =>
+        have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+        let o := g.objects[i]
+        let evIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none
+        g.setObjectAt i
+          { o with status := { o.status with suspected := gained, suspectedEventIdx := evIdx } }
+          hi rfl rfl
+      | none => g := by
+  unfold applyPermanentDesignationEvent
+  split <;> rfl
+
+/-- CR 701.60a: Any non-`.suspected` `PermanentDesignation` event preserves
+`g.objects.size` and every object's `id`, `zone`, `status.suspected`, and
+`status.suspectedEventIdx`. -/
+theorem applyPermanentDesignationEvent_other_preserves_suspected (g : Game)
+    (object : EventObject) (d : PermanentDesignation) (hd : d ≠ .suspected)
+    (gained : Bool) (evIdx? : Option Nat) :
+    (applyPermanentDesignationEvent g object d gained evIdx?).objects.size = g.objects.size ∧
+    ∀ (k : Nat) (hk : k < g.objects.size)
+      (hk' : k < (applyPermanentDesignationEvent g object d gained evIdx?).objects.size),
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').id = (g.objects[k]'hk).id ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').zone = (g.objects[k]'hk).zone ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').status.suspected =
+        (g.objects[k]'hk).status.suspected ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').status.suspectedEventIdx =
+        (g.objects[k]'hk).status.suspectedEventIdx := by
+  have hst : ∀ (st : Status),
+      (applyPermanentStatusDesignation st d gained evIdx?).suspected = st.suspected ∧
+      (applyPermanentStatusDesignation st d gained evIdx?).suspectedEventIdx = st.suspectedEventIdx := by
+    intro st
+    cases d with
+    | suspected => exact absurd rfl hd
+    | goaded _ _ => exact ⟨rfl, rfl⟩
+    | prepared | harnessed | saddled | solved | monstrous _ | renowned | classLevel _ | echoUnpaid | ringBearer =>
+      exact ⟨rfl, rfl⟩
+  have hmod : ∀ (p : PlayerId) (f : Player → Player), (g.modifyPlayer p f).objects = g.objects := by
+    intro p f; unfold Game.modifyPlayer; split <;> rfl
+  unfold applyPermanentDesignationEvent
+  split
+  · cases d with
+    | ringBearer =>
+      dsimp only
+      split
+      · split
+        · refine ⟨by rw [hmod], fun k hk hk' => ?_⟩
+          simp [hmod]
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+      · split
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
+    | suspected => exact absurd rfl hd
+    | _ =>
+      refine ⟨by simp [Game.setObjectAt], fun k hk hk' => ?_⟩
+      simp only [Game.setObjectAt, Array.getElem_set]
+      split
+      · rename_i heq; subst heq; exact ⟨rfl, rfl, (hst _).1, (hst _).2⟩
+      · exact ⟨rfl, rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
 
 end Game
 end Mtg.Engine

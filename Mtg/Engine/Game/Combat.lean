@@ -926,6 +926,14 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
               let sCtrl := (g.findObject? sid).bind g.controllerOf
               g.recordPutCounters sid k cnt (byPlayer := sCtrl) (cause := rep.cause)
             else g) g
+          let g := rep.millEachOpponentSpecs.foldl (fun g (millCtrl, millAmt, millSrcId?) =>
+            if millAmt > 0 && g.stillInGame millCtrl then
+              let opps := g.playersInOrderFrom g.activePlayer (fun pl => g.isLivingOpponentOf millCtrl pl.id)
+              if opps.isEmpty then g
+              else
+                let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
+                g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
+            else g) g
           if rep.prevented then
             (dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep, dealtBySrc, false)
           else

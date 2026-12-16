@@ -450,6 +450,18 @@ def turnedFaceDown (turn : Nat) (object : EventObject)
     (cause : EventCause) : GameEvent :=
   rules turn (.permanent (.turnedFaceDown object)) cause
 
+/-- A Room door on `object` was unlocked or locked (CR 116.2m / 709.5e–i; its event index
+also records the door's unlock timestamp per *Porcelain Gallery*'s Gatherer ruling). -/
+def doorChanged (turn : Nat) (object : EventObject) (rightDoor : Bool) (unlocked : Bool)
+    (fullyUnlocked : Bool := false) (actor : Option PlayerId := none)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.permanent (.doorChanged object rightDoor unlocked fullyUnlocked actor)) cause
+
+/-- `player` manifested dread (CR 701.62). -/
+def manifestedDread (turn : Nat) (player : PlayerId) (manifestedId : Option ObjectId := none)
+    (graveyardId : Option ObjectId := none) (cause : EventCause) : GameEvent :=
+  rules turn (.player (.manifestedDread player manifestedId graveyardId)) cause
+
 /-- `player` beheld `quality` (CR 701.4). -/
 def beheld (turn : Nat) (player : PlayerId) (quality : CardSubtype)
     (cause : EventCause) : GameEvent :=

@@ -467,6 +467,10 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
         src.isOnBattlefield && g.controlledBy src prop.caster && src.status.faceDown &&
           (unmasked.morph.isSome ||
             (src.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty))
+      else if let .unlockDoor rightDoor := prop.kind then
+        src.isOnBattlefield && g.controlledBy src prop.caster && !src.status.faceDown &&
+          (g.copiableValues src).isRoomCard &&
+          !(if rightDoor then src.status.rightDoorUnlocked else src.status.leftDoorUnlocked)
       else if (!src.isOnBattlefield && alreadySacrificedForCost) ||
           (src.zone != .hand src.owner && alreadyDiscardedFromHandForCost) then
         true

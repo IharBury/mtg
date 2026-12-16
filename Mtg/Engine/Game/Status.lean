@@ -30,6 +30,7 @@ inductive EnterMod where
   | counter (kind : CounterKind) (n : Nat) (entersWith : Bool := true)
   | manifest
   | assimilate
+  | typeMod (mod : TypeSetMod)
 deriving Inhabited, BEq
 
 /-- Permanent status (CR 110.5) and designations (CR 400.7 / 701.54b). -/
@@ -148,6 +149,16 @@ structure Status where
   removedCleaveBrackets : Array Nat := #[]
   /-- CR 702.22 Banding: attacking band identifier shared by creatures attacking together in a band. -/
   bandingGroup : Option Nat := none
+  /-- CR 709.5c: Left half (door) of a Room permanent is unlocked (non-copiable designation). -/
+  leftDoorUnlocked : Bool := false
+  /-- CR 709.5c: Right half (door) of a Room permanent is unlocked (non-copiable designation). -/
+  rightDoorUnlocked : Bool := false
+  /-- `Game.events` index when the left door of this Room most recently became unlocked
+  (used for unlock-time static effect ordering per *Porcelain Gallery*'s Gatherer ruling). -/
+  leftDoorUnlockedEventIdx : Option Nat := none
+  /-- `Game.events` index when the right door of this Room most recently became unlocked
+  (used for unlock-time static effect ordering per *Porcelain Gallery*'s Gatherer ruling). -/
+  rightDoorUnlockedEventIdx : Option Nat := none
 deriving Inhabited, BEq
 
 namespace Status

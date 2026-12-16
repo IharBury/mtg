@@ -76,6 +76,10 @@ inductive GroupTargetConstraint where
   | distinctCardTypes
   /-- All chosen target cards must belong to the same owner / graveyard (e.g. Qutrub Forayer). -/
   | sameOwner
+  /-- All chosen target creatures must be controlled by the same player (e.g. Trial of Agony). -/
+  | sameController
+  /-- All chosen cards/creatures must have pairwise different powers (e.g. Rip, Spawn Hunter). -/
+  | distinctPowers
 deriving Inhabited, BEq, HasTextChange
 
 /-- Restriction on CR 115.4 `"any target"` (creature, planeswalker, battle, or player). -/

@@ -29,20 +29,8 @@ private def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           g.record (GameEvent.designation g.turnNumber (g.snapshot entered)
             (.goaded ctx.controller false) true (cause := cause))
         else g
-      let g :=
-        match mods.enterTypeMod? with
-        | some tm =>
-          -- `returnedAsArtifact` (`mode == .set && types == #[.artifact]`) and
-          -- `additionalSubtype` (`mode == .add && types.isEmpty && !subtypes.isEmpty`)
-          -- are already installed by `putOntoBattlefield` via `enterMods`.
-          let alreadyHandled :=
-            (tm.mode == .set && tm.types == #[.artifact]) ||
-              (tm.mode == .add && tm.types.isEmpty && tm.supertypes.isEmpty && tm.removeTypes.isEmpty)
-          if alreadyHandled then g
-          else
-            g.createEffect (.layered (.objects #[enteredId])
-              (.types tm.mode tm.types tm.subtypes tm.supertypes tm.removeTypes) .indefinite) (cause := some cause)
-        | none => g
+      -- `enterTypeMod?` (returnedAsArtifact, additionalSubtype, and `.typeMod tm`)
+      -- is installed inside `putOntoBattlefield` via `enterMods` before snapshot/ETB triggers.
       let g :=
         match mods.enterColorMod? with
         | some cm =>
@@ -217,8 +205,15 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   if mods.enterAsManifest then em := em.push .manifest
   if mods.assimilateOnEnter then em := em.push .assimilate
   if let some tm := mods.enterTypeMod? then
-    for s in tm.subtypes do
-      em := em.push (.additionalSubtype s)
+    if tm.mode == .set && tm.types == #[.artifact] then
+      pure ()
+    else if tm.mode == .add && tm.types.isEmpty && tm.supertypes.isEmpty &&
+        tm.removeTypes.isEmpty && tm.removeSubtypes.isEmpty && tm.removeSupertypes.isEmpty &&
+        !tm.removeAllCreatureTypes && !tm.removeAllLandTypes then
+      for s in tm.subtypes do
+        em := em.push (.additionalSubtype s)
+    else
+      em := em.push (.typeMod tm)
   if mods.attacking then em := em.push .attacking
   return em
 

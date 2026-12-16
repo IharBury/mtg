@@ -130,7 +130,7 @@ theorem canBeTargetedBy_shroud_clause_iff (g : Game) (caster : PlayerId) (o : Ga
               src.zone != .stack
           g.protectedFrom o src || g.cantBeTargetedBySource o src caster isAb
         | none => (g.effectiveKeywords o).contains (.protection .everything)
-      (!g.hasHexproofFrom o src? || g.controlledBy o caster ||
+      (!g.hasHexproofFrom o src? || g.ignoresHexproofAndWard o || g.controlledBy o caster ||
         (g.controllerOf o).any (g.areTeammates · caster)) = true ∧
       srcBlocked = false := by
   unfold canBeTargetedBy
@@ -155,7 +155,7 @@ theorem canBeTargetedBy_eq_of_no_shroud (g : Game) (caster : PlayerId) (o : Game
               src.zone != .stack
           g.protectedFrom o src || g.cantBeTargetedBySource o src caster isAb
         | none => (g.effectiveKeywords o).contains (.protection .everything)
-      (!g.hasHexproofFrom o src? || g.controlledBy o caster ||
+      (!g.hasHexproofFrom o src? || g.ignoresHexproofAndWard o || g.controlledBy o caster ||
         (g.controllerOf o).any (g.areTeammates · caster)) && !srcBlocked := by
   unfold canBeTargetedBy
   simp only [hno, Bool.not_false, Bool.true_and]

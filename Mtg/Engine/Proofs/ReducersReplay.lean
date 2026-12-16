@@ -687,6 +687,12 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     split
     · exact PreservesStateInv.of_setObjectAt ..
     · exact PreservesStateInv.refl g
+  | doorChanged target _ _ _ _ =>
+    unfold applyPermanentEvent
+    dsimp only
+    split
+    · exact PreservesStateInv.of_setObjectAt ..
+    · exact PreservesStateInv.refl g
   | counters target kind delta _ =>
     exact applyPermanentCounterEvent_preserves g target kind delta evIdx?
   | attached _ _ _ | unattached _ _ | attachedToPlayer _ _ _ _ | unattachedFromPlayer _ _ =>

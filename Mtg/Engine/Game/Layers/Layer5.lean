@@ -104,7 +104,7 @@ def staticHasColorMod (ab : StaticAbility) : Bool :=
           raw := pushStaticEntries raw o oCtrl oTs sas
       for src in bf do
         if src.id != o.id && !src.status.faceDown then
-          let srcBc := if hasCopy then g.baseCard src else src.printed
+          let srcBc := g.fastBaseCard hasCopy src
           if !srcBc.staticAbilities.isEmpty && srcBc.staticAbilities.any staticHasColorMod && !isStrippedL4 src then
             let srcTcs := g.evalLayer3 src
             let sas :=
@@ -169,7 +169,7 @@ def evalLayer5Step (g : Game) (peerColorOf : GameObject → ColorSet) (o : GameO
     let hasStaticCol :=
       bf.any (fun src =>
         !src.status.faceDown &&
-          let bc := if hasCopy then g.baseCard src else src.printed
+          let bc := g.fastBaseCard hasCopy src
           !bc.staticAbilities.isEmpty && bc.staticAbilities.any fun ab =>
             let hostOnly := match ab with
               | .continuous _ sc _ => StaticAbility.isAttachedHostScope sc

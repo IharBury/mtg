@@ -28,7 +28,7 @@ namespace Game
       | some (.afterSplitPilePick ..) | some (.afterMayTransform ..)
       | some (.afterExileAsManyAsYouChoose ..) | some (.temptingOfferTokensStep ..)
       | some (.afterSoulbondPair ..) | some (.vexingDevilStep ..)
-      | some (.killingWaveStep ..) => true
+      | some (.killingWaveStep ..) | some (.ext (.revealAndMayTurnFaceUp ..)) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0
@@ -882,6 +882,10 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
     if names.toList.eraseDups.length != names.size then
       throw "Choose cards with different names"
+  if spec.distinctPowers then
+    let powers := ids.filterMap (fun id => (g.findObject? id).map g.power)
+    if powers.toList.eraseDups.length != powers.size then
+      throw "Choose cards with different powers"
   if spec.shareLandType && ids.size ≥ 2 then
     let landSubtypesOf (id : ObjectId) : Array CardSubtype :=
       match g.findObject? id with

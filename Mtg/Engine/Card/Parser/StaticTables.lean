@@ -158,6 +158,8 @@ def peelStaticCond (raw cardName : String) : Option Condition × String :=
       | some c => (some c, body)
       | none => (none, sl.orig)
     else (none, sl.orig)
+  else if let some body := sl.dropSuffixLow? " during your turn" then
+    (some .isYourTurn, body)
   else (none, sl.orig)
 
 /-! ### `Std.HashMap` Exact Static Rule Tables -/
@@ -214,6 +216,8 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[StaticAbility.opponentsCantGainLife]),
     ("players can't gain life",
       #[.ruleModifying none (.player (.cantGainLife .any))]),
+    ("enchanted player can't gain life",
+      #[.ruleModifying none (.player (.cantGainLife (.ofExpr .enchantedPlayer)))]),
     ("you can't lose life",
       #[.ruleModifying none (.player (.cantLoseLife .you))]),
     ("your opponents can't lose life",
@@ -431,6 +435,8 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
       fun c => #[.ruleModifying c (.player (.maxHandSize .you none))]),
     ("you have hexproof",
       fun c => #[.ruleModifying c (.player (.hexproof .you none))]),
+    ("your opponents can't cast spells",
+      fun c? => #[.ruleModifying c? (.player (.cantCastSpells .opponent .anyObject))]),
     ("your opponents can't cast spells during your turn",
       fun c? =>
         let fullCond : Condition :=

@@ -1185,7 +1185,7 @@ theorem baseColorsL5_of_printed_devoid_no_copy (g : Game) (o : GameObject)
     g.baseColorsL5 o = ColorSet.empty := by
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hfd, hnoCopy]
+    simp [hfd, hnoCopy, CardDef.isRoomCard, CardDef.isSplitCard, hsplit]
   exact baseColorsL5_of_devoid_no_colorCda g o hlki hfd
     (by rw [hbc]; exact hlkiColors)
     (by rw [hbc]; exact hsplit)
@@ -1351,7 +1351,7 @@ theorem colors_eq_baseColorsL5_of_no_l5_effects (g : Game) (o : GameObject)
     (hnoCol : g.layerSummary.hasColor = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.colors o = g.baseColorsL5 o := by
   by_cases hlki : o.isLkiSnapshot = true
@@ -1401,7 +1401,7 @@ theorem colors_of_devoid_of_no_l5_effects (g : Game) (o : GameObject)
     (hnoCol : g.layerSummary.hasColor = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.colors o = ColorSet.empty ∧
     (g.colors o).isColorless = true ∧
@@ -1429,14 +1429,14 @@ theorem colors_of_printed_devoid_of_no_l5_effects (g : Game) (o : GameObject)
       | .characteristicDefining (.setColors _) => true
       | _ => false) = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
-      src.status.faceDown = true ∨ src.printed.staticAbilities = #[])
+      src.status.faceDown = true ∨ (g.fastBaseCard false src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.colors o = ColorSet.empty ∧ (g.colors o).isColorless = true := by
   have hbfNoStat' : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[] := by
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[] := by
     intro src hsrc
-    simp only [hnoCopy, Bool.false_eq_true, ↓reduceIte]
+    rw [hnoCopy]
     exact hbfNoStat src hsrc
   have hcol : g.colors o = ColorSet.empty :=
     (colors_eq_baseColorsL5_of_no_l5_effects g o hnoCol hbfNoStat' hcmdNoStat).trans
@@ -1459,7 +1459,7 @@ theorem isColorlessNonland_of_devoid_of_no_l5_effects (g : Game) (o : GameObject
     (hnoCol : g.layerSummary.hasColor = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.isColorlessNonland o = true := by
   have hmask : isFaceDownMasked o = false := by
@@ -1597,7 +1597,7 @@ theorem colors_devoid_survives_layer6_removal (g : Game) (o : GameObject)
       | .characteristicDefining (.setColors _) => true
       | _ => false) = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
-      src.status.faceDown = true ∨ src.printed.staticAbilities = #[])
+      src.status.faceDown = true ∨ (g.fastBaseCard false src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     let g' : Game :=
       { g with activeEffects := g.activeEffects.push (eid, .layered sc (.abilities {} rem) d) }
@@ -1612,9 +1612,13 @@ theorem colors_devoid_survives_layer6_removal (g : Game) (o : GameObject)
     baseColorsL5_of_printed_devoid_no_copy g' o hlki hfd hcopy' hlkiColors hsplit hd hnoCda
   have hbfNoStat' : ∀ src ∈ g'.battlefield,
       src.status.faceDown = true ∨
-        (if g'.layerSummary.hasCopy then g'.baseCard src else src.printed).staticAbilities = #[] := by
+        (g'.fastBaseCard g'.layerSummary.hasCopy src).staticAbilities = #[] := by
     intro src hsrc
-    simp only [hcopy', Bool.false_eq_true, ↓reduceIte]
+    have hfbEq : g'.fastBaseCard g'.layerSummary.hasCopy src = g.fastBaseCard false src := by
+      rw [hcopy']
+      unfold fastBaseCard baseCard copiableValues unmaskedCopiableValues
+      simp [hnoCopy, hcopy']
+    rw [hfbEq]
     exact hbfNoStat src hsrc
   have hcolEq : g'.colors o = ColorSet.empty :=
     (colors_eq_baseColorsL5_of_no_l5_effects g' o hcol' hbfNoStat' hcmdNoStat).trans hbase

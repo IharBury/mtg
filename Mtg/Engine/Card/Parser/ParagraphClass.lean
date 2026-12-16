@@ -625,6 +625,8 @@ def parseSubFaceCompositional (sf : SubFaceFrame) : Except String SubFace := do
     subtypes := c.subtypes
     keywords := c.keywords
     spellAbility := c.spellAbility
+    activatedAbilities := c.activatedAbilities
+    triggeredAbilities := c.triggeredAbilities
     staticAbilities := c.staticAbilities
   }
 

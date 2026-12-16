@@ -97,7 +97,7 @@ deriving instance Repr for
   NamedConjuredCard, ConjureSpec, NamedMeldCard, DestOwnerSpec,
   DestZoneSpec, GrantPlayPermSpec, DelayedReturnSpec, ExprCountRange,
   MoveChoiceSpec, MoveMods, DelayedTokenAction, EnterMods, RecipientExpr,
-  DamageFlags, DamageOp, LifeOp, CounterModifyMode, PermanentOp,
+  DamageFlags, DamageOp, LifeOp, CounterModifyMode, DoorChangeMode, PermanentOp,
   InspectSource, RestPlacement, InspectAction, InspectLibrarySpec,
   SearchLibrarySpec, PlayerStatusKind, ResolutionChoiceKind, PlayerOp,
   TurnOp, StackOp, ForEachSpec

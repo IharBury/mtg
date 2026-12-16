@@ -323,6 +323,12 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
         if nounLow == "card" || nounLow == "cards" || nounLow == "permanent" || nounLow == "permanents" then
           if let some n := parseNatWord? h0 then
             return some (.exile (.count (.const n)) .yourGraveyard (.filter (.named (.literal nameStr.trimAscii.copy))) false)
+      | [h0, h1, h2] =>
+        let midLow := lower h1
+        let nounLow := lower h2
+        if midLow == "other" && (nounLow == "card" || nounLow == "cards" || nounLow == "permanent" || nounLow == "permanents") then
+          if let some n := parseNatWord? h0 then
+            return some (.exile (.count (.const n)) .yourGraveyard (.filter (.all #[.otherThan .this, .named (.literal nameStr.trimAscii.copy)])) false)
       | _ => pure ()
     if isSelfObjectPhrase preGy then
       return some (.exile (.exact 1) .yourGraveyard .self false)
@@ -685,7 +691,14 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
           return some (CostSpec.ofItems #[.sacrifice cnt1 w1, .sacrifice cnt2 w2])
 
   if let some rest := dropPrefixCI? s "exile " then
-    if let some (lhs, rhs) := splitFirstCI? rest " and " then
+    if let some (lhs0, rhs) := splitFirstCI? rest " and " then
+      let lhsLow := lower (cleanClause lhs0)
+      let lhs :=
+        if lhsLow != "this spell" && (lower rhs).endsWith " from your graveyard" && !lhsLow.contains " from " then
+          lhs0 ++ " from your graveyard"
+        else if lhsLow != "this spell" && (lower rhs).endsWith " from your hand" && !lhsLow.contains " from " then
+          lhs0 ++ " from your hand"
+        else lhs0
       if let some c1 := parseCostItem ("exile " ++ lhs) then
         if let some c2 := parseCostItem ("exile " ++ rhs) then
           return some (CostSpec.ofItems #[c1, c2])

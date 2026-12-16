@@ -372,19 +372,29 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
           src.owner == p ||
             (src.isOnBattlefield && gPreLoss.controlledBy src p) ||
             (src.isOnBattlefield && gPreLoss.controlledBy src prop.caster &&
-              (prop.kind != .turnFaceUp ||
-                (gPreLoss.unmaskedCopiableValues src).morph.isSome ||
-                (src.status.manifested &&
-                  (gPreLoss.unmaskedCopiableValues src).types.contains .creature)) &&
+              (match prop.kind with
+               | .turnFaceUp =>
+                 (gPreLoss.unmaskedCopiableValues src).morph.isSome ||
+                   (src.status.manifested &&
+                     (gPreLoss.unmaskedCopiableValues src).types.contains .creature)
+               | .unlockDoor rightDoor =>
+                 !src.status.faceDown && (gPreLoss.copiableValues src).isRoomCard &&
+                   !(if rightDoor then src.status.rightDoorUnlocked else src.status.leftDoorUnlocked)
+               | _ => true) &&
               match gAfterLeave.findObject? src.id with
               | none => true
               | some srcAfter =>
                 !srcAfter.isOnBattlefield ||
                   gAfterLeave.effectiveController? srcAfter != some prop.caster ||
-                  (prop.kind == .turnFaceUp &&
-                    !((gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome ||
-                      (srcAfter.status.manifested &&
-                        (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))))))
+                  (match prop.kind with
+                   | .turnFaceUp =>
+                     !((gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome ||
+                       (srcAfter.status.manifested &&
+                         (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))
+                   | .unlockDoor rightDoor =>
+                     srcAfter.status.faceDown || !(gAfterLeave.copiableValues srcAfter).isRoomCard ||
+                       (if rightDoor then srcAfter.status.rightDoorUnlocked else srcAfter.status.leftDoorUnlocked)
+                   | _ => false))))
 
 def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .chooseMode q | .chooseTargets q | .activateManaAbilities q | .chooseX q
@@ -448,6 +458,7 @@ def isProposalBoundaryFrame (caster : PlayerId) : TaskFrame → Bool
   | .work (.finishBecomeActivated ..)
   | .work (.finishPostLoyaltyActivated ..)
   | .work (.finishTurnFaceUp ..)
+  | .work (.finishUnlockDoor ..)
   | .work (.payCostPickItems ..)
   | .work (.finishActivationExtraCosts ..)
   | .work (.finishActivateManaAbilityPicks ..)
@@ -779,7 +790,7 @@ def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
     ids.filter fun oid =>
       (preG.findObject? oid).any fun preO =>
         preO.isOnBattlefield && preG.controlledBy preO p &&
-          preG.treatedAsLegendary preO && preG.name preO == name
+          preG.treatedAsLegendary preO && preG.hasName preO name
   else #[]
 
 /-- Whether `o` remains a legal CR 704.5j legend-rule candidate for `p` and
@@ -787,7 +798,7 @@ def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
 def isMatchingLegendCandidate (g : Game) (p : PlayerId) (name : String)
     (preBatchLegendIds : Array ObjectId) (o : GameObject) : Bool :=
   o.isOnBattlefield && g.controlledBy o p &&
-    ((g.treatedAsLegendary o && g.name o == name) || preBatchLegendIds.contains o.id)
+    ((g.treatedAsLegendary o && g.hasName o name) || preBatchLegendIds.contains o.id)
 
 /-- Candidate `ObjectId`s in `ids` that remain legal CR 704.5j legend-rule
 choices for `p` and `name`, consulting `openBatchObjects` only when

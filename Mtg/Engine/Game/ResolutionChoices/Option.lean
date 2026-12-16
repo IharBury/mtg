@@ -35,7 +35,7 @@ namespace Game
         match st.stack.back? with
         | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..)
         | some (.councilsDilemmaVote ..) | some (.afterFaceDownFaceUpPileChoice ..)
-        | some (.afterLilianaChoosePile ..) => true
+        | some (.afterLilianaChoosePile ..) | some (.ext (.changeRoomDoorChoice ..)) => true
         | _ => false
       if hasBranch then
         return (g.deliverModeChoice idx).finishResolutionChoice
@@ -433,6 +433,22 @@ namespace Game
         return g.finishResolutionChoice
       | .decline =>
         if kinds.all (fun k => o.status.counterCount k == 0) then return g.finishResolutionChoice
+        else throw "Choose a counter kind"
+      | _ => throw "Choose a counter kind"
+    | .putChoice cause =>
+      let some o := g.findObject? targetId | return g.finishResolutionChoice
+      if !o.isOnBattlefield then return g.finishResolutionChoice
+      match answer with
+      | .mode idx =>
+        let some k := kinds[idx]? | throw "Choose a counter kind"
+        let g :=
+          if k == .plusOnePlusOne then
+            g.addPlusOnePlusOneTo o 1 (byPlayer := some p) (cause := some cause)
+          else
+            g.putCountersDeferredLog o.id k 1 (some p) .isPutOn (cause := some cause)
+        return g.finishResolutionChoice
+      | .decline =>
+        if kinds.isEmpty then return g.finishResolutionChoice
         else throw "Choose a counter kind"
       | _ => throw "Choose a counter kind"
     | .moveCountersTo destId kind maxCount cause remKinds =>

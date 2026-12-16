@@ -179,6 +179,8 @@ inductive ProposalCompleteStep where
   | activatedAbility
   /-- Turning a face-down permanent face up (CR 116.2b / 702.37e). -/
   | turnFaceUp
+  /-- Unlocking a locked Room door (CR 116.2m / 709.5). -/
+  | unlockDoor (rightDoor : Bool)
   /-- Activating a mana ability (CR 605.3 / 734.1), optionally nested inside another prompt or proposal. -/
   | manaAbility (prevPending : Pending := .none)
   /-- Declaring blockers with a CR 509.1d–f blocking tax payment window (reverses cleanly to `.declareBlockers` on decline). -/
@@ -365,6 +367,7 @@ inductive WorkStep where
   | finishPostCast (caster : PlayerId) (grantPriority : Bool)
   | finishProposedSpellCosts (stage : ProposedSpellCostStage) (grantPriority : Bool)
   | finishTurnFaceUp (caster : PlayerId) (spellId : ObjectId)
+  | finishUnlockDoor (caster : PlayerId) (spellId : ObjectId) (rightDoor : Bool)
   | endProposalAction (clearScope : Bool := false)
   | payCostPickItems (p : PlayerId) (abilityId sourceId : Option ObjectId) (pick : CostPick)
       (remainingIds : Array ObjectId)

@@ -397,5 +397,50 @@ def playsWithoutPayingManaCost (g : Game) (card : GameObject)
     (face : CardDef := g.baseCard card) : Bool :=
   face.manaCost.includesManaPayment && !(g.playManaCost card face).includesManaPayment
 
+/-- Generic increases, generic reductions, and colored mana reductions applying to
+CR 116.2m Room door unlock costs paid by `p` (e.g. Inquisitive Glimmer). -/
+def unlockDoorCostMods (g : Game) (p : PlayerId) : Nat × Nat × Array ManaCost :=
+  g.battlefieldAndEmblems.foldl (fun (inc, red, mreds) src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if !g.stillInGame srcCtrl then (inc, red, mreds)
+    else
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      (g.staticAbilities src).foldl (fun (inc, red, mreds) ab =>
+        match ab with
+        | .costModifier cond? (.unlockDoors who) mod =>
+          if EvalExpr.matchesPlayerFilter g env who p &&
+              cond?.all (EvalExpr.evalCondition g env) then
+            match mod with
+            | .increaseGeneric amt => (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds)
+            | .reduceGeneric amt | .reduceGenericMin amt _ =>
+              (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds)
+            | .reduceMana mc => (inc, red, mreds.push mc)
+            | _ => (inc, red, mreds)
+          else (inc, red, mreds)
+        | _ => (inc, red, mreds)) (inc, red, mreds)) (0, 0, #[])
+
+/-- Total mana cost for `p` to unlock the left (`rightDoor = false`) or right
+(`rightDoor = true`) locked door of Room `o` via CR 116.2m, or `none` if the
+door is not lockable/payable. -/
+def unlockDoorManaCost? (g : Game) (p : PlayerId) (o : GameObject) (rightDoor : Bool) :
+    Option ManaCost :=
+  if !o.isOnBattlefield || o.status.faceDown then none
+  else
+    let full := g.copiableValues o
+    if !full.isRoomCard then none
+    else
+      let alreadyUnlocked := if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked
+      if alreadyUnlocked then none
+      else
+        match full.roomDoorCardDef? rightDoor with
+        | none => none
+        | some door =>
+          if door.manaCost.symbols.isEmpty then none
+          else
+            let (inc, red, mreds) := g.unlockDoorCostMods p
+            let increased := if inc > 0 then door.manaCost.addGeneric inc else door.manaCost
+            let afterMana := mreds.foldl (fun acc r => acc.reduceByCost r) increased
+            some (ManaCost.afterReduction door.manaCost (afterMana.reduceGeneric red))
+
 end Game
 end Mtg.Engine

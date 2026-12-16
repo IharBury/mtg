@@ -57,7 +57,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                   (onceEachTurn := onceEachTurn) (zoneOwner? := zoneOwner?)
                   (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly)
                   (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
-                  (castAnyTypeMana := castAnyTypeMana) (thisCardOnly := false) ..) =>
+                  (castAnyTypeMana := castAnyTypeMana) (thisCardOnly := false)
+                  (payLifeInsteadOfMana := payLifeInsteadOfMana) ..) =>
                 if linkedExile != wantLinked then none
                 else
                   let turnOk :=
@@ -80,6 +81,7 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                     some ({ player := p
                             anyMana := castAnyColorMana || castAnyTypeMana
                             withoutManaCost := freeCast
+                            payLifeEqualManaValue := payLifeInsteadOfMana
                             landsAllowed := landsAllowed
                             asFlash := asFlash
                             extraCost? := extraCost?

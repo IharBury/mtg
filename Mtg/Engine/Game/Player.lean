@@ -186,6 +186,8 @@ inductive Action where
   | divideDamage (assignments : Array (Target × Nat))
   /-- Activate a non-mana activated ability of a permanent (CR 602). -/
   | activate (id : ObjectId) (abilityIdx : Nat)
+  /-- Unlock a locked door of a Room permanent you control as a special action (CR 116.2m / 709.5). -/
+  | unlockDoor (id : ObjectId) (rightDoor : Bool)
   /-- Pay the locked-in cost of a proposed spell or ability (CR 601.2h / 602.2b). -/
   | pay
   /-- After `pay`, sacrifice an artifact or creature to finish paying

@@ -576,6 +576,11 @@ theorem applyPermanentEvent_preserves_harnessed (g : Game) (e : PermanentEvent)
     exact applyPermanentFaceExertEvent_preserves_harnessed g _
   | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ =>
     exact PreservesHarnessed.refl g
+  | doorChanged _ rightDoor _ _ _ =>
+    dsimp only
+    split
+    · exact preservesHarnessed_setObjectAt (by cases rightDoor <;> rfl)
+    · exact PreservesHarnessed.refl g
   | paired a b ctrl =>
     dsimp only
     have hstep : ∀ (st : Game) (oid partner : ObjectId),
@@ -1084,7 +1089,11 @@ theorem applyZoneCreatedEvent_fresh_harnessed_false (g : Game) (object : EventOb
         classLevel := object.classLevel
         echoUnpaid := echoUnpaid
         echoControlEventIdx := if echoUnpaid then evIdx? else none
-        bestowed := bestowed }
+        bestowed := bestowed
+        leftDoorUnlocked := !faceDown && object.leftDoorUnlocked
+        rightDoorUnlocked := !faceDown && object.rightDoorUnlocked
+        leftDoorUnlockedEventIdx := if !faceDown && object.leftDoorUnlocked then evIdx? else none
+        rightDoorUnlockedEventIdx := if !faceDown && object.rightDoorUnlocked then evIdx? else none }
     else if object.zone == Zone.stack || object.zone == Zone.exile then
       { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }
     else {}
@@ -1162,12 +1171,16 @@ theorem isFaceDownMasked_harnessed_indep (o : GameObject) (b : Bool) :
 /-- CR 701.64b / CR 613.1a / CR 613.2 / CR 707.2: Toggling `o.status.harnessed` leaves
 Layer 1 `baseCard` and `baseCardWithTs` completely unchanged. -/
 theorem baseCard_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
-    g.baseCard { o with status := { o.status with harnessed := b } } = g.baseCard o :=
-  copiableValues_harnessed_indep g o b
+    g.baseCard { o with status := { o.status with harnessed := b } } = g.baseCard o := by
+  unfold baseCard; rw [copiableValues_harnessed_indep g o b]
 
 theorem baseCardWithTs_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
-    g.baseCardWithTs { o with status := { o.status with harnessed := b } } = g.baseCardWithTs o :=
-  copiableValuesWithTs_harnessed_indep g o b
+    g.baseCardWithTs { o with status := { o.status with harnessed := b } } = g.baseCardWithTs o := by
+  unfold baseCardWithTs; rw [copiableValuesWithTs_harnessed_indep g o b]
+
+theorem fastBaseCard_harnessed_indep (g : Game) (hasCopy : Bool) (o : GameObject) (b : Bool) :
+    g.fastBaseCard hasCopy { o with status := { o.status with harnessed := b } } = g.fastBaseCard hasCopy o := by
+  unfold fastBaseCard; rw [baseCard_harnessed_indep g o b]
 
 /-- CR 701.64b / CR 613.1b: Toggling `o.status.harnessed` leaves Layer 2
 `effectiveControllerWithApplied` and `controllerOf` unchanged. -/
@@ -1246,7 +1259,7 @@ theorem evalLayer4NonBattlefieldWithPeers_harnessed_indep (g : Game) (o : GameOb
   rfl
 
 private theorem hasActiveBasicLandSetEffect_clean_false (g : Game)
-    (hbf : ∀ src ∈ g.battlefield, src.printed.staticAbilities = #[])
+    (hbf : ∀ src ∈ g.battlefield, src.printed.staticAbilities = #[] ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.hasActiveBasicLandSetEffect (some {}) = false := by
@@ -1255,20 +1268,24 @@ private theorem hasActiveBasicLandSetEffect_clean_false (g : Game)
     Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   rw [Array.any_eq_false]
   intro i hi
-  have hst := hbf g.battlefield[i] (Array.getElem_mem hi)
-  simp [hst]
+  have ⟨hst, hnr⟩ := hbf g.battlefield[i] (Array.getElem_mem hi)
+  cases hfd : g.battlefield[i].status.faceDown
+  · simp [fastBaseCard, hfd, hnr, hst]
+  · simp
 
 private theorem evalLayer4Prepare_clean_pending_empty (g : Game) (o : GameObject)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hbasic : g.hasActiveBasicLandSetEffect (some {}) = false :=
-    hasActiveBasicLandSetEffect_clean_false g (fun src h => (hbf src h).1) hcmd heff
+    hasActiveBasicLandSetEffect_clean_false g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2⟩) hcmd heff
   unfold evalLayer4Prepare
   dsimp only
   rw [hls, hcmd]
@@ -1278,28 +1295,32 @@ private theorem evalLayer4Prepare_clean_pending_empty (g : Game) (o : GameObject
   · have hempty : ∀ (f : GameObject → Array (L4TsSource × Layer4Entry) → Id (ForInStep (Array (L4TsSource × Layer4Entry)))),
         ForIn.forIn (m := Id) (#[] : Array GameObject) #[] f = #[] := fun f => by
       rw [← Array.forIn_toList]; rfl
-    simp only [hostat, holm, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      Array.isEmpty_empty, Bool.not_true, ite_self, hempty]
+    cases hfd : o.status.faceDown
+    · simp only [fastBaseCard, hfd, hnotRoom, hostat, holm, Bool.false_or, Bool.and_false,
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self, hempty]
+    · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hempty]
   · intro src hsrc
-    rcases hbf src hsrc with ⟨hsSt, hsLm⟩
-    simp only [hsSt, hsLm, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      Array.isEmpty_empty, Bool.not_true, ite_self]
-    rfl
+    rcases hbf src hsrc with ⟨hsSt, hsLm, hsNr⟩
+    cases hfd : src.status.faceDown
+    · simp only [fastBaseCard, hfd, hsNr, hsSt, hsLm, Bool.false_or, Bool.and_false,
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self]
+      rfl
+    · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      rfl
 
 private theorem evalLayer4Prepare_init_congr (g : Game) (o1 o2 : GameObject)
     (ls? : Option LayerSummary)
-    (hbc : g.baseCard o1 = g.baseCard o2)
+    (hfbc : g.fastBaseCard (ls?.getD g.layerSummary).hasCopy o1 = g.fastBaseCard (ls?.getD g.layerSummary).hasCopy o2)
     (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
     (hbe : isBestowAura o1 = isBestowAura o2)
     (hfd : o1.status.faceDown = o2.status.faceDown)
-    (hpr : o1.printed = o2.printed)
     (hcct : o1.status.chosenCardType = o2.status.chosenCardType) :
     (g.evalLayer4Prepare o1 ls?).initTypes = (g.evalLayer4Prepare o2 ls?).initTypes ∧
     (g.evalLayer4Prepare o1 ls?).initSubs = (g.evalLayer4Prepare o2 ls?).initSubs ∧
     (g.evalLayer4Prepare o1 ls?).initSups = (g.evalLayer4Prepare o2 ls?).initSups := by
   unfold evalLayer4Prepare
   dsimp only
-  rw [hbc, hl3, hbe, hfd, hpr, hcct]
+  rw [hfbc, hl3, hbe, hfd, hcct]
   exact ⟨rfl, rfl, rfl⟩
 
 /-- CR 701.64b / CR 613.1d: On a clean board with no static abilities or living metal on
@@ -1307,9 +1328,11 @@ private theorem evalLayer4Prepare_init_congr (g : Game) (o1 o2 : GameObject)
 `o.status.harnessed` leaves Layer 4 `evalLayer4Full` and `evalLayer4` unchanged. -/
 theorem evalLayer4Full_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4Full { o with status := { o.status with harnessed := b } } (some g.layerSummary) =
@@ -1327,11 +1350,11 @@ theorem evalLayer4Full_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bo
       exact evalLayer4NonBattlefieldWithPeers_harnessed_indep g o b
     · simp only [hbfOn]
       have hp' : (g.evalLayer4Prepare o' (some g.layerSummary)).pending = #[] :=
-        evalLayer4Prepare_clean_pending_empty g o' hostat holm hbf hcmd heff
+        evalLayer4Prepare_clean_pending_empty g o' hostat hnotRoom holm hbf hcmd heff
       have hp : (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] :=
-        evalLayer4Prepare_clean_pending_empty g o hostat holm hbf hcmd heff
+        evalLayer4Prepare_clean_pending_empty g o hostat hnotRoom holm hbf hcmd heff
       rcases evalLayer4Prepare_init_congr g o' o (some g.layerSummary)
-          (baseCard_harnessed_indep g o b) (evalLayer3_harnessed_indep g o b) rfl rfl rfl rfl with ⟨ht, hsub, hsup⟩
+          (fastBaseCard_harnessed_indep g _ o b) (evalLayer3_harnessed_indep g o b) rfl rfl rfl with ⟨ht, hsub, hsup⟩
       unfold evalLayer4Finish
       change (if (g.evalLayer4Prepare o' (some g.layerSummary)).pending.isEmpty then _ else _) =
         (if (g.evalLayer4Prepare o (some g.layerSummary)).pending.isEmpty then _ else _)
@@ -1341,14 +1364,16 @@ theorem evalLayer4Full_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bo
 
 theorem evalLayer4_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4 { o with status := { o.status with harnessed := b } } = g.evalLayer4 o := by
   unfold evalLayer4
-  have h1 := evalLayer4Full_clean_harnessed_indep g o b hostat holm hbf hcmd heff
+  have h1 := evalLayer4Full_clean_harnessed_indep g o b hostat hnotRoom holm hbf hcmd heff
   have h2 : g.evalLayer4Full { o with status := { o.status with harnessed := b } } none =
       g.evalLayer4Full { o with status := { o.status with harnessed := b } } (some g.layerSummary) := by
     unfold evalLayer4Full
@@ -1369,6 +1394,7 @@ abilities, triggered abilities, activated abilities, ward costs, and mana grants
 unchanged—including for phased-in battlefield permanents. -/
 theorem evalLayer6Fast_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : g.battlefield = #[])
     (hcmd : g.zoneObjects .command = #[])
@@ -1376,13 +1402,15 @@ theorem evalLayer6Fast_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bo
     (heff : g.activeEffects = #[]) :
     g.evalLayer6Fast { o with status := { o.status with harnessed := b } } = g.evalLayer6Fast o := by
   have hbfAll : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false := by
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false := by
     intro src hsrc; rw [hbf] at hsrc; simp at hsrc
-  exact evalLayer6Aux_clean_harnessed_indep g false .full 2 o b hostat hbf hcmd hgy heff
-    (evalLayer4Full_clean_harnessed_indep g o b hostat holm hbfAll hcmd heff)
+  exact evalLayer6Aux_clean_harnessed_indep g false .full 2 o b hostat hnotRoom hbf hcmd hgy heff
+    (evalLayer4Full_clean_harnessed_indep g o b hostat hnotRoom holm hbfAll hcmd heff)
 
 theorem evalLayer6_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : g.battlefield = #[])
     (hcmd : g.zoneObjects .command = #[])
@@ -1390,10 +1418,11 @@ theorem evalLayer6_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
     (heff : g.activeEffects = #[]) :
     g.evalLayer6 { o with status := { o.status with harnessed := b } } = g.evalLayer6 o := by
   have hbfAll : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false := by
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false := by
     intro src hsrc; rw [hbf] at hsrc; simp at hsrc
-  exact evalLayer6Aux_clean_harnessed_indep g true .full 2 o b hostat hbf hcmd hgy heff
-    (evalLayer4Full_clean_harnessed_indep g o b hostat holm hbfAll hcmd heff)
+  exact evalLayer6Aux_clean_harnessed_indep g true .full 2 o b hostat hnotRoom hbf hcmd hgy heff
+    (evalLayer4Full_clean_harnessed_indep g o b hostat hnotRoom holm hbfAll hcmd heff)
 
 /-- CR 701.64b / CR 613.1f: Installing a Layer 6 ability-removal continuous effect
 (`AbilityRemoval.all` or `AbilityRemoval.loseKeywords`) via `Game.applyChange` preserves

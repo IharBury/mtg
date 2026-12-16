@@ -401,6 +401,7 @@ inductive ObjectChoiceDefault where
   | newest
   | ownFirst (count : Nat := 1)
   | distinctNames (count : Nat := 2)
+  | distinctPowers (count : Nat := 2)
   | shareLandType (count : Nat := 2)
   | canAttachTo (hostId : ObjectId)
   | agentFirst (count : Nat := 1)
@@ -584,6 +585,7 @@ structure ObjectChoiceSpec where
   declineLog? : Option String := none
   requireUntapped : Bool := false
   shareLandType : Bool := false
+  distinctPowers : Bool := false
 deriving Inhabited, BEq
 
 /-- Semantic handler kind for `ResolutionChoice.chooseBool`. -/
@@ -672,6 +674,8 @@ inductive CounterChoiceMode where
   | removeCounters (lo hi : Nat) (chosen : Array CounterKind) (cause : EventCause)
   /-- Choose a counter kind on `targetId` and put another counter of that kind on it. -/
   | putAnother (cause : EventCause)
+  /-- Choose one counter kind from `kinds` and put one counter of that kind on `targetId` (e.g. Reluctant Role Model). -/
+  | putChoice (cause : EventCause)
   /-- Choose `0..maxCount` counters of `kind` to move from `targetId` onto `destId`
   (e.g. Forgotten Ancient, Resourceful Defense), continuing with `remainingKinds` if non-empty. -/
   | moveCountersTo (destId : ObjectId) (kind : CounterKind) (maxCount : Nat) (cause : EventCause)

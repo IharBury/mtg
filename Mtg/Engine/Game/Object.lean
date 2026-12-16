@@ -531,6 +531,7 @@ inductive ReplacementEffectKind where
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)
+  | preventDamageMillEachOpponent        -- 615 (The Mindskinner)
   | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
   | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
@@ -593,6 +594,14 @@ original cause (CR 614.6). -/
 def EventCause.unreplaced : EventCause → EventCause
   | .replaced _ orig => orig.unreplaced
   | other => other
+
+/-- Extract the acting player from a special action, cost payment, or one-shot effect cause. -/
+def EventCause.actor? : EventCause → Option PlayerId
+  | .specialAction _ p => some p
+  | .costPayment _ p _ => some p
+  | .oneShotEffect _ _ ctrl? => ctrl?
+  | .replaced _ orig => orig.actor?
+  | _ => none
 
 /-- Lifetime of a generic delayed triggered ability (CR 603.7b). -/
 inductive DelayedTriggerExpiry where
@@ -767,6 +776,8 @@ structure EventObject where
   chosenPlayer       : Option PlayerId             := none
   pairedWith         : Option ObjectId             := none
   protector          : Option PlayerId             := none
+  leftDoorUnlocked   : Bool                        := false
+  rightDoorUnlocked  : Bool                        := false
   -- Arrival status and printed/copiable card carried so `applyZoneEvent`
   -- reconstructs the `GameObject` and LKI copiable values without live state.
   summoningSick      : Bool                        := false
@@ -934,6 +945,32 @@ def forest (o : EventObject) : Bool :=
 /-- Mountain. -/
 def mountain (o : EventObject) : Bool :=
   o.hasSubtype .mountain
+
+/-- All non-empty names had by `eo` (CR 201.2a / 708.2a / 709.4a / 709.5):
+- Face-down permanents/spells and fully-locked battlefield Rooms have no names (`#[]`).
+- Battlefield Rooms with one or both doors unlocked have their unlocked door name(s)
+  (unless overridden by a Layer 3 `setName` effect).
+- Split/Room cards off the battlefield (not on the stack) have both halves' names. -/
+def effectiveNames (eo : EventObject) : Array String :=
+  if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then #[]
+  else
+    match eo.copiable.orElse (fun _ => eo.printed) with
+    | some c =>
+      if eo.zone == .battlefield && c.isRoomCard then
+        let activeDisplay := (c.roomActiveCardDef eo.leftDoorUnlocked eo.rightDoorUnlocked).name
+        if !eo.name.isEmpty && eo.name != activeDisplay then #[eo.name]
+        else c.roomUnlockedNames eo.leftDoorUnlocked eo.rightDoorUnlocked
+      else if eo.zone != .stack && c.splitFace.isSome then
+        if !eo.name.isEmpty && eo.name != c.name && eo.name != c.combinedName then #[eo.name]
+        else
+          let primary := c.name
+          let extra :=
+            match c.splitFace with
+            | some sf => if sf.name.isEmpty then #[] else #[sf.name]
+            | none => #[]
+          if primary.isEmpty then extra else #[primary] ++ extra
+      else if eo.name.isEmpty then #[] else #[eo.name]
+    | none => if eo.name.isEmpty then #[] else #[eo.name]
 
 end EventObject
 

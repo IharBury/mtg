@@ -44,6 +44,7 @@ import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
 import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.MysteryBooster2Eternal
+import Mtg.Engine.Catalog.Duskmourn
 
 /-!
 # Supported catalog
@@ -106,5 +107,6 @@ open Catalog
     ++ Catalog.foundationsCommanderCards
     ++ Catalog.mysteryBooster2Cards
     ++ Catalog.mysteryBooster2EternalCards
+    ++ Catalog.duskmournCards
 
 end Mtg.Engine

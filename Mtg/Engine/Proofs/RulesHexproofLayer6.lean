@@ -1766,10 +1766,15 @@ theorem evalLayer6Aux_countHexproof_le_one (g : Game) (needStaticsTs : Bool)
         cases needStaticsTs with
         | false => rfl
         | true => exact g.baseCardWithTs_fst o
+      have hkwEq : ∀ (c : Bool) (s : Layer6State) (f : Array (StaticAbility × (Nat × Nat))),
+          (if c then { s with staticsWithTs := f } else s).kw = s.kw := by
+        intro c s f
+        cases c <;> rfl
       apply runLayer6Entries_countHexproof_le_one
       · intro s
         exact finalizeLayer6State_countHexproof_le g mode _ o _ _ _ _ s
-      · exact Nat.le_trans
+      · rw [hkwEq]
+        exact Nat.le_trans
           (mkLayer6InitState_countHexproof_le mode _ o _ _ _ _ _ _)
           (by rw [hbc]; exact hle)
   cases fuel with

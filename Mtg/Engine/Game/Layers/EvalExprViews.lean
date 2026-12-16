@@ -281,9 +281,18 @@ def viewController? (st : Game) : ObjectView → Option PlayerId
   | .live o => st.controllerOf o
   | .lki eo => eo.controller
 
+/-- Single display/log name of `v`. Rules name comparisons and aggregations
+(CR 201.2a / 709.4a / 709.5) must use `viewNames` instead. -/
 def viewName (st : Game) : ObjectView → String
   | .live o => st.name o
   | .lki eo => eo.name
+
+/-- All non-empty names currently had by `v` (CR 201.2a / 708.2a / 709.4a / 709.5):
+face-down permanents and fully-locked Rooms have `#[]`, a battlefield Room with both
+doors unlocked has both half names, and Layer 3 `setName` overrides the base name. -/
+def viewNames (st : Game) : ObjectView → Array String
+  | .live o => st.effectiveNames o
+  | .lki eo => eo.effectiveNames
 
 def viewTypes (st : Game) : ObjectView → Array CardType
   | .live o => st.types o
