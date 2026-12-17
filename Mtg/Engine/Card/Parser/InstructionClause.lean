@@ -92,7 +92,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "assimilate" | "tap" | "untap" | "attach" | "unattach"
     | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
-    | "reselect" | "add" | "draw" | "scry" | "surveil"
+    | "reselect" | "add" | "draw" | "scry" | "surveil" | "fateseal"
     | "discover" | "proliferate" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
     | "flip" | "roll" | "blight" | "bolster" | "clash" | "airbend" | "earthbend" =>
@@ -414,7 +414,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       let rhs :=
         if rl.startsWith "searches " || rl.startsWith "discards " || rl.startsWith "draws " ||
             rl.startsWith "loses " || rl.startsWith "gains " || rl.startsWith "sacrifices " ||
-            rl.startsWith "mills " || rl.startsWith "exiles " || rl.startsWith "shuffles " then
+            rl.startsWith "mills " || rl.startsWith "exiles " || rl.startsWith "shuffles " ||
+            rl.startsWith "fateseals " then
           "that player " ++ rhs0
         else rhs0
       if let some (i2Raw, b2, ctx2) := parseSub ctxMid rhs then

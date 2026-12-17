@@ -158,6 +158,14 @@ inductive PlayerEvent where
       (graveyard : Array ObjectId := #[])
       (lookedAt : Nat := 0)
       (asked : Nat := 0)
+  /-- `player` fatesealed `asked` cards of `opponent`'s library (CR 701.29a).
+  `lookedAt` cards were looked at, putting `top` on top and `bottom` on the
+  bottom of `opponent`'s library. -/
+  | fatesealed (player : PlayerId) (opponent : PlayerId)
+      (top : Array ObjectId := #[])
+      (bottom : Array ObjectId := #[])
+      (lookedAt : Nat := 0)
+      (asked : Nat := 0)
   /-- `player` looked at `cards` (for "look at", not scry/surveil). -/
   | lookedAt (player : PlayerId) (cards : Array ObjectId)
   /-- `player` revealed `cards` (CR 701.20). -/

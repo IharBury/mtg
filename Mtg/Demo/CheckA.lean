@@ -4168,6 +4168,198 @@ def graveyardHas (g : Game) (name : String) : Bool :=
   | none => false
 #guard scryLookBlock surveilBearsGiant (some ⟨1⟩) == some s!"{(surveilBearsGiant.player ⟨0⟩).name} is surveilling 2"
 
+/-- Fateseal 2 on opponent's library with Grizzly Bears on top of Hill Giant (CR 701.29a). -/
+def fatesealBearsGiant : Game :=
+  let g := Tests.addToLibraryTop (Tests.addToLibraryTop Tests.afterDraw Catalog.hillGiant ⟨1⟩) Catalog.grizzlyBears ⟨1⟩
+  g.beginFateseal ⟨0⟩ 2
+
+def fatesealCommand (args : List String) : Except String Game :=
+  applyInteractiveAsActor fatesealBearsGiant "fateseal" args
+
+def fatesealIdNamed (name : String) : String :=
+  match (fatesealBearsGiant.scryLookedIds ⟨1⟩ 2).find?
+      (fun id => (fatesealBearsGiant.object! id).name == name) with
+  | some id => toString id
+  | none => ""
+
+#guard fatesealBearsGiant.pending == .fateseal ⟨0⟩ ⟨1⟩ 2 2
+#guard ((helpInteractive false).splitOn "fateseal top").length > 1
+#guard ((helpInteractive false).splitOn "fateseal bottom").length > 1
+#guard
+  match fatesealCommand [] with
+  | .ok g => g.pending == .none && (g.scryLookedIds ⟨1⟩ 2).map (fun id => (g.object! id).name) == #["Hill Giant", "Grizzly Bears"]
+  | .error _ => false
+#guard
+  match fatesealCommand ["bottom", fatesealIdNamed "Grizzly Bears"] with
+  | .ok g =>
+    g.pending == .none &&
+    (g.scryLookedIds ⟨1⟩ 1).map (fun id => (g.object! id).name) == #["Hill Giant"] &&
+    ((g.player ⟨1⟩).library[0]?.map (fun id => (g.object! id).name)) == some "Grizzly Bears"
+  | .error _ => false
+#guard
+  match fatesealCommand ["top", fatesealIdNamed "Grizzly Bears", "bottom", fatesealIdNamed "Hill Giant"] with
+  | .ok g =>
+    g.pending == .none &&
+    (g.scryLookedIds ⟨1⟩ 1).map (fun id => (g.object! id).name) == #["Grizzly Bears"] &&
+    ((g.player ⟨1⟩).library[0]?.map (fun id => (g.object! id).name)) == some "Hill Giant"
+  | .error _ => false
+#guard
+  match fatesealCommand ["graveyard", fatesealIdNamed "Hill Giant"] with
+  | .error e => e == fatesealUsage
+  | .ok _ => false
+#guard
+  match applyInteractiveAsActor fatesealBearsGiant "scry" [] with
+  | .error e => Tests.mentions e "use fateseal"
+  | .ok _ => false
+#guard
+  match applyInteractiveAsActor fatesealBearsGiant "surveil" [] with
+  | .error e => Tests.mentions e "use fateseal"
+  | .ok _ => false
+#guard
+  match applyInteractiveAsActor Tests.afterDraw "fateseal" [] with
+  | .error e => Tests.mentions e "Not time to fateseal"
+  | .ok _ => false
+#guard (header fatesealBearsGiant).contains "[fateseal 2 ("
+#guard
+  match scryLookBlock fatesealBearsGiant (some ⟨0⟩) with
+  | some b => b.startsWith "Fateseal (top last):" && (b.splitOn "Grizzly Bears").length == 2
+  | none => false
+#guard
+  match scryLookBlock fatesealBearsGiant (some ⟨1⟩) with
+  | some b => Tests.mentions b "is fatesealing 2" && !Tests.mentions b "Grizzly Bears"
+  | none => false
+-- CR 724.4 & CR 724.5: When P0 controls P1 during P1's fateseal/scry/surveil,
+-- rejecting P1 names the controlling player P0, P0 can submit the look, and under
+-- CR 724.4 both P0 (controller) and P1 (controlled player) see the looked-at cards.
+#guard
+  let gCtrlBase :=
+    (Tests.addToLibraryTop (Tests.addToLibraryTop Tests.afterDraw Catalog.hillGiant ⟨0⟩) Catalog.grizzlyBears ⟨0⟩).createEffect
+      (.playerControl ⟨0⟩ ⟨1⟩)
+  let expected :=
+    s!"{(gCtrlBase.player ⟨0⟩).name} controls {(gCtrlBase.player ⟨1⟩).name} and makes their choices (CR 724.5)"
+  let gCtrlFs := gCtrlBase.beginFateseal ⟨1⟩ 2
+  let gCtrlScry := gCtrlBase.beginScry ⟨1⟩ 2
+  let gCtrlSurv := gCtrlBase.beginSurveil ⟨1⟩ 2
+  let fsRejOk :=
+    match applyFateseal gCtrlFs ⟨1⟩ [] with
+    | .error e => e == expected
+    | .ok _ => false
+  let fsAllowOk :=
+    match applyFateseal gCtrlFs ⟨0⟩ [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  let scryRejOk :=
+    match applyScry gCtrlScry ⟨1⟩ [] with
+    | .error e => e == expected
+    | .ok _ => false
+  let scryAllowOk :=
+    match applyScry gCtrlScry ⟨0⟩ [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  let survRejOk :=
+    match applySurveil gCtrlSurv ⟨1⟩ [] with
+    | .error e => e == expected
+    | .ok _ => false
+  let survAllowOk :=
+    match applySurveil gCtrlSurv ⟨0⟩ [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  -- CR 724.4 visibility: controller P0 AND controlled player P1 both see the cards
+  let visCtrlFsOk :=
+    canSeeScry gCtrlFs (some ⟨0⟩) ⟨1⟩ &&
+    canSeeScry gCtrlFs (some ⟨1⟩) ⟨1⟩ &&
+    (match scryLookBlock gCtrlFs (some ⟨0⟩) with
+     | some b => b.startsWith "Fateseal (top last):" && Tests.mentions b "Grizzly Bears"
+     | none => false) &&
+    (match scryLookBlock gCtrlFs (some ⟨1⟩) with
+     | some b => b.startsWith "Fateseal (top last):" && Tests.mentions b "Grizzly Bears"
+     | none => false) &&
+    (match scryLookSection gCtrlFs (gCtrlFs.player ⟨1⟩) (some ⟨0⟩) with
+     | some s => Tests.mentions s "Grizzly Bears" && !Tests.mentions s "(hidden)"
+     | none => false) &&
+    Tests.mentions (zoneBlock gCtrlFs (.library ⟨0⟩) (some ⟨0⟩)) "Grizzly Bears"
+  let visCtrlScrySurvOk :=
+    (match scryLookBlock gCtrlScry (some ⟨0⟩) with
+     | some b => b.startsWith "Scry (top last):"
+     | none => false) &&
+    (match scryLookBlock gCtrlSurv (some ⟨0⟩) with
+     | some b => b.startsWith "Surveil (top last):"
+     | none => false)
+  let visZonePrivacyOk :=
+    Tests.mentions (zoneBlock fatesealBearsGiant (.library ⟨1⟩) (some ⟨0⟩)) "Grizzly Bears" &&
+    !Tests.mentions (zoneBlock fatesealBearsGiant (.library ⟨1⟩) (some ⟨1⟩)) "Grizzly Bears" &&
+    !Tests.mentions (zoneBlock fatesealBearsGiant (.library ⟨0⟩) (some ⟨0⟩)) "Grizzly Bears"
+  -- CR 701.29a / 401.2 / 724.4 resolution log redaction via `newLog`:
+  -- 1) Uncontrolled 2P fateseal: acting player (Chandra) and omniscient view keep card names;
+  --    fatesealed library owner (Nissa) sees redacted lines without card names.
+  let logPrivacy2pOk :=
+    let startIdx := fatesealBearsGiant.log.size
+    match fatesealCommand ["top", fatesealIdNamed "Grizzly Bears", "bottom", fatesealIdNamed "Hill Giant"] with
+    | .ok gDone =>
+      let omni := newLog gDone startIdx none
+      let p0View := newLog gDone startIdx (some ⟨0⟩)
+      let p1View := newLog gDone startIdx (some ⟨1⟩)
+      omni.contains "Chandra puts Hill Giant on the bottom of Nissa's library" &&
+      omni.contains "Chandra puts Grizzly Bears on top of Nissa's library" &&
+      p0View.contains "Chandra puts Hill Giant on the bottom of Nissa's library" &&
+      p0View.contains "Chandra puts Grizzly Bears on top of Nissa's library" &&
+      p1View.contains "Chandra puts a card on the bottom of Nissa's library" &&
+      p1View.contains "Chandra puts a card on top of Nissa's library" &&
+      !p1View.any (fun s => Tests.mentions s "Grizzly Bears" || Tests.mentions s "Hill Giant")
+    | .error _ => false
+  -- 2) Controlled 3P fateseal & scry (Chandra controls Nissa; Nissa fateseals Liliana / scries):
+  --    both Nissa and Chandra (CR 724.4 controller) keep card names, while Liliana sees redacted lines.
+  let logPrivacy3pCtrlOk :=
+    let g3Base :=
+      (Tests.addToLibraryTop
+        (Tests.addToLibraryTop
+          (Tests.addToLibraryTop
+            (Tests.addToLibraryTop Tests.threeReadyToAttack Catalog.hillGiant ⟨2⟩)
+            Catalog.grizzlyBears ⟨2⟩)
+          Catalog.hillGiant ⟨1⟩)
+        Catalog.grizzlyBears ⟨1⟩).createEffect (.playerControl ⟨0⟩ ⟨1⟩)
+    let g3Fs := g3Base.beginFatesealWithOpponent ⟨1⟩ ⟨2⟩ 2
+    let fsIds := g3Fs.scryLookedIds ⟨2⟩ 2
+    let fsBear := (fsIds.find? (fun id => (g3Fs.object! id).name == "Grizzly Bears")).getD ⟨0⟩
+    let fsGiant := (fsIds.find? (fun id => (g3Fs.object! id).name == "Hill Giant")).getD ⟨0⟩
+    let fsStart := g3Fs.log.size
+    let fs3Ok :=
+      match applyFateseal g3Fs ⟨0⟩ ["top", toString fsBear, "bottom", toString fsGiant] with
+      | .ok gDone =>
+        let p0View := newLog gDone fsStart (some ⟨0⟩)
+        let p1View := newLog gDone fsStart (some ⟨1⟩)
+        let p2View := newLog gDone fsStart (some ⟨2⟩)
+        p0View.contains "Nissa puts Hill Giant on the bottom of Liliana's library" &&
+        p0View.contains "Nissa puts Grizzly Bears on top of Liliana's library" &&
+        p1View.contains "Nissa puts Hill Giant on the bottom of Liliana's library" &&
+        p1View.contains "Nissa puts Grizzly Bears on top of Liliana's library" &&
+        p2View.contains "Nissa puts a card on the bottom of Liliana's library" &&
+        p2View.contains "Nissa puts a card on top of Liliana's library" &&
+        !p2View.any (fun s => Tests.mentions s "Grizzly Bears" || Tests.mentions s "Hill Giant")
+      | .error _ => false
+    let g3Scry := g3Base.beginScry ⟨1⟩ 2
+    let scryIds := g3Scry.scryLookedIds ⟨1⟩ 2
+    let scryBear := (scryIds.find? (fun id => (g3Scry.object! id).name == "Grizzly Bears")).getD ⟨0⟩
+    let scryGiant := (scryIds.find? (fun id => (g3Scry.object! id).name == "Hill Giant")).getD ⟨0⟩
+    let scryStart := g3Scry.log.size
+    let scry3Ok :=
+      match applyScry g3Scry ⟨0⟩ ["top", toString scryBear, "bottom", toString scryGiant] with
+      | .ok gDone =>
+        let p0View := newLog gDone scryStart (some ⟨0⟩)
+        let p1View := newLog gDone scryStart (some ⟨1⟩)
+        let p2View := newLog gDone scryStart (some ⟨2⟩)
+        p0View.contains "Nissa puts Hill Giant on the bottom of their library" &&
+        p0View.contains "Nissa puts Grizzly Bears on top of their library" &&
+        p1View.contains "Nissa puts Hill Giant on the bottom of their library" &&
+        p1View.contains "Nissa puts Grizzly Bears on top of their library" &&
+        p2View.contains "Nissa puts a card on the bottom of their library" &&
+        p2View.contains "Nissa puts a card on top of their library" &&
+        !p2View.any (fun s => Tests.mentions s "Grizzly Bears" || Tests.mentions s "Hill Giant")
+      | .error _ => false
+    fs3Ok && scry3Ok
+  fsRejOk && fsAllowOk && scryRejOk && scryAllowOk && survRejOk && survAllowOk &&
+    visCtrlFsOk && visCtrlScrySurvOk && visZonePrivacyOk && logPrivacy2pOk && logPrivacy3pCtrlOk
+
 
 #guard
   match applyInteractiveAsActor Tests.woodElvesKnownLib "pass" [] with

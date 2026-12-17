@@ -932,6 +932,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
   | .scry w a => .scry (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .surveil w a => .surveil (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
+  | .fateseal w a => .fateseal (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .inspectLibrary s => .inspectLibrary (tr.mapInspectLibrarySpec s)
   | .searchLibrary s => .searchLibrary (tr.mapSearchLibrarySpec s)
   | .reveal w o cnt? ar lo =>

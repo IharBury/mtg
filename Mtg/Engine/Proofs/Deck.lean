@@ -444,7 +444,7 @@ private theorem instructionManaColors_preserves_subset :
       | .noop | .seq .. | .bind .. | .ifCond .. | .chooseModes .. | .forEach ..
       | .repeatWhile .. | .councilsDilemma .. =>
         exact colorSetSubset_refl a
-      | .player (.drawCards ..) | .player (.scry ..) | .player (.surveil ..)
+      | .player (.drawCards ..) | .player (.scry ..) | .player (.surveil ..) | .player (.fateseal ..)
       | .player (.inspectLibrary ..) | .player (.searchLibrary ..) | .player (.reveal ..)
       | .player (.shuffle ..) | .player (.proliferate ..) | .player (.temptWithRing ..)
       | .player (.explore ..) | .player (.amass ..) | .player (.connive ..)

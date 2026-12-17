@@ -29,6 +29,7 @@ import Mtg.Engine.Tests.MysteryBooster2Eternal
 import Mtg.Engine.Tests.Duskmourn
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
+import Mtg.Engine.Tests.Fateseal
 
 /-!
 # Engine Test Fixtures

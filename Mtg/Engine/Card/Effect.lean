@@ -107,6 +107,9 @@ def scry (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
 def surveil (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
   .player (.surveil who n)
 
+def fateseal (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
+  .player (.fateseal who n)
+
 def gainLife (n : ValueExpr) (who : PlayerExpr := .you) : Instruction :=
   .life (.gain who n)
 
@@ -243,7 +246,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   | .exileUntilTotalMv _ _ | .exileAsManyAsYouChoose _ => true
   | _ => actionMoves || restMoves
 
-private def movesToOrFromLibraryFold : AstFold Bool := {
+def movesToOrFromLibraryFold : AstFold Bool := {
   expr := { shortCircuit := id }
   onInstruction := fun instr acc =>
     acc || match instr with
@@ -271,9 +274,9 @@ private def movesToOrFromLibraryFold : AstFold Bool := {
 
 /-- True when executing `i` includes instructions to move a card to or from a
 library, which disqualifies an activated ability from being a mana ability under
-the 25 September 2026 update to CR 605.1a. `.scry` and pure look/reveal library
-inspections reorder cards within a library without moving cards to or from it
-and return `false`. -/
+the 25 September 2026 update to CR 605.1a. `.scry`, `.fateseal`, and pure
+look/reveal library inspections reorder cards within a library without moving
+cards to or from it and return `false`. -/
 def movesToOrFromLibrary (i : Instruction) : Bool :=
   movesToOrFromLibraryFold.foldInstruction false i
 
@@ -706,6 +709,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .permanent (.phaseOut _ _) => .counter
   | .player (.airbend _) => .destroyCreature
   | .player (.drawCards _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
+  | .player (.fateseal _ _)
   | .player (.inspectLibrary _) | .player (.searchLibrary _)
   | .player (.addMana _ _) => .draw
   | .player (.amass _ _ _) => .pump
