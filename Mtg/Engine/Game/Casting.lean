@@ -161,6 +161,17 @@ def spellFreerunningCosts (kwFace : CardDef) : Array CostSpec :=
 def spellFreerunningCost? (kwFace : CardDef) : Option CostSpec :=
   (spellFreerunningCosts kwFace)[0]?
 
+/-- All distinct printed or granted Surge alternative costs on `kwFace` (CR 702.117a / 601.2b). -/
+def spellSurgeCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .surge cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- First printed or granted Surge alternative cost on `kwFace`, if any (CR 702.117a). -/
+def spellSurgeCost? (kwFace : CardDef) : Option CostSpec :=
+  (spellSurgeCosts kwFace)[0]?
+
 /-- Every Entwine `CostSpec` instance on `kwFace` in order, preserving multiplicity because each
 instance is an independent optional additional cost (CR 702.42a / 113.2c / 601.2b). -/
 def spellEntwineCosts (kwFace : CardDef) : Array CostSpec :=
@@ -228,6 +239,13 @@ that damage, was an Assassin creature or a commander under `p`'s control (CR 702
 800.4i / 903.3). -/
 def freerunningConditionMet (g : Game) (p : PlayerId) : Bool :=
   GameEvent.dealtCombatDamageToPlayerByAssassinOrCommanderThisTurn g.events g.turnNumber p
+
+/-- Whether `p` or one of `p`'s teammates has cast another spell this turn
+(CR 702.117a / 102.2 / 102.3 / 800.4i / 810.5). When `excludeSpellId?` is provided,
+any `spellCast` event for that exact spell object is excluded. -/
+def surgeConditionMet (g : Game) (p : PlayerId)
+    (excludeSpellId? : Option ObjectId := none) : Bool :=
+  GameEvent.teamCastAnotherSpellThisTurn g.events g.turnNumber (g.teamMembers p) excludeSpellId?
 
 /-- Printed or granted Evoke alternative cost on `kwFace`, if any (CR 702.74a). -/
 def spellEvokeCost? (kwFace : CardDef) : Option CostSpec :=
@@ -749,6 +767,17 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
       let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords o)
       let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
       (spellFreerunningCosts { face with keywords := KeywordAbility.merge kws granted }).any
+        (g.canPayStaticAltCostNonMana p checkId)) ||
+    (g.surgeConditionMet p (some checkId) &&
+      let spellObj : GameObject :=
+        { o with
+          zone := .stack
+          controller := some p
+          printed := face
+          status := { o.status with faceDown := (face.name == "") } }
+      let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords o)
+      let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
+      (spellSurgeCosts { face with keywords := KeywordAbility.merge kws granted }).any
         (g.canPayStaticAltCostNonMana p checkId))
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
@@ -1321,6 +1350,30 @@ def proposalCanChooseFreerunning (g : Game) (prop : ProposedSpell) : Bool :=
     | none => false
     | some spell => !(g.proposalFreerunningCosts prop spell (g.baseCard spell)).isEmpty
 
+/-- Legal distinct Surge costs available for `prop` at CR 601.2b (CR 702.117a / 118.9a). -/
+def proposalSurgeCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if !g.surgeConditionMet prop.caster (some prop.spellId) then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellSurgeCosts kwFace).filter fun cs =>
+      let altMana := g.entwineExtraMana prop cs (chosenX? := spell.chosenX)
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := altMana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Surge at CR 601.2b (CR 702.117a / 118.9a). -/
+def proposalCanChooseSurge (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.surgeAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    g.surgeConditionMet prop.caster (some prop.spellId) &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalSurgeCosts prop spell (g.baseCard spell)).isEmpty
+
 /-- Whether `prop` may legally offer choosing Overload at CR 601.2b (CR 702.96a / 118.9a). -/
 def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.overloadAnnounced && prop.chosenAltCast.isNone &&
@@ -1550,7 +1603,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (extraGenericReduction := sacMv)
         (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
-  | some .freerunning =>
+  | some .freerunning | some .surge =>
     let altMana :=
       (prop.altCostSpec?.map (g.entwineExtraMana prop · (chosenX? := chosenX? <|> spell.chosenX))).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }

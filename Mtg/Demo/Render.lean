@@ -947,6 +947,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .freerunningCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a freerunning cost (CR 702.173a): {String.intercalate ", " opts}"
+  | .surgeCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a surge cost (CR 702.117a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"
@@ -1292,6 +1295,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .dash => "dash (CR 702.109)"
       | .spectacle => "spectacle (CR 702.137)"
       | .freerunning => "freerunning (CR 702.173)"
+      | .surge => "surge (CR 702.117)"
       | .emerge => "emerge (CR 702.119)"
       | .disturb => "disturb (CR 702.146)"
     s!" [announce {label}, {g.playerName p}]"

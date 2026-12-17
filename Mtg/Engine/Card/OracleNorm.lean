@@ -240,7 +240,7 @@ def stripAbilityWord (s : String) : String :=
         hLow == "unearth" || hLow == "miracle" || hLow == "escalate" || hLow == "entwine" ||
         hLow == "echo" || hLow == "cumulative upkeep" || hLow == "encore" || hLow == "bestow" || hLow == "partner" ||
         hLow == "outlast" || hLow == "warp" || hLow == "transfigure" || hLow == "transmute" ||
-        hLow == "scavenge" || hLow == "freerunning" ||
+        hLow == "scavenge" || hLow == "freerunning" || hLow == "surge" ||
         hLow.endsWith "cycling" || hLow.startsWith "reinforce "
       let known :=
         h == "Power-up" || h == "Street Justice" || h == "Legal Justice" ||

@@ -179,6 +179,8 @@ inductive ProposalChange where
   | spectacleCostOptions (opts : Array CostSpec)
   | freerunningAnnounced (v : Bool)
   | freerunningCostOptions (opts : Array CostSpec)
+  | surgeAnnounced (v : Bool)
+  | surgeCostOptions (opts : Array CostSpec)
   | lifeSubCursor (n : Nat)
   | grantCreatureHasteAndEndStepSacrifice (v : Bool)
   | permEntersTapped (v : Bool)
@@ -1071,6 +1073,7 @@ inductive AdditionalCostChoice where
   | dash
   | spectacle
   | freerunning
+  | surge
   | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
   | entwine

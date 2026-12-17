@@ -864,6 +864,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+        let surgeOk :=
+          cleanAltZoneOk && g.surgeConditionMet p (some o.id) && g.canCastFrontFace p o &&
+            (spellSurgeCosts kwFace).any fun cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
         let overloadOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellOverloadCost? kwFace with
@@ -937,12 +949,14 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                     canPayManaOrPhyrexian g o altFace cost
                       (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)
             (isAdv : Bool := false) (isOmen : Bool := false) : Bool :=
-          g.freerunningConditionMet p &&
+          let frMet := g.freerunningConditionMet p
+          let sgMet := g.surgeConditionMet p (some o.id)
+          (frMet || sgMet) &&
             let cleanOk : Bool :=
               if o.zone == .hand p || o.zone == .command then true
               else if o.zone == .graveyard o.owner then
@@ -964,7 +978,10 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             cleanOk &&
               let grantedKws := g.staticSpellKeywordGrants p faceObj ++ g.matchingNextSpellKeywords p faceObj
               let kwFace := { face with keywords := KeywordAbility.merge face.keywords grantedKws }
-              (spellFreerunningCosts kwFace).any fun cs =>
+              let altCosts :=
+                (if frMet then spellFreerunningCosts kwFace else #[]) ++
+                (if sgMet then spellSurgeCosts kwFace else #[])
+              altCosts.any fun cs =>
                 g.canPayStaticAltCostNonMana p o.id cs &&
                   let altFace := { face with manaCost := cs.mana }
                   let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace

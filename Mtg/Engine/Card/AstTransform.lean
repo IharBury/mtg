@@ -235,6 +235,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .dash c => .dash (tr.mapCostSpec c)
   | .spectacle c => .spectacle (tr.mapCostSpec c)
   | .freerunning c => .freerunning (tr.mapCostSpec c)
+  | .surge c => .surge (tr.mapCostSpec c)
   | .reinforce n c => .reinforce n (tr.mapCostSpec c)
   | .transfigure c => .transfigure (tr.mapCostSpec c)
   | .transmute c => .transmute (tr.mapCostSpec c)

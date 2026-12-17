@@ -1373,6 +1373,64 @@ namespace Game
     return g.advanceProposalWindow .afterAdditionalCost
   | _ => throw "Choose a freerunning cost (mode)"
 
+@[noinline] private def answerChooseOptionSurgeCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some cs := options[idx]? | throw "Choose a surge cost (CR 702.117a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let nextChosenX? :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+    let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that surge cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
+    let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
+    let newPayLife := altLife + prop.entwinePayLife
+    let newWbCap := prop.waterbendGenericCap + altWb
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .surge
+        surgeAnnounced := true
+        surgeCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        waterbendActive := prop.waterbendActive || altWb > 0
+        waterbendGenericCap := newWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let wbChanges : Array EngineChange :=
+      if altWb > 0 then
+        #[.proposal (.waterbendActive true), .proposal (.waterbendGenericCap newWbCap)]
+      else #[]
+    let g := g.changes (#[
+      .pending .none,
+      .proposal (.chosenAltCast (some .surge)),
+      .proposal (.surgeAnnounced true),
+      .proposal (.surgeCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife newPayLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)] ++ wbChanges)
+    let g := g.logMsg s!"{g.playerName p} chooses surge cost {cs.toNotation} (CR 702.117a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose a surge cost (mode)"
+
 @[noinline] private def answerChooseOptionBlitzCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -1549,6 +1607,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionSpectacleCost g p options answer
   | .freerunningCost options =>
     answerChooseOptionFreerunningCost g p options answer
+  | .surgeCost options =>
+    answerChooseOptionSurgeCost g p options answer
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>
