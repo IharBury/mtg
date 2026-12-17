@@ -782,15 +782,15 @@ theorem execFatesealLoopStep_skips_departed (g : Game) (p : PlayerId) (n : Nat)
     execFatesealLoopStep g #[p] n = (g, #[]) := by
   simp [execFatesealLoopStep, hdead, Id.run, Pure.pure, Bind.bind]
 
-/-- CR 701.22d / 701.29a: A `PlayerEvent.fatesealed` event never satisfies `GameEvent.scried`
-(fatesealing is distinct from scrying). -/
+/-- CR 701.22a / 701.29a: A `PlayerEvent.fatesealed` event never satisfies `GameEvent.scried`
+(fatesealing is a distinct keyword action from scrying). -/
 theorem scried_ignores_fatesealed (turn : Nat) (p opp : PlayerId) (n asked : Nat)
     (top bottom : Array ObjectId) (q : PlayerId) :
     GameEvent.scried #[GameEvent.fatesealed turn p opp n asked (top := top) (bottom := bottom)] turn q = false := by
   simp [GameEvent.scried, GameEvent.anyTurnRange, GameEvent.fatesealed, GameEvent.turn,
     GameEvent.change, Id.run, Pure.pure, Bind.bind]
 
-/-- CR 701.25 / 701.29a: A `PlayerEvent.fatesealed` event never satisfies `GameEvent.surveilled`. -/
+/-- CR 701.25a / 701.29a: A `PlayerEvent.fatesealed` event never satisfies `GameEvent.surveilled`. -/
 theorem surveilled_ignores_fatesealed (turn : Nat) (p opp : PlayerId) (n asked : Nat)
     (top bottom : Array ObjectId) (q : PlayerId) :
     GameEvent.surveilled #[GameEvent.fatesealed turn p opp n asked (top := top) (bottom := bottom)] turn q = false := by

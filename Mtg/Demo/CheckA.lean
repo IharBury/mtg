@@ -4228,9 +4228,13 @@ def fatesealIdNamed (name : String) : String :=
   match scryLookBlock fatesealBearsGiant (some ⟨1⟩) with
   | some b => Tests.mentions b "is fatesealing 2" && !Tests.mentions b "Grizzly Bears"
   | none => false
--- CR 724.5: When P0 controls P1 during P1's fateseal/scry/surveil, rejecting P1 names the controlling player P0
+-- CR 724.4 & CR 724.5: When P0 controls P1 during P1's fateseal/scry/surveil,
+-- rejecting P1 names the controlling player P0, P0 can submit the look, and under
+-- CR 724.4 both P0 (controller) and P1 (controlled player) see the looked-at cards.
 #guard
-  let gCtrlBase := Tests.afterDraw.createEffect (.playerControl ⟨0⟩ ⟨1⟩)
+  let gCtrlBase :=
+    (Tests.addToLibraryTop (Tests.addToLibraryTop Tests.afterDraw Catalog.hillGiant ⟨0⟩) Catalog.grizzlyBears ⟨0⟩).createEffect
+      (.playerControl ⟨0⟩ ⟨1⟩)
   let expected :=
     s!"{(gCtrlBase.player ⟨0⟩).name} controls {(gCtrlBase.player ⟨1⟩).name} and makes their choices (CR 724.5)"
   let gCtrlFs := gCtrlBase.beginFateseal ⟨1⟩ 2
@@ -4260,7 +4264,33 @@ def fatesealIdNamed (name : String) : String :=
     match applySurveil gCtrlSurv ⟨0⟩ [] with
     | .ok gDone => gDone.pending == .none
     | .error _ => false
-  fsRejOk && fsAllowOk && scryRejOk && scryAllowOk && survRejOk && survAllowOk
+  -- CR 724.4 visibility: controller P0 AND controlled player P1 both see the cards
+  let visCtrlFsOk :=
+    canSeeScry gCtrlFs (some ⟨0⟩) ⟨1⟩ &&
+    canSeeScry gCtrlFs (some ⟨1⟩) ⟨1⟩ &&
+    (match scryLookBlock gCtrlFs (some ⟨0⟩) with
+     | some b => b.startsWith "Fateseal (top last):" && Tests.mentions b "Grizzly Bears"
+     | none => false) &&
+    (match scryLookBlock gCtrlFs (some ⟨1⟩) with
+     | some b => b.startsWith "Fateseal (top last):" && Tests.mentions b "Grizzly Bears"
+     | none => false) &&
+    (match scryLookSection gCtrlFs (gCtrlFs.player ⟨1⟩) (some ⟨0⟩) with
+     | some s => Tests.mentions s "Grizzly Bears" && !Tests.mentions s "(hidden)"
+     | none => false) &&
+    Tests.mentions (zoneBlock gCtrlFs (.library ⟨0⟩) (some ⟨0⟩)) "Grizzly Bears"
+  let visCtrlScrySurvOk :=
+    (match scryLookBlock gCtrlScry (some ⟨0⟩) with
+     | some b => b.startsWith "Scry (top last):"
+     | none => false) &&
+    (match scryLookBlock gCtrlSurv (some ⟨0⟩) with
+     | some b => b.startsWith "Surveil (top last):"
+     | none => false)
+  let visZonePrivacyOk :=
+    Tests.mentions (zoneBlock fatesealBearsGiant (.library ⟨1⟩) (some ⟨0⟩)) "Grizzly Bears" &&
+    !Tests.mentions (zoneBlock fatesealBearsGiant (.library ⟨1⟩) (some ⟨1⟩)) "Grizzly Bears" &&
+    !Tests.mentions (zoneBlock fatesealBearsGiant (.library ⟨0⟩) (some ⟨0⟩)) "Grizzly Bears"
+  fsRejOk && fsAllowOk && scryRejOk && scryAllowOk && survRejOk && survAllowOk &&
+    visCtrlFsOk && visCtrlScrySurvOk && visZonePrivacyOk
 
 
 #guard
