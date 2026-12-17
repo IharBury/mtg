@@ -2,7 +2,7 @@
 
 Rule-by-rule support audit for **Section 9: Casual Variants** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
 
-See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend and section index.
 
 ---
 
