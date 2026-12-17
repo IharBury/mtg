@@ -52,13 +52,13 @@ annihilation semantics (`Game/Event/CastQueries.lean`, `Game/Event/TurnQueries.l
     (CR 707.10) produces one trigger hit with `cause = some castObj` and
     `causeController = some srcCtrl`; opponent/teammate spells, departed casters, uncast stack
     copies, and non-`spellCast` events produce `#[]`.
-- **CR 702.191a / CR 107.1b / CR 400.7 / CR 603.4 / CR 608.2h / CR 707.10
-  (Mana-spent tracking, signed stat evaluation & CR 603.4 intervening-`"if"` at trigger time and
-  resolution time)**:
+- **CR 702.191a / CR 107.1b / CR 603.4 / CR 608.2a / CR 608.2i / CR 707.10
+  (Mana-spent tracking, signed stat evaluation & CR 603.4 / CR 608.2a intervening-`"if"` at trigger
+  time and resolution time)**:
   - `EvalExpr.manaUnitsSpentOn` returns `#[]` for uncast stack copies (CR 707.10) and empty logs,
     accumulates exact `ManaUnit`s spent on `spellId` strictly before its `spellCast` event
     (`castEventBound`) independently of later events (including after the spell is countered,
-    exiled, or bounced, supporting CR 608.2h resolution checks), and yields `0` for zero-mana spells.
+    exiled, or bounced, supporting CR 608.2i resolution checks), and yields `0` for zero-mana spells.
   - Exact `EvalExpr.evalValueWith` characterizations for `.manaSpent .triggerSubject false`,
     `.objectStat .power .this`, and `.objectStat .toughness .this`, and exact
     `EvalExpr.evalConditionWith` characterization of `incrementInterveningIf` for live non-LKI
@@ -71,7 +71,8 @@ annihilation semantics (`Game/Event/CastQueries.lean`, `Game/Event/TurnQueries.l
   - Stack queueing via `Game.applyTriggerQueueEvent` preserving `sourceId`, `triggerCauseId`, and
     `triggeredAbility = some incrementTrigger`.
   - Resolution-time `Game.triggerInterveningHolds` exact characterizations for both live stack
-    spells AND departed/countered spells via `lastKnownBefore?` (CR 608.2h), plus explicit proofs
+    spells AND departed/countered spells via `lastKnownBefore?` (CR 603.4 / CR 608.2a / CR 608.2i),
+    plus explicit proofs
     that noncreature sources, sources pumped so `manaSpent ≤ power ∧ manaSpent ≤ toughness`, and
     phased-out sources without prior LKI return `false`, while stat-swapped sources still having
     `manaSpent > toughness` return `true`.
@@ -482,7 +483,7 @@ private theorem castEventBound_of_spellCast_at (pre post : Array GameEvent) (tur
     have hfalse := Array.findIdx?_eq_none_iff.mp hnone _ (Array.getElem_mem hlt)
     exact Bool.noConfusion (hfalse.symm.trans hmatchAt)
 
-/-- CR 702.191a / CR 608.2h: In an event log `pre ++ #[GameEvent.spellCast ...] ++ post` where
+/-- CR 702.191a / CR 608.2i: In an event log `pre ++ #[GameEvent.spellCast ...] ++ post` where
 `spellId` has not moved between stack and battlefield and is not an uncast stack copy,
 `manaUnitsSpentOn` scans strictly `pre` (stopping at `castEventBound = pre.size`)—so any post-cast
 events in `post` (including later mana payments, countering, exiling, or bouncing the spell)
@@ -1229,7 +1230,7 @@ theorem matchCastAndTargetPattern_increment_batch_count (pre : GameSnapshot) (po
   simp only [Array.size_empty, Nat.zero_add, List.drop_zero]
   rw [← Array.length_toList, Array.toList_filter]
 
-/-! ### 6. CR 702.191a / CR 107.1b / CR 400.7 / CR 603.4 / CR 608.2h — Intervening-`"If"` at Trigger Time & Resolution Time, Stack Queueing & `applyTriggeredAbility` -/
+/-! ### 6. CR 702.191a / CR 107.1b / CR 603.4 / CR 608.2a / CR 608.2i — Intervening-`"If"` at Trigger Time & Resolution Time, Stack Queueing & `applyTriggeredAbility` -/
 
 /-- CR 702.191a / CR 603.4: Exact `evalTriggerCond` evaluation of `incrementInterveningIf` for a
 live non-LKI source `src` (`g.findLiveSourceObject? src.id = some src`, `src.isLkiSnapshot = false`)
@@ -1404,12 +1405,13 @@ theorem triggerInterveningHolds_increment_live_spell (g : Game) (controller : Pl
   simp only [Option.bind_some, hdsSrc, hdsSpell, Option.orElse_some]
   exact evalTriggerCond_incrementInterveningIf_live g controller src spellObj none hliveSrc hnotLki
 
-/-- CR 702.191a / CR 400.7 / CR 603.4 / CR 608.2h: Resolution-time `triggerInterveningHolds`
+/-- CR 702.191a / CR 603.4 / CR 608.2a / CR 608.2i: Resolution-time `triggerInterveningHolds`
 characterization when the triggering spell `spellId` ALREADY LEFT THE STACK before Increment
 resolves (e.g., countered, exiled, or bounced: `g.findLiveSourceObject? spellId = none` and
-`g.lastKnownBefore? spellId = some spellEo` with `spellEo.id = some spellId`): LKI recovers
-`spellId` so Increment still evaluates `manaUnitsSpentOn g.events spellId` against `src`'s current
-Layer-7 power and toughness. -/
+`g.lastKnownBefore? spellId = some spellEo` with `spellEo.id = some spellId`): `lastKnownBefore?`
+recovers `spellId` so Increment still evaluates `manaUnitsSpentOn g.events spellId` (CR 608.2i
+information about the earlier cast action) against `src`'s current Layer-7 power and toughness
+during the CR 603.4 / CR 608.2a intervening-`"if"` recheck. -/
 theorem triggerInterveningHolds_increment_departed_spell (g : Game) (controller : PlayerId)
     (src : GameObject) (spellId : ObjectId) (spellEo : EventObject)
     (targets : Array Target := #[]) (lkp : Option Int := none)
