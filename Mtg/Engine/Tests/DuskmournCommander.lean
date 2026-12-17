@@ -402,23 +402,63 @@ private def addUnlockedRoomDsc (g : Game) (c : CardDef) (p : PlayerId)
 
 #guard
   -- Plots That Span Centuries (CR 701.32 / 614.1a):
-  -- Setting Plots That Span Centuries in motion installs `.setSchemeMultiple 3`; the next
-  -- `setTopSchemeInMotion` sets all 3 face-down schemes in motion at once and consumes the effect!
+  -- 1) Setting Plots That Span Centuries in motion installs `.setSchemeMultiple 3`; the next
+  --    `setTopSchemeInMotion` OR direct `setSchemeInMotion` consumes it and sets all 3 face-down
+  --    schemes in motion at once!
+  -- 2) With My Laughter Echoes face up, setting Plots That Span Centuries in motion fires both
+  --    triggers; resolving Plots first installs `.setSchemeMultiple 3`, and then accepting My
+  --    Laughter Echoes abandons it (to the bottom of the scheme deck) and its `setSchemeInMotion`
+  --    is replaced by setting the 3 other face-down schemes in motion instead of Plots again!
   let g0 := insertObject dscTestMain plotsThatSpanCenturies ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
   let g0 := insertObject g0 fearMyAuthority ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
   let g0 := insertObject g0 iAmDuskmourn ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
   let g0 := insertObject g0 iAmUntouchable ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
   let plotsId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "Plots That Span Centuries").map (·.id)
-  match plotsId? with
-  | none => false
-  | some pid =>
+  let fearId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "Fear My Authority").map (·.id)
+  let hasMultRepl (g : Game) : Bool :=
+    g.activeEffects.any fun (_, eff) => match eff with
+      | .replacement r _ => match r.kind with | .setSchemeMultiple .. => true | _ => false
+      | _ => false
+  match plotsId?, fearId? with
+  | some pid, some fid =>
     let g1 := Idle.settle ((g0.setSchemeInMotion ⟨0⟩ pid).receivePriority ⟨0⟩) 40
+    -- Direct `setTopSchemeInMotion`
     let (g2, setIds) := g1.setTopSchemeInMotion ⟨0⟩
-    setIds.size == 3 &&
-      setIds.all (fun id => !(g2.object! id).status.faceDown) &&
-      !g2.activeEffects.any (fun (_, eff) => match eff with
-        | .replacement r _ => match r.kind with | .setSchemeMultiple .. => true | _ => false
-        | _ => false)
+    let topOk := setIds.size == 3 &&
+      setIds.all (fun id => !(g2.object! id).status.faceDown) && !hasMultRepl g2
+    -- Direct `setSchemeInMotion` also consumes `.setSchemeMultiple 3`
+    let (g3, directIds) := g1.setSchemeInMotionReturn ⟨0⟩ fid
+    let directOk := directIds.size == 3 &&
+      directIds.all (fun id => !(g3.object! id).status.faceDown) && !hasMultRepl g3
+    -- Interaction with My Laughter Echoes: Plots resolves first, then My Laughter Echoes'
+    -- "set that scheme in motion again" consumes `.setSchemeMultiple 3` and turns the 3 other
+    -- face-down schemes face up instead of setting Plots in motion a 2nd time!
+    let gM0 := insertObject g0 myLaughterEchoes ⟨0⟩ .command (some ⟨0⟩) { faceDown := false }
+    let laughId? := ((gM0.zoneObjects .command).find? fun o => o.printed.name == "My Laughter Echoes").map (·.id)
+    let laughPlotsOk := match laughId? with
+      | none => false
+      | some lid =>
+        let gMSet := (gM0.setSchemeInMotion ⟨0⟩ pid).receivePriority ⟨0⟩
+        match gMSet.waitingTriggers.findIdx? (fun wt => wt.source.id == lid) with
+        | none => false
+        | some li =>
+          -- Stack My Laughter Echoes bottom, Plots That Span Centuries top so Plots resolves first
+          let gMStk := mustApply gMSet ⟨0⟩ (.stackTriggers #[li, 1 - li])
+          let gMAfterPlots := passBoth gMStk
+          let gMLaughOpt := passBoth gMAfterPlots
+          let gMAcc := match gMLaughOpt.pending with
+            | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gMLaughOpt ⟨0⟩ .accept
+            | _ => gMLaughOpt
+          let gMDone := Idle.settle gMAcc 40
+          let plotsSetCount := gMDone.events.foldl (fun acc e => match e.change with
+            | .rules (.player (.schemeSetInMotion ⟨0⟩ id false)) => if id == pid then acc + 1 else acc
+            | _ => acc) 0
+          let otherThreeUp := (gMDone.zoneObjects .command).filter (fun o =>
+            o.id != pid && o.id != lid && !o.status.faceDown)
+          !hasMultRepl gMDone && plotsSetCount == 1 &&
+            (gMDone.object! lid).status.faceDown && otherThreeUp.size == 3
+    topOk && directOk && laughPlotsOk
+  | _, _ => false
 
 /-! ### Arvinox, the Mind Flail (conditional creature + face-down permanent exile cast) -/
 

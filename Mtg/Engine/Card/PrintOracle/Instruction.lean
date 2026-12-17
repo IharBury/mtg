@@ -2860,6 +2860,12 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         | .bind _ (.moveZone .triggerSubject .graveyard .sacrifice { choice? := some { count := .exact (.const 1), .. }, .. }) (.player (.inspectLibrary spec)) =>
           let inspS := printInspectLibrary { ctx with capitalize := false } targets spec
           s!"{whoS} may sacrifice one of them{timesS}. If {whoS} {doS}, {inspS}"
+        | .bind v step@(.player (.schemeAction true)) (.ifCond (.stepSucceeded v') cont .noop) =>
+          let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
+          let seen1 := mergeSlots seenWho (instrMentionedSlots step)
+          let rest := renderScopedOpt targets (if v == v' then cont else .ifCond (.stepSucceeded v') cont .noop) seen1
+          if rest.isEmpty then s!"{whoS} may {first}{timesS}"
+          else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
         | .bind _ step cont =>
           let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
           let seen1 := mergeSlots seenWho (instrMentionedSlots step)

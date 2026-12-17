@@ -430,7 +430,12 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         | _, _ => ctxMid0
       if let some (onYes0, bYes, ctx2) := parseSingleClause qp ctxMid followStr then
         let onYes := match ctx1.boundX? with | some xv => substInstrX xv onYes0 | none => onYes0
-        let mut combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
+        let mut combined :=
+          match v1?, actInstr with
+          | some v, .player (.schemeAction true) =>
+            .bind v actInstr (.ifCond (.stepSucceeded v) onYes .noop)
+          | _, _ =>
+            assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
         let mut onNoAct : Instruction := .noop
         let mut ctxFinal := ctx2
         let mut extraTokConsumed : Nat := 0

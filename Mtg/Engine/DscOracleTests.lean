@@ -901,10 +901,53 @@ private def testLifeGainTriggerDsc : CardDef :=
       let setCount := gDone.events.foldl (fun acc e => match e.change with
         | .rules (.player (.schemeSetInMotion ⟨0⟩ id false)) => if id == pid then acc + 1 else acc
         | _ => acc) 0
+      -- Also verify: if My Laughter Echoes is ALREADY face down before its trigger resolves,
+      -- accepting does NOT re-abandon it and the "If you do" follow-up does NOT set Premonition
+      -- in motion again!
+      let (gPreAb, didPreAb) := gAfterFirst.abandonScheme ⟨0⟩ lid
+      let gPreOpt := passBoth gPreAb
+      let gPreAcc := match gPreOpt.pending with
+        | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gPreOpt ⟨0⟩ .accept
+        | _ => gPreOpt
+      let gPreDone := Idle.settle gPreAcc 40
+      let preSetCount := gPreDone.events.foldl (fun acc e => match e.change with
+        | .rules (.player (.schemeSetInMotion ⟨0⟩ id false)) => if id == pid then acc + 1 else acc
+        | _ => acc) 0
+      let gatedOnAbandonOk := didPreAb && preSetCount == 1 &&
+        (gPreDone.player ⟨0⟩).hand.size == handBefore + 2
+      -- Also verify Reality Is Mine to Control: accepting while face up abandons and copies Shock
+      -- (4 total damage), whereas if already face down before resolving, accepting does NOT copy (2 damage).
+      let gReal0 := withRedMana (addToHand (insertObject dscMain realityIsMineToControl ⟨0⟩ .command (some ⟨0⟩) { faceDown := false }) shock ⟨0⟩) ⟨0⟩ 1
+      let realId? := ((gReal0.zoneObjects .command).find? fun o => o.printed.name == "Reality Is Mine to Control").map (·.id)
+      let shR := handCardNamed gReal0 ⟨0⟩ "Shock"
+      let lifeR0 := (gReal0.player ⟨1⟩).life
+      let gRealCast := mustApply (mustApply (mustApply gReal0 ⟨0⟩ (.cast shR.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay
+      let realityOk := match realId? with
+        | none => false
+        | some rid =>
+          -- Branch 1: face up -> accept abandons and copies Shock (4 total damage)
+          let gR1Opt := passBoth gRealCast
+          let gR1Acc := match gR1Opt.pending with
+            | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gR1Opt ⟨0⟩ .accept
+            | _ => gR1Opt
+          let gR1DeclNewTgt := match gR1Acc.pending with
+            | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gR1Acc ⟨0⟩ .decline
+            | _ => gR1Acc
+          let gR1Done := Idle.settle gR1DeclNewTgt 40
+          -- Branch 2: already abandoned before trigger resolves -> accept does NOT copy Shock (2 damage)
+          let (gR2Ab, _) := gRealCast.abandonScheme ⟨0⟩ rid
+          let gR2Opt := passBoth gR2Ab
+          let gR2Acc := match gR2Opt.pending with
+            | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gR2Opt ⟨0⟩ .accept
+            | _ => gR2Opt
+          let gR2Done := Idle.settle gR2Acc 40
+          (gR1Done.object! rid).status.faceDown && (gR1Done.player ⟨1⟩).life == lifeR0 - 4 &&
+            (gR2Done.player ⟨1⟩).life == lifeR0 - 2
       ongoingNoTrig && bothWait && firstResolvedOk &&
         (gDone.object! lid).status.faceDown &&
         setCount == 2 &&
-        (gDone.player ⟨0⟩).hand.size == handBefore + 4
+        (gDone.player ⟨0⟩).hand.size == handBefore + 4 &&
+        gatedOnAbandonOk && realityOk
   | _, _, _ => false
 
 #guard

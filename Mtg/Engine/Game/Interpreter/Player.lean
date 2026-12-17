@@ -3408,8 +3408,8 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         let isScheme := (g.findObject? tid).any fun o =>
           o.zone == .command && (g.baseCard o).types.contains .scheme
         if isScheme then
-          let g' := g.setSchemeInMotion ctx.controller tid (cause := some cause)
-          (g', some { objects := #[tid], succeeded := true }, #[])
+          let (g', ids) := g.setSchemeInMotionReturn ctx.controller tid (cause := some cause)
+          (g', some { objects := ids, succeeded := !ids.isEmpty }, #[])
         else
           (g, some { succeeded := false }, #[])
       | none =>
