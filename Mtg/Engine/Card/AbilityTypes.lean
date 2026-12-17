@@ -1349,12 +1349,15 @@ inductive ResolutionChoiceKind where
   | numberRange (lo hi : Nat)
 deriving Inhabited, BEq, HasTextChange
 
-/-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
-22 constructors). -/
+/-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726). -/
 inductive PlayerOp where
   | drawCards (who : PlayerExpr) (amount : ValueExpr) (upTo : Bool := false)
   | scry (who : PlayerExpr) (amount : ValueExpr)
   | surveil (who : PlayerExpr) (amount : ValueExpr)
+  /-- CR 701.29a: `who` looks at the top `amount` cards of an opponent's library, then
+  puts any number of them on the bottom of that library in any order and the rest on top
+  in any order. -/
+  | fateseal (who : PlayerExpr) (amount : ValueExpr)
   | inspectLibrary (spec : InspectLibrarySpec)
   | searchLibrary (spec : SearchLibrarySpec)
   | reveal (who : PlayerExpr) (objs : ObjectExpr) (count? : Option ExprCountRange := none)

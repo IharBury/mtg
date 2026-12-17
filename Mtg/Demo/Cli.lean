@@ -461,6 +461,10 @@ def helpInteractive (controlAll : Bool := false)
   surveil top <id>...  Keep listed cards on top (last = new top); rest go to the graveyard
   surveil graveyard <id>...  Put listed cards into the graveyard in that order; rest stay on top
   surveil top <id>... graveyard <id>...  Choose both piles and their orders (CR 701.25)
+  fateseal             Finish fatesealing; keep looked-at cards on top of the opponent's library
+  fateseal top <id>...  Put listed cards on top (last = new top); rest go to the bottom
+  fateseal bottom <id>...  Put listed cards on the bottom (first = new bottom); rest stay on top
+  fateseal top <id>... bottom <id>...  Choose both piles and their orders (CR 701.29)
   convoke <id> [id...]  Tap those creatures to help pay for the spell (CR 702.51)
   improvise <id> [id...]  Tap those artifacts to help pay for the spell (CR 702.126)
   proliferate [id|name|opponent ...]  Give each chosen permanent and player another counter of each kind it has (CR 701.34)

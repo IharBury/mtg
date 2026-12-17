@@ -72,6 +72,35 @@ open Mtg.Demo.Render
   "Nissa puts a card on top of their library"
 #guard redactLogLine started ⟨0⟩ "Chandra puts Forest on top of their library" ==
   "Chandra puts Forest on top of their library"
+-- CR 701.29a / 401.2: Fateseal resolution logs keep card names for the acting player
+-- (and their CR 724.4 controller) while redacting them for every other viewer, including
+-- the owner of the fatesealed library.
+#guard redactLogLine started ⟨0⟩ "Chandra puts Grizzly Bears on top of Nissa's library" ==
+  "Chandra puts Grizzly Bears on top of Nissa's library"
+#guard redactLogLine started ⟨0⟩ "Chandra puts Grizzly Bears on the bottom of Nissa's library" ==
+  "Chandra puts Grizzly Bears on the bottom of Nissa's library"
+#guard redactLogLine started ⟨1⟩ "Chandra puts Grizzly Bears on top of Nissa's library" ==
+  "Chandra puts a card on top of Nissa's library"
+#guard redactLogLine started ⟨1⟩ "Chandra puts Grizzly Bears on the bottom of Nissa's library" ==
+  "Chandra puts a card on the bottom of Nissa's library"
+#guard
+  let gCtrl3 := threeOgreAttacksLiliana.createEffect (.playerControl ⟨0⟩ ⟨1⟩)
+  redactLogLine gCtrl3 ⟨0⟩ "Nissa puts Grizzly Bears on top of Liliana's library" ==
+    "Nissa puts Grizzly Bears on top of Liliana's library" &&
+  redactLogLine gCtrl3 ⟨0⟩ "Nissa puts Grizzly Bears on the bottom of Liliana's library" ==
+    "Nissa puts Grizzly Bears on the bottom of Liliana's library" &&
+  redactLogLine gCtrl3 ⟨1⟩ "Nissa puts Grizzly Bears on top of Liliana's library" ==
+    "Nissa puts Grizzly Bears on top of Liliana's library" &&
+  redactLogLine gCtrl3 ⟨2⟩ "Nissa puts Grizzly Bears on top of Liliana's library" ==
+    "Nissa puts a card on top of Liliana's library" &&
+  redactLogLine gCtrl3 ⟨2⟩ "Nissa puts Grizzly Bears on the bottom of Liliana's library" ==
+    "Nissa puts a card on the bottom of Liliana's library" &&
+  redactLogLine gCtrl3 ⟨0⟩ "Nissa puts Forest on top of their library" ==
+    "Nissa puts Forest on top of their library" &&
+  redactLogLine gCtrl3 ⟨0⟩ "Nissa puts Forest on the bottom of their library" ==
+    "Nissa puts Forest on the bottom of their library" &&
+  redactLogLine gCtrl3 ⟨2⟩ "Nissa puts Forest on top of their library" ==
+    "Nissa puts a card on top of their library"
 #guard redactLogLine started ⟨0⟩ "Nissa puts Forest onto the battlefield tapped" ==
   "Nissa puts Forest onto the battlefield tapped"
 #guard (newLog started 0 (some ⟨0⟩)).any (· == "Nissa draws a card")

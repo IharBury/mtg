@@ -810,6 +810,8 @@ inductive OptionChoiceKind where
       (maxCount? : Option Nat := none)
   /-- CR 701.30b (`Hoarder's Greed`): choose an opponent to clash with. -/
   | clashOpponent (actor : PlayerId) (opponents : Array PlayerId) (cause : EventCause)
+  /-- CR 701.29a: choose an opponent whose library `actor` will fateseal `amount` cards from. -/
+  | fatesealOpponent (actor : PlayerId) (opponents : Array PlayerId) (amount : Nat)
   /-- CR 701.30a/c (`Hoarder's Greed`): top/bottom placement choices in APNAP order,
   accumulating `chosenBottom` before moving all chosen cards simultaneously. -/
   | clashPlacement (remaining : Array (PlayerId × ObjectId))
@@ -1007,6 +1009,10 @@ inductive Pending where
   surveil (CR 701.25). `asked` is the printed surveil count before capping at
   library size. -/
   | surveil (player : PlayerId) (count : Nat) (asked : Nat := count)
+  /-- `player` is looking at the top `count` cards of `opponent`'s library to
+  fateseal (CR 701.29a). `asked` is the printed fateseal count before capping at
+  `opponent`'s library size. -/
+  | fateseal (player : PlayerId) (opponent : PlayerId) (count : Nat) (asked : Nat := count)
   /-- The player must announce an additional or alternative additional cost
   (CR 601.2b), before targets (CR 601.2c). -/
   | chooseAdditionalCost (player : PlayerId)
@@ -1061,6 +1067,7 @@ def Pending.promptPlayer? : Pending → Option PlayerId
   | .putOnBottom q _
   | .scry q ..
   | .surveil q ..
+  | .fateseal q ..
   | .chooseAdditionalCost q
   | .assignCombatDamage q _
   | .chooseLegend q ..

@@ -724,7 +724,7 @@ private theorem applyPlayerLibraryEvent_objects_sus (g : Game) (e : PlayerEvent)
     (g.applyPlayerLibraryEvent e).objects = g.objects := by
   unfold applyPlayerLibraryEvent
   cases e with
-  | scried _ _ _ _ _ | surveilled _ _ _ _ _ => dsimp only; split <;> first | rfl | (split <;> rfl)
+  | scried _ _ _ _ _ | surveilled _ _ _ _ _ | fatesealed _ _ _ _ _ _ => dsimp only; split <;> first | rfl | (split <;> rfl)
   | shuffled _ _ => dsimp only; split <;> rfl
   | _ => rfl
 
@@ -760,7 +760,7 @@ theorem applyPlayerEvent_preserves_suspected (g : Game) (e : PlayerEvent) :
   cases e with
   | manaAdded _ _ | manaSpent _ _ _ | manaEmptied _ _ _ _ =>
     exact applyPlayerManaEvent_objects_sus g _
-  | scried _ _ _ _ _ | surveilled _ _ _ _ _ | shuffled _ _ =>
+  | scried _ _ _ _ _ | surveilled _ _ _ _ _ | fatesealed _ _ _ _ _ _ | shuffled _ _ =>
     exact applyPlayerLibraryEvent_objects_sus g _
   | ringTempted _ _ _ | becameMonarch _ _ | gainedDesignation _ _
   | lost _ _ | leftGame _ | speedSet _ _ | gameEnded _ =>

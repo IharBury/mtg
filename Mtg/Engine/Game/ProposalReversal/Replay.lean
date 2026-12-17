@@ -595,6 +595,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
         .manaEmptied p (units.map (fun u => { u with source := u.source.map ro })) kept
       | .scried p top bottom l a => .scried p (top.map ro) (bottom.map ro) l a
       | .surveilled p top gy l a => .surveilled p (top.map ro) (gy.map ro) l a
+      | .fatesealed p opp top bottom l a => .fatesealed p opp (top.map ro) (bottom.map ro) l a
       | .searched p lo found => .searched p lo (found.map ro)
       | .proliferated p perms pls => .proliferated p (perms.map ro) pls
       | .ringTempted p bearer stage => .ringTempted p (bearer.map ro) stage

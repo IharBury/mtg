@@ -868,6 +868,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
     | .putOnBottom _ n => some (.putOnBottom ((g.discardableHandIds p).extract 0 n))
     | .scry _ n _ => some (.scry (g.scryLookedIds p n) #[])
     | .surveil _ n _ => some (.surveil (g.scryLookedIds p n) #[])
+    | .fateseal _ opp n _ => some (.fateseal (g.scryLookedIds opp n) #[])
     | .chooseAdditionalCost _ =>
       match g.proposedSpell with
       | some prop => some (.chooseAdditionalCost (g.additionalCostChoosesGeneric p prop))

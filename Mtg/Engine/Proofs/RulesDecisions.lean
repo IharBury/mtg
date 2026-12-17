@@ -232,11 +232,11 @@ theorem isPermutation_iff_perm_of_nodup {a b : Array ObjectId} (hb : b.toList.No
   rw [isPermutation_iff_perm]
   exact ⟨fun h => h.2, fun hp => ⟨hp.nodup_iff.mpr hb, hp⟩⟩
 
-theorem checkLookedPiles_ok_iff (g : Game) (p q : PlayerId) (count : Nat)
+theorem checkLookedPiles_ok_iff_for (g : Game) (p q libraryOwner : PlayerId) (count : Nat)
     (top rest : Array ObjectId) (verb rule : String) :
-    g.checkLookedPiles p q count top rest verb rule = .ok () ↔
+    g.checkLookedPiles p q count top rest verb rule libraryOwner = .ok () ↔
       p = q ∧ (top ++ rest).toList.Nodup ∧
-      (top ++ rest).toList.Perm (g.scryLookedIds p count).toList := by
+      (top ++ rest).toList.Perm (g.scryLookedIds libraryOwner count).toList := by
   unfold checkLookedPiles
   by_cases hpq : p = q
   · subst hpq
@@ -244,9 +244,9 @@ theorem checkLookedPiles_ok_iff (g : Game) (p q : PlayerId) (count : Nat)
       pure, Except.pure, true_and]
     by_cases hnd : uniqueObjectIds (top ++ rest) = true
     · simp only [hnd, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      by_cases hperm : isPermutation (top ++ rest) (g.scryLookedIds p count) = true
+      by_cases hperm : isPermutation (top ++ rest) (g.scryLookedIds libraryOwner count) = true
       · simp only [hperm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, true_iff]
-        exact (isPermutation_iff_perm (top ++ rest) (g.scryLookedIds p count)).mp hperm
+        exact (isPermutation_iff_perm (top ++ rest) (g.scryLookedIds libraryOwner count)).mp hperm
       · simp only [hperm, Bool.not_false, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
           except_error_eq_ok_iff_rd]
         intro ⟨hndL, hpL⟩
@@ -260,6 +260,13 @@ theorem checkLookedPiles_ok_iff (g : Game) (p q : PlayerId) (count : Nat)
       except_error_eq_ok_iff_rd]
     intro h
     exact hpq h.1
+
+theorem checkLookedPiles_ok_iff (g : Game) (p q : PlayerId) (count : Nat)
+    (top rest : Array ObjectId) (verb rule : String) :
+    g.checkLookedPiles p q count top rest verb rule = .ok () ↔
+      p = q ∧ (top ++ rest).toList.Nodup ∧
+      (top ++ rest).toList.Perm (g.scryLookedIds p count).toList :=
+  checkLookedPiles_ok_iff_for g p q p count top rest verb rule
 
 theorem scryLookedIds_mem_hasObject {g : Game} (hinv : g.CoreInv) (p : PlayerId) (count : Nat)
     {id : ObjectId} (hid : id ∈ g.scryLookedIds p count) :

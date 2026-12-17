@@ -647,6 +647,8 @@ inductive InterpCont where
   | afterScryLoop (remainingPids : Array PlayerId) (n : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.25 Surveil loop. -/
   | afterSurveilLoop (remainingPids : Array PlayerId) (n : Nat)
+  /-- Remaining players in a multi-player APNAP CR 701.29 Fateseal loop. -/
+  | afterFatesealLoop (remainingPids : Array PlayerId) (n : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.34 Proliferate loop. -/
   | afterProliferateLoop (remainingPids : Array PlayerId) (times : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.57a Discover loop. -/

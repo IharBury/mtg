@@ -5,7 +5,7 @@ Rule-by-rule support audit for **Section 7: Additional Rules** of the *Magic: Th
 - **CR 701 (Keyword Actions, 701.1–701.72)** has its own dedicated table in [`section-701-keyword-actions.md`](./section-701-keyword-actions.md).
 - **CR 702 (Keyword Abilities, 702.1–702.196)** has its own dedicated table in [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md).
 
-See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend and section index.
 
 ---
 
@@ -147,7 +147,7 @@ See [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md) for
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **711.1–711.7** | Leveler striated text boxes and level counters | **Not supported** | No leveler striation parser or layer evaluation (CR 722 Station striations are modeled separately). | — |
+| **711.1–711.7** | Leveler striated text boxes and level counters | **Supported** | `KeywordAbility.levelUp` (CR 702.87a), `CounterKind.level`, and `parseLevelAndPlaytestBlockStatic?` (`StaticGrammar.lean`, round-tripped in `PrintOracle/Abilities.lean`) parse and evaluate `LEVEL lo-hi` (711.2a) and `LEVEL lo+` (711.2b) striations as level-counter-gated Layer 6 ability grants and Layer 7b `setBasePT` static abilities (`evalLayer7bAux`, e.g., *Transcendent Master*): non-symbol abilities including `level up` remain active at every level-counter count (711.4), fewer than `N1` level counters or off-battlefield zones use the printed uppermost P/T box (`CardDef.power` / `CardDef.toughness`, 711.5–711.6), and Class levels (`Status.classLevel`, CR 717) are tracked independently from `CounterKind.level` (711.7). *(Note: see CR 702.87 for `Deck.keywordColors` omitting `.levelUp` from CR 903.4 Commander color identity.)* | [`KeywordAbility.levelUp`](../../Mtg/Engine/Card/Keywords.lean), [`CounterKind.level`](../../Mtg/Engine/Card/Counter.lean), [`StaticGrammar.lean`](../../Mtg/Engine/Card/Parser/StaticGrammar.lean), [`PrintOracle/Abilities.lean`](../../Mtg/Engine/Card/PrintOracle/Abilities.lean), [`Layers/Layer7.lean`](../../Mtg/Engine/Game/Layers/Layer7.lean), [`Status.classLevel`](../../Mtg/Engine/Game/Status.lean) |
 
 ---
 
@@ -253,7 +253,7 @@ See [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md) for
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **724.1–724.9** | Turn-long and limited-duration player control (*Opposition Agent*), visibility, choices, concession prohibition | **Partial** | **Supported**: `PlayerRule.controlsPlayer` (both turn-long and combat-phase-only windows), `setPlayerControl`, `hasTurnAfterBegunSince` next-turn expiry, `controllingPlayerOf?` (latest-wins + 2HG teammate propagation), `decidesFor`, `canSeeAs`, `visibleHand`, `canConcedeAs` (724.6 concession stays with controlled player), `searchControllerOverride?` (*Opposition Agent*, 724.2), `canSeeSearch`, and departure expiry. **Gaps**: (1) `Demo/Render.lean` `canSeeZoneFaces` and `canSeeScry` check `viewer == p` without consulting `controllingPlayerOf?` (724.4 UI gap); (2) `canChooseOutsideGame` (724.5b) is not enforced inside `.outsideTheGame` resolution in `Interpreter/Player.lean`. | [`PlayerRule.controlsPlayer`](../../Mtg/Engine/Game/Event/Specs.lean), [`Game.controllingPlayerOf?`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Game.canConcedeAs`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Game.canChooseOutsideGame`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`LibrarySearch.lean`](../../Mtg/Engine/Game/LibrarySearch.lean), [`Mtg/Demo/Render.lean`](../../Mtg/Demo/Render.lean) |
+| **724.1–724.9** | Turn-long and limited-duration player control (*Opposition Agent*), visibility, choices, concession prohibition | **Partial** | **Supported**: `PlayerRule.controlsPlayer` (both turn-long and combat-phase-only windows), `setPlayerControl`, `hasTurnAfterBegunSince` next-turn expiry, `controllingPlayerOf?` (latest-wins + 2HG teammate propagation), `decidesFor`, `canSeeAs`, `visibleHand`, `canConcedeAs` (724.6 concession stays with controlled player), `searchControllerOverride?` (*Opposition Agent*, 724.2), `canSeeSearch`, `canSeeScry` (and `redactLogLine` for scry/surveil/fateseal library puts), and departure expiry. **Gaps**: (1) `Demo/Render.lean` `canSeeZoneFaces` checks `viewer == p` for hands and cards outside the game (and `redactLogLine` checks `pl.id != viewer` for draws) without consulting `controllingPlayerOf?` (724.4 UI gap); (2) `canChooseOutsideGame` (724.5b) is not enforced inside `.outsideTheGame` resolution in `Interpreter/Player.lean`. | [`PlayerRule.controlsPlayer`](../../Mtg/Engine/Game/Event/Specs.lean), [`Game.controllingPlayerOf?`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Game.canConcedeAs`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Game.canChooseOutsideGame`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`LibrarySearch.lean`](../../Mtg/Engine/Game/LibrarySearch.lean), [`Mtg/Demo/Render.lean`](../../Mtg/Demo/Render.lean) |
 
 ---
 

@@ -1130,7 +1130,6 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
     match pat, e.change with
     | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk? firstTimeEachTurn,
         .rules (.combat (.attackersDeclared _ decls)) =>
-      let allAttacking := post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)
       let declaredCountThisTurn (oid : ObjectId) : Nat :=
         let (lo, hi) := post.turnEventRange post.turnNumber
         let hi' := min hi post.events.size
@@ -1155,7 +1154,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                 match tgtFilter, tgt with
                 | .player _, .player d =>
                   !decls.any (fun (eo', tgt') => eo'.id != eo.id && tgt' == .player d)
-                | .any, _ => decls.size == 1 && allAttacking.size == 1
+                | .any, _ => decls.size == 1
                 | _, _ => false
             if aloneOk then some (aObj, tgt) else none
           else none

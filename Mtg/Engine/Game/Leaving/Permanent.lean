@@ -854,6 +854,7 @@ def classifyPendingLeave : Pending → PendingLeavePolicy
         g.chainWork .finishLibraryLook)
   | .declareAttackers | .declareBlockers | .assignCombatDamage ..
   | .chooseLegend .. | .chooseReplacement .. | .payWard ..
+  | .fateseal ..
   | .resolutionChoice .. | .resolveRandom .. =>
     .custom
 

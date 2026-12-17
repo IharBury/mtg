@@ -2013,6 +2013,22 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .ok g1.finishResolutionChoice
       else .error "Choose an opponent to clash with"
     | _ => .error "Choose an opponent to clash with (mode <n>)"
+  | .fatesealOpponent actor opponents amount =>
+    match answer with
+    | .mode idx =>
+      match opponents[idx]? with
+      | none => .error "Choose an opponent to fateseal"
+      | some opp =>
+        if !g.stillInGame opp || opp == actor || g.areTeammates actor opp then
+          .error "Choose an opponent to fateseal"
+        else
+          let g1 := g.beginFatesealWithOpponent actor opp amount
+          if g1.pending == .none then .ok g1.finishResolutionChoice
+          else .ok g1
+    | .decline =>
+      if opponents.isEmpty then .ok g.finishResolutionChoice
+      else .error "Choose an opponent to fateseal"
+    | _ => .error "Choose an opponent to fateseal (mode <n>)"
   | .clashPlacement remaining chosenBottom actor actorWon cause =>
     let putOnBottom? : Option Bool :=
       match answer with

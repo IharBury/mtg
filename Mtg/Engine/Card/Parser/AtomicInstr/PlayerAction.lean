@@ -689,6 +689,11 @@ private def rebindManaTriggerTr : AstTransform := {
       if let some v := parseValueWithCtx ctx nStr then
         return some (.player (.surveil .you v), true, ctx)
     return none
+  | "fateseal" =>
+    if let some nStr := sl.dropPrefixLow? "fateseal " then
+      if let some v := parseValueWithCtx ctx nStr then
+        return some (.player (.fateseal .you v), false, ctx)
+    return none
   | "discover" =>
     if let some nStr := sl.dropPrefixLow? "discover " then
       if let some v := parseValueWithCtx ctx nStr then
@@ -1478,6 +1483,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.surveil who v), true, ctx1)
+  if let some (whoStr, tail) := (sl.splitFirstLow? " fateseals ").orElse (fun _ => sl.splitFirstLow? " fateseal ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some v := parseValueWithCtx ctx1 tail then
+        return some (.player (.fateseal who v), false, { ctx1 with lastPlayer? := some who })
   if let some whoStr := (sl.dropSuffixLow? " manifests dread").orElse (fun _ => sl.dropSuffixLow? " manifest dread") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.manifestDread who (.const 1)), true, { ctx1 with lastPlayer? := some who })

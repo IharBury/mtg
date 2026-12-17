@@ -339,12 +339,13 @@ def canSeeZoneFaces (viewer : Option PlayerId) : Zone → Bool
     | some v => v == p
   | .battlefield | .graveyard _ | .stack | .exile | .command | .ante => true
 
-/-- Whether `viewer` may look at the cards `scrying` is looking at (CR 701.22).
-`none` is omniscient. -/
-def canSeeScry (viewer : Option PlayerId) (scrying : PlayerId) : Bool :=
+/-- Whether `viewer` may look at the cards `scrying` is looking at (CR 701.22,
+701.25, 701.29, 724.4). Under CR 724.4, information visible to a controlled
+player is visible to both that player and their controller. `none` is omniscient. -/
+def canSeeScry (g : Game) (viewer : Option PlayerId) (scrying : PlayerId) : Bool :=
   match viewer with
   | none => true
-  | some v => v == scrying
+  | some v => v == scrying || g.controllingPlayerOf? scrying == some v
 
 /-- Whether `viewer` may look at the library cards `searching` is viewing
 while searching (CR 400.2, 701.23a, 724.5). `none` is omniscient. -/
@@ -357,6 +358,9 @@ def canSeeSearch (g : Game) (viewer : Option PlayerId) (searching : PlayerId) : 
 the wording pieces shared by the board block and the player section. -/
 structure LibraryLook where
   player : PlayerId
+  /-- Owner of the library whose cards are being looked at (defaults to `player`,
+  differs for CR 701.29 fateseal where `player` looks at `opponent`'s library). -/
+  libraryOwner : PlayerId := player
   /-- Looked-at cards, last = current top. -/
   ids : Array ObjectId
   /-- Board-block heading (`Scry`, `May cast`). -/
@@ -377,6 +381,10 @@ def libraryLook? (g : Game) : Option LibraryLook :=
   | .surveil p n _ =>
     some { player := p, ids := g.scryLookedIds p n, boardTitle := "Surveil",
            label := s!"surveil {n}", hiddenActivity := s!"is surveilling {n}" }
+  | .fateseal p opp n _ =>
+    some { player := p, libraryOwner := opp, ids := g.scryLookedIds opp n, boardTitle := "Fateseal",
+           label := s!"fateseal {n} ({g.playerName opp})",
+           hiddenActivity := s!"is fatesealing {n} ({g.playerName opp}'s library)" }
   | .resolutionChoice p (.castDuringResolution spec) =>
     if spec.isLookedLibrary then
       some { player := p, ids := spec.eligible, boardTitle := "May cast", label := "may cast",
@@ -385,11 +393,11 @@ def libraryLook? (g : Game) : Option LibraryLook :=
     else none
   | _ => none
 
-/-- Cards `p` is looking at while scrying or choosing a Cosmic Cube cast
-(last = current top). Empty if `p` is not looking. -/
+/-- Cards currently being looked at from `p`'s library (last = current top).
+Empty if no pending look inspects `p`'s library. -/
 def scryLook (g : Game) (p : PlayerId) : Array ObjectId :=
   match libraryLook? g with
-  | some look => if look.player == p then look.ids else #[]
+  | some look => if look.libraryOwner == p then look.ids else #[]
   | none => #[]
 
 /-- A looked-at library card: object id plus the face, as when looking at a
@@ -403,7 +411,7 @@ def scryLookBlock (g : Game) (viewer : Option PlayerId := none) : Option String 
   match libraryLook? g with
   | none => none
   | some look =>
-    if canSeeScry viewer look.player then
+    if canSeeScry g viewer look.player then
       let cards := look.ids.toList.map (scryCardLine g)
       if cards.isEmpty then none
       else
@@ -420,7 +428,7 @@ def scryLookSection (g : Game) (pl : Player) (viewer : Option PlayerId) : Option
   | none => none
   | some look =>
     if look.player != pl.id then none
-    else if canSeeScry viewer look.player then
+    else if canSeeScry g viewer look.player then
       let cards := look.ids.toList.map (scryCardLine g)
       if cards.isEmpty then none
       else
@@ -1011,6 +1019,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .clashOpponent _ opponents _ =>
     let names := renderIndexed opponents g.playerName
     s!"choose an opponent to clash with (CR 701.30b): {String.intercalate ", " names}"
+  | .fatesealOpponent _ opponents amount =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to fateseal {amount} (CR 701.29a): {String.intercalate ", " names}"
   | .clashPlacement remaining .. =>
     let nm := match remaining[0]? with
       | some (_, cid) => ((g.findObject? cid).map g.name).getD "revealed card"
@@ -1223,6 +1234,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [scry {n} ({g.playerName p})]"
   | .surveil p n _ =>
     s!" [surveil {n} ({g.playerName p})]"
+  | .fateseal p opp n _ =>
+    s!" [fateseal {n} ({g.playerName p} -> {g.playerName opp})]"
   | .chooseAdditionalCost p =>
     s!" [choose an additional cost (CR 601.2b, {g.playerName p})]"
   | .assignCombatDamage p true =>
@@ -1392,7 +1405,7 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws and library rearrangements that `viewer` is not allowed to see
-(CR 401.2, 402.3, 103.5, 701.22). Other log lines are public. -/
+(CR 401.2, 402.3, 103.5, 701.22, 701.25, 701.29, 724.4). Other log lines are public. -/
 def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
   Id.run do
     for pl in g.players do
@@ -1400,11 +1413,19 @@ def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
         let drawPrefix := s!"{pl.name} draws "
         if line.startsWith drawPrefix then
           return s!"{pl.name} draws a card"
+      if !canSeeScry g (some viewer) pl.id then
         let putsPrefix := s!"{pl.name} puts "
-        if line.startsWith putsPrefix && line.endsWith " on the bottom of their library" then
-          return s!"{pl.name} puts a card on the bottom of their library"
-        if line.startsWith putsPrefix && line.endsWith " on top of their library" then
-          return s!"{pl.name} puts a card on top of their library"
+        if line.startsWith putsPrefix then
+          if line.endsWith " on the bottom of their library" then
+            return s!"{pl.name} puts a card on the bottom of their library"
+          if line.endsWith " on top of their library" then
+            return s!"{pl.name} puts a card on top of their library"
+          for opp in g.players do
+            if opp.id != pl.id then
+              if line.endsWith s!" on the bottom of {opp.name}'s library" then
+                return s!"{pl.name} puts a card on the bottom of {opp.name}'s library"
+              if line.endsWith s!" on top of {opp.name}'s library" then
+                return s!"{pl.name} puts a card on top of {opp.name}'s library"
     return line
 
 /-- New log lines starting at `startIdx`, optionally redacted for `viewer`. -/
@@ -1613,12 +1634,14 @@ def zoneBlock (g : Game) (z : Zone) (viewer : Option PlayerId := none) : String 
   let title := s!"zone {zoneLabel g z} ({shown.size})"
   match z with
   | .library owner =>
-    let looked := scryLook g owner
-    if looked.isEmpty || !canSeeScry viewer owner then
-      title
-    else
-      let lines := looked.toList.map (scryCardLine g)
-      title ++ ":\n  looking at (top last):\n  " ++ String.intercalate "\n  " lines
+    match libraryLook? g with
+    | some look =>
+      if look.libraryOwner != owner || look.ids.isEmpty || !canSeeScry g viewer look.player then
+        title
+      else
+        let lines := look.ids.toList.map (scryCardLine g)
+        title ++ ":\n  looking at (top last):\n  " ++ String.intercalate "\n  " lines
+    | none => title
   | _ =>
     let handRevealed := match z with | .hand owner => g.handRevealedThisTurn owner | _ => false
     if !canSeeZoneFaces viewer z && !handRevealed then

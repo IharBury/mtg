@@ -465,6 +465,7 @@ namespace Game
   | .damageRecipient cands .. => if cands.isEmpty then .decline else .chooseMode 0
   | .removeCountersAmong .. => .decline
   | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+  | .fatesealOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0
   | .muldrothaType opts => if opts.isEmpty then .decline else .chooseMode 0
   | .endure .. => .chooseMode 0

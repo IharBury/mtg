@@ -1414,6 +1414,20 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | .you => s!"surveil {printVal ctx amt}"
       | p => s!"{printPlayerRef ctx targets p anaphor0} surveils {printVal ctx amt}"
     applyCap ctx base
+  | .fateseal who amt =>
+    let amtS := match printCountInt amt with
+      | some n => toString n
+      | none =>
+        match amt with
+        | .chosenX => "X"
+        | .eventAmount | .stepMetric .. => printVal ctx amt
+        | _ => s!"X, where X is {printVal ctx amt}"
+    let base := match who with
+      | .you => s!"fateseal {amtS}"
+      | .opponents => s!"each opponent fateseals {amtS}"
+      | .eachPlayer => s!"each player fateseals {amtS}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} fateseals {amtS}"
+    applyCap ctx base
   | .inspectLibrary spec =>
     printInspectLibrary ctx targets spec
   | .searchLibrary spec =>

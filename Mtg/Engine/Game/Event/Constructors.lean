@@ -285,6 +285,16 @@ def looked (turn : Nat) (player : PlayerId) (n : Nat) (surveil : Bool := false)
     else .scried player top rest n asked
   rules turn (.player ev) (cause.getD (.oneShotEffect id none (some player)))
 
+/-- `player` looked at the top `n` cards of `opponent`'s library while fatesealing
+(CR 701.29a), putting `top` on top and `bottom` on the bottom of `opponent`'s library.
+`asked` is the printed fateseal number; it defaults to `n`. -/
+def fatesealed (turn : Nat) (player opponent : PlayerId) (n : Nat)
+    (asked : Nat := n) (id : Option EffectId := none)
+    (top : Array ObjectId := #[]) (bottom : Array ObjectId := #[])
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.fatesealed player opponent top bottom n asked))
+    (cause.getD (.oneShotEffect id none (some player)))
+
 /-- `player` created `object` (CR 111 / 701.7 / 707.10). -/
 def created (turn : Nat) (player : PlayerId) (object : EventObject)
     (cause : EventCause) : GameEvent :=
