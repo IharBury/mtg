@@ -74,8 +74,8 @@ namespace MechanicKeyword
 theorem undaunted_oracleName : MechanicKeyword.undaunted.oracleName = "undaunted" := rfl
 
 /-- CR 702.125a: `MechanicKeyword.undaunted` belongs to `MechanicKeyword.all`. -/
-theorem undaunted_mem_all : MechanicKeyword.undaunted ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem undaunted_mem_all : MechanicKeyword.undaunted ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .undaunted
 
 /-- CR 702.125a: `MechanicKeyword.ofName?` parses `"undaunted"` to `some .undaunted`. -/
 theorem undaunted_ofName? : MechanicKeyword.ofName? "undaunted" = some .undaunted := rfl
@@ -93,8 +93,8 @@ theorem undaunted_oracleName :
     (SimpleKeyword.mechanic .undaunted).oracleName = "undaunted" := rfl
 
 /-- CR 702.125a: `SimpleKeyword.mechanic .undaunted` belongs to `SimpleKeyword.all`. -/
-theorem undaunted_mem_all : SimpleKeyword.mechanic .undaunted ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem undaunted_mem_all : SimpleKeyword.mechanic .undaunted ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .undaunted)
 
 /-- CR 702.125a: `SimpleKeyword.ofName?` parses `"undaunted"` to `some (.mechanic .undaunted)`. -/
 theorem undaunted_ofName? :
@@ -477,8 +477,8 @@ namespace CounterKind
 
 /-- CR 122.1b: No keyword counter kind in Magic grants `Keyword.undaunted`. -/
 theorem grantedKeyword?_ne_undaunted (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.undaunted := by
-  cases k <;> simp [grantedKeyword?, Keyword.undaunted]
+    k.grantedKeyword? ≠ some Keyword.undaunted :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.undaunted rfl
 
 end CounterKind
 

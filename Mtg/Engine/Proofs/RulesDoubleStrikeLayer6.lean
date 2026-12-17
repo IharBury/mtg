@@ -43,8 +43,8 @@ namespace SimpleKeyword
 theorem doubleStrike_oracleName : SimpleKeyword.doubleStrike.oracleName = "double strike" := rfl
 
 /-- CR 702.4a: `SimpleKeyword.doubleStrike` belongs to `SimpleKeyword.all`. -/
-theorem doubleStrike_mem_all : SimpleKeyword.doubleStrike ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem doubleStrike_mem_all : SimpleKeyword.doubleStrike ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .doubleStrike
 
 /-- CR 702.4a: `SimpleKeyword.ofName?` parses `"double strike"` to `some .doubleStrike`. -/
 theorem doubleStrike_ofName? : SimpleKeyword.ofName? "double strike" = some .doubleStrike := by
@@ -297,8 +297,8 @@ theorem doubleStrike_grantedKeyword? :
 /-- CR 122.1b / 702.4a / 702.7a: Only `CounterKind.doubleStrike` grants `Keyword.doubleStrike`
 among all counter kinds (in particular, `CounterKind.firstStrike` does not grant double strike). -/
 theorem grantedKeyword?_eq_doubleStrike_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.doubleStrike ↔ k = .doubleStrike := by
-  cases k <;> simp [grantedKeyword?, Keyword.doubleStrike]
+    k.grantedKeyword? = some Keyword.doubleStrike ↔ k = .doubleStrike :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .doubleStrike Keyword.doubleStrike rfl rfl
 
 /-- CR 122.1b / 702.4a / 702.7a: A double-strike counter does not grant `Keyword.firstStrike`. -/
 theorem doubleStrike_grantedKeyword?_ne_firstStrike :

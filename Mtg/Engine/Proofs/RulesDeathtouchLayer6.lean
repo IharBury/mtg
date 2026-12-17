@@ -44,8 +44,8 @@ theorem deathtouch_oracleName :
     SimpleKeyword.deathtouch.oracleName = "deathtouch" := rfl
 
 /-- CR 702.2a: `SimpleKeyword.deathtouch` belongs to `SimpleKeyword.all`. -/
-theorem deathtouch_mem_all : SimpleKeyword.deathtouch ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem deathtouch_mem_all : SimpleKeyword.deathtouch ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .deathtouch
 
 /-- CR 702.2a: `SimpleKeyword.ofName?` parses `"deathtouch"` to `some .deathtouch`. -/
 theorem deathtouch_ofName? :
@@ -273,8 +273,8 @@ theorem deathtouch_grantedKeyword? :
 /-- CR 122.1b: Only `CounterKind.deathtouch` grants `Keyword.deathtouch` among all counter
 kinds. -/
 theorem grantedKeyword?_eq_deathtouch_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.deathtouch ↔ k = .deathtouch := by
-  cases k <;> simp [grantedKeyword?, Keyword.deathtouch]
+    k.grantedKeyword? = some Keyword.deathtouch ↔ k = .deathtouch :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .deathtouch Keyword.deathtouch rfl rfl
 
 /-- CR 122.1b: `(.deathtouch, Keyword.deathtouch)` is present in
 `CounterKind.keywordCounters`. -/

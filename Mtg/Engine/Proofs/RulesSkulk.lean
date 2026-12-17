@@ -53,8 +53,8 @@ namespace MechanicKeyword
 theorem skulk_oracleName : MechanicKeyword.skulk.oracleName = "skulk" := rfl
 
 /-- CR 702.118a: `MechanicKeyword.skulk` belongs to `MechanicKeyword.all`. -/
-theorem skulk_mem_all : MechanicKeyword.skulk ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem skulk_mem_all : MechanicKeyword.skulk ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .skulk
 
 /-- CR 702.118a: `MechanicKeyword.ofName?` parses `"skulk"` to `some .skulk`. -/
 theorem skulk_ofName? : MechanicKeyword.ofName? "skulk" = some .skulk := rfl
@@ -72,8 +72,8 @@ theorem skulk_oracleName :
     (SimpleKeyword.mechanic .skulk).oracleName = "skulk" := rfl
 
 /-- CR 702.118a: `SimpleKeyword.mechanic .skulk` belongs to `SimpleKeyword.all`. -/
-theorem skulk_mem_all : SimpleKeyword.mechanic .skulk ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem skulk_mem_all : SimpleKeyword.mechanic .skulk ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .skulk)
 
 /-- CR 702.118a: `SimpleKeyword.ofName?` parses `"skulk"` to `some (.mechanic .skulk)`. -/
 theorem skulk_ofName? : SimpleKeyword.ofName? "skulk" = some (.mechanic .skulk) := by
@@ -239,8 +239,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.skulk`. -/
 theorem grantedKeyword?_ne_skulk (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.skulk := by
-  cases k <;> simp [grantedKeyword?, Keyword.skulk]
+    k.grantedKeyword? ≠ some Keyword.skulk :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.skulk rfl
 
 end CounterKind
 

@@ -252,11 +252,82 @@ theorem array_filter_countSimple_le (sk : SimpleKeyword) (ks : Array KeywordAbil
   rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_filter]
   exact list_filter_countSimple_le sk ks.toList p
 
+private theorem list_countSimple_filter_eq (sk : SimpleKeyword) (p : KeywordAbility → Bool)
+    (xs : List KeywordAbility) (init : Nat) :
+    (xs.filter p).foldl (fun n k => if k == KeywordAbility.simple sk then n + 1 else n) init =
+      if p (.simple sk) then
+        xs.foldl (fun n k => if k == KeywordAbility.simple sk then n + 1 else n) init
+      else init := by
+  induction xs generalizing init with
+  | nil => cases p (.simple sk) <;> rfl
+  | cons k rest ih =>
+    simp only [List.filter_cons]
+    cases hp : p k with
+    | true =>
+      by_cases hk : k = .simple sk
+      · subst hk
+        have hbeq : (KeywordAbility.simple sk == KeywordAbility.simple sk) = true :=
+          (keyword_beq_simple_iff (.simple sk) sk).mpr rfl
+        simp only [List.foldl_cons, hp, hbeq, ↓reduceIte]
+        have h := ih (init + 1)
+        simpa [hp] using h
+      · have hbeq : (k == KeywordAbility.simple sk) = false :=
+          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k sk).mp h)
+        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
+        exact ih init
+    | false =>
+      by_cases hk : k = .simple sk
+      · subst hk
+        simp only [hp, Bool.false_eq_true, ↓reduceIte]
+        have h := ih init
+        simpa [hp] using h
+      · have hbeq : (k == KeywordAbility.simple sk) = false :=
+          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k sk).mp h)
+        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
+        exact ih init
+
+theorem array_filter_countSimple_eq (sk : SimpleKeyword) (ks : Array KeywordAbility)
+    (p : KeywordAbility → Bool) :
+    KeywordAbility.countSimple (ks.filter p) sk =
+      if p (.simple sk) then KeywordAbility.countSimple ks sk else 0 := by
+  unfold KeywordAbility.countSimple
+  rw [← Array.foldl_toList, Array.toList_filter, ← Array.foldl_toList]
+  exact list_countSimple_filter_eq sk p ks.toList 0
+
+theorem countSimple_append (sk : SimpleKeyword) (a b : Array KeywordAbility) :
+    KeywordAbility.countSimple (a ++ b) sk =
+      KeywordAbility.countSimple a sk + KeywordAbility.countSimple b sk := by
+  unfold KeywordAbility.countSimple
+  rw [← Array.foldl_toList, Array.toList_append, List.foldl_append,
+    ← Array.foldl_toList, ← Array.foldl_toList]
+  exact list_countSimple_foldl sk b.toList _
+
 theorem matchesTag_simple_simple_iff (sk sk' : SimpleKeyword) :
     (KeywordAbility.simple sk).matchesTag (.simple sk') = true ↔ sk' = sk := by
   change (sk == sk') = true ↔ sk' = sk
   rw [simpleKeyword_beq_iff]
   exact ⟨Eq.symm, Eq.symm⟩
+
+theorem matchesTag_eq_simple_iff (sk : SimpleKeyword) (kw : KeywordAbility) :
+    kw.matchesTag (.simple sk) = true ↔ kw = .simple sk := by
+  cases kw with
+  | simple sk' =>
+    rw [matchesTag_simple_simple_iff]
+    exact ⟨fun h => congrArg KeywordAbility.simple h.symm,
+      fun h => (KeywordAbility.simple.inj h).symm⟩
+  | _ =>
+    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+
+theorem hasTag_simple_eq_hasSimple (sk : SimpleKeyword) (ks : Array KeywordAbility) :
+    KeywordAbility.hasTag ks (.simple sk) = KeywordAbility.hasSimple ks sk := by
+  unfold KeywordAbility.hasTag
+  rw [hasSimple_eq_any_list, ← Array.any_toList]
+  have hfun : (fun k : KeywordAbility => k.matchesTag (.simple sk)) =
+      (fun k : KeywordAbility => k == KeywordAbility.simple sk) := by
+    funext k
+    exact Bool.eq_iff_iff.mpr
+      ((matchesTag_eq_simple_iff sk k).trans (keyword_beq_simple_iff k sk).symm)
+  exact congrArg (List.any ks.toList) hfun
 
 theorem matchesTag_simple_param (sk : SimpleKeyword) (hne : sk ≠ .mechanic .bloodthirstX)
     (pt : ParamKeywordTag) :
@@ -554,7 +625,7 @@ def expandKwTrigStep (acc : Array TriggeredAbility) (k : KeywordAbility) :
     acc ++ (KeywordAbility.expand k).triggeredAbilities
   | _ => acc
 
-private theorem expandKwTrigStep_eq_or (acc : Array TriggeredAbility) (k : KeywordAbility) :
+theorem expandKwTrigStep_eq_or (acc : Array TriggeredAbility) (k : KeywordAbility) :
     expandKwTrigStep acc k = acc ∨
       expandKwTrigStep acc k = acc ++ (KeywordAbility.expand k).triggeredAbilities := by
   cases k with
@@ -640,6 +711,208 @@ theorem expandedKeywordTriggers_singleton_eq_empty_or_expand (k : KeywordAbility
   rcases expandKwTrigStep_eq_or #[] k with h0 | h2
   · exact Or.inl h0
   · exact Or.inr (h2.trans Array.empty_append)
+
+theorem expandedKeywordTriggers_filter_of_singleton (sk : SimpleKeyword)
+    (trig : TriggeredAbility) (isTrig : TriggeredAbility → Bool)
+    (hsing : expandKwTrigStep #[] (.simple sk) = #[trig])
+    (his : isTrig trig = true)
+    (hnon : ∀ k : KeywordAbility, k ≠ .simple sk → (expandKwTrigStep #[] k).filter isTrig = #[])
+    (ks : Array KeywordAbility) :
+    (expandedKeywordTriggers ks).filter isTrig =
+      Array.replicate (KeywordAbility.countSimple ks sk) trig := by
+  suffices ∀ (xs : List KeywordAbility),
+      (expandedKeywordTriggers xs.toArray).filter isTrig =
+        Array.replicate (KeywordAbility.countSimple xs.toArray sk) trig by
+    simpa using this ks.toList
+  intro xs
+  induction xs with
+  | nil => rfl
+  | cons k rest ih =>
+    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
+    rw [hsplit, expandedKeywordTriggers_append_shared, KeywordAbility.countSimple_append]
+    have hfApp : ∀ (u v : Array TriggeredAbility),
+        (u ++ v).filter isTrig = u.filter isTrig ++ v.filter isTrig := fun u v => by
+      apply Array.ext'; simp
+    rw [hfApp, ih]
+    have hsingle : expandedKeywordTriggers #[k] = expandKwTrigStep #[] k := by
+      rw [expandedKeywordTriggers_eq_foldl]; rfl
+    rw [hsingle]
+    by_cases hsk : k = .simple sk
+    · subst hsk
+      have hc1 : KeywordAbility.countSimple #[.simple sk] sk = 1 := by
+        have hbeq : (KeywordAbility.simple sk == KeywordAbility.simple sk) = true :=
+          (keyword_beq_simple_iff (.simple sk) sk).mpr rfl
+        simp [KeywordAbility.countSimple, hbeq]
+      rw [hsing, hc1]
+      apply Array.ext'
+      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
+        Nat.add_comm 1, List.replicate_succ]
+      change List.filter isTrig [trig] ++ _ = _
+      rw [List.filter_cons, his]
+      rfl
+    · have h0 := hnon k hsk
+      have hc0 : KeywordAbility.countSimple #[k] sk = 0 := by
+        apply KeywordAbility.countSimple_eq_zero_of_not_hasSimple sk
+        apply Bool.eq_false_iff.mpr
+        intro hhas
+        have hmem := (KeywordAbility.hasSimple_iff_mem sk #[k]).mp hhas
+        simp at hmem
+        exact hsk hmem.symm
+      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+
+/-- Fast 2-field classifier for `whenever` triggers whose pattern is `TriggerPattern.attacks`. -/
+def isWheneverAttacksTrigger (tr : TriggeredAbility) : Bool :=
+  match tr.word, tr.pattern with
+  | .whenever, .attacks .. => true
+  | _, _ => false
+
+/-- Fast 2-field classifier for `whenever` triggers whose pattern is `TriggerPattern.attacksWithGreaterPower`. -/
+def isWheneverAttacksWithGreaterPowerTrigger (tr : TriggeredAbility) : Bool :=
+  match tr.word, tr.pattern with
+  | .whenever, .attacksWithGreaterPower .. => true
+  | _, _ => false
+
+/-- Fast 2-field classifier for `whenever` triggers whose pattern is `TriggerPattern.becomesBlockedBy`. -/
+def isWheneverBecomesBlockedByTrigger (tr : TriggeredAbility) : Bool :=
+  match tr.word, tr.pattern with
+  | .whenever, .becomesBlockedBy .. => true
+  | _, _ => false
+
+private theorem array_filter_eq_empty_of_all_not {α : Type} (xs : Array α) (p q : α → Bool)
+    (hpq : ∀ x, p x = true → q x = true)
+    (hall : xs.toList.all (fun x => !q x) = true) :
+    xs.filter p = #[] := by
+  apply Array.ext'
+  rw [Array.toList_filter]
+  apply List.filter_eq_nil_iff.mpr
+  intro x hx
+  have hnq : (!q x) = true := (List.all_eq_true.mp hall) x hx
+  cases hp : p x with
+  | false => simp
+  | true =>
+    have hq := hpq x hp
+    rw [hq] at hnq
+    exact Bool.noConfusion hnq
+
+/-- O(1) elimination for any `isTrig` recognizer matching only `whenever` + `.attacks` triggers:
+discharges all ~130 non-`.attacks` `KeywordAbility` constructors once here, leaving callers with
+only the 12 `.whenever`/`.attacks` keyword constructors. -/
+theorem expandKwTrigStep_filter_empty_of_wheneverAttacks (isTrig : TriggeredAbility → Bool)
+    (hpat : ∀ tr, isTrig tr = true → isWheneverAttacksTrigger tr = true)
+    (k : KeywordAbility)
+    (h_exalted : k = .simple .exalted → (KeywordAbility.expand (.simple .exalted)).triggeredAbilities.filter isTrig = #[])
+    (h_myriad : k = .simple .myriad → (KeywordAbility.expand (.simple .myriad)).triggeredAbilities.filter isTrig = #[])
+    (h_battleCry : k = .simple (.mechanic .battleCry) → (KeywordAbility.expand (.simple (.mechanic .battleCry))).triggeredAbilities.filter isTrig = #[])
+    (h_melee : k = .simple (.mechanic .melee) → (KeywordAbility.expand (.simple (.mechanic .melee))).triggeredAbilities.filter isTrig = #[])
+    (h_mentor : k = .simple (.mechanic .mentor) → (KeywordAbility.expand (.simple (.mechanic .mentor))).triggeredAbilities.filter isTrig = #[])
+    (h_dethrone : k = .simple (.mechanic .dethrone) → (KeywordAbility.expand (.simple (.mechanic .dethrone))).triggeredAbilities.filter isTrig = #[])
+    (h_provoke : k = .simple (.mechanic .provoke) → (KeywordAbility.expand (.simple (.mechanic .provoke))).triggeredAbilities.filter isTrig = #[])
+    (h_firebending : ∀ n, k = .counted .firebending n → (KeywordAbility.expand (.counted .firebending n)).triggeredAbilities.filter isTrig = #[])
+    (h_firebendingX : ∀ x, k = .firebendingX x → (KeywordAbility.expand (.firebendingX x)).triggeredAbilities.filter isTrig = #[])
+    (h_annihilator : ∀ n, k = .counted .annihilator n → (KeywordAbility.expand (.counted .annihilator n)).triggeredAbilities.filter isTrig = #[])
+    (h_mobilize : ∀ n, k = .counted .mobilize n → (KeywordAbility.expand (.counted .mobilize n)).triggeredAbilities.filter isTrig = #[])
+    (h_mobilizeX : ∀ x, k = .mobilizeX x → (KeywordAbility.expand (.mobilizeX x)).triggeredAbilities.filter isTrig = #[]) :
+    (expandKwTrigStep #[] k).filter isTrig = #[] := by
+  rcases expandKwTrigStep_eq_or #[] k with h0 | h1
+  · rw [h0]; rfl
+  · rw [h1, Array.empty_append]
+    cases k with
+    | simple sk =>
+      cases sk with
+      | exalted => exact h_exalted rfl
+      | myriad => exact h_myriad rfl
+      | mechanic mk =>
+        cases mk with
+        | battleCry => exact h_battleCry rfl
+        | melee => exact h_melee rfl
+        | mentor => exact h_mentor rfl
+        | dethrone => exact h_dethrone rfl
+        | provoke => exact h_provoke rfl
+        | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
+      | playtest pk =>
+        cases pk with
+        | annihinfect =>
+          exfalso
+          have hno : expandKwTrigStep #[] (.simple (.playtest .annihinfect)) = #[] := rfl
+          rw [hno] at h1
+          exact nomatch h1
+        | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
+      | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
+    | playtest pk =>
+      cases pk <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
+    | firebendingX x => exact h_firebendingX x rfl
+    | mobilizeX x => exact h_mobilizeX x rfl
+    | counted ck n =>
+      cases ck with
+      | firebending => exact h_firebending n rfl
+      | annihilator => exact h_annihilator n rfl
+      | mobilize => exact h_mobilize n rfl
+      | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
+    | mayhem cost =>
+      have hno : expandKwTrigStep #[] (.mayhem cost) = #[] := rfl
+      rw [hno, Array.empty_append] at h1
+      rw [← h1]; rfl
+    | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
+
+/-- O(1) elimination for any `isTrig` recognizer matching only `whenever` + `.attacksWithGreaterPower`
+triggers (`Keyword.training` is the sole keyword emitting this pattern). -/
+theorem expandKwTrigStep_filter_empty_of_wheneverAttacksWithGreaterPower
+    (isTrig : TriggeredAbility → Bool)
+    (hpat : ∀ tr, isTrig tr = true → isWheneverAttacksWithGreaterPowerTrigger tr = true)
+    (k : KeywordAbility) (hnon : k ≠ .simple (.mechanic .training)) :
+    (expandKwTrigStep #[] k).filter isTrig = #[] := by
+  rcases expandKwTrigStep_eq_or #[] k with h0 | h1
+  · rw [h0]; rfl
+  · rw [h1, Array.empty_append]
+    cases k with
+    | simple sk =>
+      cases sk with
+      | mechanic mk =>
+        cases mk with
+        | training => exact absurd rfl hnon
+        | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksWithGreaterPowerTrigger hpat rfl
+      | playtest pk =>
+        cases pk <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksWithGreaterPowerTrigger hpat rfl
+      | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksWithGreaterPowerTrigger hpat rfl
+    | playtest pk =>
+      cases pk <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksWithGreaterPowerTrigger hpat rfl
+    | counted ck _ =>
+      cases ck <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksWithGreaterPowerTrigger hpat rfl
+    | mayhem cost =>
+      have hno : expandKwTrigStep #[] (.mayhem cost) = #[] := rfl
+      rw [hno, Array.empty_append] at h1
+      rw [← h1]; rfl
+    | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksWithGreaterPowerTrigger hpat rfl
+
+/-- O(1) elimination for any `isTrig` recognizer matching only `whenever` + `.becomesBlockedBy`
+triggers (`Keyword.flanking` is the sole keyword emitting this pattern). -/
+theorem expandKwTrigStep_filter_empty_of_wheneverBecomesBlockedBy
+    (isTrig : TriggeredAbility → Bool)
+    (hpat : ∀ tr, isTrig tr = true → isWheneverBecomesBlockedByTrigger tr = true)
+    (k : KeywordAbility) (hnon : k ≠ .simple (.mechanic .flanking)) :
+    (expandKwTrigStep #[] k).filter isTrig = #[] := by
+  rcases expandKwTrigStep_eq_or #[] k with h0 | h1
+  · rw [h0]; rfl
+  · rw [h1, Array.empty_append]
+    cases k with
+    | simple sk =>
+      cases sk with
+      | mechanic mk =>
+        cases mk with
+        | flanking => exact absurd rfl hnon
+        | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverBecomesBlockedByTrigger hpat rfl
+      | playtest pk =>
+        cases pk <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverBecomesBlockedByTrigger hpat rfl
+      | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverBecomesBlockedByTrigger hpat rfl
+    | playtest pk =>
+      cases pk <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverBecomesBlockedByTrigger hpat rfl
+    | counted ck _ =>
+      cases ck <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverBecomesBlockedByTrigger hpat rfl
+    | mayhem cost =>
+      have hno : expandKwTrigStep #[] (.mayhem cost) = #[] := rfl
+      rw [hno, Array.empty_append] at h1
+      rw [← h1]; rfl
+    | _ => exact array_filter_eq_empty_of_all_not _ isTrig isWheneverBecomesBlockedByTrigger hpat rfl
 
 theorem expandedKeywordTriggers_replicate_empty (kw : KeywordAbility)
     (hempty : expandedKeywordTriggers #[kw] = #[]) (n : Nat) :

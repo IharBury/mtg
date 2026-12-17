@@ -61,8 +61,8 @@ namespace SimpleKeyword
 theorem defender_oracleName : SimpleKeyword.defender.oracleName = "defender" := rfl
 
 /-- CR 702.3a: `SimpleKeyword.defender` belongs to `SimpleKeyword.all`. -/
-theorem defender_mem_all : SimpleKeyword.defender ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem defender_mem_all : SimpleKeyword.defender ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .defender
 
 /-- CR 702.3a: `SimpleKeyword.ofName?` parses `"defender"` to `some .defender`. -/
 theorem defender_ofName? : SimpleKeyword.ofName? "defender" = some .defender := by
@@ -228,8 +228,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.defender`. -/
 theorem grantedKeyword?_ne_defender (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.defender := by
-  cases k <;> simp [grantedKeyword?, Keyword.defender]
+    k.grantedKeyword? ≠ some Keyword.defender :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.defender rfl
 
 end CounterKind
 

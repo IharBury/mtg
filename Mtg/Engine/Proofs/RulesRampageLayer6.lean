@@ -127,8 +127,8 @@ namespace CountedKeyword
 
 theorem rampage_oracleName : CountedKeyword.rampage.oracleName = "rampage" := rfl
 
-theorem rampage_mem_all : CountedKeyword.rampage ∈ CountedKeyword.all := by
-  simp [CountedKeyword.all]
+theorem rampage_mem_all : CountedKeyword.rampage ∈ CountedKeyword.all :=
+  CountedKeyword.mem_all .rampage
 
 theorem rampage_ofOracle? : CountedKeyword.ofOracle? "rampage" = some .rampage := rfl
 

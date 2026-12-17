@@ -65,8 +65,8 @@ namespace SimpleKeyword
 theorem menace_oracleName : SimpleKeyword.menace.oracleName = "menace" := rfl
 
 /-- CR 702.111a: `SimpleKeyword.menace` belongs to `SimpleKeyword.all`. -/
-theorem menace_mem_all : SimpleKeyword.menace ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem menace_mem_all : SimpleKeyword.menace ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .menace
 
 /-- CR 702.111a: `SimpleKeyword.ofName?` parses `"menace"` to `some .menace`. -/
 theorem menace_ofName? : SimpleKeyword.ofName? "menace" = some .menace := by
@@ -273,8 +273,8 @@ theorem menace_grantedKeyword? :
 
 /-- CR 122.1b: Only `CounterKind.menace` grants `Keyword.menace` among all counter kinds. -/
 theorem grantedKeyword?_eq_menace_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.menace ↔ k = .menace := by
-  cases k <;> simp [grantedKeyword?, Keyword.menace]
+    k.grantedKeyword? = some Keyword.menace ↔ k = .menace :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .menace Keyword.menace rfl rfl
 
 /-- CR 122.1b: `(.menace, Keyword.menace)` is present in `CounterKind.keywordCounters`. -/
 theorem menace_mem_keywordCounters :

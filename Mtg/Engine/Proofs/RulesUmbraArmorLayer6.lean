@@ -50,8 +50,8 @@ namespace MechanicKeyword
 theorem umbraArmor_oracleName : MechanicKeyword.umbraArmor.oracleName = "umbra armor" := rfl
 
 /-- CR 702.89a: `MechanicKeyword.umbraArmor` belongs to `MechanicKeyword.all`. -/
-theorem umbraArmor_mem_all : MechanicKeyword.umbraArmor ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem umbraArmor_mem_all : MechanicKeyword.umbraArmor ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .umbraArmor
 
 /-- CR 702.89a: `MechanicKeyword.ofName?` parses `"umbra armor"` to `some .umbraArmor`. -/
 theorem umbraArmor_ofName? : MechanicKeyword.ofName? "umbra armor" = some .umbraArmor := rfl
@@ -70,8 +70,8 @@ theorem umbraArmor_oracleName :
     (SimpleKeyword.mechanic .umbraArmor).oracleName = "umbra armor" := rfl
 
 /-- CR 702.89a: `SimpleKeyword.mechanic .umbraArmor` belongs to `SimpleKeyword.all`. -/
-theorem umbraArmor_mem_all : SimpleKeyword.mechanic .umbraArmor ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem umbraArmor_mem_all : SimpleKeyword.mechanic .umbraArmor ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .umbraArmor)
 
 /-- CR 702.89a: `SimpleKeyword.ofName?` parses `"umbra armor"` to
 `some (.mechanic .umbraArmor)`. -/
@@ -404,8 +404,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.umbraArmor`. -/
 theorem grantedKeyword?_ne_umbraArmor (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.umbraArmor := by
-  cases k <;> simp [grantedKeyword?, Keyword.umbraArmor]
+    k.grantedKeyword? ≠ some Keyword.umbraArmor :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.umbraArmor rfl
 
 end CounterKind
 

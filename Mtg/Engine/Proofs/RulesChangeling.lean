@@ -202,8 +202,8 @@ theorem changeling_oracleName :
     SimpleKeyword.changeling.oracleName = "changeling" := rfl
 
 /-- CR 702.73a: `SimpleKeyword.changeling` belongs to `SimpleKeyword.all`. -/
-theorem changeling_mem_all : SimpleKeyword.changeling ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem changeling_mem_all : SimpleKeyword.changeling ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .changeling
 
 /-- CR 702.73a: `SimpleKeyword.ofName?` parses `"changeling"` to `some .changeling`. -/
 theorem changeling_ofName? :
@@ -532,8 +532,8 @@ namespace CounterKind
 /-- CR 122.1b: None of the CR 122.1b keyword counters (or any other `CounterKind`) grants
 `Keyword.changeling`. -/
 theorem grantedKeyword?_ne_changeling (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.changeling := by
-  cases k <;> simp [grantedKeyword?, Keyword.changeling]
+    k.grantedKeyword? ≠ some Keyword.changeling :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.changeling rfl
 
 end CounterKind
 

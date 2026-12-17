@@ -35,8 +35,8 @@ namespace SimpleKeyword
 theorem splitSecond_oracleName : SimpleKeyword.splitSecond.oracleName = "split second" := rfl
 
 /-- CR 702.61a: `SimpleKeyword.splitSecond` belongs to `SimpleKeyword.all`. -/
-theorem splitSecond_mem_all : SimpleKeyword.splitSecond ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem splitSecond_mem_all : SimpleKeyword.splitSecond ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .splitSecond
 
 /-- CR 702.61a: `SimpleKeyword.ofName?` parses `"split second"` to `some .splitSecond`. -/
 theorem splitSecond_ofName? : SimpleKeyword.ofName? "split second" = some .splitSecond := by
@@ -251,8 +251,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.splitSecond`. -/
 theorem grantedKeyword?_ne_splitSecond (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.splitSecond := by
-  cases k <;> simp [grantedKeyword?, Keyword.splitSecond]
+    k.grantedKeyword? ≠ some Keyword.splitSecond :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.splitSecond rfl
 
 end CounterKind
 

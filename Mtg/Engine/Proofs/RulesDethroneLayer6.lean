@@ -95,14 +95,18 @@ def dethroneCount (ks : Array KeywordAbility) : Nat :=
 bijection between `Keyword.dethrone` instances and expanded dethrone triggers across arbitrary
 keyword arrays). -/
 def isDethroneTrigger (tr : TriggeredAbility) : Bool :=
-  match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
-      tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
-  | .whenever,
-    .attacks (.sameAs .this) (.player { relation := .anyPlayer, pred := .mostLife }) false 1 none false none,
-    .perOccurrence, none, [.battlefield], .unlimited, [], [],
-    .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1) false) .this none) => true
-  | _, _, _, _, _, _, _, _, _ => false
+  match tr.word with
+  | .whenever =>
+    match tr.pattern with
+    | .attacks (.sameAs .this) (.player { relation := .anyPlayer, pred := .mostLife }) false 1 none false none =>
+      match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
+          tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
+          tr.effect.body with
+      | .perOccurrence, none, [.battlefield], .unlimited, [], [],
+        .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1) false) .this none) => true
+      | _, _, _, _, _, _, _ => false
+    | _ => false
+  | _ => false
 
 theorem isDethroneTrigger_dethroneTrigger :
     isDethroneTrigger dethroneTrigger = true := rfl
@@ -123,48 +127,11 @@ end Game
 
 /-! ### Private Helpers for `Keyword.dethrone` -/
 
-private theorem list_countSimple_dethrone_filter_eq (p : KeywordAbility → Bool)
-    (xs : List KeywordAbility) (init : Nat) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.dethrone then n + 1 else n) init =
-      if p Keyword.dethrone then
-        xs.foldl (fun n k => if k == Keyword.dethrone then n + 1 else n) init
-      else init := by
-  induction xs generalizing init with
-  | nil =>
-    cases p Keyword.dethrone <;> rfl
-  | cons k rest ih =>
-    simp only [List.filter_cons]
-    cases hp : p k with
-    | true =>
-      by_cases hk : k = Keyword.dethrone
-      · subst hk
-        have hbeq : (Keyword.dethrone == Keyword.dethrone) = true :=
-          (keyword_beq_simple_iff Keyword.dethrone (.mechanic .dethrone)).mpr rfl
-        simp only [List.foldl_cons, hp, hbeq, ↓reduceIte]
-        have h := ih (init + 1)
-        simpa [hp] using h
-      · have hbeq : (k == Keyword.dethrone) = false :=
-          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k (.mechanic .dethrone)).mp h)
-        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
-        exact ih init
-    | false =>
-      by_cases hk : k = Keyword.dethrone
-      · subst hk
-        simp only [hp, Bool.false_eq_true, ↓reduceIte]
-        have h := ih init
-        simpa [hp] using h
-      · have hbeq : (k == Keyword.dethrone) = false :=
-          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k (.mechanic .dethrone)).mp h)
-        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
-        exact ih init
-
 private theorem array_filter_dethroneCount_eq (ks : Array KeywordAbility)
     (p : KeywordAbility → Bool) :
     KeywordAbility.dethroneCount (ks.filter p) =
-      if p Keyword.dethrone then KeywordAbility.dethroneCount ks else 0 := by
-  unfold KeywordAbility.dethroneCount KeywordAbility.countSimple
-  rw [← Array.foldl_toList, Array.toList_filter, ← Array.foldl_toList]
-  exact list_countSimple_dethrone_filter_eq p ks.toList 0
+      if p Keyword.dethrone then KeywordAbility.dethroneCount ks else 0 :=
+  KeywordAbility.array_filter_countSimple_eq (.mechanic .dethrone) ks p
 
 private theorem foldl_dethroneCount_add_init (xs : List KeywordAbility) (init : Nat) :
     xs.foldl (fun n k => if k == Keyword.dethrone then n + 1 else n) init =
@@ -181,14 +148,6 @@ private theorem foldl_dethroneCount_add_init (xs : List KeywordAbility) (init : 
       simp only [List.foldl_cons, h, Bool.false_eq_true, ↓reduceIte]
       exact ih init
 
-private theorem dethroneCount_append (a b : Array KeywordAbility) :
-    KeywordAbility.dethroneCount (a ++ b) =
-      KeywordAbility.dethroneCount a + KeywordAbility.dethroneCount b := by
-  unfold KeywordAbility.dethroneCount KeywordAbility.countSimple
-  rw [← Array.foldl_toList, Array.toList_append, List.foldl_append, ← Array.foldl_toList,
-    ← Array.foldl_toList]
-  exact foldl_dethroneCount_add_init b.toList _
-
 /-! ### 1. CR 702.105a — AST, Canonical Name, Parsing, Tag Matching, Expansion & Layer-3 Invariance -/
 
 namespace MechanicKeyword
@@ -197,8 +156,8 @@ namespace MechanicKeyword
 theorem dethrone_oracleName : MechanicKeyword.dethrone.oracleName = "dethrone" := rfl
 
 /-- CR 702.105a: `MechanicKeyword.dethrone` belongs to `MechanicKeyword.all`. -/
-theorem dethrone_mem_all : MechanicKeyword.dethrone ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem dethrone_mem_all : MechanicKeyword.dethrone ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .dethrone
 
 /-- CR 702.105a: `MechanicKeyword.ofName?` parses `"dethrone"` to `some .dethrone`. -/
 theorem dethrone_ofName? : MechanicKeyword.ofName? "dethrone" = some .dethrone := rfl
@@ -216,8 +175,8 @@ theorem dethrone_oracleName :
     (SimpleKeyword.mechanic .dethrone).oracleName = "dethrone" := rfl
 
 /-- CR 702.105a: `SimpleKeyword.mechanic .dethrone` belongs to `SimpleKeyword.all`. -/
-theorem dethrone_mem_all : SimpleKeyword.mechanic .dethrone ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem dethrone_mem_all : SimpleKeyword.mechanic .dethrone ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .dethrone)
 
 /-- CR 702.105a: `SimpleKeyword.ofName?` parses `"dethrone"` to `some (.mechanic .dethrone)`. -/
 theorem dethrone_ofName? :
@@ -234,13 +193,18 @@ theorem dethrone_ofName? :
 `some (.mechanic .dethrone)`. -/
 theorem dethrone_ofName?_title :
     SimpleKeyword.ofName? "Dethrone" = some (.mechanic .dethrone) := by
-  unfold SimpleKeyword.ofName?
-  have htr : "Dethrone".trimAscii.copy = "Dethrone" :=
-    trimAscii_copy_eq_self_of_no_ws "Dethrone" (by decide)
-  have hlow : "Dethrone".map Char.toLower = "dethrone" :=
-    String.toList_inj.mp (by rw [String.toList_map]; decide)
-  rw [htr, hlow]
-  rfl
+  have heq : SimpleKeyword.ofName? "Dethrone" = SimpleKeyword.ofName? "dethrone" := by
+    unfold SimpleKeyword.ofName?
+    have htr1 : "Dethrone".trimAscii.copy = "Dethrone" :=
+      trimAscii_copy_eq_self_of_no_ws "Dethrone" (by decide)
+    have htr2 : "dethrone".trimAscii.copy = "dethrone" :=
+      trimAscii_copy_eq_self_of_no_ws "dethrone" (by decide)
+    have hlow1 : "Dethrone".map Char.toLower = "dethrone" :=
+      String.toList_inj.mp (by rw [String.toList_map]; decide)
+    have hlow2 : "dethrone".map Char.toLower = "dethrone" :=
+      String.toList_inj.mp (by rw [String.toList_map]; decide)
+    rw [htr1, htr2, hlow1, hlow2]
+  exact heq.trans dethrone_ofName?
 
 /-- CR 702.105b: Multiple instances of dethrone on the same creature trigger separately
 (`SimpleKeyword.isCumulative = true`). -/
@@ -325,31 +289,15 @@ theorem matchesTag_dethrone_param (pt : ParamKeywordTag) :
 /-- CR 702.105a: A `KeywordAbility` matches `KeywordTag.simple (.mechanic .dethrone)` if and only if
 it is `Keyword.dethrone`. -/
 theorem matchesTag_eq_simple_dethrone_iff (kw : KeywordAbility) :
-    kw.matchesTag (.simple (.mechanic .dethrone)) = true ↔ kw = Keyword.dethrone := by
-  cases kw with
-  | simple sk =>
-    change (sk == SimpleKeyword.mechanic .dethrone) = true ↔
-      KeywordAbility.simple sk = Keyword.dethrone
-    rw [simpleKeyword_beq_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+    kw.matchesTag (.simple (.mechanic .dethrone)) = true ↔ kw = Keyword.dethrone :=
+  matchesTag_eq_simple_iff (.mechanic .dethrone) kw
 
 /-- CR 702.105a: `KeywordAbility.hasTag ks (.simple (.mechanic .dethrone))` agrees identically with
 `KeywordAbility.hasDethrone ks`. -/
 theorem hasTag_dethrone_eq_hasDethrone (ks : Array KeywordAbility) :
     KeywordAbility.hasTag ks (.simple (.mechanic .dethrone)) =
-      KeywordAbility.hasDethrone ks := by
-  apply Bool.eq_iff_iff.mpr
-  unfold KeywordAbility.hasTag KeywordAbility.hasDethrone
-  rw [← Array.any_toList, List.any_eq_true, hasSimple_iff_mem]
-  constructor
-  · rintro ⟨k, hk, hm⟩
-    rw [(matchesTag_eq_simple_dethrone_iff k).mp hm] at hk
-    exact Array.mem_toList_iff.mp hk
-  · intro hmem
-    exact ⟨Keyword.dethrone, Array.mem_toList_iff.mpr hmem,
-      (matchesTag_eq_simple_dethrone_iff Keyword.dethrone).mpr rfl⟩
+      KeywordAbility.hasDethrone ks :=
+  hasTag_simple_eq_hasSimple (.mechanic .dethrone) ks
 
 /-- CR 702.105a: `KeywordAbility.expand Keyword.dethrone` expands purely to the sole
 `"Whenever this creature attacks the player with the most life or tied for most life, put a +1/+1 counter on this creature."`
@@ -638,8 +586,8 @@ namespace CounterKind
 /-- CR 122.1b: No keyword counter grants dethrone (dethrone is not in the CR 122.1b list of
 keyword counters). -/
 theorem grantedKeyword?_ne_dethrone (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.dethrone := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.dethrone]
+    k.grantedKeyword? ≠ some Keyword.dethrone :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.dethrone rfl
 
 end CounterKind
 
@@ -679,61 +627,11 @@ theorem expandedKeywordTriggers_dethrone_pair :
       (KeywordAbility.expand Keyword.dethrone).triggeredAbilities ++
         (KeywordAbility.expand Keyword.dethrone).triggeredAbilities := rfl
 
-private def expandKwTrigStepDt (acc : Array TriggeredAbility) (k : KeywordAbility) :
-    Array TriggeredAbility :=
-  match k with
-  | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-  | .simple (.mechanic .persist)
-  | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
-  | .simple (.mechanic .storm) | .simple (.mechanic .increment)
-  | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
-  | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
-  | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
-  | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
-  | .simple (.mechanic .provoke)
-  | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
-  | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
-  | .demonstrate | .livingWeapon
-  | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-  | .evoke _ | .champion _ | .echo _ | .partnerWith _
-  | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
-  | .firebendingX _
-  | .counted .annihilator _ | .counted .graft _ | .counted .modular _
-  | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
-  | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
-  | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
-  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ | .gift _ =>
-    acc ++ (KeywordAbility.expand k).triggeredAbilities
-  | _ => acc
-
-private theorem expandedKeywordTriggers_eq_foldl_dt (ks : Array KeywordAbility) :
-    expandedKeywordTriggers ks = ks.foldl expandKwTrigStepDt #[] := rfl
-
-private theorem expandKwTrigStepDt_append (a b : Array TriggeredAbility) (k : KeywordAbility) :
-    expandKwTrigStepDt (a ++ b) k = a ++ expandKwTrigStepDt b k := by
-  unfold expandKwTrigStepDt
-  split <;> simp [Array.append_assoc]
-
-private theorem expandedKeywordTriggers_foldl_shift_dt (xs : List KeywordAbility)
-    (acc : Array TriggeredAbility) :
-    xs.foldl expandKwTrigStepDt acc = acc ++ xs.foldl expandKwTrigStepDt #[] := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, ih (expandKwTrigStepDt #[] k)]
-    have hstep : expandKwTrigStepDt acc k = acc ++ expandKwTrigStepDt #[] k := by
-      simpa using expandKwTrigStepDt_append acc #[] k
-    rw [hstep, Array.append_assoc]
-
 /-- `expandedKeywordTriggers` distributes over array concatenation (`a ++ b`). -/
 theorem expandedKeywordTriggers_append_dt (a b : Array KeywordAbility) :
     expandedKeywordTriggers (a ++ b) =
-      expandedKeywordTriggers a ++ expandedKeywordTriggers b := by
-  rw [expandedKeywordTriggers_eq_foldl_dt, expandedKeywordTriggers_eq_foldl_dt,
-    expandedKeywordTriggers_eq_foldl_dt, ← Array.foldl_toList, ← Array.foldl_toList,
-    ← Array.foldl_toList, Array.toList_append, List.foldl_append]
-  exact expandedKeywordTriggers_foldl_shift_dt b.toList _
+      expandedKeywordTriggers a ++ expandedKeywordTriggers b :=
+  expandedKeywordTriggers_append_shared a b
 
 /-- CR 702.105a–b: Pushing `Keyword.dethrone` onto `ks` appends `dethroneTrigger` onto
 `expandedKeywordTriggers ks`. -/
@@ -754,38 +652,24 @@ theorem expandedKeywordTriggers_dethrone_replicate (k : Nat) :
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_dethrone, ih, Array.replicate_succ]
 
-private theorem expand_nonDethrone_isDethroneTrigger_empty (k : KeywordAbility)
-    (hnon : k ≠ Keyword.dethrone) :
-    (KeywordAbility.expand k).triggeredAbilities.filter KeywordAbility.isDethroneTrigger = #[] := by
-  cases k with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk with
-      | dethrone => exact absurd rfl hnon
-      | _ => rfl
-    | playtest pk =>
-      cases pk <;> rfl
-    | _ => rfl
-  | playtest pk =>
-    cases pk <;> rfl
-  | counted ck n =>
-    cases ck <;> rfl
-  | mayhem cost =>
-    dsimp only [KeywordAbility.expand]
-    split <;> rfl
-  | _ => rfl
+private theorem isDethroneTrigger_imp_wheneverAttacks (tr : TriggeredAbility)
+    (h : KeywordAbility.isDethroneTrigger tr = true) : isWheneverAttacksTrigger tr = true := by
+  unfold KeywordAbility.isDethroneTrigger at h
+  cases hw : tr.word with
+  | whenever =>
+    cases hp : tr.pattern with
+    | attacks => simp [isWheneverAttacksTrigger, hw, hp]
+    | _ => rw [hw, hp] at h; exact Bool.noConfusion h
+  | _ => rw [hw] at h; exact Bool.noConfusion h
 
-private theorem expandKwTrigStepDt_filter_nonDethrone_empty (k : KeywordAbility)
+private theorem expandKwTrigStep_filter_nonDethrone_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.dethrone) :
-    (expandKwTrigStepDt #[] k).filter KeywordAbility.isDethroneTrigger = #[] := by
-  have h : expandKwTrigStepDt #[] k = #[] ∨
-      expandKwTrigStepDt #[] k = (KeywordAbility.expand k).triggeredAbilities := by
-    unfold expandKwTrigStepDt
-    split <;> first | exact Or.inl rfl | exact Or.inr Array.empty_append
-  rcases h with h0 | h1
-  · rw [h0]; rfl
-  · rw [h1]; exact expand_nonDethrone_isDethroneTrigger_empty k hnon
+    (expandKwTrigStep #[] k).filter KeywordAbility.isDethroneTrigger = #[] :=
+  expandKwTrigStep_filter_empty_of_wheneverAttacks KeywordAbility.isDethroneTrigger
+    isDethroneTrigger_imp_wheneverAttacks k
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    (fun hk => absurd hk hnon) (fun _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- CR 702.105a–b: Across ANY keyword array `ks` (containing Dethrone alongside arbitrary other
 keywords), filtering `expandedKeywordTriggers ks` by `isDethroneTrigger` yields exactly
@@ -794,48 +678,10 @@ exact multiplicity-preserving bijection with zero spurious dethrone triggers fro
 keywords. -/
 theorem expandedKeywordTriggers_filter_isDethroneTrigger (ks : Array KeywordAbility) :
     (expandedKeywordTriggers ks).filter KeywordAbility.isDethroneTrigger =
-      Array.replicate (KeywordAbility.dethroneCount ks) KeywordAbility.dethroneTrigger := by
-  suffices ∀ (xs : List KeywordAbility),
-      (expandedKeywordTriggers xs.toArray).filter KeywordAbility.isDethroneTrigger =
-        Array.replicate (KeywordAbility.dethroneCount xs.toArray) KeywordAbility.dethroneTrigger by
-    simpa using this ks.toList
-  intro xs
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
-    rw [hsplit, expandedKeywordTriggers_append_dt, dethroneCount_append]
-    have hfApp : ∀ (u v : Array TriggeredAbility),
-        (u ++ v).filter KeywordAbility.isDethroneTrigger =
-          u.filter KeywordAbility.isDethroneTrigger ++
-            v.filter KeywordAbility.isDethroneTrigger := fun u v => by
-      apply Array.ext'
-      simp
-    rw [hfApp, ih]
-    have hsingle : expandedKeywordTriggers #[k] = expandKwTrigStepDt #[] k := by
-      rw [expandedKeywordTriggers_eq_foldl_dt]
-      rfl
-    rw [hsingle]
-    by_cases hdt : k = Keyword.dethrone
-    · subst hdt
-      have h1 : expandKwTrigStepDt #[] Keyword.dethrone = #[KeywordAbility.dethroneTrigger] := rfl
-      have hc1 : KeywordAbility.dethroneCount #[Keyword.dethrone] = 1 := rfl
-      rw [h1, hc1]
-      apply Array.ext'
-      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
-        Nat.add_comm 1, List.replicate_succ]
-      change List.filter KeywordAbility.isDethroneTrigger [KeywordAbility.dethroneTrigger] ++ _ = _
-      rw [List.filter_cons, KeywordAbility.isDethroneTrigger_dethroneTrigger]
-      rfl
-    · have h0 := expandKwTrigStepDt_filter_nonDethrone_empty k hdt
-      have hc0 : KeywordAbility.dethroneCount #[k] = 0 := by
-        apply (KeywordAbility.dethroneCount_eq_zero_iff _).mpr
-        apply Bool.eq_false_iff.mpr
-        intro hhas
-        have hmem := (KeywordAbility.hasDethrone_iff_mem #[k]).mp hhas
-        simp at hmem
-        exact hdt hmem.symm
-      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+      Array.replicate (KeywordAbility.dethroneCount ks) KeywordAbility.dethroneTrigger :=
+  expandedKeywordTriggers_filter_of_singleton (.mechanic .dethrone)
+    KeywordAbility.dethroneTrigger KeywordAbility.isDethroneTrigger rfl
+    KeywordAbility.isDethroneTrigger_dethroneTrigger expandKwTrigStep_filter_nonDethrone_empty ks
 
 /-- CR 702.105a: If `Keyword.dethrone ∈ ks`, then
 `KeywordAbility.dethroneTrigger ∈ expandedKeywordTriggers ks`. -/

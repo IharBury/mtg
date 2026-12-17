@@ -60,8 +60,8 @@ namespace SimpleKeyword
 theorem reach_oracleName : SimpleKeyword.reach.oracleName = "reach" := rfl
 
 /-- CR 702.17a: `SimpleKeyword.reach` belongs to `SimpleKeyword.all`. -/
-theorem reach_mem_all : SimpleKeyword.reach ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem reach_mem_all : SimpleKeyword.reach ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .reach
 
 /-- CR 702.17a: `SimpleKeyword.ofName?` parses `"reach"` to `some .reach`. -/
 theorem reach_ofName? : SimpleKeyword.ofName? "reach" = some .reach := by
@@ -271,8 +271,8 @@ theorem reach_grantedKeyword? :
 
 /-- CR 122.1b: Only `CounterKind.reach` grants `Keyword.reach` among all counter kinds. -/
 theorem grantedKeyword?_eq_reach_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.reach ↔ k = .reach := by
-  cases k <;> simp [grantedKeyword?, Keyword.reach]
+    k.grantedKeyword? = some Keyword.reach ↔ k = .reach :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .reach Keyword.reach rfl rfl
 
 /-- CR 122.1b: `(.reach, Keyword.reach)` is present in `CounterKind.keywordCounters`. -/
 theorem reach_mem_keywordCounters :

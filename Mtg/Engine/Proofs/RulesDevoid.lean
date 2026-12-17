@@ -151,8 +151,8 @@ theorem devoid_oracleName :
     MechanicKeyword.devoid.oracleName = "devoid" := rfl
 
 /-- CR 702.114a: `MechanicKeyword.devoid` belongs to `MechanicKeyword.all`. -/
-theorem devoid_mem_all : MechanicKeyword.devoid ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem devoid_mem_all : MechanicKeyword.devoid ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .devoid
 
 /-- CR 702.114a: `MechanicKeyword.ofName?` parses `"devoid"` to `some .devoid`. -/
 theorem devoid_ofName? :
@@ -171,8 +171,8 @@ theorem devoid_oracleName :
     (SimpleKeyword.mechanic .devoid).oracleName = "devoid" := rfl
 
 /-- CR 702.114a: `SimpleKeyword.mechanic .devoid` belongs to `SimpleKeyword.all`. -/
-theorem devoid_mem_all : SimpleKeyword.mechanic .devoid ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem devoid_mem_all : SimpleKeyword.mechanic .devoid ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .devoid)
 
 /-- CR 702.114a: `SimpleKeyword.ofName?` parses `"devoid"` to `some (.mechanic .devoid)`. -/
 theorem devoid_ofName? :
@@ -593,8 +593,8 @@ namespace CounterKind
 /-- CR 122.1b: No `CounterKind` grants `Keyword.devoid` (there is no devoid counter in
 CR 122.1b). -/
 theorem grantedKeyword?_ne_devoid (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.devoid := by
-  cases k <;> simp [grantedKeyword?, Keyword.devoid]
+    k.grantedKeyword? ≠ some Keyword.devoid :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.devoid rfl
 
 end CounterKind
 

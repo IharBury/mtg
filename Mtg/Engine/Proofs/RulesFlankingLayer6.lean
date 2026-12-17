@@ -77,16 +77,20 @@ def flankingCount (ks : Array KeywordAbility) : Nat :=
 bijection between `Keyword.flanking` instances and expanded flanking triggers across arbitrary
 keyword arrays). -/
 def isFlankingTrigger (tr : TriggeredAbility) : Bool :=
-  match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
-      tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
-  | .whenever,
-    .becomesBlockedBy (.sameAs .this)
-      (.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]),
-    .perOccurrence, none, [.battlefield], .unlimited, [], [],
-    .installEffect (.applyContinuous .untilEndOfTurn .triggerSubject
-      (.modifyPT (.const (-1)) (.const (-1)))) => true
-  | _, _, _, _, _, _, _, _, _ => false
+  match tr.word with
+  | .whenever =>
+    match tr.pattern with
+    | .becomesBlockedBy (.sameAs .this)
+        (.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]) =>
+      match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
+          tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
+          tr.effect.body with
+      | .perOccurrence, none, [.battlefield], .unlimited, [], [],
+        .installEffect (.applyContinuous .untilEndOfTurn .triggerSubject
+          (.modifyPT (.const (-1)) (.const (-1)))) => true
+      | _, _, _, _, _, _, _ => false
+    | _ => false
+  | _ => false
 
 theorem isFlankingTrigger_flankingTrigger :
     isFlankingTrigger flankingTrigger = true := rfl
@@ -181,8 +185,8 @@ namespace MechanicKeyword
 theorem flanking_oracleName : MechanicKeyword.flanking.oracleName = "flanking" := rfl
 
 /-- CR 702.25a: `MechanicKeyword.flanking` belongs to `MechanicKeyword.all`. -/
-theorem flanking_mem_all : MechanicKeyword.flanking ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem flanking_mem_all : MechanicKeyword.flanking ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .flanking
 
 /-- CR 702.25a: `MechanicKeyword.ofName?` parses `"flanking"` to `some .flanking`. -/
 theorem flanking_ofName? : MechanicKeyword.ofName? "flanking" = some .flanking := rfl
@@ -199,8 +203,8 @@ namespace SimpleKeyword
 theorem flanking_oracleName : (SimpleKeyword.mechanic .flanking).oracleName = "flanking" := rfl
 
 /-- CR 702.25a: `SimpleKeyword.mechanic .flanking` belongs to `SimpleKeyword.all`. -/
-theorem flanking_mem_all : SimpleKeyword.mechanic .flanking ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem flanking_mem_all : SimpleKeyword.mechanic .flanking ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .flanking)
 
 /-- CR 702.25a: `SimpleKeyword.ofName?` parses `"flanking"` to `some (.mechanic .flanking)`. -/
 theorem flanking_ofName? : SimpleKeyword.ofName? "flanking" = some (.mechanic .flanking) := by
@@ -686,34 +690,22 @@ theorem expandedKeywordTriggers_flanking_replicate (k : Nat) :
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_flanking, ih, Array.replicate_succ]
 
-private theorem expand_nonFlanking_isFlankingTrigger_empty (k : KeywordAbility)
-    (hnon : k ≠ Keyword.flanking) :
-    (KeywordAbility.expand k).triggeredAbilities.filter KeywordAbility.isFlankingTrigger = #[] := by
-  cases k with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk with
-      | flanking => exact absurd rfl hnon
-      | _ => rfl
-    | playtest pk =>
-      cases pk <;> rfl
-    | _ => rfl
-  | playtest pk =>
-    cases pk <;> rfl
-  | counted ck n =>
-    cases ck <;> rfl
-  | mayhem cost =>
-    dsimp only [KeywordAbility.expand]
-    split <;> rfl
-  | _ => rfl
+private theorem isFlankingTrigger_imp_wheneverBbb (tr : TriggeredAbility)
+    (h : KeywordAbility.isFlankingTrigger tr = true) :
+    isWheneverBecomesBlockedByTrigger tr = true := by
+  unfold KeywordAbility.isFlankingTrigger at h
+  cases hw : tr.word with
+  | whenever =>
+    cases hp : tr.pattern with
+    | becomesBlockedBy => simp [isWheneverBecomesBlockedByTrigger, hw, hp]
+    | _ => rw [hw, hp] at h; exact Bool.noConfusion h
+  | _ => rw [hw] at h; exact Bool.noConfusion h
 
-private theorem expandedKeywordTriggers_singleton_filter_nonFlanking_empty (k : KeywordAbility)
+private theorem expandKwTrigStep_filter_nonFlanking_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.flanking) :
-    (expandedKeywordTriggers #[k]).filter KeywordAbility.isFlankingTrigger = #[] := by
-  rcases expandedKeywordTriggers_singleton_eq_empty_or_expand k with h0 | h1
-  · rw [h0]; rfl
-  · rw [h1]; exact expand_nonFlanking_isFlankingTrigger_empty k hnon
+    (expandKwTrigStep #[] k).filter KeywordAbility.isFlankingTrigger = #[] :=
+  expandKwTrigStep_filter_empty_of_wheneverBecomesBlockedBy
+    KeywordAbility.isFlankingTrigger isFlankingTrigger_imp_wheneverBbb k hnon
 
 /-- CR 702.25a–b: Across ANY keyword array `ks` (containing Flanking alongside arbitrary other
 keywords), filtering `expandedKeywordTriggers ks` by `isFlankingTrigger` yields exactly
@@ -721,49 +713,10 @@ keywords), filtering `expandedKeywordTriggers ks` by `isFlankingTrigger` yields 
 exact multiplicity-preserving bijection with zero spurious flanking triggers from other keywords. -/
 theorem expandedKeywordTriggers_filter_isFlankingTrigger (ks : Array KeywordAbility) :
     (expandedKeywordTriggers ks).filter KeywordAbility.isFlankingTrigger =
-      Array.replicate (KeywordAbility.flankingCount ks) KeywordAbility.flankingTrigger := by
-  suffices ∀ (xs : List KeywordAbility),
-      (expandedKeywordTriggers xs.toArray).filter KeywordAbility.isFlankingTrigger =
-        Array.replicate (KeywordAbility.flankingCount xs.toArray) KeywordAbility.flankingTrigger by
-    simpa using this ks.toList
-  intro xs
-  induction xs with
-  | nil =>
-    have h0 : expandedKeywordTriggers ([] : List KeywordAbility).toArray = #[] :=
-      expandedKeywordTriggers_empty
-    rw [h0]
-    rfl
-  | cons k rest ih =>
-    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
-    rw [hsplit, expandedKeywordTriggers_append_fl, flankingCount_append]
-    have hfApp : ∀ (u v : Array TriggeredAbility),
-        (u ++ v).filter KeywordAbility.isFlankingTrigger =
-          u.filter KeywordAbility.isFlankingTrigger ++
-            v.filter KeywordAbility.isFlankingTrigger := fun u v => by
-      apply Array.ext'
-      simp
-    rw [hfApp, ih]
-    by_cases hfl : k = Keyword.flanking
-    · subst hfl
-      have h1 : expandedKeywordTriggers #[Keyword.flanking] = #[KeywordAbility.flankingTrigger] := by
-        rw [expandedKeywordTriggers_flanking_singleton, KeywordAbility.expand_flanking]
-      have hc1 : KeywordAbility.flankingCount #[Keyword.flanking] = 1 := rfl
-      rw [h1, hc1]
-      apply Array.ext'
-      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
-        Nat.add_comm 1, List.replicate_succ]
-      change List.filter KeywordAbility.isFlankingTrigger [KeywordAbility.flankingTrigger] ++ _ = _
-      rw [List.filter_cons, KeywordAbility.isFlankingTrigger_flankingTrigger]
-      rfl
-    · have h0 := expandedKeywordTriggers_singleton_filter_nonFlanking_empty k hfl
-      have hc0 : KeywordAbility.flankingCount #[k] = 0 := by
-        apply (KeywordAbility.flankingCount_eq_zero_iff _).mpr
-        apply Bool.eq_false_iff.mpr
-        intro hhas
-        have hmem := (KeywordAbility.hasFlanking_iff_mem #[k]).mp hhas
-        simp at hmem
-        exact hfl hmem.symm
-      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+      Array.replicate (KeywordAbility.flankingCount ks) KeywordAbility.flankingTrigger :=
+  expandedKeywordTriggers_filter_of_singleton (.mechanic .flanking)
+    KeywordAbility.flankingTrigger KeywordAbility.isFlankingTrigger rfl
+    KeywordAbility.isFlankingTrigger_flankingTrigger expandKwTrigStep_filter_nonFlanking_empty ks
 
 /-- CR 702.25a: If `Keyword.flanking ∈ ks`, then
 `KeywordAbility.flankingTrigger ∈ expandedKeywordTriggers ks`. -/

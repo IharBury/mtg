@@ -424,32 +424,40 @@ private def maskStepSpecEx (m : BatchEventMask) (e : GameEvent) : BatchEventMask
 private theorem maskAddRuleSpecEx_hasAttack (m : BatchEventMask) (r : RulesEvent) :
     (maskAddRuleSpecEx m r).hasAttack = true ↔
       m.hasAttack = true ∨ ∃ p decls, r = .combat (.attackersDeclared p decls) := by
+  have hiff : ∀ {b : Bool} {P : Prop}, b = m.hasAttack → ¬P → (b = true ↔ m.hasAttack = true ∨ P) :=
+    fun hb hnp => by rw [hb]; exact ⟨Or.inl, fun | Or.inl h => h | Or.inr hp => absurd hp hnp⟩
   cases r with
   | zone z =>
     cases z with
     | created obj _ =>
-      dsimp only [maskAddRuleSpecEx]; split <;> simp
-    | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecEx]
+      dsimp only [maskAddRuleSpecEx]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | moved _ _ _ _ _ _ _ _ _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
     | ceasedToExist snap =>
-      dsimp only [maskAddRuleSpecEx]; split <;> simp
+      dsimp only [maskAddRuleSpecEx]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | permanent p =>
     cases p with
-    | attached _ host prev? =>
+    | attached _ _ prev? =>
       cases prev? with
-      | none => simp [maskAddRuleSpecEx]
-      | some prev => dsimp only [maskAddRuleSpecEx]; split <;> simp
-    | _ => simp [maskAddRuleSpecEx]
+      | none => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+      | some _ =>
+        dsimp only [maskAddRuleSpecEx]
+        split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | combat c =>
-    cases c <;> simp [maskAddRuleSpecEx]
-  | damage d => cases d <;> simp [maskAddRuleSpecEx]
-  | life l => cases l <;> simp [maskAddRuleSpecEx]
-  | cast c => cases c <;> simp [maskAddRuleSpecEx]
-  | player p => cases p <;> simp [maskAddRuleSpecEx]
-  | turn t => cases t <;> simp [maskAddRuleSpecEx]
-  | stackObject s => cases s <;> simp [maskAddRuleSpecEx]
-  | triggerQueue t => cases t <;> simp [maskAddRuleSpecEx]
-  | continuousEffect _ => simp [maskAddRuleSpecEx]
-  | delayedTrigger _ => simp [maskAddRuleSpecEx]
+    cases c with
+    | attackersDeclared p decls => exact ⟨fun _ => Or.inr ⟨p, decls, rfl⟩, fun _ => rfl⟩
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | damage d => cases d <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | life l => cases l <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | cast c => cases c <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | player p => cases p <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | turn t => cases t <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | stackObject s => cases s <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | triggerQueue t => cases t <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | continuousEffect _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | delayedTrigger _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
 
 private theorem batchEventMask_ofBatch_eq_foldl_ex (batch : Array GameEvent) (hcl : Bool) :
     BatchEventMask.ofBatch batch hcl =
@@ -1144,17 +1152,14 @@ theorem extraTriggerCopies_exalted_attackDoubler_adds (g : Game) (controller : P
       g.evalStaticPredFull doubler controller (lkiEventObjectAsGameObject eo) pred) = true) :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.attackersDeclared turn p decls cause))
-      (matchedPat? := some KeywordAbility.exaltedPattern) ≥ extra := by
-  have hev : TriggerCombatShared.extraTriggerEvOk g doubler controller
-      (some (.attackedWith pred minCount false))
-      (some (GameEvent.attackersDeclared turn p decls cause))
-      (some KeywordAbility.exaltedPattern) = true := by
-    simp [TriggerCombatShared.extraTriggerEvOk, GameEvent.attackersDeclared, GameEvent.change,
-      hatkMatch]
-  exact TriggerCombatShared.extraTriggerCopies_singleton_doubler_evTrue_adds g controller source
+      (matchedPat? := some KeywordAbility.exaltedPattern) ≥ extra :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evTrue_adds g controller source
     doubler (some (GameEvent.attackersDeclared turn p decls cause))
     (some KeywordAbility.exaltedPattern) sc extra (some (.attackedWith pred minCount false)) incEmb
-    hsrcBf hnotEmb hperms hstat hev hscope
+    hsrcBf hnotEmb hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_attackedWith_attackersDeclared g doubler controller pred
+      minCount turn p decls cause (some KeywordAbility.exaltedPattern) hatkMatch)
+    hscope
 
 /-- CR 603.2d / CR 702.83a: A damage-trigger-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.dealtDamage ...)) incEmb)`) contributes `0` extra

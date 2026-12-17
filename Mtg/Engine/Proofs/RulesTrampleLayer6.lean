@@ -36,8 +36,8 @@ theorem trample_oracleName :
     SimpleKeyword.trample.oracleName = "trample" := rfl
 
 /-- CR 702.19a: `SimpleKeyword.trample` belongs to `SimpleKeyword.all`. -/
-theorem trample_mem_all : SimpleKeyword.trample ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem trample_mem_all : SimpleKeyword.trample ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .trample
 
 /-- CR 702.19a: `SimpleKeyword.ofName?` parses `"trample"` to `some .trample`. -/
 theorem trample_ofName? :
@@ -265,8 +265,8 @@ theorem trample_grantedKeyword? :
 /-- CR 122.1b: Only `CounterKind.trample` grants `Keyword.trample` among all counter
 kinds. -/
 theorem grantedKeyword?_eq_trample_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.trample ↔ k = .trample := by
-  cases k <;> simp [grantedKeyword?, Keyword.trample]
+    k.grantedKeyword? = some Keyword.trample ↔ k = .trample :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .trample Keyword.trample rfl rfl
 
 /-- CR 122.1b: `(.trample, Keyword.trample)` is present in
 `CounterKind.keywordCounters`. -/

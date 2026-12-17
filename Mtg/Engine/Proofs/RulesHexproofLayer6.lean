@@ -855,8 +855,8 @@ theorem hexproof_grantedKeyword? :
 
 /-- CR 122.1b: Only `CounterKind.hexproof` grants `Keyword.hexproof` among all counter kinds. -/
 theorem grantedKeyword?_eq_hexproof_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.hexproof ↔ k = .hexproof := by
-  cases k <;> simp [grantedKeyword?, Keyword.hexproof]
+    k.grantedKeyword? = some Keyword.hexproof ↔ k = .hexproof :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .hexproof Keyword.hexproof rfl rfl
 
 /-- CR 122.1b: `(.hexproof, Keyword.hexproof)` is present in `CounterKind.keywordCounters`. -/
 theorem hexproof_mem_keywordCounters :

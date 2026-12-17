@@ -46,8 +46,8 @@ theorem shroud_oracleName :
     SimpleKeyword.shroud.oracleName = "shroud" := rfl
 
 /-- CR 702.18a: `SimpleKeyword.shroud` belongs to `SimpleKeyword.all`. -/
-theorem shroud_mem_all : SimpleKeyword.shroud ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem shroud_mem_all : SimpleKeyword.shroud ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .shroud
 
 /-- CR 702.18a: `SimpleKeyword.ofName?` parses `"shroud"` to `some .shroud`. -/
 theorem shroud_ofName? :
@@ -312,8 +312,8 @@ namespace CounterKind
 /-- CR 122.1b: None of the CR 122.1b keyword counters (or any other `CounterKind`) grants
 `Keyword.shroud`. -/
 theorem grantedKeyword?_ne_shroud (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.shroud := by
-  cases k <;> simp [grantedKeyword?, Keyword.shroud]
+    k.grantedKeyword? ≠ some Keyword.shroud :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.shroud rfl
 
 end CounterKind
 

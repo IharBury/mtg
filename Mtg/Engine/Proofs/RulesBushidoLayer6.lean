@@ -81,8 +81,8 @@ namespace CountedKeyword
 theorem bushido_oracleName : CountedKeyword.bushido.oracleName = "bushido" := rfl
 
 /-- CR 702.45a: `CountedKeyword.bushido` belongs to `CountedKeyword.all`. -/
-theorem bushido_mem_all : CountedKeyword.bushido ∈ CountedKeyword.all := by
-  simp [CountedKeyword.all]
+theorem bushido_mem_all : CountedKeyword.bushido ∈ CountedKeyword.all :=
+  CountedKeyword.mem_all .bushido
 
 /-- CR 702.45a: `CountedKeyword.ofOracle?` parses `"bushido"` to `some .bushido`. -/
 theorem bushido_ofOracle? : CountedKeyword.ofOracle? "bushido" = some .bushido := rfl

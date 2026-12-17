@@ -52,8 +52,8 @@ namespace MechanicKeyword
 theorem intimidate_oracleName : MechanicKeyword.intimidate.oracleName = "intimidate" := rfl
 
 /-- CR 702.13a: `MechanicKeyword.intimidate` belongs to `MechanicKeyword.all`. -/
-theorem intimidate_mem_all : MechanicKeyword.intimidate ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem intimidate_mem_all : MechanicKeyword.intimidate ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .intimidate
 
 /-- CR 702.13a: `MechanicKeyword.ofName?` parses `"intimidate"` to `some .intimidate`. -/
 theorem intimidate_ofName? : MechanicKeyword.ofName? "intimidate" = some .intimidate := rfl
@@ -71,8 +71,8 @@ theorem intimidate_oracleName :
     (SimpleKeyword.mechanic .intimidate).oracleName = "intimidate" := rfl
 
 /-- CR 702.13a: `SimpleKeyword.mechanic .intimidate` belongs to `SimpleKeyword.all`. -/
-theorem intimidate_mem_all : SimpleKeyword.mechanic .intimidate ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem intimidate_mem_all : SimpleKeyword.mechanic .intimidate ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .intimidate)
 
 /-- CR 702.13c: Multiple instances of intimidate on the same creature are redundant
 (`SimpleKeyword.isCumulative = false`). -/
@@ -220,8 +220,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the 15 CR 122.1b keyword counters grants `Keyword.intimidate`. -/
 theorem grantedKeyword?_ne_intimidate (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.intimidate := by
-  cases k <;> simp [grantedKeyword?, Keyword.intimidate]
+    k.grantedKeyword? ≠ some Keyword.intimidate :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.intimidate rfl
 
 end CounterKind
 

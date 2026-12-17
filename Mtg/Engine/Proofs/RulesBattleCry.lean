@@ -3,6 +3,7 @@ import Mtg.Engine.Game.Interpreter.InstallEffect
 import Mtg.Engine.Game.Turns
 import Mtg.Engine.Proofs.LayersEvalExprCore
 import Mtg.Engine.Proofs.RulesBattleCryLayer6
+import Mtg.Engine.Proofs.RulesTriggerCombatShared
 
 /-!
 # CR 702.91 Battle Cry Trigger-Matching, Resolution, Lock-In, Layer-7 & Cleanup Proofs (`Mtg.Engine.Proofs.RulesBattleCry`)
@@ -434,32 +435,40 @@ private theorem batchEventMask_ofBatch_eq_foldl_bc (batch : Array GameEvent) (hc
 private theorem maskAddRuleSpecBc_hasAttack (m : BatchEventMask) (r : RulesEvent) :
     (maskAddRuleSpecBc m r).hasAttack = true ↔
       m.hasAttack = true ∨ ∃ p decls, r = .combat (.attackersDeclared p decls) := by
+  have hiff : ∀ {b : Bool} {P : Prop}, b = m.hasAttack → ¬P → (b = true ↔ m.hasAttack = true ∨ P) :=
+    fun hb hnp => by rw [hb]; exact ⟨Or.inl, fun | Or.inl h => h | Or.inr hp => absurd hp hnp⟩
   cases r with
   | zone z =>
     cases z with
-    | created obj _ => dsimp only [maskAddRuleSpecBc]; split <;> simp
-    | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecBc]
-    | ceasedToExist snap => dsimp only [maskAddRuleSpecBc]; split <;> simp
+    | created obj _ =>
+      dsimp only [maskAddRuleSpecBc]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | moved _ _ _ _ _ _ _ _ _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | ceasedToExist snap =>
+      dsimp only [maskAddRuleSpecBc]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | permanent p =>
     cases p with
     | attached _ _ prev =>
       cases prev with
-      | none => simp [maskAddRuleSpecBc]
-      | some _ => dsimp only [maskAddRuleSpecBc]; split <;> simp
-    | _ => simp [maskAddRuleSpecBc]
+      | none => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+      | some _ =>
+        dsimp only [maskAddRuleSpecBc]
+        split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | combat c =>
     cases c with
-    | attackersDeclared p decls => simp [maskAddRuleSpecBc]
-    | _ => simp [maskAddRuleSpecBc]
-  | damage d => cases d <;> simp [maskAddRuleSpecBc]
-  | life l => cases l <;> simp [maskAddRuleSpecBc]
-  | cast c => cases c <;> simp [maskAddRuleSpecBc]
-  | player p => cases p <;> simp [maskAddRuleSpecBc]
-  | turn t => cases t <;> simp [maskAddRuleSpecBc]
-  | stackObject s => cases s <;> simp [maskAddRuleSpecBc]
-  | triggerQueue tq => cases tq <;> simp [maskAddRuleSpecBc]
-  | continuousEffect _ => simp [maskAddRuleSpecBc]
-  | delayedTrigger _ => simp [maskAddRuleSpecBc]
+    | attackersDeclared p decls => exact ⟨fun _ => Or.inr ⟨p, decls, rfl⟩, fun _ => rfl⟩
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | damage d => cases d <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | life l => cases l <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | cast c => cases c <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | player p => cases p <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | turn t => cases t <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | stackObject s => cases s <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | triggerQueue tq => cases tq <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | continuousEffect _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | delayedTrigger _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
 
 /-- CR 702.91a / CR 508.1m / CR 508.3a / CR 603.2: Across ANY batch of events,
 `(BatchEventMask.ofBatch batch hcl).hasAttack = true` if and only if `batch` contains at least one
@@ -965,45 +974,9 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem_bc (g : Game) (controller : 
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
     (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
-    g.extraTriggerCopies controller source causeEv? matchedPat? = 0 := by
-  unfold extraTriggerCopies
-  simp [hnotBf, hnotEmb]
-
-private theorem activeEffects_extraTrigger_zero_bc (g : Game) (source : GameObject)
-    (hnoEff : ∀ p ∈ g.activeEffects, ∀ oid ex d, p.2 ≠ .gameRule (.extraTrigger oid ex) d) :
-    g.activeEffects.foldl (fun acc x =>
-      match x.2 with
-      | .gameRule (.extraTrigger oid ex) d =>
-        if oid == source.id && g.durationActive d then acc + ex else acc
-      | _ => acc) 0 = 0 := by
-  rw [← Array.foldl_toList]
-  suffices ∀ (xs : List (EffectId × ContinuousEffect)),
-      (∀ p ∈ xs, ∀ oid ex d, p.2 ≠ .gameRule (.extraTrigger oid ex) d) →
-      xs.foldl (fun acc x =>
-        match x.2 with
-        | .gameRule (.extraTrigger oid ex) d =>
-          if oid == source.id && g.durationActive d then acc + ex else acc
-        | _ => acc) 0 = 0 by
-    exact this g.activeEffects.toList (fun p hp => hnoEff p (Array.mem_toList_iff.mp hp))
-  intro xs hxs
-  induction xs with
-  | nil => rfl
-  | cons p rest ih =>
-    simp only [List.foldl_cons]
-    have hp := hxs p List.mem_cons_self
-    have hstep :
-        (match p.2 with
-         | .gameRule (.extraTrigger oid ex) d =>
-           if oid == source.id && g.durationActive d then 0 + ex else 0
-         | _ => 0) = 0 := by
-      cases h2 : p.2 with
-      | gameRule r d =>
-        cases r with
-        | extraTrigger oid ex => exact absurd h2 (hp oid ex d)
-        | _ => rfl
-      | _ => rfl
-    rw [hstep]
-    exact ih (fun q hq => hxs q (List.mem_cons_of_mem p hq))
+    g.extraTriggerCopies controller source causeEv? matchedPat? = 0 :=
+  TriggerCombatShared.extraTriggerCopies_nonBattlefield_nonEmblem g controller source causeEv?
+    matchedPat? hnotBf hnotEmb
 
 /-- CR 508.3a / CR 603.2d / CR 702.91a: Because Battle cry IS an attack trigger
 (`GameEvent.attackersDeclared`), an attack-trigger doubler static
@@ -1026,13 +999,13 @@ theorem extraTriggerCopies_battleCry_attackDoubler_adds (g : Game) (controller :
       g.evalStaticPredFull doubler controller (lkiEventObjectAsGameObject eo) pred) = true) :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.attackersDeclared turn p decls cause))
-      (matchedPat? := some (.attacks (.sameAs .this))) ≥ extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms,
-    GameEvent.attackersDeclared]
-  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change, hscope, hatkMatch]
+      (matchedPat? := some (.attacks (.sameAs .this))) ≥ extra :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evTrue_adds g controller source doubler
+    (some (GameEvent.attackersDeclared turn p decls cause)) (some (.attacks (.sameAs .this)))
+    sc extra (some (.attackedWith pred minCount false)) incEmb hsrcBf hnotEmb hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_attackedWith_attackersDeclared g doubler controller pred
+      minCount turn p decls cause (some (.attacks (.sameAs .this))) hatkMatch)
+    hscope
 
 /-- CR 603.2d / CR 702.91a: A damage-trigger-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.dealtDamage ...)) incEmb)`) contributes `0` extra
@@ -1050,15 +1023,14 @@ theorem extraTriggerCopies_battleCry_damageDoubler_zero (g : Game) (controller :
     (hnoEff : ∀ q ∈ g.activeEffects, ∀ oid ex d, q.2 ≠ .gameRule (.extraTrigger oid ex) d) :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.attackersDeclared turn p decls cause))
-      (matchedPat? := some (.attacks (.sameAs .this))) = 0 := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms,
-    GameEvent.attackersDeclared]
-  have h2 := activeEffects_extraTrigger_zero_bc g source hnoEff
-  have hadd0 : ∀ (a b : Nat), a = 0 → b = 0 → a + b = 0 := by intro a b ha hb; omega
-  refine hadd0 _ _ ?_ h2
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change]
+      (matchedPat? := some (.attacks (.sameAs .this))) = 0 :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evFalse_zero g controller source doubler
+    (some (GameEvent.attackersDeclared turn p decls cause)) (some (.attacks (.sameAs .this)))
+    sc extra (some (.dealtDamage combatOnly noncombatOnly minAmt srcPred?)) incEmb hsrcBf hperms
+    hstat
+    (TriggerCombatShared.extraTriggerEvOk_dealtDamage_attackersDeclared g doubler controller
+      combatOnly noncombatOnly minAmt srcPred? turn p decls cause (some (.attacks (.sameAs .this))))
+    hnoEff
 
 /-- CR 603.2d / CR 702.91a: An event-agnostic permanent trigger doubler static
 (`.trigger (.extraTrigger sc extra none incEmb)`) whose scope matches battlefield permanent `source`
@@ -1073,12 +1045,9 @@ theorem extraTriggerCopies_battleCry_unfilteredDoubler_adds (g : Game)
     (hstat : g.staticAbilities doubler =
       #[.ruleModifying none (.trigger (.extraTrigger sc extra none incEmb))])
     (hscope : g.matchesStaticScopeFull doubler controller source sc = true) :
-    g.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := matchedPat?) ≥ extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms]
-  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, hscope]
+    g.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := matchedPat?) ≥ extra :=
+  TriggerCombatShared.extraTriggerCopies_unfilteredDoubler_adds g controller source doubler
+    causeEv? matchedPat? sc extra incEmb hsrcBf hnotEmb hperms hstat hscope
 
 /-- CR 603.2d / CR 702.91a: An active `.gameRule (.extraTrigger source.id extra) d` continuous
 effect with `g.durationActive d = true` adds at least `extra` copies to `g.extraTriggerCopies`
@@ -1090,83 +1059,9 @@ theorem extraTriggerCopies_battleCry_activeEffect_adds (g : Game)
     (hsrcBf : source.isOnBattlefield = true)
     (heff : (eid, ContinuousEffectSpec.gameRule (.extraTrigger source.id extra) d) ∈ g.activeEffects)
     (hdur : g.durationActive d = true) :
-    g.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := matchedPat?) ≥ extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  have hge :
-      g.activeEffects.foldl (fun acc (_, eff) =>
-        match eff with
-        | .gameRule (.extraTrigger oid ex) d' =>
-          if oid == source.id && g.durationActive d' then acc + ex else acc
-        | _ => acc) 0 ≥ extra := by
-    rw [← Array.foldl_toList]
-    have hmem : (eid, ContinuousEffectSpec.gameRule (.extraTrigger source.id extra) d) ∈
-        g.activeEffects.toList := Array.mem_toList_iff.mpr heff
-    have hmono : ∀ (xs : List (EffectId × ContinuousEffect)) (acc : Nat),
-        xs.foldl (fun a (_, eff) =>
-          match eff with
-          | .gameRule (.extraTrigger oid ex) d' =>
-            if oid == source.id && g.durationActive d' then a + ex else a
-          | _ => a) acc ≥ acc := by
-      intro xs
-      induction xs with
-      | nil => intro acc; exact Nat.le_refl _
-      | cons p rest ih =>
-        intro acc
-        simp only [List.foldl_cons]
-        have hstep :
-            (match p.2 with
-             | .gameRule (.extraTrigger oid ex) d' =>
-               if oid == source.id && g.durationActive d' then acc + ex else acc
-             | _ => acc) ≥ acc := by
-          cases p.2 with
-          | gameRule r d' =>
-            cases r with
-            | extraTrigger oid ex =>
-              by_cases hc : (oid == source.id && g.durationActive d') = true
-              · simp [hc]
-              · simp [hc]
-            | _ => exact Nat.le_refl _
-          | _ => exact Nat.le_refl _
-        exact Nat.le_trans hstep (ih _)
-    suffices haux : ∀ (xs : List (EffectId × ContinuousEffect)) (acc : Nat),
-        (eid, ContinuousEffectSpec.gameRule (.extraTrigger source.id extra) d) ∈ xs →
-        xs.foldl (fun a (_, eff) =>
-          match eff with
-          | .gameRule (.extraTrigger oid ex) d' =>
-            if oid == source.id && g.durationActive d' then a + ex else a
-          | _ => a) acc ≥ acc + extra by
-      have h0 := haux g.activeEffects.toList 0 hmem
-      rw [Nat.zero_add] at h0
-      exact h0
-    intro xs
-    induction xs with
-    | nil => intro _ h; cases h
-    | cons p rest ih =>
-      intro acc hy
-      simp only [List.foldl_cons]
-      rcases List.mem_cons.mp hy with rfl | hrest
-      · simp only [beq_self_eq_true, hdur, Bool.and_self, ↓reduceIte]
-        exact hmono rest (acc + extra)
-      · let acc' : Nat :=
-          match p.2 with
-          | .gameRule (.extraTrigger oid ex) d' =>
-            if oid == source.id && g.durationActive d' then acc + ex else acc
-          | _ => acc
-        have hstep : acc' ≥ acc := by
-          dsimp only [acc']
-          cases p.2 with
-          | gameRule r d' =>
-            cases r with
-            | extraTrigger oid ex =>
-              by_cases hc : (oid == source.id && g.durationActive d') = true
-              · simp [hc]
-              · simp [hc]
-            | _ => exact Nat.le_refl _
-          | _ => exact Nat.le_refl _
-        have hrec := ih acc' hrest
-        exact Nat.le_trans (Nat.add_le_add_right hstep extra) hrec
-  exact Nat.le_trans hge (Nat.le_add_left _ _)
+    g.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := matchedPat?) ≥ extra :=
+  TriggerCombatShared.extraTriggerCopies_activeEffect_adds g controller source causeEv?
+    matchedPat? eid extra d hsrcBf heff hdur
 
 /-- CR 800.4d / CR 702.91a: `enqueueWaitingTriggers` drops any waiting trigger whose controller
 has lost or left the game (`g.stillInGame wt.controller = false`), leaving `g` unchanged when
@@ -1552,132 +1447,19 @@ theorem scopeMatches_objects_singleton_bc (g : Game) (oid : ObjectId) (o : GameO
 theorem durationActive_untilEndOfTurn_bc (g : Game) :
     g.durationActive .untilEndOfTurn = true := rfl
 
-private def layerSummaryStepBc (ls : LayerSummary) (s : ContinuousEffectSpec) : LayerSummary :=
-  match s with
-  | .layered sc eff _ =>
-    match eff with
-    | .copy _ => { ls with hasCopy := true }
-    | .control _ => { ls with hasControl := true }
-    | .text _ => { ls with hasText := true }
-    | .setName _ => { ls with hasSetName := true }
-    | .types mode _ subs _ _ remSubs _ _ _ =>
-      let isBasicSet :=
-        mode == .set &&
-          let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
-          !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
-      { ls with hasType := true, hasBasicLandSet := ls.hasBasicLandSet || isBasicSet }
-    | .colors .. => { ls with hasColor := true }
-    | .abilities add rem =>
-      let hasGrantStat := !add.staticAbilities.isEmpty
-      let isRemAll := rem == .all
-      let hasStat := isRemAll || hasGrantStat
-      let hasBasic := add.staticAbilities.any (staticIsBasicLandSet 3)
-      let isCw := match sc with | .creaturesWithout _ => true | _ => false
-      { ls with
-        hasAbilities := true
-        hasAbilityRemovalAll := ls.hasAbilityRemovalAll || isRemAll
-        hasStaticAbilities := ls.hasStaticAbilities || hasStat
-        hasGrantedStaticAbilities := ls.hasGrantedStaticAbilities || hasGrantStat
-        hasCwAbilities := ls.hasCwAbilities || isCw
-        hasIronFist := ls.hasIronFist || add.ironFistTapGrants > 0
-        hasBasicLandSet := ls.hasBasicLandSet || hasBasic }
-    | .ptSet .. | .powerSet _ | .toughnessSet _ | .ptCda .cardsInHandPower =>
-      { ls with hasPtSet := true }
-    | .ptModify .. | .ptCda .pumpPerArtifact =>
-      { ls with hasPtModify := true }
-    | .ptSwitch =>
-      { ls with hasPtSwitch := true }
-  | .permission _ (.colorlessGrant ..) _ =>
-    { ls with hasColorlessGrant := true }
-  | .gameRule (.cantHaveKeywords _ _ kws) _ =>
-    if !kws.isEmpty then { ls with hasCantHaveKeywords := true } else ls
-  | _ => ls
+private abbrev layerSummaryStepBc := TriggerCombatShared.layerSummaryStep
 
 private theorem layerSummary_eq_foldl_bc (g : Game) :
     g.layerSummary =
-      g.activeEffects.foldl (fun ls (_, s) => layerSummaryStepBc ls s) {} := by
-  unfold Game.layerSummary
-  by_cases hemp : g.activeEffects.isEmpty = true
-  · have hnil : g.activeEffects = #[] := Array.isEmpty_iff.mp hemp
-    simp [hnil]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-    have hf : (forIn g.activeEffects ({} : LayerSummary)
-        (fun p ls => pure (ForInStep.yield (layerSummaryStepBc ls p.2))) : Id LayerSummary) =
-        pure (g.activeEffects.foldl (fun ls (_, s) => layerSummaryStepBc ls s) {}) :=
-      forIn_array_foldl_id_bc g.activeEffects {} (fun ls p => layerSummaryStepBc ls p.2)
-    have hbody :
-        ∀ (p : EffectId × ContinuousEffectSpec) (ls : LayerSummary),
-          (match p with
-           | (_, s) =>
-             match s with
-             | .layered sc eff _ =>
-               match eff with
-               | .copy _ => pure (ForInStep.yield { ls with hasCopy := true })
-               | .control _ => pure (ForInStep.yield { ls with hasControl := true })
-               | .text _ => pure (ForInStep.yield { ls with hasText := true })
-               | .setName _ => pure (ForInStep.yield { ls with hasSetName := true })
-               | .types mode _ subs _ _ remSubs _ _ _ =>
-                 let isBasicSet :=
-                   mode == .set &&
-                     let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
-                     !landSubs.isEmpty && landSubs.all CardSubtype.isBasicLandType
-                 pure (ForInStep.yield { ls with hasType := true, hasBasicLandSet := ls.hasBasicLandSet || isBasicSet })
-               | .colors .. => pure (ForInStep.yield { ls with hasColor := true })
-               | .abilities add rem =>
-                 let hasGrantStat := !add.staticAbilities.isEmpty
-                 let isRemAll := rem == .all
-                 let hasStat := isRemAll || hasGrantStat
-                 let hasBasic := add.staticAbilities.any (staticIsBasicLandSet 3)
-                 let isCw := match sc with | .creaturesWithout _ => true | _ => false
-                 pure (ForInStep.yield { ls with
-                   hasAbilities := true
-                   hasAbilityRemovalAll := ls.hasAbilityRemovalAll || isRemAll
-                   hasStaticAbilities := ls.hasStaticAbilities || hasStat
-                   hasGrantedStaticAbilities := ls.hasGrantedStaticAbilities || hasGrantStat
-                   hasCwAbilities := ls.hasCwAbilities || isCw
-                   hasIronFist := ls.hasIronFist || add.ironFistTapGrants > 0
-                   hasBasicLandSet := ls.hasBasicLandSet || hasBasic })
-               | .ptSet .. | .powerSet _ | .toughnessSet _ | .ptCda .cardsInHandPower =>
-                 pure (ForInStep.yield { ls with hasPtSet := true })
-               | .ptModify .. | .ptCda .pumpPerArtifact =>
-                 pure (ForInStep.yield { ls with hasPtModify := true })
-               | .ptSwitch =>
-                 pure (ForInStep.yield { ls with hasPtSwitch := true })
-             | .permission _ (.colorlessGrant ..) _ =>
-               pure (ForInStep.yield { ls with hasColorlessGrant := true })
-             | .gameRule (.cantHaveKeywords _ _ kws) _ =>
-               if !kws.isEmpty then pure (ForInStep.yield { ls with hasCantHaveKeywords := true })
-               else pure (ForInStep.yield ls)
-             | _ => pure (ForInStep.yield ls) : Id _) =
-          pure (ForInStep.yield (layerSummaryStepBc ls p.2)) := by
-      rintro ⟨_, s⟩ ls
-      cases s with
-      | layered sc eff d =>
-        cases eff with
-        | ptCda c => cases c <;> rfl
-        | _ => rfl
-      | permission _ pr _ =>
-        cases pr <;> rfl
-      | gameRule gr _ =>
-        cases gr with
-        | cantHaveKeywords _ _ kws =>
-          dsimp only [layerSummaryStepBc]
-          split <;> rfl
-        | _ => rfl
-      | _ => rfl
-    dsimp only [Id.run, bind, pure] at hf ⊢
-    rw [← hf]
-    congr 1
-    funext p ls
-    exact hbody p ls
+      g.activeEffects.foldl (fun ls (_, s) => layerSummaryStepBc ls s) {} :=
+  TriggerCombatShared.layerSummary_eq_foldl g
 
 /-- CR 702.91a / CR 613.4c: Pushing a Battle cry `+1/+0` pump effect onto `g.activeEffects`
 sets `layerSummary.hasPtModify := true` and leaves every other `LayerSummary` flag unchanged. -/
 theorem layerSummary_push_battleCryPump (g : Game) (eid : EffectId) (oid : ObjectId) :
     ({ g with activeEffects := g.activeEffects.push (eid, .pump oid 1 0) }).layerSummary =
-      { g.layerSummary with hasPtModify := true } := by
-  rw [layerSummary_eq_foldl_bc, layerSummary_eq_foldl_bc, Array.foldl_push]
-  rfl
+      { g.layerSummary with hasPtModify := true } :=
+  TriggerCombatShared.layerSummary_push_pump g eid oid 1 0
 
 /-- CR 613.4c: LKI snapshots always have `pumpOf = (0, 0)`. -/
 theorem pumpOf_lkiSnapshot_bc (g : Game) (o : GameObject) (hlki : o.isLkiSnapshot = true) :
@@ -1687,21 +1469,8 @@ theorem pumpOf_lkiSnapshot_bc (g : Game) (o : GameObject) (hlki : o.isLkiSnapsho
 
 private theorem layerSummaryStepBc_hasPtModify_mono (ls : LayerSummary) (s : ContinuousEffectSpec)
     (h : ls.hasPtModify = true) :
-    (layerSummaryStepBc ls s).hasPtModify = true := by
-  cases s with
-  | layered sc eff d =>
-    cases eff with
-    | ptCda c => cases c <;> simp [layerSummaryStepBc, h]
-    | _ => simp [layerSummaryStepBc, h]
-  | permission _ pr _ =>
-    cases pr <;> simp [layerSummaryStepBc, h]
-  | gameRule gr _ =>
-    cases gr with
-    | cantHaveKeywords _ _ kws =>
-      dsimp only [layerSummaryStepBc]
-      split <;> simp [h]
-    | _ => simp [layerSummaryStepBc, h]
-  | _ => simp [layerSummaryStepBc, h]
+    (layerSummaryStepBc ls s).hasPtModify = true :=
+  TriggerCombatShared.layerSummaryStep_hasPtModify_mono ls s h
 
 private theorem layerSummary_hasPtModify_of_mem_battleCryPump (g : Game) (eid : EffectId)
     (oid : ObjectId)
@@ -1849,6 +1618,19 @@ def isEotObjectPtOrSwitchEffectBc : ContinuousEffectSpec → Bool
   | .layered (.objects _) .ptSwitch .untilEndOfTurn => true
   | _ => false
 
+private theorem isEotObjectPtOrSwitchEffectBc_eq (s : ContinuousEffectSpec) :
+    isEotObjectPtOrSwitchEffectBc s = TriggerCombatShared.isEotObjectPtOrSwitchEffect s := by
+  cases s with
+  | layered sc eff d =>
+    cases sc with
+    | objects _ =>
+      cases eff with
+      | ptModify _ _ => cases d <;> rfl
+      | ptSwitch => cases d <;> rfl
+      | _ => rfl
+    | _ => rfl
+  | _ => rfl
+
 /-- CR 702.91a–b / CR 613.4c: Pushing a Battle cry `+1/+0` pump onto any `g` whose existing active
 effects are object-locked until-end-of-turn P/T-modify or P/T-switch effects adds exactly `(1, 0)`
 to `g.pumpOf o` (increasing power by `1` while leaving toughness unchanged) when `o.id = oid`, and
@@ -1859,203 +1641,9 @@ theorem pumpOf_push_battleCry_of_ptOrSwitch (g : Game) (eid : EffectId) (oid : O
     let g' := { g with activeEffects := g.activeEffects.push (eid, .pump oid 1 0) }
     g'.pumpOf o =
       if oid == o.id then ((g.pumpOf o).1 + 1, (g.pumpOf o).2) else g.pumpOf o := by
-  dsimp only
-  let g' : Game := { g with activeEffects := g.activeEffects.push (eid, .pump oid 1 0) }
-  have hpt' : g'.layerSummary.hasPtModify = true := by
-    change ({ g with activeEffects := g.activeEffects.push (eid, .pump oid 1 0) }).layerSummary.hasPtModify = true
-    rw [layerSummary_push_battleCryPump]
-  have hstepEq : ∀ (acc : Int × Int) (p : EffectId × ContinuousEffectSpec),
-      p ∈ g.activeEffects →
-      (match p.2 with
-       | .layered scope (.ptModify pw tg) d =>
-         let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-         if !isUntilTurn && g'.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-             g'.durationActive d then
-           (acc.1 + pw, acc.2 + tg)
-         else acc
-       | _ => acc) =
-      (match p.2 with
-       | .layered scope (.ptModify pw tg) d =>
-         let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-         if !isUntilTurn && g.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-             g.durationActive d then
-           (acc.1 + pw, acc.2 + tg)
-         else acc
-       | _ => acc) := by
-    intro acc p hp
-    have hok := honly p hp
-    cases h2 : p.2 with
-    | layered sc eff d =>
-      cases sc with
-      | objects ids =>
-        cases eff with
-        | ptModify pw tg =>
-          cases d with
-          | untilEndOfTurn =>
-            simp [scopeMatches, durationActive_untilEndOfTurn_bc]
-          | _ => simp [h2, isEotObjectPtOrSwitchEffectBc] at hok
-        | ptSwitch => rfl
-        | _ => simp [h2, isEotObjectPtOrSwitchEffectBc] at hok
-      | _ => simp [h2, isEotObjectPtOrSwitchEffectBc] at hok
-    | _ => simp [h2, isEotObjectPtOrSwitchEffectBc] at hok
-  have hfoldEq :
-      g.activeEffects.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-        match p.2 with
-        | .layered scope (.ptModify pw tg) d =>
-          let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-          if !isUntilTurn && g'.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-              g'.durationActive d then
-            (acc.1 + pw, acc.2 + tg)
-          else acc
-        | _ => acc) (0, 0) = g.pumpOf o := by
-    have hfoldSame :
-        g.activeEffects.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-          match p.2 with
-          | .layered scope (.ptModify pw tg) d =>
-            let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-            if !isUntilTurn && g'.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                g'.durationActive d then
-              (acc.1 + pw, acc.2 + tg)
-            else acc
-          | _ => acc) (0, 0) =
-        g.activeEffects.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-          match p.2 with
-          | .layered scope (.ptModify pw tg) d =>
-            let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-            if !isUntilTurn && g.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                g.durationActive d then
-              (acc.1 + pw, acc.2 + tg)
-            else acc
-          | _ => acc) (0, 0) := by
-      rw [← Array.foldl_toList, ← Array.foldl_toList]
-      suffices ∀ (xs : List (EffectId × ContinuousEffectSpec)) (acc : Int × Int),
-          (∀ p ∈ xs, p ∈ g.activeEffects) →
-          xs.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-            match p.2 with
-            | .layered scope (.ptModify pw tg) d =>
-              let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-              if !isUntilTurn && g'.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                  g'.durationActive d then
-                (acc.1 + pw, acc.2 + tg)
-              else acc
-            | _ => acc) acc =
-          xs.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-            match p.2 with
-            | .layered scope (.ptModify pw tg) d =>
-              let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-              if !isUntilTurn && g.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                  g.durationActive d then
-                (acc.1 + pw, acc.2 + tg)
-              else acc
-            | _ => acc) acc by
-        exact this g.activeEffects.toList (0, 0) (fun p hp => Array.mem_toList_iff.mp hp)
-      intro xs
-      induction xs with
-      | nil => intro _ _; rfl
-      | cons p rest ih =>
-        intro acc hxs
-        simp only [List.foldl_cons]
-        rw [hstepEq acc p (hxs p List.mem_cons_self)]
-        exact ih _ (fun q hq => hxs q (List.mem_cons_of_mem p hq))
-    rw [hfoldSame]
-    by_cases hpt : g.layerSummary.hasPtModify = true
-    · unfold pumpOf
-      simp only [hnotLki, hpt, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      rfl
-    · have hnoPt : ∀ p ∈ g.activeEffects, ∀ sc pw tg d, p.2 ≠ .layered sc (.ptModify pw tg) d := by
-        intro p hp sc pw tg d hEq
-        have hhas : g.layerSummary.hasPtModify = true := by
-          rw [layerSummary_eq_foldl_bc, ← Array.foldl_toList]
-          have hmemL := Array.mem_toList_iff.mpr hp
-          suffices ∀ (xs : List (EffectId × ContinuousEffectSpec)) (ls : LayerSummary),
-              p ∈ xs →
-              (xs.foldl (fun acc (_, s) => layerSummaryStepBc acc s) ls).hasPtModify = true from
-            this g.activeEffects.toList {} hmemL
-          have hkeep : ∀ (xs : List (EffectId × ContinuousEffectSpec)) (ls : LayerSummary),
-              ls.hasPtModify = true →
-              (xs.foldl (fun acc (_, s) => layerSummaryStepBc acc s) ls).hasPtModify = true := by
-            intro xs
-            induction xs with
-            | nil => intro _ h; exact h
-            | cons q rest ih =>
-              intro ls h
-              simp only [List.foldl_cons]
-              exact ih _ (layerSummaryStepBc_hasPtModify_mono ls q.2 h)
-          intro xs
-          induction xs with
-          | nil => intro _ h; cases h
-          | cons q rest ih =>
-            intro ls h
-            simp only [List.foldl_cons]
-            rcases List.mem_cons.mp h with rfl | hrest
-            · exact hkeep rest _ (by simp [hEq, layerSummaryStepBc])
-            · exact ih _ hrest
-        exact hpt hhas
-      have hzero :
-          g.activeEffects.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-            match p.2 with
-            | .layered scope (.ptModify pw tg) d =>
-              let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-              if !isUntilTurn && g.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                  g.durationActive d then
-                (acc.1 + pw, acc.2 + tg)
-              else acc
-            | _ => acc) (0, 0) = (0, 0) := by
-        rw [← Array.foldl_toList]
-        suffices ∀ (xs : List (EffectId × ContinuousEffectSpec)),
-            (∀ p ∈ xs, ∀ sc pw tg d, p.2 ≠ .layered sc (.ptModify pw tg) d) →
-            xs.foldl (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-              match p.2 with
-              | .layered scope (.ptModify pw tg) d =>
-                let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-                if !isUntilTurn && g.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                    g.durationActive d then
-                  (acc.1 + pw, acc.2 + tg)
-                else acc
-              | _ => acc) (0, 0) = (0, 0) by
-          exact this g.activeEffects.toList (fun p hp => hnoPt p (Array.mem_toList_iff.mp hp))
-        intro xs
-        induction xs with
-        | nil => intro _; rfl
-        | cons p rest ih =>
-          intro hxs
-          simp only [List.foldl_cons]
-          have hstep0 :
-              (match p.2 with
-               | .layered scope (.ptModify pw tg) d =>
-                 let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-                 if !isUntilTurn && g.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-                     g.durationActive d then
-                   (0 + pw, 0 + tg)
-                 else (0, 0)
-               | _ => (0, 0)) = (0, 0) := by
-            cases h2 : p.2 with
-            | layered sc eff d =>
-              cases eff with
-              | ptModify pw tg => exact absurd h2 (hxs p List.mem_cons_self sc pw tg d)
-              | _ => rfl
-            | _ => rfl
-          rw [hstep0]
-          exact ih (fun q hq => hxs q (List.mem_cons_of_mem p hq))
-      rw [hzero]
-      unfold pumpOf
-      simp [hnotLki, hpt]
-  change g'.pumpOf o = _
-  conv => lhs; unfold pumpOf
-  simp only [hnotLki, hpt', Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-  change (g.activeEffects.push (eid, .pump oid 1 0)).foldl
-      (fun (acc : Int × Int) (p : EffectId × ContinuousEffectSpec) =>
-        match p.2 with
-        | .layered scope (.ptModify pw tg) d =>
-          let isUntilTurn := match d with | .untilNextTurnOf _ => true | _ => false
-          if !isUntilTurn && g'.scopeMatches scope o (eid? := some p.1) (dur? := some d) &&
-              g'.durationActive d then
-            (acc.1 + pw, acc.2 + tg)
-          else acc
-        | _ => acc) (0, 0) = _
-  rw [Array.foldl_push, hfoldEq]
-  simp only [ContinuousEffectSpec.pump, scopeMatches_objects_singleton_bc,
-    durationActive_untilEndOfTurn_bc, Bool.not_false, Bool.true_and, Bool.and_true, Int.add_zero]
+  have h := TriggerCombatShared.pumpOf_push_eotPump_of_ptOrSwitch g eid oid o 1 0 hnotLki
+    (fun p hp => (isEotObjectPtOrSwitchEffectBc_eq p.2).symm.trans (honly p hp))
+  simpa only [Int.add_zero] using h
 
 private theorem mem_battlefieldAndEmblems_of_mem_battlefield_bc (g : Game) (src : GameObject)
     (hbf : src ∈ g.battlefield) : src ∈ g.battlefieldAndEmblems := by
@@ -2407,19 +1995,8 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
           rw [layerSummary_eq_foldl_bc, ← Array.foldl_toList]
           have hmemL := Array.mem_toList_iff.mpr hp
           have hmonoSw : ∀ (ls : LayerSummary) (s : ContinuousEffectSpec),
-              ls.hasPtSwitch = true → (layerSummaryStepBc ls s).hasPtSwitch = true := by
-            intro ls s h
-            cases s with
-            | layered _ eff _ =>
-              cases eff with
-              | ptCda c => cases c <;> simp [layerSummaryStepBc, h]
-              | _ => simp [layerSummaryStepBc, h]
-            | permission _ pr _ => cases pr <;> simp [layerSummaryStepBc, h]
-            | gameRule gr _ =>
-              cases gr with
-              | cantHaveKeywords _ _ _ => dsimp only [layerSummaryStepBc]; split <;> simp [h]
-              | _ => simp [layerSummaryStepBc, h]
-            | _ => simp [layerSummaryStepBc, h]
+              ls.hasPtSwitch = true → (layerSummaryStepBc ls s).hasPtSwitch = true :=
+            TriggerCombatShared.layerSummaryStep_hasPtSwitch_mono
           have hkeepSw : ∀ (xs : List (EffectId × ContinuousEffectSpec)) (ls : LayerSummary),
               ls.hasPtSwitch = true →
               (xs.foldl (fun acc (_, s) => layerSummaryStepBc acc s) ls).hasPtSwitch = true := by
@@ -2441,7 +2018,7 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
             intro ls h
             simp only [List.foldl_cons]
             rcases List.mem_cons.mp h with rfl | hrest
-            · exact hkeepSw rest _ (by simp [hEq, layerSummaryStepBc])
+            · exact hkeepSw rest _ (by rw [hEq]; rfl)
             · exact ih _ hrest
         exact hsw hhas
       symm

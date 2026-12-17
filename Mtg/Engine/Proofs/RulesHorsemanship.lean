@@ -74,8 +74,8 @@ namespace MechanicKeyword
 theorem horsemanship_oracleName : MechanicKeyword.horsemanship.oracleName = "horsemanship" := rfl
 
 /-- CR 702.31a: `MechanicKeyword.horsemanship` belongs to `MechanicKeyword.all`. -/
-theorem horsemanship_mem_all : MechanicKeyword.horsemanship ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem horsemanship_mem_all : MechanicKeyword.horsemanship ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .horsemanship
 
 /-- CR 702.31a: `MechanicKeyword.ofName?` parses `"horsemanship"` to `some .horsemanship`. -/
 theorem horsemanship_ofName? : MechanicKeyword.ofName? "horsemanship" = some .horsemanship := rfl
@@ -93,8 +93,8 @@ theorem horsemanship_oracleName :
     (SimpleKeyword.mechanic .horsemanship).oracleName = "horsemanship" := rfl
 
 /-- CR 702.31a: `SimpleKeyword.mechanic .horsemanship` belongs to `SimpleKeyword.all`. -/
-theorem horsemanship_mem_all : SimpleKeyword.mechanic .horsemanship ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem horsemanship_mem_all : SimpleKeyword.mechanic .horsemanship ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .horsemanship)
 
 /-- CR 702.31a: `SimpleKeyword.ofName?` parses `"horsemanship"` to
 `some (.mechanic .horsemanship)`. -/
@@ -391,8 +391,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.horsemanship`. -/
 theorem grantedKeyword?_ne_horsemanship (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.horsemanship := by
-  cases k <;> simp [grantedKeyword?, Keyword.horsemanship]
+    k.grantedKeyword? ≠ some Keyword.horsemanship :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.horsemanship rfl
 
 end CounterKind
 
