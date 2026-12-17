@@ -2409,17 +2409,25 @@ def revealFaceDownForetold (g : Game) (owner? : Option PlayerId := none)
       if ids.isEmpty then acc
       else acc.record (GameEvent.revealed acc.turnNumber pl.id ids (cause := some cause))) g1
 
-private def findSetSchemeMultiple? (g : Game) (p : PlayerId) :
-    Option (EffectId × ContinuousEffectSpec × Nat) :=
-  g.activeEffects.findSome? fun (eid, eff) =>
-    match eff with
-    | .replacement r d =>
-      if g.durationActive d then
-        match r.kind with
-        | .setSchemeMultiple q n => if q == p then some (eid, eff, n) else none
-        | _ => none
-      else none
-    | _ => none
+/-- Resolve all active one-shot `.setSchemeMultiple p n` replacements (*Plots That Span
+Centuries*) that apply to a single set-in-motion event under CR 616.1 and CR 614.5.
+Each applied replacement consumes 1 pending scheme-set and replaces it with `n` (`cnt - 1 + n`),
+so two `n = 3` replacements chain `1 → 3 → 5` and both are consumed together. -/
+private def resolveSetSchemeMultiple (g : Game) (p : PlayerId) :
+    Nat × Array (EffectId × ContinuousEffectSpec) :=
+  g.activeEffects.foldl (fun (cnt, consumed) (eid, eff) =>
+    if cnt == 0 then (0, consumed)
+    else
+      match eff with
+      | .replacement r d =>
+        if g.durationActive d then
+          match r.kind with
+          | .setSchemeMultiple q n =>
+            if q == p then (cnt - 1 + n, consumed.push (eid, eff))
+            else (cnt, consumed)
+          | _ => (cnt, consumed)
+        else (cnt, consumed)
+      | _ => (cnt, consumed)) (1, #[])
 
 /-- Order face-down command-zone schemes owned by `p` from top to bottom of their scheme deck:
 schemes not yet abandoned remain at the top in command-zone order, followed by previously
@@ -2448,26 +2456,22 @@ private def orderedFaceDownSchemes (g : Game) (p : PlayerId) : Array GameObject 
       | some ia, some ib => if ia != ib then ia < ib else idxA < idxB
     sorted.map (·.1)
 
-/-- CR 701.32a / 614.1a / 904.6: Set the next face-down scheme(s) owned by `p` in `.command`
-in motion. If an active `.setSchemeMultiple p n` replacement (*Plots That Span Centuries*)
-applies, consumes that one-shot replacement and sets up to `n` face-down schemes in motion
-in one batch; otherwise sets the top (first) face-down scheme in motion. Returns the
-updated game and the IDs of schemes set in motion. -/
+/-- CR 701.32a / 614.1a / 614.5 / 616.1 / 904.6: Set the next face-down scheme(s) owned by
+`p` in `.command` in motion. Chains all applicable active one-shot `.setSchemeMultiple p n`
+replacements (*Plots That Span Centuries*) — e.g., two `n = 3` replacements turn 1 into 5 —
+consumes every applied replacement, and sets up to that many face-down schemes in motion in
+one batch. Returns the updated game and the IDs of schemes set in motion. -/
 def setTopSchemeInMotion (g : Game) (p : PlayerId)
     (cause : Option EventCause := none) : Game × Array ObjectId :=
-  let multRepl? := findSetSchemeMultiple? g p
+  let (count, consumed) := resolveSetSchemeMultiple g p
   let faceDownSchemes := orderedFaceDownSchemes g p
-  if faceDownSchemes.isEmpty && multRepl?.isNone then (g, #[])
+  if faceDownSchemes.isEmpty && consumed.isEmpty then (g, #[])
   else
-    let count := match multRepl? with | some (_, _, n) => n | none => 1
     let toSet := faceDownSchemes.extract 0 (min count faceDownSchemes.size)
     let c := cause.getD (.oneShotEffect none (toSet[0]?.map (·.id)) (some p))
     g.withBatchReturn (some c) fun g0 =>
-      let g1 :=
-        match multRepl? with
-        | some (eid, eff, _) =>
-          g0.record (GameEvent.effectExpired g0.turnNumber eid (some eff) (cause := c))
-        | none => g0
+      let g1 := consumed.foldl (fun acc (eid, eff) =>
+        acc.record (GameEvent.effectExpired acc.turnNumber eid (some eff) (cause := c))) g0
       let g2 := toSet.foldl (fun acc o =>
         let ongoing := o.printed.hasSupertype .ongoing
         let acc0 := acc.change (.object o.id (.faceDown false))
@@ -2475,21 +2479,22 @@ def setTopSchemeInMotion (g : Game) (p : PlayerId)
         acc1.logMsg s!"{acc1.playerName p} sets {o.printed.name} in motion") g1
       (g2, toSet.map (·.id))
 
-/-- CR 701.32a / 314.2 / 614.1a / 904.6: Set the command-zone scheme `schemeId` in motion
-under `p`'s control, returning the updated game and the ID(s) of scheme(s) set in motion.
-If an active `.setSchemeMultiple p n` replacement (*Plots That Span Centuries*) applies,
-consumes that replacement and sets up to `n` face-down schemes in motion instead; otherwise
-turns `schemeId` face up in `.command` and emits `PlayerEvent.schemeSetInMotion`. Works both
-when turning a face-down scheme face up and when setting an already face-up non-ongoing
-scheme in motion again (e.g., *My Laughter Echoes*, Gatherer ruling 9224). -/
+/-- CR 701.32a / 314.2 / 614.1a / 614.5 / 616.1 / 904.6: Set the command-zone scheme
+`schemeId` in motion under `p`'s control, returning the updated game and the ID(s) of
+scheme(s) set in motion. If one or more active `.setSchemeMultiple p n` replacements
+(*Plots That Span Centuries*) apply, chains and consumes all of them via
+`setTopSchemeInMotion`; otherwise turns `schemeId` face up in `.command` and emits
+`PlayerEvent.schemeSetInMotion`. Works both when turning a face-down scheme face up and when
+setting an already face-up non-ongoing scheme in motion again (e.g., *My Laughter Echoes*,
+Gatherer ruling 9224). -/
 def setSchemeInMotionReturn (g : Game) (p : PlayerId) (schemeId : ObjectId)
     (cause : Option EventCause := none) : Game × Array ObjectId :=
   match g.findObject? schemeId with
   | some o =>
     if o.zone == .command && (g.baseCard o).types.contains .scheme then
-      match findSetSchemeMultiple? g p with
-      | some _ => g.setTopSchemeInMotion p cause
-      | none =>
+      let (_, consumed) := resolveSetSchemeMultiple g p
+      if !consumed.isEmpty then g.setTopSchemeInMotion p cause
+      else
         let ongoing := o.printed.hasSupertype .ongoing
         let c := cause.getD (.oneShotEffect none (some schemeId) (some p))
         g.withBatchReturn (some c) fun g0 =>

@@ -457,7 +457,64 @@ private def addUnlockedRoomDsc (g : Game) (c : CardDef) (p : PlayerId)
             o.id != pid && o.id != lid && !o.status.faceDown)
           !hasMultRepl gMDone && plotsSetCount == 1 &&
             (gMDone.object! lid).status.faceDown && otherThreeUp.size == 3
-    topOk && directOk && laughPlotsOk
+    -- 3) Opposite CR 603.3b stack order: My Laughter Echoes ABOVE Plots That Span Centuries!
+    --    Laughter resolves first -> sets Plots in motion a 2nd time -> BOTH Plots triggers resolve
+    --    and install TWO `.setSchemeMultiple 3` replacements -> under CR 616.1 + CR 614.5, the next
+    --    single set-in-motion chains them (1 -> 3 -> 5), consumes BOTH replacements, and turns 5
+    --    face-down schemes face up (or all remaining face-down schemes when < 5 exist)!
+    let multReplCount (g : Game) : Nat :=
+      g.activeEffects.foldl (fun acc (_, eff) => match eff with
+        | .replacement r _ => match r.kind with | .setSchemeMultiple .. => acc + 1 | _ => acc
+        | _ => acc) 0
+    let gD0 := insertObject g0 darkWingsBringYourDownfall ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+    let gD0 := insertObject gD0 mineIsTheOnlyTruth ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+    let gD0 := insertObject gD0 myLaughterEchoes ⟨0⟩ .command (some ⟨0⟩) { faceDown := false }
+    let dLaughId? := ((gD0.zoneObjects .command).find? fun o => o.printed.name == "My Laughter Echoes").map (·.id)
+    let dualReplOk := match dLaughId? with
+      | none => false
+      | some lid =>
+        let gDSet := (gD0.setSchemeInMotion ⟨0⟩ pid).receivePriority ⟨0⟩
+        match gDSet.waitingTriggers.findIdx? (fun wt => wt.source.id == pid) with
+        | none => false
+        | some plotsTrigIdx =>
+          -- Stack Plots BOTTOM, My Laughter Echoes TOP so Laughter resolves FIRST
+          let gDStk := mustApply gDSet ⟨0⟩ (.stackTriggers #[plotsTrigIdx, 1 - plotsTrigIdx])
+          let gDLaughOpt := passBoth gDStk
+          let gDAcc := match gDLaughOpt.pending with
+            | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gDLaughOpt ⟨0⟩ .accept
+            | _ => gDLaughOpt
+          let gDTwoRepls := Idle.settle gDAcc 60
+          let twoInstalled := multReplCount gDTwoRepls == 2 && (gDTwoRepls.object! lid).status.faceDown
+          -- Branch A (5 other face-down schemes + abandoned Laughter at bottom = 6 total):
+          -- single `setTopSchemeInMotion` sets 5 schemes (leaving Laughter face down at bottom) & consumes BOTH!
+          let (gDFive, fiveIds) := gDTwoRepls.setTopSchemeInMotion ⟨0⟩
+          let fiveTopOk := fiveIds.size == 5 && !fiveIds.contains lid &&
+            fiveIds.all (fun id => !(gDFive.object! id).status.faceDown) &&
+            (gDFive.object! lid).status.faceDown && multReplCount gDFive == 0
+          -- Branch B: direct `setSchemeInMotionReturn` also chains both replacements (5 schemes, 0 left)!
+          let (gDFiveDirect, fiveDirIds) := gDTwoRepls.setSchemeInMotionReturn ⟨0⟩ fid
+          let fiveDirectOk := fiveDirIds.size == 5 && !fiveDirIds.contains lid &&
+            multReplCount gDFiveDirect == 0
+          -- Branch C (< 5 face-down schemes total: only 3 face-down schemes remain):
+          -- sets all 3 remaining schemes AND still consumes BOTH replacements!
+          let gSmall0 := insertObject dscTestMain plotsThatSpanCenturies ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+          let gSmall0 := insertObject gSmall0 fearMyAuthority ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+          let gSmall0 := insertObject gSmall0 iAmDuskmourn ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+          let gSmall0 := insertObject gSmall0 myLaughterEchoes ⟨0⟩ .command (some ⟨0⟩) { faceDown := false }
+          let sPid := ((gSmall0.zoneObjects .command).find? fun o => o.printed.name == "Plots That Span Centuries").get!.id
+          let sSet := (gSmall0.setSchemeInMotion ⟨0⟩ sPid).receivePriority ⟨0⟩
+          let sPlotsIdx := (sSet.waitingTriggers.findIdx? fun wt => wt.source.id == sPid).getD 0
+          let sStk := mustApply sSet ⟨0⟩ (.stackTriggers #[sPlotsIdx, 1 - sPlotsIdx])
+          let sOpt := passBoth sStk
+          let sAcc := match sOpt.pending with
+            | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply sOpt ⟨0⟩ .accept
+            | _ => sOpt
+          let sTwo := Idle.settle sAcc 60
+          -- Remaining face-down schemes: Fear My Authority, I Am Duskmourn, and abandoned My Laughter Echoes (3 total < 5)
+          let (sAllThree, sIds) := sTwo.setTopSchemeInMotion ⟨0⟩
+          let fewerThanFiveOk := multReplCount sTwo == 2 && sIds.size == 3 && multReplCount sAllThree == 0
+          twoInstalled && fiveTopOk && fiveDirectOk && fewerThanFiveOk
+    topOk && directOk && laughPlotsOk && dualReplOk
   | _, _ => false
 
 /-! ### Arvinox, the Mind Flail (conditional creature + face-down permanent exile cast) -/
