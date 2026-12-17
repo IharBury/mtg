@@ -81,8 +81,8 @@ namespace CountedKeyword
 
 theorem poisonous_oracleName : CountedKeyword.poisonous.oracleName = "poisonous" := rfl
 
-theorem poisonous_mem_all : CountedKeyword.poisonous ∈ CountedKeyword.all := by
-  simp [CountedKeyword.all]
+theorem poisonous_mem_all : CountedKeyword.poisonous ∈ CountedKeyword.all :=
+  CountedKeyword.mem_all .poisonous
 
 theorem poisonous_ofOracle? : CountedKeyword.ofOracle? "poisonous" = some .poisonous := rfl
 

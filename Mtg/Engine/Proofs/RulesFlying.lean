@@ -53,8 +53,8 @@ namespace SimpleKeyword
 theorem flying_oracleName : SimpleKeyword.flying.oracleName = "flying" := rfl
 
 /-- CR 702.9a: `SimpleKeyword.flying` belongs to `SimpleKeyword.all`. -/
-theorem flying_mem_all : SimpleKeyword.flying ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem flying_mem_all : SimpleKeyword.flying ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .flying
 
 /-- CR 702.9a: `SimpleKeyword.ofName?` parses `"flying"` to `some .flying`. -/
 theorem flying_ofName? : SimpleKeyword.ofName? "flying" = some .flying := by
@@ -260,8 +260,8 @@ theorem flying_grantedKeyword? :
 
 /-- CR 122.1b: Only `CounterKind.flying` grants `Keyword.flying` among all counter kinds. -/
 theorem grantedKeyword?_eq_flying_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.flying ↔ k = .flying := by
-  cases k <;> simp [grantedKeyword?, Keyword.flying]
+    k.grantedKeyword? = some Keyword.flying ↔ k = .flying :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .flying Keyword.flying rfl rfl
 
 /-- CR 122.1b: `(.flying, Keyword.flying)` is present in `CounterKind.keywordCounters`. -/
 theorem flying_mem_keywordCounters :

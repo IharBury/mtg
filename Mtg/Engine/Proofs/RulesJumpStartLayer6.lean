@@ -52,8 +52,8 @@ namespace MechanicKeyword
 theorem jumpStart_oracleName : MechanicKeyword.jumpStart.oracleName = "jump-start" := rfl
 
 /-- CR 702.133a: `MechanicKeyword.jumpStart` belongs to `MechanicKeyword.all`. -/
-theorem jumpStart_mem_all : MechanicKeyword.jumpStart ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem jumpStart_mem_all : MechanicKeyword.jumpStart ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .jumpStart
 
 /-- CR 702.133a: `MechanicKeyword.ofName?` parses `"jump-start"` to `some .jumpStart`. -/
 theorem jumpStart_ofName? : MechanicKeyword.ofName? "jump-start" = some .jumpStart := rfl
@@ -72,8 +72,8 @@ theorem jumpStart_oracleName :
     (SimpleKeyword.mechanic .jumpStart).oracleName = "jump-start" := rfl
 
 /-- CR 702.133a: `SimpleKeyword.mechanic .jumpStart` belongs to `SimpleKeyword.all`. -/
-theorem jumpStart_mem_all : SimpleKeyword.mechanic .jumpStart ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem jumpStart_mem_all : SimpleKeyword.mechanic .jumpStart ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .jumpStart)
 
 /-- CR 702.133a: `SimpleKeyword.ofName?` parses `"jump-start"` to
 `some (.mechanic .jumpStart)`. -/

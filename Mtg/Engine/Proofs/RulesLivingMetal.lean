@@ -115,8 +115,8 @@ namespace MechanicKeyword
 theorem livingMetal_oracleName : MechanicKeyword.livingMetal.oracleName = "living metal" := rfl
 
 /-- CR 702.161a: `MechanicKeyword.livingMetal` belongs to `MechanicKeyword.all`. -/
-theorem livingMetal_mem_all : MechanicKeyword.livingMetal ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem livingMetal_mem_all : MechanicKeyword.livingMetal ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .livingMetal
 
 /-- CR 702.161a: `MechanicKeyword.ofName?` parses `"living metal"` to `some .livingMetal`. -/
 theorem livingMetal_ofName? : MechanicKeyword.ofName? "living metal" = some .livingMetal := rfl
@@ -134,8 +134,8 @@ theorem livingMetal_oracleName :
     (SimpleKeyword.mechanic .livingMetal).oracleName = "living metal" := rfl
 
 /-- CR 702.161a: `SimpleKeyword.mechanic .livingMetal` belongs to `SimpleKeyword.all`. -/
-theorem livingMetal_mem_all : SimpleKeyword.mechanic .livingMetal ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem livingMetal_mem_all : SimpleKeyword.mechanic .livingMetal ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .livingMetal)
 
 /-- CR 702.161a: `SimpleKeyword.ofName?` parses `"living metal"` to
 `some (.mechanic .livingMetal)`. -/
@@ -256,30 +256,15 @@ theorem matchesTag_livingMetal_param (pt : ParamKeywordTag) :
 /-- CR 702.161a: A keyword `kw` matches the living metal tag `.simple (.mechanic .livingMetal)` if
 and only if `kw = Keyword.livingMetal`. -/
 theorem matchesTag_eq_simple_livingMetal_iff (kw : KeywordAbility) :
-    kw.matchesTag (.simple (.mechanic .livingMetal)) = true ↔ kw = Keyword.livingMetal := by
-  cases kw with
-  | simple sk =>
-    change (sk == SimpleKeyword.mechanic .livingMetal) = true ↔
-      KeywordAbility.simple sk = Keyword.livingMetal
-    rw [simpleKeyword_beq_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+    kw.matchesTag (.simple (.mechanic .livingMetal)) = true ↔ kw = Keyword.livingMetal :=
+  KeywordAbility.matchesTag_eq_simple_iff (.mechanic .livingMetal) kw
 
 /-- CR 702.161a: `KeywordAbility.hasTag ks (.simple (.mechanic .livingMetal))` agrees with
 `KeywordAbility.hasLivingMetal ks`. -/
 theorem hasTag_livingMetal_eq_hasLivingMetal (ks : Array KeywordAbility) :
     KeywordAbility.hasTag ks (.simple (.mechanic .livingMetal)) =
-      KeywordAbility.hasLivingMetal ks := by
-  unfold KeywordAbility.hasTag KeywordAbility.hasLivingMetal
-  rw [← Array.any_toList, hasSimple_eq_any_list ks (.mechanic .livingMetal)]
-  have hfn : (fun k : KeywordAbility => k.matchesTag (.simple (.mechanic .livingMetal))) =
-      (fun k : KeywordAbility => k == Keyword.livingMetal) := by
-    funext k
-    exact Bool.eq_iff_iff.mpr
-      ((matchesTag_eq_simple_livingMetal_iff k).trans
-        (keyword_beq_simple_iff k (.mechanic .livingMetal)).symm)
-  exact congrArg (List.any ks.toList) hfn
+      KeywordAbility.hasLivingMetal ks :=
+  KeywordAbility.hasTag_simple_eq_hasSimple (.mechanic .livingMetal) ks
 
 /-- CR 702.161a: Exact `KeywordAbility.expand Keyword.livingMetal` definition: exclusively the
 Layer-4 static ability `"During your turn, this permanent is an artifact creature in addition to
@@ -487,8 +472,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.livingMetal`. -/
 theorem grantedKeyword?_ne_livingMetal (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.livingMetal := by
-  cases k <;> simp [grantedKeyword?, Keyword.livingMetal]
+    k.grantedKeyword? ≠ some Keyword.livingMetal :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.livingMetal rfl
 
 end CounterKind
 
@@ -1770,7 +1755,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
       simp only [hfd, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
         hnoOwnStat, Array.isEmpty_empty,
-        Bool.not_false, Bool.true_and]
+        Bool.not_false, Bool.true_or, Bool.true_and]
       dsimp only [Id.run, bind, pure]
       rcases ho with ⟨hmem, hdist⟩ | hnotMem
       · rcases list_split_unique_id g.battlefield o hmem hdist with ⟨l1, l2, hsplit, hl1, hl2⟩
@@ -2130,13 +2115,12 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     · rintro ⟨x, hx, hbeq⟩
       exact ⟨x, (List.mem_filter.mp hx).1, hbeq⟩
     · rintro ⟨x, hx, hbeq⟩
-      refine ⟨x, List.mem_filter.mpr ⟨hx, ?_⟩, hbeq⟩
-      cases x with
-      | simple sk =>
-        cases sk with
-        | changeling => rfl
+      have hxEq : Keyword.changeling = x := by
+        cases x with
+        | simple sk => exact congrArg KeywordAbility.simple ((simpleKeyword_beq_iff .changeling sk).mp hbeq)
         | _ => exact Bool.noConfusion hbeq
-      | _ => exact Bool.noConfusion hbeq
+      subst hxEq
+      exact ⟨Keyword.changeling, List.mem_filter.mpr ⟨hx, rfl⟩, hbeq⟩
   have hprotExp : oExp.printed.hasProtectionFromChosenCardType =
       o.printed.hasProtectionFromChosenCardType := by
     unfold CardDef.hasProtectionFromChosenCardType
@@ -2153,7 +2137,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
       · rintro ⟨x, hx, hbeq⟩
         refine ⟨x, List.mem_filter.mpr ⟨hx, ?_⟩, hbeq⟩
         cases x with
-        | protection q => rfl
+        | protection _ => rfl
         | _ => exact Bool.noConfusion hbeq
     rw [hkw]
     have hstExpEq : oExp.printed.staticAbilities =
@@ -2162,7 +2146,11 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
       change (KeywordAbility.expand Keyword.livingMetal).staticAbilities = _
       rw [KeywordAbility.expand_livingMetal]
     rw [hnoOwnStat, hstExpEq, Array.any_empty, ← Array.any_toList, List.toList_toArray]
-    simp [StaticAbility.anyRule, StaticAbility.anyRuleWithScope, ContinuousModification.flatten]
+    congr 1
+    rw [List.any_cons, List.any_nil]
+    simp only [StaticAbility.anyRule, StaticAbility.anyRuleWithScope, ContinuousModification.flatten,
+      ← Array.any_toList]
+    rfl
   have hctrlExp : g.controllerOf oExp = g.controllerOf o := by
     unfold controllerOf effectiveController? effectiveControllerWithApplied
     simp only [hlki, hnoControl, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte,
@@ -2209,7 +2197,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
       simp only [hfd, hnoCopy, hfbO, hnoText, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
         hnoOwnStat, Array.isEmpty_empty,
-        Bool.not_false, Bool.true_and]
+        Bool.not_false, Bool.true_or, Bool.true_and]
       dsimp only [Id.run, bind, pure]
       simp only [hanyFalse, Bool.not_false]
       rw [forIn_array_noop_lm (g.zoneObjects .command)]
@@ -2307,7 +2295,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
       unfold evalLayer4Prepare
       simp only [hfdExp, hnoCopy, hfbExp, hnoText, Bool.false_eq_true,
         Bool.not_true, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct,
-        Bool.or_self, Array.isEmpty_empty, Bool.not_false, Bool.true_and,
+        Bool.or_self, Array.isEmpty_empty, Bool.not_false, Bool.true_or, Bool.true_and,
         hstExpEq, hnotEmpty1]
       dsimp only [Id.run, bind, pure]
       have hanyFalseExp : g.battlefield.any (·.id == oExp.id) = false := hanyFalse
@@ -2315,7 +2303,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
       rw [forIn_array_noop_lm (g.zoneObjects .command)]
       · rw [forIn_array_noop_lm g.battlefield #[]]
         · simp only [hnoLmExp, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-            Bool.true_or, Bool.or_true, Bool.not_false, Array.isEmpty_empty,
+            Bool.or_true, Array.isEmpty_empty,
             beq_self_eq_true, Bool.true_and, hctrlExp]
           simp only [← Array.any_toList, ← Array.forIn_toList, List.any_cons, List.any_nil,
             List.forIn_cons, List.forIn_nil, modAnyLeaf, Bool.true_or, hscSelf, ↓reduceIte,

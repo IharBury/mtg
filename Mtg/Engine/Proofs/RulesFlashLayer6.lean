@@ -38,8 +38,8 @@ namespace SimpleKeyword
 theorem flash_oracleName : SimpleKeyword.flash.oracleName = "flash" := rfl
 
 /-- CR 702.8a: `SimpleKeyword.flash` belongs to `SimpleKeyword.all`. -/
-theorem flash_mem_all : SimpleKeyword.flash ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem flash_mem_all : SimpleKeyword.flash ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .flash
 
 /-- CR 702.8a: `SimpleKeyword.ofName?` parses `"flash"` to `some .flash`. -/
 theorem flash_ofName? : SimpleKeyword.ofName? "flash" = some .flash := by
@@ -245,8 +245,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grants `Keyword.flash`. -/
 theorem grantedKeyword?_ne_flash (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.flash := by
-  cases k <;> simp [grantedKeyword?, Keyword.flash]
+    k.grantedKeyword? ≠ some Keyword.flash :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.flash rfl
 
 end CounterKind
 

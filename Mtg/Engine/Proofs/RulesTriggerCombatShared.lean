@@ -547,6 +547,79 @@ theorem batchEventMask_ofBatch_hasDamage_iff (batch : Array GameEvent) (hcl : Bo
   · rintro ⟨e, he, _, hch, pkts, rfl⟩; exact ⟨e, he, pkts, hch⟩
   · rintro ⟨e, he, pkts, hch⟩; exact ⟨e, he, _, hch, pkts, rfl⟩
 
+theorem batchEventMask_ofBatch_hasAttack_iff (batch : Array GameEvent) (hcl : Bool) :
+    (BatchEventMask.ofBatch batch hcl).hasAttack = true ↔
+      ∃ e ∈ batch, ∃ p decls, e.change = .rules (.combat (.attackersDeclared p decls)) := by
+  have h := batchEventMask_ofBatch_flag_iff (·.hasAttack)
+    (fun r => ∃ p decls, r = .combat (.attackersDeclared p decls)) hcl rfl (fun _ => rfl)
+    (fun m r => by
+      cases r with
+      | zone z =>
+        exact iff_of_eq_false_right (maskAddZoneSpec_preserves_flag (·.hasAttack) (fun _ => rfl)
+          (fun _ _ _ _ _ _ _ _ => rfl) (fun _ => rfl) m z) (by rintro ⟨_, _, h⟩; cases h)
+      | permanent p =>
+        exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasAttack)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+          (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
+      | player p =>
+        exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasAttack)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
+      | combat c =>
+        cases c with
+        | attackersDeclared p decls => exact ⟨fun _ => Or.inr ⟨p, decls, rfl⟩, fun _ => rfl⟩
+        | _ => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | damage d => cases d <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | life l => cases l <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | cast c => cases c <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | turn t => cases t <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | stackObject s => cases s <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | triggerQueue t => cases t <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | continuousEffect _ => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | delayedTrigger _ => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)) batch
+  rw [h]
+  constructor
+  · rintro ⟨e, he, _, hch, p, decls, rfl⟩; exact ⟨e, he, p, decls, hch⟩
+  · rintro ⟨e, he, p, decls, hch⟩; exact ⟨e, he, _, hch, p, decls, rfl⟩
+
+theorem batchEventMask_ofBatch_hasTrain_iff (batch : Array GameEvent) (hcl : Bool) :
+    (BatchEventMask.ofBatch batch hcl).hasTrain = true ↔
+      ∃ e ∈ batch, ∃ eo ctrl, e.change = .rules (.permanent (.trained eo ctrl)) := by
+  have h := batchEventMask_ofBatch_flag_iff (·.hasTrain)
+    (fun r => ∃ eo ctrl, r = .permanent (.trained eo ctrl)) hcl rfl (fun _ => rfl)
+    (fun m r => by
+      cases r with
+      | zone z =>
+        exact iff_of_eq_false_right (maskAddZoneSpec_preserves_flag (·.hasTrain) (fun _ => rfl)
+          (fun _ _ _ _ _ _ _ _ => rfl) (fun _ => rfl) m z) (by rintro ⟨_, _, h⟩; cases h)
+      | permanent p =>
+        cases p with
+        | trained eo ctrl => exact ⟨fun _ => Or.inr ⟨eo, ctrl, rfl⟩, fun _ => rfl⟩
+        | attached _ host prev =>
+          cases prev with
+          | none => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+          | some prev =>
+            cases hne : (prev != host) <;>
+              exact iff_of_eq_false_right (by simp [maskAddRuleSpec, maskAddPermanentSpec, hne])
+                (by rintro ⟨_, _, h⟩; cases h)
+        | _ => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | player p =>
+        exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasTrain)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
+      | combat c => cases c <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | damage d => cases d <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | life l => cases l <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | cast c => cases c <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | turn t => cases t <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | stackObject s => cases s <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | triggerQueue t => cases t <;> exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | continuousEffect _ => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)
+      | delayedTrigger _ => exact iff_of_eq_false_right rfl (by rintro ⟨_, _, h⟩; cases h)) batch
+  rw [h]
+  constructor
+  · rintro ⟨e, he, _, hch, eo, ctrl, rfl⟩; exact ⟨e, he, eo, ctrl, hch⟩
+  · rintro ⟨e, he, eo, ctrl, hch⟩; exact ⟨e, he, _, hch, eo, ctrl, rfl⟩
+
 /-! ### 2. Parametric `extraTriggerCopies` Lemmas -/
 
 theorem extraTriggerCopies_nonBattlefield_nonEmblem (g : Game) (controller : PlayerId)
@@ -890,6 +963,32 @@ theorem extraTriggerEvOk_castOrCopySpell_cast (g : Game) (o : GameObject)
   unfold extraTriggerEvOk GameEvent.spellCast
   dsimp only [GameEvent.change]
   simp only [beq_self_eq_true, hpred, Bool.and_self]
+
+theorem extraTriggerEvOk_attackedWith_attackersDeclared (g : Game) (o : GameObject)
+    (controller : PlayerId) (pred : ObjectPred) (minCount : Nat)
+    (turn : Nat) (p : PlayerId) (decls : Array (EventObject × AttackTarget))
+    (cause : Option EventCause) (matchedPat? : Option TriggerPattern)
+    (hatkMatch : decls.any (fun (eo, _) =>
+      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred) = true) :
+    extraTriggerEvOk g o controller (some (.attackedWith pred minCount false))
+      (some (GameEvent.attackersDeclared turn p decls cause)) matchedPat? = true := hatkMatch
+
+theorem extraTriggerEvOk_dealtDamage_attackersDeclared (g : Game) (o : GameObject)
+    (controller : PlayerId) (combatOnly noncombatOnly : Bool) (minAmt : Nat)
+    (srcPred? : Option ObjectPred) (turn : Nat) (p : PlayerId)
+    (decls : Array (EventObject × AttackTarget)) (cause : Option EventCause)
+    (matchedPat? : Option TriggerPattern) :
+    extraTriggerEvOk g o controller (some (.dealtDamage combatOnly noncombatOnly minAmt srcPred?))
+      (some (GameEvent.attackersDeclared turn p decls cause)) matchedPat? = false := rfl
+
+theorem extraTriggerEvOk_attackedWith_trained (g : Game) (o : GameObject)
+    (controller : PlayerId) (pred : ObjectPred) (minCount : Nat) (thisCombatOnly : Bool)
+    (turn : Nat) (eo : EventObject) (ctrl : PlayerId) (cause : EventCause)
+    (matchedPat? : Option TriggerPattern) :
+    extraTriggerEvOk g o controller (some (.attackedWith pred minCount thisCombatOnly))
+      (some (GameEvent.rules turn (.permanent (.trained eo ctrl)) cause)) matchedPat? = false := by
+  unfold extraTriggerEvOk; dsimp only [GameEvent.change]
+  cases thisCombatOnly <;> rfl
 
 /-! ### 3. `LayerSummary`, `pumpOf` & Layer 7c–7d `snapshotPT` -/
 

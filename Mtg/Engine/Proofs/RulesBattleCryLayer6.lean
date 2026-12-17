@@ -87,17 +87,21 @@ def battleCryCount (ks : Array KeywordAbility) : Nat :=
 bijection between `Keyword.battleCry` instances and expanded battle cry triggers across arbitrary
 keyword arrays). -/
 def isBattleCryTrigger (tr : TriggeredAbility) : Bool :=
-  match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
-      tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
-  | .whenever,
-    .attacks (.sameAs .this) .any false 1 none false none,
-    .perOccurrence, none, [.battlefield], .unlimited, [], [],
-    .installEffect (.applyContinuous .untilEndOfTurn
-      (.inZones { zones := #[.battlefield], owner := .any }
-        (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]))
-      (.modifyPT (.const 1) (.const 0))) => true
-  | _, _, _, _, _, _, _, _, _ => false
+  match tr.word with
+  | .whenever =>
+    match tr.pattern with
+    | .attacks (.sameAs .this) .any false 1 none false none =>
+      match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
+          tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
+          tr.effect.body with
+      | .perOccurrence, none, [.battlefield], .unlimited, [], [],
+        .installEffect (.applyContinuous .untilEndOfTurn
+          (.inZones { zones := #[.battlefield], owner := .any }
+            (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]))
+          (.modifyPT (.const 1) (.const 0))) => true
+      | _, _, _, _, _, _, _ => false
+    | _ => false
+  | _ => false
 
 theorem isBattleCryTrigger_battleCryTrigger :
     isBattleCryTrigger battleCryTrigger = true := rfl
@@ -118,48 +122,11 @@ end Game
 
 /-! ### Private Helpers for `Keyword.battleCry` -/
 
-private theorem list_countSimple_battleCry_filter_eq (p : KeywordAbility → Bool)
-    (xs : List KeywordAbility) (init : Nat) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.battleCry then n + 1 else n) init =
-      if p Keyword.battleCry then
-        xs.foldl (fun n k => if k == Keyword.battleCry then n + 1 else n) init
-      else init := by
-  induction xs generalizing init with
-  | nil =>
-    cases p Keyword.battleCry <;> rfl
-  | cons k rest ih =>
-    simp only [List.filter_cons]
-    cases hp : p k with
-    | true =>
-      by_cases hk : k = Keyword.battleCry
-      · subst hk
-        have hbeq : (Keyword.battleCry == Keyword.battleCry) = true :=
-          (keyword_beq_simple_iff Keyword.battleCry (.mechanic .battleCry)).mpr rfl
-        simp only [List.foldl_cons, hp, hbeq, ↓reduceIte]
-        have h := ih (init + 1)
-        simpa [hp] using h
-      · have hbeq : (k == Keyword.battleCry) = false :=
-          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k (.mechanic .battleCry)).mp h)
-        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
-        exact ih init
-    | false =>
-      by_cases hk : k = Keyword.battleCry
-      · subst hk
-        simp only [hp, Bool.false_eq_true, ↓reduceIte]
-        have h := ih init
-        simpa [hp] using h
-      · have hbeq : (k == Keyword.battleCry) = false :=
-          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k (.mechanic .battleCry)).mp h)
-        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
-        exact ih init
-
 private theorem array_filter_battleCryCount_eq (ks : Array KeywordAbility)
     (p : KeywordAbility → Bool) :
     KeywordAbility.battleCryCount (ks.filter p) =
-      if p Keyword.battleCry then KeywordAbility.battleCryCount ks else 0 := by
-  unfold KeywordAbility.battleCryCount KeywordAbility.countSimple
-  rw [← Array.foldl_toList, Array.toList_filter, ← Array.foldl_toList]
-  exact list_countSimple_battleCry_filter_eq p ks.toList 0
+      if p Keyword.battleCry then KeywordAbility.battleCryCount ks else 0 :=
+  KeywordAbility.array_filter_countSimple_eq (.mechanic .battleCry) ks p
 
 private theorem foldl_battleCryCount_add_init (xs : List KeywordAbility) (init : Nat) :
     xs.foldl (fun n k => if k == Keyword.battleCry then n + 1 else n) init =
@@ -176,14 +143,6 @@ private theorem foldl_battleCryCount_add_init (xs : List KeywordAbility) (init :
       simp only [List.foldl_cons, h, Bool.false_eq_true, ↓reduceIte]
       exact ih init
 
-private theorem battleCryCount_append (a b : Array KeywordAbility) :
-    KeywordAbility.battleCryCount (a ++ b) =
-      KeywordAbility.battleCryCount a + KeywordAbility.battleCryCount b := by
-  unfold KeywordAbility.battleCryCount KeywordAbility.countSimple
-  rw [← Array.foldl_toList, Array.toList_append, List.foldl_append, ← Array.foldl_toList,
-    ← Array.foldl_toList]
-  exact foldl_battleCryCount_add_init b.toList _
-
 /-! ### 1. CR 702.91a — AST, Canonical Name, Parsing, Tag Matching, Expansion & Layer-3 Invariance -/
 
 namespace MechanicKeyword
@@ -192,8 +151,8 @@ namespace MechanicKeyword
 theorem battleCry_oracleName : MechanicKeyword.battleCry.oracleName = "battle cry" := rfl
 
 /-- CR 702.91a: `MechanicKeyword.battleCry` belongs to `MechanicKeyword.all`. -/
-theorem battleCry_mem_all : MechanicKeyword.battleCry ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem battleCry_mem_all : MechanicKeyword.battleCry ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .battleCry
 
 /-- CR 702.91a: `MechanicKeyword.ofName?` parses `"battle cry"` to `some .battleCry`. -/
 theorem battleCry_ofName? : MechanicKeyword.ofName? "battle cry" = some .battleCry := rfl
@@ -211,8 +170,8 @@ theorem battleCry_oracleName :
     (SimpleKeyword.mechanic .battleCry).oracleName = "battle cry" := rfl
 
 /-- CR 702.91a: `SimpleKeyword.mechanic .battleCry` belongs to `SimpleKeyword.all`. -/
-theorem battleCry_mem_all : SimpleKeyword.mechanic .battleCry ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem battleCry_mem_all : SimpleKeyword.mechanic .battleCry ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .battleCry)
 
 /-- CR 702.91a: `SimpleKeyword.ofName?` parses `"battle cry"` to `some (.mechanic .battleCry)`. -/
 theorem battleCry_ofName? :
@@ -229,13 +188,18 @@ theorem battleCry_ofName? :
 `some (.mechanic .battleCry)`. -/
 theorem battleCry_ofName?_title :
     SimpleKeyword.ofName? "Battle cry" = some (.mechanic .battleCry) := by
-  unfold SimpleKeyword.ofName?
-  have htr : "Battle cry".trimAscii.copy = "Battle cry" :=
-    trimAscii_copy_eq_self_of_ends_non_ws "Battle cry" (by decide) (by decide)
-  have hlow : "Battle cry".map Char.toLower = "battle cry" :=
-    String.toList_inj.mp (by rw [String.toList_map]; decide)
-  rw [htr, hlow]
-  rfl
+  have heq : SimpleKeyword.ofName? "Battle cry" = SimpleKeyword.ofName? "battle cry" := by
+    unfold SimpleKeyword.ofName?
+    have htr1 : "Battle cry".trimAscii.copy = "Battle cry" :=
+      trimAscii_copy_eq_self_of_ends_non_ws "Battle cry" (by decide) (by decide)
+    have htr2 : "battle cry".trimAscii.copy = "battle cry" :=
+      trimAscii_copy_eq_self_of_ends_non_ws "battle cry" (by decide) (by decide)
+    have hlow1 : "Battle cry".map Char.toLower = "battle cry" :=
+      String.toList_inj.mp (by rw [String.toList_map]; decide)
+    have hlow2 : "battle cry".map Char.toLower = "battle cry" :=
+      String.toList_inj.mp (by rw [String.toList_map]; decide)
+    rw [htr1, htr2, hlow1, hlow2]
+  exact heq.trans battleCry_ofName?
 
 /-- CR 702.91b: Multiple instances of battle cry on the same creature trigger separately
 (`SimpleKeyword.isCumulative = true`). -/
@@ -320,31 +284,15 @@ theorem matchesTag_battleCry_param (pt : ParamKeywordTag) :
 /-- CR 702.91a: A `KeywordAbility` matches `KeywordTag.simple (.mechanic .battleCry)` if and only if
 it is `Keyword.battleCry`. -/
 theorem matchesTag_eq_simple_battleCry_iff (kw : KeywordAbility) :
-    kw.matchesTag (.simple (.mechanic .battleCry)) = true ↔ kw = Keyword.battleCry := by
-  cases kw with
-  | simple sk =>
-    change (sk == SimpleKeyword.mechanic .battleCry) = true ↔
-      KeywordAbility.simple sk = Keyword.battleCry
-    rw [simpleKeyword_beq_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+    kw.matchesTag (.simple (.mechanic .battleCry)) = true ↔ kw = Keyword.battleCry :=
+  matchesTag_eq_simple_iff (.mechanic .battleCry) kw
 
 /-- CR 702.91a: `KeywordAbility.hasTag ks (.simple (.mechanic .battleCry))` agrees identically with
 `KeywordAbility.hasBattleCry ks`. -/
 theorem hasTag_battleCry_eq_hasBattleCry (ks : Array KeywordAbility) :
     KeywordAbility.hasTag ks (.simple (.mechanic .battleCry)) =
-      KeywordAbility.hasBattleCry ks := by
-  apply Bool.eq_iff_iff.mpr
-  unfold KeywordAbility.hasTag KeywordAbility.hasBattleCry
-  rw [← Array.any_toList, List.any_eq_true, hasSimple_iff_mem]
-  constructor
-  · rintro ⟨k, hk, hm⟩
-    rw [(matchesTag_eq_simple_battleCry_iff k).mp hm] at hk
-    exact Array.mem_toList_iff.mp hk
-  · intro hmem
-    exact ⟨Keyword.battleCry, Array.mem_toList_iff.mpr hmem,
-      (matchesTag_eq_simple_battleCry_iff Keyword.battleCry).mpr rfl⟩
+      KeywordAbility.hasBattleCry ks :=
+  hasTag_simple_eq_hasSimple (.mechanic .battleCry) ks
 
 /-- CR 702.91a: `KeywordAbility.expand Keyword.battleCry` expands purely to the sole
 `"Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn."`
@@ -632,8 +580,8 @@ namespace CounterKind
 /-- CR 122.1b: No keyword counter grants battle cry (battle cry is not in the CR 122.1b list of
 keyword counters). -/
 theorem grantedKeyword?_ne_battleCry (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.battleCry := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.battleCry]
+    k.grantedKeyword? ≠ some Keyword.battleCry :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.battleCry rfl
 
 end CounterKind
 
@@ -673,61 +621,11 @@ theorem expandedKeywordTriggers_battleCry_pair :
       (KeywordAbility.expand Keyword.battleCry).triggeredAbilities ++
         (KeywordAbility.expand Keyword.battleCry).triggeredAbilities := rfl
 
-private def expandKwTrigStepBc (acc : Array TriggeredAbility) (k : KeywordAbility) :
-    Array TriggeredAbility :=
-  match k with
-  | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-  | .simple (.mechanic .persist)
-  | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
-  | .simple (.mechanic .storm) | .simple (.mechanic .increment)
-  | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
-  | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
-  | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
-  | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
-  | .simple (.mechanic .provoke)
-  | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
-  | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
-  | .demonstrate | .livingWeapon
-  | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-  | .evoke _ | .champion _ | .echo _ | .partnerWith _
-  | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
-  | .firebendingX _
-  | .counted .annihilator _ | .counted .graft _ | .counted .modular _
-  | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
-  | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
-  | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
-  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ | .gift _ =>
-    acc ++ (KeywordAbility.expand k).triggeredAbilities
-  | _ => acc
-
-private theorem expandedKeywordTriggers_eq_foldl_bc (ks : Array KeywordAbility) :
-    expandedKeywordTriggers ks = ks.foldl expandKwTrigStepBc #[] := rfl
-
-private theorem expandKwTrigStepBc_append (a b : Array TriggeredAbility) (k : KeywordAbility) :
-    expandKwTrigStepBc (a ++ b) k = a ++ expandKwTrigStepBc b k := by
-  unfold expandKwTrigStepBc
-  split <;> simp [Array.append_assoc]
-
-private theorem expandedKeywordTriggers_foldl_shift_bc (xs : List KeywordAbility)
-    (acc : Array TriggeredAbility) :
-    xs.foldl expandKwTrigStepBc acc = acc ++ xs.foldl expandKwTrigStepBc #[] := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, ih (expandKwTrigStepBc #[] k)]
-    have hstep : expandKwTrigStepBc acc k = acc ++ expandKwTrigStepBc #[] k := by
-      simpa using expandKwTrigStepBc_append acc #[] k
-    rw [hstep, Array.append_assoc]
-
 /-- `expandedKeywordTriggers` distributes over array concatenation (`a ++ b`). -/
 theorem expandedKeywordTriggers_append_bc (a b : Array KeywordAbility) :
     expandedKeywordTriggers (a ++ b) =
-      expandedKeywordTriggers a ++ expandedKeywordTriggers b := by
-  rw [expandedKeywordTriggers_eq_foldl_bc, expandedKeywordTriggers_eq_foldl_bc,
-    expandedKeywordTriggers_eq_foldl_bc, ← Array.foldl_toList, ← Array.foldl_toList,
-    ← Array.foldl_toList, Array.toList_append, List.foldl_append]
-  exact expandedKeywordTriggers_foldl_shift_bc b.toList _
+      expandedKeywordTriggers a ++ expandedKeywordTriggers b :=
+  expandedKeywordTriggers_append_shared a b
 
 /-- CR 702.91a–b: Pushing `Keyword.battleCry` onto `ks` appends `battleCryTrigger` onto
 `expandedKeywordTriggers ks`. -/
@@ -748,38 +646,24 @@ theorem expandedKeywordTriggers_battleCry_replicate (k : Nat) :
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_battleCry, ih, Array.replicate_succ]
 
-private theorem expand_nonBattleCry_isBattleCryTrigger_empty (k : KeywordAbility)
-    (hnon : k ≠ Keyword.battleCry) :
-    (KeywordAbility.expand k).triggeredAbilities.filter KeywordAbility.isBattleCryTrigger = #[] := by
-  cases k with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk with
-      | battleCry => exact absurd rfl hnon
-      | _ => rfl
-    | playtest pk =>
-      cases pk <;> rfl
-    | _ => rfl
-  | playtest pk =>
-    cases pk <;> rfl
-  | counted ck n =>
-    cases ck <;> rfl
-  | mayhem cost =>
-    dsimp only [KeywordAbility.expand]
-    split <;> rfl
-  | _ => rfl
+private theorem isBattleCryTrigger_imp_wheneverAttacks (tr : TriggeredAbility)
+    (h : KeywordAbility.isBattleCryTrigger tr = true) : isWheneverAttacksTrigger tr = true := by
+  unfold KeywordAbility.isBattleCryTrigger at h
+  cases hw : tr.word with
+  | whenever =>
+    cases hp : tr.pattern with
+    | attacks => simp [isWheneverAttacksTrigger, hw, hp]
+    | _ => rw [hw, hp] at h; exact Bool.noConfusion h
+  | _ => rw [hw] at h; exact Bool.noConfusion h
 
-private theorem expandKwTrigStepBc_filter_nonBattleCry_empty (k : KeywordAbility)
+private theorem expandKwTrigStep_filter_nonBattleCry_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.battleCry) :
-    (expandKwTrigStepBc #[] k).filter KeywordAbility.isBattleCryTrigger = #[] := by
-  have h : expandKwTrigStepBc #[] k = #[] ∨
-      expandKwTrigStepBc #[] k = (KeywordAbility.expand k).triggeredAbilities := by
-    unfold expandKwTrigStepBc
-    split <;> first | exact Or.inl rfl | exact Or.inr Array.empty_append
-  rcases h with h0 | h1
-  · rw [h0]; rfl
-  · rw [h1]; exact expand_nonBattleCry_isBattleCryTrigger_empty k hnon
+    (expandKwTrigStep #[] k).filter KeywordAbility.isBattleCryTrigger = #[] :=
+  expandKwTrigStep_filter_empty_of_wheneverAttacks KeywordAbility.isBattleCryTrigger
+    isBattleCryTrigger_imp_wheneverAttacks k
+    (fun _ => rfl) (fun _ => rfl) (fun hk => absurd hk hnon)
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- CR 702.91a–b: Across ANY keyword array `ks` (containing Battle cry alongside arbitrary other
 keywords), filtering `expandedKeywordTriggers ks` by `isBattleCryTrigger` yields exactly
@@ -788,48 +672,10 @@ exact multiplicity-preserving bijection with zero spurious battle cry triggers f
 keywords. -/
 theorem expandedKeywordTriggers_filter_isBattleCryTrigger (ks : Array KeywordAbility) :
     (expandedKeywordTriggers ks).filter KeywordAbility.isBattleCryTrigger =
-      Array.replicate (KeywordAbility.battleCryCount ks) KeywordAbility.battleCryTrigger := by
-  suffices ∀ (xs : List KeywordAbility),
-      (expandedKeywordTriggers xs.toArray).filter KeywordAbility.isBattleCryTrigger =
-        Array.replicate (KeywordAbility.battleCryCount xs.toArray) KeywordAbility.battleCryTrigger by
-    simpa using this ks.toList
-  intro xs
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
-    rw [hsplit, expandedKeywordTriggers_append_bc, battleCryCount_append]
-    have hfApp : ∀ (u v : Array TriggeredAbility),
-        (u ++ v).filter KeywordAbility.isBattleCryTrigger =
-          u.filter KeywordAbility.isBattleCryTrigger ++
-            v.filter KeywordAbility.isBattleCryTrigger := fun u v => by
-      apply Array.ext'
-      simp
-    rw [hfApp, ih]
-    have hsingle : expandedKeywordTriggers #[k] = expandKwTrigStepBc #[] k := by
-      rw [expandedKeywordTriggers_eq_foldl_bc]
-      rfl
-    rw [hsingle]
-    by_cases hbc : k = Keyword.battleCry
-    · subst hbc
-      have h1 : expandKwTrigStepBc #[] Keyword.battleCry = #[KeywordAbility.battleCryTrigger] := rfl
-      have hc1 : KeywordAbility.battleCryCount #[Keyword.battleCry] = 1 := rfl
-      rw [h1, hc1]
-      apply Array.ext'
-      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
-        Nat.add_comm 1, List.replicate_succ]
-      change List.filter KeywordAbility.isBattleCryTrigger [KeywordAbility.battleCryTrigger] ++ _ = _
-      rw [List.filter_cons, KeywordAbility.isBattleCryTrigger_battleCryTrigger]
-      rfl
-    · have h0 := expandKwTrigStepBc_filter_nonBattleCry_empty k hbc
-      have hc0 : KeywordAbility.battleCryCount #[k] = 0 := by
-        apply (KeywordAbility.battleCryCount_eq_zero_iff _).mpr
-        apply Bool.eq_false_iff.mpr
-        intro hhas
-        have hmem := (KeywordAbility.hasBattleCry_iff_mem #[k]).mp hhas
-        simp at hmem
-        exact hbc hmem.symm
-      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+      Array.replicate (KeywordAbility.battleCryCount ks) KeywordAbility.battleCryTrigger :=
+  expandedKeywordTriggers_filter_of_singleton (.mechanic .battleCry)
+    KeywordAbility.battleCryTrigger KeywordAbility.isBattleCryTrigger rfl
+    KeywordAbility.isBattleCryTrigger_battleCryTrigger expandKwTrigStep_filter_nonBattleCry_empty ks
 
 /-- CR 702.91a: If `Keyword.battleCry ∈ ks`, then
 `KeywordAbility.battleCryTrigger ∈ expandedKeywordTriggers ks`. -/

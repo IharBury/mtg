@@ -78,8 +78,8 @@ namespace CountedKeyword
 
 theorem frenzy_oracleName : CountedKeyword.frenzy.oracleName = "frenzy" := rfl
 
-theorem frenzy_mem_all : CountedKeyword.frenzy ∈ CountedKeyword.all := by
-  simp [CountedKeyword.all]
+theorem frenzy_mem_all : CountedKeyword.frenzy ∈ CountedKeyword.all :=
+  CountedKeyword.mem_all .frenzy
 
 theorem frenzy_ofOracle? : CountedKeyword.ofOracle? "frenzy" = some .frenzy := rfl
 

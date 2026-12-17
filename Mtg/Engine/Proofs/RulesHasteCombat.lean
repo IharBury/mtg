@@ -38,8 +38,8 @@ namespace SimpleKeyword
 theorem haste_oracleName : SimpleKeyword.haste.oracleName = "haste" := rfl
 
 /-- CR 702.10a: `SimpleKeyword.haste` belongs to `SimpleKeyword.all`. -/
-theorem haste_mem_all : SimpleKeyword.haste ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem haste_mem_all : SimpleKeyword.haste ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .haste
 
 /-- CR 702.10a: `SimpleKeyword.ofName?` parses `"haste"` to `some .haste`. -/
 theorem haste_ofName? : SimpleKeyword.ofName? "haste" = some .haste := by
@@ -252,8 +252,8 @@ theorem haste_grantedKeyword? :
 
 /-- CR 122.1b: Only `CounterKind.haste` grants `Keyword.haste` among all counter kinds. -/
 theorem grantedKeyword?_eq_haste_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.haste ↔ k = .haste := by
-  cases k <;> simp [grantedKeyword?, Keyword.haste]
+    k.grantedKeyword? = some Keyword.haste ↔ k = .haste :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .haste Keyword.haste rfl rfl
 
 /-- CR 122.1b: `(.haste, Keyword.haste)` is present in `CounterKind.keywordCounters`. -/
 theorem haste_mem_keywordCounters :

@@ -1066,6 +1066,8 @@ theorem applyZoneMovedEvent_leaves_battlefield_suspected_false (g : Game)
   unfold applyZoneMovedEvent
   dsimp only
   rw [hexist]
+  have hneq : (Zone.battlefield == Zone.stack) = false := rfl
+  simp only [hneq, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   exact zoneMovedTail_suspected_false g existing before after toZone entersWith libPos evIdx? _
 
 /-- CR 701.60b: Creating any new object via `applyZoneCreatedEvent` (tokens, emblems,
@@ -1338,7 +1340,7 @@ private theorem evalLayer4Prepare_clean_pending_empty_sus (g : Game) (o : GameOb
   unfold evalLayer4Prepare
   dsimp only
   rw [hls, hcmd]
-  simp only [Option.getD_some, hbasic, Bool.or_false, Bool.not_false, Bool.true_and,
+  simp only [Option.getD_some, hbasic, Bool.or_false, Bool.not_false, Bool.true_or, Bool.true_and,
     Bool.false_eq_true, ↓reduceIte, Id.run, Bind.bind, Pure.pure]
   rw [forIn_array_noop_sus g.battlefield #[]]
   · have hempty : ∀ (f : GameObject → Array (L4TsSource × Layer4Entry) → Id (ForInStep (Array (L4TsSource × Layer4Entry)))),

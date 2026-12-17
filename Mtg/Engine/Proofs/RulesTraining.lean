@@ -356,60 +356,76 @@ private theorem batchEventMask_ofBatch_eq_foldl_tr (batch : Array GameEvent) (hc
 private theorem maskAddRuleSpecTr_hasAttack (m : BatchEventMask) (r : RulesEvent) :
     (maskAddRuleSpecTr m r).hasAttack = true ↔
       m.hasAttack = true ∨ ∃ p decls, r = .combat (.attackersDeclared p decls) := by
+  have hiff : ∀ {b : Bool} {P : Prop}, b = m.hasAttack → ¬P → (b = true ↔ m.hasAttack = true ∨ P) :=
+    fun hb hnp => by rw [hb]; exact ⟨Or.inl, fun | Or.inl h => h | Or.inr hp => absurd hp hnp⟩
   cases r with
   | zone z =>
     cases z with
-    | created obj _ => dsimp only [maskAddRuleSpecTr]; split <;> simp
-    | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecTr]
-    | ceasedToExist snap => dsimp only [maskAddRuleSpecTr]; split <;> simp
+    | created obj _ =>
+      dsimp only [maskAddRuleSpecTr]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | moved _ _ _ _ _ _ _ _ _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | ceasedToExist snap =>
+      dsimp only [maskAddRuleSpecTr]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | permanent p =>
     cases p with
     | attached _ _ prev =>
       cases prev with
-      | none => simp [maskAddRuleSpecTr]
-      | some _ => dsimp only [maskAddRuleSpecTr]; split <;> simp
-    | _ => simp [maskAddRuleSpecTr]
+      | none => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+      | some _ =>
+        dsimp only [maskAddRuleSpecTr]
+        split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | combat c =>
     cases c with
-    | attackersDeclared p decls => simp [maskAddRuleSpecTr]
-    | _ => simp [maskAddRuleSpecTr]
-  | damage d => cases d <;> simp [maskAddRuleSpecTr]
-  | life l => cases l <;> simp [maskAddRuleSpecTr]
-  | cast c => cases c <;> simp [maskAddRuleSpecTr]
-  | player p => cases p <;> simp [maskAddRuleSpecTr]
-  | turn t => cases t <;> simp [maskAddRuleSpecTr]
-  | stackObject s => cases s <;> simp [maskAddRuleSpecTr]
-  | triggerQueue tq => cases tq <;> simp [maskAddRuleSpecTr]
-  | continuousEffect _ => simp [maskAddRuleSpecTr]
-  | delayedTrigger _ => simp [maskAddRuleSpecTr]
+    | attackersDeclared p decls => exact ⟨fun _ => Or.inr ⟨p, decls, rfl⟩, fun _ => rfl⟩
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | damage d => cases d <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | life l => cases l <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | cast c => cases c <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | player p => cases p <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | turn t => cases t <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | stackObject s => cases s <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | triggerQueue tq => cases tq <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | continuousEffect _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | delayedTrigger _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
 
 private theorem maskAddRuleSpecTr_hasTrain (m : BatchEventMask) (r : RulesEvent) :
     (maskAddRuleSpecTr m r).hasTrain = true ↔
       m.hasTrain = true ∨ ∃ eo ctrl, r = .permanent (.trained eo ctrl) := by
+  have hiff : ∀ {b : Bool} {P : Prop}, b = m.hasTrain → ¬P → (b = true ↔ m.hasTrain = true ∨ P) :=
+    fun hb hnp => by rw [hb]; exact ⟨Or.inl, fun | Or.inl h => h | Or.inr hp => absurd hp hnp⟩
   cases r with
   | zone z =>
     cases z with
-    | created obj _ => dsimp only [maskAddRuleSpecTr]; split <;> simp
-    | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecTr]
-    | ceasedToExist snap => dsimp only [maskAddRuleSpecTr]; split <;> simp
+    | created obj _ =>
+      dsimp only [maskAddRuleSpecTr]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | moved _ _ _ _ _ _ _ _ _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | ceasedToExist snap =>
+      dsimp only [maskAddRuleSpecTr]
+      split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | permanent p =>
     cases p with
-    | trained eo ctrl => simp [maskAddRuleSpecTr]
+    | trained eo ctrl => exact ⟨fun _ => Or.inr ⟨eo, ctrl, rfl⟩, fun _ => rfl⟩
     | attached _ _ prev =>
       cases prev with
-      | none => simp [maskAddRuleSpecTr]
-      | some _ => dsimp only [maskAddRuleSpecTr]; split <;> simp
-    | _ => simp [maskAddRuleSpecTr]
-  | combat c => cases c <;> simp [maskAddRuleSpecTr]
-  | damage d => cases d <;> simp [maskAddRuleSpecTr]
-  | life l => cases l <;> simp [maskAddRuleSpecTr]
-  | cast c => cases c <;> simp [maskAddRuleSpecTr]
-  | player p => cases p <;> simp [maskAddRuleSpecTr]
-  | turn t => cases t <;> simp [maskAddRuleSpecTr]
-  | stackObject s => cases s <;> simp [maskAddRuleSpecTr]
-  | triggerQueue tq => cases tq <;> simp [maskAddRuleSpecTr]
-  | continuousEffect _ => simp [maskAddRuleSpecTr]
-  | delayedTrigger _ => simp [maskAddRuleSpecTr]
+      | none => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+      | some _ =>
+        dsimp only [maskAddRuleSpecTr]
+        split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+    | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | combat c => cases c <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | damage d => cases d <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | life l => cases l <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | cast c => cases c <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | player p => cases p <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | turn t => cases t <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | stackObject s => cases s <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | triggerQueue tq => cases tq <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | continuousEffect _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+  | delayedTrigger _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
 
 /-- CR 702.149a / CR 508.1m / CR 508.3a / CR 603.2: Across ANY batch of events,
 `(BatchEventMask.ofBatch batch hcl).hasAttack = true` if and only if `batch` contains at least one
@@ -1409,13 +1425,13 @@ theorem extraTriggerCopies_training_attackDoubler_adds (g : Game) (controller : 
       g.evalStaticPredFull doubler controller (lkiEventObjectAsGameObject eo) pred) = true) :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.attackersDeclared turn p decls cause))
-      (matchedPat? := some KeywordAbility.trainingPattern) ≥ extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms,
-    GameEvent.attackersDeclared]
-  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change, hscope, hatkMatch]
+      (matchedPat? := some KeywordAbility.trainingPattern) ≥ extra :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evTrue_adds g controller source doubler
+    (some (GameEvent.attackersDeclared turn p decls cause)) (some KeywordAbility.trainingPattern)
+    sc extra (some (.attackedWith pred minCount false)) incEmb hsrcBf hnotEmb hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_attackedWith_attackersDeclared g doubler controller pred
+      minCount turn p decls cause (some KeywordAbility.trainingPattern) hatkMatch)
+    hscope
 
 /-- CR 603.2d / CR 702.149a: A damage-trigger-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.dealtDamage ...)) incEmb)`) contributes `0` extra
@@ -1433,15 +1449,15 @@ theorem extraTriggerCopies_training_damageDoubler_zero (g : Game) (controller : 
     (hnoEff : ∀ q ∈ g.activeEffects, ∀ oid ex d, q.2 ≠ .gameRule (.extraTrigger oid ex) d) :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.attackersDeclared turn p decls cause))
-      (matchedPat? := some KeywordAbility.trainingPattern) = 0 := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms,
-    GameEvent.attackersDeclared]
-  have h2 := TriggerCombatShared.activeEffects_extraTrigger_zero g source hnoEff
-  have hadd0 : ∀ (a b : Nat), a = 0 → b = 0 → a + b = 0 := by intro a b ha hb; omega
-  refine hadd0 _ _ ?_ h2
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change]
+      (matchedPat? := some KeywordAbility.trainingPattern) = 0 :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evFalse_zero g controller source doubler
+    (some (GameEvent.attackersDeclared turn p decls cause)) (some KeywordAbility.trainingPattern)
+    sc extra (some (.dealtDamage combatOnly noncombatOnly minAmt srcPred?)) incEmb hsrcBf hperms
+    hstat
+    (TriggerCombatShared.extraTriggerEvOk_dealtDamage_attackersDeclared g doubler controller
+      combatOnly noncombatOnly minAmt srcPred? turn p decls cause
+      (some KeywordAbility.trainingPattern))
+    hnoEff
 
 /-- CR 603.2d / CR 702.149a: An event-agnostic permanent trigger doubler static
 (`.trigger (.extraTrigger sc extra none incEmb)`) whose scope matches battlefield permanent `source`
@@ -2520,15 +2536,13 @@ theorem extraTriggerCopies_trains_attackDoubler_zero (g : Game) (controller : Pl
     (hnoEff : ∀ q ∈ g.activeEffects, ∀ oid ex d, q.2 ≠ .gameRule (.extraTrigger oid ex) d) :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.trained turn obj ctrl cause))
-      (matchedPat? := some (.trains subj)) = 0 := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms,
-    GameEvent.trained]
-  have h2 := TriggerCombatShared.activeEffects_extraTrigger_zero g source hnoEff
-  have hadd0 : ∀ (a b : Nat), a = 0 → b = 0 → a + b = 0 := by intro a b ha hb; omega
-  refine hadd0 _ _ ?_ h2
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change]
+      (matchedPat? := some (.trains subj)) = 0 :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evFalse_zero g controller source doubler
+    (some (GameEvent.trained turn obj ctrl cause)) (some (.trains subj))
+    sc extra (some (.attackedWith pred minCount false)) incEmb hsrcBf hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_attackedWith_trained g doubler controller pred minCount
+      false turn obj ctrl cause (some (.trains subj)))
+    hnoEff
 
 /-! ### 9. CR 702.149a–b / CR 122.1a / CR 514.2 / CR 613.4c–d / CR 704.5q — Counter Reducers, Multi-Instance Accumulation, Layer 7c–7d P/T, Cleanup Persistence & Annihilation -/
 

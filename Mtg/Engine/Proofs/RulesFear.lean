@@ -57,8 +57,8 @@ namespace SimpleKeyword
 theorem fear_oracleName : SimpleKeyword.fear.oracleName = "fear" := rfl
 
 /-- CR 702.36a: `SimpleKeyword.fear` belongs to `SimpleKeyword.all`. -/
-theorem fear_mem_all : SimpleKeyword.fear ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem fear_mem_all : SimpleKeyword.fear ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .fear
 
 /-- CR 702.36a: `SimpleKeyword.ofName?` parses `"fear"` to `some .fear`. -/
 theorem fear_ofName? : SimpleKeyword.ofName? "fear" = some .fear := by
@@ -220,8 +220,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the 15 CR 122.1b keyword counters grants `Keyword.fear`. -/
 theorem grantedKeyword?_ne_fear (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.fear := by
-  cases k <;> simp [grantedKeyword?, Keyword.fear]
+    k.grantedKeyword? ≠ some Keyword.fear :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.fear rfl
 
 end CounterKind
 

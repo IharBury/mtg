@@ -64,8 +64,8 @@ theorem vigilance_oracleName :
     SimpleKeyword.vigilance.oracleName = "vigilance" := rfl
 
 /-- CR 702.20a: `SimpleKeyword.vigilance` belongs to `SimpleKeyword.all`. -/
-theorem vigilance_mem_all : SimpleKeyword.vigilance ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem vigilance_mem_all : SimpleKeyword.vigilance ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .vigilance
 
 /-- CR 702.20a: `SimpleKeyword.ofName?` parses `"vigilance"` to `some .vigilance`. -/
 theorem vigilance_ofName? :
@@ -387,8 +387,8 @@ theorem vigilance_grantedKeyword? :
 /-- CR 122.1b: Only `CounterKind.vigilance` grants `Keyword.vigilance` among all counter
 kinds. -/
 theorem grantedKeyword?_eq_vigilance_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.vigilance ↔ k = .vigilance := by
-  cases k <;> simp [grantedKeyword?, Keyword.vigilance]
+    k.grantedKeyword? = some Keyword.vigilance ↔ k = .vigilance :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .vigilance Keyword.vigilance rfl rfl
 
 /-- CR 122.1b: `(.vigilance, Keyword.vigilance)` is present in
 `CounterKind.keywordCounters`. -/

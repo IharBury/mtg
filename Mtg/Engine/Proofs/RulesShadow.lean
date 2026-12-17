@@ -46,8 +46,8 @@ namespace SimpleKeyword
 theorem shadow_oracleName : SimpleKeyword.shadow.oracleName = "shadow" := rfl
 
 /-- CR 702.28a: `SimpleKeyword.shadow` belongs to the canonical `SimpleKeyword.all` list. -/
-theorem shadow_mem_all : SimpleKeyword.shadow ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem shadow_mem_all : SimpleKeyword.shadow ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .shadow
 
 /-- CR 702.28c: Multiple instances of shadow on the same creature are redundant
 (`SimpleKeyword.isCumulative = false`). -/
@@ -191,8 +191,8 @@ theorem shadow_grantedKeyword? :
 
 /-- CR 122.1b: Only `CounterKind.shadow` grants `Keyword.shadow` among all counter kinds. -/
 theorem grantedKeyword?_eq_shadow_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.shadow ↔ k = .shadow := by
-  cases k <;> simp [grantedKeyword?, Keyword.shadow]
+    k.grantedKeyword? = some Keyword.shadow ↔ k = .shadow :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .shadow Keyword.shadow rfl rfl
 
 /-- CR 122.1b: `(.shadow, Keyword.shadow)` is present in `CounterKind.keywordCounters`. -/
 theorem shadow_mem_keywordCounters :

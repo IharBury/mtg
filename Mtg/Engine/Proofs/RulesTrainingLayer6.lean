@@ -88,14 +88,18 @@ def trainingCount (ks : Array KeywordAbility) : Nat :=
 bijection between `Keyword.training` instances and expanded training triggers across arbitrary
 keyword arrays). -/
 def isTrainingTrigger (tr : TriggeredAbility) : Bool :=
-  match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
-      tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
-  | .whenever,
-    .attacksWithGreaterPower (.sameAs .this),
-    .perOccurrence, none, [.battlefield], .unlimited, [], [],
-    .permanent (.train .this) => true
-  | _, _, _, _, _, _, _, _, _ => false
+  match tr.word with
+  | .whenever =>
+    match tr.pattern with
+    | .attacksWithGreaterPower (.sameAs .this) =>
+      match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
+          tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
+          tr.effect.body with
+      | .perOccurrence, none, [.battlefield], .unlimited, [], [],
+        .permanent (.train .this) => true
+      | _, _, _, _, _, _, _ => false
+    | _ => false
+  | _ => false
 
 theorem isTrainingTrigger_trainingTrigger :
     isTrainingTrigger trainingTrigger = true := rfl
@@ -190,8 +194,8 @@ namespace MechanicKeyword
 theorem training_oracleName : MechanicKeyword.training.oracleName = "training" := rfl
 
 /-- CR 702.149a: `MechanicKeyword.training` belongs to `MechanicKeyword.all`. -/
-theorem training_mem_all : MechanicKeyword.training ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem training_mem_all : MechanicKeyword.training ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .training
 
 /-- CR 702.149a: `MechanicKeyword.ofName?` parses `"training"` to `some .training`. -/
 theorem training_ofName? : MechanicKeyword.ofName? "training" = some .training := rfl
@@ -209,8 +213,8 @@ theorem training_oracleName :
     (SimpleKeyword.mechanic .training).oracleName = "training" := rfl
 
 /-- CR 702.149a: `SimpleKeyword.mechanic .training` belongs to `SimpleKeyword.all`. -/
-theorem training_mem_all : SimpleKeyword.mechanic .training ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all, MechanicKeyword.all]
+theorem training_mem_all : SimpleKeyword.mechanic .training ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all (.mechanic .training)
 
 /-- CR 702.149a: `SimpleKeyword.ofName?` parses `"training"` to `some (.mechanic .training)`. -/
 theorem training_ofName? :
@@ -630,8 +634,8 @@ namespace CounterKind
 /-- CR 122.1b: No keyword counter grants training (training is not in the CR 122.1b list of
 keyword counters). -/
 theorem grantedKeyword?_ne_training (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.training := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.training]
+    k.grantedKeyword? ≠ some Keyword.training :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.training rfl
 
 end CounterKind
 
@@ -688,34 +692,22 @@ theorem expandedKeywordTriggers_training_replicate (k : Nat) :
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_training, ih, Array.replicate_succ]
 
-private theorem expand_nonTraining_isTrainingTrigger_empty (k : KeywordAbility)
-    (hnon : k ≠ Keyword.training) :
-    (KeywordAbility.expand k).triggeredAbilities.filter KeywordAbility.isTrainingTrigger = #[] := by
-  cases k with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk with
-      | training => exact absurd rfl hnon
-      | _ => rfl
-    | playtest pk =>
-      cases pk <;> rfl
-    | _ => rfl
-  | playtest pk =>
-    cases pk <;> rfl
-  | counted ck n =>
-    cases ck <;> rfl
-  | mayhem cost =>
-    dsimp only [KeywordAbility.expand]
-    split <;> rfl
-  | _ => rfl
+private theorem isTrainingTrigger_imp_wheneverAwgp (tr : TriggeredAbility)
+    (h : KeywordAbility.isTrainingTrigger tr = true) :
+    isWheneverAttacksWithGreaterPowerTrigger tr = true := by
+  unfold KeywordAbility.isTrainingTrigger at h
+  cases hw : tr.word with
+  | whenever =>
+    cases hp : tr.pattern with
+    | attacksWithGreaterPower => simp [isWheneverAttacksWithGreaterPowerTrigger, hw, hp]
+    | _ => rw [hw, hp] at h; exact Bool.noConfusion h
+  | _ => rw [hw] at h; exact Bool.noConfusion h
 
-private theorem expandedKeywordTriggers_singleton_filter_nonTraining_empty (k : KeywordAbility)
+private theorem expandKwTrigStep_filter_nonTraining_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.training) :
-    (expandedKeywordTriggers #[k]).filter KeywordAbility.isTrainingTrigger = #[] := by
-  rcases expandedKeywordTriggers_singleton_eq_empty_or_expand k with h0 | h1
-  · rw [h0]; rfl
-  · rw [h1]; exact expand_nonTraining_isTrainingTrigger_empty k hnon
+    (expandKwTrigStep #[] k).filter KeywordAbility.isTrainingTrigger = #[] :=
+  expandKwTrigStep_filter_empty_of_wheneverAttacksWithGreaterPower
+    KeywordAbility.isTrainingTrigger isTrainingTrigger_imp_wheneverAwgp k hnon
 
 /-- CR 702.149a–b: Across ANY keyword array `ks` (containing Training alongside arbitrary other
 keywords), filtering `expandedKeywordTriggers ks` by `isTrainingTrigger` yields exactly
@@ -724,47 +716,10 @@ exact multiplicity-preserving bijection with zero spurious training triggers fro
 keywords. -/
 theorem expandedKeywordTriggers_filter_isTrainingTrigger (ks : Array KeywordAbility) :
     (expandedKeywordTriggers ks).filter KeywordAbility.isTrainingTrigger =
-      Array.replicate (KeywordAbility.trainingCount ks) KeywordAbility.trainingTrigger := by
-  suffices ∀ (xs : List KeywordAbility),
-      (expandedKeywordTriggers xs.toArray).filter KeywordAbility.isTrainingTrigger =
-        Array.replicate (KeywordAbility.trainingCount xs.toArray) KeywordAbility.trainingTrigger by
-    simpa using this ks.toList
-  intro xs
-  induction xs with
-  | nil =>
-    change (expandedKeywordTriggers #[]).filter KeywordAbility.isTrainingTrigger = #[]
-    rw [expandedKeywordTriggers_empty]
-    rfl
-  | cons k rest ih =>
-    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
-    rw [hsplit, expandedKeywordTriggers_append_shared, trainingCount_append]
-    have hfApp : ∀ (u v : Array TriggeredAbility),
-        (u ++ v).filter KeywordAbility.isTrainingTrigger =
-          u.filter KeywordAbility.isTrainingTrigger ++
-            v.filter KeywordAbility.isTrainingTrigger := fun u v => by
-      apply Array.ext'
-      simp
-    rw [hfApp, ih]
-    by_cases htr : k = Keyword.training
-    · subst htr
-      have h1 : expandedKeywordTriggers #[Keyword.training] = #[KeywordAbility.trainingTrigger] := rfl
-      have hc1 : KeywordAbility.trainingCount #[Keyword.training] = 1 := rfl
-      rw [h1, hc1]
-      apply Array.ext'
-      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
-        Nat.add_comm 1, List.replicate_succ]
-      change List.filter KeywordAbility.isTrainingTrigger [KeywordAbility.trainingTrigger] ++ _ = _
-      rw [List.filter_cons, KeywordAbility.isTrainingTrigger_trainingTrigger]
-      rfl
-    · have h0 := expandedKeywordTriggers_singleton_filter_nonTraining_empty k htr
-      have hc0 : KeywordAbility.trainingCount #[k] = 0 := by
-        apply (KeywordAbility.trainingCount_eq_zero_iff _).mpr
-        apply Bool.eq_false_iff.mpr
-        intro hhas
-        have hmem := (KeywordAbility.hasTraining_iff_mem #[k]).mp hhas
-        simp at hmem
-        exact htr hmem.symm
-      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+      Array.replicate (KeywordAbility.trainingCount ks) KeywordAbility.trainingTrigger :=
+  expandedKeywordTriggers_filter_of_singleton (.mechanic .training)
+    KeywordAbility.trainingTrigger KeywordAbility.isTrainingTrigger rfl
+    KeywordAbility.isTrainingTrigger_trainingTrigger expandKwTrigStep_filter_nonTraining_empty ks
 
 /-- CR 702.149a: If `Keyword.training ∈ ks`, then
 `KeywordAbility.trainingTrigger ∈ expandedKeywordTriggers ks`. -/

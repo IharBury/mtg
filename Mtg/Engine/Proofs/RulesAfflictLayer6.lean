@@ -80,8 +80,8 @@ namespace CountedKeyword
 theorem afflict_oracleName : CountedKeyword.afflict.oracleName = "afflict" := rfl
 
 /-- CR 702.130a: `CountedKeyword.afflict` belongs to `CountedKeyword.all`. -/
-theorem afflict_mem_all : CountedKeyword.afflict ∈ CountedKeyword.all := by
-  simp [CountedKeyword.all]
+theorem afflict_mem_all : CountedKeyword.afflict ∈ CountedKeyword.all :=
+  CountedKeyword.mem_all .afflict
 
 /-- CR 702.130a: `CountedKeyword.ofOracle?` parses `"afflict"` to `some .afflict`. -/
 theorem afflict_ofOracle? : CountedKeyword.ofOracle? "afflict" = some .afflict := rfl

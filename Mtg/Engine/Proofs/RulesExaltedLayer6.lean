@@ -97,15 +97,19 @@ def exaltedCount (ks : Array KeywordAbility) : Nat :=
 bijection between `Keyword.exalted` instances and expanded exalted triggers across arbitrary
 keyword arrays). -/
 def isExaltedTrigger (tr : TriggeredAbility) : Bool :=
-  match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
-      tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
-  | .whenever,
-    .attacks (.all #[.hasType .creature, .controlledBy .you]) .any true 1 none false none false,
-    .perOccurrence, none, [.battlefield], .unlimited, [], [],
-    .installEffect (.applyContinuous .untilEndOfTurn .triggerSubject
-      (.modifyPT (.const 1) (.const 1))) => true
-  | _, _, _, _, _, _, _, _, _ => false
+  match tr.word with
+  | .whenever =>
+    match tr.pattern with
+    | .attacks (.all #[.hasType .creature, .controlledBy .you]) .any true 1 none false none false =>
+      match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
+          tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
+          tr.effect.body with
+      | .perOccurrence, none, [.battlefield], .unlimited, [], [],
+        .installEffect (.applyContinuous .untilEndOfTurn .triggerSubject
+          (.modifyPT (.const 1) (.const 1))) => true
+      | _, _, _, _, _, _, _ => false
+    | _ => false
+  | _ => false
 
 theorem isExaltedTrigger_exaltedTrigger :
     isExaltedTrigger exaltedTrigger = true := rfl
@@ -205,8 +209,8 @@ namespace SimpleKeyword
 theorem exalted_oracleName : SimpleKeyword.exalted.oracleName = "exalted" := rfl
 
 /-- CR 702.83a: `SimpleKeyword.exalted` belongs to `SimpleKeyword.all`. -/
-theorem exalted_mem_all : SimpleKeyword.exalted ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem exalted_mem_all : SimpleKeyword.exalted ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .exalted
 
 /-- CR 702.83a: `SimpleKeyword.ofName?` parses `"exalted"` to `some .exalted`. -/
 theorem exalted_ofName? : SimpleKeyword.ofName? "exalted" = some .exalted := by
@@ -626,8 +630,8 @@ namespace CounterKind
 theorem exalted_oracleName : CounterKind.exalted.oracleName = "exalted" := rfl
 
 /-- CR 122.1b: `CounterKind.exalted` belongs to `CounterKind.all`. -/
-theorem exalted_mem_all : CounterKind.exalted ∈ CounterKind.all := by
-  simp [CounterKind.all]
+theorem exalted_mem_all : CounterKind.exalted ∈ CounterKind.all :=
+  CounterKind.mem_all .exalted
 
 /-- CR 122.1b: An exalted counter grants `Keyword.exalted`. -/
 theorem grantedKeyword?_exalted :
@@ -636,8 +640,8 @@ theorem grantedKeyword?_exalted :
 /-- CR 122.1b: `CounterKind.exalted` is the unique `CounterKind` whose `grantedKeyword?` is
 `some Keyword.exalted`. -/
 theorem grantedKeyword?_eq_exalted_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.exalted ↔ k = .exalted := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.exalted]
+    k.grantedKeyword? = some Keyword.exalted ↔ k = .exalted :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .exalted Keyword.exalted rfl rfl
 
 /-- CR 122.1b: `(.exalted, Keyword.exalted)` belongs to `CounterKind.keywordCounters`. -/
 theorem mem_keywordCounters_exalted :
@@ -1028,33 +1032,24 @@ theorem expandedKeywordTriggers_exalted_replicate (k : Nat) :
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_exalted, ih, Array.replicate_succ]
 
-private theorem expand_nonExalted_isExaltedTrigger_empty (k : KeywordAbility)
-    (hnon : k ≠ Keyword.exalted) :
-    (KeywordAbility.expand k).triggeredAbilities.filter KeywordAbility.isExaltedTrigger = #[] := by
-  cases k with
-  | simple sk =>
-    cases sk with
-    | exalted => exact absurd rfl hnon
-    | mechanic mk =>
-      cases mk <;> rfl
-    | playtest pk =>
-      cases pk <;> rfl
-    | _ => rfl
-  | playtest pk =>
-    cases pk <;> rfl
-  | counted ck n =>
-    cases ck <;> rfl
-  | mayhem cost =>
-    dsimp only [KeywordAbility.expand]
-    split <;> rfl
-  | _ => rfl
+private theorem isExaltedTrigger_imp_wheneverAttacks (tr : TriggeredAbility)
+    (h : KeywordAbility.isExaltedTrigger tr = true) : isWheneverAttacksTrigger tr = true := by
+  unfold KeywordAbility.isExaltedTrigger at h
+  cases hw : tr.word with
+  | whenever =>
+    cases hp : tr.pattern with
+    | attacks => simp [isWheneverAttacksTrigger, hw, hp]
+    | _ => rw [hw, hp] at h; exact Bool.noConfusion h
+  | _ => rw [hw] at h; exact Bool.noConfusion h
 
-private theorem expandedKeywordTriggers_singleton_filter_nonExalted_empty (k : KeywordAbility)
+private theorem expandKwTrigStep_filter_nonExalted_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.exalted) :
-    (expandedKeywordTriggers #[k]).filter KeywordAbility.isExaltedTrigger = #[] := by
-  rcases expandedKeywordTriggers_singleton_eq_empty_or_expand k with h0 | h1
-  · rw [h0]; rfl
-  · rw [h1]; exact expand_nonExalted_isExaltedTrigger_empty k hnon
+    (expandKwTrigStep #[] k).filter KeywordAbility.isExaltedTrigger = #[] :=
+  expandKwTrigStep_filter_empty_of_wheneverAttacks KeywordAbility.isExaltedTrigger
+    isExaltedTrigger_imp_wheneverAttacks k
+    (fun hk => absurd hk hnon)
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- CR 113.2c / 702.83a: Across ANY keyword array `ks` (containing Exalted alongside arbitrary
 other keywords), filtering `expandedKeywordTriggers ks` by `isExaltedTrigger` yields exactly
@@ -1062,47 +1057,10 @@ other keywords), filtering `expandedKeywordTriggers ks` by `isExaltedTrigger` yi
 multiplicity-preserving bijection with zero spurious exalted triggers from other keywords. -/
 theorem expandedKeywordTriggers_filter_isExaltedTrigger (ks : Array KeywordAbility) :
     (expandedKeywordTriggers ks).filter KeywordAbility.isExaltedTrigger =
-      Array.replicate (KeywordAbility.exaltedCount ks) KeywordAbility.exaltedTrigger := by
-  suffices ∀ (xs : List KeywordAbility),
-      (expandedKeywordTriggers xs.toArray).filter KeywordAbility.isExaltedTrigger =
-        Array.replicate (KeywordAbility.exaltedCount xs.toArray) KeywordAbility.exaltedTrigger by
-    simpa using this ks.toList
-  intro xs
-  induction xs with
-  | nil =>
-    change (expandedKeywordTriggers #[]).filter KeywordAbility.isExaltedTrigger = #[]
-    rw [expandedKeywordTriggers_empty]
-    rfl
-  | cons k rest ih =>
-    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
-    rw [hsplit, expandedKeywordTriggers_append_shared, exaltedCount_append]
-    have hfApp : ∀ (u v : Array TriggeredAbility),
-        (u ++ v).filter KeywordAbility.isExaltedTrigger =
-          u.filter KeywordAbility.isExaltedTrigger ++
-            v.filter KeywordAbility.isExaltedTrigger := fun u v => by
-      apply Array.ext'
-      simp
-    rw [hfApp, ih]
-    by_cases hex : k = Keyword.exalted
-    · subst hex
-      have h1 : expandedKeywordTriggers #[Keyword.exalted] = #[KeywordAbility.exaltedTrigger] := rfl
-      have hc1 : KeywordAbility.exaltedCount #[Keyword.exalted] = 1 := rfl
-      rw [h1, hc1]
-      apply Array.ext'
-      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
-        Nat.add_comm 1, List.replicate_succ]
-      change List.filter KeywordAbility.isExaltedTrigger [KeywordAbility.exaltedTrigger] ++ _ = _
-      rw [List.filter_cons, KeywordAbility.isExaltedTrigger_exaltedTrigger]
-      rfl
-    · have h0 := expandedKeywordTriggers_singleton_filter_nonExalted_empty k hex
-      have hc0 : KeywordAbility.exaltedCount #[k] = 0 := by
-        apply (KeywordAbility.exaltedCount_eq_zero_iff _).mpr
-        apply Bool.eq_false_iff.mpr
-        intro hhas
-        have hmem := (KeywordAbility.hasExalted_iff_mem #[k]).mp hhas
-        simp at hmem
-        exact hex hmem.symm
-      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+      Array.replicate (KeywordAbility.exaltedCount ks) KeywordAbility.exaltedTrigger :=
+  expandedKeywordTriggers_filter_of_singleton .exalted
+    KeywordAbility.exaltedTrigger KeywordAbility.isExaltedTrigger rfl
+    KeywordAbility.isExaltedTrigger_exaltedTrigger expandKwTrigStep_filter_nonExalted_empty ks
 
 /-- CR 702.83a: If `Keyword.exalted ∈ ks`, then
 `KeywordAbility.exaltedTrigger ∈ expandedKeywordTriggers ks`. -/

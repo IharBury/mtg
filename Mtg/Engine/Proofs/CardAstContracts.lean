@@ -1538,8 +1538,8 @@ end KeywordAbility
 
 namespace CountedKeyword
 
-theorem all_complete (c : CountedKeyword) : c ∈ CountedKeyword.all := by
-  cases c <;> simp [CountedKeyword.all]
+theorem all_complete (c : CountedKeyword) : c ∈ CountedKeyword.all :=
+  CountedKeyword.mem_all c
 
 theorem all_nodup : CountedKeyword.all.Nodup := by
   decide
@@ -1568,8 +1568,8 @@ end CountedKeyword
 
 namespace MechanicKeyword
 
-theorem all_complete (m : MechanicKeyword) : m ∈ MechanicKeyword.all := by
-  cases m <;> simp [MechanicKeyword.all]
+theorem all_complete (m : MechanicKeyword) : m ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all m
 
 theorem all_nodup : MechanicKeyword.all.Nodup := by
   decide

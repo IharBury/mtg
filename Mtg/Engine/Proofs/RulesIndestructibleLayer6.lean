@@ -44,8 +44,8 @@ theorem indestructible_oracleName :
     SimpleKeyword.indestructible.oracleName = "indestructible" := rfl
 
 /-- CR 702.12a: `SimpleKeyword.indestructible` belongs to `SimpleKeyword.all`. -/
-theorem indestructible_mem_all : SimpleKeyword.indestructible ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem indestructible_mem_all : SimpleKeyword.indestructible ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .indestructible
 
 /-- CR 702.12a: `SimpleKeyword.ofName?` parses `"indestructible"` to `some .indestructible`. -/
 theorem indestructible_ofName? :
@@ -273,8 +273,8 @@ theorem indestructible_grantedKeyword? :
 /-- CR 122.1b: Only `CounterKind.indestructible` grants `Keyword.indestructible` among all
 counter kinds. -/
 theorem grantedKeyword?_eq_indestructible_iff (k : CounterKind) :
-    k.grantedKeyword? = some Keyword.indestructible ↔ k = .indestructible := by
-  cases k <;> simp [grantedKeyword?, Keyword.indestructible]
+    k.grantedKeyword? = some Keyword.indestructible ↔ k = .indestructible :=
+  CounterKind.grantedKeyword?_eq_some_iff_of k .indestructible Keyword.indestructible rfl rfl
 
 /-- CR 122.1b: `(.indestructible, Keyword.indestructible)` is present in
 `CounterKind.keywordCounters`. -/

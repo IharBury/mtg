@@ -55,28 +55,32 @@ namespace KeywordAbility
 bijection between `Keyword.provoke` instances and expanded provoke triggers across arbitrary
 keyword arrays). -/
 def isProvokeTrigger (tr : TriggeredAbility) : Bool :=
-  match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
-      tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
-  | .whenever,
-    .attacks (.sameAs .this) .any false 1 none false none,
-    .perOccurrence, none, [.battlefield], .unlimited,
-    [{ domain := .object { zones := #[.battlefield], owner := .any }
-          (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .isDefendingPlayer }]),
-       count := .exact 1, division? := none, groupConstraint? := none, forEach? := none,
-       onlyIf? := none, xBound? := none, atRandom := false, chooser? := none,
-       altDomainIf? := none, altCountIf? := none }],
-    [],
-    .optional .you none
-      (.seq #[
-        .installEffect (.applyRule .untilEndOfCombat
-          (.combat (.mustBlockObject
-            (.matching { zones := { zones := #[.battlefield], owner := .any }, pred := .sameAs (.target 0) })
-            .this))),
-        .permanent (.setTapped (.target 0) false none)
-      ])
-      .noop 1 => true
-  | _, _, _, _, _, _, _, _, _ => false
+  match tr.word with
+  | .whenever =>
+    match tr.pattern with
+    | .attacks (.sameAs .this) .any false 1 none false none =>
+      match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
+          tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
+          tr.effect.body with
+      | .perOccurrence, none, [.battlefield], .unlimited,
+        [{ domain := .object { zones := #[.battlefield], owner := .any }
+              (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .isDefendingPlayer }]),
+           count := .exact 1, division? := none, groupConstraint? := none, forEach? := none,
+           onlyIf? := none, xBound? := none, atRandom := false, chooser? := none,
+           altDomainIf? := none, altCountIf? := none }],
+        [],
+        .optional .you none
+          (.seq #[
+            .installEffect (.applyRule .untilEndOfCombat
+              (.combat (.mustBlockObject
+                (.matching { zones := { zones := #[.battlefield], owner := .any }, pred := .sameAs (.target 0) })
+                .this))),
+            .permanent (.setTapped (.target 0) false none)
+          ])
+          .noop 1 => true
+      | _, _, _, _, _, _, _ => false
+    | _ => false
+  | _ => false
 
 theorem isProvokeTrigger_provokeTrigger :
     isProvokeTrigger provokeTrigger = true := rfl
@@ -85,48 +89,11 @@ end KeywordAbility
 
 /-! ### Private Helpers for `Keyword.provoke` -/
 
-private theorem list_countSimple_provoke_filter_eq (p : KeywordAbility → Bool)
-    (xs : List KeywordAbility) (init : Nat) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.provoke then n + 1 else n) init =
-      if p Keyword.provoke then
-        xs.foldl (fun n k => if k == Keyword.provoke then n + 1 else n) init
-      else init := by
-  induction xs generalizing init with
-  | nil =>
-    cases p Keyword.provoke <;> rfl
-  | cons k rest ih =>
-    simp only [List.filter_cons]
-    cases hp : p k with
-    | true =>
-      by_cases hk : k = Keyword.provoke
-      · subst hk
-        have hbeq : (Keyword.provoke == Keyword.provoke) = true :=
-          (keyword_beq_simple_iff Keyword.provoke (.mechanic .provoke)).mpr rfl
-        simp only [List.foldl_cons, hp, hbeq, ↓reduceIte]
-        have h := ih (init + 1)
-        simpa [hp] using h
-      · have hbeq : (k == Keyword.provoke) = false :=
-          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k (.mechanic .provoke)).mp h)
-        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
-        exact ih init
-    | false =>
-      by_cases hk : k = Keyword.provoke
-      · subst hk
-        simp only [hp, Bool.false_eq_true, ↓reduceIte]
-        have h := ih init
-        simpa [hp] using h
-      · have hbeq : (k == Keyword.provoke) = false :=
-          Bool.eq_false_iff.mpr fun h => hk ((keyword_beq_simple_iff k (.mechanic .provoke)).mp h)
-        simp only [List.foldl_cons, hbeq, Bool.false_eq_true, ↓reduceIte]
-        exact ih init
-
 private theorem array_filter_provokeCount_eq (ks : Array KeywordAbility)
     (p : KeywordAbility → Bool) :
     KeywordAbility.provokeCount (ks.filter p) =
-      if p Keyword.provoke then KeywordAbility.provokeCount ks else 0 := by
-  unfold KeywordAbility.provokeCount KeywordAbility.countSimple
-  rw [← Array.foldl_toList, Array.toList_filter, ← Array.foldl_toList]
-  exact list_countSimple_provoke_filter_eq p ks.toList 0
+      if p Keyword.provoke then KeywordAbility.provokeCount ks else 0 :=
+  KeywordAbility.array_filter_countSimple_eq (.mechanic .provoke) ks p
 
 private theorem foldl_provokeCount_add_init (xs : List KeywordAbility) (init : Nat) :
     xs.foldl (fun n k => if k == Keyword.provoke then n + 1 else n) init =
@@ -145,11 +112,8 @@ private theorem foldl_provokeCount_add_init (xs : List KeywordAbility) (init : N
 
 private theorem provokeCount_append (a b : Array KeywordAbility) :
     KeywordAbility.provokeCount (a ++ b) =
-      KeywordAbility.provokeCount a + KeywordAbility.provokeCount b := by
-  unfold KeywordAbility.provokeCount KeywordAbility.countSimple
-  rw [← Array.foldl_toList, Array.toList_append, List.foldl_append,
-    ← Array.foldl_toList, ← Array.foldl_toList]
-  exact foldl_provokeCount_add_init b.toList _
+      KeywordAbility.provokeCount a + KeywordAbility.provokeCount b :=
+  KeywordAbility.countSimple_append (.mechanic .provoke) a b
 
 /-! ### 1. CR 702.39a — AST, Canonical Oracle Name, Parsing, Tag Matching, Expansion & Text-Change Invariance -/
 
@@ -163,8 +127,8 @@ theorem provoke_ofName_oracleName :
     MechanicKeyword.ofName? MechanicKeyword.provoke.oracleName = some .provoke := rfl
 
 /-- CR 702.39a: `MechanicKeyword.provoke` belongs to `MechanicKeyword.all`. -/
-theorem provoke_mem_all : MechanicKeyword.provoke ∈ MechanicKeyword.all := by
-  simp [MechanicKeyword.all]
+theorem provoke_mem_all : MechanicKeyword.provoke ∈ MechanicKeyword.all :=
+  MechanicKeyword.mem_all .provoke
 
 /-- CR 702.39b: `MechanicKeyword.provoke` is cumulative (multiple instances trigger separately). -/
 theorem provoke_isCumulative : MechanicKeyword.provoke.isCumulative = true := rfl
@@ -181,25 +145,33 @@ theorem provoke_ofName_cases :
     SimpleKeyword.ofName? "provoke" = some (.mechanic .provoke) ∧
     SimpleKeyword.ofName? "Provoke" = some (.mechanic .provoke) ∧
     SimpleKeyword.ofName? "PROVOKE" = some (.mechanic .provoke) := by
-  refine ⟨?_, ?_, ?_⟩
-  · unfold SimpleKeyword.ofName?
-    have htr : "provoke".trimAscii.copy = "provoke" :=
-      trimAscii_copy_eq_self_of_ends_non_ws "provoke" (by decide) (by decide)
-    have hlow : "provoke".map Char.toLower = "provoke" :=
-      String.toList_inj.mp (by rw [String.toList_map]; decide)
-    rw [htr, hlow]; rfl
-  · unfold SimpleKeyword.ofName?
-    have htr : "Provoke".trimAscii.copy = "Provoke" :=
+  have htr0 : "provoke".trimAscii.copy = "provoke" :=
+    trimAscii_copy_eq_self_of_ends_non_ws "provoke" (by decide) (by decide)
+  have hlow0 : "provoke".map Char.toLower = "provoke" :=
+    String.toList_inj.mp (by rw [String.toList_map]; decide)
+  have h0 : SimpleKeyword.ofName? "provoke" = some (.mechanic .provoke) := by
+    unfold SimpleKeyword.ofName?
+    rw [htr0, hlow0]
+    change (match MechanicKeyword.ofName? MechanicKeyword.provoke.oracleName with
+      | some m => some (SimpleKeyword.mechanic m)
+      | none => (PlaytestSimpleKeyword.ofName? "provoke").map SimpleKeyword.playtest) =
+        some (SimpleKeyword.mechanic .provoke)
+    rw [MechanicKeyword.provoke_ofName_oracleName]
+  refine ⟨h0, ?_, ?_⟩
+  · have htr : "Provoke".trimAscii.copy = "Provoke" :=
       trimAscii_copy_eq_self_of_ends_non_ws "Provoke" (by decide) (by decide)
     have hlow : "Provoke".map Char.toLower = "provoke" :=
       String.toList_inj.mp (by rw [String.toList_map]; decide)
-    rw [htr, hlow]; rfl
-  · unfold SimpleKeyword.ofName?
-    have htr : "PROVOKE".trimAscii.copy = "PROVOKE" :=
+    have heq : SimpleKeyword.ofName? "Provoke" = SimpleKeyword.ofName? "provoke" := by
+      unfold SimpleKeyword.ofName?; rw [htr, htr0, hlow, hlow0]
+    exact heq.trans h0
+  · have htr : "PROVOKE".trimAscii.copy = "PROVOKE" :=
       trimAscii_copy_eq_self_of_ends_non_ws "PROVOKE" (by decide) (by decide)
     have hlow : "PROVOKE".map Char.toLower = "provoke" :=
       String.toList_inj.mp (by rw [String.toList_map]; decide)
-    rw [htr, hlow]; rfl
+    have heq : SimpleKeyword.ofName? "PROVOKE" = SimpleKeyword.ofName? "provoke" := by
+      unfold SimpleKeyword.ofName?; rw [htr, htr0, hlow, hlow0]
+    exact heq.trans h0
 
 /-- CR 702.39b: `SimpleKeyword.mechanic .provoke` is cumulative. -/
 theorem provoke_isCumulative : (SimpleKeyword.mechanic .provoke).isCumulative = true := rfl
@@ -213,25 +185,28 @@ theorem ofSimpleName?_provoke :
     KeywordAbility.ofSimpleName? "provoke" = some Keyword.provoke ∧
     KeywordAbility.ofSimpleName? "Provoke" = some Keyword.provoke ∧
     KeywordAbility.ofSimpleName? "PROVOKE" = some Keyword.provoke := by
-  refine ⟨?_, ?_, ?_⟩
-  · unfold KeywordAbility.ofSimpleName?
-    have htr : "provoke".trimAscii.copy = "provoke" :=
-      trimAscii_copy_eq_self_of_ends_non_ws "provoke" (by decide) (by decide)
-    have hlow : "provoke".map Char.toLower = "provoke" :=
-      String.toList_inj.mp (by rw [String.toList_map]; decide)
-    rw [htr, hlow]; dsimp only; rw [SimpleKeyword.provoke_ofName_cases.1]; rfl
-  · unfold KeywordAbility.ofSimpleName?
-    have htr : "Provoke".trimAscii.copy = "Provoke" :=
+  have htr0 : "provoke".trimAscii.copy = "provoke" :=
+    trimAscii_copy_eq_self_of_ends_non_ws "provoke" (by decide) (by decide)
+  have hlow0 : "provoke".map Char.toLower = "provoke" :=
+    String.toList_inj.mp (by rw [String.toList_map]; decide)
+  have h0 : KeywordAbility.ofSimpleName? "provoke" = some Keyword.provoke := by
+    unfold KeywordAbility.ofSimpleName?
+    rw [htr0, hlow0]; dsimp only; rw [SimpleKeyword.provoke_ofName_cases.1]; rfl
+  refine ⟨h0, ?_, ?_⟩
+  · have htr : "Provoke".trimAscii.copy = "Provoke" :=
       trimAscii_copy_eq_self_of_ends_non_ws "Provoke" (by decide) (by decide)
     have hlow : "Provoke".map Char.toLower = "provoke" :=
       String.toList_inj.mp (by rw [String.toList_map]; decide)
-    rw [htr, hlow]; dsimp only; rw [SimpleKeyword.provoke_ofName_cases.1]; rfl
-  · unfold KeywordAbility.ofSimpleName?
-    have htr : "PROVOKE".trimAscii.copy = "PROVOKE" :=
+    have heq : KeywordAbility.ofSimpleName? "Provoke" = KeywordAbility.ofSimpleName? "provoke" := by
+      unfold KeywordAbility.ofSimpleName?; rw [htr, htr0, hlow, hlow0]
+    exact heq.trans h0
+  · have htr : "PROVOKE".trimAscii.copy = "PROVOKE" :=
       trimAscii_copy_eq_self_of_ends_non_ws "PROVOKE" (by decide) (by decide)
     have hlow : "PROVOKE".map Char.toLower = "provoke" :=
       String.toList_inj.mp (by rw [String.toList_map]; decide)
-    rw [htr, hlow]; dsimp only; rw [SimpleKeyword.provoke_ofName_cases.1]; rfl
+    have heq : KeywordAbility.ofSimpleName? "PROVOKE" = KeywordAbility.ofSimpleName? "provoke" := by
+      unfold KeywordAbility.ofSimpleName?; rw [htr, htr0, hlow, hlow0]
+    exact heq.trans h0
 
 /-- CR 702.39a: `KeywordAbility.hasProvoke ks = true` iff `Keyword.provoke ∈ ks`. -/
 theorem hasProvoke_iff_mem (ks : Array KeywordAbility) :
@@ -241,29 +216,14 @@ theorem hasProvoke_iff_mem (ks : Array KeywordAbility) :
 /-- CR 702.39a: A `KeywordAbility` matches `KeywordTag.simple (.mechanic .provoke)` iff it is
 `Keyword.provoke`. -/
 theorem matchesTag_provoke_iff (kw : KeywordAbility) :
-    kw.matchesTag (.simple (.mechanic .provoke)) = true ↔ kw = Keyword.provoke := by
-  cases kw with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk <;> (simp [KeywordAbility.matchesTag, Keyword.provoke]; try rfl)
-    | _ => simp [KeywordAbility.matchesTag, Keyword.provoke]; try rfl
-  | _ => simp [KeywordAbility.matchesTag, Keyword.provoke]
+    kw.matchesTag (.simple (.mechanic .provoke)) = true ↔ kw = Keyword.provoke :=
+  matchesTag_eq_simple_iff (.mechanic .provoke) kw
 
 /-- CR 702.39a: `KeywordAbility.hasTag ks (.simple (.mechanic .provoke))` equals
 `KeywordAbility.hasProvoke ks`. -/
 theorem hasTag_provoke_eq_hasProvoke (ks : Array KeywordAbility) :
-    KeywordAbility.hasTag ks (.simple (.mechanic .provoke)) = KeywordAbility.hasProvoke ks := by
-  unfold KeywordAbility.hasTag KeywordAbility.hasProvoke KeywordAbility.hasSimple
-  congr 1
-  funext kw
-  cases kw with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk <;> rfl
-    | _ => rfl
-  | _ => rfl
+    KeywordAbility.hasTag ks (.simple (.mechanic .provoke)) = KeywordAbility.hasProvoke ks :=
+  hasTag_simple_eq_hasSimple (.mechanic .provoke) ks
 
 /-- CR 702.39a: Exact expansion of `Keyword.provoke` into `#[provokeTrigger]` with zero other
 ability/cost/instruction components. -/
@@ -476,8 +436,8 @@ namespace CounterKind
 
 /-- CR 122.1b: No keyword counter grants provoke. -/
 theorem grantedKeyword?_ne_provoke (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.provoke := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.provoke]
+    k.grantedKeyword? ≠ some Keyword.provoke :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.provoke rfl
 
 end CounterKind
 
@@ -507,56 +467,30 @@ theorem keywordFunctionsInZone_provoke (zk : ZoneKind) :
 theorem expandedKeywordTriggers_provoke_singleton :
     expandedKeywordTriggers #[Keyword.provoke] = #[KeywordAbility.provokeTrigger] := rfl
 
-private theorem expand_nonProvoke_isProvokeTrigger_empty (k : KeywordAbility)
-    (hnon : k ≠ Keyword.provoke) :
-    (KeywordAbility.expand k).triggeredAbilities.filter KeywordAbility.isProvokeTrigger = #[] := by
-  cases k with
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk with
-      | provoke => exact absurd rfl hnon
-      | _ => rfl
-    | playtest pk => cases pk <;> rfl
-    | _ => rfl
-  | playtest pk => cases pk <;> rfl
-  | counted ck n => cases ck <;> rfl
-  | mayhem cost =>
-    dsimp only [KeywordAbility.expand]
-    split <;> rfl
-  | _ => rfl
+private theorem isProvokeTrigger_imp_wheneverAttacks (tr : TriggeredAbility)
+    (h : KeywordAbility.isProvokeTrigger tr = true) : isWheneverAttacksTrigger tr = true := by
+  unfold KeywordAbility.isProvokeTrigger at h
+  cases hw : tr.word with
+  | whenever =>
+    cases hp : tr.pattern with
+    | attacks => simp [isWheneverAttacksTrigger, hw, hp]
+    | _ => rw [hw, hp] at h; exact Bool.noConfusion h
+  | _ => rw [hw] at h; exact Bool.noConfusion h
 
 private theorem expandKwTrigStep_filter_nonProvoke_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.provoke) :
-    (expandKwTrigStep #[] k).filter KeywordAbility.isProvokeTrigger = #[] := by
-  have h : expandKwTrigStep #[] k = #[] ∨
-      expandKwTrigStep #[] k = (KeywordAbility.expand k).triggeredAbilities := by
-    unfold expandKwTrigStep
-    split <;> first | exact Or.inl rfl | exact Or.inr Array.empty_append
-  rcases h with h0 | h1
-  · rw [h0]; rfl
-  · rw [h1]; exact expand_nonProvoke_isProvokeTrigger_empty k hnon
-
-private theorem expandedKeywordTriggers_foldl_shift_pv (xs : List KeywordAbility)
-    (acc : Array TriggeredAbility) :
-    xs.foldl expandKwTrigStep acc = acc ++ xs.foldl expandKwTrigStep #[] := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, ih (expandKwTrigStep #[] k)]
-    have hstep : expandKwTrigStep acc k = acc ++ expandKwTrigStep #[] k := by
-      simpa using expandKwTrigStep_append acc #[] k
-    rw [hstep, Array.append_assoc]
+    (expandKwTrigStep #[] k).filter KeywordAbility.isProvokeTrigger = #[] :=
+  expandKwTrigStep_filter_empty_of_wheneverAttacks KeywordAbility.isProvokeTrigger
+    isProvokeTrigger_imp_wheneverAttacks k
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    (fun hk => absurd hk hnon)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- `expandedKeywordTriggers` distributes over array concatenation (`a ++ b`). -/
 theorem expandedKeywordTriggers_append_pv (a b : Array KeywordAbility) :
     expandedKeywordTriggers (a ++ b) =
-      expandedKeywordTriggers a ++ expandedKeywordTriggers b := by
-  rw [expandedKeywordTriggers_eq_foldl, expandedKeywordTriggers_eq_foldl,
-    expandedKeywordTriggers_eq_foldl, ← Array.foldl_toList, ← Array.foldl_toList,
-    ← Array.foldl_toList, Array.toList_append, List.foldl_append]
-  exact expandedKeywordTriggers_foldl_shift_pv b.toList _
+      expandedKeywordTriggers a ++ expandedKeywordTriggers b :=
+  expandedKeywordTriggers_append_shared a b
 
 /-- CR 702.39a–b: Across ANY keyword array `ks`, filtering `expandedKeywordTriggers ks` by
 `isProvokeTrigger` yields exactly `Array.replicate (KeywordAbility.provokeCount ks)
@@ -564,46 +498,10 @@ KeywordAbility.provokeTrigger` — proving an exact multiplicity-preserving bije
 spurious provoke triggers from other keywords. -/
 theorem expandedKeywordTriggers_filter_isProvokeTrigger (ks : Array KeywordAbility) :
     (expandedKeywordTriggers ks).filter KeywordAbility.isProvokeTrigger =
-      Array.replicate (KeywordAbility.provokeCount ks) KeywordAbility.provokeTrigger := by
-  suffices ∀ (xs : List KeywordAbility),
-      (expandedKeywordTriggers xs.toArray).filter KeywordAbility.isProvokeTrigger =
-        Array.replicate (KeywordAbility.provokeCount xs.toArray) KeywordAbility.provokeTrigger by
-    simpa using this ks.toList
-  intro xs
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
-    rw [hsplit, expandedKeywordTriggers_append_pv, provokeCount_append]
-    have hfApp : ∀ (u v : Array TriggeredAbility),
-        (u ++ v).filter KeywordAbility.isProvokeTrigger =
-          u.filter KeywordAbility.isProvokeTrigger ++
-            v.filter KeywordAbility.isProvokeTrigger := fun u v => by
-      apply Array.ext'; simp
-    rw [hfApp, ih]
-    have hsingle : expandedKeywordTriggers #[k] = expandKwTrigStep #[] k := by
-      rw [expandedKeywordTriggers_eq_foldl]; rfl
-    rw [hsingle]
-    by_cases hpv : k = Keyword.provoke
-    · subst hpv
-      have h1 : expandKwTrigStep #[] Keyword.provoke = #[KeywordAbility.provokeTrigger] := rfl
-      have hc1 : KeywordAbility.provokeCount #[Keyword.provoke] = 1 := rfl
-      rw [h1, hc1]
-      apply Array.ext'
-      rw [Array.toList_append, Array.toList_filter, Array.toList_replicate, Array.toList_replicate,
-        Nat.add_comm 1, List.replicate_succ]
-      change List.filter KeywordAbility.isProvokeTrigger [KeywordAbility.provokeTrigger] ++ _ = _
-      rw [List.filter_cons, KeywordAbility.isProvokeTrigger_provokeTrigger]
-      rfl
-    · have h0 := expandKwTrigStep_filter_nonProvoke_empty k hpv
-      have hc0 : KeywordAbility.provokeCount #[k] = 0 := by
-        apply (KeywordAbility.provokeCount_eq_zero_iff _).mpr
-        apply Bool.eq_false_iff.mpr
-        intro hhas
-        have hmem := (KeywordAbility.hasProvoke_iff_mem #[k]).mp hhas
-        simp at hmem
-        exact hpv hmem.symm
-      rw [h0, hc0, Nat.zero_add, Array.empty_append]
+      Array.replicate (KeywordAbility.provokeCount ks) KeywordAbility.provokeTrigger :=
+  expandedKeywordTriggers_filter_of_singleton (.mechanic .provoke)
+    KeywordAbility.provokeTrigger KeywordAbility.isProvokeTrigger rfl
+    KeywordAbility.isProvokeTrigger_provokeTrigger expandKwTrigStep_filter_nonProvoke_empty ks
 
 /-- CR 702.39a: If `Keyword.provoke ∈ ks`, then
 `KeywordAbility.provokeTrigger ∈ expandedKeywordTriggers ks`. -/

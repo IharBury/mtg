@@ -155,8 +155,8 @@ namespace SimpleKeyword
 theorem prowess_oracleName : SimpleKeyword.prowess.oracleName = "prowess" := rfl
 
 /-- CR 702.108a: `SimpleKeyword.prowess` belongs to `SimpleKeyword.all`. -/
-theorem prowess_mem_all : SimpleKeyword.prowess ∈ SimpleKeyword.all := by
-  simp [SimpleKeyword.all]
+theorem prowess_mem_all : SimpleKeyword.prowess ∈ SimpleKeyword.all :=
+  SimpleKeyword.mem_all .prowess
 
 /-- CR 702.108a: `SimpleKeyword.ofName?` parses `"prowess"` to `some .prowess`. -/
 theorem prowess_ofName? : SimpleKeyword.ofName? "prowess" = some .prowess := by
