@@ -1405,7 +1405,7 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws and library rearrangements that `viewer` is not allowed to see
-(CR 401.2, 402.3, 103.5, 701.22). Other log lines are public. -/
+(CR 401.2, 402.3, 103.5, 701.22, 701.25, 701.29, 724.4). Other log lines are public. -/
 def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
   Id.run do
     for pl in g.players do
@@ -1413,11 +1413,19 @@ def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
         let drawPrefix := s!"{pl.name} draws "
         if line.startsWith drawPrefix then
           return s!"{pl.name} draws a card"
+      if !canSeeScry g (some viewer) pl.id then
         let putsPrefix := s!"{pl.name} puts "
-        if line.startsWith putsPrefix && line.endsWith " on the bottom of their library" then
-          return s!"{pl.name} puts a card on the bottom of their library"
-        if line.startsWith putsPrefix && line.endsWith " on top of their library" then
-          return s!"{pl.name} puts a card on top of their library"
+        if line.startsWith putsPrefix then
+          if line.endsWith " on the bottom of their library" then
+            return s!"{pl.name} puts a card on the bottom of their library"
+          if line.endsWith " on top of their library" then
+            return s!"{pl.name} puts a card on top of their library"
+          for opp in g.players do
+            if opp.id != pl.id then
+              if line.endsWith s!" on the bottom of {opp.name}'s library" then
+                return s!"{pl.name} puts a card on the bottom of {opp.name}'s library"
+              if line.endsWith s!" on top of {opp.name}'s library" then
+                return s!"{pl.name} puts a card on top of {opp.name}'s library"
     return line
 
 /-- New log lines starting at `startIdx`, optionally redacted for `viewer`. -/
