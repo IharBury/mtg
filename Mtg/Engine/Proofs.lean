@@ -87,6 +87,8 @@ import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesJumpStartLayer6
 import Mtg.Engine.Proofs.RulesJumpStart
 import Mtg.Engine.Proofs.RulesLivingMetal
+import Mtg.Engine.Proofs.RulesMeleeLayer6
+import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
 import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous
