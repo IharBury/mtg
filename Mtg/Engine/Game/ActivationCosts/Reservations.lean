@@ -229,7 +229,7 @@ def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
       let tail := remIds.extract (i + 1) remIds.size
       let bag : Array (CounterKind × Nat) :=
         match g.findObject? tid with
-        | some o => o.status.toCounterBag
+        | some o => o.status.toCounterBag.filter (fun (k, _) => !g.cantRemoveCounterFrom o k)
         | none => #[]
       let remBag := bag.filterMap fun (k, n) =>
         let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
@@ -277,9 +277,19 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
   | .removeCounters _ kind? .self =>
-    perm && sourceId == some o.id && matchingCounterCount o kind? > 0
+    let remCnt :=
+      match kind? with
+      | some k => if g.cantRemoveCounterFrom o k then 0 else o.status.counterCount k
+      | none => o.status.toCounterBag.foldl (fun acc (k, n) =>
+          if g.cantRemoveCounterFrom o k then acc else acc + n) 0
+    perm && sourceId == some o.id && remCnt > 0
   | .removeCounters _ kind? (.filter pred) =>
-    perm && EvalExpr.evalObjectPred g env (.live o) pred && matchingCounterCount o kind? > 0
+    let remCnt :=
+      match kind? with
+      | some k => if g.cantRemoveCounterFrom o k then 0 else o.status.counterCount k
+      | none => o.status.toCounterBag.foldl (fun acc (k, n) =>
+          if g.cantRemoveCounterFrom o k then acc else acc + n) 0
+    perm && EvalExpr.evalObjectPred g env (.live o) pred && remCnt > 0
   | .tapObjects _ pred =>
     perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
   | .blight _ =>

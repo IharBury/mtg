@@ -2409,5 +2409,78 @@ def revealFaceDownForetold (g : Game) (owner? : Option PlayerId := none)
       if ids.isEmpty then acc
       else acc.record (GameEvent.revealed acc.turnNumber pl.id ids (cause := some cause))) g1
 
+/-- CR 701.32a / 314.2 / 904.6: Set the command-zone scheme `schemeId` in motion under
+`p`'s control. Turns `schemeId` face up in `.command` (assigning `controller := some p`),
+emits `PlayerEvent.schemeSetInMotion`, and logs the action inside a trigger-checked batch.
+Works both when turning a face-down scheme face up and when setting an already face-up
+non-ongoing scheme in motion again (e.g., *My Laughter Echoes*, Gatherer ruling 9224). -/
+def setSchemeInMotion (g : Game) (p : PlayerId) (schemeId : ObjectId)
+    (cause : Option EventCause := none) : Game :=
+  match g.findObject? schemeId with
+  | some o =>
+    if o.zone == .command && (g.baseCard o).types.contains .scheme then
+      let ongoing := o.printed.hasSupertype .ongoing
+      let c := cause.getD (.oneShotEffect none (some schemeId) (some p))
+      g.withBatch (some c) fun g0 =>
+        let g1 := g0.change (.object schemeId (.faceDown false))
+        let g2 := g1.record (GameEvent.schemeSetInMotion g1.turnNumber p schemeId ongoing (cause := some c))
+        g2.logMsg s!"{g2.playerName p} sets {o.printed.name} in motion"
+    else g
+  | none => g
+
+/-- CR 701.32a / 614.1a / 904.6: Set the next face-down scheme(s) owned by `p` in `.command`
+in motion. If an active `.setSchemeMultiple p n` replacement (*Plots That Span Centuries*)
+applies, consumes that one-shot replacement and sets up to `n` face-down schemes in motion
+in one batch; otherwise sets the top (first) face-down scheme in motion. Returns the
+updated game and the IDs of schemes set in motion. -/
+def setTopSchemeInMotion (g : Game) (p : PlayerId)
+    (cause : Option EventCause := none) : Game × Array ObjectId :=
+  let faceDownSchemes := (g.zoneObjects .command).filter fun o =>
+    o.owner == p && o.status.faceDown && (g.baseCard o).types.contains .scheme
+  if faceDownSchemes.isEmpty then (g, #[])
+  else
+    let multRepl? : Option (EffectId × ContinuousEffectSpec × Nat) :=
+      g.activeEffects.findSome? fun (eid, eff) =>
+        match eff with
+        | .replacement r d =>
+          if g.durationActive d then
+            match r.kind with
+            | .setSchemeMultiple q n => if q == p then some (eid, eff, n) else none
+            | _ => none
+          else none
+        | _ => none
+    let count := match multRepl? with | some (_, _, n) => n | none => 1
+    let toSet := faceDownSchemes.extract 0 (min count faceDownSchemes.size)
+    let c := cause.getD (.oneShotEffect none (toSet[0]?.map (·.id)) (some p))
+    g.withBatchReturn (some c) fun g0 =>
+      let g1 :=
+        match multRepl? with
+        | some (eid, eff, _) =>
+          g0.record (GameEvent.effectExpired g0.turnNumber eid (some eff) (cause := c))
+        | none => g0
+      let g2 := toSet.foldl (fun acc o =>
+        let ongoing := o.printed.hasSupertype .ongoing
+        let acc0 := acc.change (.object o.id (.faceDown false))
+        let acc1 := acc0.record (GameEvent.schemeSetInMotion acc0.turnNumber p o.id ongoing (cause := some c))
+        acc1.logMsg s!"{acc1.playerName p} sets {o.printed.name} in motion") g1
+      (g2, toSet.map (·.id))
+
+/-- CR 701.33a / 314.5: Abandon the face-up command-zone scheme `schemeId`. Turns it face
+down in `.command`, emits `PlayerEvent.schemeAbandoned`, and logs the action. Returns
+`(g, false)` if `schemeId` is not a face-up scheme in `.command` (so `"If you do"` clauses
+do not trigger when the scheme was already abandoned). -/
+def abandonScheme (g : Game) (p : PlayerId) (schemeId : ObjectId)
+    (cause : Option EventCause := none) : Game × Bool :=
+  match g.findObject? schemeId with
+  | some o =>
+    if o.zone == .command && !o.status.faceDown && (g.baseCard o).types.contains .scheme then
+      let c := cause.getD (.oneShotEffect none (some schemeId) (some p))
+      g.withBatchReturn (some c) fun g0 =>
+        let g1 := g0.change (.object schemeId (.faceDown true))
+        let g2 := g1.record (GameEvent.schemeAbandoned g1.turnNumber p schemeId (cause := some c))
+        (g2.logMsg s!"{g2.playerName p} abandons {o.printed.name}", true)
+    else (g, false)
+  | none => (g, false)
+
 end Game
 end Mtg.Engine

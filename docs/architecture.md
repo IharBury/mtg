@@ -217,6 +217,6 @@ Every change is verified against three gates across both `ubuntu-latest` and `wi
 
 The following CR subsystems are intentionally left unmodeled as gameplay rules today, though the AST and event model preserve algebraic slots for future additions (see [`event-architecture.md`](./event-architecture.md)):
 
-- The Initiative (CR 727), Attractions (CR 701.52 / 703.4g), Archenemy schemes (CR 703.4e), stickers, and planeswalking (CR 603.10g)
+- The Initiative (CR 727), Attractions (CR 701.52 / 703.4g), Archenemy 1vN variant setup & precombat-main turn-based scheme turning (CR 703.4e / 904; individual command-zone schemes, `Game.setSchemeInMotion` / `Game.abandonScheme`, and scheme static/triggered abilities are modeled), stickers, and planeswalking (CR 603.10g)
 - Disguise (CR 702.168) and cloak (Morph CR 702.37, manifest CR 701.40, and face-down permanents CR 708 are modeled)
 - Active day/night transitions (CR 502.2 / 703.4b / 732.2; `Game.isNight` exists, daybound cards inspect it, and [`TurnEvent.dayNightChanged`](../Mtg/Engine/Game/Event/Rules.lean) / [`TurnBasedAction.dayNightCheck`](../Mtg/Engine/Game/Object.lean) reserve its slot)

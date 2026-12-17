@@ -376,7 +376,7 @@ inductive TriggerPattern where
   /-- CR 709.5i: A player matching `who` fully unlocks a Room (unlocking a door while the other
   door is already unlocked, or unlocking both simultaneously; Eerie). -/
   | fullyUnlockRoom (who : PlayerFilter := .you)
-  /-- CR 701.25 / 904: A player sets this scheme (when `thisScheme`) or any (non-ongoing when
+  /-- CR 701.32 / 904: A player sets this scheme (when `thisScheme`) or any (non-ongoing when
   `nonOngoingOnly`) scheme in motion (DSC Archenemy schemes). -/
   | setSchemeInMotion (thisScheme : Bool := true) (nonOngoingOnly : Bool := false)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event

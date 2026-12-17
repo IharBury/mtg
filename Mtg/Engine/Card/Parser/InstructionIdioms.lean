@@ -4324,6 +4324,20 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
             .noop)
         return some { ctx := ctx4, steps := steps.push (none, body), idx := idx + 3 }
 
+  -- 13. `I Am Duskmourn`: `"you may cast a spell from your hand without paying its mana cost. If you do, abandon this scheme."`
+  if sLow == "you may cast a spell from your hand without paying its mana cost" ||
+      sLow == "you may cast up to 1 of card in your hand now without paying their mana costs" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you do, abandon this scheme" then
+        let (vCast, ctx1) := ctx.allocVar
+        let castI : Instruction := .stack (.mayCastOrPlay
+          (.inZones (.handOf .you) .anyObject)
+          { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, maxCasts? := some 1 })
+        let body : Instruction := .bind vCast castI
+          (.ifCond (.stepSucceeded vCast) (.player (.schemeAction true)) .noop)
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
   return none
 
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence

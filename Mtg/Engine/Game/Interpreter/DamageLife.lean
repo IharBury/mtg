@@ -680,36 +680,26 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
         | _, _ => g
     | _, _ => g
   | .redistribute =>
-    -- You Live Only Because I Will It: redistribute any number of life totals among living players.
-    -- Assign the highest living life total to controller if an opponent has more life (swapping with that opponent).
-    let living := g.players.filter (fun pl => g.stillInGame pl.id)
-    match g.findPlayer? ctx.controller with
-    | none => g
-    | some ctrlPl =>
-      let bestOpp? : Option Player :=
-        living.foldl (fun best pl =>
-          if pl.id == ctx.controller then best
-          else match best with
-            | none => if pl.life > ctrlPl.life then some pl else none
-            | some b => if pl.life > b.life then some pl else some b) none
-      match bestOpp? with
-      | none => g
-      | some oppPl =>
-        let lifeA := ctrlPl.life
-        let lifeB := oppPl.life
-        let blockedA :=
-          (g.playerLifeTotalCantChange ctrlPl.id && lifeB != lifeA) ||
-          (lifeB > lifeA && g.playerCantGainLife ctrlPl.id) ||
-          (lifeB < lifeA && g.playerCantLoseLife ctrlPl.id)
-        let blockedB :=
-          (g.playerLifeTotalCantChange oppPl.id && lifeA != lifeB) ||
-          (lifeA > lifeB && g.playerCantGainLife oppPl.id) ||
-          (lifeA < lifeB && g.playerCantLoseLife oppPl.id)
-        if blockedA || blockedB then g
-        else
-          g.withBatch (some cause) fun g =>
-            let g := g.setLife ctrlPl.id lifeB s!"{ctrlPl.name}'s life total becomes {lifeB}" (cause := some cause)
-            g.setLife oppPl.id lifeA s!"{oppPl.name}'s life total becomes {lifeA}" (cause := some cause)
+    -- CR 119.5 / Gatherer rulings 9104, 9193, 9216 (You Live Only Because I Will It):
+    -- interactively assign a permutation of living players'/teams' life totals (any subset of
+    -- affected players or teams may swap or cycle totals; unaffected players keep their own total,
+    -- each shared-life team is redistributed as a single life total, and each affected player/team
+    -- gains or loses the difference with replacement effects and triggers applying).
+    let living := g.players.foldl (fun acc pl =>
+      if !g.stillInGame pl.id then acc
+      else if acc.any (fun q => g.areTeammates q.id pl.id) then acc
+      else acc.push pl) #[]
+    if h2 : 2 ≤ living.size then
+      if !g.stillInGame ctx.controller then g
+      else
+        let available := living.map (fun pl => (pl.id, pl.life))
+        let targets := living.map (·.id)
+        let firstTgt := targets[0]'(by simp [targets]; omega)
+        let restTgts := targets.extract 1 targets.size
+        g.beginResolutionChoice ctx.controller
+          (.chooseOption (.redistributeLife firstTgt available restTgts #[] cause))
+          s!"{g.playerName ctx.controller} chooses which life total {g.playerName firstTgt} gets"
+    else g
 
 /-! ### Action Family 7: `turn` -/
 

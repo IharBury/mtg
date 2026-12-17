@@ -405,7 +405,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
-  | .player (.manifestedDread ..) =>
+  | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
@@ -2066,7 +2066,7 @@ private theorem mem_battlefieldAndEmblems_of_mem_battlefield_bc (g : Game) (src 
     rw [← Array.foldl_toList]
     suffices ∀ (xs : List GameObject) (acc : Array GameObject),
         src ∈ acc →
-        src ∈ xs.foldl (fun acc o => if (g.baseCard o).types.isEmpty then acc.push o else acc) acc from
+        src ∈ xs.foldl (fun acc o => if Game.isCommandActiveCard o (g.baseCard o) then acc.push o else acc) acc from
       this (g.zoneObjects .command).toList g.battlefield hbf
     intro xs
     induction xs with
@@ -2080,7 +2080,7 @@ private theorem mem_battlefieldAndEmblems_of_mem_battlefield_bc (g : Game) (src 
       · exact hacc
 
 private theorem mem_battlefieldAndEmblems_of_mem_command_emblem_bc (g : Game) (src : GameObject)
-    (hcmd : src ∈ g.zoneObjects .command) (hemb : (g.baseCard src).types.isEmpty = true) :
+    (hcmd : src ∈ g.zoneObjects .command) (hemb : Game.isCommandActiveCard src (g.baseCard src) = true) :
     src ∈ g.battlefieldAndEmblems := by
   unfold Game.battlefieldAndEmblems
   have hne : (g.zoneObjects .command).isEmpty = false := by
@@ -2092,7 +2092,7 @@ private theorem mem_battlefieldAndEmblems_of_mem_command_emblem_bc (g : Game) (s
   rw [← Array.foldl_toList]
   have hkeep : ∀ (xs : List GameObject) (acc : Array GameObject),
       src ∈ acc →
-      src ∈ xs.foldl (fun acc o => if (g.baseCard o).types.isEmpty then acc.push o else acc) acc := by
+      src ∈ xs.foldl (fun acc o => if Game.isCommandActiveCard o (g.baseCard o) then acc.push o else acc) acc := by
     intro xs
     induction xs with
     | nil => intro _ h; exact h
@@ -2105,7 +2105,7 @@ private theorem mem_battlefieldAndEmblems_of_mem_command_emblem_bc (g : Game) (s
       · exact hacc
   suffices ∀ (xs : List GameObject) (acc : Array GameObject),
       src ∈ xs →
-      src ∈ xs.foldl (fun acc o => if (g.baseCard o).types.isEmpty then acc.push o else acc) acc from
+      src ∈ xs.foldl (fun acc o => if Game.isCommandActiveCard o (g.baseCard o) then acc.push o else acc) acc from
     this (g.zoneObjects .command).toList g.battlefield (Array.mem_toList_iff.mpr hcmd)
   intro xs
   induction xs with
@@ -2201,7 +2201,7 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
         · simp
       have hcmd : (g.zoneObjects .command).any (fun src =>
           !src.printed.staticAbilities.isEmpty &&
-            src.printed.types.isEmpty &&
+            Game.isCommandActiveCard src src.printed &&
             src.printed.staticAbilities.any fun ab =>
               if o.isOnBattlefield then
                 pred ab || staticTransitivelyGrants pred 3 ab
@@ -2211,17 +2211,20 @@ theorem snapshotPT_battleCry_layer7c_7d (g : Game) (o : GameObject)
         rw [← Array.any_toList]
         simp only [List.any_eq_false]
         intro src hsrc
-        by_cases hty : src.printed.types.isEmpty = true
+        by_cases hty : Game.isCommandActiveCard src src.printed = true
         · have hsrcCmd : src ∈ g.zoneObjects .command := Array.mem_toList_iff.mp hsrc
-          have hbcSrc : (g.baseCard src).types.isEmpty = true := by
-            unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked
-            have hz := zone_eq_command_of_mem_zoneObjects_command_bc g src hsrcCmd
-            have hnotFd : (src.status.faceDown && (src.zone == .battlefield || src.zone == .stack)) = false := by
-              rw [hz]
-              cases src.status.faceDown <;> rfl
-            simp only [hnotFd, Bool.false_eq_true, ↓reduceIte]
-            have hcmdNeBf : (Zone.command == Zone.battlefield) = false := rfl
-            cases src.isLkiSnapshot <;> simp [hz, hcmdNeBf, hnoCopy, hty]
+          have hbcSrc : Game.isCommandActiveCard src (g.baseCard src) = true := by
+            have hbcEq : g.baseCard src = src.printed := by
+              unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked
+              have hz := zone_eq_command_of_mem_zoneObjects_command_bc g src hsrcCmd
+              have hnotFd : (src.status.faceDown && (src.zone == .battlefield || src.zone == .stack)) = false := by
+                rw [hz]
+                cases src.status.faceDown <;> rfl
+              simp only [hnotFd, Bool.false_eq_true, ↓reduceIte]
+              have hcmdNeBf : (Zone.command == Zone.battlefield) = false := rfl
+              cases src.isLkiSnapshot <;> simp [hz, hcmdNeBf, hnoCopy]
+            rw [hbcEq]
+            exact hty
           have hmem := mem_battlefieldAndEmblems_of_mem_command_emblem_bc g src hsrcCmd hbcSrc
           have ⟨hpr, _, _, _⟩ := hnoBfStatic src hmem
           simp [hpr]

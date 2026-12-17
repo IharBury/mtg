@@ -224,7 +224,7 @@ def hasActiveBasicLandSetEffect (g : Game) (ls? : Option LayerSummary := none) :
       !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsBasicLandSet 3)) ||
   (g.zoneObjects .command).any (fun src =>
     !src.printed.staticAbilities.isEmpty &&
-      (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+      isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
       src.printed.staticAbilities.any (staticIsBasicLandSet 3))
 
 private def cmpOpEvalL4 : CmpOp → Int → Int → Bool
@@ -844,7 +844,7 @@ battlefield permanent `o`. -/
       pending := collectSource pending o true false
     for src in cmds do
       if !src.printed.staticAbilities.isEmpty &&
-          (if hasCopy then g.baseCard src else src.printed).types.isEmpty then
+          isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) then
         pending := collectSource pending src false true
     -- 2. Active `.layered sc (.types ...)` continuous effects.
     if ls.hasType then
@@ -976,7 +976,7 @@ def hasAnyL4StaticMatching (g : Game) (o : GameObject)
     let cmds := g.zoneObjects .command
     for src in cmds do
       if !src.printed.staticAbilities.isEmpty &&
-          (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+          isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
           src.printed.staticAbilities.any (fun
             | .continuous _ sc mod =>
               modPred mod && (sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)

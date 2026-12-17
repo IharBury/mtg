@@ -1299,8 +1299,12 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if rest != remaining || chosenBottom' != chosenBottom then
       (g, .resolutionChoice q (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
     else (g, pending)
-  | .muldrothaType .. | .emergeCost .. | .spliceCards .. | .freerunningCost .. =>
+  | .muldrothaType .. | .auguryType .. | .emergeCost .. | .spliceCards .. | .freerunningCost .. =>
     if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
+  | .redistributeLife tgtP avail remTgts _ _ =>
+    if q == p || tgtP == p || remTgts.contains p || avail.any (·.1 == p) then
       (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
   | .madnessCost cardId _ owner cause =>
@@ -1341,7 +1345,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .fatesealOpponent .. | .clashPlacement ..
-  | .muldrothaType .. | .endure ..
+  | .muldrothaType .. | .auguryType .. | .redistributeLife .. | .endure ..
   | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 

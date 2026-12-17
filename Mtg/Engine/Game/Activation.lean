@@ -146,6 +146,8 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       if let some k := ab.cost.netLoyaltyDelta 0 then
         if k < 0 && (o.status.loyaltyCounters : Int) < -k then
           throw s!"{g.name o} doesn't have {-k} loyalty counters to remove (CR 606.4)"
+        if k < 0 && g.cantRemoveCounterFrom o .loyalty then
+          throw s!"loyalty counters can't be removed from {g.name o}"
   let tapSelfCount : Nat := ab.cost.items.foldl (fun acc item => if item == .tapSelf then acc + 1 else acc) 0
   if tapSelfCount > 1 then
     throw s!"{g.name o} can't be tapped more than once to pay a single cost (CR 118.3)"
@@ -161,21 +163,23 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
   if ab.cost.sacrificeAnotherCreatureOrArtifact &&
       (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
     throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"
-  if ab.cost.removeStoryCounter && o.status.story == 0 then
-    throw s!"{g.name o} doesn't have a story counter to remove"
-  if ab.cost.removeIndestructibleCounter && o.status.indestructibleCounters == 0 then
-    throw s!"{g.name o} doesn't have an indestructible counter to remove"
-  if ab.cost.removesCounterFromSelf .charge && o.status.charge == 0 then
-    throw s!"{g.name o} doesn't have a charge counter to remove"
+  if ab.cost.removeStoryCounter && (o.status.story == 0 || g.cantRemoveCounterFrom o .story) then
+    throw s!"{g.name o} doesn't have a removable story counter"
+  if ab.cost.removeIndestructibleCounter && (o.status.indestructibleCounters == 0 || g.cantRemoveCounterFrom o .indestructible) then
+    throw s!"{g.name o} doesn't have a removable indestructible counter"
+  if ab.cost.removesCounterFromSelf .charge && (o.status.charge == 0 || g.cantRemoveCounterFrom o .charge) then
+    throw s!"{g.name o} doesn't have a removable charge counter"
   for (k, n) in ab.cost.otherSelfCounterRemovals do
     if o.status.counterCount k < n then
       throw s!"{g.name o} doesn't have {k.countersPhrase n} to remove"
+    if n > 0 && g.cantRemoveCounterFrom o k then
+      throw s!"{k.oracleName} counters can't be removed from {g.name o}"
   let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
     match item with
     | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
     | _ => acc) 0
-  if fixedPlusOnes > 0 && o.status.plusOnePlusOne < fixedPlusOnes then
-    throw s!"{g.name o} doesn't have {fixedPlusOnes} +1/+1 counters to remove"
+  if fixedPlusOnes > 0 && (o.status.plusOnePlusOne < fixedPlusOnes || g.cantRemoveCounterFrom o .plusOnePlusOne) then
+    throw s!"{g.name o} doesn't have {fixedPlusOnes} removable +1/+1 counters"
   if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && o.status.tapped then
     throw s!"{g.name o} is already tapped"
   if !g.canPayLife p ab.cost.payLife then

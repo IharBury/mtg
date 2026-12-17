@@ -327,7 +327,7 @@ private def maskAddRuleSpecTr (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
-  | .player (.manifestedDread ..) =>
+  | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m

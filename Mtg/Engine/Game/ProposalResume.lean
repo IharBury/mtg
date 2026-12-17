@@ -1817,6 +1817,36 @@ private def ProposalStage.rank : ProposalStage → Nat
   let openP := openProposalWindowPrompt g prop? beginCastingLog?
   let ensureStored (g : Game) : Game :=
     if prop?.isSome then g.change (.proposedSpell (some prop)) else g
+  let (g, prop, prop?, earlyStopAug?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
+    if prop.augurySlotAnnounced then (g, prop, prop?, none)
+    else
+      let filtered := prop.auguryCandidates.filter fun (slotId, _) => !g.optionalOnceUsedThisTurn slotId
+      if filtered.isEmpty then
+        (g, prop, prop?, some ((ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+          (extraLog := some s!"{pName} has already cast a spell of that card type this turn (Aminatou's Augury)")))
+      else if h1 : filtered.size = 1 then
+        let chosen := filtered[0]'(by omega)
+        let prop' : ProposedSpell :=
+          { prop with
+            augurySlot? := some chosen.1
+            augurySlotAnnounced := true
+            auguryCandidates := #[] }
+        let g' :=
+          if prop?.isSome then g
+          else g.changes #[
+            .proposal (.augurySlot (some chosen.1)),
+            .proposal (.augurySlotAnnounced true),
+            .proposal (.auguryCandidates #[])]
+        (g', prop', if prop?.isSome then some prop' else none, none)
+      else
+        (g, prop, prop?, some (openP (.resolutionChoice p (.chooseOption (.auguryType filtered)))
+          s!"{pName} must choose which nonland card type to cast {face.name} as"))
+  match earlyStopAug? with
+  | some doneG => doneG
+  | none =>
+  let openP := openProposalWindowPrompt g prop? beginCastingLog?
+  let ensureStored (g : Game) : Game :=
+    if prop?.isSome then g.change (.proposedSpell (some prop)) else g
   let (g, prop, prop?, earlyStop2?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if !prop.additionalSacrificeAnnounced &&
         (match g.mandatorySacrificeSpecFor? spell face with
@@ -2441,6 +2471,20 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         else none
     let needsDiscardCard := spec.needsDiscardCard || mandDiscard?.isSome
     let discardCardPred? := spec.discardCardPred? <|> mandDiscard?.join
+    let (augurySlot?, augurySlotAnnounced, auguryCandidates) :
+        Option ObjectId × Bool × Array (ObjectId × CardType) :=
+      match spec.origPerm.bind (·.onePerNonlandCardTypeGroup?) with
+      | none => (none, true, #[])
+      | some base =>
+        let openSlots : Array (ObjectId × CardType) :=
+          (g.types spellObj).foldl (fun acc ct =>
+            let sid : ObjectId := ⟨base + Game.cardTypeSlotOffset ct⟩
+            if ct != .land && !g.optionalOnceUsedThisTurn sid && !acc.any (·.2 == ct) then
+              acc.push (sid, ct)
+            else acc) #[]
+        if openSlots.isEmpty then (none, true, #[])
+        else if h1 : openSlots.size = 1 then (some (openSlots[0]'(by omega)).1, true, #[])
+        else (none, false, openSlots)
     let prop : ProposedSpell := {
       caster := p
       cost
@@ -2462,6 +2506,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       muldrothaSlot? := spec.muldrothaSlot?
       muldrothaSlotAnnounced := spec.muldrothaSlotAnnounced
       muldrothaCandidates := spec.muldrothaCandidates
+      augurySlot?
+      augurySlotAnnounced
+      auguryCandidates
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?

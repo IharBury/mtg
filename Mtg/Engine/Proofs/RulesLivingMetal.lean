@@ -1471,7 +1471,7 @@ private theorem hasActiveBasicLandSetEffect_false_of_no_statics (g : Game)
     · simp [hst]
   have h2 : (g.zoneObjects .command).any (fun src =>
       !src.printed.staticAbilities.isEmpty &&
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+        Game.isCommandActiveCard src (if g.layerSummary.hasCopy then g.baseCard src else src.printed) &&
         src.printed.staticAbilities.any (staticIsBasicLandSet 3)) = false := by
     rw [← Array.any_toList, List.any_eq_false]
     intro src hsrc

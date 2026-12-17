@@ -262,7 +262,7 @@ structure BatchEventMask where
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
-  | .player (.manifestedDread ..) =>
+  | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
@@ -2064,7 +2064,26 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     let castHits := matchCastAndTargetPattern pre post batch src srcCtrl
       (.castSpell whoFilter cardPred) ab.limit matchCtx? (preferSpellCause := triggerTargetsSpellCause ab)
     applyBatchGrouping ab.grouping (landHits ++ castHits)
-  | .setSchemeInMotion _ _ => #[]
+  | .setSchemeInMotion thisScheme nonOngoingOnly =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.player (.schemeSetInMotion actor sid isOngoing)) := e.change then
+          if actor == srcCtrl then
+            let schemeOk :=
+              if thisScheme then sid == src.id
+              else if nonOngoingOnly then !isOngoing
+              else true
+            if schemeOk then
+              out := out.push {
+                eventIdx := ei
+                cause := post.findObject? sid
+                causeController := some actor
+                groupSourceId? := some sid
+              }
+      return out
+    applyBatchGrouping ab.grouping hits
   | .gainCardAdvantage whoFilter =>
     let hits : Array TriggerMatchPayload := Id.run do
       let mut out : Array TriggerMatchPayload := #[]

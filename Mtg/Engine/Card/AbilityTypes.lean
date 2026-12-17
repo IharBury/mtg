@@ -1075,7 +1075,8 @@ inductive LifeOp where
   | exchangeWithToughness (who : PlayerExpr) (obj : ObjectExpr)
   /-- CR 701.12c / 119.7–119.8: Exchange life totals between `a` and `b` (e.g. Mister Negative). -/
   | exchangePlayers (a b : PlayerExpr)
-  /-- CR 701.12c / 119.7: Redistribute any number of life totals among players (e.g. You Live Only Because I Will It). -/
+  /-- CR 119.5 / Gatherer ruling 9193: Redistribute any number of players' life totals
+  (each affected player gains or loses the difference; e.g. You Live Only Because I Will It). -/
   | redistribute
 deriving Inhabited, BEq, HasTextChange
 
@@ -1499,7 +1500,7 @@ inductive PlayerOp where
   players who did neither are bound into `stepSecondaryPlayers` (Osseous Sticktwister). -/
   | eachMayDiscardOrSacrifice (players : PlayerFilter := .opponent)
       (cardPred : ObjectPred := .anyObject) (permPred : ObjectPred := .anyObject)
-  /-- CR 701.25 / 701.33 / 904: Archenemy scheme action (`abandonSelf = true` abandons this ongoing
+  /-- CR 701.32 / 701.33 / 904: Archenemy scheme action (`abandonSelf = true` abandons this ongoing
   scheme; `abandonSelf = false` sets the triggering scheme in motion again, e.g. My Laughter Echoes). -/
   | schemeAction (abandonSelf : Bool := true)
   /-- For each card type among objects evaluated from `cardTypeSource`, controller may put a

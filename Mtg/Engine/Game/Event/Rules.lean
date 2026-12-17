@@ -134,7 +134,7 @@ inductive LossReason where
 deriving DecidableEq, Inhabited, BEq
 
 /-- Player-level actions that don't mutate a single object's zone, status, life,
-or damage (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
+or damage (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.32–34, 701.54, 702.131, 726, 800.4a). -/
 inductive PlayerEvent where
   /-- `player` added `units` of mana to their mana pool (CR 106.4). -/
   | manaAdded (player : PlayerId) (units : Array ManaUnit)
@@ -209,6 +209,12 @@ inductive PlayerEvent where
   /-- `player` manifested dread (CR 701.62). Fires even if 0 or 1 cards were in library. -/
   | manifestedDread (player : PlayerId) (manifestedId : Option ObjectId := none)
       (graveyardId : Option ObjectId := none)
+  /-- `player` set command-zone scheme `schemeId` in motion (CR 701.32a / 314.2 / 904.6).
+  Turns `schemeId` face up in `.command` and assigns `player` as its controller. -/
+  | schemeSetInMotion (player : PlayerId) (schemeId : ObjectId) (ongoing : Bool := false)
+  /-- `player` abandoned face-up command-zone scheme `schemeId` (CR 701.33a / 314.5).
+  Turns `schemeId` face down in `.command`. -/
+  | schemeAbandoned (player : PlayerId) (schemeId : ObjectId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/

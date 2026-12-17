@@ -364,6 +364,14 @@ structure ProposedSpell where
   muldrothaSlotAnnounced : Bool := true
   /-- Available `(muldrothaId, cardType)` slots captured at proposal entry when casting via Muldrotha. -/
   muldrothaCandidates : Array (ObjectId × CardType) := #[]
+  /-- Chosen `(slotId)` when casting a spell via a one-per-nonland-card-type permission
+  (`Aminatou's Augury`, Gatherer ruling 9024). -/
+  augurySlot? : Option ObjectId := none
+  /-- Whether the one-per-nonland-card-type slot choice has been announced (`Aminatou's Augury`). -/
+  augurySlotAnnounced : Bool := true
+  /-- Available `(slotId, cardType)` slots captured at proposal entry when casting via
+  a one-per-nonland-card-type permission (`Aminatou's Augury`). -/
+  auguryCandidates : Array (ObjectId × CardType) := #[]
   /-- Maximum generic mana in the total cost payable by tapping artifacts/creatures via Waterbend (CR 701.67a). -/
   waterbendGenericCap : Nat := 0
   /-- True when a waterbend cost is part of this spell or ability's total cost (so paying emits `.bent .waterbend`). -/

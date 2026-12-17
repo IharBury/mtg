@@ -3396,10 +3396,25 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, none, #[.ext (.eachMayDiscardOrSacrificeStep cardPred permPred opps 0 #[] cause)])
   | .schemeAction abandonSelf =>
     if abandonSelf then
-      let srcName := g.effectSourceName ctx.sourceId
-      (g.logMsg s!"{g.playerName ctx.controller} abandons {srcName}", some { succeeded := true }, #[])
+      match ctx.sourceId with
+      | some sid =>
+        let (g', ok) := g.abandonScheme ctx.controller sid (cause := some cause)
+        (g', some { objects := if ok then #[sid] else #[], succeeded := ok }, #[])
+      | none =>
+        (g, some { succeeded := false }, #[])
     else
-      (g.logMsg s!"{g.playerName ctx.controller} sets a scheme in motion", some { succeeded := true }, #[])
+      match ctx.triggerSubjectId with
+      | some tid =>
+        let isScheme := (g.findObject? tid).any fun o =>
+          o.zone == .command && (g.baseCard o).types.contains .scheme
+        if isScheme then
+          let g' := g.setSchemeInMotion ctx.controller tid (cause := some cause)
+          (g', some { objects := #[tid], succeeded := true }, #[])
+        else
+          (g, some { succeeded := false }, #[])
+      | none =>
+        let (g', ids) := g.setTopSchemeInMotion ctx.controller (cause := some cause)
+        (g', some { objects := ids, succeeded := !ids.isEmpty }, #[])
   | .putOnePerCardTypeFromHand cardTypeSource =>
     let refObjs := resolveLiveObjects g env cardTypeSource
     let typesPresent : Array CardType := refObjs.foldl (fun acc o =>

@@ -311,14 +311,21 @@ def objectNames (g : Game) (o : GameObject) : Array String :=
         else #[]
       if primary.isEmpty then extra else #[primary] ++ extra
 
-/-- All phased-in battlefield permanents plus command-zone emblems (CR 114.4). -/
+/-- Whether a command-zone object `o` with base card `bc` functions as an active static/trigger
+source in the command zone: either an emblem (`bc.types.isEmpty`, CR 114.4) or a face-up
+Archenemy scheme (`!o.status.faceDown && bc.types.contains .scheme`, CR 314.2 / 314.5). -/
+@[inline] def isCommandActiveCard (o : GameObject) (bc : CardDef) : Bool :=
+  bc.types.isEmpty || (!o.status.faceDown && bc.types.contains .scheme)
+
+/-- All phased-in battlefield permanents plus active command-zone emblems (CR 114.4)
+and face-up Archenemy schemes (CR 314.2 / 314.5). -/
 def battlefieldAndEmblems (g : Game) : Array GameObject :=
   let bf := g.battlefield
   let cmds := g.zoneObjects .command
   if cmds.isEmpty then bf
   else
     cmds.foldl (fun acc o =>
-      if (g.baseCard o).types.isEmpty then acc.push o else acc) bf
+      if isCommandActiveCard o (g.baseCard o) then acc.push o else acc) bf
 
 /-- Latest Layer 3 `setName` override applying to `o`, if any (CR 613.1c, e.g. Honest Work). -/
 private def layer3SetName? (g : Game) (o : GameObject) : Option String :=

@@ -468,6 +468,9 @@ namespace Game
   | .fatesealOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0
   | .muldrothaType opts => if opts.isEmpty then .decline else .chooseMode 0
+  | .auguryType opts => if opts.isEmpty then .decline else .chooseMode 0
+  | .redistributeLife _ avail _ assigned _ =>
+    if avail.isEmpty && assigned.isEmpty then .decline else .chooseMode 0
   | .endure .. => .chooseMode 0
   | .madnessCost .. => .decline
   | .spliceCards .. => .decline

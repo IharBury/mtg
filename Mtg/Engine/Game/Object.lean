@@ -550,6 +550,7 @@ inductive ReplacementEffectKind where
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
+  | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -743,7 +744,10 @@ structure EventObject where
   phasedOut       : Bool                 := false
   faceDown        : Bool                 := false
   manifested      : Bool                 := false
-  /-- CR 708.2a: Face-down permanent is a colorless Forest land with no other types/abilities (e.g. Yedora, Grave Gardener). -/
+  /-- CR 708.2 / 305.6: Face-down permanent whose defining effect sets its copiable characteristics
+  to a colorless Forest land with no name or other types/abilities (with intrinsic `{T}: Add {G}`
+  per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
+  when an effect specifies no characteristics. -/
   faceDownForest  : Bool                 := false
   transformed     : Bool                 := false
   prepared        : Bool                 := false

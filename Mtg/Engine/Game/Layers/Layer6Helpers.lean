@@ -595,7 +595,7 @@ def extractNonBattlefieldSelfL6 (g : Game) (o : GameObject) (oCtrl : PlayerId)
     | .continuous (some cond) sc mod =>
       if cond == StaticAbility.condMaxSpeed && StaticAbility.isScopeSelf sc then
         let zk := o.zone.kind
-        let isEmblem := zk == .command && (g.baseCard o).types.isEmpty
+        let isEmblem := zk == .command && isCommandActiveCard o (g.baseCard o)
         let filteredMod? : Option ContinuousModification :=
           if isEmblem then some mod
           else filterModForNonBattlefieldZone zk mod
@@ -677,7 +677,7 @@ def hasPeerOrEmblemStaticLayer6 (g : Game) (target : GameObject)
           bc.staticAbilities.any (staticMayAffectTargetLayer6 src target pred)) ||
     (g.zoneObjects .command).any (fun src =>
       !src.printed.staticAbilities.isEmpty &&
-        (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+        isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
         src.printed.staticAbilities.any fun ab =>
           if target.isOnBattlefield then
             pred ab || staticTransitivelyGrants pred 3 ab

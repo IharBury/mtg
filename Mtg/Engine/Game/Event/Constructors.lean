@@ -683,5 +683,17 @@ def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEve
 def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause) : GameEvent :=
   rules turn (.player (.coinFlipped player heads)) cause
 
+/-- `player` set command-zone scheme `schemeId` in motion (CR 701.32a / 314.2 / 904.6). -/
+def schemeSetInMotion (turn : Nat) (player : PlayerId) (schemeId : ObjectId) (ongoing : Bool)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.schemeSetInMotion player schemeId ongoing))
+    (cause.getD (.oneShotEffect none (some schemeId) (some player)))
+
+/-- `player` abandoned face-up command-zone scheme `schemeId` (CR 701.33a / 314.5). -/
+def schemeAbandoned (turn : Nat) (player : PlayerId) (schemeId : ObjectId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.schemeAbandoned player schemeId))
+    (cause.getD (.oneShotEffect none (some schemeId) (some player)))
+
 end GameEvent
 end Mtg.Engine

@@ -554,11 +554,39 @@ private def testTwoManaEnchDsc : CardDef :=
     let f5 := g5.object! f.id
     forestOk && manaOk && g5.types f5 == #[.land] && g5.subtypes f5 == #[.forest]
 
-/-! ### Fear of Sleep Paralysis (9201) -/
+/-! ### Fear of Sleep Paralysis (9030, 9201, 9202) -/
+
+private def testMoveAnyCounterDsc : CardDef :=
+  fromOracle [
+    "Move Any Counter DSC Test",
+    "{U}",
+    "Sorcery",
+    "Move any number of counters from target permanent onto a second target permanent."
+  ]
+
+private def testMoveOneCounterDsc : CardDef :=
+  fromOracle [
+    "Move One Counter DSC Test",
+    "{U}",
+    "Sorcery",
+    "Move a counter from target creature onto a second target creature."
+  ]
+
+private def testUntapAndRemCostDsc : CardDef :=
+  fromOracle [
+    "Untap Cost Creature DSC Test",
+    "{1}{U}",
+    "Creature — Wizard",
+    "2/2",
+    "{Q}: Draw a card.",
+    "Remove a stun counter from this creature: Draw a card.",
+    "Remove a counter from a creature you control: Draw a card."
+  ]
 
 #guard
   -- 9201: While player 0 controls Fear of Sleep Paralysis, player 1's tapped creature with a stun
-  -- counter neither untaps NOR loses its stun counter during player 1's untap step.
+  -- counter neither untaps NOR loses its stun counter during player 1's untap step, and the game
+  -- log does NOT falsely report removing a stun counter!
   let g0 := addPermanent (addPermanent dscMain fearOfSleepParalysis ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
   let bear := namedPermanent g0 "Grizzly Bears"
   let g0 := { g0 with objects := g0.objects.map fun o =>
@@ -568,7 +596,52 @@ private def testTwoManaEnchDsc : CardDef :=
   let g1 := skipTo g0 .precombatMain 60
   let gNext := if g1.activePlayer == ⟨1⟩ then g1 else skipTo (passBoth g1) .precombatMain 60
   let bearAfter := gNext.object! bear.id
-  gNext.activePlayer == ⟨1⟩ && bearAfter.status.tapped && bearAfter.status.counterCount .stun == 1
+  gNext.activePlayer == ⟨1⟩ && bearAfter.status.tapped && bearAfter.status.counterCount .stun == 1 &&
+    !logContains gNext "A stun counter is removed" &&
+    logContains gNext "stun counter can't be removed"
+
+#guard
+  -- 9030: While player 0 controls Fear of Sleep Paralysis, moving counters (both `.moveCountersTo`
+  -- / "any number of counters" and `.moveOneAnyTo` / "a counter") off an opponent's creature with a
+  -- stun counter neither removes the stun counter from the source nor puts one on the destination!
+  let g0 := addPermanent (addPermanent (addPermanent dscMain fearOfSleepParalysis ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) grayOgre ⟨1⟩ ⟨1⟩
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let ogre := namedPermanent g0 "Gray Ogre"
+  let g0 := { g0 with objects := g0.objects.map fun o =>
+    if o.id == bear.id then
+      { o with status := { o.status with counters := o.status.counters.add .stun 1 } }
+    else o }
+  -- 1) Interactive "Move any number of counters from target permanent onto a second target permanent."
+  let gAny0 := withBlueMana (addToHand g0 testMoveAnyCounterDsc ⟨0⟩) ⟨0⟩ 1
+  let mvAny := handCardNamed gAny0 ⟨0⟩ "Move Any Counter DSC Test"
+  let gAny1 := mustApply (mustApply (mustApply (mustApply gAny0 ⟨0⟩ (.cast mvAny.id)) ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ (.target (.permanent ogre.id))) ⟨0⟩ .pay
+  let gAnyDone := Idle.settle gAny1 40
+  let anyBlocked := (gAnyDone.object! bear.id).status.counterCount .stun == 1 &&
+    (gAnyDone.object! ogre.id).status.counterCount .stun == 0
+  -- 2) Interactive "Move a counter from target creature onto a second target creature."
+  let gOne0 := withBlueMana (addToHand g0 testMoveOneCounterDsc ⟨0⟩) ⟨0⟩ 1
+  let mvOne := handCardNamed gOne0 ⟨0⟩ "Move One Counter DSC Test"
+  let gOne1 := mustApply (mustApply (mustApply (mustApply gOne0 ⟨0⟩ (.cast mvOne.id)) ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ (.target (.permanent ogre.id))) ⟨0⟩ .pay
+  let gOneDone := Idle.settle gOne1 40
+  let oneBlocked := (gOneDone.object! bear.id).status.counterCount .stun == 1 &&
+    (gOneDone.object! ogre.id).status.counterCount .stun == 0
+  anyBlocked && oneBlocked
+
+#guard
+  -- 9202: While player 0 controls Fear of Sleep Paralysis, player 1 cannot pay `{Q}` (untap cost),
+  -- "Remove a stun counter", or "Remove a counter" cost using a stun counter on a tapped permanent!
+  let g0 := addPermanent (addPermanent dscMain fearOfSleepParalysis ⟨0⟩ ⟨0⟩) testUntapAndRemCostDsc ⟨1⟩ ⟨1⟩
+  let wiz := namedPermanent g0 "Untap Cost Creature DSC Test"
+  let g0 := { g0 with objects := g0.objects.map fun o =>
+    if o.id == wiz.id then
+      { o with status := { o.status with tapped := true, summoningSick := false, counters := o.status.counters.add .stun 1 } }
+    else o }
+  let gP1 := mustApply g0 ⟨0⟩ .pass
+  let cantUntapSearch := !gP1.canPayResolutionCost ⟨1⟩ { items := #[.untapSelf] } (sourceId := some wiz.id)
+  let cantUntapCost := isErrDsc (gP1.apply ⟨1⟩ (.activate wiz.id 0))
+  let cantRemStunCost := isErrDsc (gP1.apply ⟨1⟩ (.activate wiz.id 1))
+  let cantRemAnyCost := isErrDsc (gP1.apply ⟨1⟩ (.activate wiz.id 2))
+  cantUntapSearch && cantUntapCost && cantRemStunCost && cantRemAnyCost
 
 /-! ### Valgavoth, Harrower of Souls (9012) -/
 
@@ -771,5 +844,136 @@ private def testTwoManaEnchDsc : CardDef :=
       let g6b := match g6a.pending with | .activateManaAbilities _ => mustApply g6a ⟨0⟩ .pay | _ => g6a
       let g6 := Idle.settle g6b 40
       (g6.player ⟨1⟩).life == lifeBefore - 2
+
+/-! ### My Laughter Echoes (9224) & You Live Only Because I Will It (9104, 9193, 9216) -/
+
+private def testLifeGainTriggerDsc : CardDef :=
+  fromOracle [
+    "Life Gain Watcher DSC Test",
+    "{1}{W}",
+    "Creature — Cat",
+    "2/2",
+    "Whenever you gain life, put a +1/+1 counter on this creature."
+  ]
+
+#guard
+  -- 9224: With My Laughter Echoes face up in `.command`, setting a non-ongoing scheme (A Premonition
+  -- of Your Demise) in motion fires BOTH triggers simultaneously so player 0 can put My Laughter
+  -- Echoes on the bottom and resolve A Premonition of Your Demise FIRST, then accept abandoning
+  -- My Laughter Echoes to set A Premonition of Your Demise in motion AGAIN (triggering it a 2nd time,
+  -- while the now-face-down My Laughter Echoes does NOT re-trigger). Setting an ongoing scheme
+  -- (Fear My Authority) in motion does NOT trigger My Laughter Echoes.
+  let g0 := clearLibDsc dscMain ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) plains ⟨0⟩) plains ⟨0⟩) plains ⟨0⟩
+  let g0 := insertObject g0 myLaughterEchoes ⟨0⟩ .command (some ⟨0⟩) { faceDown := false }
+  let g0 := insertObject g0 aPremonitionOfYourDemise ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let g0 := insertObject g0 fearMyAuthority ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let laughId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "My Laughter Echoes").map (·.id)
+  let premId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "A Premonition of Your Demise").map (·.id)
+  let ongoingId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "Fear My Authority").map (·.id)
+  match laughId?, premId?, ongoingId? with
+  | some lid, some pid, some oid =>
+    -- Setting an ongoing scheme in motion must NOT trigger My Laughter Echoes
+    let gOng := (g0.setSchemeInMotion ⟨0⟩ oid).receivePriority ⟨0⟩
+    let ongoingNoTrig := gOng.stack.isEmpty && gOng.waitingTriggers.isEmpty
+    -- Setting non-ongoing A Premonition of Your Demise in motion triggers BOTH!
+    let handBefore := (g0.player ⟨0⟩).hand.size
+    let gSet := (g0.setSchemeInMotion ⟨0⟩ pid).receivePriority ⟨0⟩
+    let bothWait := match gSet.pending with
+      | .chooseTriggerToStack ⟨0⟩ => gSet.waitingTriggers.size == 2
+      | _ => false
+    -- Put My Laughter Echoes on bottom (first) so A Premonition of Your Demise resolves FIRST (9224)
+    let laughIdx? := gSet.waitingTriggers.findIdx? fun wt => wt.source.id == lid
+    match laughIdx? with
+    | none => false
+    | some li =>
+      let gStk := mustApply gSet ⟨0⟩ (.stackTriggers #[li, 1 - li])
+      -- Resolve A Premonition of Your Demise first (+2 lands into hand)
+      let gAfterFirst := passBoth gStk
+      let firstResolvedOk := (gAfterFirst.player ⟨0⟩).hand.size == handBefore + 2 &&
+        !(gAfterFirst.object! lid).status.faceDown
+      -- Resolve My Laughter Echoes -> accept abandon -> sets Premonition in motion AGAIN!
+      let gOpt := passBoth gAfterFirst
+      let gAcc := match gOpt.pending with
+        | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gOpt ⟨0⟩ .accept
+        | _ => gOpt
+      let gDone := Idle.settle gAcc 40
+      let setCount := gDone.events.foldl (fun acc e => match e.change with
+        | .rules (.player (.schemeSetInMotion ⟨0⟩ id false)) => if id == pid then acc + 1 else acc
+        | _ => acc) 0
+      ongoingNoTrig && bothWait && firstResolvedOk &&
+        (gDone.object! lid).status.faceDown &&
+        setCount == 2 &&
+        (gDone.player ⟨0⟩).hand.size == handBefore + 4
+  | _, _, _ => false
+
+#guard
+  -- 9193 & 9216 (3-player FFA) + 9104 (Two-Headed Giant):
+  -- You Live Only Because I Will It lets the player decline, redistribute any subset (leaving
+  -- untouched players at their own life without gain/loss), or rotate all 3 players' life totals,
+  -- applying CR 119.5 triggers and life-gain prevention (The Lord of Pain), and treating each 2HG
+  -- team as a single shared life total.
+  let g3Base := miniThreePlayer.setLifeTotal ⟨0⟩ 20 |>.setLifeTotal ⟨1⟩ 15 |>.setLifeTotal ⟨2⟩ 10
+  let g3Base := addPermanent g3Base testLifeGainTriggerDsc ⟨2⟩ ⟨2⟩
+  let g3Base := insertObject g3Base youLiveOnlyBecauseIWillIt ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let schId? := ((g3Base.zoneObjects .command).find? fun o => o.printed.name == "You Live Only Because I Will It").map (·.id)
+  let catId := (namedPermanent g3Base "Life Gain Watcher DSC Test").id
+  match schId? with
+  | none => false
+  | some sid =>
+    let g3Trig := (g3Base.setSchemeInMotion ⟨0⟩ sid).receivePriority ⟨0⟩
+    -- All 3 players pass priority to begin resolving You Live Only Because I Will It
+    let g3Res := mustApply (mustApply (mustApply g3Trig ⟨0⟩ .pass) ⟨1⟩ .pass) ⟨2⟩ .pass
+    -- 1) Declining leaves all 3 life totals unchanged
+    let gDecl := Idle.settle (mustApply g3Res ⟨0⟩ .decline) 30
+    let declOk := (gDecl.player ⟨0⟩).life == 20 && (gDecl.player ⟨1⟩).life == 15 &&
+      (gDecl.player ⟨2⟩).life == 10 && (gDecl.object! catId).status.plusOnePlusOne == 0
+    -- 2) Subset swap: keep P0 at 20 (mode 0), give P1 10 (mode 1 of [15, 10]) -> P2 gets 15 (+5 gain!)
+    let gAcc := match g3Res.pending with
+      | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply g3Res ⟨0⟩ .accept
+      | _ => g3Res
+    let gSub1 := mustApply gAcc ⟨0⟩ (.chooseMode 0) -- P0 keeps 20
+    let gSub2 := Idle.settle (mustApply gSub1 ⟨0⟩ (.chooseMode 1)) 40 -- P1 gets 10, P2 gets 15
+    let subsetOk := (gSub2.player ⟨0⟩).life == 20 && (gSub2.player ⟨1⟩).life == 10 &&
+      (gSub2.player ⟨2⟩).life == 15 && (gSub2.object! catId).status.plusOnePlusOne == 1
+    -- 3) 3-way rotation with The Lord of Pain ("Your opponents can't gain life"):
+    --    P0(20)->10 (loses 10), P1(10)->15 (gain blocked -> stays 10!), P2(15)->20 (gain blocked -> stays 15!)
+    let gPain0 := addPermanent gSub2 theLordOfPain ⟨0⟩ ⟨0⟩
+    let gPainTrig := (gPain0.setSchemeInMotion ⟨0⟩ sid).receivePriority ⟨0⟩
+    let gPainRes := mustApply (mustApply (mustApply gPainTrig ⟨0⟩ .pass) ⟨1⟩ .pass) ⟨2⟩ .pass
+    let gPainAcc := match gPainRes.pending with
+      | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gPainRes ⟨0⟩ .accept
+      | _ => gPainRes
+    -- available = [(P0,20), (P1,10), (P2,15)]: give P0 10 (mode 1), then remaining [(P0,20),(P2,15)] give P1 15 (mode 1) -> P2 gets 20
+    let gPain1 := mustApply gPainAcc ⟨0⟩ (.chooseMode 1)
+    let gPainDone := Idle.settle (mustApply gPain1 ⟨0⟩ (.chooseMode 1)) 40
+    let painOk := (gPainDone.player ⟨0⟩).life == 10 && (gPainDone.player ⟨1⟩).life == 10 &&
+      (gPainDone.player ⟨2⟩).life == 15
+    -- 4) 9104 Two-Headed Giant: Team A (P0+P1 at 30) and Team B (P2+P3 at 18) -> only 2 team totals!
+    let g2hg0 := miniTwoHeadedGiant.setLifeTotal ⟨2⟩ 18
+    let g2hg0 := insertObject g2hg0 youLiveOnlyBecauseIWillIt ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+    let sid2? := ((g2hg0.zoneObjects .command).find? fun o => o.printed.name == "You Live Only Because I Will It").map (·.id)
+    let twoHgOk := match sid2? with
+      | none => false
+      | some s2 =>
+        let g2t := (g2hg0.setSchemeInMotion ⟨0⟩ s2).receivePriority ⟨0⟩
+        -- Pass priority across all 4 seats until the scheme trigger starts resolving
+        let g2r : Game := Id.run do
+          let mut cur := g2t
+          for _ in [0:4] do
+            if cur.pending == Pending.none && !cur.stack.isEmpty then
+              cur := mustApply cur cur.priority .pass
+          return cur
+        let g2Acc := match g2r.pending with
+          | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply g2r ⟨0⟩ .accept
+          | _ => g2r
+        let twoTeams := match g2Acc.pending with
+          | .resolutionChoice ⟨0⟩ (.chooseOption (.redistributeLife _ avail _ _ _)) => avail.size == 2
+          | _ => false
+        let g2Swapped := Idle.settle (mustApply g2Acc ⟨0⟩ (.chooseMode 1)) 40
+        twoTeams &&
+          (g2Swapped.player ⟨0⟩).life == 18 && (g2Swapped.player ⟨1⟩).life == 18 &&
+          (g2Swapped.player ⟨2⟩).life == 30 && (g2Swapped.player ⟨3⟩).life == 30
+    declOk && subsetOk && painOk && twoHgOk
 
 end Mtg.Engine.DscRulingTests.Part2

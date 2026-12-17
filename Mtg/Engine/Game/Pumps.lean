@@ -181,10 +181,13 @@ def untapPermanent (g : Game) (o : GameObject)
         let g := g.consumeReplacementOrder applied
         if stunned then
           let oName := g.name o
-          let ctrl := g.controllerOf o
-          let g := g.recordRemoveCounters o.id .stun 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
-            (cause := some (cause'.getD defaultCause))
-          g.logMsg s!"A stun counter is removed from {oName} instead of untapping it (CR 122.1d)"
+          if g.cantRemoveCounterFrom o .stun then
+            g.logMsg s!"{oName}'s stun counter can't be removed; it remains tapped"
+          else
+            let ctrl := g.controllerOf o
+            let g := g.recordRemoveCounters o.id .stun 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
+              (cause := some (cause'.getD defaultCause))
+            g.logMsg s!"A stun counter is removed from {oName} instead of untapping it (CR 122.1d)"
         else
           let preUntap := g
           let g := g.record untap

@@ -119,7 +119,7 @@ def staticHasColorMod (ab : StaticAbility) : Bool :=
             raw := pushStaticEntries raw src srcCtrl srcTs sas
       for src in cmds do
         if !src.printed.staticAbilities.isEmpty &&
-            (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+            isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
             src.printed.staticAbilities.any staticHasColorMod then
           let srcCtrl := (g.controllerOf src).getD src.owner
           raw := pushStaticEntries raw src srcCtrl (g.objectEntryTimestamp src)
@@ -177,7 +177,7 @@ def evalLayer5Step (g : Game) (peerColorOf : GameObject → ColorSet) (o : GameO
             (!hostOnly || src.attachedTo == some o.id) && staticHasColorMod ab) ||
       cmds.any (fun src =>
         !src.printed.staticAbilities.isEmpty &&
-          (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+          isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
           src.printed.staticAbilities.any staticHasColorMod)
     if !hasActiveCol && !hasStaticCol then initCols
     else evalLayer5Slow g peerColorOf o initCols hasCopy hasActiveCol hasStaticCol bf cmds

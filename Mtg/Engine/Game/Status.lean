@@ -80,7 +80,10 @@ structure Status where
   faceDown : Bool := false
   /-- Manifested face down (CR 701.40a–b). May be turned face up for its mana cost if it is a creature card. -/
   manifested : Bool := false
-  /-- CR 708.2a: Face-down permanent is a colorless Forest land with no other types/abilities (e.g. Yedora, Grave Gardener). -/
+  /-- CR 708.2 / 305.6: Face-down permanent whose defining effect sets its copiable characteristics
+  to a colorless Forest land with no name or other types/abilities (with intrinsic `{T}: Add {G}`
+  per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
+  when an effect specifies no characteristics. -/
   faceDownForest : Bool := false
   /-- Players during whose next untap step this permanent won't untap because they exerted it (CR 701.43a). -/
   exertedUntilNextUntapOf : Array PlayerId := #[]

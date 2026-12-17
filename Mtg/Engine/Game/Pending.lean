@@ -820,6 +820,16 @@ inductive OptionChoiceKind where
   /-- `Muldrotha, the Gravetide`: choose which permanent card type (and Muldrotha instance)
   a multi-type permanent spell cast from graveyard counts as this turn. -/
   | muldrothaType (options : Array (ObjectId × CardType))
+  /-- `Aminatou's Augury` (Gatherer ruling 9024): choose which unused nonland card type slot
+  a multi-type spell cast from exile counts as this turn. -/
+  | auguryType (options : Array (ObjectId × CardType))
+  /-- CR 119.5 / Gatherer ruling 9193 (`You Live Only Because I Will It`): assign one of
+  `available` (`(donorId, originalLife)`) life totals to `targetPlayer`, stepping through
+  `remainingTargets` and applying all changed life totals in a single batch so replacement
+  effects and triggers see each player's gain or loss. -/
+  | redistributeLife (targetPlayer : PlayerId) (available : Array (PlayerId × Int))
+      (remainingTargets : Array PlayerId) (assigned : Array (PlayerId × Int))
+      (cause : EventCause)
   /-- CR 601.2b / 701.67: announce whether to pay an optional waterbend additional cost. -/
   | optionalWaterbend (cost : ManaCost)
   /-- Non-targeted counter distribution at resolution (Crashing Wave: distribute `remaining` `kind`

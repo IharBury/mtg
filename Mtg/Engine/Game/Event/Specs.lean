@@ -156,6 +156,9 @@ inductive ProposalChange where
   | muldrothaSlot (v : Option (ObjectId × CardType))
   | muldrothaSlotAnnounced (v : Bool)
   | muldrothaCandidates (v : Array (ObjectId × CardType))
+  | augurySlot (v : Option ObjectId)
+  | augurySlotAnnounced (v : Bool)
+  | auguryCandidates (v : Array (ObjectId × CardType))
   | waterbendGenericCap (n : Nat)
   | waterbendActive (v : Bool)
   | waterbendTapIds (ids : Array ObjectId)
@@ -347,6 +350,9 @@ inductive ReplacementKind where
   | madnessDiscard (object : ObjectId)
   /-- CR 310.9a / 310.12a Battle: choose `protector` as `object` enters the battlefield. -/
   | asEntersChooseProtector (object : ObjectId) (protector : PlayerId)
+  /-- CR 701.32 / 614.1a (Plots That Span Centuries): next time `player` would set a scheme in
+  motion, set `count` schemes in motion instead. -/
+  | setSchemeMultiple (player : PlayerId) (count : Nat)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/

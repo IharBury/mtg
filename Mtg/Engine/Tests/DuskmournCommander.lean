@@ -276,6 +276,150 @@ private def addUnlockedRoomDsc (g : Game) (c : CardDef) (p : PlayerId)
       (g4.player ⟨1⟩).life == oppBefore - 2
   | _, _, _ => false
 
+#guard
+  -- Aminatou's Augury (Gatherer ruling 9024): casting an exiled multi-type card (Ancient Cellarspawn:
+  -- Enchantment Creature) opens `.auguryType` so the player chooses WHICH nonland card type it uses!
+  -- Branch A: choose Creature (even though Enchantment is first) -> Sphere of Safety (Enchantment) is
+  -- still castable free, while Grizzly Bears (Creature) is rejected!
+  -- Branch B: choose Enchantment -> Grizzly Bears (Creature) is still castable free, while Sphere of
+  -- Safety (Enchantment) is rejected!
+  let g0 := clearLibDscT dscTestMain ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0
+    grizzlyBears ⟨0⟩) sphereOfSafety ⟨0⟩) ancientCellarspawn ⟨0⟩
+  let g0 := withBlueMana (addToHand g0 aminatousAugury ⟨0⟩) ⟨0⟩ 8
+  let aug := handCardNamed g0 ⟨0⟩ "Aminatou's Augury"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast aug.id)) ⟨0⟩ .pay) 40
+  let exCell? := (g1.zoneObjects .exile).find? fun o => o.printed.name == "Ancient Cellarspawn"
+  let exEnch? := (g1.zoneObjects .exile).find? fun o => o.printed.name == "Sphere of Safety"
+  let exBear? := (g1.zoneObjects .exile).find? fun o => o.printed.name == "Grizzly Bears"
+  match exCell?, exEnch?, exBear? with
+  | some cell, some ench, some bear =>
+    let gPrompt := mustApply g1 ⟨0⟩ (.cast cell.id)
+    match gPrompt.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.auguryType opts)) =>
+      let hasBoth := opts.size == 2 &&
+        opts.any (fun (_, ct) => ct == .enchantment) &&
+        opts.any (fun (_, ct) => ct == .creature)
+      let crIdx? := opts.findIdx? (fun (_, ct) => ct == .creature)
+      let enIdx? := opts.findIdx? (fun (_, ct) => ct == .enchantment)
+      match crIdx?, enIdx? with
+      | some ci, some ei =>
+        -- Branch A: cast Ancient Cellarspawn as Creature -> Enchantment slot remains open
+        let gA1 := mustApply gPrompt ⟨0⟩ (.chooseMode ci)
+        let gA1b := match gA1.pending with | .activateManaAbilities _ => mustApply gA1 ⟨0⟩ .pay | _ => gA1
+        let gA2 := Idle.settle gA1b 40
+        let aBearBlocked := isErrDscT (gA2.apply ⟨0⟩ (.cast bear.id))
+        let gA3a := mustApply gA2 ⟨0⟩ (.cast ench.id)
+        let gA3b := match gA3a.pending with | .activateManaAbilities _ => mustApply gA3a ⟨0⟩ .pay | _ => gA3a
+        let gA3 := Idle.settle gA3b 40
+        let branchAOk := hasPermanent gA3 ⟨0⟩ "Ancient Cellarspawn" &&
+          hasPermanent gA3 ⟨0⟩ "Sphere of Safety" && aBearBlocked
+        -- Branch B: cast Ancient Cellarspawn as Enchantment -> Creature slot remains open
+        let gB1 := mustApply gPrompt ⟨0⟩ (.chooseMode ei)
+        let gB1b := match gB1.pending with | .activateManaAbilities _ => mustApply gB1 ⟨0⟩ .pay | _ => gB1
+        let gB2 := Idle.settle gB1b 40
+        let bEnchBlocked := isErrDscT (gB2.apply ⟨0⟩ (.cast ench.id))
+        let gB3a := mustApply gB2 ⟨0⟩ (.cast bear.id)
+        let gB3b := match gB3a.pending with | .activateManaAbilities _ => mustApply gB3a ⟨0⟩ .pay | _ => gB3a
+        let gB3 := Idle.settle gB3b 40
+        let branchBOk := hasPermanent gB3 ⟨0⟩ "Ancient Cellarspawn" &&
+          hasPermanent gB3 ⟨0⟩ "Grizzly Bears" && bEnchBlocked
+        hasBoth && branchAOk && branchBOk
+      | _, _ => false
+    | _ => false
+  | _, _, _ => false
+
+/-! ### Archenemy Schemes (`I Am Duskmourn`, `Fear My Authority`, `Plots That Span Centuries`) -/
+
+#guard
+  -- I Am Duskmourn (CR 314.2 / 314.5 / 701.32 / 701.33 / Ruling 9214):
+  -- 1) While face down in `.command`, its end-step trigger does NOT fire.
+  -- 2) After `setSchemeInMotion`, it turns face up in `.command`, emits `schemeSetInMotion`,
+  --    and at end step lets player 0 cast Grizzly Bears from hand for free (ignoring sorcery timing);
+  --    casting it abandons I Am Duskmourn (turns it face down and emits `schemeAbandoned`),
+  --    whereas declining to cast keeps I Am Duskmourn face up!
+  let g0 := addToHand (insertObject dscTestMain iAmDuskmourn ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }) grizzlyBears ⟨0⟩
+  let schId := ((g0.zoneObjects .command).find? fun o => o.printed.name == "I Am Duskmourn").map (·.id)
+  match schId with
+  | none => false
+  | some sid =>
+    -- Face-down scheme must NOT trigger at end step
+    let gFdEnd := skipTo g0 .end 40
+    let faceDownNoTrig := gFdEnd.stack.isEmpty && (gFdEnd.object! sid).status.faceDown
+    -- Set I Am Duskmourn in motion -> face up in `.command`
+    let gUp := g0.setSchemeInMotion ⟨0⟩ sid
+    let upOk := !(gUp.object! sid).status.faceDown &&
+      gUp.events.any (fun e => match e.change with
+        | .rules (.player (.schemeSetInMotion ⟨0⟩ id true)) => id == sid
+        | _ => false)
+    -- Advance to end step: trigger stacks and resolves -> offers casting Grizzly Bears free!
+    let gEnd := skipTo gUp .end 40
+    let gOffer := passBoth gEnd
+    -- Branch 1: decline casting -> I Am Duskmourn stays face up!
+    let gDecl := Idle.settle (mustApply gOffer ⟨0⟩ .decline) 30
+    let declKeepsUp := !(gDecl.object! sid).status.faceDown && !hasPermanent gDecl ⟨0⟩ "Grizzly Bears"
+    -- Branch 2: cast Grizzly Bears free -> Bear enters battlefield AND I Am Duskmourn is abandoned!
+    let bearId? := match gOffer.pending with
+      | .resolutionChoice _ (.castDuringResolution spec) => spec.eligible[0]?
+      | _ => none
+    match bearId? with
+    | none => false
+    | some bid =>
+      let gCast1 := mustApply gOffer ⟨0⟩ (.cast bid)
+      let gCast1b := match gCast1.pending with | .activateManaAbilities _ => mustApply gCast1 ⟨0⟩ .pay | _ => gCast1
+      let gCastDone := Idle.settle gCast1b 40
+      let abandonedOk := hasPermanent gCastDone ⟨0⟩ "Grizzly Bears" &&
+        (gCastDone.object! sid).status.faceDown &&
+        gCastDone.events.any (fun e => match e.change with
+          | .rules (.player (.schemeAbandoned ⟨0⟩ id)) => id == sid
+          | _ => false)
+      -- replayEvents determinism across setSchemeInMotion + abandonScheme
+      let replayed := g0.replayEvents (gCastDone.events.extract g0.events.size gCastDone.events.size)
+      let replayOk := (replayed.object! sid).status.faceDown == true &&
+        hasPermanent replayed ⟨0⟩ "Grizzly Bears"
+      faceDownNoTrig && upOk && declKeepsUp && abandonedOk && replayOk
+
+#guard
+  -- Fear My Authority (CR 314.2 / 314.5 / 701.32 / 701.33):
+  -- Face-down ongoing scheme in `.command` has no static effect; once set in motion, creatures
+  -- you control get +2/+2 and fear (Layers 6 & 7); once abandoned, the buff and fear disappear!
+  let g0 := addPermanent (insertObject dscTestMain fearMyAuthority ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }) grizzlyBears ⟨0⟩ ⟨0⟩
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let schId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "Fear My Authority").map (·.id)
+  match schId? with
+  | none => false
+  | some sid =>
+    let beforeOk := g0.power bear == 2 && g0.toughness bear == 2 && !g0.hasSimpleKeyword bear .fear
+    let gUp := g0.setSchemeInMotion ⟨0⟩ sid
+    let bearUp := gUp.object! bear.id
+    let activeOk := gUp.power bearUp == 4 && gUp.toughness bearUp == 4 && gUp.hasSimpleKeyword bearUp .fear
+    let (gAb, didAbandon) := gUp.abandonScheme ⟨0⟩ sid
+    let (_, secondAbandon) := gAb.abandonScheme ⟨0⟩ sid
+    let bearAb := gAb.object! bear.id
+    let afterOk := didAbandon && !secondAbandon && (gAb.object! sid).status.faceDown &&
+      gAb.power bearAb == 2 && gAb.toughness bearAb == 2 && !gAb.hasSimpleKeyword bearAb .fear
+    beforeOk && activeOk && afterOk
+
+#guard
+  -- Plots That Span Centuries (CR 701.32 / 614.1a):
+  -- Setting Plots That Span Centuries in motion installs `.setSchemeMultiple 3`; the next
+  -- `setTopSchemeInMotion` sets all 3 face-down schemes in motion at once and consumes the effect!
+  let g0 := insertObject dscTestMain plotsThatSpanCenturies ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let g0 := insertObject g0 fearMyAuthority ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let g0 := insertObject g0 iAmDuskmourn ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let g0 := insertObject g0 iAmUntouchable ⟨0⟩ .command (some ⟨0⟩) { faceDown := true }
+  let plotsId? := ((g0.zoneObjects .command).find? fun o => o.printed.name == "Plots That Span Centuries").map (·.id)
+  match plotsId? with
+  | none => false
+  | some pid =>
+    let g1 := Idle.settle ((g0.setSchemeInMotion ⟨0⟩ pid).receivePriority ⟨0⟩) 40
+    let (g2, setIds) := g1.setTopSchemeInMotion ⟨0⟩
+    setIds.size == 3 &&
+      setIds.all (fun id => !(g2.object! id).status.faceDown) &&
+      !g2.activeEffects.any (fun (_, eff) => match eff with
+        | .replacement r _ => match r.kind with | .setSchemeMultiple .. => true | _ => false
+        | _ => false)
+
 /-! ### Arvinox, the Mind Flail (conditional creature + face-down permanent exile cast) -/
 
 #guard

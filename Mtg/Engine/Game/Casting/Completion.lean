@@ -756,13 +756,14 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
     let paidWaterbend :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.waterbendActive)
     let auguryUsedSlotId? : Option ObjectId :=
-      match g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.origPerm.bind (·.onePerNonlandCardTypeGroup?) else none) with
-      | none => none
-      | some base =>
-        (g.types spell).findSome? fun ct =>
-          if ct != .land && !g.optionalOnceUsedThisTurn ⟨base + Game.cardTypeSlotOffset ct⟩ then
-            some ⟨base + Game.cardTypeSlotOffset ct⟩
-          else none
+      (g.proposedSpell.bind fun prop => if prop.spellId == spell.id then prop.augurySlot? else none).orElse fun _ =>
+        match g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.origPerm.bind (·.onePerNonlandCardTypeGroup?) else none) with
+        | none => none
+        | some base =>
+          (g.types spell).findSome? fun ct =>
+            if ct != .land && !g.optionalOnceUsedThisTurn ⟨base + Game.cardTypeSlotOffset ct⟩ then
+              some ⟨base + Game.cardTypeSlotOffset ct⟩
+            else none
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])

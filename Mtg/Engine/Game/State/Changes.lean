@@ -269,6 +269,9 @@ namespace ProposedSpell
   | .muldrothaSlot v => { p with muldrothaSlot? := v }
   | .muldrothaSlotAnnounced v => { p with muldrothaSlotAnnounced := v }
   | .muldrothaCandidates v => { p with muldrothaCandidates := v }
+  | .augurySlot v => { p with augurySlot? := v }
+  | .augurySlotAnnounced v => { p with augurySlotAnnounced := v }
+  | .auguryCandidates v => { p with auguryCandidates := v }
   | .waterbendGenericCap n => { p with waterbendGenericCap := n }
   | .waterbendActive v => { p with waterbendActive := v }
   | .waterbendTapIds ids => { p with waterbendTapIds := ids }
@@ -327,6 +330,7 @@ namespace ProposedSpell
   | .discardCardPred _ | .staticGyOnceSourceId _ | .staticEnterCounter _
   | .sneakCostAnnounced _ | .sneakCost _ | .muldrothaSlot _
   | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
+  | .augurySlot _ | .augurySlotAnnounced _ | .auguryCandidates _
   | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _ =>
     applyChangeDelveAndMiscB p c
   | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
@@ -380,6 +384,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .discardCardPred _ | .staticGyOnceSourceId _
   | .staticEnterCounter _ | .sneakCostAnnounced _ | .sneakCost _
   | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
+  | .augurySlot _ | .augurySlotAnnounced _ | .auguryCandidates _
   | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _
   | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
   | .castAnyTypeMana _ | .chosenTargetChooser _
