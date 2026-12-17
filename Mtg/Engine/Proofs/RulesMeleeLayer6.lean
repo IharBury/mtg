@@ -44,7 +44,7 @@ Re-exported by `Mtg.Engine.Proofs.RulesMelee`, which adds CR 702.121a–b trigge
 `evalTriggerPred` on `.sameAs .this`), Declare Attackers firing across player, planeswalker, and
 battle attack targets (CR 506.3 / 508.1m / 508.3a / 702.121a) while excluding entering-attacking
 (`becameAttacking`, CR 508.3a / 508.4) and non-`attackersDeclared` combat events
-(CR 506.4 / 509.1g–h / 509.4), unconditional firing (`triggerConditionHolds`, CR 603.4),
+(CR 506.4 / 509.1g–h / 509.3d), unconditional firing (`triggerConditionHolds`, CR 603.4),
 CR 603.2d trigger doubling (`extraTriggerCopies`), CR 800.4d departed-controller suppression
 (`enqueueWaitingTriggers`), combat state reducers (`applyCombatEvent`) and phased-out battlefield
 exclusion (CR 110.1 / 702.26b), resolution-time distinct attacked-opponent counting

@@ -21,7 +21,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `G
 `Game/Layers/Layer13.lean`, `Game/Event/Specs.lean`):
 
 - **CR 702.121a / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h /
-  CR 509.4 / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening, `BatchEventMask`, and
+  CR 509.3d / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening, `BatchEventMask`, and
   `"attacks"` pattern matching)**:
   - `meleeTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
     non-look-back (`usesLookBack = false`, CR 603.10), attack-trigger (`isAttackTrigger = true`,
@@ -32,7 +32,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `G
     `.rules (.combat (.attackersDeclared _ _))` event—so `becameAttacking` (CR 508.3a / 508.4:
     creatures put onto the battlefield attacking without being declared as attackers never trigger
     Melee), `blockersDeclared` (CR 509.1g), `becameBlocked` (CR 509.1h), `addedBlockers`
-    (CR 509.4), `remainedUnblocked` (CR 509.1h), and `removedFromCombat` (CR 506.4) never pass
+    (CR 509.3d), `remainedUnblocked` (CR 509.1h), and `removedFromCombat` (CR 506.4) never pass
     the batch mask.
   - Exact `evalTriggerPred` evaluation of `.sameAs .this` (`src.id == target.id`),
     `applyBatchGrouping .perOccurrence` identity (CR 603.2c), and exact `matchCombatPattern` /
@@ -59,7 +59,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `G
     `isOnBattlefield = true`), and `applyCombatEvent` reducers for `.attackersDeclared`
     (CR 508.1m), `.becameAttacking` (CR 508.4), and `.removedFromCombat` (CR 506.4).
 - **CR 702.121a / CR 102.2–3 / CR 109.5 / CR 506.4 / CR 508.1b / CR 508.3a / CR 508.4 /
-  CR 800.4a (Resolution-time distinct attacked-opponent counting in `opponentsAttackedThisCombat`
+  CR 800.4i (Resolution-time distinct attacked-opponent counting in `opponentsAttackedThisCombat`
   and `EvalExpr.evalValue`)**:
   - `collectDeclaredAttackedOpponents` preserves `Nodup` and has exact membership iff: `d` is
     already in `seen`, or `d ≠ p`, `g.areTeammates p d = false`, and some `(eo, .player d)` appears
@@ -74,7 +74,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `G
   - Appending any non-boundary non-`attackersDeclared p _` events—including `becameAttacking`
     (CR 508.3a / 508.4), `removedFromCombat` (CR 506.4), `moved` (attackers leaving the
     battlefield), `leftGame` / `lost` (attacked opponents leaving the game per CR 702.121a /
-    800.4a), and another player's `attackersDeclared q _` (`q ≠ p`, CR 109.5)—leaves
+    800.4i), and another player's `attackersDeclared q _` (`q ≠ p`, CR 109.5)—leaves
     `opponentsAttackedThisCombat` identically unchanged.
   - `EvalExpr.evalValueWith ops g env KeywordAbility.meleeBonusExpr` evaluates unconditionally to
     `if g.stillInGame env.controller then Int.ofNat (g.opponentsAttackedThisCombat env.controller) else 0`
@@ -148,7 +148,7 @@ private theorem forIn_array_foldl_id_ml {α β : Type} (arr : Array α) (init : 
 
 namespace Game
 
-/-! ### 5. CR 702.121a / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.4 / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
+/-! ### 5. CR 702.121a / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.3d / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
 
 /-- CR 702.121a / CR 603.2: `meleeTrigger.pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(.attacks (.sameAs .this), #[])`. -/
@@ -303,7 +303,7 @@ theorem batchEventMask_ofBatch_becameBlocked_no_melee (turn : Nat) (eo : EventOb
     patternCouldMatchMask m (.attacks (.sameAs .this)) = false :=
   ⟨rfl, rfl⟩
 
-/-- CR 509.4 / CR 702.121a: A singleton `addedBlockers` batch leaves `hasAttack = false` and never
+/-- CR 508.3a / CR 509.3d / CR 702.121a: A singleton `addedBlockers` batch leaves `hasAttack = false` and never
 passes `patternCouldMatchMask` for Melee. -/
 theorem batchEventMask_ofBatch_addedBlockers_no_melee (turn : Nat) (eo : EventObject)
     (newBlks : Array ObjectId) (prevCnt totCnt : Nat) (cause : EventCause) (hcl : Bool) :
@@ -687,7 +687,7 @@ theorem matchAtomicPattern_melee_becameAttacking_empty (pre : GameSnapshot) (pos
   rw [matchAtomicPattern_melee_eq_matchCombatPattern, matchCombatPattern_melee_eq_foldl]
   rfl
 
-/-- CR 702.121a / CR 506.4 / CR 508.3a / CR 509.1g–h / CR 509.4: On any singleton batch whose event
+/-- CR 702.121a / CR 506.4 / CR 508.3a / CR 509.1g–h / CR 509.3d: On any singleton batch whose event
 is NOT `.rules (.combat (.attackersDeclared _ _))` (including `becameAttacking`, `blockersDeclared`,
 `becameBlocked`, `addedBlockers`, `remainedUnblocked`, and `removedFromCombat`),
 `matchCombatPattern` on `.attacks (.sameAs .this)` returns `#[]`. -/
@@ -1058,7 +1058,7 @@ theorem applyCombatEvent_removedFromCombat_clears_attacking_ml (g : Game) (eo : 
   · simp [Game.setObjectAt]
   · simp [Game.setObjectAt, Status.attacking]
 
-/-! ### 7. CR 702.121a / CR 102.2–3 / CR 109.5 / CR 506.4 / CR 508.1b / CR 508.3a / CR 508.4 / CR 800.4a — Resolution-Time Distinct Attacked-Opponent Counting (`opponentsAttackedThisCombat` & `EvalExpr.evalValue`) -/
+/-! ### 7. CR 702.121a / CR 102.2–3 / CR 109.5 / CR 506.4 / CR 508.1b / CR 508.3a / CR 508.4 / CR 800.4i — Resolution-Time Distinct Attacked-Opponent Counting (`opponentsAttackedThisCombat` & `EvalExpr.evalValue`) -/
 
 private def collectDeclaredStep (g : Game) (p : PlayerId) (acc : Array PlayerId)
     (entry : EventObject × AttackTarget) : Array PlayerId :=
@@ -1397,7 +1397,7 @@ theorem isMeleeCombatScanBoundary_combat_boundaries (turn : Nat) (cause : EventC
     isMeleeCombatScanBoundary turn (GameEvent.rules turn (.turn (.turnBegan p extra)) cause) = true := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [isMeleeCombatScanBoundary, GameEvent.turn, GameEvent.change]
 
-/-- CR 702.121a / CR 506.4 / CR 508.3a / CR 508.4 / CR 800.4a: Current-turn `attackersDeclared`,
+/-- CR 702.121a / CR 506.4 / CR 508.3a / CR 508.4 / CR 800.4i: Current-turn `attackersDeclared`,
 `becameAttacking`, `removedFromCombat`, `leftGame`, and `lost` events do NOT terminate the Melee
 combat scan. -/
 theorem isMeleeCombatScanBoundary_nonBoundaries (turn : Nat) (p : PlayerId)
@@ -1560,7 +1560,7 @@ def isMeleeNeutralEvent (turnNumber : Nat) (p : PlayerId) (e : GameEvent) : Prop
   isMeleeCombatScanBoundary turnNumber e = false ∧
     ∀ decls, e.change ≠ .rules (.combat (.attackersDeclared p decls))
 
-/-- CR 702.121a / CR 109.5 / CR 506.4 / CR 508.3a / CR 508.4 / CR 800.4a: Appending a single
+/-- CR 702.121a / CR 109.5 / CR 506.4 / CR 508.3a / CR 508.4 / CR 800.4i: Appending a single
 neutral event `e` (not a combat-scan boundary and not `attackersDeclared p _`) to `g.events`
 leaves `opponentsAttackedThisCombat p` identically unchanged. -/
 theorem opponentsAttackedThisCombat_push_neutral (g : Game) (p : PlayerId) (e : GameEvent)
@@ -1603,7 +1603,7 @@ theorem opponentsAttackedThisCombat_push_neutral (g : Game) (p : PlayerId) (e : 
     simp [g', Array.getElem_push_lt hi]
   rw [hcongr]
 
-/-- CR 702.121a / CR 109.5 / CR 506.4 / CR 508.3a / CR 508.4 / CR 800.4a: Appending ANY array
+/-- CR 702.121a / CR 109.5 / CR 506.4 / CR 508.3a / CR 508.4 / CR 800.4i: Appending ANY array
 `tail` of neutral events (such as `becameAttacking`, `removedFromCombat`, attackers dying/leaving
 the battlefield, attacked opponents leaving the game, or other players' declarations) leaves
 `opponentsAttackedThisCombat p` identically unchanged. -/
@@ -1635,7 +1635,7 @@ theorem opponentsAttackedThisCombat_append_neutral (g : Game) (p : PlayerId)
     rw [heq] at h2
     exact h2.trans h1
 
-/-- CR 702.121a / CR 109.5 / CR 506.4 / CR 508.1b,m / CR 508.3a / CR 508.4 / CR 800.4a:
+/-- CR 702.121a / CR 109.5 / CR 506.4 / CR 508.1b,m / CR 508.3a / CR 508.4 / CR 800.4i:
 Exact characterization of `g.opponentsAttackedThisCombat p` after a combat boundary `eb`,
 player `p`'s declare-attackers event `GameEvent.attackersDeclared g.turnNumber p decls cause`,
 and any subsequent array `tail` of neutral events (e.g., attackers removed from combat or leaving
@@ -1754,8 +1754,9 @@ theorem evalValue_meleeBonus_live (g : Game) (env : EvalEnv)
   rw [evalValueWith_meleeBonus EvalExpr.fullOps g env hlb, hlive]
   rfl
 
-/-- CR 702.121a / CR 800.4a: Evaluating `KeywordAbility.meleeBonusExpr` via `EvalExpr.evalValue`
-when `env.controller` is no longer in the game yields `0`. -/
+/-- CR 702.121a: Evaluating `KeywordAbility.meleeBonusExpr` via `EvalExpr.evalValue`
+when `env.controller` is no longer in the game (`stillInGame = false`) yields `0` via the shared
+`stillInGame` filter on `PlayerExpr.you`. -/
 theorem evalValue_meleeBonus_departed (g : Game) (env : EvalEnv)
     (hlb : env.lookBackState? = none) (hdep : g.stillInGame env.controller = false) :
     EvalExpr.evalValue g env KeywordAbility.meleeBonusExpr = 0 := by
