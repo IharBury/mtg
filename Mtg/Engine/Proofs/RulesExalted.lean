@@ -10,14 +10,15 @@ import Mtg.Engine.Proofs.RulesTriggerCombatShared
 Re-exports `Mtg.Engine.Proofs.RulesExaltedLayer6` (CR 702.83a AST / `SimpleKeyword.exalted`
 metadata & parsing / `KeywordTag` matching / `KeywordAbility.expand` producing `exaltedTrigger` /
 Layer-3 text-change invariance, CR 113.2c cumulative keyword multiplicity &
-`expandedKeywordTriggers` bijection with `exaltedCount`, CR 122.1b / 613.7c cumulative exalted
-keyword counters, and CR 613.1f Layer-6 / LKI / face-down / snapshot consistency) and proves the
+`expandedKeywordTriggers` bijection with `exaltedCount`, CR 122.1b / 113.2c / 613.1f cumulative
+exalted keyword counters & CR 613.7c counter timestamps, and CR 613.1f Layer-6 / LKI / face-down /
+snapshot consistency) and proves the
 full CR 702.83a–b runtime trigger, combat, resolution, lock-in, Layer 7c–7d P/T, and cleanup
 semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `Game/Turns.lean`,
 `Game/State/ZoneReducers.lean`, `Game/Interpreter/InstallEffect.lean`, `Game/Pumps.lean`,
 `Game/Layers/Layer7.lean`, `Game/Layers/Layer13.lean`, `Game/Event/Specs.lean`):
 
-- **CR 702.83a–b / CR 109.5 / CR 506.3 / CR 506.4 / CR 506.5 / CR 508.1m / CR 508.3a /
+- **CR 702.83a–b / CR 109.5 / CR 506.3 / CR 506.4 / CR 506.5 / CR 508.1m / CR 508.3a / CR 508.4 /
   CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening, `BatchEventMask`,
   predicate evaluation, and `"attacks alone"` pattern matching)**:
   - `exaltedTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
@@ -41,25 +42,27 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `G
   - `applyBatchGrouping .perOccurrence` identity (CR 603.2c) and exact `matchCombatPattern` /
     `matchAtomicPattern` characterizations for `exaltedPattern`:
     - Fires once on a singleton `attackersDeclared` event (`decls = #[(atkSnap, tgt)]`) whenever
-      the sole declared attacker is a creature controlled by living `srcCtrl` and is the unique
-      live attacking creature on the battlefield (`allAttacking.size = 1`), across arbitrary
-      `AttackTarget` values (player, planeswalker, or battle, CR 506.3), binding
-      `cause = some aObj` and `groupSourceId? = some aObj.id` (CR 702.83a–b / 506.5 / 603.2c).
+      the sole declared attacker is a creature controlled by living `srcCtrl`, regardless of any
+      other creatures already on the battlefield or attacking (`post.battlefield` is unrestricted,
+      matching the CR 702.83b / 506.5 declaration test even if another creature entered attacking
+      per CR 508.4), across arbitrary `AttackTarget` values (player, planeswalker, or battle,
+      CR 506.3), binding `cause = some aObj` and `groupSourceId? = some aObj.id` (CR 702.83a–b /
+      506.5 / 603.2c).
     - Returns `#[]` on empty declarations (`decls = #[]`), multi-attacker declarations
-      (`decls.size ≠ 1`, CR 702.83b / 506.5), non-unique live attacking creatures
-      (`allAttacking.size ≠ 1`), attackers not controlled by `srcCtrl` (CR 109.5 / 702.83a),
-      departed controllers (`stillInGame srcCtrl = false`), noncreature attackers (CR 702.83a),
-      entering-attacking `becameAttacking` events (CR 508.3a), and all non-attack events.
+      (`decls.size ≠ 1`, CR 702.83b / 506.5), attackers not controlled by `srcCtrl` (CR 109.5 /
+      702.83a), departed controllers (`stillInGame srcCtrl = false`), noncreature attackers
+      (CR 702.83a), entering-attacking `becameAttacking` events (CR 508.3a), and all non-attack
+      events.
     - Every singleton `attackersDeclared` event produces at most `1` hit per Exalted instance
       (`size ≤ 1`), every emitted hit is sound, and across any batch the total hit count equals
       the sum of per-event hits.
-- **CR 702.83a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 506.5 / CR 508.1m / CR 508.3a / CR 508.4 /
-  CR 603.2d / CR 603.4 / CR 702.26b / CR 800.4d (Zone scope, unconditional firing, trigger
-  doubling, departed-player filtering & combat reducers)**:
+- **CR 702.83a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 /
+  CR 603.2d / CR 603.4 / CR 608.2a / CR 702.26b / CR 800.4d (Zone scope, unconditional firing,
+  trigger doubling, departed-player filtering & combat reducers)**:
   - `exaltedTrigger.activeZones.contains zk = true ↔ zk = .battlefield` (CR 113.6) and
-    unconditional `triggerConditionHolds = true` (CR 603.4 — no intervening-if, so another
-    creature entering attacking later or the attacker leaving combat does not cancel an
-    already-triggered Exalted ability per CR 506.5 / 603.4).
+    unconditional `triggerConditionHolds = true` (CR 603.4 / 608.2a — no intervening-`"if"`, so
+    another creature entering attacking later or the attacker leaving combat does not cancel an
+    already-triggered Exalted ability).
   - CR 603.2d `extraTriggerCopies` on `attackersDeclared`: non-battlefield non-emblem sources
     receive `0` extra copies; attack-trigger doublers (`.attackedWith ..`, CR 508.3a / 603.2d) DO
     add `≥ extra` copies when a declared attacker matches; damage-only doublers (`.dealtDamage ..`)
@@ -69,15 +72,16 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`, `G
   - CR 110.1 / 702.26b `battlefield` excludes phased-out permanents (and every member satisfies
     `isOnBattlefield = true`), and `applyCombatEvent` reducers for `.attackersDeclared`
     (CR 508.1m), `.becameAttacking` (CR 508.4), and `.removedFromCombat` (CR 506.4).
-- **CR 702.83a / CR 113.2c / CR 113.7a / CR 400.7 / CR 506.4 / CR 506.5 / CR 514.2 /
-  CR 603.4 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b (Resolution `execInstallEffect`,
-  CR 611.2c lock-in, Layer 7c `+1/+1`, Layer 7d P/T switch & cleanup expiry)**:
+- **CR 702.83a / CR 113.2c / CR 113.7a / CR 400.7 / CR 506.4 / CR 514.2 /
+  CR 603.4 / CR 608.2a / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b (Resolution
+  `execInstallEffect`, CR 611.2c lock-in, Layer 7c `+1/+1`, Layer 7d P/T switch & cleanup expiry)**:
   - Exact `execInstallEffect` reduction on `exaltedTrigger.effect.body`: when the lone attacking
     creature `atk` (bound in `ctx.triggerSubjectId = some atkId`) is live and phased in on the
     battlefield (`atk.isOnBattlefield = true`), executes `pumpPermanent cur 1 1` inside a single
     batch and returns `succeeded = true`—without re-checking whether the Exalted source is still
     on the battlefield or retains Exalted (CR 113.7a), whether another creature entered attacking
-    (CR 506.5 / 603.4), or whether `atk` was removed from combat (CR 506.4) or ceased to be a
+    (CR 603.4 / 608.2a — no intervening-`"if"`), or whether `atk` was removed from combat
+    (CR 506.4) or ceased to be a
     creature (CR 700.7); when `atk` has left the battlefield
     (CR 400.7) or phased out (CR 702.26b), returns `(g, none)` cleanly without falling back to
     `ctx.sourceId`.
@@ -165,7 +169,7 @@ private theorem array_singleton_contains_objId_ex (a b : ObjectId) :
 
 namespace Game
 
-/-! ### 5. CR 702.83a–b / CR 109.5 / CR 506.3 / CR 506.4 / CR 506.5 / CR 508.1m / CR 508.3a / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask, Predicate Evaluation & `"Attacks Alone"` Pattern Matching -/
+/-! ### 5. CR 702.83a–b / CR 109.5 / CR 506.3 / CR 506.4 / CR 506.5 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask, Predicate Evaluation & `"Attacks Alone"` Pattern Matching -/
 
 /-- CR 702.83a–b / CR 603.2: `exaltedTrigger.pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(KeywordAbility.exaltedPattern, #[])`. -/
@@ -619,12 +623,11 @@ private def exaltedAttackHitsAt (post : Game) (src : GameObject) (srcCtrl : Play
     (e : GameEvent) : Array TriggerMatchPayload :=
   match e.change with
   | .rules (.combat (.attackersDeclared _ decls)) =>
-    let allAttacking := post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)
     let matched : Array (GameObject × AttackTarget) :=
       decls.filterMap fun (eo, tgt) =>
         let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
         if (post.isCreature aObj && post.controlledBy aObj srcCtrl && post.stillInGame srcCtrl) &&
-            (decls.size == 1 && allAttacking.size == 1) then
+            (decls.size == 1) then
           some (aObj, tgt)
         else none
     matched.map fun (aObj, tgt) =>
@@ -688,16 +691,14 @@ private theorem matchCombatPattern_exalted_eq_foldl (post : Game) (batch : Array
               decls.filterMap fun (eo, tgt) =>
                 let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
                 if ((post.isCreature aObj && post.controlledBy aObj srcCtrl && post.stillInGame srcCtrl) &&
-                    (decls.size == 1 &&
-                      (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
+                    (decls.size == 1)) = true then
                   some (aObj, tgt)
                 else none
             let m0 : Array (GameObject × AttackTarget) :=
               decls.filterMap fun (eo, tgt) =>
                 let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
                 if (post.isCreature aObj && post.controlledBy aObj srcCtrl && post.stillInGame srcCtrl) = true then
-                  if (decls.size == 1 &&
-                      (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1) = true then
+                  if (decls.size == 1) = true then
                     some (aObj, tgt)
                   else none
                 else none
@@ -709,8 +710,7 @@ private theorem matchCombatPattern_exalted_eq_foldl (post : Game) (batch : Array
               cases (post.isCreature ((eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)) &&
                   post.controlledBy ((eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)) srcCtrl &&
                   post.stillInGame srcCtrl) <;>
-                cases (decls.size == 1 &&
-                  (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1) <;>
+                cases (decls.size == 1) <;>
                 rfl
             change (if (!m0.isEmpty) = true then
               if (decide (m0.size ≥ 1)) = true then
@@ -762,13 +762,13 @@ theorem matchCombatPattern_exalted_singleton_event (post : Game) (turn : Nat) (p
   simp only [Array.size_singleton, List.range', List.foldl_cons, List.foldl_nil, hget,
     Array.empty_append]
 
-/-- CR 702.83a–b / CR 109.5 / CR 506.3 / CR 506.5 / CR 508.3a / CR 603.2c:
+/-- CR 702.83a–b / CR 109.5 / CR 506.3 / CR 506.5 / CR 508.3a / CR 508.4 / CR 603.2c:
 When a single creature `aObj` controlled by living `srcCtrl` is declared as the sole attacker
-(`decls = #[(atkSnap, tgt)]`) against any `tgt : AttackTarget` (player, planeswalker, or battle)
-and is the unique live attacking creature (`allAttacking.size = 1`), `matchAtomicPattern` for
-`exaltedTrigger` yields the exact singleton hit with `cause = some aObj` and
-`groupSourceId? = some aObj.id` — regardless of whether `src` is a creature or whether
-`src.id = aObj.id`. -/
+(`decls = #[(atkSnap, tgt)]`) against any `tgt : AttackTarget` (player, planeswalker, or battle),
+`matchAtomicPattern` for `exaltedTrigger` yields the exact singleton hit with `cause = some aObj`
+and `groupSourceId? = some aObj.id` — regardless of whether `src` is a creature, whether
+`src.id = aObj.id`, or how many other creatures are already attacking on `post.battlefield`
+(CR 702.83b / 506.5's declaration test vs. CR 508.4 creatures put onto the battlefield attacking). -/
 theorem matchAtomicPattern_exalted_solo_hit (pre : GameSnapshot) (post : Game) (board : Game)
     (turn : Nat) (p : PlayerId) (atkSnap : EventObject) (tgt : AttackTarget)
     (cause : Option EventCause) (src aObj : GameObject) (srcCtrl : PlayerId)
@@ -777,8 +777,7 @@ theorem matchAtomicPattern_exalted_solo_hit (pre : GameSnapshot) (post : Game) (
     (hres : (atkSnap.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki atkSnap) = aObj)
     (hcre : post.isCreature aObj = true)
     (hctrl : post.controlledBy aObj srcCtrl = true)
-    (hliving : post.stillInGame srcCtrl = true)
-    (hsole : (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size = 1) :
+    (hliving : post.stillInGame srcCtrl = true) :
     matchAtomicPattern pre post #[GameEvent.attackersDeclared turn p #[(atkSnap, tgt)] cause]
         board src srcCtrl KeywordAbility.exaltedTrigger KeywordAbility.exaltedPattern
         controlLostList matchCtx? =
@@ -795,12 +794,11 @@ theorem matchAtomicPattern_exalted_solo_hit (pre : GameSnapshot) (post : Game) (
       (#[(atkSnap, tgt)].filterMap fun (eo, t) =>
         let a := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
         if ((post.isCreature a && post.controlledBy a srcCtrl && post.stillInGame srcCtrl) &&
-            ((#[(atkSnap, tgt)] : Array (EventObject × AttackTarget)).size == 1 &&
-              (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
+            ((#[(atkSnap, tgt)] : Array (EventObject × AttackTarget)).size == 1)) = true then
           some (a, t)
         else none) = #[(aObj, tgt)] := by
     apply Array.ext'
-    simp [hres, hcre, hctrl, hliving, hsole]
+    simp [hres, hcre, hctrl, hliving]
   rw [hfm]
   simp
 
@@ -839,41 +837,7 @@ theorem matchAtomicPattern_exalted_multi_attackers_empty (pre : GameSnapshot) (p
       (decls.filterMap fun (eo, tgt) =>
         let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
         if ((post.isCreature aObj && post.controlledBy aObj srcCtrl && post.stillInGame srcCtrl) &&
-            (decls.size == 1 &&
-              (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
-          some (aObj, tgt)
-        else none) = #[] := by
-    apply Array.ext'
-    rw [Array.toList_filterMap]
-    simp [hbeq]
-  rw [hfm]
-  simp
-
-/-- CR 702.83b / CR 506.5: Whenever the live attacking-creature count on `post.battlefield` is not
-`1` (e.g. another creature was already attacking), Exalted returns `#[]`. -/
-theorem matchAtomicPattern_exalted_not_sole_live_empty (pre : GameSnapshot) (post : Game)
-    (board : Game) (turn : Nat) (p : PlayerId)
-    (decls : Array (EventObject × AttackTarget)) (cause : Option EventCause)
-    (src : GameObject) (srcCtrl : PlayerId)
-    (controlLostList : Array (GameObject × PlayerId))
-    (matchCtx? : Option TriggerMatchCtx := none)
-    (hne : (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size ≠ 1) :
-    matchAtomicPattern pre post #[GameEvent.attackersDeclared turn p decls cause]
-        board src srcCtrl KeywordAbility.exaltedTrigger KeywordAbility.exaltedPattern
-        controlLostList matchCtx? = #[] := by
-  rw [matchAtomicPattern_exalted_eq_matchCombatPattern,
-    matchCombatPattern_exalted_singleton_event]
-  unfold exaltedAttackHitsAt
-  dsimp only [GameEvent.attackersDeclared, GameEvent.change]
-  have hbeq :
-      ((post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1) = false :=
-    beq_false_of_ne hne
-  have hfm :
-      (decls.filterMap fun (eo, tgt) =>
-        let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
-        if ((post.isCreature aObj && post.controlledBy aObj srcCtrl && post.stillInGame srcCtrl) &&
-            (decls.size == 1 &&
-              (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
+            (decls.size == 1)) = true then
           some (aObj, tgt)
         else none) = #[] := by
     apply Array.ext'
@@ -902,8 +866,7 @@ theorem matchAtomicPattern_exalted_other_controller_empty (pre : GameSnapshot) (
       (#[(atkSnap, tgt)].filterMap fun (eo, t) =>
         let a := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
         if ((post.isCreature a && post.controlledBy a srcCtrl && post.stillInGame srcCtrl) &&
-            ((#[(atkSnap, tgt)] : Array (EventObject × AttackTarget)).size == 1 &&
-              (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
+            ((#[(atkSnap, tgt)] : Array (EventObject × AttackTarget)).size == 1)) = true then
           some (a, t)
         else none) = #[] := by
     apply Array.ext'
@@ -931,8 +894,7 @@ theorem matchAtomicPattern_exalted_departed_controller_empty (pre : GameSnapshot
       (decls.filterMap fun (eo, tgt) =>
         let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
         if ((post.isCreature aObj && post.controlledBy aObj srcCtrl && post.stillInGame srcCtrl) &&
-            (decls.size == 1 &&
-              (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
+            (decls.size == 1)) = true then
           some (aObj, tgt)
         else none) = #[] := by
     apply Array.ext'
@@ -961,8 +923,7 @@ theorem matchAtomicPattern_exalted_noncreature_empty (pre : GameSnapshot) (post 
       (#[(atkSnap, tgt)].filterMap fun (eo, t) =>
         let a := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
         if ((post.isCreature a && post.controlledBy a srcCtrl && post.stillInGame srcCtrl) &&
-            ((#[(atkSnap, tgt)] : Array (EventObject × AttackTarget)).size == 1 &&
-              (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size == 1)) = true then
+            ((#[(atkSnap, tgt)] : Array (EventObject × AttackTarget)).size == 1)) = true then
           some (a, t)
         else none) = #[] := by
     apply Array.ext'
@@ -1044,9 +1005,8 @@ theorem matchAtomicPattern_exalted_singleton_size_le_one (pre : GameSnapshot) (p
 
 /-- CR 702.83a–b / CR 109.5 / CR 506.5: General soundness — every hit produced by
 `matchAtomicPattern` for `exaltedTrigger` on a singleton `attackersDeclared` event guarantees that
-`decls.size = 1`, `allAttacking.size = 1`, and there is a sole declared attacker `(eo, tgt) ∈ decls`
-whose resolved object `aObj` is a creature controlled by living `srcCtrl` with
-`hit.cause = some aObj`. -/
+`decls.size = 1` and there is a sole declared attacker `(eo, tgt) ∈ decls` whose resolved object
+`aObj` is a creature controlled by living `srcCtrl` with `hit.cause = some aObj`. -/
 theorem matchAtomicPattern_exalted_mem_sound (pre : GameSnapshot) (post : Game) (board : Game)
     (turn : Nat) (p : PlayerId) (decls : Array (EventObject × AttackTarget))
     (cause : Option EventCause) (src : GameObject) (srcCtrl : PlayerId)
@@ -1056,7 +1016,6 @@ theorem matchAtomicPattern_exalted_mem_sound (pre : GameSnapshot) (post : Game) 
         board src srcCtrl KeywordAbility.exaltedTrigger KeywordAbility.exaltedPattern
         controlLostList matchCtx?) :
     decls.size = 1 ∧
-    (post.battlefield.filter (fun o => post.isCreature o && o.status.attacking)).size = 1 ∧
     ∃ eo tgt, (eo, tgt) ∈ decls ∧
       let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
       post.isCreature aObj = true ∧
@@ -1073,8 +1032,8 @@ theorem matchAtomicPattern_exalted_mem_sound (pre : GameSnapshot) (post : Game) 
   · next hcond =>
     cases hres
     simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-    rcases hcond with ⟨⟨⟨hcre, hctrl⟩, hliv⟩, hsz1, hall1⟩
-    refine ⟨hsz1, hall1, eo, tgt', hdecl, hcre, hctrl, hliv, ?_⟩
+    rcases hcond with ⟨⟨⟨hcre, hctrl⟩, hliv⟩, hsz1⟩
+    refine ⟨hsz1, eo, tgt', hdecl, hcre, hctrl, hliv, ?_⟩
     rw [← hhit]
   · cases hres
 
@@ -1133,7 +1092,7 @@ theorem matchCombatPattern_exalted_batch_size (post : Game) (batch : Array GameE
   rw [← Array.foldl_toList]
   exact h0
 
-/-! ### 6. CR 702.83a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 506.5 / CR 508.1m / CR 508.3a / CR 508.4 / CR 603.2d / CR 603.4 / CR 702.26b / CR 800.4d — Zone Scope, Unconditional Firing, Doubling, Departed Players & Combat Reducers -/
+/-! ### 6. CR 702.83a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 603.2d / CR 603.4 / CR 608.2a / CR 702.26b / CR 800.4d — Zone Scope, Unconditional Firing, Doubling, Departed Players & Combat Reducers -/
 
 /-- CR 113.6 / CR 702.83a: `exaltedTrigger` is active exclusively on the battlefield. -/
 theorem exaltedTrigger_activeZones_contains_iff (zk : ZoneKind) :
@@ -1141,7 +1100,7 @@ theorem exaltedTrigger_activeZones_contains_iff (zk : ZoneKind) :
   change (#[ZoneKind.battlefield]).contains zk = true ↔ zk = .battlefield
   cases zk <;> (simp [Array.contains]; rfl)
 
-/-- CR 702.83a / CR 506.5 / CR 603.4: `exaltedTrigger` has no intervening-`"if"` condition, no
+/-- CR 702.83a / CR 603.4 / CR 608.2a: `exaltedTrigger` has no intervening-`"if"` condition, no
 outer `when` conditions, and no optional-once-each-turn guard, so `triggerConditionHolds` is
 unconditionally `true` (another creature entering attacking later or the lone attacker leaving
 combat does not cancel an already-triggered Exalted ability). -/
@@ -1414,7 +1373,7 @@ theorem applyCombatEvent_removedFromCombat_clears_attacking_ex (g : Game) (eo : 
   next h' =>
     exact absurd (h'.symm.trans hfind) (by simp)
 
-/-! ### 7. CR 702.83a / CR 113.2c / CR 113.7a / CR 400.7 / CR 506.4 / CR 506.5 / CR 514.2 / CR 603.4 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b — Resolution, Lock-In, Layer 7c–7d & Cleanup Expiry -/
+/-! ### 7. CR 702.83a / CR 113.2c / CR 113.7a / CR 400.7 / CR 506.4 / CR 514.2 / CR 603.4 / CR 608.2a / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b — Resolution, Lock-In, Layer 7c–7d & Cleanup Expiry -/
 
 /-- CR 702.83a: When `env.lkiObjects = #[]`, `env.lookBackState? = none`,
 `env.triggerSubjectIds = #[]`, `env.triggerSubjectId = some atkId`, and
@@ -1463,13 +1422,13 @@ theorem exaltedTrigger_body_eq :
       .installEffect (.applyContinuous .untilEndOfTurn .triggerSubject
         (.modifyPT (.const 1) (.const 1))) := rfl
 
-/-- CR 702.83a / CR 113.7a / CR 506.4 / CR 506.5 / CR 603.4 / CR 611.2a,c / CR 700.7:
+/-- CR 702.83a / CR 113.7a / CR 506.4 / CR 603.4 / CR 608.2a / CR 611.2a,c / CR 700.7:
 Resolving `exaltedTrigger`'s `InstallEffectOp` when the lone attacking creature `atk` (in
 `ctx.triggerSubjectId`) is live and phased in on the battlefield (`atk.isOnBattlefield = true`)
 executes `pumpPermanent cur 1 1` inside a single batch and returns `succeeded = true` — with NO
 check on whether the Exalted source is still on the battlefield or retains Exalted (CR 113.7a),
-whether another creature later entered attacking (CR 506.5 / 603.4), or whether `atk` was removed
-from combat (CR 506.4) or ceased to be a creature (CR 700.7). -/
+whether another creature later entered attacking (CR 603.4 / 608.2a — no intervening-`"if"`), or
+whether `atk` was removed from combat (CR 506.4) or ceased to be a creature (CR 700.7). -/
 theorem execInstallEffect_exalted_live (g : Game) (ctx : InterpCtx) (atkId : ObjectId)
     (atk : GameObject)
     (hlki : g.currentTriggerLkiObjects = #[])

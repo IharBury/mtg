@@ -28,12 +28,16 @@ aspects of **CR 702.83 (Exalted)** (`Game/Layers/Snapshot.lean` +
   across `add`, `merge`, `mergeAll`, and `Array.replicate`, `KeywordAbility.expandAll` emitting one
   `exaltedTrigger` per `Keyword.exalted` instance, and exact `expandedKeywordTriggers` bijection
   with `KeywordAbility.exaltedCount` across arbitrary keyword arrays)
-- **CR 122.1b / 113.2c / 613.7c** (exalted keyword counters: `CounterKind.exalted` canonical name,
-  `CounterKind.all` and `CounterKind.keywordCounters` membership, unique `grantedKeyword?`
-  characterization, exact cumulative multiplicity `exaltedCount (keywordCounterAbilities o) =
-  o.status.counterCount .exalted` and `hasExalted ↔ 0 < counterCount .exalted`, and live
-  `evalLayer6SelfPending` `.counter .exalted` entry emission with `Array.replicate cnt
-  Keyword.exalted` when `cnt > 0` and omission when `cnt = 0`)
+- **CR 122.1b / 113.2c / 613.1f** (cumulative exalted keyword counters: `CounterKind.exalted`
+  canonical name, `CounterKind.all` and `CounterKind.keywordCounters` membership, unique
+  `grantedKeyword?` characterization, exact cumulative multiplicity
+  `exaltedCount (keywordCounterAbilities o) = o.status.counterCount .exalted` and
+  `hasExalted ↔ 0 < counterCount .exalted`, `evalLayer6SelfPending` emitting
+  `Array.replicate cnt Keyword.exalted` when `cnt > 0` and no `.counter .exalted` entry when
+  `cnt = 0`, and `applyLayer6Entry_exaltedCounter_adds` adding `cnt` cumulative instances in
+  Layer 6) and **CR 613.7c** (`.counter .exalted` counter timestamp source on
+  `evalLayer6SelfPending_exalted_counter_mem` and timestamp resolution in
+  `resolveL6Ts_counter_exalted`)
 - **CR 101.2 / 113.2c / 113.6 / 113.7a / 122.1b / 305.7 / 613.1a,c,f / 702.83a / 708.2a**
   (CR 113.6 battlefield-only zone filter in `keywordFunctionsInZone`, `resolveProtectionKeywords`,
   `baseKeywordsWithCounters` across LKI snapshots, face-down permanents retaining CR 122.1b exalted
@@ -48,16 +52,17 @@ aspects of **CR 702.83 (Exalted)** (`Game/Layers/Snapshot.lean` +
 Re-exported by `Mtg.Engine.Proofs.RulesExalted`, which adds CR 702.83a–b trigger-pattern matching
 (`BatchEventMask` for `hasAttack`, `patternCouldMatchMask`, `evalTriggerPred`, `matchCombatPattern`,
 and `matchAtomicPattern` on `.attacks (.all #[.hasType .creature, .controlledBy .you]) .any true`),
-attacks-alone enforcement (CR 506.5 / 702.83b across sole vs. empty vs. multi-creature declarations
-and live attacking-creature uniqueness, arbitrary attack targets per CR 506.3, controller-only
-filtering per CR 109.5 / 702.83a, creature-only attacker filtering, noncreature exalted source
-support, entering-attacking exclusion per CR 508.3a, and non-`attackersDeclared` exclusion
-per CR 506.4 / 509.1g–h / 509.3c), unconditional firing without an intervening-if clause
-(`triggerConditionHolds`, CR 603.4), CR 603.2d trigger doubling (`extraTriggerCopies`), CR 800.4d
-departed-controller suppression (`enqueueWaitingTriggers`), battlefield phased-out exclusion and
-combat reducers (`applyCombatEvent`, CR 110.1 / 506.4 / 508.1m / 508.4 / 702.26b), trigger
-resolution (`execInstallEffect`, `pumpPermanent`, CR 113.7a / 400.7 / 506.4 / 506.5 / 603.4 /
-611.2a,c / 700.7 / 702.26b), CR 611.2c lock-in invariance, Layer 7c–7d `+1/+1` and P/T
+attacks-alone declaration test (CR 506.5 / 702.83b across sole vs. empty vs. multi-creature
+declarations, independent of any other creatures already attacking per CR 508.4, arbitrary attack
+targets per CR 506.3, controller-only filtering per CR 109.5 / 702.83a, creature-only attacker
+filtering, noncreature exalted source support, entering-attacking exclusion per CR 508.3a, and
+non-`attackersDeclared` exclusion per CR 506.4 / 509.1g–h / 509.3c), unconditional firing without
+an intervening-if clause (`triggerConditionHolds`, CR 603.4 / 608.2a), CR 603.2d trigger doubling
+(`extraTriggerCopies`), CR 800.4d departed-controller suppression (`enqueueWaitingTriggers`),
+battlefield phased-out exclusion and combat reducers (`applyCombatEvent`, CR 110.1 / 506.4 /
+508.1m / 508.4 / 702.26b), trigger resolution (`execInstallEffect`, `pumpPermanent`, CR 113.7a /
+400.7 / 506.4 / 603.4 / 608.2a / 611.2a,c / 700.7 / 702.26b), CR 611.2c lock-in invariance, Layer
+7c–7d `+1/+1` and P/T
 switch ordering (`pumpOf`, `snapshotPT`, CR 113.2c / 613.4c–d), and CR 514.2 cleanup expiry.
 -/
 
@@ -613,7 +618,7 @@ theorem viewHasKeywordWith_live_lkiSnapshot_exalted (ops : CharacteristicOps) (s
 
 end EvalExpr
 
-/-! ### 3. CR 122.1b / 113.2c / 613.7c — Cumulative Exalted Keyword Counters -/
+/-! ### 3. CR 122.1b / 113.2c / 613.1f — Cumulative Exalted Keyword Counters -/
 
 namespace CounterKind
 
@@ -830,9 +835,11 @@ private theorem foldl_selfPending_no_exalted_counter (o : GameObject)
         omega
     · exact hinit e hmem
 
-/-- CR 122.1b / 113.2c / 613.7c / 702.83a: Whenever `trackKw = true` and `o` has `cnt > 0` exalted
-counters, `evalLayer6SelfPending` emits a Layer-6 entry timestamped at `.counter .exalted`
-granting `Array.replicate cnt Keyword.exalted` (one cumulative instance per exalted counter). -/
+/-- CR 122.1b / 113.2c / 613.1f / 702.83a (with CR 613.7c timestamp source `.counter .exalted`):
+Whenever `trackKw = true` and `o` has `cnt > 0` exalted counters, `evalLayer6SelfPending` emits a
+Layer-6 entry with timestamp source `.counter .exalted` (CR 613.7c) granting
+`Array.replicate cnt Keyword.exalted` (one cumulative instance per exalted counter per
+CR 122.1b / 113.2c). -/
 theorem evalLayer6SelfPending_exalted_counter_mem (g : Game) (o : GameObject)
     (isFull isKwMode isStackAb isMaskedOrStripped : Bool)
     (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
@@ -863,8 +870,8 @@ theorem evalLayer6SelfPending_exalted_counter_mem (g : Game) (o : GameObject)
   · exact Array.mem_push.mpr (Or.inl hmem)
   · exact hmem
 
-/-- CR 122.1b / 613.7c: When `o` has `0` exalted counters and `pending0` contains no
-`.counter .exalted` entry, `evalLayer6SelfPending` emits no `.counter .exalted` entry. -/
+/-- CR 122.1b / 613.1f: When `o` has `0` exalted counters and `pending0` contains no
+`.counter .exalted` entry, `evalLayer6SelfPending` emits no `.counter .exalted` Layer-6 entry. -/
 theorem evalLayer6SelfPending_exalted_counter_none (g : Game) (o : GameObject)
     (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
     (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
