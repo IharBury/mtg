@@ -451,6 +451,18 @@ structure ProposedSpell where
   proposal check (rank 4, e.g. `Kicker {X}` or in-window `Warp {X}`), so `announceX` resumes at
   `.afterAdditionalCost` instead of `.afterX` (CR 601.2b / 107.3a). -/
   lateChooseX : Bool := false
+  /-- Number of offspring instances announced & paid on this spell (CR 702.175a–b). -/
+  timesOffspring : Nat := 0
+  /-- All offspring instances on this spell have been announced (CR 702.175a–b). -/
+  offspringAnnounced : Bool := false
+  /-- Next offspring instance index being announced (when multiple instances exist, CR 702.175b). -/
+  offspringPendingIdx : Nat := 0
+  /-- Additional `CostSpec`s paid for announced offspring instances (CR 702.175a / 601.2f). -/
+  offspringPaidSpecs : Array CostSpec := #[]
+  /-- Colored/general mana announced for a choice additional cost (e.g. Feed the Cycle `{B}`). -/
+  additionalChoiceMana : ManaCost := ManaCost.empty
+  /-- Deferred forage additional cost announced at CR 601.2b and paid at CR 601.2h (e.g. Feed the Cycle). -/
+  needsForage : Bool := false
 deriving Inhabited, BEq
 
 end Mtg.Engine

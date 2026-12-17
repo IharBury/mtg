@@ -614,9 +614,15 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       if !g.modeIsChoosable p effect (some spell.id) then
         throw "That mode has no legal target (CR 700.2a)"
       let chosen := g.chosenModesOf spell
-      let allowRepeat := face.modalSpec?.any (·.allowRepeat)
+      let ms? := face.modalSpec?
+      let allowRepeat := ms?.any (·.allowRepeat)
       if !allowRepeat && chosen.contains mode then
         throw "That mode was already chosen (CR 700.2)"
+      let pawCostOf (idx : Nat) : Nat := (ms?.bind (·.modePawprints[idx]?)).getD 1
+      let pawSpent0 : Nat := chosen.foldl (fun acc m => acc + pawCostOf m) 0
+      if let some budget := ms?.bind (·.pawprintBudget?) then
+        if pawSpent0 + pawCostOf mode > budget then
+          throw s!"Not enough pawprints left for mode {mode + 1} (CR 700.2i)"
       if !chosen.isEmpty then
         if let some escCs := (g.proposedSpellKeywords prop spell).findSome? (fun | .escalate cs => some cs | _ => none) then
           if let some tapPred := escCs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none) then
@@ -638,11 +644,21 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       let g := g.logMsg
         s!"{g.playerName p} chooses mode {mode + 1} ({effect.toNotation}) (CR 601.2b)"
       let chosen := chosen.push mode
+      let pawSpent := pawSpent0 + pawCostOf mode
+      let pawCanPick (i : Nat) : Bool :=
+        match ms?.bind (·.pawprintBudget?) with
+        | none => true
+        | some budget => pawSpent + pawCostOf i <= budget
       let more := (List.range effModes.size).any (fun i =>
-        (allowRepeat || !chosen.contains i) && (effModes[i]?).any (fun m => g.modeIsChoosable p m (some spell.id)))
+        (allowRepeat || !chosen.contains i) && pawCanPick i &&
+          (effModes[i]?).any (fun m => g.modeIsChoosable p m (some spell.id)))
       let minModes := g.minModesFor p face
       let maxModes := g.maxModesFor p face
-      if chosen.size < maxModes && more then
+      let underBudget :=
+        match ms?.bind (·.pawprintBudget?) with
+        | none => chosen.size < maxModes
+        | some budget => pawSpent < budget
+      if underBudget && more then
         let g := g.change (.pending (.chooseMode p))
         let promptMsg :=
           if chosen.size < minModes then
@@ -678,6 +694,10 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       if let some maxX := g.maxXForSpell? p obj then
         if x > maxX then
           throw s!"X can't be greater than {maxX} ({g.name obj})"
+      if prop.original.zone == .library p && !g.isCreature obj &&
+          (g.libraryTopPlayPermissionsFor p prop.original).isEmpty &&
+          !g.controlsStaticPlayFromZone p { obj with chosenX := some x } .library then
+        throw s!"{g.name obj} can't be cast from the top of your library with X = {x}"
     if prop.kind == .activatedAbility && prop.activation.any (·.xCantBeZero) && x == 0 then
       throw "X can't be 0"
     let hasPayXLife : Bool :=

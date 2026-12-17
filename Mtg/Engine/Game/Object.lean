@@ -628,6 +628,7 @@ inductive DelayedTriggerKind where
   /-- Return `objectId` from exile to the battlefield at the beginning of the next end step. -/
   | endStepReturn (objectId : ObjectId) (tapped : Bool := false)
       (underController : Option PlayerId := none) (tappedIfPred? : Option ObjectPred := none)
+      (enterCounters : Array (CounterKind × Nat) := #[])
   /-- Return `objectId` from exile to the battlefield at the beginning of the next end step
   unless its owner pays `cost` (Koya, Death from Above). -/
   | endStepReturnUnlessPays (objectId : ObjectId) (cost : CostSpec) (tapped : Bool := false)

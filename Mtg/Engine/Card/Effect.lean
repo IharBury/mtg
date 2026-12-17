@@ -222,10 +222,11 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   let actionMoves :=
     match spec.action with
     | .none => false
-    | .takeMatching _ _ dest _ _ _ sec? split? _ _ =>
+    | .takeMatching _ _ dest _ _ _ sec? split? _ _ alt? =>
       let movesDest (d : DestZoneSpec) := if fromOutside then destIsLibrary d else !destIsLibrary d
       movesDest dest || (sec?.any fun (_, _, d2, _) => movesDest d2) ||
-        (split?.any fun (_, d3, _) => movesDest d3)
+        (split?.any fun (_, d3, _) => movesDest d3) ||
+        (alt?.any fun (_, d4, _) => movesDest d4)
     | .moveAll dest _ _
     | .distributeEachOpponent dest _
     | .takeOnePerCardType dest =>
@@ -300,7 +301,7 @@ def doesNothing : Instruction → Bool
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step _ => doesNothing step
   | .councilsDilemma _ _ _ onA onB _ => doesNothing onA && doesNothing onB
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
     let aeNoop := match alwaysEffect? with
       | none => true
       | some ae => doesNothing ae
@@ -346,7 +347,7 @@ termination_by sizeOf e
 
 private def instrHasModalTargets (i : Instruction) : Bool :=
   match i with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
     let aeHas := match alwaysEffect? with
       | none => false
       | some ae => instrHasModalTargets ae
@@ -598,7 +599,7 @@ termination_by sizeOf e
 
 private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
   match instr with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     if h0 : 0 < modes.size then
       have hmem : modes[0] ∈ modes := Array.getElem_mem h0
       have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem

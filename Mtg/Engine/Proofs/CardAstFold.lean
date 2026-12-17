@@ -206,7 +206,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | livingWeapon | assist | demonstrate | startYourEngines
   | partnerLabel _ | partnerWith _ | companion _ | counted _ _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
-  | ward c | kicker c | flashback c | harmonize c | morph c | megamorph c | impending _ c | sneak c
+  | ward c | kicker c | offspring c | flashback c | harmonize c | morph c | megamorph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
@@ -617,7 +617,7 @@ theorem foldCostModification_rel {α : Type} {f : AstFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (m : CostModification) :
     R acc (f.foldCostModification acc m) := by
   cases m with
-  | reduceGeneric v | increaseGeneric v | reduceGenericMin v _ => exact ExprFold.foldValueExpr_rel h.expr acc v
+  | reduceGeneric v | increaseGeneric v | reduceGenericMin v _ | reduceColorOrGeneric _ v => exact ExprFold.foldValueExpr_rel h.expr acc v
   | reduceMana _ | alternativeFree | increaseManaPerExtraTarget _ => exact h.expr.refl acc
   | alternativeCost cs => exact foldCostSpec_rel h acc cs
 
@@ -689,9 +689,11 @@ theorem foldDelayedReturnSpec_rel {α : Type} {f : AstFold α} {R : α → α �
   cases d with
   | immediately _ u _ | returnThenExileAtEndStep _ u =>
     exact foldDestOwnerSpec_rel h acc u
-  | atNextEndStep _ u tappedIf? =>
-    exact h.expr.trans _ _ _ (foldDestOwnerSpec_rel h acc u)
+  | atNextEndStep _ u tappedIf? enterCounters =>
+    have h1 := h.expr.trans _ _ _ (foldDestOwnerSpec_rel h acc u)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ tappedIf?)
+    exact h.expr.trans _ _ _ h1
+      (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (fun a (_, v) => ExprFold.foldValueExpr_rel h.expr a v) _ enterCounters)
   | atNextEndStepUnlessPays cs _ u =>
     exact step_if h.expr.trans (foldCostSpec_rel h acc cs) (foldDestOwnerSpec_rel h _ u)
   | returnIfThenExileAtEndStep p _ u =>
@@ -861,7 +863,7 @@ theorem foldInspectAction_rel {α : Type} {f : AstFold α} {R : α → α → Pr
     (h : f.Preserves R) (acc : α) (a : InspectAction) :
     R acc (f.foldInspectAction acc a) := by
   cases a with
-  | takeMatching flt cnt dest mods _ _ sec? split? gc? eqTo? =>
+  | takeMatching flt cnt dest mods _ _ sec? split? gc? eqTo? altDest? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc flt) (foldExprCountRange_rel h _ cnt)
     have h2 := step_sc h h1 (foldDestZoneSpec_rel h _ dest)
     have h3 := step_sc h h2 (foldMoveMods_rel h _ mods)
@@ -884,7 +886,15 @@ theorem foldInspectAction_rel {α : Type} {f : AstFold α} {R : α → α → Pr
         have hs1 := step_sc h (ExprFold.foldObjectPred_rel h.expr a sp) (foldDestZoneSpec_rel h _ sd)
         step_sc h hs1 (foldMoveMods_rel h _ sm)) _ split?)
     have h6 := h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl _ (foldGroupTargetConstraint_rel h) _ gc?)
-    exact h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ eqTo?)
+    have h7 := h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ eqTo?)
+    exact h.expr.trans _ _ _ h7 (f.expr.foldOption_rel R h.expr.refl
+      (fun a (ac, ad, am) =>
+        let a := f.expr.foldCondition a ac
+        let a := if f.expr.shortCircuit a then a else f.foldDestZoneSpec a ad
+        if f.expr.shortCircuit a then a else f.foldMoveMods a am)
+      (fun a (ac, ad, am) =>
+        have ha1 := step_sc h (ExprFold.foldCondition_rel h.expr a ac) (foldDestZoneSpec_rel h _ ad)
+        step_sc h ha1 (foldMoveMods_rel h _ am)) _ altDest?)
   | sequentialPicks picks _ =>
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _
       (fun a (d, m) => step_sc h (foldDestZoneSpec_rel h a d) (foldMoveMods_rel h _ m)) acc picks
@@ -1371,7 +1381,7 @@ theorem foldModalSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (m : ModalSpec) :
     R acc (f.foldModalSpec acc m) := by
   match m with
-  | ⟨minModes, maxModes, altCountIf?, ar, cr, ut, ue, chooser?, randomUnless?, atRandom, modeCosts, opt, dt, alwaysEffect?, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, ar, cr, ut, ue, chooser?, randomUnless?, atRandom, modeCosts, pb?, mp, opt, dt, alwaysEffect?, modes⟩ =>
     unfold foldModalSpec
     have h1 := step_sc h (ExprFold.foldValueExpr_rel h.expr acc minModes) (ExprFold.foldValueExpr_rel h.expr _ maxModes)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl
@@ -1388,15 +1398,15 @@ theorem foldModalSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     cases alwaysEffect? with
     | none =>
       exact h.expr.trans _ _ _ h5 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans modes _ _ (fun a eff heff =>
-        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts opt dt none modes) := by
+        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts pb? mp opt dt none modes) := by
           have := Array.sizeOf_lt_of_mem heff; simp; omega
         foldEffect_rel h a eff))
     | some ae =>
-      have haeSz : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts opt dt (some ae) modes) := by
+      have haeSz : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts pb? mp opt dt (some ae) modes) := by
         simp; omega
       have h6 := step_sc h h5 (foldInstruction_rel h _ ae)
       exact h.expr.trans _ _ _ h6 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans modes _ _ (fun a eff heff =>
-        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts opt dt (some ae) modes) := by
+        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts pb? mp opt dt (some ae) modes) := by
           have := Array.sizeOf_lt_of_mem heff; simp; omega
         foldEffect_rel h a eff))
 termination_by sizeOf m
@@ -1477,7 +1487,7 @@ theorem foldActivatedAbility_rel {α : Type} {f : AstFold α} {R : α → α →
   split
   · exact h.expr.refl acc
   · match ab with
-    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _⟩ =>
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _⟩ =>
       have h1 := step_sc h (foldCostSpec_rel h acc cost) (foldEffect_rel h _ effect)
       have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ condition?)
       have h3 := h.expr.trans _ _ _ h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldActivationCostReduction_rel h) _ costReductions)

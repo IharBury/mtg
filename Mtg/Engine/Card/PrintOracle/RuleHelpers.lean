@@ -581,10 +581,13 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | .scavenge cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .offspring cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -1025,7 +1028,12 @@ def activationTagWord : ActivationMechanicTag → String
             else
               s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
           | none => ""
-        s!"You may play lands and cast {restStr} spells from the top of your library.{ctrS}"
+        match rest.toList with
+        | [.stat .manaValue op v false] =>
+          let pS := (toOracleStr (ObjectPred.stat .manaValue op v false) { ctx with plural := false, capitalize := false }).replace "permanent " ""
+          s!"You may play lands and cast spells {pS} from the top of your library.{ctrS}"
+        | _ =>
+          s!"You may play lands and cast {restStr} spells from the top of your library.{ctrS}"
       else
         let (p, fromS) : ObjectPred × String :=
           if z == .graveyard then
@@ -1086,6 +1094,24 @@ def activationTagWord : ActivationMechanicTag → String
         let lifeManaS := if onlyLifeLossMana then " Spend only mana produced by abilities that require you to lose life to cast spells this way." else ""
         let payLifeS := if payLifeInsteadOfMana then " If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost." else ""
         s!"{turnPfx} may {verb} {what} from {fromS}{flashS}{freeS}{altS}{anyS}{extraS}.{ctrS}{tapS}{hasteS}{lifeManaS}{payLifeS}{dieGainS}"
+  else if extraCost?.isSome then
+    let what :=
+      if p == .anyObject then (if lands then "cards" else "spells")
+      else if !lands && p == .hasType .creature then "creature spells"
+      else toOracleStr p { ctx with plural := true, capitalize := false }
+    let fromS :=
+      match z with
+      | .graveyard => "your graveyard"
+      | .exile => "exile"
+      | .library => "the top of your library"
+      | _ => z.englishName
+    let extraS := match extraCost? with
+      | some ec => s!" by {lowerFirstAscii ec.toInlinePhrase} in addition to paying their other costs"
+      | none => ""
+    let ctrS := match enterCtr? with
+      | some k => s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
+      | none => ""
+    s!"you may {if lands then "play" else "cast"} {what} from {fromS}{extraS}.{ctrS}"
   else
     let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
     let onceS := if once then "once during each of your turns, " else if duringYourTurnOnly then "during your turn, " else ""
@@ -1859,6 +1885,9 @@ def activationTagWord : ActivationMechanicTag → String
     let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
     fin s!"{subjS} cost \{{printVal ctx v}} less{castSfx}. This effect can't reduce the mana in that cost to less than {minWord}"
   | .reduceMana m => fin s!"{subjS} cost {m} less{castSfx}"
+  | .reduceColorOrGeneric c v =>
+    let sym := toString (ManaSymbol.colored c)
+    fin s!"{subjS} cost {sym} (or \{1}) less{castSfx} for each {printVal ctx v}"
   | .increaseGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} more{castSfx}"
   | .increaseGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} more{castSfx}"
   | .alternativeFree => fin s!"{subjS} can be cast without paying its mana cost"
@@ -2069,6 +2098,14 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | some .isYourTurn => " during your turn"
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {m} less to cast{condClause}."
+  | .reduceColorOrGeneric c amt =>
+    let sym := toString (ManaSymbol.colored c)
+    let condClause :=
+      match cond? with
+      | none => ""
+      | some .isYourTurn => " during your turn"
+      | some cond => s!" if {renderConditionClause ctx cond}"
+    s!"This spell costs {sym} (or \{1}) less to cast for each {toOracleStr amt { ctx with capitalize := false }}{condClause}."
   | .reduceGeneric amt =>
     let (amtSym, whereClause) :=
       match amt with
@@ -2167,7 +2204,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | _ => ""
   else
   let dir := match mod with
-    | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ => "less"
+    | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ | .reduceColorOrGeneric _ _ => "less"
     | .increaseGeneric _ | .increaseManaPerExtraTarget _ => "more"
     | .alternativeFree => "free"
     | .alternativeCost _ => "alternative"
@@ -2175,6 +2212,13 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     match mod with
     | .reduceGeneric (.const n) | .reduceGenericMin (.const n) _ | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
     | .reduceMana m | .increaseManaPerExtraTarget m => (toString m, "")
+    | .reduceColorOrGeneric c (.aggregate .count .one (.inZones zs pred)) =>
+      let sym := toString (ManaSymbol.colored c)
+      let fS := toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }
+      (s!"{sym} (or \{1})", s!" for each {fS}")
+    | .reduceColorOrGeneric c v =>
+      let sym := toString (ManaSymbol.colored c)
+      (s!"{sym} (or \{1})", s!", where X is {toOracleStr v { ctx with capitalize := false }}")
     | .reduceGeneric (.objectStat .power .attachedHost)
     | .reduceGenericMin (.objectStat .power .attachedHost) _ =>
       ("{X}", ", where X is equipped creature's power")
@@ -2309,6 +2353,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
         let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
         s!"{verb} \{X} less to activate, where X is {toOracleStr v { ctx with capitalize := false }}. This effect can't reduce the mana in that cost to less than {minWord}."
       | .reduceMana m => s!"{verb} {m} less to activate."
+      | .reduceColorOrGeneric c v =>
+        let sym := toString (ManaSymbol.colored c)
+        s!"{verb} {sym} (or \{1}) less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .increaseGeneric (.const n) => s!"{verb} \{{n.toNat}} more to activate."
       | .increaseGeneric v => s!"{verb} \{X} more to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .alternativeFree =>

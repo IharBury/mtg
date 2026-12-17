@@ -567,6 +567,9 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
             | _ => false
           if fromOwnHandOrLib && pids.contains gyOwner && matchesPred i after then
             n := n + 1
+        | .exiledFromBattlefield, .rules (.zone (.moved before _ .battlefield .exile _ _ _ _ false)) =>
+          if !before.phasedOut && matchesCtrl before.controller && matchesPred i before then
+            n := n + 1
         | _, _ => pure ()
     return n
   Int.ofNat count
@@ -1167,7 +1170,12 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
         match hoist.sameAsRefs.find? (·.1 == ref) with
         | some (_, cached) => cached
         | none => resolveRefIdsWith ops g env ref
-      !ids.contains oid
+      let isStackSelf :=
+        match v, ref with
+        | .lki eo, .this =>
+          eo.zone == .stack && ids.any (fun sid => GameEvent.stackSpellIdOf st.events sid == oid)
+        | _, _ => false
+      !ids.contains oid && !isStackSelf
     | none => true
   | .isPaired =>
     match v with
@@ -1897,6 +1905,12 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
         if fromEv > 0 then fromEv
         else match st.proposedSpell with
           | some prop => if prop.spellId == oid then prop.timesSquad else 0
+          | none => 0
+      | .offspring =>
+        let fromEv := GameEvent.timesOffspring st.events oid
+        if fromEv > 0 then fromEv
+        else match st.proposedSpell with
+          | some prop => if prop.spellId == oid then prop.timesOffspring else 0
           | none => 0
       | .replicate =>
         let fromEv := GameEvent.timesReplicate st.events oid

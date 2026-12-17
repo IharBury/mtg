@@ -98,6 +98,8 @@ def groupRulesParagraphs (lines : List String) : Array String := Id.run do
         out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else if prev.startsWith "+ " && pre.startsWith "+ " then
         out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
+      else if pre.startsWith "{P}" && (prevLow.contains "worth of modes" || prev.contains "\n{P}") then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else if isStationStriationHeader prev && !isStationStriationHeader pre then
         out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else if isLevelStriationHeader prev && !isLevelStriationHeader pre then

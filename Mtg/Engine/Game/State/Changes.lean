@@ -317,6 +317,12 @@ namespace ProposedSpell
   | .escalateDiscardIds ids => { p with escalateDiscardIds := ids }
   | .madnessCast v => { p with madnessCast := v }
   | .lateChooseX v => { p with lateChooseX := v }
+  | .timesOffspring n => { p with timesOffspring := n }
+  | .offspringAnnounced v => { p with offspringAnnounced := v }
+  | .offspringPendingIdx n => { p with offspringPendingIdx := n }
+  | .offspringPaidSpecs specs => { p with offspringPaidSpecs := specs }
+  | .additionalChoiceMana mc => { p with additionalChoiceMana := mc }
+  | .needsForage v => { p with needsForage := v }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -397,7 +403,9 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .emergeAnnounced _ | .emergeCost _ | .emergeSacrificeId _
   | .disturbCost _ | .castingDisturb _ | .spliceAnnounced _
   | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _ | .madnessCast _
-  | .lateChooseX _ =>
+  | .lateChooseX _ | .timesOffspring _ | .offspringAnnounced _
+  | .offspringPendingIdx _ | .offspringPaidSpecs _
+  | .additionalChoiceMana _ | .needsForage _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

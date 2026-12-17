@@ -563,14 +563,20 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
           if hasPoison || !otherKinds.isEmpty then
             let g :=
               if hasPoison then
-                (g.record (GameEvent.poisoned g.turnNumber pid 1 (byPlayer := some controller) (cause := effCause)))
-                  |>.logMsg s!"{pl.name} gets a poison counter"
+                let nP := g.modifyPlayerCountersToPut pid .poison 1 (some controller) effCause
+                if nP > 0 then
+                  (g.record (GameEvent.poisoned g.turnNumber pid nP (byPlayer := some controller) (cause := effCause)))
+                    |>.logMsg s!"{pl.name} gets {CounterKind.poison.countersPhrase nP}"
+                else g
               else g
             let g :=
               otherKinds.foldl (fun g kind =>
-                (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put 1)
-                  (byPlayer := some controller) (cause := effCause)))
-                  |>.logMsg s!"{pl.name} gets another counter") g
+                let nK := g.modifyPlayerCountersToPut pid kind 1 (some controller) effCause
+                if nK > 0 then
+                  (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put nK)
+                    (byPlayer := some controller) (cause := effCause)))
+                    |>.logMsg s!"{pl.name} gets {kind.countersPhrase nK}"
+                else g) g
             g.record (GameEvent.proliferated g.turnNumber controller (players := #[pid]) (cause := effCause))
           else g.logMsg s!"{pl.name} has no counters"
       | Target.card _ => g.logMsg "The target is no longer legal") sourceId

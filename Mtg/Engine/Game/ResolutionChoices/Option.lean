@@ -667,6 +667,7 @@ namespace Game
       let spend := g.proposedManaSpend prop
       g ← g.withProposalActionM .costAction fun g0 =>
         g0.payCost p (ManaCost.ofGeneric k) (spend := spend) (forObject := some prop.spellId)
+          (isSpellCast := prop.kind == .spell)
       g := g.logMsg s!"{g.playerName p} pays \{{k}} to assist casting (CR 702.132a)"
     else
       g := g.logMsg s!"{g.playerName p} pays 0 mana to assist"
@@ -1930,6 +1931,60 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             .ok (g.afterModesChosen p)
           else
             .ok (g.advanceProposalWindow .afterX)
+  | .offspring instIdx offCost =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error "Choose whether to pay offspring (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      match g.proposedSpell with
+      | none => .error "No spell is waiting for offspring (CR 702.175a)"
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .error "The spell left the stack"
+        | some spell =>
+          let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
+          let offCosts := kwFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
+          let nextIdx := instIdx + 1
+          let doneAll := nextIdx >= offCosts.size
+          let newTimes := prop.timesOffspring + 1
+          let newSpecs := prop.offspringPaidSpecs.push offCost
+          let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.offspring 1]))
+          let prop' : ProposedSpell :=
+            { prop with
+              timesOffspring := newTimes
+              offspringPendingIdx := nextIdx
+              offspringAnnounced := doneAll
+              offspringPaidSpecs := newSpecs }
+          let (_, newCost) := prop'.effectiveFaceAndCost g spell
+          let g := g.changes #[
+            .pending .none,
+            .proposal (.timesOffspring newTimes),
+            .proposal (.offspringPendingIdx nextIdx),
+            .proposal (.offspringAnnounced doneAll),
+            .proposal (.offspringPaidSpecs newSpecs),
+            .proposal (.cost newCost)]
+          let g := g.logMsg s!"{g.playerName p} chooses to pay offspring ({offCost.toNotation}) for {g.name spell} (CR 702.175a)"
+          .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | some false =>
+      match g.proposedSpell with
+      | none => .ok (g.change (.pending .none))
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .ok (g.change (.pending .none))
+        | some spell =>
+          let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
+          let offCosts := kwFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
+          let nextIdx := instIdx + 1
+          let doneAll := nextIdx >= offCosts.size
+          let g := g.changes #[
+            .pending .none,
+            .proposal (.offspringPendingIdx nextIdx),
+            .proposal (.offspringAnnounced doneAll)]
+          .ok (g.advanceProposalWindow .afterAdditionalCost)
   | .miracleReveal cardId cost =>
     let chosenYes? : Option Bool :=
       match answer with

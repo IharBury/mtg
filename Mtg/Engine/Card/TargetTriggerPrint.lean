@@ -59,10 +59,17 @@ private def splitOtherThan (pred : ObjectPred) : Bool × ObjectPred :=
 
 /-! ### Canonical `ToOracle` Rendering (`TargetDomain`, `TargetSlot`, `TargetSpec`) -/
 
-private def renderObjectFilterForTarget (ctx : PrintCtx) (zones : ZoneSetSpec) (pred : ObjectPred) : String :=
+private partial def renderObjectFilterForTarget (ctx : PrintCtx) (zones : ZoneSetSpec) (pred : ObjectPred) : String :=
   -- Special concise Oracle phrasing for bare creature-subtype permanent targets:
   -- e.g. `"Elf you control"`, `"Goblin or Orc you control"`.
   let atoms := objPredAtoms pred
+  if zones == .battlefield && atoms.contains (.otherThan .triggerSubject) then
+    let restAtoms := atoms.filter (· != .otherThan .triggerSubject)
+    let restPred := ObjectPred.andAll restAtoms.toArray
+    let baseS := renderObjectFilterForTarget ctx zones restPred
+    let noun := if restAtoms.contains (.hasType .creature) then "creature" else "permanent"
+    s!"{baseS} other than that {noun}"
+  else
   let bareCreatureSubtype? : Option String :=
     if zones != .battlefield then none
     else
@@ -1046,7 +1053,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .any =>
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}"
       else s!"{w} {v} an ability{xS} of {srcOfS}"
-  | .becomesTarget subj byCtrl srcKind =>
+  | .becomesTarget subj byCtrl srcKind firstTime =>
     let what :=
       match srcKind with
       | .spellOrAbility => "a spell or ability"
@@ -1057,13 +1064,14 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if byCtrl == .you then " you control"
       else if byCtrl == .opponent then " an opponent controls"
       else ""
+    let firstS := if firstTime then " for the first time each turn" else ""
     match subj with
-    | .playerOrPermanent => s!"a player or permanent becomes the target of {what}{ctrlS}"
+    | .playerOrPermanent => s!"a player or permanent becomes the target of {what}{ctrlS}{firstS}"
     | .object p =>
       if grouping == .oncePerBatch then
-        s!"one or more {subjPhrase ctx p (plural := true)} become the target of {what}{ctrlS}"
+        s!"one or more {subjPhrase ctx p (plural := true)} become the target of {what}{ctrlS}{firstS}"
       else
-        s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}"
+        s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}{firstS}"
   | .spellCountered sp =>
     if sp == .anyObject then "a spell is countered"
     else if sp == .sameAs .this then "this spell is countered"
@@ -1095,6 +1103,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"{w} {pluralVerb who "wins" "win"} a coin flip"
     | .manifestDread =>
       s!"{w} {pluralVerb who "manifests" "manifest"} dread"
+    | .expend n =>
+      s!"{w} {pluralVerb who "expends" "expend"} {n}"
+    | .forage =>
+      s!"{w} {pluralVerb who "forages" "forage"}"
+    | .giveGift =>
+      s!"{w} {pluralVerb who "gives" "give"} a gift"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
     let eachTurnSfx := if firstOnly then " each turn" else ""
@@ -1271,10 +1285,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       .playLandOrCastSpell who pred =>
       s!"{ctx.selfRef} enters and whenever {(TriggerPattern.playLandOrCastSpell who pred).renderClause ctx grouping limit}"
     | .attacks (.sameAs .this) .any false 1 none false none false,
-      .becomesTarget (.object (.sameAs .this)) .opponent .spell =>
+      .becomesTarget (.object (.sameAs .this)) .opponent .spell false =>
       s!"{ctx.selfRef} attacks or becomes the target of a spell an opponent controls"
     | .or (.attacks (.sameAs .this) .any false 1 none false none false) (.blocks (.sameAs .this)),
-      .becomesTarget (.object (.sameAs .this)) .any .spell =>
+      .becomesTarget (.object (.sameAs .this)) .any .spell false =>
       s!"{ctx.selfRef} attacks, blocks, or becomes the target of a spell"
     | .attacks (.sameAs .attachedHost) .any false 1 none false none false,
       .blocks (.sameAs .attachedHost) =>

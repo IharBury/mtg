@@ -41,6 +41,14 @@ def chooseManaPayment (g : Game) (p : PlayerId) : Option Action :=
           match wbCand? with
           | some o => some (.choosePermanents #[o.id])
           | none => some .pay
+        else if prop.kind == .activatedAbility && prop.activation.any (·.convokeCreatures) &&
+            (prop.cost.convokePayOne (ColorSet.ofList Color.all)).isSome then
+          let convCand? := (g.permanentsOf p).find? fun o =>
+            !o.status.tapped && g.isCreature o &&
+              !(prop.tapSource && prop.sourceId == some o.id)
+          match convCand? with
+          | some o => some (.choosePermanents #[o.id])
+          | none => some .pay
         else some .pay
 
 /-- Pay `cost` from the pool if possible; otherwise tap the best usable mana source
@@ -167,7 +175,11 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
         (preTappedIds := crewExcl)
         (sacReservedIds := sacReservedIds) with
     | some chosen =>
-      if chosen.size != pick.count then
+      let sizeOk :=
+        match pick with
+        | .custom .forage => chosen.size == 1 || chosen.size == 3
+        | _ => chosen.size == pick.count
+      if !sizeOk then
         return none
       usedPicks := usedPicks ++ chosen
       if pick.isTapPick then

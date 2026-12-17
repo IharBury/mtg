@@ -182,6 +182,12 @@ inductive PlayerActionTrigger where
   | winCoinFlip
   /-- CR 701.62: Player manifests dread (triggers even if 0 or 1 cards in library, e.g. Paranormal Analyst). -/
   | manifestDread
+  /-- CR 700.14: Player expends `threshold` (cumulative mana spent to cast spells this turn crosses from `< threshold` to `≥ threshold`). -/
+  | expend (threshold : Nat)
+  /-- CR 701.61: Player forages (exiles three cards from graveyard or sacrifices a Food). -/
+  | forage
+  /-- CR 702.174c: Player gives a gift (instant/sorcery with promised gift resolves, or permanent's gift ETB trigger resolves). -/
+  | giveGift
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -339,9 +345,12 @@ inductive TriggerPattern where
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
       (permanentOnly : Bool := false) (fromZone? : Option ZoneKind := none)
-  /-- A permanent or player becomes the target of a spell or ability (CR 603.2). -/
+  /-- A permanent or player becomes the target of a spell or ability (CR 603.2).
+  When `firstTimeEachTurn := true` (Valiant, BLB), matches only the first time that
+  permanent became the target of a spell or ability controlled by `byController` this turn. -/
   | becomesTarget (subject : TargetSubjectFilter) (byController : PlayerFilter)
       (sourceKind : TargetingSourceKind := .spellOrAbility)
+      (firstTimeEachTurn : Bool := false)
   /-- A spell is countered (CR 603.10e). -/
   | spellCountered (spell : ObjectPred := .anyObject)
   /-- A player performs a keyword/resource action (scry, surveil, proliferate, Ring,
@@ -574,8 +583,8 @@ def label : TriggerPattern → String
   | .playLand _ _ _ _ => "play-land trigger"
   | .activateAbility _ _ (.loyalty _) _ _ _ => "loyalty trigger"
   | .activateAbility _ _ _ _ _ _ => "activate-ability trigger"
-  | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"
-  | .becomesTarget _ _ _ => "becomes-target trigger"
+  | .becomesTarget .playerOrPermanent _ _ _ => "you-target trigger"
+  | .becomesTarget _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"
   | .playerAction _ .scry => "scry trigger"
   | .playerAction _ .surveil => "surveil trigger"
@@ -591,6 +600,9 @@ def label : TriggerPattern → String
   | .playerAction _ .becomesMonarch => "becomes-monarch trigger"
   | .playerAction _ .winCoinFlip => "win-coin-flip trigger"
   | .playerAction _ .manifestDread => "manifest-dread trigger"
+  | .playerAction _ (.expend n) => s!"expend-{n} trigger"
+  | .playerAction _ .forage => "forage trigger"
+  | .playerAction _ .giveGift => "give-gift trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

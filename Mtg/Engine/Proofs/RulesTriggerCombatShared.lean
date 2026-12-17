@@ -99,7 +99,8 @@ private def maskAddPlayerSpec (m : BatchEventMask) : PlayerEvent → BatchEventM
   | .ringTempted .. | .manaAdded .. | .facedDilemma ..
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
-  | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned .. =>
+  | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
+  | .expended .. | .foraged .. | .gaveGift .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | _ => m
@@ -204,7 +205,8 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
       | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
       | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
       | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
-      | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..) =>
+      | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
+      | .player (.expended ..) | .player (.foraged ..) | .player (.gaveGift ..) =>
         { m with hasPlayerAction := true }
       | .player (.manaSpent ..) => { m with hasManaSpent := true }
       | .player _ => m

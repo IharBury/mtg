@@ -1028,7 +1028,7 @@ theorem finalizeLayer6State_full_dethrone_triggers (g : Game) (o : GameObject) (
   have hkw : KeywordAbility.dethroneTrigger ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_dethrone_of_mem hmem
   simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl hkw)))
+  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
 
 /-- CR 702.105a–b / 613.1f: In `.full` mode, the number of `dethroneTrigger` entries in the
 finalized `triggers` array is always at least `KeywordAbility.dethroneCount fin.kw` (one separate

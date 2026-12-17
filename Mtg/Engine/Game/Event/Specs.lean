@@ -196,6 +196,12 @@ inductive ProposalChange where
   | escalateDiscardIds (ids : Array ObjectId)
   | madnessCast (v : Bool)
   | lateChooseX (v : Bool)
+  | timesOffspring (n : Nat)
+  | offspringAnnounced (v : Bool)
+  | offspringPendingIdx (n : Nat)
+  | offspringPaidSpecs (specs : Array CostSpec)
+  | additionalChoiceMana (mc : ManaCost)
+  | needsForage (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -255,7 +261,7 @@ inductive ReplacementKind where
   | entersWithExtraCounters (object : Option ObjectId) (kind : CounterKind) (amount : Nat)
   /-- CR 616.1e / 122.6: Modifies the number of counters put on `object` (`count * mult + add`).
   When `effectOnly` is true (e.g. Doubling Season), skips counters placed as a cost or turn-based action. -/
-  | modifyCountersPut (object : Option ObjectId) (kind : Option CounterKind) (add : Nat := 0) (mult : Nat := 1) (scope? : Option ObjectFilter := none) (byPlayer? : Option PlayerFilter := none) (effectOnly : Bool := false)
+  | modifyCountersPut (object : Option ObjectId) (kind : Option CounterKind) (add : Nat := 0) (mult : Nat := 1) (scope? : Option ObjectFilter := none) (byPlayer? : Option PlayerFilter := none) (effectOnly : Bool := false) (includePlayers : Bool := false)
   /-- CR 616.1e / 702.34a: Exiles `object` when leaving the stack instead of going elsewhere. -/
   | exileInsteadOfStackLeave (object : Option ObjectId)
   /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
@@ -663,6 +669,9 @@ inductive PlayerRule where
   /-- This player may cast spells (and play lands when `landsAllowed`) from their graveyard
   (CR 601.3 / 305.1, e.g. Forgotten Cellar). -/
   | mayPlayFromGraveyard (landsAllowed : Bool := false)
+      (pred : ObjectPred := .anyObject)
+      (extraCost? : Option CostSpec := none)
+      (enterCounter? : Option CounterKind := none)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -1039,6 +1048,7 @@ inductive AdditionalCostChoice where
   | kicker
   | multikicker (times : Nat)
   | squad (times : Nat)
+  | offspring (times : Nat)
   | replicate (times : Nat)
   | casualty (times : Nat)
   | conspire (times : Nat)

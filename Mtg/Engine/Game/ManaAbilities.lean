@@ -249,6 +249,33 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
       g := g.chainWork (.restorePending prevPending none allDeparted)
     return g
 
+/-- Number of `ObjectId`s consumed from `rest` by `pick` in a mana ability:
+`pick.count` for fixed-count picks, or for `.custom .forage` (CR 701.61a)
+`1` when the leading id is a battlefield Food and `3` when it is a graveyard card. -/
+private def manaPickSliceCount (g : Game) (pick : CostPick) (rest : Array ObjectId) : Nat :=
+  match pick with
+  | .custom .forage =>
+    match rest[0]?.bind g.findObject? with
+    | some o => if o.isOnBattlefield then 1 else 3
+    | none => 1
+  | _ => pick.count
+
+/-- True when `slice` is a valid homogeneous payment for `.custom .forage`
+(either 1 battlefield Food or 3 graveyard cards, CR 701.61a). -/
+private def manaForageSliceOk (g : Game) (p : PlayerId) (id : ObjectId)
+    (sacOrExileSelf exileGy : Bool) (slice : Array ObjectId) : Bool :=
+  let allFood := slice.size == 1 && slice.all fun cid =>
+    (g.findObject? cid).any fun co =>
+      co.isOnBattlefield && g.controlledBy co p &&
+        !(sacOrExileSelf && id == co.id) &&
+        !g.cantSacrificeObject p co && g.hasSubtype co .food
+  let allGy := slice.size == 3 && slice.all fun cid =>
+    (g.findObject? cid).any fun co =>
+      co.zone == .graveyard p &&
+        !(exileGy && id == co.id) &&
+        isDiscardableCard co
+  allFood || allGy
+
 private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (oname : String)
     (mana : Array ManaType) (picks : Array CostPick) (costIds : Array ObjectId)
     (tap sacrificeSelf : Bool) (activatedIdx : Option Nat) (restriction : Option ManaSpendRestriction)
@@ -305,21 +332,26 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
         return abortNow g
     let mut checkRest := costIds
     for pick in picks do
-      let slice := checkRest.extract 0 pick.count
-      if slice.size != pick.count then
+      let need := manaPickSliceCount g pick checkRest
+      let slice := checkRest.extract 0 need
+      if slice.size != need then
         return abortNow g
-      for cid in slice do
-        let ok :=
-          match g.findObject? cid with
-          | some co =>
-            g.costPickAllows p (some id) pick co
-              (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
-              (discardOrExileHandSource := discOrExileHand)
-              (exileGraveyardSource := exileFromZone? == some .graveyard)
-          | none => false
-        if !ok then
+      if pick == .custom .forage then
+        if !manaForageSliceOk g p id sacOrExileSelf (exileFromZone? == some .graveyard) slice then
           return abortNow g
-      checkRest := checkRest.extract pick.count checkRest.size
+      else
+        for cid in slice do
+          let ok :=
+            match g.findObject? cid with
+            | some co =>
+              g.costPickAllows p (some id) pick co
+                (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
+                (discardOrExileHandSource := discOrExileHand)
+                (exileGraveyardSource := exileFromZone? == some .graveyard)
+            | none => false
+          if !ok then
+            return abortNow g
+      checkRest := checkRest.extract need checkRest.size
     for cid in exileSymIds do
       match g.findObject? cid with
       | some co =>
@@ -352,20 +384,25 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
     if g.over || !g.stillInGame p then
       return abortNow g
     let some pick := picks[i]? | continue
-    let slice := rest.extract 0 pick.count
-    rest := rest.extract pick.count rest.size
+    let need := manaPickSliceCount g pick rest
+    let slice := rest.extract 0 need
+    rest := rest.extract need rest.size
     if i > 0 then
-      for cid in slice do
-        let ok :=
-          match g.findObject? cid with
-          | some co =>
-            g.costPickAllows p (some id) pick co
-              (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
-              (discardOrExileHandSource := discOrExileHand)
-              (exileGraveyardSource := exileFromZone? == some .graveyard)
-          | none => false
-        if !ok then
+      if pick == .custom .forage then
+        if !manaForageSliceOk g p id sacOrExileSelf (exileFromZone? == some .graveyard) slice then
           return abortNow g
+      else
+        for cid in slice do
+          let ok :=
+            match g.findObject? cid with
+            | some co =>
+              g.costPickAllows p (some id) pick co
+                (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
+                (discardOrExileHandSource := discOrExileHand)
+                (exileGraveyardSource := exileFromZone? == some .graveyard)
+            | none => false
+          if !ok then
+            return abortNow g
     let isBfSacPick := pick.isBfSacRemoval
     if tap && !sacOrExileSelf && isBfSacPick && slice.contains id then
       if let some cur := g.findObject? id then
@@ -604,19 +641,21 @@ private structure ManaAbilityModeResolved where
       (discardOrExileHandSource := discOrExileHand)
       (exileGraveyardSource := exileGy) then
     throw s!"{oname}'s ability has a cost that can't be paid"
-  let pickNeed := d.picks.foldl (fun acc pick => acc + pick.count) 0
-  if costIds.size < pickNeed || costIds.toList.eraseDups.length != costIds.size then
+  if costIds.toList.eraseDups.length != costIds.size then
     throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
-  let pickIds := costIds.extract 0 pickNeed
-  let extraCostIds := costIds.extract pickNeed costIds.size
-  if d.crewPower?.isNone && d.exileManaSymbols?.isNone && !extraCostIds.isEmpty then
-    throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
-  let mut checkRest := pickIds
+  let mut checkRest := costIds
+  let mut consumed : Nat := 0
   for pick in d.picks do
-    let slice := checkRest.extract 0 pick.count
+    let need := manaPickSliceCount g pick checkRest
+    if checkRest.size < need then
+      throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
+    let slice := checkRest.extract 0 need
     let isTapPick := pick.isTapPick
     let isBfRemPick := pick.isBfSacRemoval
     let isNonBfRemPick := pick.isNonBfRemoval
+    if pick == .custom .forage then
+      if !manaForageSliceOk g p id sacOrExileSelf exileGy slice then
+        throw "To forage, exile three cards from your graveyard or sacrifice a Food (CR 701.61a)"
     for cid in slice do
       let some co := g.findObject? cid | throw "no such object"
       if !g.costPickAllows p (some id) pick co
@@ -630,7 +669,12 @@ private structure ManaAbilityModeResolved where
         throw s!"{g.name co} is needed on the battlefield for the proposed spell or ability"
       if isNonBfRemPick && !co.isOnBattlefield && propNonBfReserved.contains cid then
         throw s!"{g.name co} is needed for the proposed ability"
-    checkRest := checkRest.extract pick.count checkRest.size
+    consumed := consumed + need
+    checkRest := checkRest.extract need checkRest.size
+  let pickIds := costIds.extract 0 consumed
+  let extraCostIds := checkRest
+  if d.crewPower?.isNone && d.exileManaSymbols?.isNone && !extraCostIds.isEmpty then
+    throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
   let (crewIds, exileSymIds) ←
     match d.crewPower?, d.exileManaSymbols? with
     | some _, none => pure (extraCostIds, #[])

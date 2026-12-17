@@ -865,7 +865,7 @@ allowing them to play land cards from their graveyard (CR 305.9). -/
 def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any (fun (_, eff) =>
     match eff with
-    | .playerRule q (.mayPlayFromGraveyard true) d => q == p && g.durationActive d
+    | .playerRule q (.mayPlayFromGraveyard true _ none _) d => q == p && g.durationActive d
     | _ => false) ||
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
@@ -888,8 +888,9 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
   (zk == .graveyard && o.zone == .graveyard p && o.owner == p &&
     g.activeEffects.any fun (_, eff) =>
       match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed) d =>
-        q == p && g.durationActive d && (!g.isLand o || landsAllowed)
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _) d =>
+        q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+          EvalExpr.evalObjectPred g { controller := q } (.live o) pred
       | _ => false) ||
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
@@ -910,7 +911,15 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
             eligible.any (!used.contains ·))) &&
         EvalExpr.matchesPlayerFilter g env who p &&
         (!g.isLand o || landsAllowed) &&
-        EvalExpr.evalObjectPred g env (.live o) pred
+        (EvalExpr.evalObjectPred g env (.live o) pred ||
+          (zk == .library && o.zone == .library p && !g.isLand o &&
+            (g.baseCard o).manaCost.containsX &&
+            let rec hasMvGe : ObjectPred → Bool
+              | .stat .manaValue .ge _ | .stat .manaValue .gt _ => true
+              | .any ps => ps.any hasMvGe
+              | .all ps => ps.any hasMvGe
+              | _ => false
+            hasMvGe pred))
     | _ => false
 
 /-- True when `p` controls a permanent with a static `.mayPlayFrom ... (asSneak := true)`
@@ -926,7 +935,15 @@ def controlsStaticPlayFromZoneAsSneak (g : Game) (p : PlayerId) (o : GameObject)
         (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
         EvalExpr.matchesPlayerFilter g env who p &&
         (!g.isLand o || landsAllowed) &&
-        EvalExpr.evalObjectPred g env (.live o) pred
+        (EvalExpr.evalObjectPred g env (.live o) pred ||
+          (zk == .library && o.zone == .library p && !g.isLand o &&
+            (g.baseCard o).manaCost.containsX &&
+            let rec hasMvGe : ObjectPred → Bool
+              | .stat .manaValue .ge _ | .stat .manaValue .gt _ => true
+              | .any ps => ps.any hasMvGe
+              | .all ps => ps.any hasMvGe
+              | _ => false
+            hasMvGe pred))
     | _ => false
 
 /-- All payable sneak mana costs for casting `o` (`kwFace`), combining `kwFace.sneakCost`
@@ -988,6 +1005,14 @@ returns `(onceSourceId?, grantDieExileGainLife?, enterCounter?)` for the matchin
 def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) :
     Option (Option ObjectId × Option Nat × Option CounterKind) := Id.run do
   let mut best? : Option (Option ObjectId × Option Nat × Option CounterKind) := none
+  if zk == .graveyard && o.zone == .graveyard p && o.owner == p then
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred _ (some ck)) d =>
+        if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+            EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
+          best? := some (none, none, some ck)
+      | _ => pure ()
   for src in g.battlefieldAndEmblems do
     let srcCtrl := (g.controllerOf src).getD src.owner
     if g.stillInGame srcCtrl then
@@ -1148,6 +1173,14 @@ Returns `none` when an unrestricted (`extraCost? := none`) static permission app
 def staticPlayFromZoneExtraCost? (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) :
     Option (CostSpec × Option ObjectId) := Id.run do
   if g.isLand o || g.controlsStaticPlayFromZone p o zk then return none
+  if zk == .graveyard && o.zone == .graveyard p && o.owner == p then
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred (some ec) _) d =>
+        if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+            EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
+          return some (ec, none)
+      | _ => pure ()
   for src in g.battlefieldAndEmblems do
     let srcCtrl := (g.controllerOf src).getD src.owner
     if g.stillInGame srcCtrl then

@@ -1062,7 +1062,7 @@ theorem finalizeLayer6State_full_flanking_triggers (g : Game) (o : GameObject) (
   have hkw : KeywordAbility.flankingTrigger ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_flanking_of_mem hmem
   simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl hkw)))
+  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
 
 /-- CR 702.25a–b / 613.1f: In `.full` mode, the number of `flankingTrigger` entries in the
 finalized `triggers` array is always at least `KeywordAbility.flankingCount fin.kw` (one separate

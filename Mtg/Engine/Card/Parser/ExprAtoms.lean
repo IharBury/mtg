@@ -240,6 +240,9 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
         else if predStr == "has more cards in hand than you" || predStr == "have more cards in hand than you" ||
             predStr == "has cards in hand greater than the number of cards in your hand" then
           some { relation := rel, pred := .metric .handSize .gt (.playerMetric .handSize .you) }
+        else if predStr == "has one or fewer cards in hand" || predStr == "have one or fewer cards in hand" ||
+            predStr == "has number of cards in hand 1 or less" then
+          some { relation := rel, pred := .metric .handSize .le (.const 1) }
         else if predStr == "has the most life or is tied for most life" ||
             predStr == "has the most life" then
           some { relation := rel, pred := .mostLife }
@@ -360,6 +363,9 @@ def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
     { zones := #[.library, .hand, .graveyard, .exile, .command], owner := .any }),
   (" in your hand or graveyard", { zones := #[.hand, .graveyard], owner := .matching .you }),
   (" from your hand or graveyard", { zones := #[.hand, .graveyard], owner := .matching .you }),
+  (" in exile and in your graveyard", { zones := #[.exile, .graveyard], owner := .matching .you }),
+  (" in exile or in your graveyard", { zones := #[.exile, .graveyard], owner := .matching .you }),
+  (" in exile or your graveyard", { zones := #[.exile, .graveyard], owner := .matching .you }),
   (" in that player's hand or graveyard", { zones := #[.hand, .graveyard], owner := .ofPlayer (.triggerPlayer .actor) }),
   (" from that player's hand or graveyard", { zones := #[.hand, .graveyard], owner := .ofPlayer (.triggerPlayer .actor) }),
   (" in your graveyard", .yourGraveyard),
@@ -746,6 +752,21 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       inOrChain := false
       sawAnyNounOrMod := true
       idx := idx + 1
+    else if tok == "attacking" &&
+        toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) == some "blocking" &&
+        toks[idx + 2]?.map lower == some "or" &&
+        toks[idx + 3]?.map (fun t => lower (stripTrailingComma t)) == some "tapped" then
+      (preds, colorChoices) := flushColors preds colorChoices
+      (preds, headChoices) := flushHeads preds headChoices
+      preds := preds.push (.any #[.combatRole .attacking, .combatRole .blocking, .tapped true])
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 4
+    else if tok == "attacking" &&
+        toks[idx + 1]?.map lower == some "or" &&
+        toks[idx + 2]?.map (fun t => lower (stripTrailingComma t)) == some "tapped" then
+      (preds, colorChoices) := flushColors preds colorChoices
+      (preds, headChoices) := flushHeads preds headChoices
+      preds := preds.push (.any #[.combatRole .attacking, .tapped true])
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
     else if tok == "attacking" &&
         toks[idx + 1]?.map lower == some "or" &&
         toks[idx + 2]?.map (fun t => lower (stripTrailingComma t)) == some "blocking" then

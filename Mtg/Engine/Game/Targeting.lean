@@ -1043,7 +1043,7 @@ def effectHasEnoughTargets (g : Game) (p : PlayerId) (e : Effect)
     (stackSelfId : Option ObjectId := none)
     (allowFreeX : Bool := true) : Bool :=
   let e := g.expandEachOpponentEffect p e stackSelfId (sourceId := sourceId)
-  let spec := e.effectiveTargetSpec
+  let spec := g.pruneInactiveOnlyIfSpec p e.effectiveTargetSpec sourceId stackSelfId
   if spec.isEmpty || spec.maxTargetCount == 0 then true
   else
     match spec.dividedDamage? with

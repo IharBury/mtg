@@ -38,7 +38,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
 
 @[noinline] private def resolveDelayedEndStepReturn (g : Game) (controller : PlayerId)
     (id : ObjectId) (tapped : Bool) (underController : Option PlayerId)
-    (tappedIfPred? : Option ObjectPred) (cause : EventCause) : Game :=
+    (tappedIfPred? : Option ObjectPred) (enterCounters : Array (CounterKind × Nat))
+    (cause : EventCause) : Game :=
   match g.findObject? id with
   | none => g
   | some o =>
@@ -50,7 +51,9 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         let isLand := g.isLand o
         let enterTapped := tapped || tappedIfPred?.any fun pred =>
           EvalExpr.evalObjectPred g { controller := controller } (.live o) pred
-        let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped) (cause := some cause)
+        let extraBag : CounterBag := enterCounters.foldl (fun bag (k, n) => bag.add k n) #[]
+        let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped)
+          (extraEntersWith := extraBag) (cause := some cause)
         if g'.sbaPaused then
           g'.chainWork (.finishPostStep (.returnedBattlefieldEndStep id isLand))
         else
@@ -391,8 +394,8 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           g.applyUnifiedAbility controller eff targets sourceId
       if g.currentBatch.isSome then run g
       else g.withBatch (some cause) run
-  | .endStepReturn id tapped underController tappedIfPred? =>
-    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? cause
+  | .endStepReturn id tapped underController tappedIfPred? enterCounters =>
+    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters cause
   | .endStepReturnUnlessPays id cost tapped underController =>
     match g.findObject? id with
     | none => g
@@ -650,6 +653,22 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       stepEnv := entry.delayedStepEnv
       triggerLkiObjects := entry.triggerLkiObjects
       resolutionFinish := some (.ability obj.id snap entry.controller obj.sourceId sagaChapter) } fun g =>
+        let g :=
+          if t.pattern == TriggerPattern.thisEnters &&
+              t.interveningIf? == some (.castPred (.giftPromised .this)) &&
+              (match t.effect.body with
+               | .create (.tokens (.triggerPlayer .giftOpponent) ..)
+               | .player (.drawCards (.triggerPlayer .giftOpponent) ..)
+               | .turn (.extraTurn (.triggerPlayer .giftOpponent) ..) => true
+               | _ => false) then
+            match obj.sourceId.bind g.giftPromisedTo? with
+            | some to =>
+              if g.stillInGame to then
+                g.record (GameEvent.gaveGift g.turnNumber entry.controller to
+                  (cause := some (g.resolvingOrRuleCause entry.controller)))
+              else g
+            | none => g
+          else g
         g.applyTriggeredAbility entry.controller t obj.sourceId
           entry.targets entry.dividedDamage entry.lastKnownPower entry.lastKnownToughness srcName
 
@@ -772,7 +791,8 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   let allTargetsIllegal :=
     auraTargetsAllIllegal ||
       (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
-        let baseEff? := g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)
+        let baseEff? := g.spellEffectOf obj entry.chosenMode entry.extraModes
+          (kicked := kicked) (giftPromised := giftTo.isSome)
         let effSpecs : Array TargetSpec :=
           (baseEff?.map (·.effectiveTargetSpec)).toArray ++
             obj.splicedEffects.map (·.effectiveTargetSpec)
@@ -798,7 +818,8 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
     let isOverloaded := entry.overloaded || GameEvent.castOverloaded g.events obj.id
     let rawModeEffects : Array Effect :=
       if entry.extraModes.isEmpty then
-        (g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)).toArray
+        (g.spellEffectOf obj entry.chosenMode entry.extraModes
+          (kicked := kicked) (giftPromised := giftTo.isSome)).toArray
       else
         let evalModes := g.evalSpellModes entry.controller obj
         ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)
@@ -824,7 +845,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
             let kind : GiftKind :=
               (g.currentKeywords obj).findSome? (fun | .gift k => some k | _ => none)
                 |>.getD .treasure
-            g.givePromisedGift to kind
+            g.givePromisedGift to kind (giver? := some entry.controller)
           | _, _ => g
         -- Several chosen modes resolve in printed order, each with the targets
         -- announced for its own instances of “target” (CR 700.2 / 608.2c).

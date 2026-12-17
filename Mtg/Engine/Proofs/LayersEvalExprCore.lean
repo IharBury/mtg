@@ -1401,10 +1401,10 @@ private theorem evalObjectPredFuel_battleCry_pred_hoist (ops : CharacteristicOps
     unfold evalObjectPredLeaf
     dsimp only [ObjectView.id?]
     cases hf : hoist.sameAsRefs.find? (·.1 == .this) with
-    | none => rfl
+    | none => simp only [Bool.not_false, Bool.and_true]
     | some p =>
       rcases p with ⟨k, cached⟩
-      simp only [hcache k cached hf]
+      simp only [hcache k cached hf, Bool.not_false, Bool.and_true]
   have h2 : evalObjectPredFuel ops g env (.live o) (.hasType .creature) hoist (fuel + 2) =
       (g.types o).contains .creature := by
     rw [evalObjectPredFuel.eq_def]

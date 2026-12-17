@@ -708,9 +708,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p (.mayPlayFromTopLibrary landsAllowed payLife) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} may play cards from the top of their library") g
-    | .mayPlayFrom (who := who) (fromZone := .graveyard) (landsAllowed := landsAllowed) .. =>
+    | .mayPlayFrom (who := who) (fromZone := .graveyard) (pred := pred) (landsAllowed := landsAllowed)
+        (extraCost? := extraCost?) (enterCounter? := enterCtr?) .. =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        (g.createEffect (.playerRule p (.mayPlayFromGraveyard landsAllowed) dur) (cause := some cause)).logMsg
+        (g.createEffect (.playerRule p (.mayPlayFromGraveyard landsAllowed pred extraCost? enterCtr?) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} may play cards from their graveyard") g
     | _ => g
   | .combat cr =>
@@ -1224,7 +1225,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .redirectDamageToPermanent fromRec tgt.id ctx.controller
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
-  | .modifyCountersPut scope kind? byPl? addCnt multFactor effOnly =>
+  | .modifyCountersPut scope kind? byPl? addCnt multFactor effOnly _divFactor incPlayers =>
     if addCnt == 0 && multFactor <= 1 then g
     else
       let eid : EffectId := ⟨g.nextEffectId⟩
@@ -1239,7 +1240,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         source := ctx.sourceId
         controller := some ctx.controller
         affectedPlayer := ctx.controller
-        kind := .modifyCountersPut none kind? addCnt multFactor (some scope) byPl? effOnly
+        kind := .modifyCountersPut none kind? addCnt multFactor (some scope) byPl? effOnly incPlayers
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
   | .entersWithCounters subj kind amtExpr _ =>

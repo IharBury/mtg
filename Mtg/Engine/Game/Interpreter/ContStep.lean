@@ -2405,6 +2405,12 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra accepted? paidTimes =>
     if accepted?.getD false then
       let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none (controller? := some ctx.controller)
+      let g :=
+        if cost.items.contains .forage then
+          let env := interpEnv g ctx
+          let forager := (EvalExpr.evalPlayer g env who)[0]?.getD ctx.controller
+          g.record (GameEvent.foraged g.turnNumber forager (cause := some (interpCause g ctx)))
+        else g
       let g := match cost.bindVar? with | some bv => g.change (.bindStepOutcome bv outcome) | none => g
       let isSacCost := cost.items.any fun | .sacrifice .. => true | _ => false
       let isPayLifeCost := cost.items.any fun | .payLife _ => true | _ => false

@@ -262,7 +262,8 @@ structure BatchEventMask where
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
-  | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..) =>
+  | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
+  | .player (.expended ..) | .player (.foraged ..) | .player (.gaveGift ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
@@ -1715,7 +1716,56 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               lastKnownPower := lkp, groupPlayer? := some ctrl,
               groupSourceId? := some causeObj.id }
       | _ => pure ()
-    | .becomesTarget subjFilter byCtrl srcKind =>
+    | .becomesTarget subjFilter byCtrl srcKind firstTimeEachTurn =>
+      let alreadyTargeted (targetId : ObjectId) (beforeIdx : Nat) : Bool := Id.run do
+        let (lo, _) := post.turnEventRange post.turnNumber
+        let hi := min beforeIdx post.events.size
+        let kindMatches (isAb isAct : Bool) : Bool :=
+          match srcKind with
+          | .spellOrAbility => true
+          | .spell => !isAb
+          | .ability => isAb
+          | .activatedAbility => isAct
+        let mut stagedTargets : Array (ObjectId × Array Target) := #[]
+        let mut liveMeta : Array (ObjectId × PlayerId × Bool × Bool) := #[]
+        for h : i in [lo:hi] do
+          let ev := post.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right beforeIdx post.events.size))
+          if ev.turn == post.turnNumber then
+            match ev.change with
+            | .rules (.cast (.targeted oid rawTargets _ _)) =>
+              match liveMeta.find? (·.1 == oid) with
+              | some (_, actor, isAb, isAct) =>
+                if kindMatches isAb isAct && rawTargets.contains (.permanent targetId) &&
+                    post.matchTriggerPlayerFilter src srcCtrl byCtrl actor (matchCtx? := matchCtx?) then
+                  return true
+              | none =>
+                stagedTargets := stagedTargets.push (oid, rawTargets)
+            | .rules (.cast (.spellCast spellSnap caster _)) =>
+              if !(spellSnap.name.isEmpty && !spellSnap.faceDown) then
+                if let some sid := spellSnap.id then
+                  liveMeta := liveMeta.filter (·.1 != sid)
+                  liveMeta := liveMeta.push (sid, caster, false, false)
+                  if stagedTargets.any (fun (k, ts) => k == sid && ts.contains (.permanent targetId)) then
+                    if kindMatches false false &&
+                        post.matchTriggerPlayerFilter src srcCtrl byCtrl caster (matchCtx? := matchCtx?) then
+                      return true
+            | .rules (.cast (.abilityActivated abilityId _ ctrl (.nonMana ..))) =>
+              liveMeta := liveMeta.filter (·.1 != abilityId)
+              liveMeta := liveMeta.push (abilityId, ctrl, true, true)
+              if stagedTargets.any (fun (k, ts) => k == abilityId && ts.contains (.permanent targetId)) then
+                if kindMatches true true &&
+                    post.matchTriggerPlayerFilter src srcCtrl byCtrl ctrl (matchCtx? := matchCtx?) then
+                  return true
+            | .rules (.triggerQueue (.putOnStack stackObj _ ctrl _)) =>
+              liveMeta := liveMeta.filter (·.1 != stackObj)
+              liveMeta := liveMeta.push (stackObj, ctrl, true, false)
+            | .rules (.stackObject (.copied _ copySnap ctrl)) =>
+              if let some cid := copySnap.id then
+                let isAb := copySnap.types.isEmpty && !copySnap.faceDown
+                liveMeta := liveMeta.filter (·.1 != cid)
+                liveMeta := liveMeta.push (cid, ctrl, isAb, false)
+            | _ => pure ()
+        return false
       match extractTargetingInfo pre post e with
       | some (actor, causeObj?, isAbility, activeTgts, permTgts) =>
         let kindOk :=
@@ -1741,11 +1791,17 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 eventIdx := eIdx, cause := causeObj?, causeController := some actor,
                 groupPlayer? := some actor }
           | .object pred =>
+            let batchStart := post.events.size - batch.size
             for o in permTgts do
               if post.evalTriggerPred src srcCtrl o pred (matchCtx? := matchCtx?) then
-                hits := hits.push {
-                  eventIdx := eIdx, cause := some o, causeController := some actor,
-                  groupSourceId? := some o.id }
+                let firstOk :=
+                  !firstTimeEachTurn ||
+                    (!hits.any (fun h => h.groupSourceId? == some o.id) &&
+                      !alreadyTargeted o.id (batchStart + eIdx))
+                if firstOk then
+                  hits := hits.push {
+                    eventIdx := eIdx, cause := some o, causeController := some actor,
+                    groupSourceId? := some o.id }
       | none => pure ()
     | _ => pure ()
   return hits
@@ -1810,6 +1866,15 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         let gyObj? := gyId?.bind post.findObject?
         let gyIds := match gyId? with | some gid => #[gid] | none => #[]
         hits := hits.push { eventIdx := eIdx, cause := gyObj?, causeIds := gyIds, causeController := some p, groupPlayer? := some p }
+    | .playerAction who (.expend n), .rules (.player (.expended p prev new)) =>
+      if prev < n && n <= new && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .forage, .rules (.player (.foraged p)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .giveGift, .rules (.player (.gaveGift p _)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .stepBegins step whoseTurn firstOnly, .rules (.turn (.stepBegan evStep ap)) =>
       if evStep == step then
         let seatOk : Bool :=

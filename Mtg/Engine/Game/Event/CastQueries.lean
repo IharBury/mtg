@@ -386,6 +386,21 @@ def timesSquad (events : Array GameEvent) (spell : ObjectId) : Nat :=
       else none
     | _ => none).getD 0
 
+/-- Number of offspring costs paid for `spell` (CR 702.175a–b / 707.10). -/
+def timesOffspring (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.foldl (fun acc e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        costs.foldl (fun s c =>
+          match c with
+          | .offspring n => s + n
+          | _ => s) acc
+      else acc
+    | _ => acc) 0
+
 /-- Number of times `spell`'s replicate cost was paid (CR 702.56a / 707.10). -/
 def timesReplicate (events : Array GameEvent) (spell : ObjectId) : Nat :=
   let sid := stackSpellIdOf events spell

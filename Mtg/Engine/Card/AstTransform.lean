@@ -247,6 +247,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .splice sub c => .splice sub (tr.mapCostSpec c)
   | .levelUp c => .levelUp (tr.mapCostSpec c)
   | .scavenge c => .scavenge (tr.mapCostSpec c)
+  | .offspring c => .offspring (tr.mapCostSpec c)
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
@@ -385,8 +386,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .playLand (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred land) fz? nfz?
   | .activateAbility act src k hasX permOnly fz? =>
     .activateAbility (tr.expr.mapPlayerFilter act) (tr.expr.mapObjectPred src) k hasX permOnly fz?
-  | .becomesTarget subj byCtrl sk =>
-    .becomesTarget (tr.mapTargetSubjectFilter subj) (tr.expr.mapPlayerFilter byCtrl) sk
+  | .becomesTarget subj byCtrl sk ft =>
+    .becomesTarget (tr.mapTargetSubjectFilter subj) (tr.expr.mapPlayerFilter byCtrl) sk ft
   | .spellCountered sp => .spellCountered (tr.expr.mapObjectPred sp)
   | .playerAction who act => .playerAction (tr.expr.mapPlayerFilter who) act
   | .bend who kinds => .bend (tr.expr.mapPlayerFilter who) kinds
@@ -649,6 +650,7 @@ def mapCostModification (tr : AstTransform) : CostModification → CostModificat
   | .reduceGeneric v => .reduceGeneric (tr.expr.mapValueExpr v)
   | .reduceGenericMin v m => .reduceGenericMin (tr.expr.mapValueExpr v) m
   | .reduceMana m => .reduceMana m
+  | .reduceColorOrGeneric c v => .reduceColorOrGeneric c (tr.expr.mapValueExpr v)
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
   | .alternativeCost cs => .alternativeCost (tr.mapCostSpec cs)
@@ -707,8 +709,9 @@ def mapGrantPlayPermSpec (tr : AstTransform) (g : GrantPlayPermSpec) : GrantPlay
 
 def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedReturnSpec
   | .immediately tap u atk => .immediately tap (tr.mapDestOwnerSpec u) atk
-  | .atNextEndStep tap u tappedIf? =>
+  | .atNextEndStep tap u tappedIf? enterCounters =>
     .atNextEndStep tap (tr.mapDestOwnerSpec u) (tappedIf?.map tr.expr.mapObjectPred)
+      (enterCounters.map fun (k, v) => (k, tr.expr.mapValueExpr v))
   | .atNextEndStepUnlessPays cs tap u =>
     .atNextEndStepUnlessPays (tr.mapCostSpec cs) tap (tr.mapDestOwnerSpec u)
   | .returnThenExileAtEndStep tap u => .returnThenExileAtEndStep tap (tr.mapDestOwnerSpec u)
@@ -869,7 +872,7 @@ def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .revealSideboardRandomUntil w p => .revealSideboardRandomUntil (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectPred p)
 
 def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
-  | .takeMatching flt cnt dest mods rev rand sec? split? gc? eqTo? =>
+  | .takeMatching flt cnt dest mods rev rand sec? split? gc? eqTo? altDest? =>
     .takeMatching (tr.expr.mapObjectPred flt) (tr.mapExprCountRange cnt)
       (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) rev rand
       (sec?.map fun (p2, c2, d2, m2) =>
@@ -879,6 +882,8 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
         (tr.expr.mapObjectPred sp, tr.mapDestZoneSpec sd, tr.mapMoveMods sm))
       (gc?.map tr.mapGroupTargetConstraint)
       (eqTo?.map tr.expr.mapObjectPred)
+      (altDest?.map fun (ac, ad, am) =>
+        (tr.expr.mapCondition ac, tr.mapDestZoneSpec ad, tr.mapMoveMods am))
   | .sequentialPicks picks byOpp =>
     .sequentialPicks (picks.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)) byOpp
   | .splitIntoPiles sp ch n d1 d2 fdfu =>
@@ -1252,7 +1257,7 @@ termination_by sizeOf d
 
 def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, atRandom, modeCosts, optional, distinctTargets, alwaysEffect?, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, atRandom, modeCosts, pawprintBudget?, modePawprints, optional, distinctTargets, alwaysEffect?, modes⟩ =>
     ⟨tr.expr.mapValueExpr minModes,
      tr.expr.mapValueExpr maxModes,
      altCountIf?.map fun (c, lo, hi) =>
@@ -1262,6 +1267,7 @@ def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
      randomUnless?.map tr.expr.mapCondition,
      atRandom,
      modeCosts.map tr.mapCostSpec,
+     pawprintBudget?, modePawprints,
      optional, distinctTargets,
      match alwaysEffect? with | none => none | some ae => some (mapInstruction tr ae),
      modes.attach.map fun ⟨eff, _⟩ => mapEffect tr eff⟩
@@ -1319,7 +1325,7 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied⟩ =>
+    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures⟩ =>
       ⟨tr.mapCostSpec cost,
        mapEffect tr effect,
        timing, activeZones, turnLimit?, lifetimeLimit?,
@@ -1329,7 +1335,8 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
        anyPlayerCanActivate,
        opponentsOnlyCanActivate,
        xCantBeZero,
-       cantBeCopied⟩
+       cantBeCopied,
+       convokeCreatures⟩
 termination_by sizeOf ab
 
 def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=

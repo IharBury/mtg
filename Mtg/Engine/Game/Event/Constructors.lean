@@ -501,6 +501,24 @@ def manaSpent (turn : Nat) (player : PlayerId) (units : Array ManaUnit)
   rules turn (.player (.manaSpent player units forObject))
     (cause.getD (.costPayment .mana player forObject))
 
+/-- `player` spent mana to cast a spell, raising their turn total from `prevSpent` to `newSpent` (CR 700.14). -/
+def expended (turn : Nat) (player : PlayerId) (prevSpent newSpent : Nat)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.expended player prevSpent newSpent))
+    (cause.getD (.costPayment .mana player none))
+
+/-- `player` foraged (CR 701.61). -/
+def foraged (turn : Nat) (player : PlayerId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.foraged player))
+    (cause.getD (.oneShotEffect none none (some player)))
+
+/-- `player` gave a promised gift to `recipient` (CR 702.174c). -/
+def gaveGift (turn : Nat) (player : PlayerId) (recipient : PlayerId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.gaveGift player recipient))
+    (cause.getD (.oneShotEffect none none (some player)))
+
 /-- `player` looked at `cards`. -/
 def lookedAt (turn : Nat) (player : PlayerId) (cards : Array ObjectId)
     (cause : Option EventCause := none) : GameEvent :=

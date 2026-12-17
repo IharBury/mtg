@@ -215,6 +215,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
                 | .permanent (.modifyCounters (.put pk c0) obj ch?) =>
                   let total := if c0 == .const 1 then mult else .binary .mul c0 mult
                   return some (.permanent (.modifyCounters (.put pk total) obj ch?), bB, ctxB)
+                | .forEach (.eachPlayer _ _) _ (.unlessPays ..) | .unlessPays .. =>
+                  let (vLoop, ctxL) := ctxB.allocLoopVar
+                  return some (.forEach (.repeatTimes mult) vLoop innerB, bB, ctxL)
                 | _ => pure ()
       let bodyLow := lower bodyStr
       let bodyRefsPerObjectOwner :=
@@ -509,6 +512,29 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         else if let some (act, b1, ctx1) := parseSub ctx actStr then
           let payer := ctx1.lastPlayer?.getD .opponents
           return some (.unlessPays payer cost act, b1, ctx1)
+    let normThirdVerb2 (seg : String) : String :=
+      let s := seg.trimAscii.copy
+      let pairs : Array (String × String) := #[
+        ("sacrifices ", "sacrifice "), ("discards ", "discard "), ("pays ", "pay "),
+        ("exiles ", "exile "), ("taps ", "tap "), ("returns ", "return "),
+        ("removes ", "remove "), ("mills ", "mill ")
+      ]
+      pairs.foldl (fun acc (a, b) =>
+        match dropPrefixCI? acc a with
+        | some r => b ++ r
+        | none => acc) s
+    for (verb3, verb1) in #[(" sacrifices ", "sacrifice "), (" discards ", "discard "),
+        (" exiles ", "exile "), (" taps ", "tap "), (" returns ", "return "),
+        (" removes ", "remove "), (" mills ", "mill ")] do
+      if let some (payerStr, costTail) := splitFirstUnquotedCI? unlessTail verb3 then
+        let costNorm0 := replaceCardNameOutsideQuotes (verb1 ++ costTail) ctx.cardName "this permanent"
+        let costNorm :=
+          String.intercalate " or " ((costNorm0.splitOn " or ").map fun orSeg =>
+            String.intercalate ", " ((orSeg.splitOn ", ").map normThirdVerb2))
+        if let some cost := parseCostSpec costNorm then
+          if let some (act, b1, ctx1) := parseSub ctx actStr then
+            if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
+              return some (.unlessPays payer cost act, b1, ctx2)
     if !((lower actStr).startsWith "discard " && (lower unlessTail).startsWith "you discard ") then
       if let some cond := parseInstrCondition? unlessTail ctx.cardName (some ctx) then
         if let some (act, b1, ctx1) := parseSub ctx actStr then
@@ -593,6 +619,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some mayRest := sl0.dropPrefixLow? "you may " then
     let ml := lower mayRest
+    if ml == "forage" then
+      return some (.optional .you (some .forage) .noop .noop, false, ctx)
     if !ml.startsWith "cast " && !ml.startsWith "play " && !ml.startsWith "choose new targets" &&
         !ml.startsWith "activate loyalty abilities" && !ml.startsWith "reselect " then
       if let some (inner, b, ctx1) := parseSub ctx mayRest then
@@ -1118,7 +1146,13 @@ def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTargets : Ta
     (steps : Array (Option VarId × Instruction)) (ctx : DiscourseCtx) :
     Array (Option VarId × Instruction) × DiscourseCtx :=
   let ctx' :=
-    if h1 : ctx.slots.size = 1 then
+    if ctx.slots.isEmpty && !altTargets.slots.isEmpty then
+      let gated := altTargets.slots.map fun sl =>
+        if sl.onlyIf?.isNone then { sl with onlyIf? := some cond } else sl
+      { ctx with
+        slots := gated
+        crossConstraints := ctx.crossConstraints ++ altTargets.crossSlotConstraints }
+    else if h1 : ctx.slots.size = 1 then
       if h2 : altTargets.slots.size = 1 then
         let sl0 := ctx.slots[0]
         let sl1 :=

@@ -400,6 +400,18 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         (.stat .power .lt (.objectStat .power .triggerSubject))),
     ("the gift was promised", .castPred (.giftPromised .this)),
     ("its gift was promised", .castPred (.giftPromised .this)),
+    ("the gift wasn't promised", .not (.castPred (.giftPromised .this))),
+    ("its gift wasn't promised", .not (.castPred (.giftPromised .this))),
+    ("its offspring cost was paid", .castPred (.offspringPaid .this)),
+    ("this creature's offspring cost was paid", .castPred (.offspringPaid .this)),
+    ("this spell's offspring cost was paid", .castPred (.offspringPaid .this)),
+    ("offspring was paid", .castPred (.offspringPaid .this)),
+    ("you gained or lost life this turn",
+      .any #[.turnHistory (.eventOccurredThisTurn .you (.gainedLife 1)),
+             .turnHistory (.eventOccurredThisTurn .you (.lostLife 1))]),
+    ("you gained and lost life this turn",
+      .all #[.turnHistory (.eventOccurredThisTurn .you (.gainedLife 1)),
+             .turnHistory (.eventOccurredThisTurn .you (.lostLife 1))]),
     ("its impending cost was paid", .castPred (.impendingPaid .this)),
     ("this permanent's impending cost was paid", .castPred (.impendingPaid .this)),
     ("its teamwork cost was paid", .castPred (.teamworkPaid .this)),
@@ -1095,6 +1107,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := rSl.dropSuffixLow? " life" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.playerPred (.matching .anyPlayer (.metric .life op v)) .any)
+  if let some rest := (sl.dropPrefixLow? "that player has ").orElse (fun _ => sl.dropPrefixLow? "that opponent has ") then
+    let rSl := LowerSlice.of rest
+    if let some boundStr := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " card in hand") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .handSize (.triggerPlayer .actor)) v)
+    if let some boundStr := rSl.dropSuffixLow? " life" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .life (.triggerPlayer .actor)) v)
   if let some (lhs, rhs) := sl.splitFirstLow? " controls more " false then
     if let some predStr := dropSuffixCI? rhs " than you" then
       if let some np := parseNounPhrase predStr then
@@ -1131,6 +1151,18 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
       return (parseGeneralCondition? inner).map Condition.not
 
   let low := sl.low
+  if let some restFirst := sl.dropPrefixLow? "it's the first instant spell, the first sorcery spell, or the first " then
+    if let some (subStr, _) := (splitFirstCI? restFirst " spell other than ").orElse
+        (fun _ => splitFirstCI? restFirst " spell you've cast this turn") then
+      if (lower restFirst).endsWith " you've cast this turn" then
+        if let some sub := CardSubtype.ofOracle? (cleanClause subStr) then
+          return some (.any #[
+            .all #[.exists (.filter .triggerSubject (.hasType .instant)),
+                   .not (.exists (.filter (.spellsCastThisTurn .you true) (.hasType .instant)))],
+            .all #[.exists (.filter .triggerSubject (.hasType .sorcery)),
+                   .not (.exists (.filter (.spellsCastThisTurn .you true) (.hasType .sorcery)))],
+            .all #[.exists (.filter .triggerSubject (.all #[.otherThan .this, .hasSubtype (.literal sub)])),
+                   .not (.exists (.filter (.spellsCastThisTurn .you true) (.all #[.otherThan .this, .hasSubtype (.literal sub)])))]])
   if low == "you've scried or surveilled this turn" ||
       low == "you have scried or surveilled this turn" then
     return some condScriedOrSurveilled
@@ -1149,7 +1181,7 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
       let flat2 := if isAtomicAllCond c2 then #[c2] else match c2 with | .all b => b | _ => #[c2]
       return some (.all (flat1 ++ flat2))
     | _, _ => pure ()
-  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or " then
+  if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or if " then
     match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
     | some c1, some c2 =>
       let flat :=
@@ -1160,6 +1192,30 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
         | a, b => #[a, b]
       return some (.any flat)
     | _, _ => pure ()
+  if !low.startsWith "one or more of them " then
+   if let some (lhs, rhs) := sl.splitTopLevelParenLow? " or " then
+    match parseGeneralCondition? lhs, parseGeneralCondition? rhs with
+    | some c1, some c2 =>
+      let flat :=
+        match c1, c2 with
+        | .any a, .any b => a ++ b
+        | .any a, b => a.push b
+        | a, .any b => #[a] ++ b
+        | a, b => #[a, b]
+      return some (.any flat)
+    | _, _ =>
+      for (lhs2, rhs2) in splitAllCI s " or " do
+        if lhs2 != lhs then
+          match parseGeneralCondition? lhs2, parseGeneralCondition? rhs2 with
+          | some c1, some c2 =>
+            let flat :=
+              match c1, c2 with
+              | .any a, .any b => a ++ b
+              | .any a, b => a.push b
+              | a, .any b => #[a] ++ b
+              | a, b => #[a, b]
+            return some (.any flat)
+          | _, _ => pure ()
 
   -- `O(1)` exact-string condition table (covers general idioms).
   if let some c := generalExactCondMap.get? low then

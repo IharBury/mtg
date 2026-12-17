@@ -271,6 +271,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
 
   -- Targeting (`"<subj> becomes the target of ..."`)
   for (sfx, byCtrl, srcKind) in [
+      (" becomes the target of a spell or ability you control", PlayerFilter.you, TargetingSourceKind.spellOrAbility),
+      (" become the target of a spell or ability you control", PlayerFilter.you, TargetingSourceKind.spellOrAbility),
       (" becomes the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility),
       (" become the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility),
       (" becomes the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility),
@@ -288,9 +290,9 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     ] do
     if let some subjStr := combatSl.dropSuffixLow? sfx then
       if lower subjStr == "a player or permanent" then
-        return some (.becomesTarget .playerOrPermanent byCtrl srcKind, .perOccurrence, atkFirstTimeLim, #[.battlefield])
+        return some (.becomesTarget .playerOrPermanent byCtrl srcKind isFirstTimeAtk, .perOccurrence, .unlimited, #[.battlefield])
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        return some (.becomesTarget (.object pred) byCtrl srcKind, if isBatch then .oncePerBatch else .perOccurrence, atkFirstTimeLim, #[.battlefield])
+        return some (.becomesTarget (.object pred) byCtrl srcKind isFirstTimeAtk, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parseTapAndZoneTrigger?
@@ -668,6 +670,10 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" enter or become monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),
       (" enters and whenever it attacks while saddled",
         fun p => TriggerPattern.or (.permanentEnters p) (.attacks (ObjectPred.andAll #[p, .hasDesignation .saddled]))),
+      (" enters and whenever you expend 4",
+        fun p => TriggerPattern.or (.permanentEnters p) (.playerAction .you (.expend 4))),
+      (" enters and whenever you expend 8",
+        fun p => TriggerPattern.or (.permanentEnters p) (.playerAction .you (.expend 8))),
       (" enters or becomes the target of a spell or ability an opponent controls",
         fun p => TriggerPattern.or (.permanentEnters p) (.becomesTarget (.object p) .opponent .spellOrAbility)),
       (" enter or become the target of a spell or ability an opponent controls",

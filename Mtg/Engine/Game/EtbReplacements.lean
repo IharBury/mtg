@@ -769,6 +769,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                 match kind with
                 | .kicked => GameEvent.timesKicked g.events sid
                 | .squad => GameEvent.timesSquad g.events sid
+                | .offspring => GameEvent.timesOffspring g.events sid
                 | .replicate => GameEvent.timesReplicate g.events sid
                 | .casualty => GameEvent.timesCasualty g.events sid
                 | .conspire => GameEvent.timesConspire g.events sid
@@ -970,14 +971,20 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
         kind := .entersWithCountersSelf cur.id .plusOnePlusOne ravenousTotal
       }
   -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
-  -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
+  -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, `Mockingbird`, etc.)
   let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do
+    -- Preserve stack spell identity when evaluating cast-time predicates such as
+    -- `manaSpent .this` (e.g. Mockingbird) before the entering `moved` event is recorded.
+    let copySrc : GameObject :=
+      match originStackId? with
+      | some sid => { curBf with id := sid }
+      | none => curBf
     let ownerOk (c : GameObject) : Bool :=
       match copyFilter.zones.owner with
       | .any => true
-      | .matching pf => board.matchStaticPlayerFilterFull curBf ctrl pf c.owner preBfOk
+      | .matching pf => board.matchStaticPlayerFilterFull copySrc ctrl pf c.owner preBfOk
       | .ofPlayer pe =>
-        (board.evalStaticPlayerExprL5 curBf ctrl pe preBfOk
+        (board.evalStaticPlayerExprL5 copySrc ctrl pe preBfOk
           (some board.snapshotPT) (some board.currentKeywords) none
           (some board.liveObjectHasExtraKeyword)).contains c.owner
     let mut out : Array GameObject := #[]
@@ -985,7 +992,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
       let pool := if zk == .battlefield then board.battlefield else board.zoneObjects zk
       for c in pool do
         if (zk != .battlefield || preBfOk c) && c.id != cur.id && ownerOk c &&
-            board.evalStaticPredFull curBf ctrl c copyFilter.pred preBfOk &&
+            board.evalStaticPredFull copySrc ctrl c copyFilter.pred preBfOk &&
             !out.any (·.id == c.id) then
           out := out.push c
     return out

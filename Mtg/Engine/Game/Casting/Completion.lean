@@ -211,6 +211,21 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       (discardOrExileHandSource := discardOrExileHandSource)
       (exileGraveyardSource := exileGraveyardSource)
       (counterKinds := counterKinds)
+  else if let .custom .forage := pick then
+    if ids.toList.eraseDups.length != ids.size then
+      throw "Choose distinct cards to forage (CR 701.61a)"
+    let allFood := ids.size == 1 && ids.all fun id =>
+      (g.findObject? id).any fun o =>
+        o.isOnBattlefield && g.controlledBy o p &&
+          !(sacrificeOrExileSource && sourceId == some o.id) &&
+          !g.cantSacrificeObject p o && g.hasSubtype o .food
+    let allGy := ids.size == 3 && ids.all fun id =>
+      (g.findObject? id).any fun o =>
+        o.zone == .graveyard p &&
+          !(exileGraveyardSource && sourceId == some o.id) &&
+          isDiscardableCard o
+    if !(allFood || allGy) then
+      throw "To forage, exile three cards from your graveyard or sacrifice a Food (CR 701.61a)"
   else
     let countOk := if pick.isOneOrMore then ids.size ≥ 1 else ids.size == pick.count
     if !countOk || ids.toList.eraseDups.length != ids.size then

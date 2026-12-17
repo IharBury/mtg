@@ -506,7 +506,17 @@ def cantHaveForbiddenKeywords (g : Game)
           castForEvokeFast g o.id then
         (KeywordAbility.expand (.evoke {})).triggeredAbilities
       else #[]
-    let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw ++ grantedEvokeTrig
+    let offspringTrigs : Array TriggeredAbility :=
+      if o.isOnBattlefield && !o.isLkiSnapshot then
+        let offKwCount := (st.kw.filter (fun | .offspring _ => true | _ => false)).size
+        let offPaid := if offKwCount == 0 then 0 else GameEvent.timesOffspring g.events o.id
+        let n := min offKwCount offPaid
+        if n == 0 then #[]
+        else match (KeywordAbility.expand (.offspring {})).triggeredAbilities[0]? with
+          | some tr => Array.replicate n tr
+          | none => #[]
+      else #[]
+    let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw ++ grantedEvokeTrig ++ offspringTrigs
     let baseOwnAct : Array ActivatedAbility :=
       if !st.retainsBase || bc.activatedAbilities.isEmpty then #[]
       else if oTcs.isEmpty then bc.activatedAbilities

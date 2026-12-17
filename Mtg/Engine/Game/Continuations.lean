@@ -159,10 +159,22 @@ namespace Game
                   g.change (.stackEntry spell.id .clearChosenModes)
                 else
                   g.record (GameEvent.announced g.turnNumber spell.id (modes := validChosen))
+              let allowRepeat := face.modalSpec?.any (·.allowRepeat)
+              let pawCostOf (idx : Nat) : Nat := (face.modalSpec?.bind (·.modePawprints[idx]?)).getD 1
+              let pawSpent := validChosen.foldl (fun acc m => acc + pawCostOf m) 0
+              let pawCanPick (i : Nat) : Bool :=
+                match face.modalSpec?.bind (·.pawprintBudget?) with
+                | none => true
+                | some budget => pawSpent + pawCostOf i <= budget
               let more := (List.finRange effModes.size).any (fun i =>
-                !validChosen.contains i.val && g.modeIsChoosable p (effModes[i.val]'i.isLt) (some spell.id))
+                (allowRepeat || !validChosen.contains i.val) && pawCanPick i.val &&
+                  g.modeIsChoosable p (effModes[i.val]'i.isLt) (some spell.id))
               let minModes := g.minModesFor p face
-              if validChosen.size < g.maxModesFor p face && more then
+              let underBudget :=
+                match face.modalSpec?.bind (·.pawprintBudget?) with
+                | none => validChosen.size < g.maxModesFor p face
+                | some budget => pawSpent < budget
+              if underBudget && more then
                 g.change (.pending (.chooseMode p))
               else if !validChosen.isEmpty && validChosen.size ≥ minModes then
                 g.afterModesChosenWith drain p
@@ -366,8 +378,8 @@ namespace Game
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
-  | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? =>
-    g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred?
+  | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? enterCounters =>
+    g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? enterCounters
   | .finishExileUntilNextEndStepUnlessPays controller fromId cost cause tapped underController =>
     g.finishExileUntilNextEndStepUnlessPays controller fromId cost cause tapped underController
   | .logGiftTreasureGiven recipient =>

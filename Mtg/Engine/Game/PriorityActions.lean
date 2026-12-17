@@ -44,7 +44,7 @@ def finishProposedSpell (g : Game) : Except String Game := do
     return (← g.reverseProposedSpell? (resumeContinuation := true))
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
-      (forSource? := prop.sourceId)
+      (forSource? := prop.sourceId) (isSpellCast := prop.kind == .spell)
     if prop.kind == .activatedAbility then pure paid
     else paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
   if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard && !prop.needsJumpStartDiscard then
@@ -126,8 +126,12 @@ def additionalCostChoosesGeneric (g : Game) (p : PlayerId) (prop : ProposedSpell
         cs.items.findSome? fun | .behold sub cnt _ => some (sub, cnt) | _ => none
       let blight? := branches.findSome? fun cs =>
         cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
+      let hasForage := branches.any fun cs => cs.items.contains .forage
       let hasDiscard := branches.any fun cs =>
         cs.items.any fun | .discard .. => true | _ => false
+      if hasForage then
+        !gSneak.costPicksPayable p (some prop.spellId) #[.custom .forage]
+      else
       match behold?, blight? with
       | some (quality, cnt), _ =>
         g.beholdCandidateCount p quality (some prop.spellId) < cnt
@@ -176,6 +180,10 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
       | throw "That spell has no alternative additional cost"
     let genericN : Nat :=
       (branches.findSome? CostSpec.soleGenericMana?).getD 0
+    let soleMana? : Option ManaCost :=
+      branches.findSome? fun cs =>
+        if cs.isManaOnly && cs.mana.includesManaPayment then some cs.mana else none
+    let hasForage := branches.any fun cs => cs.items.contains .forage
     let behold? := branches.findSome? fun cs =>
       cs.items.findSome? fun | .behold quality cnt ex => some (quality, cnt, ex) | _ => none
     let blight? := branches.findSome? fun cs =>
@@ -187,8 +195,46 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
     let hasDisc := branches.any fun cs =>
       cs.items.any fun | .discard .. => true | _ => false
     if payGeneric then
-      return (announceExtraGeneric g genericN).afterAdditionalCostAnnounced
+      if genericN > 0 || soleMana?.isNone then
+        return (announceExtraGeneric g genericN).afterAdditionalCostAnnounced
+      else
+        let extraMc := soleMana?.getD ManaCost.empty
+        let prop' : ProposedSpell :=
+          { prop with
+            additionalGeneric := 0
+            additionalChoiceMana := extraMc
+            needsForage := false
+            needsBehold := none
+            needsSacrificeOther := false
+            needsDiscardCard := false }
+        let (_, newCost) := prop'.effectiveFaceAndCost g spell
+        let g := g.changeProposals #[
+          .cost newCost,
+          .additionalGeneric 0,
+          .additionalChoiceMana extraMc,
+          .needsForage false,
+          .needsBehold none,
+          .needsBlight 0,
+          .needsSacrificeOther false,
+          .needsDiscardCard false ]
+          |>.logMsg s!"{g.playerName p} chooses to pay {extraMc} as an additional cost (CR 601.2b)"
+        return g.afterAdditionalCostAnnounced
     else
+      if hasForage then
+        let gSneak := g.probeAfterUnpaidSneak prop
+        if !gSneak.costPicksPayable p (some prop.spellId) #[.custom .forage] then
+          throw s!"{g.name spell} requires foraging (exile three cards from your graveyard or sacrifice a Food)"
+        let g := g.changeProposals #[
+          .additionalGeneric 0,
+          .additionalChoiceMana ManaCost.empty,
+          .needsForage true,
+          .needsBehold none,
+          .needsBlight 0,
+          .needsSacrificeOther false,
+          .needsDiscardCard false ]
+          |>.logMsg s!"{g.playerName p} chooses to forage as an additional cost (CR 601.2b / 701.61)"
+        return g.afterAdditionalCostAnnounced
+      else
       match behold?, blight? with
       | some (quality, cnt, ex), _ =>
         if g.beholdCandidateCount p quality (some prop.spellId) < cnt then

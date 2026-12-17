@@ -467,7 +467,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some everyStr := rSl.dropPrefixLow? "a card for every " then
     if let some v := parseValueExpr ("for every " ++ everyStr) then
       return some (.player (.drawCards .you v), true, ctx)
-  if let some eachStr := rSl.dropPrefixLow? "a card for each " then
+  if let some eachStr := (rSl.dropPrefixLow? "a card for each ").orElse
+      (fun _ => rSl.dropPrefixLow? "an additional card for each ") then
     if let some res := parseDrawForEach? ctx eachStr then
       return some res
   if let some (cnt1Str, addStr) := (rSl.splitFirstLow? " cards plus ").orElse

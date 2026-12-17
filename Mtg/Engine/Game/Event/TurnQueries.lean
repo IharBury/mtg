@@ -821,5 +821,14 @@ def dealtCombatDamageToPlayerByAssassinOrCommanderThisTurn
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
   anyTurnRange events turn (satisfiesFreerunningOnEvent p) lo hi
 
+/-- Cumulative total mana `p` has spent to cast spells on `turn` (CR 700.14 Expend). -/
+def spellManaSpentThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun acc e =>
+    match e.change with
+    | .rules (.player (.expended q prev new)) =>
+      if q == p then acc + (new - prev) else acc
+    | _ => acc) lo hi
+
 end GameEvent
 end Mtg.Engine

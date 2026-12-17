@@ -1423,7 +1423,7 @@ theorem finalizeLayer6State_full_exalted_triggers (g : Game) (o : GameObject) (b
   have hkw : KeywordAbility.exaltedTrigger ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_exalted_of_mem hmem
   simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl hkw)))
+  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
 
 /-- CR 113.2c / 613.1f / 702.83a: In `.full` mode, the number of `exaltedTrigger` entries in the
 finalized `triggers` array is always at least `KeywordAbility.exaltedCount fin.kw` (one separate
