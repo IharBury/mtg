@@ -663,10 +663,11 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
                | _ => false) then
             match obj.sourceId.bind g.giftPromisedTo? with
             | some to =>
-              if g.stillInGame to then
-                g.record (GameEvent.gaveGift g.turnNumber entry.controller to
-                  (cause := some (g.resolvingOrRuleCause entry.controller)))
-              else g
+              -- CR 702.174c / Ruling 9412: record `gaveGift` upon trigger resolution even
+              -- if `to` has left the game (CR 800.4); the gift effect itself no-ops when
+              -- `.triggerPlayer .giftOpponent` evaluates to `#[]`.
+              g.record (GameEvent.gaveGift g.turnNumber entry.controller to
+                (cause := some (g.resolvingOrRuleCause entry.controller)))
             | none => g
           else g
         g.applyTriggeredAbility entry.controller t obj.sourceId

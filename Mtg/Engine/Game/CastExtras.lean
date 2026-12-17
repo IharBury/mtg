@@ -91,14 +91,17 @@ def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none
 702.174j is the instant/sorcery spell ability, 702.174d–i define the six gift kinds). -/
 def givePromisedGift (g : Game) (to : PlayerId) (kind : GiftKind := .treasure)
     (giver? : Option PlayerId := none) : Game :=
+  -- CR 702.174c / Ruling 9412: record `gaveGift` upon spell resolution even if the
+  -- chosen opponent has already left the game (CR 800.4) so "whenever you give a gift"
+  -- still triggers while the gift effect itself no-ops.
+  let g :=
+    match giver? with
+    | some giver =>
+      g.record (GameEvent.gaveGift g.turnNumber giver to
+        (cause := some (g.resolvingOrRuleCause giver)))
+    | none => g
   if !g.stillInGame to then g
   else
-    let g :=
-      match giver? with
-      | some giver =>
-        g.record (GameEvent.gaveGift g.turnNumber giver to
-          (cause := some (g.resolvingOrRuleCause giver)))
-      | none => g
     match kind with
     | .treasure =>
       let (g, _) := g.createToken to treasureToken

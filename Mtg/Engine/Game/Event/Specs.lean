@@ -1050,7 +1050,8 @@ inductive AdditionalCostChoice where
   | kicker
   | multikicker (times : Nat)
   | squad (times : Nat)
-  | offspring (times : Nat)
+  | offspring (times : Nat) (instanceIdx? : Option Nat := none) (fromPrinted : Bool := true)
+      (manaNotation? : Option String := none)
   | replicate (times : Nat)
   | casualty (times : Nat)
   | conspire (times : Nat)

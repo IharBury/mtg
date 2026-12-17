@@ -457,6 +457,50 @@ def cantHaveForbiddenKeywords (g : Game)
       | _ => pure ()
   return out
 
+/-- Compute the CR 702.175a–b Offspring ETB triggered abilities for battlefield permanent `o`
+by pairing each cast-time paid offspring instance with a surviving matching offspring
+instance on `o` (CR 702.175b: each instance triggers only from payments made for it,
+never from a removed paid instance or an unpaid battlefield grant). -/
+@[noinline] private def offspringTriggersFor (g : Game) (o : GameObject) (bc : CardDef)
+    (oTcs : Array TextChange) (forbidden : Array KeywordAbility)
+    (retainsBase : Bool) (kw : Array KeywordAbility) : Array TriggeredAbility :=
+  if o.isOnBattlefield && !o.isLkiSnapshot && retainsBase then
+    let paid := GameEvent.paidOffspringInstances g.events o.id
+    if paid.isEmpty then #[]
+    else
+      let rawPrintedOff : Array CostSpec :=
+        bc.keywords.filterMap fun | .offspring cs => some cs | _ => none
+      let remOffKws : Array KeywordAbility :=
+        kw.filter fun | .offspring _ => true | _ => false
+      let (_, survivingPrinted, _) := rawPrintedOff.foldl (fun (rem, acc, idx) rawCs =>
+        let tcsKw : KeywordAbility :=
+          if oTcs.isEmpty then .offspring rawCs
+          else HasTextChange.applyTextChanges oTcs (.offspring rawCs)
+        match rem.findIdx? (· == tcsKw) with
+        | some i => (rem.eraseIdxIfInBounds i, acc.push (idx, rawCs.mana.toNotation), idx + 1)
+        | none => (rem, acc, idx + 1)) (remOffKws, (#[] : Array (Nat × String)), 0)
+      let (_, matched) := paid.foldl (fun (pool, cnt) (idx?, fromPrinted, not?) =>
+        if fromPrinted then
+          let matchFn (entry : Nat × String) : Bool :=
+            idx?.all (· == entry.1) && not?.all (· == entry.2)
+          match pool.findIdx? matchFn with
+          | some i => (pool.eraseIdxIfInBounds i, cnt + 1)
+          | none => (pool, cnt)
+        else
+          let isForb : Bool :=
+            match not? with
+            | some n =>
+              forbidden.any fun
+                | .offspring cs => cs.items.isEmpty || cs.mana.toNotation == n
+                | _ => false
+            | none => false
+          if isForb then (pool, cnt) else (pool, cnt + 1)) (survivingPrinted, 0)
+      if matched == 0 then #[]
+      else match (KeywordAbility.expand (.offspring {})).triggeredAbilities[0]? with
+        | some tr => Array.replicate matched tr
+        | none => #[]
+  else #[]
+
 @[noinline] def finalizeLayer6State (g : Game) (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
     (intrinsicLandMana : Array ActivatedAbility)
@@ -508,15 +552,12 @@ def cantHaveForbiddenKeywords (g : Game)
         (KeywordAbility.expand (.evoke {})).triggeredAbilities
       else #[]
     let offspringTrigs : Array TriggeredAbility :=
-      if o.isOnBattlefield && !o.isLkiSnapshot then
-        let offKwCount := (st.kw.filter (fun | .offspring _ => true | _ => false)).size
-        let offPaid := if offKwCount == 0 then 0 else GameEvent.timesOffspring g.events o.id
-        let n := min offKwCount offPaid
-        if n == 0 then #[]
-        else match (KeywordAbility.expand (.offspring {})).triggeredAbilities[0]? with
-          | some tr => Array.replicate n tr
-          | none => #[]
-      else #[]
+      offspringTriggersFor g o bc oTcs
+        (if o.isOnBattlefield && !o.isLkiSnapshot && st.retainsBase &&
+            (GameEvent.paidOffspringInstances g.events o.id).any (fun (_, fromPrinted, _) => !fromPrinted) then
+          cantHaveForbiddenKeywords g peerStaticsOf? o
+         else #[])
+        st.retainsBase st.kw
     let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw ++ grantedEvokeTrig ++ offspringTrigs
     let baseOwnAct : Array ActivatedAbility :=
       if !st.retainsBase || bc.activatedAbilities.isEmpty then #[]

@@ -409,10 +409,30 @@ def timesOffspring (events : Array GameEvent) (spell : ObjectId) : Nat :=
       if obj == spell || obj == sid || obj == root then
         costs.foldl (fun s c =>
           match c with
-          | .offspring n => s + n
+          | .offspring n _ _ _ => s + n
           | _ => s) acc
       else acc
     | _ => acc) 0
+
+/-- Per-instance paid offspring payments `(instanceIdx?, fromPrinted, manaNotation?)`
+recorded for `spell` (CR 702.175a–b / 707.10). Each entry corresponds to one paid
+offspring instance so removing a paid instance never causes a distinct unpaid instance
+to trigger. -/
+def paidOffspringInstances (events : Array GameEvent) (spell : ObjectId) :
+    Array (Option Nat × Bool × Option String) :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.foldl (fun acc e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        costs.foldl (fun s c =>
+          match c with
+          | .offspring n idx? fromPrinted not? =>
+            if n == 0 then s else s ++ Array.replicate n (idx?, fromPrinted, not?)
+          | _ => s) acc
+      else acc
+    | _ => acc) #[]
 
 /-- Number of times `spell`'s replicate cost was paid (CR 702.56a / 707.10). -/
 def timesReplicate (events : Array GameEvent) (spell : ObjectId) : Nat :=

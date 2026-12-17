@@ -523,6 +523,41 @@ private def testDrawBlockBlb : CardDef :=
   let mice := (g1.permanentsOf ⟨0⟩).filter fun o => g1.name o == "Flowerfoot Swordmaster"
   mice.size == 1 && !mice[0]!.printed.isToken
 
+#guard
+  -- CR 702.175b: Each Offspring instance is paid separately and triggers only from its own payment.
+  -- A creature with both `Offspring {1}` and `Offspring {2}` where `{1}` is paid and `{2}` is unpaid:
+  -- if `Offspring {1}` is removed before entry while unpaid `Offspring {2}` remains, 0 tokens are created;
+  -- if BOTH are paid and `Offspring {1}` is removed, only `Offspring {2}` triggers (1 token);
+  -- if BOTH are paid and neither is removed, both trigger (2 tokens).
+  let dualOff : CardDef :=
+    { flowerfootSwordmaster with
+      name := "Dual Offspring BLB Test"
+      keywords := #[
+        .offspring (CostSpec.ofMana (ManaCost.ofGeneric 1)),
+        .offspring (CostSpec.ofMana (ManaCost.ofGeneric 2))] }
+  let stripOff1 : ContinuousEffectSpec :=
+    .layered (.creaturesControlledBy ⟨0⟩)
+      (.abilities {} (.loseKeywords #[.offspring (CostSpec.ofMana (ManaCost.ofGeneric 1))]))
+      .indefinite
+  -- (a) Pay {1}, decline {2}, with `Offspring {1}` removed -> 0 tokens (unpaid {2} must NOT trigger!)
+  let gA0 := (addToHand blbMain dualOff ⟨0⟩).createEffect stripOff1
+  let gA0 := withWhiteMana (gA0.addMana ⟨0⟩ .colorless 4) ⟨0⟩ 1
+  let cA := handCardNamed gA0 ⟨0⟩ "Dual Offspring BLB Test"
+  let gA1 := mustApply (mustApply (mustApply gA0 ⟨0⟩ (.cast cA.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .decline
+  let gA2 := Idle.settle (mustApply gA1 ⟨0⟩ .pay) 40
+  let aToks := ((gA2.permanentsOf ⟨0⟩).filter fun o => gA2.name o == "Dual Offspring BLB Test" && o.printed.isToken).size
+  -- (b) Pay BOTH {1} and {2}, with `Offspring {1}` removed -> 1 token (only surviving paid {2} triggers!)
+  let gB1 := mustApply (mustApply (mustApply gA0 ⟨0⟩ (.cast cA.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.chooseMode 0)
+  let gB2 := Idle.settle (mustApply gB1 ⟨0⟩ .pay) 40
+  let bToks := ((gB2.permanentsOf ⟨0⟩).filter fun o => gB2.name o == "Dual Offspring BLB Test" && o.printed.isToken).size
+  -- (c) Pay BOTH {1} and {2}, no removal -> 2 tokens!
+  let gC0 := withWhiteMana ((addToHand blbMain dualOff ⟨0⟩).addMana ⟨0⟩ .colorless 4) ⟨0⟩ 1
+  let cC := handCardNamed gC0 ⟨0⟩ "Dual Offspring BLB Test"
+  let gC1 := mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast cC.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.chooseMode 0)
+  let gC2 := Idle.settle (mustApply gC1 ⟨0⟩ .pay) 40
+  let cToks := ((gC2.permanentsOf ⟨0⟩).filter fun o => gC2.name o == "Dual Offspring BLB Test" && o.printed.isToken).size
+  aToks == 0 && bToks == 1 && cToks == 2
+
 /-! ### Expend 4 (9239, 9240, 9325) -/
 
 #guard
@@ -700,6 +735,47 @@ private def testDrawBlockBlb : CardDef :=
   -- Opponent drew 0 (blocked), artifact destroyed, Jolly Gerbils STILL drew 1 card!
   (g3.player ⟨1⟩).hand.size == oppHand0 && !hasPermanentBlb g3 ⟨1⟩ "Test Artifact BLB" &&
     (g3.player ⟨0⟩).hand.size == hand0
+
+#guard
+  -- CR 702.174c / 9412: Even if the opponent promised a gift leaves the game (CR 800.4)
+  -- before resolution, both instant/sorcery gift resolution (Into the Flood Maw) and
+  -- permanent ETB gift-trigger resolution (Scrapshooter) still trigger "whenever you give a gift"
+  -- (Jolly Gerbils draws a card) while the gift effect itself no-ops for the departed player!
+  let g3pBase := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  -- (a) Instant with gift (Into the Flood Maw): promise gift to opp ⟨1⟩, target opp ⟨2⟩'s artifact,
+  --     then opp ⟨1⟩ leaves the game before resolution -> artifact bounces, Jolly Gerbils STILL draws!
+  let gI0 := addPermanent (addPermanent (addToHand g3pBase intoTheFloodMaw ⟨0⟩) jollyGerbils ⟨0⟩ ⟨0⟩) testBearArtifactBlb ⟨2⟩ ⟨2⟩
+  let gI0 := withBlueMana gI0 ⟨0⟩ 1
+  let ifm := handCardNamed gI0 ⟨0⟩ "Into the Flood Maw"
+  let art2 := namedPermanent gI0 "Test Artifact BLB"
+  let handI0 := (gI0.player ⟨0⟩).hand.size
+  let gI1 := mustApply (mustApply (mustApply (mustApply gI0 ⟨0⟩ (.cast ifm.id)) ⟨0⟩ (.announceGift (some ⟨1⟩))) ⟨0⟩ (.target (.permanent art2.id))) ⟨0⟩ .pay
+  let gI2 := mustApply gI1 ⟨1⟩ .concede
+  let gI3 := Idle.settle gI2 40
+  let instOk := !hasPermanentBlb gI3 ⟨2⟩ "Test Artifact BLB" && (gI3.player ⟨0⟩).hand.size == handI0
+  -- (b) Permanent ETB gift trigger (Scrapshooter): promise gift to opp ⟨1⟩, resolve Scrapshooter so
+  --     its ETB triggers go on the stack, then opp ⟨1⟩ leaves the game before the gift trigger resolves ->
+  --     Jolly Gerbils STILL triggers and draws a card!
+  let gP0 := addPermanent (addPermanent (addToHand g3pBase scrapshooter ⟨0⟩) jollyGerbils ⟨0⟩ ⟨0⟩) testBearArtifactBlb ⟨2⟩ ⟨2⟩
+  let gP0 := withGreenMana gP0 ⟨0⟩ 3
+  let sc := handCardNamed gP0 ⟨0⟩ "Scrapshooter"
+  let artP2 := namedPermanent gP0 "Test Artifact BLB"
+  let handP0 := (gP0.player ⟨0⟩).hand.size
+  let gP1 := mustApply (mustApply (mustApply gP0 ⟨0⟩ (.cast sc.id)) ⟨0⟩ (.announceGift (some ⟨1⟩))) ⟨0⟩ .pay
+  -- Pass priority around all 3 players so Scrapshooter resolves and puts ETB triggers on stack
+  let gP2 := mustApply (mustApply (mustApply gP1 ⟨0⟩ .pass) ⟨1⟩ .pass) ⟨2⟩ .pass
+  let gP3 := match gP2.pending with
+    | .chooseTriggerToStack _ =>
+      let g3a := mustApply gP2 ⟨0⟩ (.stackTriggers (Array.range (gP2.waitingTriggersOf ⟨0⟩).size))
+      match g3a.pending with
+      | .chooseTargets _ => mustApply g3a ⟨0⟩ (.target (.permanent artP2.id))
+      | _ => g3a
+    | .chooseTargets _ => mustApply gP2 ⟨0⟩ (.target (.permanent artP2.id))
+    | _ => gP2
+  let gP4 := mustApply gP3 ⟨1⟩ .concede
+  let gP5 := Idle.settle gP4 40
+  let permOk := !hasPermanentBlb gP5 ⟨2⟩ "Test Artifact BLB" && (gP5.player ⟨0⟩).hand.size == handP0
+  instOk && permOk
 
 /-! ### Valiant (9452, 9455) -/
 
