@@ -427,7 +427,11 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let copyPfx := if perm.copyAndCast then s!"copy {objStr}. " else ""
   let nowS := if perm.castNow then " now" else s!"{turnS}{afterTurnS} {durS}"
   let exS := if perm.exileOnResolveInstead then ". If a spell cast this way would be put into a graveyard, exile it instead" else ""
-  let lesserMvS := if perm.lesserMvThanOwnedCard then " (the card you own and each other with lesser mana value)" else ""
+  let lesserMvS :=
+    if perm.lesserMvThanOwnedCard then " (the card you own and each other with lesser mana value)"
+    else if let some ref := perm.lesserMvThanObj? then
+      s!" if it's a spell with lesser mana value than {printObjRef ctx targets ref anaphor0}"
+    else ""
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let condS :=
     match perm.condition? with
@@ -437,7 +441,17 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     match perm.beneficiary? with
     | some p => printPlayerRef ctx targets p anaphor0
     | none => "you"
-  if perm.duration == .whileInZone .this .exile &&
+  if perm.onePerNonlandCardType then
+    let freeS := if perm.freeCast then " without paying its mana cost" else ""
+    s!"{durS}, for each nonland card type, {whoS} may cast one spell of that type from among {objStr}{freeS}"
+  else if perm.mayLookAt && perm.anyManaColor then
+    let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as those cards remain exiled" else durS
+    let filtS := match perm.filter? with
+      | some (.isKind .permanentCard) => "permanent spells"
+      | some p => s!"{toOracleStr p { ctx with plural := true, capitalize := false }} spells"
+      | none => "spells"
+    s!"{lookDurS}, {whoS} may look at them, {whoS} may cast {filtS} from among them, and {whoS} may spend mana as though it were mana of any color to cast those spells"
+  else if perm.duration == .whileInZone .this .exile &&
       perm.condition? == some (.exists (.filter .this (.history (.receivedCounterThisTurn (some .lore) (some .you))))) &&
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you put a lore counter on this Saga, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
@@ -484,6 +498,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   | false, none => pure ()
   if mods.goaded then parts := parts ++ ["goaded"]
   if mods.enterFaceDown then parts := parts ++ ["face down"]
+  if mods.mayEnterFaceDown then parts := parts ++ ["face up or face down"]
+  if mods.enterFaceDownAsForestLand then parts := parts ++ ["face down. It's a Forest land"]
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
   if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
@@ -588,6 +604,8 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some .sameOwner => " from a single graveyard"
     | some .sameController => " controlled by the same player"
     | some .distinctPowers => " with different powers"
+    | some .distinctManaValues => " with different mana values"
+    | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
     | none => ""
   let invS := if ch.invertSelection then " (move the rest)" else ""
   let randS := if ch.atRandom then " at random" else ""
@@ -629,9 +647,13 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     match ch.count with
     | .exact (.const _) | .upTo (.const _) | .anyNumber => true
     | _ => false
+  let simpleGc : Bool :=
+    match ch.groupConstraint? with
+    | none | some (.minCardTypes _) => true
+    | _ => false
   let isSimple :=
-    simpleCount && ch.chooser == .controller && ch.filter?.isNone && ch.groupConstraint?.isNone &&
-    !ch.invertSelection && !ch.atRandom && !ch.revealFirst && ch.onePerType.isEmpty &&
+    simpleCount && ch.chooser == .controller && ch.filter?.isNone && simpleGc &&
+    !ch.invertSelection && !ch.randomOwnerZone && !ch.revealFirst && ch.onePerType.isEmpty &&
     ch.unlessMatching?.isNone && ch.extremeMetric?.isNone
   if isSimple then
     match objs with
@@ -644,6 +666,10 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         match printZoneSetPlace ctx targets zs anaphor0 with
         | some place =>
           let isSingle := ch.count == .exact (.const 1)
+          let randS := if ch.atRandom then " at random" else ""
+          let gcS := match ch.groupConstraint? with
+            | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
+            | _ => ""
           let cardPhrase :=
             if pred == .anyObject || pred == .isKind .card then
               if isSingle then "a card" else s!"{printExprCount ctx ch.count} cards"
@@ -658,10 +684,18 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
                 else if isSingle then s!"{pS} card"
                 else s!"{pS} cards"
               if isSingle then s!"{indefinite noun} {noun}" else s!"{printExprCount ctx ch.count} {noun}"
-          s!"{cardPhrase} from {place}"
+          s!"{cardPhrase}{randS} from {place}{gcS}"
         | none => s!"{printMoveChoice ctx targets ch} from {subj}"
       else s!"{printMoveChoice ctx targets ch} from {subj}"
     | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
+  else if ch.chooser == .controller && ch.count == .exact (.const 1) && ch.filter?.isSome &&
+      ch.groupConstraint?.isNone && !ch.invertSelection && !ch.atRandom && !ch.revealFirst &&
+      ch.onePerType.isEmpty && ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
+      (match objs with | .stepObjects _ => true | _ => false) then
+    let fPred := ch.filter?.getD .anyObject
+    let pS := toOracleStr fPred { ctx with plural := false, capitalize := false }
+    let noun := if pS.endsWith " card" then pS else s!"{pS} card"
+    s!"{indefinite noun} {noun} from among {subj}"
   else if !ch.onePerType.isEmpty && !ch.invertSelection && ch.chooser == .controller &&
       ch.filter?.isNone && ch.groupConstraint?.isNone && !ch.atRandom && !ch.revealFirst &&
       ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
@@ -873,11 +907,14 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   match dest with
   | .battlefield _ =>
     if mods.enterAsManifest then
-      match objs with
-      | .topOfLibrary w (.const 1) =>
+      match objs, mods.choice? with
+      | .topOfLibrary w (.const 1), none =>
         if w == .you then "manifest the top card of your library"
         else s!"{printPlayerRef ctx targets w anaphor0} manifests the top card of their library"
-      | _ => s!"manifest {subj}"
+      | .inZones zs .anyObject, some { chooser := .controller, count := .exact (.const 1), .. } =>
+        if zs == .handOf .you then "manifest a card from your hand"
+        else s!"manifest {subj}"
+      | _, _ => s!"manifest {subj}"
     else
       let destS := printDestZone ctx targets dest
       if h0 : 0 < targets.slots.size then
@@ -1117,6 +1154,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some .sameOwner => " from a single graveyard"
         | some .sameController => " controlled by the same player"
         | some .distinctPowers => " with different powers"
+        | some .distinctManaValues => " with different mana values"
+        | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
         | none => ""
       let attachEqS := match attachEq? with
         | some ap =>
@@ -1330,6 +1369,8 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | some .sameOwner => " from a single graveyard"
     | some .sameController => " controlled by the same player"
     | some .distinctPowers => " with different powers"
+    | some .distinctManaValues => " with different mana values"
+    | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
     | none => ""
   let revS := if spec.reveal then s!", reveal {pronWord}," else ","
   let destS :=
@@ -1492,6 +1533,11 @@ def ModalSpec.modalHeader (ctx : PrintCtx := { capitalize := true }) (ms : Modal
           s!"choose one. If you control a {sub}, you may choose two instead —"
         else
           match minM, maxM with
+          | .const 0, .const n =>
+            if n >= 3 then
+              s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose any number instead —"
+            else
+              s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, you may choose two instead —"
           | .const 1, .const n =>
             if n >= 3 then
               s!"choose one. If {toOracleStr cond { ctx with capitalize := false }}, choose one or more instead —"

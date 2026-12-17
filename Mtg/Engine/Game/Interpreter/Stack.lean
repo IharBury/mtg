@@ -134,7 +134,7 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
 private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead =>
+  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead whileExiledMayCastFree =>
     let isZoneQuery := match objsExpr with | .inZones .. => true | _ => false
     let objs := (resolveLiveObjects g env objsExpr).filter fun o =>
       o.zone == .stack &&
@@ -148,9 +148,20 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         else
           let isAb := cur.abilityEffect.isSome || cur.triggeredAbility.isSome
           let canCounter := if isAb then !g.isAbilityUncounterable cur else !g.isSpellUncounterable cur
-          let g' := g.counterStackSpell cur.id (exilePermanent := exileInstead)
-            (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-            (toHandInstead := toHandInstead)
+          let g' :=
+            if whileExiledMayCastFree && !isAb && canCounter then
+              let nm := g.name cur
+              let (g1, _) := g.move cur.id .exile none
+                (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
+              if g1.sbaPaused then
+                g1.chainWork
+                  (.counterStackSpell cur.id true true (some ctx.controller) (some cause) true nm false)
+              else
+                g1.finishCounterStackSpell cur.id true (some ctx.controller) cause nm
+            else
+              g.counterStackSpell cur.id (exilePermanent := exileInstead)
+                (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+                (toHandInstead := toHandInstead)
           (g', if canCounter then ids.push cur.id else ids)) (g, #[])
     let ov? : Option StepOutcome :=
       if includeAbilities then
@@ -401,8 +412,19 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               })
               s!"{g.playerName beneficiary} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
         else
-          offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
-            (ceaseCopiesOnFinish := hasCopies)
+          let lesserRefMv? : Option Nat :=
+            permSpec.lesserMvThanObj?.bind fun refExpr =>
+              (EvalExpr.evalObjects g env refExpr).findSome? fun
+                | .live o => some (g.objectManaValue o)
+                | .lki eo => some eo.manaValue
+          let liveObjs :=
+            match lesserRefMv? with
+            | some cap => liveObjs.filter (fun o => !g.isLand o && g.objectManaValue o < cap)
+            | none => liveObjs
+          if liveObjs.isEmpty then g
+          else
+            offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
+              (ceaseCopiesOnFinish := hasCopies)
       else
         match beneficiary? with
         | none => g
@@ -431,7 +453,9 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                     o.owner == ctx.controller || g.objectManaValue o < ownMv
             else eligible
           let perm0 :=
-            if permSpec.maxCasts? == some 1 && grantIds.size > 1 && perm0.onceSourceId?.isNone then
+            if permSpec.onePerNonlandCardType then
+              { perm0 with onePerNonlandCardTypeGroup? := some (3000000000 + g.nextEffectId * 16) }
+            else if permSpec.maxCasts? == some 1 && grantIds.size > 1 && perm0.onceSourceId?.isNone then
               { perm0 with onceSourceId? := some ⟨2000000000 + g.nextEffectId⟩ }
             else perm0
           grantIds.foldl (fun g id =>
@@ -566,11 +590,11 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) _ _ =>
+  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) _ _ _ _ =>
     let objs := resolveLiveObjects g env objsExpr
     let (g1, cs) := execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause
     (g1, none, cs)
-  | .counterStack objsExpr _ _ none includeAbilities true =>
+  | .counterStack objsExpr _ _ none includeAbilities true _ _ =>
     -- Transcendent Dragon (TDC ruling 6617): counter target spell; if countered this way,
     -- exile it instead of putting it into its owner's graveyard, and controller may cast it
     -- immediately without paying its mana cost (ignoring timing permissions).

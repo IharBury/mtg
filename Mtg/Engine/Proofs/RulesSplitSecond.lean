@@ -495,7 +495,8 @@ private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
     (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hcost : (if o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
         !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
-        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost then
+        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost &&
+        (abilityIdx > 0 || (g.unmaskedCopiableValues o).morph.isNone) then
         some (g.unmaskedCopiableValues o).manaCost
       else (g.unmaskedCopiableValues o).morph) = some cost) :
     (g.activateAbility p id abilityIdx).isOk = true := by
@@ -534,14 +535,15 @@ theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p 
   cases hman :
       (o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
         !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
-        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) with
+        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost &&
+        (abilityIdx > 0 || (g.unmaskedCopiableValues o).morph.isNone)) with
   | true =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
       (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
-      (by simp [hman])
+      (by rw [hman]; rfl)
   | false =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab cost
-      hfind hab hfd hturn hprio hbf hctrl hcanTurn (by simp [hman, hmorph])
+      hfind hab hfd hturn hprio hbf hctrl hcanTurn (by rw [hman]; exact hmorph)
 
 /-- CR 702.61b / 116.2b / 701.40b: Executing the Manifest turn-face-up special action via
 `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
@@ -561,10 +563,22 @@ theorem activateAbility_turnFaceUp_manifest_ok_of_splitSecondOnStack (g : Game) 
     (hcr : (g.unmaskedCopiableValues o).types.contains .creature = true)
     (hcost : (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false)
     (habCost : (ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) = true) :
-    (g.activateAbility p id abilityIdx).isOk = true :=
-  activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-    (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
-    (by simp [hman, hcr, hcost, habCost])
+    (g.activateAbility p id abilityIdx).isOk = true := by
+  cases hm : (g.unmaskedCopiableValues o).morph with
+  | none =>
+    exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+      (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+      (by simp [hman, hcr, hcost, habCost, hm])
+  | some mcost =>
+    cases hidx : decide (abilityIdx > 0) with
+    | true =>
+      exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+        (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+        (by simp [hman, hcr, hcost, habCost, hidx])
+    | false =>
+      exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+        mcost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+        (by simp [hman, hcr, hcost, habCost, hm, hidx])
 
 /-- CR 702.61b / 116.2h / 702.143a: Foretelling a card from hand as a special action via
 `Game.foretellCard` succeeds (`.isOk = true`) whenever its normal requirements are met —

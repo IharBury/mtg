@@ -1169,6 +1169,7 @@ spell on the stack) has `subtypes = #[]` in `Game.evalLayer4NonBattlefield`, sup
 changeling completely. -/
 theorem evalLayer4NonBattlefield_faceDownMasked_subtypes (g : Game) (o : GameObject)
     (hfd : isFaceDownMasked o = true)
+    (hnf : o.status.faceDownForest = false)
     (hnotBestow : isBestowAura o = false) :
     (g.evalLayer4NonBattlefield o).subtypes = #[] := by
   unfold evalLayer4NonBattlefield
@@ -1176,7 +1177,7 @@ theorem evalLayer4NonBattlefield_faceDownMasked_subtypes (g : Game) (o : GameObj
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
     unfold baseCard copiableValues
-    simp [hfd, hfd']
+    simp [hfd, hfd', hnf]
   have htcs : g.evalLayer3 o = #[] := by
     unfold evalLayer3
     simp [hfd]
@@ -1395,6 +1396,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
     (hlki : o.isLkiSnapshot = false)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = true)
+    (hnf : o.status.faceDownForest = false)
     (hnotBestow : isBestowAura o = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
@@ -1412,7 +1414,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
   have hbc : g.baseCard o =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask, hfd]
+    simp [hmask, hfd, hnf]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold fastBaseCard

@@ -203,6 +203,8 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   if mods.enterLoseAllAbilities then em := em.push .loseAllAbilities
   if !mods.enterKeywords.isEmpty then em := em.push (.keywords mods.enterKeywords)
   if mods.enterAsManifest then em := em.push .manifest
+  if mods.enterFaceDown then em := em.push .faceDown
+  if mods.enterFaceDownAsForestLand then em := em.push .faceDownForest
   if mods.assimilateOnEnter then em := em.push .assimilate
   if let some tm := mods.enterTypeMod? then
     if tm.mode == .set && tm.types == #[.artifact] then
@@ -222,6 +224,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
+    mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand ||
     mods.attacking || mods.enterTappedAndAttackingIf?.isSome ||
     mods.mayTransformOnEnter || mods.enterTransformed
 
@@ -682,6 +685,13 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         let item := EnteringAttackItem.card o.id dstP ctx.controller effTapped returnedAsArtifact
           extraCounters enterMods.toList logKind options
         (g.promptEnteringAttackItems #[item] (cause := some cause), none)
+    else if mods.mayEnterFaceDown then
+      let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+      let g1 := g.beginResolutionChoice dstP
+        (.chooseBool s!"return {g.name o} face down? (accept = face down, decline = face up)"
+          (defaultAns := .decline) (kind := .interp))
+        s!"{g.playerName dstP} chooses whether {g.name o} enters face up or face down"
+      (g1, some (.ext (.mayEnterFaceDown o.id dstP fromGyOrExile { mods with mayEnterFaceDown := false } cause)))
     else
       let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
       let (g, _) := g.putOntoBattlefield o.id dstP

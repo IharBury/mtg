@@ -43,6 +43,7 @@ import Mtg.Engine.Catalog.FoundationsCommander
 import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.MysteryBooster2Eternal
 import Mtg.Engine.Catalog.Duskmourn
+import Mtg.Engine.Catalog.DuskmournCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1045,5 +1046,45 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := roaringFurnaceSteamingSauna; c.name == "Roaring Furnace" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Steaming Sauna") && c.modellingError?.isNone) &&
   (let c := walkInClosetForgottenCellar; c.name == "Walk-In Closet" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Forgotten Cellar") && c.modellingError?.isNone) &&
   (let c := mirrorRoomFracturedRealm; c.name == "Mirror Room" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Fractured Realm") && c.modellingError?.isNone)
+
+/-! ### Duskmourn: House of Horror Commander (DSC) spot checks -/
+
+#guard #[
+  (aminatouVeilPiercer, "Aminatou, Veil Piercer"),
+  (valgavothHarrowerOfSouls, "Valgavoth, Harrower of Souls"),
+  (theLordOfPain, "The Lord of Pain"),
+  (winterCynicalOpportunist, "Winter, Cynical Opportunist"),
+  (zimoneMysteryUnraveler, "Zimone, Mystery Unraveler"),
+  (rendmawCreakingNest, "Rendmaw, Creaking Nest"),
+  (fearOfSleepParalysis, "Fear of Sleep Paralysis"),
+  (yedoraGraveGardener, "Yedora, Grave Gardener"),
+  (deathmistRaptor, "Deathmist Raptor"),
+  (aminatousAugury, "Aminatou's Augury"),
+  (arvinoxTheMindFlail, "Arvinox, the Mind Flail"),
+  (rashmiEternitiesCrafter, "Rashmi, Eternities Crafter"),
+  (ancientCellarspawn, "Ancient Cellarspawn"),
+  (shriekwoodDevourer, "Shriekwood Devourer"),
+  (scrollOfFate, "Scroll of Fate"),
+  (kheruSpellsnatcher, "Kheru Spellsnatcher"),
+  (gristTheHungerTide, "Grist, the Hunger Tide"),
+  (sphereOfSafety, "Sphere of Safety"),
+  (demonicCovenant, "Demonic Covenant"),
+  (sadisticShellGame, "Sadistic Shell Game"),
+  (demonOfFatesDesign, "Demon of Fate's Design"),
+  (rakdosLordOfRiots, "Rakdos, Lord of Riots"),
+  (metamorphosisFanatic, "Metamorphosis Fanatic"),
+  (aPremonitionOfYourDemise, "A Premonition of Your Demise"),
+  (iAmDuskmourn, "I Am Duskmourn")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := crampedVentsAccessMaze; c.name == "Cramped Vents" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Access Maze") && c.modellingError?.isNone) &&
+  (let c := experimentalLabStaffRoom; c.name == "Experimental Lab" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Staff Room") && c.modellingError?.isNone) &&
+  (let c := pollutedCisternDimOubliette; c.name == "Polluted Cistern" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Dim Oubliette") && c.modellingError?.isNone) &&
+  (let c := secretArcadeDustyParlor; c.name == "Secret Arcade" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Dusty Parlor") && c.modellingError?.isNone) &&
+  (let c := spikedCorridorTorturePit; c.name == "Spiked Corridor" && c.isRoomCard && c.splitFace.any (fun r => r.name == "Torture Pit") && c.modellingError?.isNone) &&
+  (let c := beanstalkGiant; c.name == "Beanstalk Giant" && c.adventure.any (fun a => a.name == "Fertile Footsteps") && c.modellingError?.isNone) &&
+  (let c := deathmistRaptor; c.megamorph.isSome && c.morph.isSome && c.modellingError?.isNone) &&
+  (let c := iAmDuskmourn; c.types == #[.scheme] && c.supertypes == #[.ongoing] && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

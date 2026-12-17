@@ -100,7 +100,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
       parseDamageLifeLead? qp hooks ctx norm sl lead
-    | "for" | "until" | "this" | "whenever" =>
+    | "for" | "until" | "this" | "whenever" | "if" =>
       parseLeadingDurationRule? qp hooks ctx norm sl lead
     | _ => none
   if let some res := leadRes? then
@@ -173,8 +173,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if let some (body0, _, ctx2) := parseSub iterCtx bodyStr then
           let body :=
             ({ onInstrPost := fun
-                | .stack (.counterStack o ex fc bf? _ af th) =>
-                  .stack (.counterStack o ex fc bf? true af th)
+                | .stack (.counterStack o ex fc bf? _ af th we) =>
+                  .stack (.counterStack o ex fc bf? true af th we)
                 | other => other } : AstTransform).mapInstruction body0
           return some (.forEach (.eachObject (.inZones .stack (.controlledBy .opponent))) v body, true, { ctx2 with nextVarIdx := ctx.nextVarIdx })
       if iterLow0 == "of them" && (lower bodyStr).contains "reselect which player or permanent " then
@@ -471,6 +471,16 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
           let costNorm := replaceCardNameOutsideQuotes ("has " ++ hasRest) ctx.cardName "this permanent"
           if let some cost := parseCostSpec costNorm then
+            return some (.unlessPays payer cost act, b1, ctx2)
+    if let some (payerStr, sacRest) := splitFirstUnquotedCI? unlessTail " sacrifices " then
+      if lower (cleanClause sacRest) == "it" then
+        if let some (act, b1, ctx1) := parseSub ctx actStr then
+          if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
+            let subj := ctx2.lastSubject?.getD (ctx1.lastSubject?.getD .this)
+            let cost : CostSpec :=
+              match subj with
+              | .target i => CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.sameAs (.target i))))
+              | _ => CostSpec.ofItem (.sacrifice (.exact 1) .self)
             return some (.unlessPays payer cost act, b1, ctx2)
     if let some costStr := (dropPrefixCI? unlessTail "they ").orElse (fun _ => dropPrefixCI? unlessTail "that player ") then
       let costNorm0 := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"

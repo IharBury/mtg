@@ -425,6 +425,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             if untapSelfCount > 1 then return false
             let ok := (sourceId.bind g.findObject?).any fun o =>
               o.isOnBattlefield && o.status.tapped &&
+                !(o.status.stun > 0 && g.cantRemoveCounterFrom o .stun) &&
                 !(g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
                   match r with
                   | .game (.cantBecomeUntapped rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
@@ -477,7 +478,8 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           | _ => return false
         for (ck, need) in remNeeds do
           let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
-            (fun o => o.isOnBattlefield && o.status.counterCount ck ≥ need)
+            (fun o => o.isOnBattlefield && o.status.counterCount ck ≥ need &&
+              !g.cantRemoveCounterFrom o ck)
           if !ok then return false
         if lifeNeed > 0 && !g.canPayLife p lifeNeed then
           return false

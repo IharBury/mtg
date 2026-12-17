@@ -280,11 +280,15 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .graveyardSize who)
   if let some rest := (sl.dropPrefixLow? "the amount of life ").orElse
-      (fun _ => sl.dropPrefixLow? "the life ") then
-    if let some whoStr := dropSuffixCI? rest " gained this turn" then
+      (fun _ => (sl.dropPrefixLow? "the total amount of life ").orElse
+        (fun _ => (sl.dropPrefixLow? "for each 1 life ").orElse
+          (fun _ => sl.dropPrefixLow? "the life "))) then
+    if let some whoStr := (dropSuffixCI? rest " have gained this turn").orElse
+        (fun _ => dropSuffixCI? rest " gained this turn") then
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .lifeGainedThisTurn who)
-    if let some whoStr := dropSuffixCI? rest " lost this turn" then
+    if let some whoStr := (dropSuffixCI? rest " have lost this turn").orElse
+        (fun _ => dropSuffixCI? rest " lost this turn") then
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .lifeLostThisTurn who)
   if let some rest := (sl.dropPrefixLow? "the number of times ").orElse

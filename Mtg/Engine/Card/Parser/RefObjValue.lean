@@ -266,6 +266,8 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
       l == "the mana value of the sacrificed artifact" ||
       l == "the sacrificed artifact's mana value" || l == "sacrificed artifact's mana value" ||
+      l == "the mana value of the sacrificed enchantment" ||
+      l == "the sacrificed enchantment's mana value" || l == "sacrificed enchantment's mana value" ||
       l == "the exiled creature's mana value" || l == "exiled creature's mana value" ||
       l == "the exiled card's mana value" ||
       l == "those exiled cards's mana value" ||
@@ -385,7 +387,9 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     return some (.aggregate .sum (.stat .power) obj)
   if l == "the total mana value of those objects" || l == "the total mana value of those cards" ||
       l == "the total mana value of the cards exiled this way" || l == "the total mana value of cards exiled this way" ||
-      l == "the total mana value of the cards milled this way" || l == "the total mana value of cards milled this way" then
+      l == "the total mana value of the cards milled this way" || l == "the total mana value of cards milled this way" ||
+      l == "the total mana value of permanents destroyed this way" || l == "the total mana value of the permanents destroyed this way" ||
+      l == "their total mana value" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .triggerSubject
     return some (.aggregate .sum (.stat .manaValue) obj)
   if l == "the total mana value of other spells you've cast this turn" then
@@ -470,6 +474,9 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
     | some va, some vb => return some (.binary .add va vb)
     | _, _ => pure ()
+  if sl.low == "the difference" then
+    if let some (a, b) := ctx.lastCmpDiff? then
+      return some (.binary .sub a b)
   if let some diffRest := sl.dropPrefixLow? "the difference between " then
     let dl := lower diffRest
     if dl == "the chosen creatures' powers" || dl == "those creatures' powers" ||
@@ -514,6 +521,13 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     return some v
   if let some n := parseNatWord? s then
     return some (.const (Int.ofNat n))
+  if ctx.isTrigger && ctx.lastActionVar?.isNone then
+    if let some gRest := sl.dropPrefixLow? "the greatest " then
+      if let some (statStr, objStr) := splitFirstCI? gRest " among " then
+        let oLow := lower (cleanClause objStr)
+        if oLow == "those creatures" || oLow == "those objects" || oLow == "those permanents" then
+          if let some sk := parseStatKind? statStr then
+            return some (.aggregate .max (.stat sk) .triggerSubject)
   if let some v := parseValueExpr s then
     return some v
   return none

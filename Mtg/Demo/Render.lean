@@ -1030,6 +1030,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .muldrothaType options =>
     let names := renderIndexed options fun (_, ct) => ct.englishName
     s!"choose which permanent type to cast this spell as: {String.intercalate ", " names}"
+  | .auguryType options =>
+    let names := renderIndexed options fun (_, ct) => ct.englishName
+    s!"choose which nonland card type to cast this spell as: {String.intercalate ", " names}"
+  | .redistributeLife tgtP available _ _ _ =>
+    let opts := renderIndexed available fun (donorId, life) => s!"{g.playerName donorId}'s {life}"
+    s!"redistribute life totals (CR 119.5): choose which life total {g.playerName tgtP} gets: {String.intercalate ", " opts}"
   | .endure targetId _ amt _ =>
     let nm := ((g.findObject? targetId).map g.name).getD "permanent"
     s!"endure {amt} (CR 701.63a): put {amt} +1/+1 counter(s) on {nm} (mode 0 / accept) or create a {amt}/{amt} white Spirit token (mode 1 / decline)"

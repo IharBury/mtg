@@ -285,13 +285,21 @@ def hasAftermath (c : CardDef) : Bool :=
 def hasJumpStart (c : CardDef) : Bool :=
   KeywordAbility.hasJumpStart c.keywords
 
-/-- Printed Morph turn-face-up `CostSpec`, if any (CR 702.37e). -/
+/-- Printed Morph or Megamorph turn-face-up `CostSpec`, if any (CR 702.37b/e). -/
 def morphCost? (c : CardDef) : Option CostSpec :=
-  c.keywords.findSome? fun | .morph cost => some cost | _ => none
+  c.keywords.findSome? fun | .morph cost | .megamorph cost => some cost | _ => none
 
-/-- Printed Morph turn-face-up mana cost, if any (CR 702.37e). -/
+/-- Printed Megamorph turn-face-up `CostSpec`, if any (CR 702.37b). -/
+def megamorphCost? (c : CardDef) : Option CostSpec :=
+  c.keywords.findSome? fun | .megamorph cost => some cost | _ => none
+
+/-- Printed Morph or Megamorph turn-face-up mana cost, if any (CR 702.37b/e). -/
 def morph (c : CardDef) : Option ManaCost :=
   c.morphCost?.map CostSpec.manaCost
+
+/-- Printed Megamorph turn-face-up mana cost, if any (CR 702.37b). -/
+def megamorph (c : CardDef) : Option ManaCost :=
+  c.megamorphCost?.map CostSpec.manaCost
 
 /-- Printed Impending `(counters, CostSpec)`, if any (CR 702.176). -/
 def impendingSpec? (c : CardDef) : Option (Nat × CostSpec) :=

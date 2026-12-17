@@ -574,6 +574,10 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     (parseCmpBound? rest).map fun (op, v) => .stat .toughness op v
   else if let some rest := sl.dropPrefixLow? "loyalty " then
     (parseCmpBound? rest).map fun (op, v) => .stat .loyalty op v
+  else if let some ctRest := sl.dropSuffixLow? " card types" then
+    match parseCmpBound? ctRest with
+    | some (op, .const n) => some (.cardTypeCount op n.toNat)
+    | _ => none
   else if let some rest := sl.dropPrefixLow? "defense " then
     (parseCmpBound? rest).map fun (op, v) => .stat .defense op v
   else

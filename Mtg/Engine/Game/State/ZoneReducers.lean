@@ -75,6 +75,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     if toZone == .battlefield then
       { faceDown := faceDown
         manifested := faceDown && after.manifested
+        faceDownForest := faceDown && after.faceDownForest
         tapped := after.tapped
         summoningSick := sick
         attackingTarget := after.attackingTarget

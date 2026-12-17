@@ -574,6 +574,14 @@ def expand : KeywordAbility → ExpandedKeyword
         keywordTag? := some .morph
         faceDown := true }]
       specialActions := #[.turnFaceUp cost] }
+  -- CR 702.37b / 116.2b: Megamorph [cost]
+  | .megamorph cost =>
+    { alternativeCosts := #[{
+        cost := CostSpec.ofGeneric 3
+        fromZones := #[.hand]
+        keywordTag? := some .megamorph
+        faceDown := true }]
+      specialActions := #[.turnFaceUp cost] }
   -- CR 702.176a / 603.4: Impending N—[cost]
   | .impending counters cost =>
     { alternativeCosts := #[{

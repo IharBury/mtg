@@ -135,7 +135,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **314.1–314.7** | Archenemy Scheme cards and Ongoing supertype | **AST / Reserved** | `CardType.scheme` and `Supertype.ongoing` exist in `TypeLine.lean` only; zero runtime Archenemy support. | [`CardType.scheme`](../../Mtg/Engine/TypeLine.lean), [`Supertype.ongoing`](../../Mtg/Engine/TypeLine.lean) |
+| **314.1–314.7** | Archenemy Scheme cards and Ongoing supertype | **Partial** | `CardType.scheme` and `Supertype.ongoing` are parsed and modeled across all DSC scheme cards; `Game.isCommandActiveCard`, `Game.battlefieldAndEmblems`, Layers 4–7, and `TriggerMatch` activate static and triggered abilities of face-up schemes in `.command` (while keeping face-down schemes inactive), and `Game.setSchemeInMotion` / `Game.abandonScheme` / `PlayerEvent.schemeSetInMotion` / `PlayerEvent.schemeAbandoned` manage face-up/face-down scheme state. Separate scheme-deck ordering and the CR 704.6e state-based action automatically turning non-ongoing schemes face down after their abilities leave the stack remain unmodeled. | [`CardType.scheme`](../../Mtg/Engine/TypeLine.lean), [`Supertype.ongoing`](../../Mtg/Engine/TypeLine.lean), [`Game.isCommandActiveCard`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Game.setSchemeInMotion`](../../Mtg/Engine/Game/Movement.lean), [`Game.abandonScheme`](../../Mtg/Engine/Game/Movement.lean), [`TriggerMatch/Match.lean`](../../Mtg/Engine/Game/TriggerMatch/Match.lean) |
 
 ---
 

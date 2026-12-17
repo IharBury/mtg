@@ -367,7 +367,7 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
         unfold baseCard copiableValues unmaskedCopiableValues
         simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
         split
-        · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
         · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
         cases needStaticsTs with
@@ -376,7 +376,7 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
           unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
           simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
           split
-          · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
           · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hprep : evalLayer6Prepare g mode evalPeer? o'
           (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =

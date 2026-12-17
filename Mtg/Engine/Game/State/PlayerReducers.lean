@@ -212,7 +212,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
     applyPlayerRingMonarchDesignationEvent g e
   | _ => applyPlayerLifecycleEvent g e
 
-/-- Apply a `PlayerEvent` to `g` (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.34, 701.54, 702.131, 726, 800.4a). -/
+/-- Apply a `PlayerEvent` to `g` (CR 104, 106.4, 500.5, 701.4, 701.20–25, 701.32–34, 701.54, 702.131, 726, 800.4a). -/
 def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .manaAdded .. | .manaSpent .. | .manaEmptied .. =>
@@ -225,7 +225,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
   | .optionalOnceActed .. | .muldrothaTypeUsed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
   | .randomAction .. | .coinFlipped .. | .bent .. | .committedCrime ..
-  | .manifestedDread ..
+  | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/

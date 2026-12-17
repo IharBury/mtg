@@ -1369,7 +1369,7 @@ theorem colors_eq_baseColorsL5_of_no_l5_effects (g : Game) (o : GameObject)
     have hcmdAnyFalse :
         (g.zoneObjects .command).any (fun src =>
           !src.printed.staticAbilities.isEmpty &&
-            (if g.layerSummary.hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+            Game.isCommandActiveCard src (if g.layerSummary.hasCopy then g.baseCard src else src.printed) &&
             src.printed.staticAbilities.any staticHasColorMod) = false := by
       rw [← Array.any_toList, List.any_eq_false]
       intro src hsrc

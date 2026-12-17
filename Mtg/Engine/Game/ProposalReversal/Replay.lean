@@ -601,6 +601,8 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .ringTempted p bearer stage => .ringTempted p (bearer.map ro) stage
       | .optionalOnceActed p src => .optionalOnceActed p (ro src)
       | .manifestedDread p mId gId => .manifestedDread p (mId.map ro) (gId.map ro)
+      | .schemeSetInMotion p sid ongoing => .schemeSetInMotion p (ro sid) ongoing
+      | .schemeAbandoned p sid => .schemeAbandoned p (ro sid)
       | other => other
     (gCur.record (.rules t (.player pe') cause' batch), liveMap, effRev1, matIds)
 

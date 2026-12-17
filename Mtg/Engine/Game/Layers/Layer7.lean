@@ -126,10 +126,26 @@ def liveObjectHasExtraKeyword (g : Game) (target : GameObject) (kw : KeywordTag)
 private def cdaBasePTAux (g : Game)
     (snapshotRec : Array (ObjectId × (Int × Int)) → GameObject → Int × Int)
     (visited : Array (ObjectId × (Int × Int))) (o : GameObject) : Int × Int :=
-  if o.status.faceDown && o.isOnBattlefield then (2, 2)
+  if o.status.faceDown && o.isOnBattlefield then
+    if o.status.faceDownForest then (0, 0) else (2, 2)
   else
     let bc := g.baseCard o
-    let baseBox := (bc.powerValue.getD 0, bc.toughnessValue.getD 0)
+    let baseBox0 := (bc.powerValue.getD 0, bc.toughnessValue.getD 0)
+    let baseBox :=
+      if o.isOnBattlefield || isFaceDownMasked o || bc.staticAbilities.isEmpty then baseBox0
+      else
+        bc.staticAbilities.foldl (fun (pw, tg) ab =>
+          match ab with
+          | .continuous (some (.not (.exists (.inZones z (.sameAs .this))))) sc mod =>
+            if z == .battlefield && sc.pred == .sameAs .this && sc.zones.zones.contains o.zone.kind then
+              mod.flatten.foldl (fun (p0, t0) m =>
+                match m with
+                | .setBasePT p? t? =>
+                  (match p? with | some (.const v) => v | _ => p0,
+                   match t? with | some (.const v) => v | _ => t0)
+                | _ => (p0, t0)) (pw, tg)
+            else (pw, tg)
+          | _ => (pw, tg)) baseBox0
     if !bc.staticAbilities.any StaticAbility.isPTDefiningCDA || visited.any (·.1 == o.id) ||
         !g.retainsPrintedAbilities o then
       baseBox
@@ -802,9 +818,12 @@ def attackTaxPerCreature (g : Game) (defender : PlayerId) : Nat :=
         if cond?.all (fun c => g.evalStaticCondFull src defender c) then
           rule.flatten.foldl (fun a r =>
             match r with
-            | .combat (.attackTax _ df cost _ false) =>
+            | .combat (.attackTax _ df cost _ false dyn?) =>
               if g.matchStaticPlayerFilterFull src defender df defender then
-                a + cost.manaCost.manaValue
+                let amt := match dyn? with
+                  | some vExpr => (g.evalStaticValFull src defender vExpr).toNat
+                  | none => cost.manaCost.manaValue
+                a + amt
               else a
             | _ => a) acc
         else acc
@@ -824,12 +843,15 @@ def attackTaxForCreature (g : Game) (attacker : GameObject) (defender : PlayerId
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           rule.flatten.foldl (fun a r =>
             match r with
-            | .combat (.attackTax atkPred df cost inclPw perCounter) =>
+            | .combat (.attackTax atkPred df cost inclPw perCounter dyn?) =>
               if (!isPlaneswalker || inclPw) &&
                   g.matchStaticPlayerFilterFull src srcCtrl df defender &&
                   g.evalStaticPredFull src srcCtrl attacker atkPred then
-                if perCounter then a + counterCnt * max 1 cost.manaCost.manaValue
-                else a + cost.manaCost.manaValue
+                let baseAmt := match dyn? with
+                  | some vExpr => (g.evalStaticValFull src srcCtrl vExpr).toNat
+                  | none => cost.manaCost.manaValue
+                if perCounter then a + counterCnt * max 1 baseAmt
+                else a + baseAmt
               else a
             | .combat (.attackPlaneswalkerTax atkPred pwPred cost) =>
               if isPlaneswalker &&
@@ -1103,6 +1125,17 @@ def cantBeTurnedFaceUp (g : Game) (target : GameObject) : Bool :=
         g.ruleScopeMatches src srcCtrl target outerScope? rs
       | _ => false
 
+/-- Whether an active static `cantRemoveCounters` rule (e.g. Fear of Sleep Paralysis)
+forbids removing counters of kind `kind` from `target` (CR 101.2 / 122.1d). -/
+def cantRemoveCounterFrom (g : Game) (target : GameObject) (kind : CounterKind) : Bool :=
+  target.isOnBattlefield &&
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantRemoveCounters sc kind?) =>
+        kind?.all (· == kind) &&
+          g.ruleScopeMatches src srcCtrl target outerScope? (.matching sc)
+      | _ => false
+
 /-- Whether `o` may attack any target as though it didn't have defender (CR 702.3b;
 Surveillance Phantasm; Ghalta the Immovable; High Alert). -/
 def mayAttackDespiteDefenderUnconditionally (g : Game) (o : GameObject) : Bool :=
@@ -1274,7 +1307,8 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
       (src.attachedTo == some o.id → src.status.hone = 0))
-    (hnotRoom : o.printed.isRoomCard = false := by decide) :
+    (hnotRoom : o.printed.isRoomCard = false := by decide)
+    (hnoOffBfPt : o.isOnBattlefield = true ∨ o.printed.staticAbilities = #[]) :
     let baseP := o.printed.powerValue.getD 0
     let baseT := o.printed.toughnessValue.getD 0
     let cN : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
@@ -1299,7 +1333,9 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
       (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0) := by
     intro recFn
     unfold cdaBasePTAux
-    simp [hfaceUp, hbc, hnoCda]
+    rcases hnoOffBfPt with honBf | hnoStat
+    · simp [hfaceUp, hbc, hnoCda, honBf]
+    · simp [hfaceUp, hbc, hnoStat]
   have h7b : ∀ recFn b7a, g.evalLayer7bAux recFn #[] o b7a = (none, none) := by
     intro recFn b7a
     unfold evalLayer7bAux

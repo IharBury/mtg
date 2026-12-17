@@ -374,7 +374,7 @@ def applyEnterMod (g : Game) (controller : PlayerId) (id : ObjectId)
   | some o =>
     match mod with
     | .loseAllAbilities | .keywords _ | .additionalSubtype _ | .attacking
-    | .manifest | .assimilate | .typeMod _ => g
+    | .manifest | .assimilate | .faceDown | .faceDownForest | .typeMod _ => g
     | .counter .finality _ _ =>
       g.logMsg s!"{g.name o} gets a finality counter"
     | .counter .plusOnePlusOne _ true =>

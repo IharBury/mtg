@@ -1235,11 +1235,12 @@ private theorem evalLayer4NonBattlefield_congr (g : Game) (o1 o2 : GameObject)
     (hbc : g.baseCard o1 = g.baseCard o2)
     (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
     (hfd : isFaceDownMasked o1 = isFaceDownMasked o2)
-    (hbe : isBestowAura o1 = isBestowAura o2) :
+    (hbe : isBestowAura o1 = isBestowAura o2)
+    (hzk : o1.zone.kind = o2.zone.kind) :
     g.evalLayer4NonBattlefield o1 = g.evalLayer4NonBattlefield o2 := by
   unfold evalLayer4NonBattlefield
   dsimp only
-  rw [hbc, hl3, hfd, hbe]
+  rw [hbc, hl3, hfd, hbe, hzk]
 
 /-- CR 701.64b / CR 613.1d: Toggling `o.status.harnessed` unconditionally leaves
 non-battlefield Layer 4 evaluation (`evalLayer4NonBattlefield` and
@@ -1248,7 +1249,7 @@ theorem evalLayer4NonBattlefield_harnessed_indep (g : Game) (o : GameObject) (b 
     g.evalLayer4NonBattlefield { o with status := { o.status with harnessed := b } } =
       g.evalLayer4NonBattlefield o :=
   evalLayer4NonBattlefield_congr g _ o
-    (baseCard_harnessed_indep g o b) (evalLayer3_harnessed_indep g o b) rfl rfl
+    (baseCard_harnessed_indep g o b) (evalLayer3_harnessed_indep g o b) rfl rfl rfl
 
 theorem evalLayer4NonBattlefieldWithPeers_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
     g.evalLayer4NonBattlefieldWithPeers { o with status := { o.status with harnessed := b } } =

@@ -211,6 +211,8 @@ inductive KeywordAbility where
   | flashback (cost : CostSpec)
   /-- Morph `[cost]` (CR 702.37; face-down cast is `{3}`, turn-face-up special action is `cost`). -/
   | morph (cost : CostSpec)
+  /-- Megamorph `[cost]` (CR 702.37b; face-down cast is `{3}`, turning face up for `cost` puts a `+1/+1` counter on it). -/
+  | megamorph (cost : CostSpec)
   /-- Impending `counters`—`[cost]` (CR 702.176). -/
   | impending (counters : Nat) (cost : CostSpec)
   /-- Sneak `[cost]` (CR 702.190). -/
@@ -469,6 +471,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .gift _, .param .gift => true
   | .flashback _, .param .flashback => true
   | .morph _, .param .morph => true
+  | .megamorph _, .param .megamorph => true
   | .impending _ _, .param .impending => true
   | .sneak _, .param .sneak => true
   | .crew _, .param .crew => true
@@ -580,6 +583,7 @@ def displayOrder : KeywordAbility → Nat
   | .gift _ => 87
   | .flashback _ => 88
   | .morph _ => 89
+  | .megamorph _ => 173
   | .impending _ _ => 90
   | .sneak _ => 91
   | .crew _ => 92

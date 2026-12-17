@@ -1501,9 +1501,15 @@ def miracleCostOf? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec 
             | .ruleModifying cond? rm =>
               if cond?.all (EvalExpr.evalCondition g env) then
                 rm.flatten.findSome? fun
-                  | .play (.grantMiracle who pred cs) =>
+                  | .play (.grantMiracle who pred cs manaCostReducedBy?) =>
                     if EvalExpr.matchesPlayerFilter g env who p &&
-                        EvalExpr.evalObjectPred g env (.live o) pred then some cs
+                        EvalExpr.evalObjectPred g env (.live o) pred then
+                      match manaCostReducedBy? with
+                      | some red =>
+                        let bc := g.baseCard o
+                        if bc.manaCost.symbols.isEmpty then none
+                        else some (CostSpec.ofMana (bc.manaCost.reduceGeneric red))
+                      | none => some cs
                     else none
                   | _ => none
               else none

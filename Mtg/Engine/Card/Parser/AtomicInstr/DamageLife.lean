@@ -397,7 +397,7 @@ open Mtg.Engine.OracleNorm
         |>.replace " fight " " fights " |>.replace " become " " becomes "
         |>.replace " gain control of " " gains control of "
         |>.replace " lose " " loses " |>.replace " gain " " gains "
-        |>.replace " draw " " draws "
+        |>.replace " draw " " draws " |>.replace " shuffle" " shuffles"
     if let some (inner, b, ctx1) := hooks.parseAtomic ctx normalizedHave then
       return some (.optional .you none inner .noop, b, ctx1)
   return none
@@ -497,7 +497,11 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
         let ctxForVal :=
           if eqLow.startsWith "that " then ctx1
           else { ctx1 with lastSubject? := some src }
-        let ctxForRec := { ctx1 with lastSubject? := ctx.lastSubject? }
+        let recLow := lower (cleanClause recStr)
+        let ctxForRec :=
+          if recLow == "its controller" || recLow == "its owner" then
+            { ctx1 with lastSubject? := some src }
+          else { ctx1 with lastSubject? := ctx.lastSubject? }
         let itIsThis : Bool :=
           src != .this && lower (cleanClause recStr) == "it" &&
             (ctx.lastSubject?.isNone || ctx.lastSubject? == some src)
@@ -616,8 +620,10 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
                 | _ => .binary .mul amtBase (.aggregate .count .one eachObj)
               let ctxOut := match recip with | .players p => if p != .you then { ctx3 with lastPlayer? := some p } else ctx3 | _ => ctx3
               return some (.damage (.deal src recip scaledAmt), true, ctxOut)
-      if let some amt := parseValueWithCtx ctx1 amtStr then
-        if let some (rec0, ctx2) := parseRecipientWithCtx ctx1 recStr then
+      let ctxForValRec :=
+        if src != .this then { ctx1 with lastSubject? := some src } else ctx1
+      if let some amt := parseValueWithCtx ctxForValRec amtStr then
+        if let some (rec0, ctx2) := parseRecipientWithCtx ctxForValRec recStr then
           let recip := match rec0 with | .objects .allTargets => .allTargets | r => r
           let ctxOut := match recip with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
           let ctxOut := match src with | .target _ => { ctxOut with lastSubject? := some src } | _ => ctxOut

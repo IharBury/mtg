@@ -143,6 +143,12 @@ structure PlayPermission where
   Hildibrand Manderville). Exile-only permissions leave this `false` so they never authorize
   graveyard casts (PR #726 Comment 4). -/
   fromGraveyard : Bool := false
+  /-- Optional card predicate restricting which spells may be cast via this permission (e.g. Arvinox permanent spells). -/
+  filter? : Option ObjectPred := none
+  /-- Shared resolution group ID when at most one spell per nonland card type may be cast across the group (Aminatou's Augury). -/
+  onePerNonlandCardTypeGroup? : Option Nat := none
+  /-- Beneficiary may look at this face-down exiled card (CR 406.3, e.g. Arvinox, the Mind Flail). -/
+  mayLookAt : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -544,6 +550,7 @@ inductive ReplacementEffectKind where
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
+  | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -737,6 +744,11 @@ structure EventObject where
   phasedOut       : Bool                 := false
   faceDown        : Bool                 := false
   manifested      : Bool                 := false
+  /-- CR 708.2 / 305.6: Face-down permanent whose defining effect sets its copiable characteristics
+  to a colorless Forest land with no name or other types/abilities (with intrinsic `{T}: Add {G}`
+  per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
+  when an effect specifies no characteristics. -/
+  faceDownForest  : Bool                 := false
   transformed     : Bool                 := false
   prepared        : Bool                 := false
   harnessed       : Bool                 := false

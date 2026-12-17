@@ -685,12 +685,11 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
           let (o', s') := addCand o ctrl board false out seen
           out := o'; seen := s'
     | .command =>
-      let isEmblem := (board.baseCard o).types.isEmpty
-      if isEmblem then
-        if let some ctrl := board.controllerOf o then
-          let (o', s') := addCand o ctrl board false out seen
-          out := o'; seen := s'
-      else if (board.triggeredAbilities o).any (·.activeZones.contains .command) then
+      if isCommandActiveCard o (board.baseCard o) then
+        let ctrl := (board.controllerOf o).getD o.owner
+        let (o', s') := addCand o ctrl board false out seen
+        out := o'; seen := s'
+      else if !o.status.faceDown && (board.triggeredAbilities o).any (·.activeZones.contains .command) then
         let (o', s') := addCand o o.owner board false out seen
         out := o'; seen := s'
     | .stack =>
@@ -868,7 +867,9 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
             baseAbs ++ (srcBoard.prowessTriggers src).map (·, #[], none)
           else baseAbs
         if !abs.isEmpty then
-          let isEmblem := src.zone == .command && (srcBoard.baseCard src).types.isEmpty
+          let srcBc := srcBoard.baseCard src
+          let isEmblem := src.zone == .command && srcBc.types.isEmpty
+          let isFaceUpScheme := src.zone == .command && !src.status.faceDown && srcBc.types.contains .scheme
           let srcZoneKind : ZoneKind := if isEmblem then .battlefield else src.zone.kind
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
           for (ab, boundEnv, grantorId?) in abs do
@@ -887,6 +888,8 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
             if !ab.isManaSpentCastScry then
               let zoneOk :=
                 if fromDisc then ab.activeZones.contains .hand
+                else if isFaceUpScheme then
+                  ab.activeZones.contains .command || ab.activeZones.contains .battlefield
                 else ab.activeZones.contains srcZoneKind
               if zoneOk then
                 let disjuncts := ab.pattern.flattenDisjuncts

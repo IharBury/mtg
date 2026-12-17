@@ -368,7 +368,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if selfLow == "you can't cast this spell during your first, second, or third turns of the game" ||
       selfLow == "you can't cast this permanent during your first, second, or third turns of the game" then
     return some #[.ruleModifying none (.play (.castRestriction (.any #[.not .isYourTurn, .cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3)])))]
-  if let some condStr := sl.dropPrefixLow? "you can't cast this spell unless " then
+  if let some condStr := (sl.dropPrefixLow? "you can't cast this spell unless ").orElse
+      (fun _ => (sl.dropPrefixLow? "you can't cast this permanent unless ").orElse
+        (fun _ => sl.dropPrefixLow? "you can't cast this creature unless ")) then
     if let some cond := parseStaticCondition? condStr cardName then
       let cond :=
         match cond with
@@ -479,7 +481,35 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard pred true (onceEachTurn := true) (grantDieExileGainLife? := some 2)))]
   if let some onceRest := (sl.dropPrefixLow? "once during each of your turns, you may ").orElse
       (fun _ => sl.dropPrefixLow? "once each turn, you may ") then
+    let isYourTurnOnly := sl.startsWithLow "once during each of your turns, you may "
     let oSl := LowerSlice.of onceRest
+    -- Pay life equal to mana value instead of mana cost (`Demon of Fate's Design`, `Cramped Vents // Access Maze`)
+    if let some castLifeRest := oSl.dropPrefixLow? "cast " then
+      if let some preBy := (dropSuffixCI? castLifeRest " by paying life equal to its mana value rather than paying its mana cost").orElse
+          (fun _ => dropSuffixCI? castLifeRest " by paying life equal to its mana value rather than pay its mana cost") then
+        let (spPart, fromZ?) : String × Option ZoneKind :=
+          match splitFirstCI? preBy " from " with
+          | some (sp, zStr) =>
+            let zk? := match lower zStr with
+              | "your hand" => some .hand
+              | "your graveyard" => some .graveyard
+              | "the top of your library" | "top of your library" => some .library
+              | "exile" => some .exile
+              | _ => none
+            (sp, zk?)
+          | none => (preBy, none)
+        let spLow := lower (cleanClause spPart)
+        let pred? : Option ObjectPred :=
+          if spLow == "a spell" || spLow == "spells" then some .anyObject
+          else if spLow == "a permanent spell" || spLow == "permanent spells" then some (.isKind .permanentCard)
+          else (parseNounPhrase spPart).map fun np =>
+            match np.filter.pred with
+            | .isKind .spell | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
+            | other => other
+        if let some pred := pred? then
+          let payLifeAlt := CostModification.alternativeCost (CostSpec.ofItem (.payLife (.objectStat .manaValue .this)))
+          return some #[.costModifier none (.spells .you pred (fromZone? := fromZ?) (duringYourTurnOnly := isYourTurnOnly) (onceEachTurn := true)) payLifeAlt]
     let (landsAllowed, playRest?) : Bool × Option String :=
       if let some r := oSl.dropPrefixLow? "play " then (true, some r)
       else if let some r := oSl.dropPrefixLow? "cast " then (false, some r)
@@ -553,7 +583,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               (linkedExile := true) (freeCast := isFree) (onceEachTurn := true)
               (enterCounter? := enterCtr?) (extraCost? := extraCost?) (exiledThisTurnOnly := thisTurnOnly)))]
         let (z1Str, z2Str?) :=
-          match splitFirstCI? zonesPart " or from " with
+          match (splitFirstCI? zonesPart " or from ").orElse (fun _ => splitFirstCI? zonesPart " or ") with
           | some (a, b) => (a, some b)
           | none => (zonesPart, none)
         let objPred? : Option ObjectPred :=

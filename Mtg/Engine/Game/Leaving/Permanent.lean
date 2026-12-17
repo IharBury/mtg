@@ -22,6 +22,7 @@ def recordRemoveCountersMulti (g : Game) (id : ObjectId)
   match g.findObject? id with
   | none => g
   | some o0 =>
+    let removals := removals.filter (fun (k, _) => !g.cantRemoveCounterFrom o0 k)
     if !removals.any (fun (k, cnt) => min cnt (o0.status.counterCount k) > 0) then g
     else
       let run (g : Game) : Game := Id.run do

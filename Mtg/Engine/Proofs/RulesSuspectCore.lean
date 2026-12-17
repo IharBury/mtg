@@ -1283,11 +1283,12 @@ private theorem evalLayer4NonBattlefield_congr_sus (g : Game) (o1 o2 : GameObjec
     (hbc : g.baseCard o1 = g.baseCard o2)
     (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
     (hfd : isFaceDownMasked o1 = isFaceDownMasked o2)
-    (hbe : isBestowAura o1 = isBestowAura o2) :
+    (hbe : isBestowAura o1 = isBestowAura o2)
+    (hzk : o1.zone.kind = o2.zone.kind) :
     g.evalLayer4NonBattlefield o1 = g.evalLayer4NonBattlefield o2 := by
   unfold evalLayer4NonBattlefield
   dsimp only
-  rw [hbc, hl3, hfd, hbe]
+  rw [hbc, hl3, hfd, hbe, hzk]
 
 /-- CR 701.60b / CR 613.1d: Toggling `o.status.suspected` and `o.status.suspectedEventIdx`
 unconditionally leaves non-battlefield Layer 4 evaluation (`evalLayer4NonBattlefield` and
@@ -1298,7 +1299,7 @@ theorem evalLayer4NonBattlefield_suspected_indep (g : Game) (o : GameObject)
         { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
       g.evalLayer4NonBattlefield o :=
   evalLayer4NonBattlefield_congr_sus g _ o
-    (baseCard_suspected_indep g o b evIdx?) (evalLayer3_suspected_indep g o b evIdx?) rfl rfl
+    (baseCard_suspected_indep g o b evIdx?) (evalLayer3_suspected_indep g o b evIdx?) rfl rfl rfl
 
 theorem evalLayer4NonBattlefieldWithPeers_suspected_indep (g : Game) (o : GameObject)
     (b : Bool) (evIdx? : Option Nat) :
@@ -1930,7 +1931,7 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
     unfold copiableValues unmaskedCopiableValues
     simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
-    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
     · exact hnotRoom
   have hbcStat : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
     cases needStaticsTs with
@@ -1938,13 +1939,13 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
       unfold baseCard copiableValues unmaskedCopiableValues
       simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
       split
-      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
       · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
     | true =>
       unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
       simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
       split
-      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
       · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hne1 : ∀ {α : Type} (x : α), (#[x]).isEmpty = false := fun _ => rfl
   have hstep : ∀ evalPeer?,
@@ -2165,15 +2166,16 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hbc : g.baseCard o =
       if isFaceDownMasked o then
-        { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
+        else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
-    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
     · simp [hnotRoom]
   have hbcStat : (g.baseCard o).staticAbilities = #[] := by
-    rw [hbc]; split <;> first | rfl | exact hostat
+    rw [hbc]; split <;> first | (split <;> rfl) | exact hostat
   have hpend : ∀ mode evalPeer?,
       (evalLayer6Prepare g mode evalPeer? o (g.baseCard o)).pending = #[] := fun mode evalPeer? => by
     have hp := (evalLayer6Prepare_vanilla_pending g mode evalPeer? o (g.baseCard o)
@@ -2436,7 +2438,7 @@ theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hlsCopy, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
-    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
     · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hmode : ∀ (mode : Layer6Mode),
       let st := g.evalLayer6Aux false mode 2 o
@@ -2544,7 +2546,7 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hlsCopy, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
-    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
     · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hmode : ∀ (mode : Layer6Mode),
       let st := g.evalLayer6Aux false mode 2 o

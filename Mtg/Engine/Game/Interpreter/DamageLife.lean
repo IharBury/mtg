@@ -679,6 +679,27 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
               g.setLife pb lifeA s!"{plB.name}'s life total becomes {lifeA}" (cause := some cause)
         | _, _ => g
     | _, _ => g
+  | .redistribute =>
+    -- CR 119.5 / Gatherer rulings 9104, 9193, 9216 (You Live Only Because I Will It):
+    -- interactively assign a permutation of living players'/teams' life totals (any subset of
+    -- affected players or teams may swap or cycle totals; unaffected players keep their own total,
+    -- each shared-life team is redistributed as a single life total, and each affected player/team
+    -- gains or loses the difference with replacement effects and triggers applying).
+    let living := g.players.foldl (fun acc pl =>
+      if !g.stillInGame pl.id then acc
+      else if acc.any (fun q => g.areTeammates q.id pl.id) then acc
+      else acc.push pl) #[]
+    if h2 : 2 ≤ living.size then
+      if !g.stillInGame ctx.controller then g
+      else
+        let available := living.map (fun pl => (pl.id, pl.life))
+        let targets := living.map (·.id)
+        let firstTgt := targets[0]'(by simp [targets]; omega)
+        let restTgts := targets.extract 1 targets.size
+        g.beginResolutionChoice ctx.controller
+          (.chooseOption (.redistributeLife firstTgt available restTgts #[] cause))
+          s!"{g.playerName ctx.controller} chooses which life total {g.playerName firstTgt} gets"
+    else g
 
 /-! ### Action Family 7: `turn` -/
 

@@ -427,6 +427,9 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     altCost? := spec.altCost?
     landEntersTapped := spec.landEntersTapped
     afterTurn := if spec.afterCurrentTurn then some g.turnNumber else none
+    filter? := spec.filter?
+    mayLookAt := spec.mayLookAt
+    faceDown := spec.mayLookAt
   }
   (perm, dur)
 

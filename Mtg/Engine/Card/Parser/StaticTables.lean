@@ -70,7 +70,9 @@ def parseStaticScope? (raw : String) (cardName : String) : Option ObjectFilter :
   let s := cleanClause (replaceCardNameOutsideQuotes raw cardName "this permanent")
   let sl := LowerSlice.of s
   let l := sl.low
-  if DiscourseCtx.isSelfPhrase l || l == "this" || l == "it" then
+  if l == "permanent spells you control" then
+    some { zones := .stack, pred := .all #[.isKind .permanentCard, .controlledBy .you] }
+  else if DiscourseCtx.isSelfPhrase l || l == "this" || l == "it" then
     some StaticAbility.scopeSelf
   else if let some sc := exactStaticScopeMap.get? l then
     some sc
@@ -116,7 +118,7 @@ def parseStaticOrInstrCond? (raw cardName : String) : Option Condition :=
 def peelStaticCond (raw cardName : String) : Option Condition × String :=
   let sl := LowerSlice.ofClean raw
   if let some r := sl.dropPrefixLow? "during your turn, " then
-    if let some r2 := dropPrefixCI? r "as long as " then
+    if let some r2 := (dropPrefixCI? r "as long as ").orElse (fun _ => dropPrefixCI? r "if ") then
       match splitFirstUnquotedCI? r2 ", " with
       | some (cStr, rest) =>
         match parseStaticOrInstrCond? cStr cardName with

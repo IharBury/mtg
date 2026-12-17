@@ -175,6 +175,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("flashback", KeywordAbility.flashback),
       ("harmonize", KeywordAbility.harmonize),
       ("morph", KeywordAbility.morph),
+      ("megamorph", KeywordAbility.megamorph),
       ("sneak", KeywordAbility.sneak),
       ("beam me up", KeywordAbility.beamMeUp),
       ("squad", KeywordAbility.squad),

@@ -1297,6 +1297,17 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       }
       (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
         s!"Prevent {if nextTimeOnly then "the next" else "all"} {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p}") g
+  | .setSchemeMultiple n =>
+    let eid : EffectId := ⟨g.nextEffectId⟩
+    let rspec : ReplacementSpec := {
+      id := { kind := .setSchemeMultiple, player := some ctx.controller, grantor := ctx.sourceId, effectId := some eid }
+      source := ctx.sourceId
+      controller := some ctx.controller
+      affectedPlayer := ctx.controller
+      kind := .setSchemeMultiple ctx.controller n
+    }
+    (g.createEffect (.replacement rspec dur) (cause := some cause)).logMsg
+      s!"The next time {g.playerName ctx.controller} would set a scheme in motion, they set {n} schemes in motion instead"
   | _ => g
 
 @[noinline] private def execInstallApplyReplacement (g : Game) (env : EvalEnv) (ctx : InterpCtx)

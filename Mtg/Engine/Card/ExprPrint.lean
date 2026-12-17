@@ -292,7 +292,8 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .mostLife => "has the most life or is tied for most life"
   | .mostLifeAmongOpponents => "has the most life or is tied for most life among your opponents"
   | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
-  | .lifeLeHalfStarting => "has life total less than or equal to half their starting life total"
+  | .lifeLeHalfStarting false => "has life total less than or equal to half their starting life total"
+  | .lifeLeHalfStarting true => "has life total less than half their starting life total"
   | .isChosenPlayer => "is the chosen player"
   | .highestSpeedStrict => "has speed greater than each other player's speed"
   | .hasFullParty => "has a full party"
@@ -799,6 +800,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isToken true => acc
   | .isToken false => { acc with preMods := acc.preMods ++ ["nontoken"] }
   | .isCommander => { acc with preMods := acc.preMods ++ ["commander"] }
+  | .not .isCommander => { acc with preMods := acc.preMods ++ ["noncommander"] }
   | .isModified => { acc with preMods := acc.preMods ++ ["modified"] }
   | .isPaired => { acc with thatClauses := acc.thatClauses ++ ["that's paired with another creature"] }
   | .pairedWith .this => { acc with thatClauses := acc.thatClauses ++ [s!"that's paired with {ctx.selfRef}"] }
@@ -824,6 +826,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .colorCount .ge 2 => { acc with colorMods := acc.colorMods ++ ["multicolored"] }
   | .colorCount op n =>
     { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (toString n)} colors"] }
+  | .cardTypeCount op n =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (englishNumber n)} card types"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s.oracleWord] }
   | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s.englishName] }
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
@@ -849,9 +853,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     (a : ObjectPred) : PredPartAcc :=
   match a with
   | .otherThan .. | .tapped .. | .combatRole .. | .isFaceDown ..
-  | .isToken .. | .isCommander | .isModified | .isPaired | .pairedWith .. | .isCopy .. | .phasedOut .. =>
+  | .isToken .. | .isCommander | .not .isCommander | .isModified | .isPaired | .pairedWith .. | .isCopy .. | .phasedOut .. =>
     addObjectPredAtomRoleStatus ctx acc a
-  | .hasColor .. | .colorCount .. | .hasSupertype .. | .hasSubtype ..
+  | .hasColor .. | .colorCount .. | .cardTypeCount .. | .hasSupertype .. | .hasSubtype ..
   | .hasType .. | .isKind .. =>
     addObjectPredAtomColorTypeKind ctx typeIsHead acc a
   | .all _ => acc
@@ -979,6 +983,8 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
   | .add, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
+  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false =>
+    "the difference"
   | .sub, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} minus {printValueExpr { ctx with capitalize := false } b}"
   | .mul, a, b =>
@@ -1420,6 +1426,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp .lt (.manaSpent (.target i) false false) (.objectStat .manaValue (.target j)) =>
     if i == j then "the amount of mana spent to cast that spell was less than its mana value"
     else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
+  | .cmp .lt (.manaSpent .triggerSubject false false) (.objectStat .manaValue .triggerSubject) =>
+    "the amount of mana spent to cast it was less than its mana value"
   | .cmp op a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} is {renderCmpBound op (printValueExpr { ctx with capitalize := false } b)}"
   | .exists (.inZones zs pred) =>
@@ -1489,6 +1497,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "it's attacking the player with the most life or tied for most life"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
+  | .forAll .this (.statParity .power .even) => s!"{ctx.selfRef}'s power is even"
+  | .forAll .this (.statParity .power .odd) => s!"{ctx.selfRef}'s power is odd"
   | .forAll (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject]))
       (.stat .power .lt (.objectStat .power .triggerSubject) false) =>
     "its power is greater than each other creature's power"
@@ -1506,6 +1516,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"all {printObjectExpr { ctx with plural := true, capitalize := false } objs} share {chS}"
   | .sameColorSet objs =>
     s!"{printObjectExpr { ctx with plural := true, capitalize := false } objs} are the exact same colors"
+  | .sameCardTypeSet objs =>
+    s!"{printObjectExpr { ctx with plural := true, capitalize := false } objs} share all their card types"
   | .matchesUncrossedDigit obj =>
     s!"{printObjectExpr { ctx with plural := false, capitalize := false } obj}'s mana value matches an uncrossed digit on {ctx.selfRef}"
   | .playerPred .you (.hasDesignation .citysBlessing) => "you have the city's blessing"
@@ -1543,8 +1555,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .playerPred (.matching .anyPlayer (.not (.controls f (.const 1)))) .any =>
     let noun := printObjectFilter { ctx with plural := true, capitalize := false } f
     s!"a player controls no {noun}"
-  | .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any =>
+  | .playerPred (.matching .anyPlayer (.lifeLeHalfStarting false)) .any =>
     "a player's life total is less than or equal to half their starting life total"
+  | .playerPred (.matching .anyPlayer (.lifeLeHalfStarting true)) .any =>
+    "a player's life total is less than half their starting life total"
   | .playerPred who .highestSpeedStrict =>
     s!"{printPlayerExpr { ctx with capitalize := false } who}'s speed is greater than each other player's speed"
   | .playerPred who pred =>
@@ -1649,6 +1663,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you haven't activated an exhaust ability this turn"
   | .not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject, .stat .power .ge (.objectStat .power .triggerSubject) false]))) =>
     "its power is greater than each other creature's power"
+  | .not (.exists (.inZones { zones := #[.battlefield], owner := .any } (.sameAs .this))) =>
+    s!"{ctx.selfRef} isn't on the battlefield"
   | .not (.exists (.filter .attachedHost (.not (.controlledBy .you)))) =>
     "another player doesn't control enchanted permanent"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"

@@ -383,16 +383,29 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       let hiEff := min hi cands.size
       let canDecline := lo == 0
       let distinctNames := ch.groupConstraint? == some .distinctNames
+      let distinctManaValues := ch.groupConstraint? == some .distinctManaValues
+      let minCardTypes? : Option Nat := match ch.groupConstraint? with
+        | some (.minCardTypes n) => some n
+        | _ => none
       let prompt :=
-        let dnStr := if distinctNames then " with different names" else ""
+        let dnStr :=
+          if distinctNames then " with different names"
+          else if distinctManaValues then " with different mana values"
+          else match minCardTypes? with
+            | some n => s!" with {n} or more card types among them"
+            | none => ""
         if canDecline then s!"choose up to {hiEff} object(s){dnStr}, or decline"
         else if lo == hiEff then s!"choose {lo} object(s){dnStr}"
         else s!"choose {lo} to {hiEff} object(s){dnStr}"
       let defPick : ObjectChoiceDefault :=
         if distinctNames then .distinctNames hiEff
-        else if lo > 0 then .first lo
-        else if verb == .destroy || verb == .discard || verb == .sacrifice then .decline
-        else .first hiEff
+        else if distinctManaValues then .distinctManaValues
+        else match minCardTypes? with
+        | some n => .minCardTypes n
+        | none =>
+          if lo > 0 then .first lo
+          else if verb == .destroy || verb == .discard || verb == .sacrifice then .decline
+          else .first hiEff
       (g.beginResolutionChoice chooser
         (.chooseObjects {
           candidates := cands.map (·.id)
@@ -401,7 +414,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           defaultPick := defPick
           action := .resumeInterp
           liveZone? := uniformLiveZone chooser cands
-          autoResolveOnSingle := lo > 0 && lo == hiEff
+          autoResolveOnSingle := lo > 0 && lo == hiEff && minCardTypes?.isNone
+          distinctManaValues
+          minCardTypes?
         })
         s!"{g.playerName chooser} chooses object(s)",
        #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } linkedExileSrcIds cause)])

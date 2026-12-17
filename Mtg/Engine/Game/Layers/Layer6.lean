@@ -111,7 +111,7 @@ structure Layer6BoardScan where
             boardKwL6 := true
   for emb in cmds do
     if !emb.printed.staticAbilities.isEmpty &&
-        (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
+        isCommandActiveCard emb (if hasCopy then g.baseCard emb else emb.printed) then
       embs := embs.push emb
       for ab in emb.printed.staticAbilities do
         if let .continuous .. := ab then
@@ -409,7 +409,7 @@ def cantHaveForbiddenKeywords (g : Game)
   let mut embSrcs : Array GameObject := #[]
   for emb in cmds do
     if !emb.printed.staticAbilities.isEmpty &&
-        (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
+        isCommandActiveCard emb (if hasCopy then g.baseCard emb else emb.printed) then
       embSrcs := embSrcs.push emb
       if !boardMayGrantCantHave &&
           emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then

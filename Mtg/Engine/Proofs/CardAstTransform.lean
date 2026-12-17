@@ -271,7 +271,8 @@ theorem id_mapStaticCombatRule (r : StaticCombatRule) :
   cases r <;> simp [mapStaticCombatRule, id_mapStaticSubject, ExprTransform.id_mapCondition,
     ExprTransform.id_mapObjectPred, ExprTransform.id_mapPlayerFilter, id_mapCostSpec,
     option_map_id_of ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapCondition,
-    option_map_id_of ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapParityRef,
+    option_map_id_of ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapValueExpr,
+    ExprTransform.id_mapParityRef,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapStaticTriggerRule (r : StaticTriggerRule) :
@@ -337,6 +338,7 @@ theorem id_mapGrantPlayPermSpec (g : GrantPlayPermSpec) :
     option_map_id_of ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapObjectPred,
     option_map_id_of ExprTransform.id_mapPlayerExpr,
+    option_map_id_of ExprTransform.id_mapObjectExpr,
     option_map_id_of id_mapCostSpec]
 
 theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :

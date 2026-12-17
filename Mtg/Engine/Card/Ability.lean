@@ -241,6 +241,9 @@ inductive StaticReplacementSpec where
   | replaceCoinFlipWithD20 (who : PlayerFilter := .you)
   /-- MB2 Pokey: if `who` would roll a d20, they may instead flip a coin (tails 1, heads 20). -/
   | replaceD20WithCoinFlip (who : PlayerFilter := .you)
+  /-- CR 701.32 / 904 (Plots That Span Centuries): the next time you would set a scheme in motion,
+  set `count` schemes in motion instead. -/
+  | setSchemeMultiple (count : Nat := 3)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/

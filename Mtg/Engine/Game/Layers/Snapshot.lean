@@ -127,6 +127,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     phasedOut := o.status.phasedOut
     faceDown := o.status.faceDown
     manifested := o.status.manifested
+    faceDownForest := o.status.faceDownForest
     transformed := o.status.transformed
     prepared := o.status.prepared
     harnessed := o.status.harnessed

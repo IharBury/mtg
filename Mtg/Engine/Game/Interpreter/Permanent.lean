@@ -645,7 +645,8 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
           | .moveAll fromExpr kind? =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
               if src.id != cur.id && src.isOnBattlefield && src.status.hasCounters then
-                let bag := src.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+                let bag := src.status.toCounterBag.filter fun (k, cnt) =>
+                  cnt > 0 && kind?.all (· == k) && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k
                 if !bag.isEmpty then
                   g := g.recordRemoveCountersMulti src.id bag (cause := some cause)
                   if g.sbaPaused then
@@ -656,7 +657,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
           | .moveOne fromExpr kind =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
               if src.id != cur.id && src.isOnBattlefield && src.status.counters.count kind > 0 &&
-                  !g.cantHaveCountersPutOn cur kind then
+                  !g.cantRemoveCounterFrom src kind && !g.cantHaveCountersPutOn cur kind then
                 g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
                 let bag := #[(kind, 1)]
                 if g.sbaPaused then
@@ -665,13 +666,14 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                 else
                   g := putMovedCountersStep g ctx cur.id bag cause
           | .moveAnyOne fromExpr =>
-            -- CR 122.5 (`Nesting Grounds`): choose which counter to move as the ability resolves;
-            -- neither remove nor put if the destination can't have that counter kind put on it.
+            -- CR 122.5 (`Nesting Grounds` / Fear of Sleep Paralysis ruling 9030): choose which counter
+            -- to move as the ability resolves; neither remove nor put if the counter can't be removed
+            -- from the source or can't be put on the destination.
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
               if src.id != cur.id && src.isOnBattlefield && cur.isOnBattlefield && src.status.hasCounters then
                 let movableKinds : Array CounterKind :=
                   src.status.toCounterBag.filterMap fun (k, cnt) =>
-                    if cnt > 0 && !g.cantHaveCountersPutOn cur k then some k else none
+                    if cnt > 0 && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k then some k else none
                 if h1 : movableKinds.size = 1 then
                   let k := movableKinds[0]'(by omega)
                   g := g.recordRemoveCounters src.id k 1 (byPlayer := some ctx.controller) (cause := some cause)
@@ -690,7 +692,9 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
             let req := (EvalExpr.evalValue g env countExpr).toNat
             if req > 0 then
               if let some src := (resolveLiveObjects g env fromExpr)[0]? then
-                let avail := src.status.counters.count kind
+                let avail :=
+                  if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn cur kind then 0
+                  else src.status.counters.count kind
                 let n := min req avail
                 if src.id != cur.id && src.isOnBattlefield && n > 0 then
                   g := g.recordRemoveCounters src.id kind n (cause := some cause)
@@ -705,13 +709,16 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               if src.id != cur.id && src.isOnBattlefield then
                 match kind? with
                 | some kind =>
-                  let avail := src.status.counterCount kind
+                  let avail :=
+                    if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn cur kind then 0
+                    else src.status.counterCount kind
                   if avail > 0 then
                     g := g.beginResolutionChoice ctx.controller
                       (.chooseOption (.counterModify src.id #[kind] (.moveCountersTo cur.id kind avail cause)))
                       s!"{g.playerName ctx.controller} may move 0 to {avail} {kind.oracleName} counter(s) from {g.name src} onto {g.name cur}"
                 | none =>
-                  let bag := src.status.toCounterBag.filter (·.2 > 0)
+                  let bag := src.status.toCounterBag.filter fun (k, cnt) =>
+                    cnt > 0 && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k
                   if let some (k0, avail0) := bag[0]? then
                     let restKinds := (bag.extract 1 bag.size).map Prod.fst
                     g := g.beginResolutionChoice ctx.controller
@@ -1428,9 +1435,39 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
             })
             s!"{g.playerName ctx.controller} chooses a permanent to exile and meld into {res.oracleName}",
            #[.onObjectsChoice (.meldWithChosen src.id res cause)])
-  | .turnFaceUp objs =>
+  | .turnFaceUp objs none =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])
+  | .turnFaceUp objs (some ch) =>
+    let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
+    let chooser :=
+      match ch.chooser with
+      | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      | _ => ctx.controller
+    if live.isEmpty || !g.stillInGame chooser then (g, #[])
+    else
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      let hiEff := min hi live.size
+      let loEff := min lo hiEff
+      if loEff == hiEff && loEff == live.size then
+        (g.turnPermanentsFaceUp chooser (live.map (·.id)) cause, #[])
+      else
+        let canDecline := loEff == 0
+        let prompt :=
+          if loEff == hiEff && loEff == 1 then "choose a face-down permanent to turn face up"
+          else s!"choose {loEff} to {hiEff} face-down permanent(s) to turn face up"
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := live.map (·.id)
+            prompt
+            policy := .range loEff hiEff canDecline
+            defaultPick := if loEff > 0 then .first loEff else .first hiEff
+            action := .resumeInterp
+            liveZone? := some .battlefield
+            autoResolveOnSingle := loEff > 0 && loEff == hiEff
+          })
+          s!"{g.playerName chooser} chooses a face-down permanent to turn face up",
+         #[.onObjectsChoice (.turnFaceUpChosen cause)])
   | .changeRoomDoor objsExpr mode => Id.run do
     let live := (resolveLiveObjects g env objsExpr).filter fun o =>
       o.isOnBattlefield && !o.status.faceDown && (g.copiableValues o).isRoomCard
@@ -1992,7 +2029,8 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     match live[0]?, (resolveLiveObjects g env fromExpr)[0]? with
     | some cur, some src =>
       if src.id != cur.id && src.isOnBattlefield && src.status.hasCounters then
-        let bag := src.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+        let bag := src.status.toCounterBag.filter fun (k, cnt) =>
+          cnt > 0 && kind?.all (· == k) && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k
         let removedCount := bag.foldl (fun acc (_, c) => acc + c) 0
         if removedCount == 0 then
           (g, none, #[])

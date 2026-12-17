@@ -1556,6 +1556,7 @@ theorem snapshotPT_flanking_layer7c_7d (g : Game) (o : GameObject)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
     (hnotRoom : o.printed.isRoomCard = false)
+    (hnoOffBfPt : o.isOnBattlefield = true ∨ o.printed.staticAbilities = #[])
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
       (src.attachedTo == some o.id → src.status.hone = 0) ∧
@@ -1577,7 +1578,7 @@ theorem snapshotPT_flanking_layer7c_7d (g : Game) (o : GameObject)
     g.power o = (if switchCnt % 2 == 1 then preT else preP) ∧
     g.toughness o = (if switchCnt % 2 == 1 then preP else preT) :=
   TriggerCombatShared.snapshotPT_eotObjectPtOrSwitch_layer7c_7d g o hnotLki hfaceUp hnoCopy
-    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoBfStatic honly
+    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoOffBfPt hnoBfStatic honly
 
 /-- CR 613.4c / CR 702.25a–b: Under clean Layer 7 hypotheses with `o.status.plusOnePlusOne = 0`
 and printed toughness `≤ es.size`, applying `es : Array EffectId` resolved Flanking `-1 / -1` pumps
@@ -1587,6 +1588,7 @@ theorem toughness_le_zero_of_flanking_multi (g : Game) (o : GameObject) (es : Ar
     (hfaceUp : o.status.faceDown = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
     (hnotRoom : o.printed.isRoomCard = false)
+    (hnoOffBfPt : o.isOnBattlefield = true ∨ o.printed.staticAbilities = #[])
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
       (src.attachedTo == some o.id → src.status.hone = 0) ∧
@@ -1619,7 +1621,7 @@ theorem toughness_le_zero_of_flanking_multi (g : Game) (o : GameObject) (es : Ar
     rw [TriggerCombatShared.layerSummary_eq_foldl, heff, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
     exact hlsFold es.toList {} rfl rfl rfl rfl
   have hpt := snapshotPT_flanking_layer7c_7d g o hnotLki hfaceUp hflags.1 hflags.2.1 hflags.2.2.1
-    hnoCda hnotRoom hnoBfStatic honly
+    hnoCda hnotRoom hnoOffBfPt hnoBfStatic honly
   have hsw0 :
       g.activeEffects.foldl (fun cnt (_, s) =>
         match s with

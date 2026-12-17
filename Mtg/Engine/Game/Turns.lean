@@ -533,13 +533,16 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
             g := g.consumeReplacementOrder applied
             if stunned then
               let oName := g.name o
-              g := g.logMsg s!"A stun counter is removed from {oName} instead of untapping it"
-              g := g.recordRemoveCounters o.id .stun 1 (byPlayer := some ap)
-                (cause := some (cause'.getD baseCause))
-              if g.sbaPaused then
-                let rest := ids.extract (i + 1) ids.size
-                g := g.chainWork (.untapStepPermanents rest)
-                return g
+              if g.cantRemoveCounterFrom o .stun then
+                g := g.logMsg s!"{oName}'s stun counter can't be removed; it remains tapped"
+              else
+                g := g.logMsg s!"A stun counter is removed from {oName} instead of untapping it"
+                g := g.recordRemoveCounters o.id .stun 1 (byPlayer := some ap)
+                  (cause := some (cause'.getD baseCause))
+                if g.sbaPaused then
+                  let rest := ids.extract (i + 1) ids.size
+                  g := g.chainWork (.untapStepPermanents rest)
+                  return g
             else
               let ctrlName := (g.playerName ((g.controllerOf o).getD ap))
               g := g.logMsg s!"{ctrlName} untaps {g.name o}"

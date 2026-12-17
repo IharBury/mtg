@@ -678,7 +678,9 @@ private structure MoveArrivalResult where
         otherFace := printed0.otherFace.map fun f => { f with isToken := true } }
     else printed0
   let isManifest := targetZone == .battlefield && enterMods.contains .manifest
-  let faceDown := isManifest || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+  let isFaceDownForest := targetZone == .battlefield && enterMods.contains .faceDownForest
+  let isEnterFaceDown := targetZone == .battlefield && enterMods.contains .faceDown
+  let faceDown := isManifest || isFaceDownForest || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
   let fromStackTime :=
     fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
   let prepared :=
@@ -700,6 +702,7 @@ private structure MoveArrivalResult where
     if targetZone == .battlefield then
       { faceDown := faceDown
         manifested := isManifest
+        faceDownForest := isFaceDownForest
         tapped := tapped
         summoningSick := summoningSick
         attackingTarget := resolvedAttackTarget
@@ -2405,6 +2408,124 @@ def revealFaceDownForetold (g : Game) (owner? : Option PlayerId := none)
       let ids := (targets.filter (·.owner == pl.id)).map (·.id)
       if ids.isEmpty then acc
       else acc.record (GameEvent.revealed acc.turnNumber pl.id ids (cause := some cause))) g1
+
+/-- Resolve all active one-shot `.setSchemeMultiple p n` replacements (*Plots That Span
+Centuries*) that apply to a single set-in-motion event under CR 616.1 and CR 614.5.
+Each applied replacement consumes 1 pending scheme-set and replaces it with `n` (`cnt - 1 + n`),
+so two `n = 3` replacements chain `1 → 3 → 5` and both are consumed together. -/
+private def resolveSetSchemeMultiple (g : Game) (p : PlayerId) :
+    Nat × Array (EffectId × ContinuousEffectSpec) :=
+  g.activeEffects.foldl (fun (cnt, consumed) (eid, eff) =>
+    if cnt == 0 then (0, consumed)
+    else
+      match eff with
+      | .replacement r d =>
+        if g.durationActive d then
+          match r.kind with
+          | .setSchemeMultiple q n =>
+            if q == p then (cnt - 1 + n, consumed.push (eid, eff))
+            else (cnt, consumed)
+          | _ => (cnt, consumed)
+        else (cnt, consumed)
+      | _ => (cnt, consumed)) (1, #[])
+
+/-- Order face-down command-zone schemes owned by `p` from top to bottom of their scheme deck:
+schemes not yet abandoned remain at the top in command-zone order, followed by previously
+abandoned schemes ordered from earliest to most recently abandoned (CR 701.33a). -/
+private def orderedFaceDownSchemes (g : Game) (p : PlayerId) : Array GameObject :=
+  let raw := (g.zoneObjects .command).filter fun o =>
+    o.owner == p && o.status.faceDown && (g.baseCard o).types.contains .scheme
+  if raw.size ≤ 1 then raw
+  else
+    let lastAbandonedIdx (sid : ObjectId) : Option Nat := Id.run do
+      let mut i := g.events.size
+      while i > 0 do
+        i := i - 1
+        if hi : i < g.events.size then
+          match (g.events[i]'hi).change with
+          | .rules (.player (.schemeAbandoned _ id)) =>
+            if id == sid then return some i
+          | _ => pure ()
+      return none
+    let keyed := raw.mapIdx fun idx o => (o, lastAbandonedIdx o.id, idx)
+    let sorted := keyed.qsort fun (_, abA, idxA) (_, abB, idxB) =>
+      match abA, abB with
+      | none, none => idxA < idxB
+      | none, some _ => true
+      | some _, none => false
+      | some ia, some ib => if ia != ib then ia < ib else idxA < idxB
+    sorted.map (·.1)
+
+/-- CR 701.32a / 614.1a / 614.5 / 616.1 / 904.6: Set the next face-down scheme(s) owned by
+`p` in `.command` in motion. Chains all applicable active one-shot `.setSchemeMultiple p n`
+replacements (*Plots That Span Centuries*) — e.g., two `n = 3` replacements turn 1 into 5 —
+consumes every applied replacement, and sets up to that many face-down schemes in motion in
+one batch. Returns the updated game and the IDs of schemes set in motion. -/
+def setTopSchemeInMotion (g : Game) (p : PlayerId)
+    (cause : Option EventCause := none) : Game × Array ObjectId :=
+  let (count, consumed) := resolveSetSchemeMultiple g p
+  let faceDownSchemes := orderedFaceDownSchemes g p
+  if faceDownSchemes.isEmpty && consumed.isEmpty then (g, #[])
+  else
+    let toSet := faceDownSchemes.extract 0 (min count faceDownSchemes.size)
+    let c := cause.getD (.oneShotEffect none (toSet[0]?.map (·.id)) (some p))
+    g.withBatchReturn (some c) fun g0 =>
+      let g1 := consumed.foldl (fun acc (eid, eff) =>
+        acc.record (GameEvent.effectExpired acc.turnNumber eid (some eff) (cause := c))) g0
+      let g2 := toSet.foldl (fun acc o =>
+        let ongoing := o.printed.hasSupertype .ongoing
+        let acc0 := acc.change (.object o.id (.faceDown false))
+        let acc1 := acc0.record (GameEvent.schemeSetInMotion acc0.turnNumber p o.id ongoing (cause := some c))
+        acc1.logMsg s!"{acc1.playerName p} sets {o.printed.name} in motion") g1
+      (g2, toSet.map (·.id))
+
+/-- CR 701.32a / 314.2 / 614.1a / 614.5 / 616.1 / 904.6: Set the command-zone scheme
+`schemeId` in motion under `p`'s control, returning the updated game and the ID(s) of
+scheme(s) set in motion. If one or more active `.setSchemeMultiple p n` replacements
+(*Plots That Span Centuries*) apply, chains and consumes all of them via
+`setTopSchemeInMotion`; otherwise turns `schemeId` face up in `.command` and emits
+`PlayerEvent.schemeSetInMotion`. Works both when turning a face-down scheme face up and when
+setting an already face-up non-ongoing scheme in motion again (e.g., *My Laughter Echoes*,
+Gatherer ruling 9224). -/
+def setSchemeInMotionReturn (g : Game) (p : PlayerId) (schemeId : ObjectId)
+    (cause : Option EventCause := none) : Game × Array ObjectId :=
+  match g.findObject? schemeId with
+  | some o =>
+    if o.zone == .command && (g.baseCard o).types.contains .scheme then
+      let (_, consumed) := resolveSetSchemeMultiple g p
+      if !consumed.isEmpty then g.setTopSchemeInMotion p cause
+      else
+        let ongoing := o.printed.hasSupertype .ongoing
+        let c := cause.getD (.oneShotEffect none (some schemeId) (some p))
+        g.withBatchReturn (some c) fun g0 =>
+          let g1 := g0.change (.object schemeId (.faceDown false))
+          let g2 := g1.record (GameEvent.schemeSetInMotion g1.turnNumber p schemeId ongoing (cause := some c))
+          (g2.logMsg s!"{g2.playerName p} sets {o.printed.name} in motion", #[schemeId])
+    else (g, #[])
+  | none => (g, #[])
+
+/-- CR 701.32a / 314.2 / 614.1a / 904.6: Set command-zone scheme `schemeId` in motion under
+`p`'s control (honoring any active `.setSchemeMultiple` replacement). -/
+def setSchemeInMotion (g : Game) (p : PlayerId) (schemeId : ObjectId)
+    (cause : Option EventCause := none) : Game :=
+  (g.setSchemeInMotionReturn p schemeId cause).1
+
+/-- CR 701.33a / 314.5: Abandon the face-up command-zone scheme `schemeId`. Turns it face
+down in `.command`, emits `PlayerEvent.schemeAbandoned`, and logs the action. Returns
+`(g, false)` if `schemeId` is not a face-up scheme in `.command` (so `"If you do"` clauses
+do not trigger when the scheme was already abandoned). -/
+def abandonScheme (g : Game) (p : PlayerId) (schemeId : ObjectId)
+    (cause : Option EventCause := none) : Game × Bool :=
+  match g.findObject? schemeId with
+  | some o =>
+    if o.zone == .command && !o.status.faceDown && (g.baseCard o).types.contains .scheme then
+      let c := cause.getD (.oneShotEffect none (some schemeId) (some p))
+      g.withBatchReturn (some c) fun g0 =>
+        let g1 := g0.change (.object schemeId (.faceDown true))
+        let g2 := g1.record (GameEvent.schemeAbandoned g1.turnNumber p schemeId (cause := some c))
+        (g2.logMsg s!"{g2.playerName p} abandons {o.printed.name}", true)
+    else (g, false)
+  | none => (g, false)
 
 end Game
 end Mtg.Engine

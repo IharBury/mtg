@@ -797,10 +797,21 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
         s!"{bodyNoDot} as long as {renderConditionClause ctx c}."
       else
-        let lowBody := match body.toList with
-          | [] => ""
-          | ch :: cs => String.ofList (ch.toLower :: cs)
-        s!"As long as {renderConditionClause ctx c}, {lowBody}"
+        match c with
+        | .not inner =>
+          if body.contains "isn't a creature" then
+            let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
+            s!"{bodyNoDot} unless {renderConditionClause ctx inner}."
+          else
+            let lowBody := match body.toList with
+              | [] => ""
+              | ch :: cs => String.ofList (ch.toLower :: cs)
+            s!"As long as {renderConditionClause ctx c}, {lowBody}"
+        | _ =>
+          let lowBody := match body.toList with
+            | [] => ""
+            | ch :: cs => String.ofList (ch.toLower :: cs)
+          s!"As long as {renderConditionClause ctx c}, {lowBody}"
   if isSolved then s!"Solved — {rendered}" else rendered
 
 def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)

@@ -2662,6 +2662,18 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (g.beginResolutionChoice chooser
           (.chooseOption (.player oppIds none "choose an opponent"))
           s!"{g.playerName chooser} chooses an opponent", none, #[])
+    | .player =>
+      let allP := g.players.filter (fun pl => g.stillInGame pl.id)
+      match allP.toList with
+      | [] => (g, some { players := #[], succeeded := false }, #[])
+      | [pl] =>
+        let g := g.logMsg s!"{g.playerName chooser} chooses {g.playerName pl.id}"
+        (g, some { players := #[pl.id], succeeded := true }, #[])
+      | _ =>
+        let pIds := allP.map (·.id)
+        (g.beginResolutionChoice chooser
+          (.chooseOption (.player pIds none "choose a player"))
+          s!"{g.playerName chooser} chooses a player", none, #[])
     | .opponentAtRandom pred =>
       let opps := (g.livingOpponents chooser).filter fun opp =>
         pred == .any || EvalExpr.evalPlayerPred g env opp.id pred
@@ -2988,7 +3000,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     let (g', ov?) := g.stepBolsterChoose pids n cause
     (g', ov?, #[])
-  | .chooseObjects chExpr objsExpr cntRange linkToSource =>
+  | .chooseObjects chExpr objsExpr cntRange linkToSource atRandom gc? =>
     let runWithChooser (chooser : PlayerId) : Game × Option StepOutcome × Array InterpCont :=
       if !g.stillInGame chooser then
         (g, some { objects := #[], succeeded := false }, #[])
@@ -3000,7 +3012,19 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
           (g, some { objects := #[], succeeded := false }, #[])
         else
           let hiEff := min hi cands.size
-          if lo == hiEff && lo == cands.size then
+          if atRandom && lo == 1 && hiEff == 1 && !cands.isEmpty then
+            let picked : Array ObjectId :=
+              if cands.size == 1 then cands
+              else
+                let h0 : UInt64 := (0x9e3779b97f4a7c15 ^^^ g.events.size.toUInt64 ^^^ g.nextObjectId.toUInt64 ^^^ g.timestamp.toUInt64) * 6364136223846793005 + 1442695040888963407
+                let idx := (h0 % cands.size.toUInt64).toNat
+                match cands[idx]? with | some oid => #[oid] | none => cands.extract 0 1
+            let g :=
+              match linkSrc? with
+              | some sid => if (g.findObject? sid).isSome then g.changeObject sid (.linkedObjects picked) else g
+              | none => g
+            (g, some { objects := picked, movedCount := picked.size, succeeded := !picked.isEmpty }, #[])
+          else if lo == hiEff && lo == cands.size && gc?.isNone then
             let g :=
               match linkSrc? with
               | some sid => if (g.findObject? sid).isSome then g.changeObject sid (.linkedObjects cands) else g
@@ -3008,18 +3032,37 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             (g, some { objects := cands, movedCount := cands.size, succeeded := !cands.isEmpty }, #[])
           else
             let canDecline := lo == 0
+            let distinctNames := gc? == some .distinctNames
+            let distinctPowers := gc? == some .distinctPowers
+            let distinctManaValues := gc? == some .distinctManaValues
+            let minCardTypes? : Option Nat := match gc? with | some (.minCardTypes n) => some n | _ => none
             let prompt :=
+              let gcStr :=
+                if distinctNames then " with different names"
+                else if distinctPowers then " with different powers"
+                else if distinctManaValues then " with different mana values"
+                else match minCardTypes? with | some n => s!" with {n} or more card types among them" | none => ""
               if lo == hiEff then
-                if lo == 1 then "choose an object"
-                else s!"choose {lo} objects"
-              else s!"choose {lo} to {hiEff} objects"
+                if lo == 1 then s!"choose an object{gcStr}"
+                else s!"choose {lo} objects{gcStr}"
+              else s!"choose {lo} to {hiEff} objects{gcStr}"
+            let defPick : ObjectChoiceDefault :=
+              if distinctNames then .distinctNames hiEff
+              else if distinctPowers then .distinctPowers hiEff
+              else if distinctManaValues then .distinctManaValues
+              else match minCardTypes? with
+              | some n => .minCardTypes n
+              | none => .first (if lo > 0 then lo else hiEff)
             let g1 := g.beginResolutionChoice chooser
               (.chooseObjects {
                 candidates := cands
                 prompt
-                policy := .range lo hiEff canDecline
-                defaultPick := .first (if lo > 0 then lo else hiEff)
+                policy := .range lo hiEff canDecline distinctNames
+                defaultPick := defPick
                 action := .resumeInterp
+                distinctPowers
+                distinctManaValues
+                minCardTypes?
               })
               s!"{g.playerName chooser} chooses object(s)"
             (g1, none, #[.onObjectsChoice (.deliverChosenObjects linkSrc?)])
@@ -3037,7 +3080,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
           (.chooseOption (.player legal none "choose a player"))
           s!"{g.playerName selector} chooses a player"
         (g1, none, #[.bindClose freshVar g.events.size ctx.oneShotEffectId
-          (.player (.chooseObjects (.stepPlayers freshVar) objsExpr cntRange linkToSource))])
+          (.player (.chooseObjects (.stepPlayers freshVar) objsExpr cntRange linkToSource atRandom gc?))])
     | _ =>
       let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
       runWithChooser chooser
@@ -3104,12 +3147,20 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if a.contains q || !g.stillInGame q then a else a.push q) acc) #[]
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred pids #[] cause
     (g1, out?, #[])
-  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead =>
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp =>
     let nPl := g.players.size
+    let startOffset : Nat :=
+      if !startWithNextOpp || nPl == 0 then 0
+      else
+        Id.run do
+          for k in [1:nPl] do
+            let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
+            if g.isLivingOpponentOf ctx.controller pid then return k
+          return 0
     let order : Array PlayerId := Id.run do
       let mut out : Array PlayerId := #[]
       for k in [0:nPl] do
-        let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
+        let pid : PlayerId := ⟨(ctx.controller.idx + startOffset + k) % nPl⟩
         if g.stillInGame pid then out := out.push pid
       return out
     (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause destroyInstead, none, #[])
@@ -3343,6 +3394,55 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, some { players := #[], succeeded := false }, #[])
     else
       (g, none, #[.ext (.eachMayDiscardOrSacrificeStep cardPred permPred opps 0 #[] cause)])
+  | .schemeAction abandonSelf =>
+    if abandonSelf then
+      match ctx.sourceId with
+      | some sid =>
+        let (g', ok) := g.abandonScheme ctx.controller sid (cause := some cause)
+        (g', some { objects := if ok then #[sid] else #[], succeeded := ok }, #[])
+      | none =>
+        (g, some { succeeded := false }, #[])
+    else
+      match ctx.triggerSubjectId with
+      | some tid =>
+        let isScheme := (g.findObject? tid).any fun o =>
+          o.zone == .command && (g.baseCard o).types.contains .scheme
+        if isScheme then
+          let (g', ids) := g.setSchemeInMotionReturn ctx.controller tid (cause := some cause)
+          (g', some { objects := ids, succeeded := !ids.isEmpty }, #[])
+        else
+          (g, some { succeeded := false }, #[])
+      | none =>
+        let (g', ids) := g.setTopSchemeInMotion ctx.controller (cause := some cause)
+        (g', some { objects := ids, succeeded := !ids.isEmpty }, #[])
+  | .putOnePerCardTypeFromHand cardTypeSource =>
+    let refObjs := resolveLiveObjects g env cardTypeSource
+    let typesPresent : Array CardType := refObjs.foldl (fun acc o =>
+      (g.types o).foldl (fun a ty => if ty.isPermanentType && !a.contains ty then a.push ty else a) acc) #[]
+    let handPermCards := ((((g.findPlayer? ctx.controller).map (·.hand)).getD #[]).filterMap g.findObject?).filter fun o =>
+      (g.types o).any (fun ty => typesPresent.contains ty)
+    if typesPresent.isEmpty || handPermCards.isEmpty || !g.stillInGame ctx.controller then
+      (g, some { objects := #[], movedCount := 0, succeeded := false }, #[])
+    else
+      let rem := typesPresent.toList
+      match rem with
+      | [] => (g, some { objects := #[], movedCount := 0, succeeded := false }, #[])
+      | ty0 :: restTys =>
+        let cands := handPermCards.filter (fun o => (g.types o).contains ty0) |>.map (·.id)
+        if cands.isEmpty then
+          (g, none, #[.onObjectsChoice (.onePerTypeMove ctx.controller (handPermCards.map (·.id)) restTys.toArray #[] (.battlefield .controller) .put {} cause) (some #[])])
+        else
+          let g1 := g.beginResolutionChoice ctx.controller
+            (.chooseObjects {
+              candidates := cands
+              prompt := s!"may put a {ty0.oracleWord} card from your hand onto the battlefield, or decline"
+              policy := .range 0 1 true
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .hand
+            })
+            s!"{g.playerName ctx.controller} may put a {ty0.oracleWord} card from hand onto the battlefield"
+          (g1, none, #[.onObjectsChoice (.onePerTypeMove ctx.controller (handPermCards.map (·.id)) restTys.toArray #[] (.battlefield .controller) .put {} cause)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

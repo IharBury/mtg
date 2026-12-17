@@ -886,6 +886,17 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let powers := ids.filterMap (fun id => (g.findObject? id).map g.power)
     if powers.toList.eraseDups.length != powers.size then
       throw "Choose cards with different powers"
+  if spec.distinctManaValues then
+    let mvs := ids.filterMap (fun id => (g.findObject? id).map g.objectManaValue)
+    if mvs.toList.eraseDups.length != mvs.size then
+      throw "Choose cards with different mana values"
+  if let some minTypes := spec.minCardTypes? then
+    let distinctTypes := ids.foldl (fun acc id =>
+      match g.findObject? id with
+      | some o => (g.types o).foldl (fun a ty => if a.contains ty then a else a.push ty) acc
+      | none => acc) #[]
+    if distinctTypes.size < minTypes then
+      throw s!"Choose cards with at least {minTypes} card types among them"
   if spec.shareLandType && ids.size ≥ 2 then
     let landSubtypesOf (id : ObjectId) : Array CardSubtype :=
       match g.findObject? id with

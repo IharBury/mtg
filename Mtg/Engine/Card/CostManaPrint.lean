@@ -725,6 +725,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .flashback cost => formatCostKeyword "flashback" cost
     | .harmonize cost => formatCostKeyword "harmonize" cost
     | .morph cost => formatCostKeyword "morph" cost
+    | .megamorph cost => formatCostKeyword "megamorph" cost
     | .impending n cost => s!"impending {n}—{cost.toNotation}"
     | .sneak cost => s!"sneak {cost.toNotation}"
     | .crew n => s!"crew {n}"

@@ -84,6 +84,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     triggerPlayerRole? := opts.initTriggerPlayerRole?
     lastActionVar? := opts.initLastActionVar?
     diffThreshold? := opts.diffThreshold?
+    lastCmpDiff? := opts.initLastCmpDiff?
     nextVarIdx :=
       let a := opts.initLastActionVar?.map (·.idx + 1) |>.getD 0
       let b := match opts.initLastPlayer? with | some (.stepPlayers v) => v.idx + 1 | _ => 0

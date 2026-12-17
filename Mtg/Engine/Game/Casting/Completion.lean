@@ -755,9 +755,22 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.muldrothaSlot? else none)
     let paidWaterbend :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.waterbendActive)
+    let auguryUsedSlotId? : Option ObjectId :=
+      (g.proposedSpell.bind fun prop => if prop.spellId == spell.id then prop.augurySlot? else none).orElse fun _ =>
+        match g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.origPerm.bind (·.onePerNonlandCardTypeGroup?) else none) with
+        | none => none
+        | some base =>
+          (g.types spell).findSome? fun ct =>
+            if ct != .land && !g.optionalOnceUsedThisTurn ⟨base + Game.cardTypeSlotOffset ct⟩ then
+              some ⟨base + Game.cardTypeSlotOffset ct⟩
+            else none
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      match auguryUsedSlotId? with
+      | some slotId => g.record (GameEvent.optionalOnceActed g.turnNumber p slotId)
+      | none => g
     let g :=
       if paidWaterbend then
         g.record (GameEvent.bent g.turnNumber p .waterbend (.costPayment .waterbend p (some spell.id)))
@@ -978,7 +991,7 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
 /-- Turn face-down permanent `id` face up and reconcile control/linked-exile
 state without touching proposal or priority state (CR 708.8 / 708.10). -/
 def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
-    (cause : EventCause := .specialAction .turnFaceUp actor) : Game :=
+    (cause : EventCause := .specialAction .turnFaceUp actor) (putMegamorphCounter : Bool := false) : Game :=
   match (g.findObject? id).filter (fun o => o.isOnBattlefield && o.status.faceDown) with
   | none => g
   | some o =>
@@ -990,6 +1003,12 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
     else
       let pre := g
       let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
+      let g :=
+        if putMegamorphCounter then
+          match g.findObject? id with
+          | some live => g.addPlusOnePlusOneTo live 1 (byPlayer := some actor) (cause := some cause)
+          | none => g
+        else g
       let objName := (g.findObject? id).map g.name |>.getD (g.name o)
       let g := g.logMsg s!"{g.playerName actor} turns {objName} face up"
       (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
@@ -1140,12 +1159,13 @@ def completeTurnFaceUpWith (g : Game) (drain : TrampolineDrain) (caster : Player
         if g.over || g.pending != .none || g.afterRandom != .none then g
         else g.ensureControlOwnerAndDrainIfIdleWith drain caster
     | some _ =>
+      let isMega := g.proposedSpell.any (fun pr => pr.spellId == spellId && pr.isMegamorphTurnUp)
       let clearPending : Array EngineChange :=
         if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
       let clearCkpt : Array EngineChange :=
         if g.hasProposalScope then #[.clearProposalScope] else #[]
       let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
-      let g := g.turnPermanentFaceUp caster spellId (cause := .specialAction .turnFaceUp caster)
+      let g := g.turnPermanentFaceUp caster spellId (cause := .specialAction .turnFaceUp caster) (putMegamorphCounter := isMega)
       g.ensureControlOwnerAndDrainIfIdleWith drain caster
 
 def becomeActivatedWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sourceName : String)

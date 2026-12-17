@@ -57,6 +57,14 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
           altCountIf? := some (cond, .const 2, .const 2)
           modes := #[]
         }
+    if let some (condStr, _) := splitFirstUnquotedCI? afterIf ", choose any number instead" then
+      if let some cond := parseCondition condStr then
+        return some {
+          minModes := .const 1
+          maxModes := .const 1
+          altCountIf? := some (cond, .const 0, .const (Int.ofNat (max 3 modeCount)))
+          modes := #[]
+        }
     if let some (condStr, _) := splitFirstUnquotedCI? afterIf ", choose one or more instead" then
       if let some cond := parseCondition condStr then
         return some {

@@ -459,8 +459,9 @@ namespace Game
         let nextPair? : Option (CounterKind × Nat × Array CounterKind) := Id.run do
           for i in [0:remKinds.size] do
             if let some rk := remKinds[i]? then
-              if let some sCur := g.findObject? targetId then
-                if sCur.isOnBattlefield && (g.findObject? destId).any (·.isOnBattlefield) then
+              if let (some sCur, some dCur) := (g.findObject? targetId, g.findObject? destId) then
+                if sCur.isOnBattlefield && dCur.isOnBattlefield &&
+                    !g.cantRemoveCounterFrom sCur rk && !g.cantHaveCountersPutOn dCur rk then
                   let av := sCur.status.counterCount rk
                   if av > 0 then
                     return some (rk, av, remKinds.extract (i + 1) remKinds.size)
@@ -478,7 +479,9 @@ namespace Game
             g.beginResolutionChoice p nextChoice
               s!"{g.playerName p} may move 0 to {nav} {nk.oracleName} counter(s) from {sNm} onto {dNm}"
         | none => g.finishResolutionChoice
-      let avail := min maxCount (src.status.counterCount kind)
+      let avail :=
+        if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn dst kind then 0
+        else min maxCount (src.status.counterCount kind)
       match answer with
       | .decline =>
         return advanceNext g
@@ -487,16 +490,20 @@ namespace Game
           throw s!"Cannot move more than {avail} {kind.oracleName} counter(s)"
         if n == 0 then
           return advanceNext g
+        let beforeCnt := src.status.counterCount kind
         let g := g.recordRemoveCounters src.id kind n (byPlayer := some p) (cause := some cause)
+        let afterCnt := (g.findObject? src.id).map (·.status.counterCount kind) |>.getD beforeCnt
+        let actualRemoved := beforeCnt - afterCnt
         let g :=
-          if g.sbaPaused then
+          if actualRemoved == 0 then g
+          else if g.sbaPaused then
             g.chainTask (.interp {
               ctx := { controller := p }, queue := #[],
-              stack := #[.afterMoveCountersPut dst.id #[(kind, n)] cause] })
+              stack := #[.afterMoveCountersPut dst.id #[(kind, actualRemoved)] cause] })
           else if kind == .plusOnePlusOne then
-            g.addPlusOnePlusOneTo dst n (byPlayer := some p) (cause := some cause)
+            g.addPlusOnePlusOneTo dst actualRemoved (byPlayer := some p) (cause := some cause)
           else
-            g.putCountersDeferredLog dst.id kind n (some p) .isPutOn (cause := some cause)
+            g.putCountersDeferredLog dst.id kind actualRemoved (some p) .isPutOn (cause := some cause)
         return advanceNext g
       | _ => throw s!"Choose 0 to {avail} {kind.oracleName} counter(s) to move, or decline"
     | .moveOneAnyTo destId cause =>
@@ -509,21 +516,27 @@ namespace Game
         let some k := kinds[idx]? | throw "Choose a counter kind to move"
         if src.status.counterCount k == 0 then
           throw s!"{g.name src} doesn't have a {k.oracleName} counter"
+        if g.cantRemoveCounterFrom src k then
+          throw s!"{k.oracleName} counters can't be removed from {g.name src} (CR 122.5)"
         if g.cantHaveCountersPutOn dst k then
           throw s!"{g.name dst} can't have {k.oracleName} counters put on it (CR 122.5)"
+        let beforeCnt := src.status.counterCount k
         let g := g.recordRemoveCounters src.id k 1 (byPlayer := some p) (cause := some cause)
+        let afterCnt := (g.findObject? src.id).map (·.status.counterCount k) |>.getD beforeCnt
+        let actualRemoved := beforeCnt - afterCnt
         let g :=
-          if g.sbaPaused then
+          if actualRemoved == 0 then g
+          else if g.sbaPaused then
             g.chainTask (.interp {
               ctx := { controller := p }, queue := #[],
-              stack := #[.afterMoveCountersPut dst.id #[(k, 1)] cause] })
+              stack := #[.afterMoveCountersPut dst.id #[(k, actualRemoved)] cause] })
           else if k == .plusOnePlusOne then
-            g.addPlusOnePlusOneTo dst 1 (byPlayer := some p) (cause := some cause)
+            g.addPlusOnePlusOneTo dst actualRemoved (byPlayer := some p) (cause := some cause)
           else
-            g.putCountersDeferredLog dst.id k 1 (some p) .isPutOn (cause := some cause)
+            g.putCountersDeferredLog dst.id k actualRemoved (some p) .isPutOn (cause := some cause)
         return g.finishResolutionChoice
       | .decline =>
-        if kinds.all (fun k => src.status.counterCount k == 0 || g.cantHaveCountersPutOn dst k) then
+        if kinds.all (fun k => src.status.counterCount k == 0 || g.cantRemoveCounterFrom src k || g.cantHaveCountersPutOn dst k) then
           return g.finishResolutionChoice
         else throw "Choose a counter kind to move"
       | _ => throw "Choose a counter kind to move"
@@ -2092,6 +2105,61 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let g2 := g1.logMsg s!"{g1.playerName p} chooses {ct.englishName} as the permanent type (Muldrotha)"
         .ok (g2.advanceProposalWindow .entry)
     | _ => .error "Choose a permanent card type (mode <n>)"
+  | .auguryType options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose a nonland card type to cast this spell as"
+      | some (slotId, ct) =>
+        let g1 := g.changes #[
+          .pending .none,
+          .proposal (.augurySlot (some slotId)),
+          .proposal (.augurySlotAnnounced true),
+          .proposal (.auguryCandidates #[])]
+        let g2 := g1.logMsg s!"{g1.playerName p} chooses {ct.englishName} as the card type"
+        .ok (g2.advanceProposalWindow .entry)
+    | _ => .error "Choose a nonland card type (mode <n>)"
+  | .redistributeLife tgtP avail remTgts assigned cause =>
+    match answer with
+    | .decline =>
+      if assigned.isEmpty then
+        let g1 := g.logMsg s!"{g.playerName p} declines to redistribute life totals"
+        .ok g1.finishResolutionChoice
+      else
+        .error s!"Choose which remaining life total {g.playerName tgtP} gets (mode <n>)"
+    | .mode idx =>
+      if h : idx < avail.size then
+        let (_, chosenLife) := avail[idx]'h
+        let avail' := avail.eraseIdx idx h
+        let assigned' := assigned.push (tgtP, chosenLife)
+        if hRem : 1 < remTgts.size then
+          let nextTgt := remTgts[0]'(by omega)
+          let nextRest := remTgts.extract 1 remTgts.size
+          let g1 := (g.change (.pending (.resolutionChoice p (.chooseOption (.redistributeLife nextTgt avail' nextRest assigned' cause))))).logMsg
+            s!"{g.playerName p} chooses which life total {g.playerName nextTgt} gets"
+          .ok g1
+        else
+          let finalAssigned :=
+            match remTgts[0]?, avail'[0]? with
+            | some lastT, some (_, lastLife) => assigned'.push (lastT, lastLife)
+            | _, _ => assigned'
+          let anyChange := finalAssigned.any fun (pid, newLife) =>
+            (g.findPlayer? pid).any (fun pl => pl.life != newLife)
+          if !anyChange then
+            let g1 := g.logMsg "Life totals remain unchanged"
+            .ok g1.finishResolutionChoice
+          else
+            let g1 := g.withBatch (some cause) fun g =>
+              finalAssigned.foldl (fun acc (pid, newLife) =>
+                match acc.findPlayer? pid with
+                | some pl =>
+                  if pl.life == newLife then acc
+                  else acc.setLife pid newLife s!"{pl.name}'s life total becomes {newLife}" (cause := some cause)
+                | none => acc) g
+            .ok g1.finishResolutionChoice
+      else
+        .error s!"Choose a valid life total index (0..{avail.size - 1})"
+    | _ => .error s!"Choose which life total {g.playerName tgtP} gets (mode <n>)"
   | .optionalWaterbend wbMc =>
     let chosenYes? : Option Bool :=
       match answer with

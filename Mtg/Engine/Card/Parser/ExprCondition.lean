@@ -70,7 +70,11 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("this has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("this permanent has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("its power is 1 or less", .forAll .this (.stat .power .le (.const 1))),
-    ("this permanent's power is 1 or less", .forAll .this (.stat .power .le (.const 1)))
+    ("this permanent's power is 1 or less", .forAll .this (.stat .power .le (.const 1))),
+    ("this permanent isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
+    ("this planeswalker isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
+    ("this creature isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
+    ("this card isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this))))
   ]
 
 /-- Static-mode canonical shortcuts (preserving `StaticAbility.cond*` canonical shapes). -/
@@ -80,7 +84,12 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if let some c := staticExactCondMap.get? slS.low then
     return some c
   if let some rest := (slS.dropPrefixLow? "its power is ").orElse
-      (fun _ => slS.dropPrefixLow? "this permanent's power is ") then
+      (fun _ => (slS.dropPrefixLow? "this permanent's power is ").orElse
+        (fun _ => slS.dropPrefixLow? "this creature's power is ")) then
+    if lower rest == "even" then
+      return some (.forAll .this (.statParity .power .even))
+    if lower rest == "odd" then
+      return some (.forAll .this (.statParity .power .odd))
     if let some nStr := dropSuffixCI? rest " or less" then
       if let some n := parseNatWord? nStr then
         return some (.forAll .this (.stat .power .le (.const (Int.ofNat n))))
@@ -345,6 +354,12 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "two cards that share a card type were milled this way" then
     let milled : ObjectExpr := .stepObjects stepVar
     return some (.all #[.cmp .eq (.aggregate .count .one milled) (.const 2), .allShare milled .cardType])
+  if l == "two cards that share all their card types were milled this way" then
+    let milled : ObjectExpr := .stepObjects stepVar
+    return some (.all #[.cmp .eq (.aggregate .count .one milled) (.const 2), .sameCardTypeSet milled])
+  if let some objsStr := slI.dropSuffixLow? " share all their card types" then
+    if let some obj := opts.parseObj? objsStr then
+      return some (.sameCardTypeSet obj)
   if let some restAll := slI.dropPrefixLow? "all " then
     for (sfx, ch) in [
         (" share a card type", SharedCharacteristic.cardType),

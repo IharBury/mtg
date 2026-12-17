@@ -437,6 +437,8 @@ namespace PrintOracle
   | .replaceD20WithCoinFlip who =>
     let whoS := if who == .you then "you" else toOracleStr who { ctx with capitalize := false }
     fin s!"if {whoS} would roll a d20, you may flip a coin instead"
+  | .setSchemeMultiple n =>
+    fin s!"the next time you would set a scheme in motion, set {englishNumber n} schemes in motion instead"
   | _ => ""
 
 @[noinline] private def printReplPreventDamage (ctx : PrintCtx) (targets : TargetSpec)
@@ -787,7 +789,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .entersUnderChosenOpponentControl | .preventDamageFrom ..
   | .asEntersChooseModular .. | .replaceLifeLossWithLinkedShield ..
   | .replaceLoseGame .. | .asEntersExileAsBackFace ..
-  | .replaceCoinFlipWithD20 .. | .replaceD20WithCoinFlip .. =>
+  | .replaceCoinFlipWithD20 .. | .replaceD20WithCoinFlip .. | .setSchemeMultiple .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageToPlayerReflexive ..
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
@@ -845,7 +847,7 @@ partial def printScopedSemiCore (h : PrintOracleHooks) (ctx : PrintCtx) (tgts : 
     else if h1 : xs.size = 1 then printScopedSemiCore h ctx tgts xs[0] seen optWho?
     else ""
   | .bind v (.moveZone (.topOfLibrary .you amt) .exile .exile m1)
-      (.bind vCh (.player (.chooseObjects .you (.stepObjects vEx') (.exact (.const 1)) false))
+      (.bind vCh (.player (.chooseObjects .you (.stepObjects vEx') (.exact (.const 1)) false false none))
         (.stack (.mayCastOrPlay (.stepObjects vCh') gpp))) =>
     if m1 == {} && v == vEx' && vCh == vCh' then
       let amtS := printVal ctx amt
@@ -1022,6 +1024,14 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
   | .setTapped objs tap ch? =>
     let verb := if tap then "tap" else "untap"
     let base := match ch? with
+      | some { chooser := .controller, count := .upTo val, filter? := none, groupConstraint? := none, invertSelection := false, atRandom := false, revealFirst := false, unlessMatching? := none, extremeMetric? := none, onePerType := #[], .. } =>
+        match val with
+        | .const _ => s!"{verb} {printMoveChoice ctx targets { chooser := .controller, count := .upTo val }} among {printObjRef ctx targets objs anaphor0}"
+        | _ =>
+          let objS := match objs with
+            | .inZones .battlefield pred => toOracleStr pred { ctx with plural := true, capitalize := false }
+            | _ => printObjRef ctx targets objs anaphor0
+          s!"{verb} up to X {objS}, where X is {printVal ctx val}"
       | some ch => s!"{verb} {printMoveChoice ctx targets ch} among {printObjRef ctx targets objs anaphor0}"
       | none => s!"{verb} {printObjRef ctx targets objs anaphor0}"
     applyCap ctx base
@@ -1112,8 +1122,18 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"attach {aS} to {wS}{randS}"
   | .transform objs =>
     applyCap ctx s!"transform {printObjRef ctx targets objs anaphor0}"
-  | .turnFaceUp objs =>
+  | .turnFaceUp objs none =>
     applyCap ctx s!"turn {printObjRef ctx targets objs anaphor0} face up"
+  | .turnFaceUp objs (some ch) =>
+    if ch.count == .exact (.const 1) && ch.chooser == .controller && ch.filter?.isNone && ch.groupConstraint?.isNone && !ch.atRandom then
+      let noun := match objs with
+        | .inZones .battlefield (.all #[.controlledBy .you, .isFaceDown true])
+        | .inZones .battlefield (.all #[.isFaceDown true, .controlledBy .you])
+        | .inZones .battlefield (.controlledBy .you) => "a permanent you control"
+        | _ => s!"{printMoveChoice ctx targets ch} from {printObjRef ctx targets objs anaphor0}"
+      applyCap ctx s!"turn {noun} face up"
+    else
+      applyCap ctx s!"turn {printMoveChoice ctx targets ch} from {printObjRef ctx targets objs anaphor0} face up"
   | .phaseOut objs untilP? =>
     let untilS := match untilP? with
       | some p => s!" until {printPossessivePlayer ctx targets p} next turn"
@@ -1347,6 +1367,8 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"exchange life totals with {printPlayerRef ctx targets b anaphor0}"
     else
       applyCap ctx s!"{printPlayerRef ctx targets a anaphor0} and {printPlayerRef ctx targets b anaphor0} exchange life totals"
+  | .redistribute =>
+    applyCap ctx "redistribute any number of players' life totals"
 
 private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PlayerOp) (anaphor0 : Array Nat) : String :=
@@ -1537,6 +1559,10 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx "choose a land card name"
   | .choose _ .opponent =>
     applyCap ctx "choose an opponent"
+  | .choose who .player =>
+    match who with
+    | .you => applyCap ctx "choose a player"
+    | p => applyCap ctx s!"{printPlayerRef ctx targets p anaphor0} chooses a player"
   | .choose _ (.opponentAtRandom .any) =>
     applyCap ctx "choose an opponent at random"
   | .choose _ (.opponentAtRandom .notAttackedByThisLastCombat) =>
@@ -1622,23 +1648,40 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | .eachPlayer => s!"each player bolsters {amtS}"
       | p => s!"{printPlayerRef ctx targets p anaphor0} bolsters {amtS}"
     applyCap ctx base
-  | .chooseObjects ch objs cnt linkToSource =>
+  | .chooseObjects ch objs cnt linkToSource atRandom gc? =>
     let chS := match ch with | .you => "choose" | p => s!"{printPlayerRef ctx targets p anaphor0} chooses"
     let linkS := if linkToSource then " (linked)" else ""
+    let randS := if atRandom then " at random" else ""
+    let gcS := match gc? with
+      | some .distinctManaValues => " with different mana values"
+      | some .distinctNames => " with different names"
+      | some .distinctPowers => " with different powers"
+      | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
+      | _ => ""
     match objs, cnt with
+    | .inZones zs .anyObject, .exact (.const 1) =>
+      if atRandom then
+        match printZoneSetPlace ctx targets zs anaphor0 with
+        | some place => applyCap ctx s!"{chS} a card at random in {place}{linkS}"
+        | none => applyCap ctx s!"{chS} a card{randS} from {printObjRef ctx targets objs anaphor0}{linkS}"
+      else
+        applyCap ctx s!"{chS} a card from {printObjRef ctx targets objs anaphor0}{linkS}"
+    | .inZones _ pred, .anyNumber =>
+      let noun := toOracleStr pred { ctx with capitalize := false, plural := true }
+      applyCap ctx s!"{chS} any number of {noun}{gcS}{linkS}"
     | .inZones _ pred, .exact (.const n) =>
       let noun :=
         if n == 1 then toOracleStr pred { ctx with capitalize := false, plural := false }
         else toOracleStr pred { ctx with capitalize := false, plural := true }
       let cntS := if n == 1 then s!"{indefinite noun} {noun}" else s!"exactly {englishNumber n.toNat} {noun}"
-      applyCap ctx s!"{chS} {cntS}{linkS}"
+      applyCap ctx s!"{chS} {cntS}{randS}{gcS}{linkS}"
     | .stepObjects _, .exact (.const 1) =>
       applyCap ctx s!"{chS} a card exiled this way{linkS}"
     | _, _ =>
       let cntS := match cnt with
         | .exact (.const n) => s!"exactly {englishNumber n.toNat}"
         | _ => printExprCount ctx cnt
-      applyCap ctx s!"{chS} {cntS} from among {printObjRef ctx targets objs anaphor0}{linkS}"
+      applyCap ctx s!"{chS} {cntS} from among {printObjRef ctx targets objs anaphor0}{randS}{gcS}{linkS}"
   | .chooseOnePerPlayerThenSacrificeUnshared _ _ =>
     applyCap ctx "for each player, you choose a creature that player controls. Then each player sacrifices all other creatures they control that don't share a creature type with the chosen creature they control"
   | .clash who withOpp =>
@@ -1659,14 +1702,16 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"airbend {printObjRef ctx targets objs anaphor0}"
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     applyCap ctx s!"each player chooses any number of creatures they control with total power {maxPower} or less, then sacrifices all other creatures they control"
-  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead =>
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp =>
     let noun := toOracleStr filter { ctx with plural := maxPerPlayer != 1, capitalize := false }
+    let startS := if startWithNextOpp then "starting with the next opponent in turn order" else "starting with you"
     if destroyInstead then
       let art := if maxPerPlayer == 1 then s!"{indefinite noun} {noun}" else s!"up to {englishNumber maxPerPlayer} {noun}"
-      applyCap ctx s!"starting with you, each player may choose {art} you don't control. Destroy each permanent chosen this way"
+      let verb := if startWithNextOpp then "chooses" else "may choose"
+      applyCap ctx s!"{startS}, each player {verb} {art} you don't control. Destroy each permanent chosen this way"
     else
       let cntS := if maxPerPlayer == 1 then s!"up to one {noun}" else s!"up to {englishNumber maxPerPlayer} {noun}"
-      applyCap ctx s!"starting with you, each player chooses {cntS} from among permanents your opponents control, then exiles those permanents"
+      applyCap ctx s!"{startS}, each player chooses {cntS} from among permanents your opponents control, then exiles those permanents"
   | .chooseLinkedObject source filter =>
     let noun := toOracleStr filter { ctx with plural := false, capitalize := false }
     applyCap ctx s!"choose {indefinite noun} {noun} exiled with {printObjRef ctx targets source anaphor0}"
@@ -1774,11 +1819,20 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
         let s := toOracleStr permPred { ctx with plural := false, capitalize := false }
         s!"{indefinite s} {s}"
     applyCap ctx s!"{whoS} may sacrifice {permS} of their choice or discard {cardS}"
+  | .schemeAction true =>
+    applyCap ctx "abandon this scheme"
+  | .schemeAction false =>
+    applyCap ctx "set that scheme in motion again"
+  | .putOnePerCardTypeFromHand src =>
+    applyCap ctx s!"for each card type among {printObjRef ctx targets src anaphor0}, you may put a permanent card of that type from your hand onto the battlefield"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
   match op with
   | .extraTurn who rule? loseAtEndStep =>
+    if who == .you && !loseAtEndStep && rule? == some (.player (.skipStep .you .untap)) then
+      applyCap ctx "take an extra turn after this one. Skip the untap step of that turn"
+    else
     let whoS := match who with | .you => "take" | p => s!"{printPlayerRef ctx targets p anaphor0} takes"
     let rS := match rule? with
       | some r => s!" ({printRuleMod ctx targets none r})"
@@ -1832,9 +1886,11 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
 private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : StackOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree toHandInstead =>
+  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree toHandInstead whileExiledMayCastFree =>
     let exS :=
-      if exileInstead && ifAnySpellMayCastFree then
+      if exileInstead && whileExiledMayCastFree then
+        ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled"
+      else if exileInstead && ifAnySpellMayCastFree then
         ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard, then you may cast it without paying its mana cost"
       else if exileInstead then
         ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard"
@@ -2228,7 +2284,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     let sS := printReplSpecCore h ctx targets spec anaphRepl
     let durS := toOracleStr dur { ctx with capitalize := false }
     let base0 :=
-      if durS.isEmpty || sS.contains durS || (dur == .untilEndOfTurn && sS.contains "this turn") then sS
+      if durS.isEmpty || sS.contains durS || (dur == .untilEndOfTurn && sS.contains "this turn") ||
+          (match spec with | .setSchemeMultiple _ => true | _ => false) then sS
       else if sS.startsWith "if " || (dur == .untilEndOfTurn && sS.contains ", where X is ") then s!"{durS}, {sS}"
       else s!"{sS} {durS}"
     let base := if redirChoosePfx.isEmpty then base0 else s!"{redirChoosePfx}{capitalizeAscii base0}"
@@ -2283,6 +2340,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"at the beginning of your next end step{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .stepEachBeginCombat then
       s!"at the beginning of the next combat this turn{interS}, {effS}"
+    else if spec.oneShot && spec.pattern == .stepEachUpkeep && spec.afterCurrentTurn && interS.isEmpty && effS == "draw a card" then
+      "draw a card at the beginning of the next turn's upkeep"
     else if spec.oneShot && spec.pattern == .stepEachUpkeep then
       s!"at the beginning of the next upkeep{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .stepYourUpkeep then
@@ -2328,8 +2387,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         let s1' := recPrint { ctx with capitalize := false } targets (.damage (.deal src2 (.targetSlot s1) amt2)) seen1
         s!"{s0'}. {capitalizeAscii s1'}"
     | [.player (.reveal who (.inZones { zones := #[.hand], owner := .ofPlayer who' } .anyObject) none),
-       .bind v1 (.player (.chooseObjects .you (.inZones { zones := #[.hand], owner := .ofPlayer who1 } p1) (.exact (.const 1)) false))
-         (.bind v2 (.player (.chooseObjects .you (.inZones { zones := #[.hand], owner := .ofPlayer who2 } p2) (.exact (.const 1)) false))
+       .bind v1 (.player (.chooseObjects .you (.inZones { zones := #[.hand], owner := .ofPlayer who1 } p1) (.exact (.const 1)) false false none))
+         (.bind v2 (.player (.chooseObjects .you (.inZones { zones := #[.hand], owner := .ofPlayer who2 } p2) (.exact (.const 1)) false false none))
            (.moveZone (.union #[.stepObjects v1', .stepObjects v2']) .graveyard .discard _))] =>
       if who == who' && who == who1 && who == who2 && v1 == v1' && v2 == v2' then
         let fmtCard (p : ObjectPred) : String :=
@@ -2355,6 +2414,36 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         | [] => ""
         | [p] => p
         | first :: rest => String.intercalate ". " (first :: rest.map capitalizeAscii)
+    | [.installEffect (.applyRule dur1 (.player (.cantCastSpells pf1 .anyObject none #[]))),
+       .installEffect (.applyRule dur2 (.player (.cantAttack pf2)))] =>
+      if dur1 == dur2 && pf1 == pf2 &&
+          (match pf1 with
+           | { relation := .anyPlayer, pred := .all #[.not (.matchesExpr .you), .not (.matchesExpr (.stepPlayers _))] } => true
+           | _ => false) then
+        let durS := toOracleStr dur1 { ctx with capitalize := false }
+        s!"{durS}, only you and the chosen player can cast spells and attack with creatures"
+      else
+        let s0' := recPrint { ctx with capitalize := false } targets (.installEffect (.applyRule dur1 (.player (.cantCastSpells pf1 .anyObject none #[])))) anaphor0
+        let s1' := recPrint { ctx with capitalize := false } targets (.installEffect (.applyRule dur2 (.player (.cantAttack pf2)))) anaphor0
+        s!"{s0'}. {capitalizeAscii s1'}"
+    | [s0Instr@(.forEach (.eachObject (.target sIdx)) vO (.optional (.controllerOf (.stepObjects vO1)) none (.moveZone (.stepObjects vO2) .exile .exile mEx) .noop 1)),
+       s1Instr@(.ifCond (.exists (.inZones .battlefield (.sameAs (.target sIdx2))))
+         (.player (.searchLibrary { searcher := .you, zones := .yourLibrary, filter := .hasType .land, count := .upTo (.aggregate .count .one (.inZones .battlefield (.sameAs (.target sIdx3)))), dest := .battlefield .controller, mods := mS, shuffle := true, .. })) .noop)] =>
+      if sIdx == sIdx2 && sIdx == sIdx3 && vO == vO1 && vO == vO2 && mEx == {} && mS == { tapped := true } then
+        "choose up to one target artifact or enchantment that player controls. For each permanent chosen this way, its controller may exile it. Then if one or more of the chosen permanents are still on the battlefield, you search your library for up to that many land cards, put them onto the battlefield tapped, then shuffle"
+      else
+        let s0' := recPrint { ctx with capitalize := false } targets s0Instr anaphor0
+        let seen1 := mergeSlots anaphor0 (instrMentionedSlots s0Instr)
+        let s1' := recPrint { ctx with capitalize := false } targets s1Instr seen1
+        s!"{s0'}. {capitalizeAscii s1'}"
+    | [proc1@(.player (.inspectLibrary { source := .revealUntil .you (.not (.hasType .land)) (.const 1) true, action := .moveAll .exile { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, .. }, .. }, rest := .leaveInPlace, .. })),
+       ifInstr@(.ifCond (.cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .land, .controlledBy { relation := .you, pred := .any }]))) (.const 6)) proc2 .noop)] =>
+      if proc1 == proc2 then
+        "exile cards from the top of your library until you exile a nonland card. You may cast that card without paying its mana cost. Then if you control six or more lands, repeat this process once"
+      else
+        let s0' := recPrint { ctx with capitalize := false } targets proc1 anaphor0
+        let s1' := recPrint { ctx with capitalize := false } targets ifInstr anaphor0
+        s!"{s0'}. {capitalizeAscii s1'}"
     | [.installEffect (.applyContinuous .untilEndOfTurn (.target s1) (.gainControl .you)),
        .permanent (.attach (.target s1') (.target s0) false),
        .installEffect (.createDelayedTrigger dt)] =>
@@ -2537,6 +2626,15 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         else
           let tS := renderScoped tTargets t anaphorAfterCond
           s!"if {condS}, {tS}"
+      | .cmp .lt (.aggregate .count .one (.inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .enchantment], .controlledBy { relation := .opponent, pred := .any }]))) (.const 4),
+        .create (.tokens .you (.const 4) (.predefined .treasure) m1),
+        .create (.tokens .you (.aggregate .count .one (.inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .enchantment], .controlledBy { relation := .opponent, pred := .any }]))) (.predefined .treasure) m2) =>
+        if m1 == {} && m2 == {} then
+          "create a number of Treasure tokens equal to the number of artifacts and enchantments your opponents control. If they control fewer than four artifacts and enchantments, create four Treasure tokens instead"
+        else
+          let tS := renderScoped tTargets t anaphorAfterCond
+          let eS := renderScoped targets e anaphorAfterCond
+          s!"if {condS}, {tS}. Otherwise, {eS}"
       | .cmp .gt (.stepMetric .controllerLifeLost _) (.const 0),
         .player (.drawCards .you (.stepMetric .controllerLifeLost _) false),
         .noop =>
@@ -2762,6 +2860,12 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         | .bind _ (.moveZone .triggerSubject .graveyard .sacrifice { choice? := some { count := .exact (.const 1), .. }, .. }) (.player (.inspectLibrary spec)) =>
           let inspS := printInspectLibrary { ctx with capitalize := false } targets spec
           s!"{whoS} may sacrifice one of them{timesS}. If {whoS} {doS}, {inspS}"
+        | .bind v step@(.player (.schemeAction true)) (.ifCond (.stepSucceeded v') cont .noop) =>
+          let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
+          let seen1 := mergeSlots seenWho (instrMentionedSlots step)
+          let rest := renderScopedOpt targets (if v == v' then cont else .ifCond (.stepSucceeded v') cont .noop) seen1
+          if rest.isEmpty then s!"{whoS} may {first}{timesS}"
+          else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
         | .bind _ step cont =>
           let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
           let seen1 := mergeSlots seenWho (instrMentionedSlots step)
@@ -2926,6 +3030,28 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           |>.replace "onto the battlefield" "onto the battlefield under their control"
         some (applyCap ctx s!"{tgtS} may each {searchS}")
       else none
+    | .eachPlayer .any false,
+      .player (.inspectLibrary { source := .revealUntil (.stepPlayers v1) (.isKind .permanentCard) (.const 1) false, action := .moveAll (.battlefield (.player (.stepPlayers v2))) m1, rest := .bottomRandom, chooser := .stepPlayers v3 }) =>
+      if v == v1 && v == v2 && v == v3 && m1 == {} then
+        some (applyCap ctx "each player reveals cards from the top of their library until they reveal a permanent card, puts it onto the battlefield, and puts the rest on the bottom of their library in a random order")
+      else none
+    | .eachPlayer .opponent false,
+      .moveZone (.bottomOfLibrary (.stepPlayers v1) (.const 1)) .exile .exile m1 =>
+      if v == v1 && m1 == { enterFaceDown := true } then
+        some (applyCap ctx "exile the bottom card of each opponent's library face down")
+      else none
+    | .eachPlayer pf false,
+      .moveZone (.inZones zs pred) (.battlefield (.player (.stepPlayers v2))) .put
+        { choice? := some { chooser := .player (.stepPlayers v3), count := .exact (.const 1), atRandom := false, revealFirst := false, filter? := none, groupConstraint? := none, extremeMetric? := none, invertSelection := false, unlessMatching? := none, onePerType := #[], .. }, tapped := false, .. } =>
+      if v == v2 && v == v3 && zs == .graveyardOf (.stepPlayers v) && (pf == .any || pf == .opponent) then
+        let whoS := if pf == .opponent then "each opponent" else "each player"
+        let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+        let cardS :=
+          if pred == .anyObject || pred == .isKind .card then "a card"
+          else if pS.endsWith " card" then s!"{indefinite pS} {pS}"
+          else s!"{indefinite pS} {pS} card"
+        some (applyCap ctx s!"{whoS} puts {cardS} from their graveyard onto the battlefield")
+      else none
     | .eachObject src,
       .damage (.fight (.stepObjects v1) .triggerSubject true) =>
       if v == v1 then
@@ -3008,7 +3134,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         some (applyCap ctx "each player who owns a spell you cast this way loses life equal to its mana value")
       else none
     | .eachObject (.inZones zs (.controlledBy { relation := .opponent, pred := .any })),
-      .unlessPays (.controllerOf (.stepObjects v')) cost (.stack (.counterStack (.stepObjects v'') false false none true false false)) =>
+      .unlessPays (.controllerOf (.stepObjects v')) cost (.stack (.counterStack (.stepObjects v'') false false none true false false false)) =>
       if zs == .stack && v == v' && v == v'' then
         some (applyCap ctx s!"for each spell and ability your opponents control, counter it unless its controller pays {cost.toInlinePhrase}")
       else none
@@ -3068,7 +3194,14 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       printScopedSemiCore h ctx targets body anaphor0
     | _, _ =>
       recPrint { ctx with capitalize := false } targets body anaphor0
-  applyCap ctx s!"{pref}, {bodyS}"
+  match iter with
+  | .repeatTimes (.const n) =>
+    if n >= 2 then
+      let more := n.toNat - 1
+      let moreS := if more == 1 then "once" else s!"{englishNumber more} more times"
+      applyCap ctx s!"{bodyS}. Repeat this process {moreS}"
+    else applyCap ctx s!"{pref}, {bodyS}"
+  | _ => applyCap ctx s!"{pref}, {bodyS}"
 
 partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec) (i : Instruction)
     (anaphor0 : Array Nat := #[]) : String :=
@@ -3146,7 +3279,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           let durS := toOracleStr dur { ctx with capitalize := false }
           some s!"{objS} becomes the color of your choice and gains hexproof from that color {durS}"
         else none
-      | .player (.chooseObjects .you (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])) (.exact (.const 2)) false),
+      | .player (.chooseObjects .you (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])) (.exact (.const 2)) false false none),
         .seq #[.player (.drawCards .you (.stepMetric .powerDiff v1) false),
                .installEffect (.applyContinuous .untilEndOfTurn (.stepObjects v2)
                  (.all #[.modifyPT (.stepMetric .powerDiff v3) (.stepMetric .powerDiff v4), .grantKeywords #[.simple .trample]]))] =>
@@ -3154,7 +3287,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           some "choose exactly two creatures you control. You draw X cards and the chosen creatures get +X/+X and gain trample until end of turn, where X is the difference between the chosen creatures' powers"
         else none
       | .moveZone (.topOfLibrary .you amt) .exile .exile m1,
-        .bind vCh (.player (.chooseObjects .you (.stepObjects vEx') (.exact (.const 1)) false))
+        .bind vCh (.player (.chooseObjects .you (.stepObjects vEx') (.exact (.const 1)) false false none))
           (.stack (.mayCastOrPlay (.stepObjects vCh') gpp)) =>
         if m1 == {} && v == vEx' && vCh == vCh' then
           let amtS := printVal ctx amt
@@ -3162,7 +3295,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           some s!"exile a number of cards from the top of your library equal to {amtS}, then choose a card exiled this way. {capitalizeAscii playS}"
         else none
       | .player (.proliferate .you (.const 1) none),
-        .bind vCh (.player (.chooseObjects .you (.filter (.stepObjects vP') (.controlledBy { relation := .you, pred := .any })) .anyNumber false))
+        .bind vCh (.player (.chooseObjects .you (.filter (.stepObjects vP') (.controlledBy { relation := .you, pred := .any })) .anyNumber false false none))
           (.permanent (.phaseOut (.stepObjects vCh') none)) =>
         if v == vP' && vCh == vCh' then
           some "proliferate, then choose any number of permanents you control that had a counter put on them this way. Those permanents phase out"
@@ -3190,7 +3323,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
             else none
           | _ => none
         else none
-      | .player (.chooseObjects (.chosenBy .you (.exact 1) .opponent) .costPaidObjects (.exact (.const 1)) false),
+      | .player (.chooseObjects (.chosenBy .you (.exact 1) .opponent) .costPaidObjects (.exact (.const 1)) false false none),
         .seq xs =>
         if hxs : xs.size >= 2 then
           match xs[0], xs[1] with
@@ -3240,6 +3373,72 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
             | _ => s!"{printVal ctx amt} damage"
           some s!"each opponent may sacrifice {permS} of their choice or discard a card. Then {ctx.selfRef} deals {amtS} to each opponent who didn't sacrifice a permanent or discard a card this way"
         else none
+      | .player (.manifestDread .you (.const 1)),
+        .seq #[.permanent (.modifyCounters (.put k1 v1 false) (.stepObjects sv1) none),
+               .permanent (.modifyCounters (.put k2 v2 false) (.stepObjects sv2) none)] =>
+        if v == sv1 && v == sv2 then
+          let fmtCtr (k : CounterKind) (val : ValueExpr) : String :=
+            match printCountInt val with
+            | some n => k.countersPhrase n
+            | none => s!"{printVal ctx val} {k.oracleName} counters"
+          some s!"manifest dread, then put {fmtCtr k1 v1} and {fmtCtr k2 v2} on that creature"
+        else none
+      | .moveZone (.topOfLibrary .you (.const 8)) .exile .exile mEx,
+        .seq #[.optional .you none (.moveZone (.filter (.stepObjects v1) (.hasType .land)) (.battlefield .controller) .put { choice? := some { chooser := .controller, count := .exact (.const 1), .. }, .. }) .noop 1,
+               .stack (.mayCastOrPlay (.stepObjects v2) { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, onePerNonlandCardType := true, .. })] =>
+        if v == v1 && v == v2 && mEx == {} then
+          some "exile the top eight cards of your library. You may put a land card from among them onto the battlefield. Until end of turn, for each nonland card type, you may cast a spell of that type from among the exiled cards without paying its mana cost"
+        else none
+      | .player (.chooseObjects .you (.inZones zs .anyObject) (.exact (.const 1)) false true none),
+        .ifCond (.exists (.filter (.stepObjects v1) (.hasType .creature)))
+          (.moveZone (.stepObjects v2) (.battlefield .controller) .put m1)
+          (.moveZone (.stepObjects v3) (.hand .controller) .put m2) =>
+        if v == v1 && v == v2 && v == v3 && zs == .graveyardOf .you && m1 == {} && m2 == {} then
+          some "choose a card at random in your graveyard. If it's a creature card, put it onto the battlefield. Otherwise, put it into your hand"
+        else none
+      | .player (.inspectLibrary { source := .topCards .you (.const 1) true, action := .none, rest := .leaveInPlace, .. }),
+        .bind vC (.stack (.mayCastOrPlay (.stepObjects v1) { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, lesserMvThanObj? := some .triggerSubject, .. }))
+          (.ifCond (.not (.stepSucceeded vC1)) (.moveZone (.stepObjects v2) (.hand .controller) .put mH) .noop) =>
+        if v == v1 && v == v2 && vC == vC1 && mH == {} then
+          some "reveal the top card of your library. You may cast it without paying its mana cost if it's a spell with lesser mana value. If you don't cast it, put it into your hand"
+        else none
+      | .optional .you none (.moveZone (.inZones .battlefield (.all #[.controlledBy { relation := .you, pred := .any }, .shares .cardType (.target sIdx)])) .graveyard .sacrifice { choice? := some { chooser := .controller, count := .exact (.const 1), .. }, .. }) .noop 1,
+        .ifCond (.stepSucceeded v1) (.moveZone (.target sIdx2) (.battlefield .controller) .put { exileIfWouldLeaveBattlefield := true, .. }) .noop =>
+        if v == v1 && sIdx == sIdx2 then
+          some "choose target permanent card in your graveyard. You may sacrifice a permanent that shares a card type with the chosen card. If you do, return the chosen card from your graveyard to the battlefield and it gains \"If this permanent would leave the battlefield, exile it instead of putting it anywhere else.\""
+        else none
+      | .player (.inspectLibrary { source := .topCards .you (.const 2) true, action := .moveAll (.hand .controller) mH _, rest := .leaveInPlace, .. }),
+        .ifCond (.exists (.filter (.stepObjects v1) (.not (.hasType .land)))) (.queueReflexiveTrigger { effect := { body := .damage (.deal .this (.targetSlot 0) (.aggregate .sum (.stat .manaValue) (.filter (.stepObjects v2) (.not (.hasType .land)))) _), .. }, .. }) .noop =>
+        if v == v1 && v == v2 && mH == {} then
+          some s!"reveal the top two cards of your library and put them into your hand. When you reveal one or more nonland cards this way, {ctx.selfRef} deals damage equal to their total mana value to any target"
+        else none
+      | .player (.chooseObjects .you (.inZones .battlefield (.all #[.not (.hasType .land), .not (.controlledBy { relation := .you, pred := .any })])) (.upTo (.const 3)) false false none),
+        .bind v2 (.player (.chooseObjects (.target _) (.stepObjects v1) (.exact (.const 1)) false false none))
+          (.installEffect (.applyContinuous .indefinite (.filter (.stepObjects v1') (.not (.sameAs (.stepVar v2')))) (.gainControl .you))) =>
+        if v == v1 && v == v1' && v2 == v2' then
+          some "choose up to three nonland permanents you don't control. Target opponent chooses one of those permanents. You gain control of the rest"
+        else none
+      | .forEach (.eachPlayer { relation := .opponent, pred := .metric .handSize .gt (.const 5) } false) vP
+          (.moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some { chooser := .player (.stepPlayers vP1), count := .exact (.binary .sub (.playerMetric .handSize (.stepPlayers vP2)) (.const 5)), .. }, .. }),
+        .ifCond (.cmp .lt (.stepMetric .movedCount v1) (.const 3)) (.player (.drawCards .you (.const 3) false)) .noop =>
+        if v == v1 && vP == vP1 && vP == vP2 && zs == .handOf (.stepPlayers vP) then
+          some "each opponent who has more than five cards in hand discards cards equal to the difference. Then if fewer than three cards were discarded this way, you draw three cards"
+        else none
+      | .forEach (.eachObject (.target _)) vO (.create (.tokens .you (.const 1) (.copyOf (.stepObjects vO1) #[]) m1)),
+        .ifCond (.cmp .lt (.stepMetric .createdCount v1) (.const 2))
+          (.create (.tokens .you (.binary .sub (.const 2) (.stepMetric .createdCount v2)) (.custom { name? := some "Scarecrow", .. }) m2)) .noop =>
+        if v == v1 && v == v2 && vO == vO1 && m1 == {} && m2 == {} then
+          some "choose up to two target creatures your opponents control. For each one, create a token that's a copy of it. If you created fewer than two tokens this way, create a number of 4/4 colorless Scarecrow artifact creature tokens with vigilance equal to the difference"
+        else none
+      | .forEach (.eachPlayer { relation := .anyPlayer, pred := .matchesExpr (.target _) } false) vP
+          (.bind vD (.moveZone (.inZones zs .anyObject) .graveyard .discard _)
+            (.ifCond (.playerPred (.stepPlayers vP1) (.isOpponentOf .you))
+              (.player (.drawCards (.stepPlayers vP2) (.binary .sub (.stepMetric .movedCount vD1) (.const 1)) false)) .noop)),
+        .ifCond (.exists (.filter (.stepObjects v1) (.ownedBy { relation := .you, pred := .any })))
+          (.player (.drawCards .you (.const 7) false)) .noop =>
+        if v == v1 && vP == vP1 && vP == vP2 && vD == vD1 && zs == .handOf (.stepPlayers vP) then
+          some "any number of target players each discard their hands. Each opponent draws cards equal to the number of cards that player discarded minus one. Then if you discarded a card this way, draw seven cards"
+        else none
       | _, _ => none
     match revealChooseMove? with
     | some s => applyCap ctx s
@@ -3257,7 +3456,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     let payerS := printPlayerRef ctx targets payer anaphor0
     let powerSink? : Option String :=
       match ifUnpaid with
-      | .seq #[.stack (.counterStack (.target 0) false false none _ false false),
+      | .seq #[.stack (.counterStack (.target 0) false false none _ false false false),
                .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .land, .isKind .hasManaAbility, .controlledBy (.ofExpr p1)])) true),
                .player (.emptyManaPool p2)] =>
         if p1 == payer && p2 == payer then
@@ -3268,7 +3467,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       | _ => none
     let exileCounter? : Option String :=
       match ifUnpaid with
-      | .stack (.counterStack obj true false none false false false) =>
+      | .stack (.counterStack obj true false none false false false false) =>
         let subjS := printObjRef ctx targets obj anaphor0
         let cStr := cost.toInlinePhrase
         let payS :=
@@ -3316,13 +3515,17 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         else
           let cStr := cost.toInlinePhrase
           let payS :=
-            if cStr.startsWith "{" then
-              s!"{if payer == .you then "pay" else "pays"} {cStr}"
-            else if payer == .you then lowerFirstAscii cStr
-            else
-              let lowC := lowerFirstAscii cStr
-              if lowC.startsWith "pay " then s!"pays {(lowC.drop 4).copy}"
-              else s!"pays {cost.toNotation}"
+            match cost.items.toList with
+            | [.sacrifice (.count (.const 1)) (.filter (.sameAs (.target _)))] =>
+              if payer == PlayerExpr.you then "sacrifice it" else "sacrifices it"
+            | _ =>
+              if cStr.startsWith "{" then
+                s!"{if payer == PlayerExpr.you then "pay" else "pays"} {cStr}"
+              else if payer == PlayerExpr.you then lowerFirstAscii cStr
+              else
+                let lowC := lowerFirstAscii cStr
+                if lowC.startsWith "pay " then s!"pays {(lowC.drop 4).copy}"
+                else s!"pays {cost.toNotation}"
           s!"{uS} unless {payerS} {payS}"
       applyCap ctx base
   | .chooseModes spec =>
@@ -3385,6 +3588,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
             let prevS := recPrint { ctx with capitalize := false } targets prev anaphor0
             let condS := toOracleStr c1 { ctx with capitalize := false }
             some s!"{prevS}. If {condS}, draw a card and repeat this process"
+        else none
+      | c1, .bind vB prev (.ifCond c2 extraAct .noop) =>
+        if vB == vLoop && c1 == c2 && !optional then
+          let prevS := recPrint { ctx with capitalize := false } targets prev anaphor0
+          let condS := toOracleStr c1 { ctx with capitalize := false }
+          let extraS := recPrint { ctx with capitalize := false } targets extraAct anaphor0
+          some s!"{prevS}. If {condS}, {extraS} and repeat this process"
         else none
       | .cmp .ge (.stepMetric .clashWon vc) (.const 1), .seq xs =>
         if hxs : xs.size >= 2 then
