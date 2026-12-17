@@ -1,6 +1,6 @@
-# Comprehensive Rules Support Matrix (`Mtg.Engine`)
+# Comprehensive Rules Support Index (`Mtg.Engine`)
 
-Rule-by-rule documentation of how well `Mtg.Engine` supports the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (`MagicCompRules 20261106.txt`, pinned in [`Rules.effectiveDate`](../Mtg/Engine/Rules.lean)) and which Lean modules and declarations implement each rule.
+Support-status legend and section index for `Mtg.Engine`'s rule-by-rule audit of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (`MagicCompRules 20261106.txt`, pinned in [`Rules.effectiveDate`](../Mtg/Engine/Rules.lean)). Rule-by-rule support statuses, implementation notes, known gaps, formal-proof scope, and Lean module/declaration cross-references live in the section documents linked under [`docs/comprehensive-rules/`](./comprehensive-rules/).
 
 See [`architecture.md`](./architecture.md) for the high-level system overview (including [non-goals](./architecture.md#non-goals-unmodeled-cr-subsystems)), [`card-and-ability-model.md`](./card-and-ability-model.md) for the `Mtg.Engine.Card` AST, [`oracle-parser.md`](./oracle-parser.md) for the five-stage compositional Oracle parser, [`event-architecture.md`](./event-architecture.md) for the event journal and turn/SBA pipelines, [`game-evaluation.md`](./game-evaluation.md) for runtime evaluation and CR 613 layers, and [`function-contracts.md`](./function-contracts.md) for formal pre-conditions and proof suites.
 

@@ -147,10 +147,18 @@ player view. With `--interactive`, that player is the first named player; with
   in [`supportedCatalogCards`](Mtg/Engine/Catalog/Supported.lean) (summarized
   in [`docs/architecture.md`](docs/architecture.md#core-design-principles)),
   alongside named tokens, conjured cards, copy cards, and meld cards in
-  [`NamedCards.lean`](Mtg/Engine/Card/NamedCards.lean). Every catalog card is
-  parsed from official Gatherer Oracle text, round-trip verified by
-  `lake exe oracle-roundtrip`, and covered by official Gatherer Oracle ruling
-  suites via [`Mtg/Engine/OracleRulings.lean`](Mtg/Engine/OracleRulings.lean).
+  [`NamedCards.lean`](Mtg/Engine/Card/NamedCards.lean). Every card in
+  `supportedCatalogCards` (plus `NamedConjuredCard.all`, `NamedCopyCard.all`,
+  and `NamedMeldCard.all`) is parsed from official Gatherer Oracle text and
+  verified for structural `BEq CardDef` round-trip by
+  `lake exe oracle-roundtrip`. Official Gatherer Oracle rulings recorded in
+  [`OracleData.lean`](Mtg/Engine/OracleData.lean) are tested via
+  [`Mtg/Engine/OracleRulings.lean`](Mtg/Engine/OracleRulings.lean), and
+  [`checkSetRulingsCoverage`](Mtg/OracleRoundtrip.lean) verifies that recorded
+  set rulings land in their corresponding set catalogs and (for standard sets
+  outside MSH/FRA/FRC, with EB2 having no published Gatherer rulings) match
+  expected ruled-card and association counts, leaving the core slice and Hobbit
+  sets outside that check.
 - **Console demo & scripted replays**: Two-player and multiplayer heuristic or
   interactive play via `lake exe mtg-demo` (see [Demo](#demo)), checked
   against scripted sessions under `examples/`.
