@@ -24,6 +24,7 @@ Write documentation so routine code edits do not force mechanical doc updates. T
   - Reference sections of other Markdown documents by file path and heading anchor (for example, `` [`architecture.md`](./architecture.md#non-goals-unmodeled-cr-subsystems) ``).
 - **No volatile exact counts**: Do not record exact counts that routinely drift as code or data evolves—such as file or directory line counts, file/module counts, constructor or field counts, `#guard`/test counts, or total catalog/ruling/example counts.
   - State durable design invariants, bounds, or rule-defined quantities instead (for example, "`< 100` constructors vs. Lean 4's `LeanMaxCtorTag = 243`", "the four CR 113.3a–d ability categories", "CR 613 Layers 1–7d", or "all cards in `supportedCatalogCards`").
+- **Single source of truth for Comprehensive Rules coverage**: Record rule-by-rule support status, implementation notes, known gaps, formal-proof scope, and code cross-references only in the section subdocuments under `docs/comprehensive-rules/`. Keep [`docs/comprehensive-rules.md`](docs/comprehensive-rules.md) as the support-status legend and section index without duplicating summaries, statuses, module lists, or gap lists from its subdocuments, and do not duplicate Comprehensive Rules coverage in [`README.md`](README.md).
 
 ## Acyclic Lean modules (no `@[extern]` / `@[export]` forward hooks)
 
