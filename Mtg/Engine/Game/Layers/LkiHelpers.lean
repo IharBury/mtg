@@ -293,31 +293,54 @@ def opponentsDealtCombatDamageThisTurn (g : Game) (p : PlayerId) : Nat :=
       | _ => acc) lo hi
   seen.size
 
-/-- Distinct opponents (including ones who later left the game) that `p` declared
-at least one attacker directly against during the current combat phase (CR 702.121a Melee).
-Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
-def opponentsAttackedThisCombat (g : Game) (p : PlayerId) : Nat := Id.run do
-  let mut seen : Array PlayerId := #[]
-  for h : rev in [0:g.events.size] do
-    have hrev : rev < g.events.size := h.upper
-    let i := g.events.size - 1 - rev
-    let e := g.events[i]'(by omega)
-    if e.turn != g.turnNumber then break
+/-- True when event `e` terminates the backward combat-phase scan used by
+`opponentsAttackedThisCombat` (a turn mismatch or a combat-phase, beginning-of-combat,
+or turn boundary). -/
+def isMeleeCombatScanBoundary (turnNumber : Nat) (e : GameEvent) : Bool :=
+  if e.turn != turnNumber then true
+  else
     match e.change with
     | .rules (.turn (.phaseBegan .combat))
     | .rules (.turn (.phaseEnded .combat))
     | .rules (.turn (.stepBegan .beginningOfCombat _))
-    | .rules (.turn (.turnBegan _ _)) => break
-    | .rules (.combat (.attackersDeclared attackerP decls)) =>
-      if attackerP == p then
-        for (_, tgt) in decls do
-          match tgt with
-          | .player d =>
-            if d != p && !g.areTeammates p d && !seen.contains d then
-              seen := seen.push d
-          | _ => pure ()
-    | _ => pure ()
-  return seen.size
+    | .rules (.turn (.turnBegan _ _)) => true
+    | _ => false
+
+/-- Accumulate distinct opponents directly attacked by `p` in one `attackersDeclared`
+declaration array into `seen` (CR 702.121a Melee). Excludes self, teammates, and
+non-player attack targets (planeswalkers and battles). -/
+def collectDeclaredAttackedOpponents (g : Game) (p : PlayerId)
+    (decls : Array (EventObject × AttackTarget)) (seen : Array PlayerId) : Array PlayerId :=
+  decls.foldl (fun acc (_, tgt) =>
+    match tgt with
+    | .player d =>
+      if d != p && !g.areTeammates p d && !acc.contains d then
+        acc.push d
+      else acc
+    | _ => acc) seen
+
+/-- Tail-recursive backward event scanner for `opponentsAttackedThisCombat` over
+`g.events[0..n)`. -/
+def opponentsAttackedThisCombatGo (g : Game) (p : PlayerId) :
+    (n : Nat) → n ≤ g.events.size → Array PlayerId → Array PlayerId
+  | 0, _, seen => seen
+  | k + 1, hle, seen =>
+    let hk : k < g.events.size := Nat.lt_of_lt_of_le (Nat.lt_succ_self k) hle
+    let e := g.events[k]'hk
+    if isMeleeCombatScanBoundary g.turnNumber e then seen
+    else
+      let seen' :=
+        match e.change with
+        | .rules (.combat (.attackersDeclared attackerP decls)) =>
+          if attackerP == p then collectDeclaredAttackedOpponents g p decls seen else seen
+        | _ => seen
+      opponentsAttackedThisCombatGo g p k (Nat.le_of_lt hk) seen'
+
+/-- Distinct opponents (including ones who later left the game) that `p` declared
+at least one attacker directly against during the current combat phase (CR 702.121a Melee).
+Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
+def opponentsAttackedThisCombat (g : Game) (p : PlayerId) : Nat :=
+  (opponentsAttackedThisCombatGo g p g.events.size (Nat.le_refl _) #[]).size
 
 /-- True when `attacker` (or a teammate) declared at least one attacker directly
 against `victim` during `attacker`'s most recent finished turn (CR 508.1 / 805.2).

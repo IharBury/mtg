@@ -87,6 +87,8 @@ import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesJumpStartLayer6
 import Mtg.Engine.Proofs.RulesJumpStart
 import Mtg.Engine.Proofs.RulesLivingMetal
+import Mtg.Engine.Proofs.RulesMeleeLayer6
+import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
 import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous
@@ -104,6 +106,7 @@ import Mtg.Engine.Proofs.RulesShroud
 import Mtg.Engine.Proofs.RulesSkulk
 import Mtg.Engine.Proofs.RulesSplitSecondLayer6
 import Mtg.Engine.Proofs.RulesSplitSecond
+import Mtg.Engine.Proofs.RulesSurge
 import Mtg.Engine.Proofs.RulesSuspectCore
 import Mtg.Engine.Proofs.RulesSuspect
 import Mtg.Engine.Proofs.RulesTrainingLayer6

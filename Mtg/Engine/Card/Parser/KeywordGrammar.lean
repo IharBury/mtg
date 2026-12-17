@@ -207,6 +207,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("dash", KeywordAbility.dash),
       ("spectacle", KeywordAbility.spectacle),
       ("freerunning", KeywordAbility.freerunning),
+      ("surge", KeywordAbility.surge),
       ("transfigure", KeywordAbility.transfigure),
       ("transmute", KeywordAbility.transmute),
       ("scavenge", KeywordAbility.scavenge),

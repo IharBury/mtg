@@ -32,6 +32,7 @@ import Mtg.Engine.Tests.Bloomburrow
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal
+import Mtg.Engine.Tests.Surge
 
 /-!
 # Engine Test Fixtures

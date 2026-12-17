@@ -79,6 +79,7 @@ inductive AlternativeCastChoice where
   | dash
   | spectacle
   | freerunning
+  | surge
   | emerge
   | disturb
 deriving DecidableEq, Inhabited, BEq
@@ -414,6 +415,10 @@ structure ProposedSpell where
   freerunningAnnounced : Bool := false
   /-- Available Freerunning `CostSpec` options when multiple freerunning abilities apply (CR 702.173a / 601.2b). -/
   freerunningCostOptions : Array CostSpec := #[]
+  /-- Surge alternative cost has been announced (chosen or declined, CR 702.117a). -/
+  surgeAnnounced : Bool := false
+  /-- Available Surge `CostSpec` options when multiple surge abilities apply (CR 702.117a / 601.2b). -/
+  surgeCostOptions : Array CostSpec := #[]
   /-- Next symbol index in `cost.symbols` to inspect for colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth). -/
   lifeSubCursor : Nat := 0
   /-- If this cast becomes a creature entering the battlefield, grant haste and an end-step sacrifice trigger (Strago and Relm). -/

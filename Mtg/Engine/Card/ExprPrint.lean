@@ -1388,6 +1388,10 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that spell's freerunning cost was paid"
     | _ => "this spell's freerunning cost was paid"
+  | .surgePaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's surge cost was paid"
+    | _ => "this spell's surge cost was paid"
   | .jumpStartPaid obj =>
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that spell was cast using its jump-start ability"

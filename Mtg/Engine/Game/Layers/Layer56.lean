@@ -242,6 +242,14 @@ def hasFreerunning (g : Game) (o : GameObject) : Bool :=
 def freerunningCosts (g : Game) (o : GameObject) : Array CostSpec :=
   KeywordAbility.freerunningCosts (g.currentKeywords o)
 
+/-- True when `o` currently has any Surge keyword ability in Layer 6 (CR 702.117a). -/
+def hasSurge (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasSurge (g.currentKeywords o)
+
+/-- All `Surge [cost]` entries currently on `o` in Layer 6 (CR 702.117a). -/
+def surgeCosts (g : Game) (o : GameObject) : Array CostSpec :=
+  KeywordAbility.surgeCosts (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and

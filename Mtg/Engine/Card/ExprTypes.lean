@@ -1066,6 +1066,7 @@ inductive ParamKeywordTag where
   | disturb
   | splice
   | freerunning
+  | surge
   | levelUp
   | scavenge
   | offspring
@@ -1139,6 +1140,7 @@ def oracleName : ParamKeywordTag → String
   | .disturb => "disturb"
   | .splice => "splice"
   | .freerunning => "freerunning"
+  | .surge => "surge"
   | .levelUp => "level up"
   | .scavenge => "scavenge"
   | .offspring => "offspring"
@@ -1210,6 +1212,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "disturb" => some .disturb
   | "splice" => some .splice
   | "freerunning" => some .freerunning
+  | "surge" => some .surge
   | "level up" => some .levelUp
   | "scavenge" => some .scavenge
   | "offspring" => some .offspring
@@ -1315,6 +1318,7 @@ inductive CastContextPred where
   | dashPaid (obj : ObjectRef := .this)
   | harmonizePaid (obj : ObjectRef := .this)
   | freerunningPaid (obj : ObjectRef := .this)
+  | surgePaid (obj : ObjectRef := .this)
   | jumpStartPaid (obj : ObjectRef := .this)
   | offspringPaid (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
@@ -1348,6 +1352,7 @@ def objRef : CastContextPred → ObjectRef
   | .dashPaid obj => obj
   | .harmonizePaid obj => obj
   | .freerunningPaid obj => obj
+  | .surgePaid obj => obj
   | .jumpStartPaid obj => obj
   | .offspringPaid obj => obj
   | .cleaveBracketRemoved _ obj => obj
@@ -1377,6 +1382,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .dashPaid obj => .dashPaid (f obj)
   | .harmonizePaid obj => .harmonizePaid (f obj)
   | .freerunningPaid obj => .freerunningPaid (f obj)
+  | .surgePaid obj => .surgePaid (f obj)
   | .jumpStartPaid obj => .jumpStartPaid (f obj)
   | .offspringPaid obj => .offspringPaid (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)

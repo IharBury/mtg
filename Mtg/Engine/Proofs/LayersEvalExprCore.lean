@@ -42,6 +42,34 @@ theorem evalValueWith_playerMetric_opponentsCount_you (ops : CharacteristicOps) 
     unfold evalPlayerMetricSingleWith
     simp [hst]
 
+/-- CR 702.121a / CR 109.5: Evaluating `ValueExpr.playerMetric .opponentsAttackedThisCombat .you`
+without a look-back state override yields `Int.ofNat (g.opponentsAttackedThisCombat env.controller)`
+when `env.controller` is still in the game, and `0` otherwise, independently of `ops`. -/
+theorem evalValueWith_playerMetric_opponentsAttackedThisCombat_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (hlb : env.lookBackState? = none) :
+    evalValueWith ops g env (.playerMetric .opponentsAttackedThisCombat .you) =
+      if g.stillInGame env.controller then Int.ofNat (g.opponentsAttackedThisCombat env.controller)
+      else 0 := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change (evalPlayerFuel ops g env .you 4095).foldl
+      (fun acc p => acc + evalPlayerMetricSingleWith ops g env .opponentsAttackedThisCombat p) 0 = _
+  rw [evalPlayerFuel.eq_def]
+  change (evalPlayerLeaf ops g env (boardState g env) .you).foldl
+      (fun acc p => acc + evalPlayerMetricSingleWith ops g env .opponentsAttackedThisCombat p) 0 = _
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [hst]
+  unfold evalPlayerLeaf
+  dsimp only
+  cases hlive : g.stillInGame env.controller with
+  | false => rfl
+  | true =>
+    simp only [↓reduceIte]
+    rw [← Array.foldl_toList]
+    simp only [List.foldl_cons, List.foldl_nil, Int.zero_add]
+    unfold evalPlayerMetricSingleWith
+    simp [hst]
+
 /-- CR 702.41a: Evaluating `ValueExpr.aggregate .count .one objExpr` always produces a
 non-negative integer count `Int.ofNat n`. -/
 theorem evalValueWith_aggregate_count_nonneg (ops : CharacteristicOps) (g : Game)

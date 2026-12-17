@@ -308,6 +308,9 @@ inductive KeywordAbility where
   player was dealt combat damage this turn by a creature that, at the time it dealt that damage,
   was an Assassin creature or a commander under your control. -/
   | freerunning (cost : CostSpec)
+  /-- Surge `[cost]` (CR 702.117a): stack static alternative casting cost payable if you or one of
+  your teammates has cast another spell this turn. -/
+  | surge (cost : CostSpec)
   /-- Reinforce `count?`—`[cost]` (CR 702.77a–b; `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`,
   e.g. Swell of Courage): `"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`
   Functions only while the card is in a player's hand, while continuing to exist as an activated ability
@@ -525,6 +528,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .disturb _, .param .disturb => true
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
+  | .surge _, .param .surge => true
   | .levelUp _, .param .levelUp => true
   | .scavenge _, .param .scavenge => true
   | .offspring _, .param .offspring => true
@@ -643,6 +647,7 @@ def displayOrder : KeywordAbility → Nat
   | .freerunning _ => 170
   | .levelUp _ => 171
   | .scavenge _ => 172
+  | .surge _ => 173
   | .offspring _ => 174
   | .playtest p => 250 + p.displayOffset
 
@@ -884,6 +889,14 @@ def freerunningCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasFreerunning (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .freerunning _ => true | _ => false
 
+/-- All surge `CostSpec`s in `ks` (CR 702.117a). -/
+def surgeCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .surge c => some c | _ => none
+
+/-- True when `ks` contains any Surge keyword ability (CR 702.117a). -/
+def hasSurge (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .surge _ => true | _ => false
+
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -1074,6 +1087,7 @@ def scavenge (cost : CostSpec) : KeywordAbility := .scavenge cost
 def offspring (cost : CostSpec) : KeywordAbility := .offspring cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
+def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 
