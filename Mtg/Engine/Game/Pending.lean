@@ -754,6 +754,8 @@ inductive OptionChoiceKind where
   | spectacleCost (options : Array CostSpec)
   /-- CR 702.173a / 601.2b: choose which freerunning cost to pay when a card has multiple freerunning costs. -/
   | freerunningCost (options : Array CostSpec)
+  /-- CR 702.117a / 601.2b: choose which surge cost to pay when a card has multiple surge costs. -/
+  | surgeCost (options : Array CostSpec)
   /-- CR 601.2b / 118.9a: choose which graveyard permission/cost to apply when multiple permissions overlap. -/
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/

@@ -796,6 +796,46 @@ theorem expand_freerunning (c : CostSpec) :
     (KeywordAbility.expand (.freerunning c)).spellInstructions = #[] :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Keyword-tag matching and canonical Oracle name for `Surge [cost]`
+(CR 702.117a: `"with surge"` / `"without surge"`). -/
+theorem matchesTag_surge (c : CostSpec) :
+    (KeywordAbility.surge c).matchesTag (.param .surge) = true ∧
+    ParamKeywordTag.surge.oracleName = "surge" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.surge` uses rank `173`, strictly above `scavenge` (`172`), `freerunning`
+(`170`), `spectacle` (`160`), and every `CountedKeyword` rank (`118 + offset < 150`). -/
+theorem surge_displayOrder_disjoint (m : Nat) (c c' : CostSpec)
+    (k : CountedKeyword) :
+    (KeywordAbility.surge c).displayOrder = 173 ∧
+    (KeywordAbility.scavenge c').displayOrder < (KeywordAbility.surge c).displayOrder ∧
+    (KeywordAbility.freerunning c').displayOrder < (KeywordAbility.surge c).displayOrder ∧
+    (KeywordAbility.spectacle c').displayOrder < (KeywordAbility.surge c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.surge c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Surge [cost]`. -/
+theorem grantedKeyword?_ne_surge (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.surge c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.surge c) rfl
+
+/-- CR 702.117a: `Surge [cost]` expands purely to a single stack alternative casting cost
+(with no static, triggered, activated, special-action, additional-cost, or spell-instruction
+components) and its `KeywordAbility.expand` alternative cost carries `cost` and `.surge`. -/
+theorem expand_surge (c : CostSpec) :
+    (KeywordAbility.expand (.surge c)).alternativeCosts.size = 1 ∧
+    (KeywordAbility.expand (.surge c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.surge c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.surge c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.surge c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.surge c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.surge c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl

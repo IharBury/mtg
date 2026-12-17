@@ -821,5 +821,28 @@ def dealtCombatDamageToPlayerByAssassinOrCommanderThisTurn
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
   anyTurnRange events turn (satisfiesFreerunningOnEvent p) lo hi
 
+/-- True when event `e` is a `CastEvent.spellCast` cast by a member of `team` for a spell
+other than `excludeSpellId?` (CR 702.117a / 102.2 / 102.3 / 810.5). Excludes uncast stack
+copies (CR 707.10), land plays (CR 305.1), and activated abilities. -/
+def satisfiesSurgeOnEvent (team : Array PlayerId)
+    (excludeSpellId? : Option ObjectId := none) (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.cast (.spellCast spellSnap caster _)) =>
+    team.contains caster &&
+      match excludeSpellId? with
+      | some ex => spellSnap.id != some ex
+      | none => true
+  | _ => false
+
+/-- Whether any player in `team` cast another spell on `turn` in `events`
+(CR 702.117a / 102.2 / 102.3 / 800.4i / 810.5). Counts spells cast by `team` that resolved,
+were countered, fizzled, or are still on the stack, as well as spells cast by a teammate who
+later left the game during `turn`, while excluding opponents' spells, prior-turn spells, uncast
+stack copies (CR 707.10), land plays (CR 305.1), activated abilities, and `excludeSpellId?`. -/
+def teamCastAnotherSpellThisTurn (events : Array GameEvent) (turn : Nat)
+    (team : Array PlayerId) (excludeSpellId? : Option ObjectId := none)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (satisfiesSurgeOnEvent team excludeSpellId?) lo hi
+
 end GameEvent
 end Mtg.Engine

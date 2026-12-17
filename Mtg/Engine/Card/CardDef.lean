@@ -231,6 +231,14 @@ def freerunningCosts (c : CardDef) : Array CostSpec :=
 def hasFreerunning (c : CardDef) : Bool :=
   KeywordAbility.hasFreerunning c.keywords
 
+/-- All printed Surge `CostSpec`s on `c` (CR 702.117a). -/
+def surgeCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.surgeCosts c.keywords
+
+/-- True when `c` has any printed Surge keyword ability (CR 702.117a). -/
+def hasSurge (c : CardDef) : Bool :=
+  KeywordAbility.hasSurge c.keywords
+
 /-- Printed Teamwork power threshold, if any (CR 702.194). -/
 def teamwork (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .teamwork n => some n | _ => none

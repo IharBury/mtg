@@ -284,6 +284,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.freerunningAnnounced true, .freerunningCostOptions #[]]
+  | .surge =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.surgeAnnounced true, .surgeCostOptions #[]]
   | .emerge =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
@@ -633,6 +637,64 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       #[.chosenAltCast (some .freerunning), .freerunningAnnounced true, .freerunningCostOptions freerunningCosts,
         .altCostAnnounced true, .alternativeCost true]
 
+@[noinline] private def applySurgeToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  if !g.surgeConditionMet prop.caster (some prop.spellId) then
+    throw "Neither you nor a teammate has cast another spell this turn (CR 702.117a)"
+  let surgeCosts := g.proposalSurgeCosts prop spell rawFace
+  if surgeCosts.isEmpty then
+    if (spellSurgeCosts kwFace).isEmpty then
+      throw "That spell has no surge cost"
+    else
+      checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its surge cost"
+      return g
+  if surgeCosts.size == 1 then
+    let some cs := surgeCosts[0]? | throw "That spell has no surge cost"
+    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let nextChosenX? :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+    let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its surge cost"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.surge]))
+    let g :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
+    let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
+    let newPayLife := altLife + prop.entwinePayLife
+    let newWbCap := prop.waterbendGenericCap + altWb
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .surge
+        surgeAnnounced := true
+        surgeCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        waterbendActive := prop.waterbendActive || altWb > 0
+        waterbendGenericCap := newWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    let wbChanges : Array ProposalChange :=
+      if altWb > 0 then #[.waterbendActive true, .waterbendGenericCap newWbCap] else #[]
+    return g.changeProposals
+      (#[.chosenAltCast (some .surge), .surgeAnnounced true, .surgeCostOptions #[],
+        .altCostAnnounced true, .altCostSpec (some cs),
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+  else
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.surge]))
+    return g.changeProposals
+      #[.chosenAltCast (some .surge), .surgeAnnounced true, .surgeCostOptions surgeCosts,
+        .altCostAnnounced true, .alternativeCost true]
+
 @[noinline] private def applyEscapeToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
   let escCosts := g.playableEscapeCosts prop.caster prop.original rawFace
@@ -837,6 +899,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .dash => applyDashToProposed g prop spell rawFace kwFace
   | .spectacle => applySpectacleToProposed g prop spell rawFace kwFace
   | .freerunning => applyFreerunningToProposed g prop spell rawFace kwFace
+  | .surge => applySurgeToProposed g prop spell rawFace kwFace
   | .emerge =>
     let opts := g.proposalEmergeCosts prop spell rawFace
     if opts.isEmpty then

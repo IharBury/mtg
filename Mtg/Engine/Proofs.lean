@@ -106,6 +106,7 @@ import Mtg.Engine.Proofs.RulesShroud
 import Mtg.Engine.Proofs.RulesSkulk
 import Mtg.Engine.Proofs.RulesSplitSecondLayer6
 import Mtg.Engine.Proofs.RulesSplitSecond
+import Mtg.Engine.Proofs.RulesSurge
 import Mtg.Engine.Proofs.RulesSuspectCore
 import Mtg.Engine.Proofs.RulesSuspect
 import Mtg.Engine.Proofs.RulesTrainingLayer6
