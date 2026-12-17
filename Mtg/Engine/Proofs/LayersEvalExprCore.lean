@@ -641,6 +641,21 @@ theorem evalObjectPredWith_hasDesignation_suspected (ops : CharacteristicOps) (g
   unfold evalObjectPredLeaf viewHasDesignation
   cases v <;> rfl
 
+/-- CR 702.112b: Evaluating `ObjectPred.hasDesignation .renowned` reads the permanent's
+`status.renowned` flag on live objects and `eo.renowned` on LKI snapshots, letting the renown
+ability and other spells and abilities identify renowned permanents. -/
+theorem evalObjectPredWith_hasDesignation_renowned (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (v : ObjectView) (hoist : HoistedPredCtx := {}) :
+    evalObjectPredWith ops g env v (.hasDesignation .renowned) hoist =
+      match v with
+      | .live o => o.status.renowned
+      | .lki eo => eo.renowned := by
+  unfold evalObjectPredWith defaultEvalFuel
+  rw [evalObjectPredFuel.eq_def]
+  change evalObjectPredLeaf ops g env (boardState g env) v hoist (.hasDesignation .renowned) = _
+  unfold evalObjectPredLeaf viewHasDesignation
+  cases v <;> rfl
+
 /-- Evaluating `ObjectExpr.this` under `evalObjectsWith` delegates directly to
 `resolveRefViewsWith ops g env .this`. -/
 theorem evalObjectsWith_this (ops : CharacteristicOps) (g : Game) (env : EvalEnv) :

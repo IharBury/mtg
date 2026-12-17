@@ -1,13 +1,15 @@
 import Mtg.Engine.Game.Layers.Layer6
 
 /-!
-# CR 613.1f Layer 6 Clean-Board & Harness Non-Ability Proofs (`Mtg.Engine.Proofs.LayersLayer6Clean`)
+# CR 613.1f Layer 6 Clean-Board, Harness & Renown Non-Ability Proofs (`Mtg.Engine.Proofs.LayersLayer6Clean`)
 
 Non-precompiled Tier-B proof suite moved out of precompiled `Mtg/Engine/Game/Layers/Layer6.lean`
 so `Mtg.Engine.GameCore` stays free of heavy proof elaboration while preserving all clean-board
 non-battlefield Layer-6 lemmas (`evalLayer6Aux_nonBattlefield_clean_faceDown`,
-`evalLayer6Aux_nonBattlefield_clean_faceUp_keywords`) and CR 701.64b harness independence lemmas
-(`evalLayer6LkiSnapshot_harnessed_indep`, `evalLayer6Aux_clean_harnessed_indep`).
+`evalLayer6Aux_nonBattlefield_clean_faceUp_keywords`), CR 701.64b harness independence lemmas
+(`evalLayer6LkiSnapshot_harnessed_indep`, `evalLayer6Aux_clean_harnessed_indep`), and CR 702.112b
+renown copiable-value and Layer-6 non-ability independence lemmas (`copiableValues_renowned_indep`,
+`evalLayer6LkiSnapshot_renowned_indep`, `evalLayer6Aux_clean_renowned_indep`).
 -/
 
 namespace Mtg.Engine
@@ -422,6 +424,193 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
         | _ => rfl
       have hts : g.objectEntryTimestamp o' = g.objectEntryTimestamp o :=
         objectEntryTimestamp_harnessed_indep_l6 g o b
+      have hfinApplied :
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o'
+            (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).oTcs
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).intrinsicLandMana
+            (some (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) =
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o
+            (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).oTcs
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).intrinsicLandMana
+            (some (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) :=
+        funext (hfin _ _ _ _)
+      have hroomTs : ∀ ts idx, roomStaticTsAt g o' ts idx = roomStaticTsAt g o ts idx := fun ts idx => by
+        simp only [roomStaticTsAt, doorUnlockTimestamp, hcvEq, hts, o']
+      simp only [hfinApplied, happ, hres, hts, hcvEq, hroomTs]
+      rfl
+  cases fuel with
+  | zero => exact hstep none
+  | succ fuel' => exact hstep _
+
+/-! ### Composable Renown Copiable-Value & Layer-6 Non-Ability Lemmas (CR 702.112b) -/
+
+private theorem objectEntryTimestamp_renowned_indep_l6 (g : Game) (o : GameObject) (b : Bool) :
+    g.objectEntryTimestamp { o with status := { o.status with renowned := b } } =
+      g.objectEntryTimestamp o := by
+  unfold objectEntryTimestamp
+  cases o.isLkiSnapshot
+  · cases g.findObject? o.id <;> rfl
+  · trivial
+
+/-- CR 702.112b / CR 613.2a / CR 707.2: Toggling `o.status.renowned` leaves Layer 1a
+unmasked copiable values and timestamp unchanged. -/
+theorem unmaskedCopiableValuesWithTs_renowned_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.unmaskedCopiableValuesWithTs { o with status := { o.status with renowned := b } } =
+      g.unmaskedCopiableValuesWithTs o := by
+  unfold unmaskedCopiableValuesWithTs
+  rw [objectEntryTimestamp_renowned_indep_l6]
+  rfl
+
+/-- CR 702.112b / CR 613.2a / CR 707.2: Toggling `o.status.renowned` leaves Layer 1a
+unmasked copiable values unchanged. -/
+theorem unmaskedCopiableValues_renowned_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.unmaskedCopiableValues { o with status := { o.status with renowned := b } } =
+      g.unmaskedCopiableValues o := rfl
+
+/-- CR 702.112b / CR 613.2a–c / CR 707.2: Toggling `o.status.renowned` leaves Layer 1
+copiable values (including Layer 1b face-down masking) and timestamp unchanged. -/
+theorem copiableValuesWithTs_renowned_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.copiableValuesWithTs { o with status := { o.status with renowned := b } } =
+      g.copiableValuesWithTs o := by
+  unfold copiableValuesWithTs
+  rw [objectEntryTimestamp_renowned_indep_l6, unmaskedCopiableValuesWithTs_renowned_indep]
+  rfl
+
+/-- CR 702.112b / CR 613.2a–c / CR 707.2: Toggling `o.status.renowned` leaves Layer 1
+copiable values unchanged. -/
+theorem copiableValues_renowned_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.copiableValues { o with status := { o.status with renowned := b } } =
+      g.copiableValues o := rfl
+
+/-- CR 702.112b / CR 613.2a / CR 707.2: Toggling `o.status.renowned` leaves
+`activeLayer1CopyChain` and `isCopyObject` unchanged. -/
+theorem activeLayer1CopyChain_renowned_indep (g : Game) (o : GameObject) (b : Bool)
+    (ignoreDurationFor : Array EffectId := #[]) :
+    g.activeLayer1CopyChain { o with status := { o.status with renowned := b } } ignoreDurationFor =
+      g.activeLayer1CopyChain o ignoreDurationFor := rfl
+
+theorem isCopyObject_renowned_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.isCopyObject { o with status := { o.status with renowned := b } } =
+      g.isCopyObject o := rfl
+
+/-- CR 702.112b: Toggling `o.status.renowned` leaves `evalLayer6LkiSnapshot` unchanged. -/
+theorem evalLayer6LkiSnapshot_renowned_indep (g : Game) (needStaticsTs : Bool)
+    (mode : Layer6Mode) (o : GameObject) (b : Bool) :
+    evalLayer6LkiSnapshot g needStaticsTs mode { o with status := { o.status with renowned := b } } =
+      evalLayer6LkiSnapshot g needStaticsTs mode o := by
+  unfold evalLayer6LkiSnapshot
+  rw [objectEntryTimestamp_renowned_indep_l6]
+  rfl
+
+/-- CR 702.112b / CR 613.1f: On a clean board (`battlefield = #[]`, empty command zone,
+empty graveyards, empty `activeEffects`) with `o.printed.staticAbilities = #[]` and unchanged
+Layer 4 evaluation, toggling `o.status.renowned` produces the exact same Layer 6 state across
+all modes (`.full`, `.keywords`, `.statics`)—for both phased-in battlefield permanents and
+non-battlefield objects. Renowned confers zero intrinsic abilities. -/
+theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
+    (mode : Layer6Mode) (fuel : Nat) (o : GameObject) (b : Bool)
+    (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
+    (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
+    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
+    (heff : g.activeEffects = #[])
+    (hl4 : g.evalLayer4Full { o with status := { o.status with renowned := b } } (some g.layerSummary) =
+      g.evalLayer4Full o (some g.layerSummary)) :
+    g.evalLayer6Aux needStaticsTs mode fuel { o with status := { o.status with renowned := b } } =
+      g.evalLayer6Aux needStaticsTs mode fuel o := by
+  let o' : GameObject := { o with status := { o.status with renowned := b } }
+  have hstep : ∀ evalPeer?,
+      evalLayer6Step g needStaticsTs mode evalPeer? o' =
+        evalLayer6Step g needStaticsTs mode evalPeer? o := by
+    intro evalPeer?
+    unfold evalLayer6Step
+    change (if o.isLkiSnapshot then _ else _) = (if o.isLkiSnapshot then _ else _)
+    cases hlki : o.isLkiSnapshot with
+    | true =>
+      simp only [↓reduceIte]
+      exact evalLayer6LkiSnapshot_renowned_indep g needStaticsTs mode o b
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hls : g.layerSummary = {} := by simp [layerSummary, heff]
+      have hcvEq : g.copiableValues o' = g.copiableValues o := copiableValues_renowned_indep g o b
+      have hbcEq : g.baseCard o' = g.baseCard o := by
+        unfold baseCard; rw [hcvEq]
+      have hbcTsEq : g.baseCardWithTs o' = g.baseCardWithTs o := by
+        unfold baseCardWithTs; rw [copiableValuesWithTs_renowned_indep g o b]
+      have hbcStat : (g.baseCard o).staticAbilities = #[] := by
+        unfold baseCard copiableValues unmaskedCopiableValues
+        simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
+        split
+        · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+      have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
+        cases needStaticsTs with
+        | false => exact hbcStat
+        | true =>
+          unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
+          simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
+          split
+          · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+      have hprep : evalLayer6Prepare g mode evalPeer? o'
+          (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =
+        evalLayer6Prepare g mode evalPeer? o
+          (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 := by
+        rw [hbcEq, hbcTsEq]
+        rw [evalLayer6Prepare_clean g mode evalPeer? o' _ hbcStat1 hbf hcmd hgy heff,
+            evalLayer6Prepare_clean g mode evalPeer? o _ hbcStat1 hbf hcmd hgy heff]
+        unfold evalLayer6PrepareClean
+        have hl4' : g.evalLayer4Full o' (some {}) = g.evalLayer4Full o (some {}) := by
+          simpa only [hls] using hl4
+        dsimp only
+        rw [hl4']
+        rfl
+      unfold evalLayer6FromPrepared
+      rw [hprep, hbcEq, hbcTsEq]
+      have hfin : ∀ bc oTcs intrinsicLandMana peerStaticsOf? st,
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o' bc oTcs intrinsicLandMana peerStaticsOf? st =
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o bc oTcs intrinsicLandMana peerStaticsOf? st := by
+        intro bc oTcs intrinsicLandMana peerStaticsOf? st
+        unfold finalizeLayer6State
+        have hforb' := cantHaveForbiddenKeywords_clean_empty g peerStaticsOf? o' hbf hcmd heff
+        have hforb := cantHaveForbiddenKeywords_clean_empty g peerStaticsOf? o hbf hcmd heff
+        simp only [hforb', hforb, Array.isEmpty_empty, ↓reduceIte]
+        rfl
+      have happ : layer6EntryApplies g o' = layer6EntryApplies g o := by
+        funext oIsCr l4Subs cur e
+        unfold layer6EntryApplies
+        have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
+          unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
+          rw [hls]; simp [initialControllerOf, o']
+        cases e.scope <;> (simp only [hctrlEq]; try rfl)
+      have hres : resolveL6Ts g o' = resolveL6Ts g o := by
+        funext objTs baseTs src
+        induction src with
+        | grantedOnTarget inner ih => simp only [resolveL6Ts, ih]
+        | _ => rfl
+      have hts : g.objectEntryTimestamp o' = g.objectEntryTimestamp o :=
+        objectEntryTimestamp_renowned_indep_l6 g o b
       have hfinApplied :
           finalizeLayer6State g mode
             (evalLayer6Prepare g mode evalPeer? o

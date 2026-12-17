@@ -101,6 +101,8 @@ import Mtg.Engine.Proofs.RulesProwess
 import Mtg.Engine.Proofs.RulesRampageLayer6
 import Mtg.Engine.Proofs.RulesRampage
 import Mtg.Engine.Proofs.RulesReach
+import Mtg.Engine.Proofs.RulesRenownLayer6
+import Mtg.Engine.Proofs.RulesRenown
 import Mtg.Engine.Proofs.RulesScavenge
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesShroudLayer6
