@@ -107,6 +107,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .surge
          | none => false)
+  | .prowlPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForProwl st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .prowl
+         | none => false)
   | .jumpStartPaid ref =>
     evalObj ref fun oid =>
       GameEvent.castWithJumpStart st.events oid ||

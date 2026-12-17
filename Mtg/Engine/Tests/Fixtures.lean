@@ -32,6 +32,7 @@ import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal
 import Mtg.Engine.Tests.Surge
+import Mtg.Engine.Tests.Prowl
 
 /-!
 # Engine Test Fixtures

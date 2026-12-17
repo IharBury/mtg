@@ -302,6 +302,8 @@ namespace ProposedSpell
   | .freerunningCostOptions opts => { p with freerunningCostOptions := opts }
   | .surgeAnnounced v => { p with surgeAnnounced := v }
   | .surgeCostOptions opts => { p with surgeCostOptions := opts }
+  | .prowlAnnounced v => { p with prowlAnnounced := v }
+  | .prowlCostOptions opts => { p with prowlCostOptions := opts }
   | .lifeSubCursor n => { p with lifeSubCursor := n }
   | .grantCreatureHasteAndEndStepSacrifice v => { p with grantCreatureHasteAndEndStepSacrifice := v }
   | .permEntersTapped v => { p with permEntersTapped := v }
@@ -394,7 +396,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
   | .dashAnnounced _ | .dashCostOptions _ | .spectacleAnnounced _ | .spectacleCostOptions _
   | .freerunningAnnounced _ | .freerunningCostOptions _
-  | .surgeAnnounced _ | .surgeCostOptions _ | .lifeSubCursor _
+  | .surgeAnnounced _ | .surgeCostOptions _
+  | .prowlAnnounced _ | .prowlCostOptions _ | .lifeSubCursor _
   | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _ | .staticGrantHaste _
   | .chosenCostObjects _ | .chooseObjectCostDone _
   | .emergeAnnounced _ | .emergeCost _ | .emergeSacrificeId _

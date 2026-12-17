@@ -3226,14 +3226,17 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           some "look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature"
         else none
       | .player (.reveal who (.inZones { zones := #[.hand], owner := .ofPlayer who' } .anyObject) (some (.exact cnt)) false false),
-        .moveZone (.stepObjects v') dest verb { choice? := some { chooser := .player .you, count := .exact (.const 1), atRandom := false, revealFirst := false, filter? := none, extremeMetric? := none, invertSelection := false, unlessMatching? := none, .. }, .. } =>
+        .moveZone (.stepObjects v') dest verb { choice? := some { chooser := .player .you, count := .exact chCnt, atRandom := false, revealFirst := false, filter? := none, extremeMetric? := none, invertSelection := false, unlessMatching? := none, .. }, .. } =>
         if v == v' && who == who' && ((dest == .graveyard && verb == .discard) || (dest == .exile && verb == .exile)) then
           let revS :=
             match who with
             | .you => s!"reveal a number of cards from your hand equal to {printVal ctx cnt}"
             | p => s!"{printPlayerRef ctx targets p anaphor0} reveals a number of cards from their hand equal to {printVal ctx cnt}"
           let actS := if verb == .exile then "exiles" else "discards"
-          some s!"{revS}. You choose one of them. That player {actS} that card"
+          if chCnt == .const 1 then
+            some s!"{revS}. You choose one of them. That player {actS} that card"
+          else
+            some s!"{revS}. You choose {printVal ctx chCnt} of them. That player {actS} those cards"
         else none
       | .player (.reveal who (.inZones { zones := #[.hand], owner := .ofPlayer who' } .anyObject) (some (.exact cnt))),
         .bind _ (.moveZone (.stepObjects v') .exile .exile { choice? := some { chooser := .player .you, count := .exact (.const 1), atRandom := false, revealFirst := false, filter? := none, extremeMetric? := none, invertSelection := false, unlessMatching? := none, .. }, .. }) afterEx =>

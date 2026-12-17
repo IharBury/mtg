@@ -1762,6 +1762,12 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if prop.chosenAltCast == some .surge && prop.altCostSpec?.isNone && !prop.surgeCostOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.surgeCost prop.surgeCostOptions)))
       s!"{pName} must choose which surge cost to pay (CR 702.117a / 601.2b)"
+  else if g.proposalCanChooseProwl prop then
+    openP (.chooseAlternativeCast p .prowl)
+      s!"{pName} may cast the spell for its prowl cost (CR 702.76a / 601.2b)"
+  else if prop.chosenAltCast == some .prowl && prop.altCostSpec?.isNone && !prop.prowlCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.prowlCost prop.prowlCostOptions)))
+      s!"{pName} must choose which prowl cost to pay (CR 702.76a / 601.2b)"
   else if g.proposalCanChooseEmerge prop then
     openP (.chooseAlternativeCast p .emerge)
       s!"{pName} may cast the spell for its emerge cost (CR 702.119a / 601.2b)"

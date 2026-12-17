@@ -250,6 +250,14 @@ def hasSurge (g : Game) (o : GameObject) : Bool :=
 def surgeCosts (g : Game) (o : GameObject) : Array CostSpec :=
   KeywordAbility.surgeCosts (g.currentKeywords o)
 
+/-- True when `o` currently has any Prowl keyword ability in Layer 6 (CR 702.76a). -/
+def hasProwl (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasProwl (g.currentKeywords o)
+
+/-- All `Prowl [cost]` entries currently on `o` in Layer 6 (CR 702.76a). -/
+def prowlCosts (g : Game) (o : GameObject) : Array CostSpec :=
+  KeywordAbility.prowlCosts (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and
