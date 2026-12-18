@@ -1190,13 +1190,15 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
   let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
   match hosts[0]? with
   | none =>
-    if toExpr == .attachedHost then
+    match attExpr, toExpr with
+    | _, .attachedHost =>
       (g.logMsg "The enchanted creature has left. Equipment stays where it is.", #[])
-    else if attExpr == .target 0 && toExpr == .target 1 then
+    | .target 0, .target 1 =>
       (g.logMsg "The Equipment won't move", #[])
-    else (g, #[])
+    | _, _ => (g, #[])
   | some host =>
-    if (chooseFromPool || (match toExpr with | .inZones _ _ => true | _ => false)) && attExpr == .this then
+    if (chooseFromPool || (match toExpr with | .inZones _ _ => true | _ => false)) &&
+        (match attExpr with | .this => true | _ => false) then
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
       match atts[0]? with
       | none => (g, #[])
@@ -2299,6 +2301,112 @@ theorem execPermanent_train (g : Game) (ctx : InterpCtx) (objExpr : ObjectExpr) 
   unfold execPermanent execPermanentMisc
   dsimp only
   split <;> rfl
+
+/-- CR 701.3a–b / CR 301.5c / CR 702.182a: Executing `PermanentOp.attach .this (.stepObjects v) true`
+resolves the bound step-object pool and `.this` to live phased-in battlefield permanents
+(`isOnBattlefield`), filters the host pool by `Game.canAttachSourceTo att ·`, attaches immediately
+via `Game.attachSourceTo` when exactly one legal host exists, prompts the Equipment's controller
+(or `ctx.controller` for non-Equipment) via `Pending.chooseObjects` + `.attachObjectToChosen att.id`
+when multiple legal hosts exist and the chooser is still in the game, and safely no-ops otherwise. -/
+theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) (v : VarId) :
+    execPermanent g ctx (.attach .this (.stepObjects v) true) =
+      let env := interpEnv g ctx
+      let hosts := (resolveLiveObjects g env (.stepObjects v)).filter (·.isOnBattlefield)
+      match hosts[0]? with
+      | none => (g, none, #[])
+      | some _ =>
+        let atts := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+        match atts[0]? with
+        | none => (g, none, #[])
+        | some att =>
+          let chooser :=
+            if g.isEquipment att then (g.controllerOf att).getD ctx.controller
+            else ctx.controller
+          let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
+          match legalHosts[0]? with
+          | none => (g, none, #[])
+          | some soleHost =>
+            if legalHosts.size == 1 then
+              (g.attachSourceTo att soleHost, none, #[])
+            else if !g.stillInGame chooser then (g, none, #[])
+            else
+              let hostIds := legalHosts.map (·.id)
+              (g.beginResolutionChoice chooser
+                (.chooseObjects {
+                  candidates := hostIds
+                  prompt := s!"choose a creature to attach {g.name att} to"
+                  policy := .range 1 1 false
+                  defaultPick := .first 1
+                  action := .resumeInterp
+                  liveZone? := some .battlefield
+                })
+                s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+               none,
+               #[.onObjectsChoice (.attachObjectToChosen att.id)]) := by
+  have h : execPermanentAttach g ctx (interpEnv g ctx) .this (.stepObjects v) true =
+      let env := interpEnv g ctx
+      let hosts := (resolveLiveObjects g env (.stepObjects v)).filter (·.isOnBattlefield)
+      match hosts[0]? with
+      | none => (g, #[])
+      | some _ =>
+        let atts := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+        match atts[0]? with
+        | none => (g, #[])
+        | some att =>
+          let chooser :=
+            if g.isEquipment att then (g.controllerOf att).getD ctx.controller
+            else ctx.controller
+          let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
+          match legalHosts[0]? with
+          | none => (g, #[])
+          | some soleHost =>
+            if legalHosts.size == 1 then
+              (g.attachSourceTo att soleHost, #[])
+            else if !g.stillInGame chooser then (g, #[])
+            else
+              let hostIds := legalHosts.map (·.id)
+              (g.beginResolutionChoice chooser
+                (.chooseObjects {
+                  candidates := hostIds
+                  prompt := s!"choose a creature to attach {g.name att} to"
+                  policy := .range 1 1 false
+                  defaultPick := .first 1
+                  action := .resumeInterp
+                  liveZone? := some .battlefield
+                })
+                s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+               #[.onObjectsChoice (.attachObjectToChosen att.id)]) := by
+    unfold execPermanentAttach
+    dsimp only
+    generalize ((resolveLiveObjects g (interpEnv g ctx) (.stepObjects v)).filter (·.isOnBattlefield)) = hosts
+    cases hosts[0]? with
+    | none => rfl
+    | some _ => simp only [Bool.true_or, Bool.and_true, ↓reduceIte]
+  unfold execPermanent
+  dsimp only
+  rw [h]
+  dsimp only
+  generalize ((resolveLiveObjects g (interpEnv g ctx) (.stepObjects v)).filter (·.isOnBattlefield)) = hosts
+  cases hosts[0]? with
+  | none => rfl
+  | some _ =>
+    dsimp only
+    generalize ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)) = atts
+    cases atts[0]? with
+    | none => rfl
+    | some att =>
+      dsimp only
+      generalize (hosts.filter (g.canAttachSourceTo att ·)) = legalHosts
+      cases legalHosts[0]? with
+      | none => rfl
+      | some _ =>
+        dsimp only
+        generalize (legalHosts.size == 1) = isSingle
+        cases isSingle with
+        | true => rfl
+        | false =>
+          generalize (!g.stillInGame (if g.isEquipment att then (g.controllerOf att).getD ctx.controller else ctx.controller)) = departed
+          cases departed <;> rfl
 
 end Game
 end Mtg.Engine

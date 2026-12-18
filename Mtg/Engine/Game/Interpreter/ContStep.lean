@@ -3251,5 +3251,52 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
   | other =>
     stepInterpContLoopTail g ctx queue pc stack other
 
+/-- CR 702.182a: Resuming `.bindClose v startEventIdx stepEffectId (.permanent op) override?` in
+`stepInterpCont` summarizes the bound step's outcome, stores it under `v`, allocates a fresh
+`oneShotEffectId` when resolving, and queues `#[.permanent op]`. -/
+theorem stepInterpCont_bindClose_permanent (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (v : VarId) (startEventIdx : Nat) (stepEffectId : EffectId) (op : PermanentOp)
+    (override? : Option StepOutcome) :
+    stepInterpCont g ctx queue pc stack (.bindClose v startEventIdx stepEffectId (.permanent op) override?) =
+      let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override? (controller? := some ctx.controller)
+      let g := g.change (.bindStepOutcome v outcome)
+      let (g, ctx) :=
+        if g.currentResolvingContext?.isSome then
+          let id : EffectId := ⟨max 1 g.nextEffectId⟩
+          (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
+        else (g, { ctx with oneShotEffectId := ⟨0⟩ })
+      (g, { ctx, queue := #[.permanent op], pc := 0, stack }) := by
+  unfold stepInterpCont stepInterpContCoreFlow
+  simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- CR 702.182a / CR 301.5c / CR 701.3a–b: Resuming `.onObjectsChoice (.attachObjectToChosen attId) chosen?`
+in `stepInterpCont` resolves the first chosen host ID and `attId`, calling `g.attachSourceTo liveAtt liveHost`
+when both remain phased-in battlefield permanents and leaving `g` unchanged otherwise. -/
+theorem stepInterpCont_onObjectsChoice_attachObjectToChosen (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (attId : ObjectId) (chosen? : Option (Array ObjectId)) :
+    stepInterpCont g ctx queue pc stack (.onObjectsChoice (.attachObjectToChosen attId) chosen?) =
+      let ids := chosen?.getD #[]
+      let g1 :=
+        match ids[0]?.bind g.findObject?, g.findObject? attId with
+        | some liveHost, some liveAtt =>
+          if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
+            g.attachSourceTo liveAtt liveHost
+          else g
+        | _, _ => g
+      (g1, { ctx, queue, pc, stack }) := by
+  unfold stepInterpCont stepInterpContObjectsChoice stepInterpContObjectsBoardStack
+  dsimp only [Id.run, pure]
+  cases h1 : (chosen?.getD #[])[0]?.bind g.findObject? with
+  | none => rfl
+  | some liveHost =>
+    cases h2 : g.findObject? attId with
+    | none => rfl
+    | some liveAtt =>
+      dsimp only
+      cases hbf : (liveAtt.isOnBattlefield && liveHost.isOnBattlefield) <;>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+
 end Game
 end Mtg.Engine
