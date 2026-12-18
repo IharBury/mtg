@@ -1106,6 +1106,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
+    (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoPrev : rep.prevented = false)
     (hpos : rep.amount > 0)
     (hnoInf : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
@@ -1165,8 +1166,9 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, Array.foldl_empty,
-    hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and]
+    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    Array.foldl_empty, hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false,
+    Bool.false_and]
   apply withBatch_congr_wi
   intro cb ob q
   have hinf := hnoInf cb ob q

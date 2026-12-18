@@ -1004,6 +1004,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
               (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}"))) then
         #[.graveyard]
       else if baseZones == #[.battlefield] &&
+          interveningIf? == some (.exists (.inZones .exile (.sameAs .this))) then
+        #[.exile]
+      else if baseZones == #[.battlefield] &&
           interveningIf? == some (.exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))) then
         #[.battlefield, .command]
       else baseZones

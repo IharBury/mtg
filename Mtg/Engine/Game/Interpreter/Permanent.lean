@@ -1818,7 +1818,7 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
       (g1, #[])
   | .shareKeywords fromScope toObjs kws durExpr =>
     let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
-    let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)
+    let sources := resolveLiveObjects g env fromScope.toExpr
     let targets := (resolveLiveObjects g env toObjs).filter (·.isOnBattlefield)
     let toGrant : Array KeywordAbility := Id.run do
       let mut acc : Array KeywordAbility := #[]

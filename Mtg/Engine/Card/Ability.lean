@@ -248,6 +248,10 @@ inductive StaticReplacementSpec where
   /-- CR 701.32 / 904 (Plots That Span Centuries): the next time you would set a scheme in motion,
   set `count` schemes in motion instead. -/
   | setSchemeMultiple (count : Nat := 3)
+  /-- CR 615 / 615.12 (Sokrates, Athenian Teacher): if `subject` would deal combat damage to a
+  player, prevent that damage; `subject`'s controller and that player each draw half that many
+  cards, rounded down (draws still occur even if damage can't be prevented). -/
+  | preventCombatDamageToPlayerDrawHalf (subject : StaticSubject := .self)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -413,6 +417,9 @@ inductive ContinuousModification where
   | modifyTypes (mod : TypeSetMod)
   | addAllCreatureTypes
   | addChosenCreatureType
+  /-- CR 205.3m / 613.1d: Replace all existing creature subtypes with the creature type chosen on
+  the source permanent, keeping noncreature subtypes (Conspiracy). -/
+  | setChosenCreatureType
   /-- CR 205.3m / 613.1d: Replace existing creature subtypes with the creature type chosen in step `var`, keeping noncreature subtypes (Unnatural Selection). -/
   | setCreatureTypeFromStep (var : VarId)
   /-- CR 305.7 / 613.1d: Set land subtype to the basic land type chosen on the source permanent

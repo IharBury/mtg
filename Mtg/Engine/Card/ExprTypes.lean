@@ -1018,6 +1018,7 @@ inductive ParamKeywordTag where
   | flashback
   | morph
   | megamorph
+  | disguise
   | impending
   | sneak
   | crew
@@ -1093,6 +1094,7 @@ def oracleName : ParamKeywordTag → String
   | .flashback => "flashback"
   | .morph => "morph"
   | .megamorph => "megamorph"
+  | .disguise => "disguise"
   | .impending => "impending"
   | .sneak => "sneak"
   | .crew => "crew"
@@ -1167,6 +1169,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "flashback" => some .flashback
   | "morph" => some .morph
   | "megamorph" => some .megamorph
+  | "disguise" => some .disguise
   | "impending" => some .impending
   | "sneak" => some .sneak
   | "crew" => some .crew

@@ -216,8 +216,9 @@ def canActivate (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbilit
     (idx? : Option Nat := none) : Bool :=
   if o.status.faceDown && ab.isTurnFaceUp then
     let unmasked := g.unmaskedCopiableValues o
+    let strippedAll := (g.evalLayer6Fast o).strippedAllAbilities
     g.hasPriority p && o.isOnBattlefield && g.controlledBy o p && !g.cantBeTurnedFaceUp o &&
-      (unmasked.morph.isSome ||
+      ((!strippedAll && unmasked.morphCost?.isSome) ||
         (o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty))
   else
     (g.validateActivation p o ab (idx? := idx?)).isOk
@@ -242,14 +243,17 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     if g.cantBeTurnedFaceUp o then
       throw s!"{g.name o} can't be turned face up"
     let unmasked := g.unmaskedCopiableValues o
+    let strippedAll := (g.evalLayer6Fast o).strippedAllAbilities
+    let morphOrDisguiseMana? := unmasked.morph.orElse fun _ => unmasked.disguise
     let isManifestTurnUp :=
       o.status.manifested && unmasked.types.contains .creature &&
         !unmasked.manaCost.symbols.isEmpty && ab.cost == CostSpec.ofMana unmasked.manaCost &&
-        (abilityIdx > 0 || unmasked.morph.isNone)
+        (abilityIdx > 0 || strippedAll || morphOrDisguiseMana?.isNone)
     let isMegamorphTurnUp := !isManifestTurnUp && unmasked.megamorph.isSome
     let turnUpCost? : Option ManaCost :=
       if isManifestTurnUp then some unmasked.manaCost
-      else unmasked.morph
+      else if !strippedAll then morphOrDisguiseMana?
+      else none
     match turnUpCost? with
     | some cost =>
       let g := (g.pushProposalScope p .turnFaceUp).change (.consecutivePasses 0)

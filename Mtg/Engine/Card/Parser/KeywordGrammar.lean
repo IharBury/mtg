@@ -233,6 +233,7 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       ("harmonize", KeywordAbility.harmonize),
       ("morph", KeywordAbility.morph),
       ("megamorph", KeywordAbility.megamorph),
+      ("disguise", KeywordAbility.disguise),
       ("sneak", KeywordAbility.sneak),
       ("beam me up", KeywordAbility.beamMeUp),
       ("squad", KeywordAbility.squad),

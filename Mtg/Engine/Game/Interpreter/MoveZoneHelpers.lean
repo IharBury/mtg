@@ -220,6 +220,7 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   if mods.enterLoseAllAbilities then em := em.push .loseAllAbilities
   if !mods.enterKeywords.isEmpty then em := em.push (.keywords mods.enterKeywords)
   if mods.enterAsManifest then em := em.push .manifest
+  if mods.enterAsCloak then em := em.push .cloak
   if mods.enterFaceDown then em := em.push .faceDown
   if mods.enterFaceDownAsForestLand then em := em.push .faceDownForest
   if mods.assimilateOnEnter then em := em.push .assimilate
@@ -812,7 +813,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
     let canMorphObj (o : GameObject) : Bool :=
-      ({ g.baseCard o with keywords := g.currentKeywords o }).morph.isSome &&
+      ({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
     let isEligibleCard (o : GameObject) : Bool :=
       let castableOrCopy :=
@@ -929,7 +930,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       match g.findObject? id with
       | some card =>
         let canMorph :=
-          ({ g.baseCard card with keywords := g.currentKeywords card }).morph.isSome &&
+          ({ g.baseCard card with keywords := g.currentKeywords card }).morphCost?.isSome &&
             !forcedPerm && !g.spellNameForbidden ""
         if card.zone != .exile || card.printed.isToken || !isCastableObject card ||
             (g.isLand card && !canMorph) ||

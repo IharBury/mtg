@@ -163,7 +163,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
         pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
           pm.waterbendManaValue || pm.altCost?.isSome)
   let canMorph :=
-    !asBackFace && !asOmen && !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
+    !asBackFace && !asOmen && !forcedPerm && kwFace.morphCost?.isSome && kwFace.kicker.isNone &&
       o.zone != .graveyard o.owner &&
       !g.spellNameForbidden ""
   let faceIsLand := if effBackFace || asOmen then rawFace.isLand else g.isLand o
@@ -425,7 +425,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
 @[noinline] private def canDefaultCastAltFace (g : Game) (p : PlayerId)
     (o : GameObject) (rawFace kwFace : CardDef) (forcedPerm mvOk fromHand : Bool) : Bool :=
   let morphOk :=
-    !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
+    !forcedPerm && kwFace.morphCost?.isSome && kwFace.kicker.isNone &&
       o.zone != .graveyard o.owner && !g.spellNameForbidden "" &&
       (let morphObj :=
          { o with

@@ -239,7 +239,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     Except String Game := do
   match choice with
   | .morph =>
-    if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morph.isSome then
+    if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morphCost?.isSome then
       let effPerm :=
         if prop.resolutionCast then
           some { (prop.origPerm.getD { player := prop.caster }) with
@@ -311,18 +311,21 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
-  if kwFace.morph.isNone then
-    throw "That spell has no morph cost"
+  if kwFace.morphCost?.isNone then
+    throw "That spell has no morph or disguise cost"
   if g.spellNameForbidden "" then
     throw "Nameless spells can't be cast"
   if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original morphSpellFace then
     throw err
   if prop.original.zone == .graveyard prop.original.owner then
-    throw "Morph can't be used when casting from a graveyard (CR 702.37a)"
+    throw "Morph/disguise can't be used when casting from a graveyard (CR 702.37a / 702.168a)"
+  if !g.canPlayFaceDownFromOrigin prop.caster prop.original then
+    throw "That card can't be cast face down from its current zone (CR 601.3 / 702.168a)"
   let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
-    | checkCleanAltPermError g prop spell "Morph can be cast face down only when you could cast a creature spell (CR 702.37a)"
+    | checkCleanAltPermError g prop spell "Morph/disguise can be cast face down only when you could cast a creature spell (CR 702.37a / 702.168a)"
       return g
-  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.morph]))
+  let isDisguise := kwFace.disguiseCost?.isSome
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := if isDisguise then #[.morph, .disguise] else #[.morph]))
   let spell' := (g.findObject? prop.spellId).getD spell
   let prop' : ProposedSpell :=
     { prop with

@@ -152,6 +152,9 @@ inductive ObjectHistoryPred where
   | crewedThisTurn (vehicle : ObjectExpr)
   /-- This Vehicle was crewed by `crewer` this turn (CR 702.122, e.g. Balthier and Fran). -/
   | wasCrewedByThisTurn (crewer : ObjectExpr)
+  /-- This Vehicle was crewed this turn by a creature that matched `pred` at the time it was tapped
+  to pay the crew cost (CR 702.122 / 608.2h, e.g. Adrestia). -/
+  | wasCrewedByMatchingThisTurn (pred : ObjectPred)
   /-- This land was played from its owner's hand (e.g. MB2 Fetching Garden). -/
   | playedFromHand
   /-- This permanent was put onto the battlefield by the resolving ability itself (e.g. Kodama of the East Tree). -/

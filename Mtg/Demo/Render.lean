@@ -1329,19 +1329,22 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     match req with
     | .shuffleLibrary p =>
       s!" [shuffle {g.playerName p}'s library (--norandom)]"
-    | .orderInto _ dest _ =>
-      let destName :=
-        match dest with
-        | .library p => s!"{g.playerName p}'s library"
-        | .hand p => s!"{g.playerName p}'s hand"
-        | .graveyard p => s!"{g.playerName p}'s graveyard"
-        | .battlefield => "the battlefield"
-        | .stack => "the stack"
-        | .exile => "exile"
-        | .command => "command"
-        | .ante => "ante"
-        | .outside p => s!"{g.playerName p}'s cards outside the game"
-      s!" [supply a random order into {destName} (--norandom)]"
+    | .orderInto _ dest _ cloak? =>
+      if cloak?.isSome then
+        " [supply a random order to cloak face down (--norandom)]"
+      else
+        let destName :=
+          match dest with
+          | .library p => s!"{g.playerName p}'s library"
+          | .hand p => s!"{g.playerName p}'s hand"
+          | .graveyard p => s!"{g.playerName p}'s graveyard"
+          | .battlefield => "the battlefield"
+          | .stack => "the stack"
+          | .exile => "exile"
+          | .command => "command"
+          | .ante => "ante"
+          | .outside p => s!"{g.playerName p}'s cards outside the game"
+        s!" [supply a random order into {destName} (--norandom)]"
     | .chooseObject _ =>
       " [pick the randomly chosen object (--norandom)]"
     | .chooseIndex n =>

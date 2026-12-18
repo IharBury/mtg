@@ -486,6 +486,22 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               extraTokConsumed := 1
         return some { ctx := ctxFinal, steps := steps.push (none, .optional .you none combined onNoAct maxTimes), idx := idx + 2 + extraTokConsumed }
   else if let some reflStr := nxtSl.dropPrefixLow? "when you do, " then
+    -- Conditional optional pay + reflexive (`Ezio Auditore da Firenze`: `"you may pay <cost> if <cond>. When you do, <refl>"`)
+    if let some (payPre, ifCondStr) := splitFirstUnquotedCI? mayBody0 " if " then
+      let (_, _, condCost?) := parseMayUpToCost cardName payPre
+      if let some cost0 := condCost? then
+        if let some cond := parseInstrCondition? ifCondStr cardName (some ctx) then
+          if let some reflEff := recParse reflStr {
+            cardName, isTrigger := true, isSelfTrigger := opts.isSelfTrigger,
+            initLastPlayer? := ctx.lastPlayer?, initLastSubject? := ctx.lastSubject?,
+            initTriggerPlayerRole? := ctx.triggerPlayerRole?,
+            initNextVarIdx := ctx.nextVarIdx
+          } then
+            return some {
+              st with
+              steps := steps.push (none, .ifCond cond (.optional .you (some cost0) (mkReflexiveWhenYouDo reflEff) .noop maxTimes) .noop)
+              idx := idx + 2
+            }
     let reflFull :=
       if h2 : idx + 2 < sents.size then
         let s2Clean := cleanClause sents[idx + 2]

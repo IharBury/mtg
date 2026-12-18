@@ -50,6 +50,88 @@ multi-sentence mana production, and Emergent Ultimatum. -/
         let (slotIdx, ctx1) := ctx.pushTargetSlot slot
         return some { st with ctx := { ctx1 with lastSubject? := some (.target slotIdx) }, idx := idx + 1 }
 
+  -- 2a0a0c1. `Fall of the First Civilization` Ch III:
+  -- `"Each player chooses <N> <noun> they control. Destroy all other <noun>."`
+  if let some restCh := sl.dropPrefixLow? "each player chooses " then
+    if let some keepStr := dropSuffixCI? restCh " they control" then
+      if h1 : idx + 1 < sents.size then
+        let s1Low := lower (cleanClause sents[idx + 1])
+        if s1Low.startsWith "destroy all other " then
+          let ws := splitWordsRaw keepStr
+          if hws : ws.size >= 2 then
+            if let some n := parseNatWord? (ws[0]'(by omega)) then
+              let nounStr := String.intercalate " " (ws.extract 1 ws.size).toList
+              if let some np := parseNounPhrase nounStr then
+                return some {
+                  st with
+                  steps := steps.push (none, .player (.chooseUpToThenSacrificeRest np.filter.pred n true))
+                  idx := idx + 2
+                }
+
+  -- 2a0a0c1b. `Become Anonymous`:
+  -- `"Exile <obj> and the top <N> cards of your library in a face-down pile, shuffle that pile, then cloak those cards[. They enter tapped.]"`
+  if let some exRest := sl.dropPrefixLow? "exile " then
+    if let some (objAndTop, _) := splitFirstUnquotedCI? exRest " in a face-down pile, shuffle that pile, then cloak those cards" then
+      if let some (objStr, topTail) := splitFirstUnquotedCI? objAndTop " and the top " then
+        let cntStr? : Option String :=
+          (dropSuffixCI? topTail " cards of your library").orElse fun _ =>
+          (dropSuffixCI? topTail " card of your library").orElse fun _ =>
+          if lower topTail == "card of your library" then some "1" else none
+        if let some cntStr := cntStr? then
+          match parseObjWithCtx ctx objStr, parseCountVal? cntStr with
+          | some (obj, ctx1), some topCnt =>
+            let enterTapped :=
+              if h1 : idx + 1 < sents.size then
+                lower (cleanClause sents[idx + 1]) == "they enter tapped"
+              else false
+            return some {
+              ctx := ctx1
+              steps := steps.push (none, .player (.exileAndCloakPile obj topCnt enterTapped))
+              idx := idx + (if enterTapped then 2 else 1)
+            }
+          | _, _ => pure ()
+
+  -- 2a0a0c1c. `Apple of Eden, Isu Relic` (Gatherer & canonical RT):
+  -- `"Look at target opponent's hand and exile those cards face down. You may play those cards this turn, and mana of any type can be spent to cast them. Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card. At the beginning of the next end step, return the exiled cards to their owner's hand."`
+  if sLow == "look at target opponent's hand and exile those cards face down" ||
+      sLow == "exile all cards from target opponent's hand face down" ||
+      sLow == "target opponent exiles their hand face down" then
+    if h3 : idx + 3 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3Low := lower (cleanClause sents[idx + 3])
+      if (s1Low == "you may play those cards this turn, and mana of any type can be spent to cast them" ||
+          s1Low == "you may play those cards until end of turn, and mana of any type can be spent to cast them") &&
+          s2Low == "until end of turn, whenever you play a land or cast a spell this way, its owner draws a card" &&
+          (s3Low == "at the beginning of the next end step, return the exiled cards to their owner's hand" ||
+           s3Low == "at the beginning of the next end step, return those cards to its owner's hand" ||
+           s3Low == "at the beginning of the next end step, return those cards to their owner's hand" ||
+           s3Low == "at the beginning of the next end step, return those objects to its owner's hand" ||
+           s3Low == "at the beginning of the next end step, return those objects to their owner's hand") then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let (vEx, ctx2) := ctx1.allocVar
+        let perm : GrantPlayPermSpec := {
+          duration := .untilEndOfTurn
+          landsAllowed := true
+          anyManaColor := true
+          mayLookAt := true
+          ownerDrawsOnPlay := true
+        }
+        let exI : Instruction :=
+          .moveZone (.inZones (.handOf (.target slotIdx)) .anyObject) .exile .exile
+            { enterFaceDown := true, grantPlayPerm? := some perm }
+        let retDt : DelayedTriggerSpec := {
+          pattern := .stepEachEndStep
+          duration := .untilEndOfTurn
+          oneShot := true
+          effect := { body := .moveZone (.stepObjects vEx) (.hand .owner) .returnToHand {} }
+        }
+        return some {
+          ctx := { ctx2 with lastPlayer? := some (.target slotIdx) }
+          steps := steps.push (some vEx, exI) |>.push (none, .installEffect (.createDelayedTrigger retDt))
+          idx := idx + 4
+        }
+
   -- 2a0a0c2. `Druid of Purification` / `Sadistic Shell Game`:
   -- `"Starting with you / the next opponent in turn order, each player [may] choose(s) <pred> you don't control. Destroy each permanent chosen this way / the chosen creatures."`
   let druidStart? : Option (String × Bool) :=

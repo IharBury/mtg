@@ -230,7 +230,8 @@ def copiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :
       if o.status.faceDownForest then
         { name := "", types := #[.land], subtypes := #[.forest] }
       else
-        { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
+          keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
     (fdCard, g.objectEntryTimestamp o)
   else if o.isLkiSnapshot then (o.printed, g.objectEntryTimestamp o)
   else
@@ -243,7 +244,8 @@ def copiableValues (g : Game) (o : GameObject) : CardDef :=
     if o.status.faceDownForest then
       { name := "", types := #[.land], subtypes := #[.forest] }
     else
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
+        keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
   else if o.isLkiSnapshot then o.printed
   else
     g.unmaskedCopiableValues o

@@ -235,7 +235,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
   let isKeywordDash :=
     low == "ward" || low == "flashback" || low == "harmonize" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
-    low == "morph" || low == "megamorph" || low == "sneak" || low == "beam me up" ||
+    low == "morph" || low == "megamorph" || low == "disguise" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "eternalize" || low == "embalm" || low == "bestow" ||
@@ -438,6 +438,14 @@ private def safeShortAlias? (cardName : String) : Option String :=
             match cn.splitOn " the " with
             | a :: _ :: _ => some a.trimAscii.copy
             | _ =>
+              match (cn.splitOn " da ").take 2 with
+              | [a, _] =>
+                match (a.trimAscii.copy.splitOn " ").head? with
+                | some w =>
+                  if w.length >= 3 && (w.front?.map Char.isUpper |>.getD false) then some w
+                  else none
+                | none => none
+              | _ =>
               match cn.splitOn " " with
               | [a, _] =>
                 let al := lowerAscii a

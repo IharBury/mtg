@@ -116,7 +116,8 @@ private inductive DestModPeelResult where
     return some (b, { mods with tapped := true, attacking := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
     return some (b, { mods with tapped := true }, ctx)
-  else if let some b := (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking") then
+  else if let some b := (sl.dropSuffixLow? " and attacking").orElse
+      (fun _ => (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking")) then
     return some (b, { mods with attacking := true }, ctx)
   else if let some b := sl.dropSuffixLow? " transformed" then
     return some (b, { mods with enterTransformed := true }, ctx)

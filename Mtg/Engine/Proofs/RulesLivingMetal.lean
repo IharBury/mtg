@@ -1231,7 +1231,9 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
   have hbc : g.baseCard o' =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
-        else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        else { name := "", types := #[.creature],
+               keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+               power := some (.fixed 2), toughness := some (.fixed 2) }
       else { o.printed with keywords := kws' } := by
     unfold baseCard copiableValues unmaskedCopiableValues
     cases hfd : isFaceDownMasked o with
@@ -1248,7 +1250,9 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
   have hbc0 : g.baseCard o =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
-        else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        else { name := "", types := #[.creature],
+               keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+               power := some (.fixed 2), toughness := some (.fixed 2) }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     cases hfd : isFaceDownMasked o with
@@ -1307,11 +1311,15 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     simp only [Bool.and_eq_true] at hbf
     simp [hfd, hbf.1]
   have hbc : g.baseCard o =
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      { name := "", types := #[.creature],
+        keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+        power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
     simp [hmask, hfd, hnf]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      { name := "", types := #[.creature],
+        keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+        power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold fastBaseCard
     simp [hfd, hbc]
   have hl4 : (g.evalLayer4Full o).types = #[.creature] := by

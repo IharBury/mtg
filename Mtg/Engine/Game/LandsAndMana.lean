@@ -55,6 +55,9 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
         let landPerms := (g.playPermissionsFor p card).filter (·.landsAllowed)
         !landPerms.isEmpty && landPerms.all (·.landEntersTapped)
       else false
+    let ownerDrawPerm : Bool :=
+      card.zone == .exile &&
+        (g.playPermissionsFor p card).any (fun pm => pm.landsAllowed && pm.ownerDrawsOnPlay)
     let (g, newId) := g.putOntoBattlefield id p
       (tapped := tapped || permLandTapped)
       (verb := some .playLand) (actor := some p)
@@ -71,6 +74,23 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
         else g
       | none => g
     let g := g.logMsg s!"{g.playerName p} plays {g.name card}"
+    let g :=
+      if ownerDrawPerm && g.stillInGame p then
+        let drawEff : Effect := { body := .player (.drawCards (.ownerOf .triggerSubject) (.const 1)) }
+        let drawAb : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters drawEff.body (word := .whenever)
+        g.recordReflexiveTrigger {
+          controller := p
+          source := card
+          ability := drawAb
+          pattern := drawAb.pattern
+          causeId := some card.id
+          cause := some card
+          causeController := some card.owner
+          eventCause := some (.specialAction .playLand p)
+          abilityEffect := some drawEff
+          isReflexive := true
+          checked := true }
+      else g
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.afterLastPermanentEnters (some id) (isPlayLand := true))
     else

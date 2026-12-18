@@ -2638,8 +2638,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
          else
           g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o)))
   let canMorph :=
-    !asBackFace && !asOmen && !forcedPerm && kwFace.morph.isSome &&
+    !asBackFace && !asOmen && !forcedPerm && kwFace.morphCost?.isSome &&
       o.zone != .graveyard o.owner &&
+      g.canPlayFaceDownFromOrigin p o &&
       !g.spellNameForbidden "" &&
       morphTimingOk
   let frontTimingOk :=

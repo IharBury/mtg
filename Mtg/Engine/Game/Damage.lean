@@ -112,6 +112,9 @@ structure DamageReplacementResult where
   /-- The Mindskinner prevent-and-mill-each-opponent specs:
   `(controller, millAmount, sourceId?)`. -/
   millEachOpponentSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
+  /-- Sokrates, Athenian Teacher prevent-and-draw-half specs:
+  `(sourceController, damagedPlayer, drawCount, sourceId?)`. -/
+  drawHalfSpecs : Array (PlayerId × PlayerId × Nat × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
   redirectedTo? : Option ObjectId := none
   applied : Array ReplacementId := #[]
@@ -261,6 +264,7 @@ def replaceDamage (g : Game) (n : Int)
   let mut initShieldRemoveCause : Option EventCause := none
   let mut initPutCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
   let mut initMillEachOpponentSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
+  let mut initDrawHalfSpecs : Array (PlayerId × PlayerId × Nat × Option ObjectId) := #[]
   let mut initRemoveCounters : Array CounterKind := #[]
   let mut initApplied := applied
   let mut initCause := cause
@@ -333,6 +337,14 @@ def replaceDamage (g : Game) (n : Int)
                       if !initApplied.contains mid then
                         initApplied := initApplied.push mid
                         initMillEachOpponentSpecs := initMillEachOpponentSpecs.push (bCtrl, n.toNat, some bObj.id)
+                | .preventCombatDamageToPlayerDrawHalf =>
+                  -- CR 615.12 (Sokrates, Athenian Teacher ruling 9720): even when combat damage
+                  -- can't be prevented, both players still draw half that many cards, rounded down.
+                  if combat && effSrc?.any (·.id == bObj.id) then
+                    let did : ReplacementId := { kind := .preventCombatDamageToPlayerDrawHalf, object := some bObj.id, player := some pid }
+                    if !initApplied.contains did then
+                      initApplied := initApplied.push did
+                      initDrawHalfSpecs := initDrawHalfSpecs.push (bCtrl, pid, n.toNat / 2, some bObj.id)
                 | _ => pure ()
           | _ => pure ()
   let init : DamageReplacementResult := {
@@ -341,6 +353,7 @@ def replaceDamage (g : Game) (n : Int)
     shieldRemoveCause := initShieldRemoveCause
     putCountersOnSource := initPutCountersOnSource
     millEachOpponentSpecs := initMillEachOpponentSpecs
+    drawHalfSpecs := initDrawHalfSpecs
     removeCounters := initRemoveCounters
     cause := initCause
   }
@@ -581,6 +594,17 @@ def replaceDamage (g : Game) (n : Int)
                                   affectedPlayer := pid
                                   kind := .preventAllDamageToPlayer pid
                                 })
+                      | .preventCombatDamageToPlayerDrawHalf =>
+                        if checkPeerPrev && !playerPrevPushed && combat && effSrc?.any (·.id == bObj.id) then
+                          if let some pid := curPlayer? then
+                            playerPrevPushed := true
+                            items := items.push (.prevention {
+                              id := { kind := .preventCombatDamageToPlayerDrawHalf, object := some bObj.id, player := some pid }
+                              source := some bObj.id
+                              controller := g.controllerOf bObj
+                              affectedPlayer := pid
+                              kind := .preventCombatDamageToPlayerDrawHalf bObj.id bCtrl pid
+                            })
                       | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
                         if checkDmgMods && (!noncombatOnly || !combat) then
                           if let (some src, some srcView) := (effSrc?, srcView?) then
@@ -749,6 +773,8 @@ def replaceDamage (g : Game) (n : Int)
                     amt > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
                   | .preventDamageMillEachOpponent pid _ =>
                     curPlayer? == some pid
+                  | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
+                    combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
                 if matchesTarget then
                   let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
                   let specId :=
@@ -946,6 +972,17 @@ def replaceDamage (g : Game) (n : Int)
                 prevented := true
                 preventedAmount := st.preventedAmount + prevAmt
                 millEachOpponentSpecs := millSpecs'
+                cause := curCause }
+            | .preventCombatDamageToPlayerDrawHalf _ srcCtrl pid =>
+              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+              let drawSpecs' :=
+                if prevAmt / 2 > 0 then st.drawHalfSpecs.push (srcCtrl, pid, prevAmt / 2, pspec.source)
+                else st.drawHalfSpecs
+              { st with
+                amount := 0
+                prevented := true
+                preventedAmount := st.preventedAmount + prevAmt
+                drawHalfSpecs := drawSpecs'
                 cause := curCause }
             | _ =>
               let preventedAmt :=
@@ -1713,6 +1750,14 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
         g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
     else g) g
+  let g := rep.drawHalfSpecs.foldl (fun g (srcCtrl, dmgPlayer, halfAmt, drawSrcId?) =>
+    if halfAmt == 0 then g
+    else
+      let drawCause := EventCause.oneShotEffect none drawSrcId? (some srcCtrl)
+      let g := if g.stillInGame srcCtrl then g.draw srcCtrl halfAmt (cause := some drawCause) else g
+      if dmgPlayer != srcCtrl && g.stillInGame dmgPlayer then
+        g.draw dmgPlayer halfAmt (cause := some drawCause)
+      else g) g
   let effSrc? : Option GameObject :=
     source.orElse (fun _ => g.damageSourceObjFromSnapshot? srcSnap)
   let applyDealBack (g : Game) : Game :=

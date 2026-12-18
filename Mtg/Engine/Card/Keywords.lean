@@ -85,6 +85,8 @@ inductive ProtectionQuality where
   | opponents
   /-- Protection from colorless or from the color chosen in step `v` (Giver of Runes). -/
   | colorOrColorlessFromStep (v : VarId)
+  /-- Wildcard matching any protection ability (used only in `loseKeywords`, e.g. Shay Cormac). -/
+  | any
 deriving Inhabited, BEq, HasTextChange
 
 /-- Starting-deck requirement for `KeywordAbility.companion` (CR 702.139a). -/
@@ -213,6 +215,8 @@ inductive KeywordAbility where
   | morph (cost : CostSpec)
   /-- Megamorph `[cost]` (CR 702.37b; face-down cast is `{3}`, turning face up for `cost` puts a `+1/+1` counter on it). -/
   | megamorph (cost : CostSpec)
+  /-- Disguise `[cost]` (CR 702.168a; face-down cast is `{3}` as a 2/2 creature with ward `{2}`, turn-face-up special action is `cost`). -/
+  | disguise (cost : CostSpec)
   /-- Impending `counters`—`[cost]` (CR 702.176). -/
   | impending (counters : Nat) (cost : CostSpec)
   /-- Sneak `[cost]` (CR 702.190). -/
@@ -505,6 +509,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .flashback _, .param .flashback => true
   | .morph _, .param .morph => true
   | .megamorph _, .param .megamorph => true
+  | .disguise _, .param .disguise => true
   | .impending _ _, .param .impending => true
   | .sneak _, .param .sneak => true
   | .crew _, .param .crew => true
@@ -620,6 +625,7 @@ def displayOrder : KeywordAbility → Nat
   | .flashback _ => 88
   | .morph _ => 89
   | .megamorph _ => 173
+  | .disguise _ => 174
   | .impending _ _ => 90
   | .sneak _ => 91
   | .crew _ => 92

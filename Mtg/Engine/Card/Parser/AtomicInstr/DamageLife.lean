@@ -230,6 +230,10 @@ open Mtg.Engine.OracleNorm
     if let some res := hooks.parseAtomic ctx ("exile " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you destroy " then
     if let some res := hooks.parseAtomic ctx ("destroy " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you untap " then
+    if let some res := hooks.parseAtomic ctx ("untap " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you tap " then
+    if let some res := hooks.parseAtomic ctx ("tap " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you discard " then
     if let some res := hooks.parseAtomic ctx ("discard " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you gain " then
@@ -611,6 +615,17 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
           return some (.forEach (.eachObject (.inZones .battlefield (.hasType .creature))) v
             (.damage (.deal selfObj (.objects selfObj) amt)), true, ctx1)
       if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
+        -- Per-player dynamic damage (`Mjölnir, Storm Hammer`: `"deals damage to each opponent equal to ... that opponent controls"`)
+        let recCleanLow := lower (cleanClause recStr)
+        let eqLow := lower eqStr
+        if (recCleanLow == "each opponent" || recCleanLow == "each player") &&
+            (eqLow.contains "that opponent" || eqLow.contains "that player" ||
+             eqLow.contains "they " || eqLow.contains "their ") then
+          let pf : PlayerFilter := if recCleanLow == "each opponent" then .opponent else .any
+          let (v, ctx2) := ctx1.allocLoopVar
+          let ctxForVal := { ctx2 with lastSubject? := some src, lastPlayer? := some (.stepPlayers v) }
+          if let some amt := parseValueWithCtx ctxForVal eqStr then
+            return some (.forEach (.eachPlayer pf) v (.damage (.deal src (.players (.stepPlayers v)) amt)), true, ctx2)
         let ctxForVal := { ctx1 with lastSubject? := some src }
         if let some amt := parseValueWithCtx ctxForVal eqStr then
           if lower (cleanClause recStr) == "itself" then

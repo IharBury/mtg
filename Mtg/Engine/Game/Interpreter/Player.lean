@@ -769,7 +769,7 @@ they control (players controlling `≤ keepCount` matching permanents keep all o
 players simultaneously sacrifice all other matching permanents they control (CR 608.2d / 101.4). -/
 def stepChooseUpToKeepThenSacrificeRest (g : Game) (filter : ObjectPred) (keepCount : Nat)
     (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
-    (cause : EventCause) : Game := Id.run do
+    (cause : EventCause) (destroyInstead : Bool := false) : Game := Id.run do
   let mut chosen := chosen
   for i in [0:remainingPlayers.size] do
     if let some p := remainingPlayers[i]? then
@@ -785,12 +785,23 @@ def stepChooseUpToKeepThenSacrificeRest (g : Game) (filter : ObjectPred) (keepCo
               prompt := s!"choose {keepCount} matching permanent(s) you control to keep"
               policy := .range keepCount keepCount false
               defaultPick := .first keepCount
-              action := .chooseUpToKeepThenSacrificeRest filter keepCount tail chosen cause
+              action := .chooseUpToKeepThenSacrificeRest filter keepCount tail chosen cause destroyInstead
               liveZone? := some .battlefield
             })
             s!"{g.playerName p} chooses {keepCount} matching permanent(s) to keep"
         else
           chosen := chosen.push (p, matched)
+  if destroyInstead then
+    -- Fall of the First Civilization Ch III: destroy all other matching permanents.
+    let allKept : Array ObjectId := chosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
+    let mut toDestroy : Array ObjectId := #[]
+    for o in g.battlefield do
+      let ctrl := (g.controllerOf o).getD o.owner
+      let env : EvalEnv := { controller := ctrl }
+      if EvalExpr.evalObjectPred g env (.live o) filter && !allKept.contains o.id then
+        toDestroy := toDestroy.push o.id
+    if toDestroy.isEmpty then return g
+    return g.destroyPermanentsLoop toDestroy (cause := some cause)
   -- All players have chosen; simultaneously sacrifice all unchosen matching permanents.
   let causeCtrl? : Option PlayerId :=
     match cause.unreplaced with
@@ -2281,7 +2292,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             .battlefield condMods.tapped extraCounters #[]
           | none =>
           match spec.dest, spec.secondDest?, spec.altDest? with
-          | .battlefield _, some (.hand _, _), _ => .battlefieldTappedThenHand
+          | .battlefield _, some (.hand _, _), _ => .battlefieldTappedThenHand spec.firstDestCount
           | .battlefield _, _, _ =>
             let alsoIds : Array ObjectId :=
               match spec.alsoPutToDest? with
@@ -3156,9 +3167,41 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseSubsetTotalPower maxPower pids #[] cause, none, #[])
-  | .chooseUpToThenSacrificeRest filter maxKeep =>
+  | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead =>
     let pids := g.apnapOrder.filter g.stillInGame
-    (g.stepChooseUpToKeepThenSacrificeRest filter maxKeep pids #[] cause, none, #[])
+    (g.stepChooseUpToKeepThenSacrificeRest filter maxKeep pids #[] cause destroyInstead, none, #[])
+  | .exileAndCloakPile objExpr topCnt enterTapped =>
+    let liveObjs := (resolveLiveObjects g env objExpr).filter (fun o => !o.printed.isToken)
+    let topN := (EvalExpr.evalValue g env topCnt).toNat
+    let topIds : Array ObjectId :=
+      match g.findPlayer? ctx.controller with
+      | some pl =>
+        let n := min topN pl.library.size
+        (pl.library.extract (pl.library.size - n) pl.library.size).reverse
+      | none => #[]
+    let srcIds : Array ObjectId :=
+      topIds.foldl (fun acc id => if acc.contains id then acc else acc.push id) (liveObjs.map (·.id))
+    let g1 := g.withBatch (some cause) fun g => Id.run do
+      let mut g := g
+      for oid in srcIds do
+        if (g.findObject? oid).isSome then
+          let (g', _) := g.move oid .exile none (verb := some .exile) (actor := some ctx.controller)
+            (cause := some cause) (faceDown? := some true)
+          g := g'
+      return g
+    let pileIds : Array ObjectId :=
+      srcIds.filterMap fun oid => (g1.followMovedToZone? oid (· == .exile)).map (·.id)
+    if pileIds.isEmpty then
+      (g1, some { succeeded := false }, #[])
+    else if pileIds.size == 1 then
+      let g2 := g1.cloakIdsInOrder ctx.controller pileIds enterTapped (cause := some cause)
+      (g2, some { objects := pileIds, movedCount := pileIds.size, succeeded := true }, #[])
+    else
+      let g2 := g1.changes #[
+        .pending (.resolveRandom (.orderInto pileIds .battlefield (some cause) (some (ctx.controller, enterTapped)))),
+        .afterRandom (.continueInterpreter ctx.controller)
+      ]
+      (g2.logMsg s!"{g1.playerName ctx.controller} shuffles {pileIds.size} face-down exiled cards to cloak", none, #[])
   | .eachDiscardOrSacrifice playerExprs cardPred permPred =>
     let pids := playerExprs.foldl (fun acc pe =>
       (EvalExpr.evalPlayer g env pe).foldl (fun a q =>

@@ -386,6 +386,9 @@ inductive StaticCombatRule where
   or planeswalkers matching `planeswalkerPred?` controlled by `defending` (CR 508.1c). -/
   | cantAttackPlayer (attackerPred : ObjectPred) (defending : PlayerFilter := .you)
       (planeswalkerPred? : Option ObjectPred := none) (includePlayer : Bool := true)
+  /-- Matching creatures can't attack their owner (CR 508.1c, e.g. Alexios, Deimos of Kosmos;
+  still permits attacking planeswalkers the owner controls or battles they protect). -/
+  | cantAttackOwner (subject : StaticSubject := .self)
   /-- Matching creatures attack each combat if able (CR 508.1d), optionally targeting `targetPlayer?`,
   optionally preferring a player other than `attacksOtherThan?` if able (Maximum Carnage),
   and optionally negated when `unlessCond?` holds (e.g. Galactus, Silver Surfer). -/
@@ -879,6 +882,9 @@ structure GrantPlayPermSpec where
   lesserMvThanObj? : Option ObjectExpr := none
   /-- Beneficiary may look at the face-down granted cards while they remain exiled (e.g. Arvinox, the Mind Flail). -/
   mayLookAt : Bool := false
+  /-- Whenever the beneficiary plays a land or casts a spell via this permission, that card's
+  owner draws a card (CR 603.7, e.g. Apple of Eden, Isu Relic). -/
+  ownerDrawsOnPlay : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -950,6 +956,9 @@ structure MoveMods where
   /-- CR 701.40: Enters face down as a manifested 2/2 creature (can turn face up for its
   mana cost if it's a creature card). -/
   enterAsManifest : Bool := false
+  /-- CR 701.58: Enters face down as a cloaked 2/2 creature with ward `{2}` (can turn face up
+  for its mana cost if it's a creature card). -/
+  enterAsCloak : Bool := false
   /-- CR 701.72: Assimilate the moved card as it enters (Borg artifact creature + +1/+1 counter). -/
   assimilateOnEnter : Bool := false
   /-- CR 701.19: Destroyed permanent(s) can't be regenerated. -/
@@ -1312,6 +1321,9 @@ structure SearchLibrarySpec where
   mods : MoveMods := {}
   /-- Optional split destination for a second found card (e.g. one to battlefield tapped, one to hand). -/
   secondDest? : Option (DestZoneSpec × MoveMods) := none
+  /-- Number of found cards routed to `dest` before spilling remaining found cards to `secondDest?`
+  (defaults to `1`, e.g. Cultivate; `2` on Viewpoint Synchronization). -/
+  firstDestCount : Nat := 1
   /-- Optional alternative destination for the found card (player chooses between `dest` and `altDest?`,
   e.g. Dina's Guidance "into your hand or graveyard", or gated by `altDestIf?` on Scholar of New Horizons). -/
   altDest? : Option (DestZoneSpec × MoveMods) := none
@@ -1461,8 +1473,9 @@ inductive PlayerOp where
   | mutualTopCardRevealLifeLoss (players : PlayerExpr)
   /-- Each player in APNAP order chooses exactly `maxKeep` permanents matching `filter` they control
   (or all matching permanents, if they control fewer than `maxKeep`), then all players simultaneously
-  sacrifice all other matching permanents they control (Planetary Annihilation). -/
-  | chooseUpToThenSacrificeRest (filter : ObjectPred) (maxKeep : Nat)
+  sacrifice (or destroy when `destroyInstead := true`, e.g. Fall of the First Civilization) all other
+  matching permanents they control (Planetary Annihilation). -/
+  | chooseUpToThenSacrificeRest (filter : ObjectPred) (maxKeep : Nat) (destroyInstead : Bool := false)
   /-- Each player in `players` (sequentially in turn order, CR 608.2d) chooses to discard a card
   matching `cardPred` or sacrifice a permanent matching `permPred`; binds all objects put into a
   graveyard this way into `stepObjects` (Eumidian Wastewaker). -/
@@ -1537,6 +1550,9 @@ inductive PlayerOp where
   /-- Each player in APNAP order may draw `drawCount` card(s), then each player who actually drew
   a card this way gains `lifePerDrawer` life (e.g. Kwain, Itinerant Meddler). -/
   | eachPlayerMayDrawThenGainLife (drawCount : Nat := 1) (lifePerDrawer : Nat := 1)
+  /-- CR 701.58: Exile `objs` and the top `topLibCount` cards of your library in a face-down pile,
+  shuffle that pile, then cloak those cards (entering tapped when `enterTapped`; e.g. Become Anonymous). -/
+  | exileAndCloakPile (objs : ObjectExpr) (topLibCount : ValueExpr) (enterTapped : Bool := true)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

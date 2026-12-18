@@ -1174,7 +1174,9 @@ theorem evalLayer4NonBattlefield_faceDownMasked_subtypes (g : Game) (o : GameObj
     (g.evalLayer4NonBattlefield o).subtypes = #[] := by
   unfold evalLayer4NonBattlefield
   have hbc : g.baseCard o =
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      { name := "", types := #[.creature],
+        keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+        power := some (.fixed 2), toughness := some (.fixed 2) } := by
     have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
     unfold baseCard copiableValues
     simp [hfd, hfd', hnf]
@@ -1185,7 +1187,9 @@ theorem evalLayer4NonBattlefield_faceDownMasked_subtypes (g : Game) (o : GameObj
 
 /-- CR 702.73a / 604.3 / 113.6a: In any non-battlefield zone (`!o.isOnBattlefield`), an
 unmasked non-LKI object with `Keyword.changeling` whose Layer-4 non-battlefield types include
-`.creature` or `.kindred` has every valid creature subtype in `Game.subtypes`. -/
+`.creature` or `.kindred` has every valid creature subtype in `Game.subtypes` whenever no
+non-battlefield creature-type replacement effect (such as *Conspiracy*) overrides its creature
+types. -/
 theorem subtypes_nonBattlefield_mem_of_changeling (g : Game) (o : GameObject)
     (s : CardSubtype)
     (hlki : o.isLkiSnapshot = false)
@@ -1194,29 +1198,36 @@ theorem subtypes_nonBattlefield_mem_of_changeling (g : Game) (o : GameObject)
     (hch : (g.baseCard o).hasSimpleKeyword .changeling = true)
     (htype : (g.evalLayer4NonBattlefield o).types.contains .creature = true ∨
       (g.evalLayer4NonBattlefield o).types.contains .kindred = true)
+    (hnoSet : (g.nonBfPeerCreatureSubtypeEntries o).any (fun e => e.2.2.1) = false)
     (hsValid : s.Valid) (hsCr : s.isCreatureType = true) :
     s ∈ g.subtypes o := by
   unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
-  simp only [hlki, hnb, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
+    applyNonBfPeerCreatureSubtypeMods
+  simp only [hlki, hnb, Bool.false_eq_true, ↓reduceIte, Bool.not_false, hnoSet]
   have hmem := evalLayer4NonBattlefield_mem_of_changeling g o s hfd hch htype hsValid hsCr
-  have h1 : s ∈ (if g.hasNonBfAllCreatureTypesGrant o ((g.evalLayer4NonBattlefield o).types.contains .creature) then
-      CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x)
-        (g.evalLayer4NonBattlefield o).subtypes
-    else (g.evalLayer4NonBattlefield o).subtypes) := by
-    split
-    · rw [array_foldl_pushDedup_mem]
-      exact Or.inl hmem
-    · exact hmem
   split
-  · exact h1
-  · rw [array_foldl_pushDedup_mem]
-    exact Or.inl h1
+  · exact hmem
+  · split
+    · exact hmem
+    · have hfold : ∀ (es : List ((Nat × Nat) × Nat × Bool × Array CardSubtype))
+          (init : Array CardSubtype), s ∈ init →
+          s ∈ es.foldl (fun subs (_, _, _, addSubs) =>
+            addSubs.foldl (fun a x => if a.contains x then a else a.push x) subs) init := by
+        intro es
+        induction es with
+        | nil => intro init h; exact h
+        | cons e rest ih =>
+          intro init h
+          exact ih _ ((array_foldl_pushDedup_mem init e.2.2.2 s).mpr (Or.inl h))
+      rw [← Array.foldl_toList]
+      exact hfold _ _ hmem
 
 /-- CR 702.73a / 604.3 / 113.6a: In any non-battlefield zone (including `.hand`, `.library`,
 `.graveyard`, `.stack`, `.exile`, `.command`, `.ante`, and `.outside`), an unmasked non-LKI
 object with `Keyword.changeling` (matching `o.printed` when `g.layerSummary.hasCopy = false`,
 or via `g.baseCard o` when `g.layerSummary.hasCopy = true`) and `.creature`/`.kindred` type
-satisfies `g.hasSubtype o s = true` for every valid creature subtype `s`. -/
+satisfies `g.hasSubtype o s = true` for every valid creature subtype `s` whenever no
+non-battlefield creature-type replacement effect (such as *Conspiracy*) overrides it. -/
 theorem hasSubtype_nonBattlefield_of_changeling (g : Game) (o : GameObject)
     (s : CardSubtype)
     (hlki : o.isLkiSnapshot = false)
@@ -1226,10 +1237,11 @@ theorem hasSubtype_nonBattlefield_of_changeling (g : Game) (o : GameObject)
     (hchFast : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = true)
     (htype : (g.evalLayer4NonBattlefield o).types.contains .creature = true ∨
       (g.evalLayer4NonBattlefield o).types.contains .kindred = true)
+    (hnoSet : (g.nonBfPeerCreatureSubtypeEntries o).any (fun e => e.2.2.1) = false)
     (hsValid : s.Valid) (hsCr : s.isCreatureType = true) :
     g.hasSubtype o s = true := by
   have hmem : s ∈ g.subtypes o :=
-    subtypes_nonBattlefield_mem_of_changeling g o s hlki hnb hfd hchBase htype hsValid hsCr
+    subtypes_nonBattlefield_mem_of_changeling g o s hlki hnb hfd hchBase htype hnoSet hsValid hsCr
   have hcont : (g.subtypes o).contains s = true := Array.contains_iff_mem.mpr hmem
   unfold hasSubtype
   simp only [hlki, Bool.false_eq_true, ↓reduceIte]
@@ -1255,6 +1267,7 @@ theorem hasSubtype_nonBattlefield_of_printed_changeling (g : Game) (o : GameObje
     (hch : o.printed.hasSimpleKeyword .changeling = true)
     (htype : (g.evalLayer4NonBattlefield o).types.contains .creature = true ∨
       (g.evalLayer4NonBattlefield o).types.contains .kindred = true)
+    (hnoSet : (g.nonBfPeerCreatureSubtypeEntries o).any (fun e => e.2.2.1) = false)
     (hsValid : s.Valid) (hsCr : s.isCreatureType = true) :
     g.hasSubtype o s = true := by
   have hnotBfRoom : (o.zone == .battlefield && o.printed.isRoomCard) = false := by
@@ -1279,6 +1292,7 @@ theorem hasSubtype_nonBattlefield_of_printed_changeling (g : Game) (o : GameObje
   · rw [hbc]; exact hch
   · rw [hfb]; exact hch
   · exact htype
+  · exact hnoSet
   · exact hsValid
   · exact hsCr
 
@@ -1412,11 +1426,15 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
     simp only [Bool.and_eq_true, beq_iff_eq] at hbf
     simp [hfd, hbf.1]
   have hbc : g.baseCard o =
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      { name := "", types := #[.creature],
+        keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+        power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
     simp [hmask, hfd, hnf]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      { name := "", types := #[.creature],
+        keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+        power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold fastBaseCard
     simp [hfd, hbc]
   unfold evalLayer4Full
@@ -1461,11 +1479,14 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
           Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold evalLayer4Finish
   rw [evalLayer4Branch_subtypes_of_empty _ hpend]
+  have hnoCh : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = false := by
+    rw [hfb]
+    cases o.status.faceDownWard <;>
+      simp [CardDef.hasSimpleKeyword, KeywordAbility.hasSimple, Array.contains] <;>
+      rfl
   unfold evalLayer4Prepare
-  simp only [Option.getD_none, hfd, Bool.true_or, hnotBestow, Bool.false_eq_true,
-    ↓reduceIte, hfb, Array.isEmpty_empty, Array.foldl_empty, CardDef.hasSimpleKeyword,
-    KeywordAbility.hasSimple, Array.contains_empty, Array.any_empty, Bool.or_false,
-    Bool.false_and, Array.map_empty, ite_self, Array.filter_empty]
+  simp only [Option.getD_none, hfd, Bool.true_or, hnotBestow, Bool.false_eq_true, ↓reduceIte, hnoCh]
+  simp [hfb]
 
 /-- CR 702.73a / 604.3 / 613.1d / 613.3 / 205.3m / 308.2: On a battlefield permanent with no
 external Layer-4 static abilities on the battlefield or in command (allowing arbitrary

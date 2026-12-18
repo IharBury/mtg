@@ -168,6 +168,8 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
     unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
   | .wasCrewedByThisTurn v =>
     unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
+  | .wasCrewedByMatchingThisTurn p =>
+    unfold mapObjectHistoryPred; rw [id_mapObjectPred p]
 termination_by sizeOf h
 
 theorem id_mapObjectPred (op : ObjectPred) :

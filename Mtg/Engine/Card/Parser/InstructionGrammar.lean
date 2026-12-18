@@ -197,6 +197,15 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           if !nextIsInstead && !isTargetObj then
             { ctx2a with lastSubject? := some (.stepObjects v) }
           else ctx2a
+        | some v, .moveZone _ .exile _ mods =>
+          if mods.choice?.isSome && ctx2a.lastSubject?.isNone &&
+              (sents[st.idx + 1]?.any fun nxt => (lower nxt).contains "its mana value") then
+            { ctx2a with lastSubject? := some (.stepObjects v) }
+          else ctx2a
+        | some v, .ifCond _ (.moveZone _ .exile _ _) .noop =>
+          if sents[st.idx + 1]?.any (fun nxt => let nl := lower nxt; nl.startsWith "if you do, " && nl.contains "copy of it") then
+            { ctx2a with lastSubject? := some (.stepObjects v) }
+          else ctx2a
         | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
           let subj' := match obj with | .target _ => ctx2a.lastSubject? | _ => some (.stepObjects v)
           { ctx2a with lastPlayer? := some (.stepPlayers v), lastSubject? := subj' }
@@ -205,7 +214,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           let laterRefsToken :=
             (sents.extract (st.idx + 1) sents.size).any fun nxt =>
               let nl := lower nxt
-              nl.startsWith "the token " || nl.startsWith "that token " ||
+              nl.startsWith "the token " || nl.startsWith "that token " || nl.contains "that token" ||
               nl.startsWith "at the beginning of your next end step, sacrifice it" ||
               nl.startsWith "at the beginning of the next end step, sacrifice it" ||
               nl.startsWith "at the beginning of your next end step, sacrifice those" ||

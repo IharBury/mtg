@@ -72,8 +72,11 @@ inductive RandomRequest where
   (index 0 = bottom). An empty result keeps the current order. -/
   | shuffleLibrary (player : PlayerId)
   /-- Put these cards into `dest` in the supplied order (index 0 = first
-  / bottom). An empty result keeps their current relative order. -/
+  / bottom). When `cloak?` is `some (ctrl, enterTapped)`, put them onto the
+  battlefield cloaked (and tapped if `enterTapped`) under `ctrl`'s control.
+  An empty result keeps their current relative order. -/
   | orderInto (ids : Array ObjectId) (dest : Zone) (cause : Option EventCause := none)
+      (cloak? : Option (PlayerId × Bool) := none)
   /-- Choose one of these objects at random. -/
   | chooseObject (ids : Array ObjectId)
   /-- Choose a natural number `0 ≤ i < n` (a coin toss is `n = 2`). -/
@@ -128,9 +131,9 @@ inductive SearchDest where
   | topAfterShuffle
   /-- Exiled, linked to the source. -/
   | exileLinked (sourceId : Option ObjectId)
-  /-- The first chosen card onto the battlefield tapped, remaining cards into
+  /-- The first `tappedCount` chosen cards onto the battlefield tapped, remaining cards into
   the hand. -/
-  | battlefieldTappedThenHand
+  | battlefieldTappedThenHand (tappedCount : Nat := 1)
   /-- Put the found card(s) into the searcher's hand or graveyard (e.g. Dina's Guidance). -/
   | handOrGraveyard
   /-- Put the found card(s) into the searcher's hand or onto the battlefield (e.g. Scholar of New Horizons). -/
@@ -509,10 +512,12 @@ inductive ObjectChoiceAction where
   then all unchosen creatures are sacrificed simultaneously. -/
   | chooseSubsetTotalPower (maxPower : Int) (remaining : Array PlayerId)
       (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
-  /-- Planetary Annihilation: each player in APNAP order chooses `keepCount` matching permanents they control,
-  then all other matching permanents they control are sacrificed simultaneously. -/
+  /-- Planetary Annihilation / Fall of the First Civilization: each player in APNAP order chooses
+  `keepCount` matching permanents they control, then all other matching permanents are sacrificed
+  (or destroyed when `destroyInstead` is true) simultaneously. -/
   | chooseUpToKeepThenSacrificeRest (filter : ObjectPred) (keepCount : Nat) (remaining : Array PlayerId)
       (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
+      (destroyInstead : Bool := false)
   /-- Eumidian Wastewaker: each player in `remaining` in order chooses a matching card in hand to discard
   or a matching permanent they control to sacrifice, then all chosen actions happen simultaneously. -/
   | eachDiscardOrSacrifice (cardPred permPred : ObjectPred) (remaining : Array PlayerId)
@@ -1100,10 +1105,11 @@ def Pending.promptPlayer? : Pending → Option PlayerId
   | .resolutionChoice q _
   | .chooseReplacement q _ => some q
   | .resolveRandom (.shuffleLibrary q) => some q
-  | .resolveRandom (.orderInto _ (.library q) _)
-  | .resolveRandom (.orderInto _ (.hand q) _)
-  | .resolveRandom (.orderInto _ (.graveyard q) _)
-  | .resolveRandom (.orderInto _ (.outside q) _) => some q
+  | .resolveRandom (.orderInto _ (.library q) _ _)
+  | .resolveRandom (.orderInto _ (.hand q) _ _)
+  | .resolveRandom (.orderInto _ (.graveyard q) _ _)
+  | .resolveRandom (.orderInto _ (.outside q) _ _)
+  | .resolveRandom (.orderInto _ .battlefield _ (some (q, _))) => some q
   | .resolveRandom _ => Option.none
 
 end Mtg.Engine

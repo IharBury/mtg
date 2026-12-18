@@ -375,7 +375,7 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
             (src.isOnBattlefield && gPreLoss.controlledBy src prop.caster &&
               (match prop.kind with
                | .turnFaceUp =>
-                 (gPreLoss.unmaskedCopiableValues src).morph.isSome ||
+                 (gPreLoss.unmaskedCopiableValues src).morphCost?.isSome ||
                    (src.status.manifested &&
                      (gPreLoss.unmaskedCopiableValues src).types.contains .creature)
                | .unlockDoor rightDoor =>
@@ -389,7 +389,7 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
                   gAfterLeave.effectiveController? srcAfter != some prop.caster ||
                   (match prop.kind with
                    | .turnFaceUp =>
-                     !((gAfterLeave.unmaskedCopiableValues srcAfter).morph.isSome ||
+                     !((gAfterLeave.unmaskedCopiableValues srcAfter).morphCost?.isSome ||
                        (srcAfter.status.manifested &&
                          (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))
                    | .unlockDoor rightDoor =>

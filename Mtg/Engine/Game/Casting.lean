@@ -554,14 +554,27 @@ def morphSpellFace : CardDef :=
   { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
     manaCost := ManaCost.ofGeneric 3 }
 
-/-- Whether `p` may begin to cast `o` face down via Morph (CR 702.37a,c / 708.2). -/
+/-- Whether `orig` may be cast face down (as a colorless 2/2 non-historic creature spell)
+from its origin zone (CR 601.3 / 702.37a / 702.168a; e.g. Crystal Skull cannot cast a historic
+card face down from the top of your library because the face-down spell is not historic). -/
+def canPlayFaceDownFromOrigin (g : Game) (p : PlayerId) (orig : GameObject) : Bool :=
+  if orig.zone != .library p then true
+  else
+    let fdProbe : GameObject := { orig with id := noSourceSentinelId, printed := morphSpellFace }
+    g.controlsCastCreaturesFromTop p ||
+      (g.libraryTopPlayPermissionsFor p orig).any (fun pm =>
+        pm.filter?.all (fun pred => EvalExpr.evalObjectPred g { controller := p } (.live fdProbe) pred)) ||
+      g.controlsStaticPlayFromZone p fdProbe .library
+
+/-- Whether `p` may begin to cast `o` face down via Morph or Disguise (CR 702.37a,c / 702.168a / 708.2). -/
 def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let kwFace := { g.baseCard o with keywords := g.currentKeywords o }
   let fromGraveyard := o.zone == .graveyard o.owner
   let perms := g.playPermissionsFor p o
   let cleanPerms :=
     perms.filter PlayPermission.isCleanAlt
-  kwFace.morph.isSome && !fromGraveyard &&
+  kwFace.morphCost?.isSome && !fromGraveyard &&
+    g.canPlayFaceDownFromOrigin p o &&
     !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
     !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden "" &&
     !g.cantCastSpellsThisTurn p &&
@@ -1275,8 +1288,9 @@ def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
     | some spell =>
       !spell.isAdventureSpell && !spell.isOmenSpell &&
         let face := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-        face.morph.isSome &&
+        face.morphCost?.isSome &&
           prop.original.zone != .graveyard prop.original.owner &&
+          g.canPlayFaceDownFromOrigin prop.caster prop.original &&
           !g.spellNameForbidden "" &&
           (g.proposalAltCleanPerm? prop morphSpellFace).isSome
 

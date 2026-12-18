@@ -146,6 +146,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's untapped", .exists (.filter .this (.tapped false))),
     ("this card is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
     ("this permanent is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
+    ("this card is exiled", .exists (.inZones .exile (.sameAs .this))),
+    ("this permanent is exiled", .exists (.inZones .exile (.sameAs .this))),
+    ("it is exiled", .exists (.inZones .exile (.sameAs .this))),
+    ("it's exiled", .exists (.inZones .exile (.sameAs .this))),
     ("this permanent is in the command zone or on the battlefield", .exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))),
     ("this creature is in the command zone or on the battlefield", .exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))),
     ("this card is in the command zone or on the battlefield", .exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))),
@@ -770,6 +774,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some z := parseZoneKind? zStr then
       return some (.castPred (.castFrom z .this yourZ))
   -- Turn history (`... this turn` / `... last turn`).
+  if let some preCrew := (sl.dropSuffixLow? " crewed it this turn").orElse
+      (fun _ => (sl.dropSuffixLow? " crewed this permanent this turn").orElse
+        (fun _ => sl.dropSuffixLow? " crewed this vehicle this turn")) then
+    if let some np := parseNounPhrase preCrew then
+      return some (.exists (.filter .this (.history (.wasCrewedByMatchingThisTurn np.filter.pred))))
   if let some (subjStr, dmgRest) := (sl.splitFirstLow? " dealt combat damage to " false).orElse
       (fun _ => sl.splitFirstLow? " dealt damage to " false) then
     let isCombat := sl.low.contains " dealt combat damage to "

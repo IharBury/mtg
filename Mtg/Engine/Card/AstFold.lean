@@ -154,7 +154,7 @@ def foldProtectionQuality {α : Type} (f : AstFold α) (acc : α) : ProtectionQu
   | .quality p => f.expr.foldObjectPred acc p
   | .colorOrColorlessFromStep v => f.expr.onVar v acc
   | .cardType _ | .chosenCardType | .everything | .allColors | .colorless
-  | .notInCommanderIdentity | .opponents => acc
+  | .notInCommanderIdentity | .opponents | .any => acc
 
 def foldPlaytestParamKeyword {α : Type} (f : AstFold α) (acc : α) : PlaytestParamKeyword → α
   | .equipmentSwap c | .shackle c | .libraryNinjutsu c | .multicleave c
@@ -172,7 +172,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .partnerLabel _ | .partnerWith _ | .companion _ | .counted _ _ => acc
     | .firebendingX amt | .mobilizeX amt => f.expr.foldValueExpr acc amt
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
-    | .ward c | .kicker c | .flashback c | .morph c | .megamorph c | .impending _ c | .sneak c
+    | .ward c | .kicker c | .flashback c | .morph c | .megamorph c | .disguise c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
     | .evoke c | .escape c | .overload c | .webSlinging c
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
@@ -450,6 +450,7 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
   | .cantAttack s | .cantAttackAlone s | .cantBlockAlone s | .goaded s
   | .mayExertAsItAttacks s _ | .attackDespiteDefender s _ | .maxAttackersPerPermanent s _
   | .cantAttackPlayerAlreadyAttackedThisTurn s
+  | .cantAttackOwner s
   | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBlockIfAble s | .mustBeBlockedByAll s
   | .assignNegativePowerAsPositive s | .canBlockAnyNumber s => f.foldStaticSubject acc s
   | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
@@ -880,7 +881,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .discardHandThenDrawDelta who _ => f.expr.foldPlayerFilter acc who
   | .mutualTopCardRevealLifeLoss who => f.expr.foldPlayerExpr acc who
-  | .chooseUpToThenSacrificeRest flt _ => f.expr.foldObjectPred acc flt
+  | .chooseUpToThenSacrificeRest flt _ _ => f.expr.foldObjectPred acc flt
   | .eachDiscardOrSacrifice players cardPred permPred =>
     let acc := f.expr.foldArray f.expr.foldPlayerExpr acc players
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc cardPred
@@ -945,6 +946,9 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     let acc := f.expr.foldObjectPred acc flt
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldMoveMods acc mods
+  | .exileAndCloakPile objs topCnt _ =>
+    let acc := f.expr.foldObjectExpr acc objs
+    if f.sc acc then acc else f.expr.foldValueExpr acc topCnt
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ =>
@@ -1035,6 +1039,8 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.foldStaticSubject acc subj
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     f.foldOption f.expr.foldObjectPred acc srcPred?
+  | .preventCombatDamageToPlayerDrawHalf subj =>
+    f.foldStaticSubject acc subj
   | .preventDamageToPlayer w amt? _ srcPred? _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := f.foldOption f.expr.foldValueExpr acc amt?

@@ -301,7 +301,7 @@ private structure GyCastPermCheck where
   let morphCandidateOk :=
     !asAdventure && !asOmen && sneakCost.isNone && chosenBeamMeUpCost.isNone &&
       !gy.isFlashbackCast && !gy.isHarmonizeCast && !gy.isEscapeCast && !gy.isMayhemCast && morphPermOk &&
-      kwFace.morph.isSome && !gy.fromGraveyard && g.canCastMorphFaceDown p card
+      kwFace.morphCost?.isSome && !gy.fromGraveyard && g.canCastMorphFaceDown p card
   let origPerm :=
     if (origPerm.bind (·.prepareSource)).isSome && morphCandidateOk &&
         !(g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)).isOk then

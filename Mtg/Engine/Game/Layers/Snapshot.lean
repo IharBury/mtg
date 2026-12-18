@@ -128,6 +128,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     faceDown := o.status.faceDown
     manifested := o.status.manifested
     faceDownForest := o.status.faceDownForest
+    faceDownWard := o.status.faceDownWard
     transformed := o.status.transformed
     prepared := o.status.prepared
     harnessed := o.status.harnessed
@@ -186,7 +187,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     prowessCount := if o.isOnBattlefield || o.isLkiSnapshot then l6.prowessCount else 0
     ironFistTapGrants := l6.ironFistCount
     wardCosts := l6.wards
-    activatedAbilities := some (g.finishActivatedAbilities o l6.activated) }
+    activatedAbilities := some (g.finishActivatedAbilities o l6.activated l6.strippedAllAbilities) }
 
 end Game
 end Mtg.Engine

@@ -437,6 +437,8 @@ inductive PreventionKind where
       (chosenSourceId? : Option ObjectId := none)
   /-- CR 615: Prevent damage to `player` and each opponent of `controller` mills that many cards (The Mindskinner). -/
   | preventDamageMillEachOpponent (player : PlayerId) (controller : PlayerId)
+  /-- CR 615 / 615.12: Prevent combat damage from `sourceId` to `damagedPlayer`; `sourceController` and `damagedPlayer` each draw half that many cards, rounded down (Sokrates, Athenian Teacher). -/
+  | preventCombatDamageToPlayerDrawHalf (sourceId : ObjectId) (sourceController : PlayerId) (damagedPlayer : PlayerId)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -1110,6 +1112,7 @@ inductive AdditionalCostChoice where
   | madness
   | splice (splicedCards : Array ObjectId)
   | jumpStart
+  | disguise
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

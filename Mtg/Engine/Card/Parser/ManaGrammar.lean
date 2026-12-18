@@ -200,9 +200,14 @@ def parseSpellClause? (raw : String) : Option ManaObjectPred :=
         sl.low == "commander spells" then
       some .isCommander
     else if let some (lhs, rhs) := sl.splitFirstLow? " spell or " false then
-      match parseSpellPredList? lhs, ((LowerSlice.of rhs).dropSuffixLow? " spells" |>.orElse fun _ => (LowerSlice.of rhs).dropSuffixLow? " spell") >>= parseSpellPredList? with
-      | some a, some b => some (.or a b)
-      | _, _ => none
+      let rhsLow := lower rhs.trimAscii.copy
+      if rhsLow == "a spell that has freerunning" || rhsLow == "spells that have freerunning" ||
+          rhsLow == "a spell with freerunning" || rhsLow == "spells with freerunning" then
+        (parseSpellPredList? lhs).map fun a => .or a .hasFreerunning
+      else
+        match parseSpellPredList? lhs, ((LowerSlice.of rhs).dropSuffixLow? " spells" |>.orElse fun _ => (LowerSlice.of rhs).dropSuffixLow? " spell") >>= parseSpellPredList? with
+        | some a, some b => some (.or a b)
+        | _, _ => none
     else
       let stem? :=
         (sl.dropSuffixLow? " spells").orElse fun _ => sl.dropSuffixLow? " spell"
@@ -312,8 +317,9 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
 
   -- 4. Combined `"cast <spell> [or/and/comma] [to] activate/unlock/turn ..."`.
   let splitAct? : Option (String × String) :=
-    #[ (" or to activate ", "activate "), (" and to activate ", "activate "),
-       (" or activate ", "activate "), (" and activate ", "activate "),
+    #[ (", or to activate ", "activate "), (", and to activate ", "activate "),
+       (" or to activate ", "activate "), (" and to activate ", "activate "),
+       (", or activate ", "activate "), (" or activate ", "activate "), (" and activate ", "activate "),
        (", unlock ", "unlock "), (", turn ", "turn "),
        (" or to unlock ", "unlock "), (" and to unlock ", "unlock "),
        (" or unlock ", "unlock "), (" and unlock ", "unlock "),

@@ -604,6 +604,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .wasCrewedByThisTurn v =>
       let vS := if v == .this then "this permanent" else printObjectExpr { ctx with capitalize := false } v
       s!"crewed by {vS} this turn"
+    | .wasCrewedByMatchingThisTurn pred =>
+      let pS := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+      s!"crewed by {indefinite pS} {pS} this turn"
     | .firstCounterPutThisTurn => "that had counters put on it for the first time this turn"
     | .playedFromHand => "that was played from your hand"
     | .enteredByThisAbility => "that was put onto the battlefield with this ability"
@@ -611,7 +614,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
     (inner : ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
-  match inner with
+  if inner == ObjectPred.historic then
+    { acc with thatClauses := acc.thatClauses ++ ["that's not historic"] }
+  else match inner with
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
   | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s!"non-{s.englishName}"] }
@@ -624,6 +629,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     else
       { acc with thatClauses := acc.thatClauses ++ ["you don't own"] }
   | .hasKeyword kw => { acc with withoutClauses := acc.withoutClauses ++ [kw.oracleName] }
+  | .named (.literal nm) => { acc with thatClauses := acc.thatClauses ++ [s!"not named {nm}"] }
   | .hasDesignation .monstrous => { acc with preMods := acc.preMods ++ ["non-monstrous"] }
   | .hasDesignation .renowned => { acc with preMods := acc.preMods ++ ["non-renowned"] }
   | .castFrom .hand => { acc with thatClauses := acc.thatClauses ++ ["that wasn't cast from your hand"] }
@@ -1469,6 +1475,8 @@ private def printCastPred : CastContextPred → String
     s!"cleave bracket {idx} was removed"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
+  | .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.all #[.otherThan (.target _), .hasType .creature]))) =>
+    "another creature died this turn"
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
   | .cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const n)) =>
     s!"you have at least {n.toNat} life more than your starting life total"
@@ -1490,6 +1498,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .exists (.inZones zs pred) =>
     if zs == .yourGraveyard && pred == .sameAs .this then
       "this card is in your graveyard"
+    else if zs == .exile && pred == .sameAs .this then
+      "this card is exiled"
     else if zs == { zones := #[.battlefield, .command], owner := .any } && pred == .sameAs .this then
       s!"{ctx.selfRef} is in the command zone or on the battlefield"
     else if zs == .anyGraveyard && (match pred with | .sameAs (.stepVar _) => true | _ => false) then

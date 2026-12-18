@@ -506,6 +506,17 @@ open Mtg.Engine.OracleNorm
         castNow := true
       }
       return some { ctx, steps := steps.push (none, .stack (.mayCastOrPlay (.stepObjects v) gpp)), idx := idx + 1 }
+  let isIfDoCopy := sLow == "if you do, copy it" || sLow == "if you do, copy that card" || sLow == "if you do, copy those cards"
+  if isIfDoCopy then
+    if let some v0 := ctx.lastActionVar? then
+      if let some s1 := sents[idx + 1]? then
+        if !(lower s1).contains "the objects from step " then
+          if let some (_, gpp, ctx1) := parseGrantPlayPermClause? ctx s1 then
+            return some {
+              ctx := ctx1
+              steps := steps.push (none, .ifCond (.stepSucceeded v0) (.stack (.mayCastOrPlay (.stepObjects v0) { gpp with copyAndCast := true })) .noop)
+              idx := idx + 2
+            }
   let isSingleCopy := sLow == "copy it" || sLow == "copy that card"
   if sLow == "copy those cards" || sLow == "copy those exiled cards" || isSingleCopy then
     if let some s1 := sents[idx + 1]? then

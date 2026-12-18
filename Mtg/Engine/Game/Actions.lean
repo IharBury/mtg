@@ -254,10 +254,11 @@ def rawActor (g : Game) : Option PlayerId :=
     | .resolveRandom req =>
       match req with
       | .shuffleLibrary p => who p
-      | .orderInto _ dest _ =>
-        match dest with
-        | .library p | .hand p | .graveyard p | .outside p => who p
-        | _ =>
+      | .orderInto _ dest _ cloak? =>
+        match dest, cloak? with
+        | .library p, _ | .hand p, _ | .graveyard p, _ | .outside p, _ => who p
+        | .battlefield, some (p, _) => who p
+        | _, _ =>
           if g.players.isEmpty then none else who g.startingPlayer
       | .chooseObject _ | .chooseIndex _ =>
         if g.players.isEmpty then none else who g.startingPlayer

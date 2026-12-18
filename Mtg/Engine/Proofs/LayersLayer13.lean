@@ -110,13 +110,27 @@ theorem maxTs_idem (a : Nat × Nat) : maxTs a a = a := by
 theorem copiableValues_faceDown (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = true)
     (hnf : o.status.faceDownForest = false)
+    (hnw : o.status.faceDownWard = false)
     (hz : o.zone = .battlefield ∨ o.zone = .stack) :
     g.copiableValues o =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
   unfold copiableValues isFaceDownMasked
   have hm : (o.status.faceDown && (o.zone == .battlefield || o.zone == .stack)) = true := by
     rcases hz with hz | hz <;> rw [hfd, hz] <;> decide
-  simp [hm, hnf]
+  simp [hm, hnf, hnw]
+
+theorem copiableValues_faceDown_ward (g : Game) (o : GameObject)
+    (hfd : o.status.faceDown = true)
+    (hnf : o.status.faceDownForest = false)
+    (hw : o.status.faceDownWard = true)
+    (hz : o.zone = .battlefield ∨ o.zone = .stack) :
+    g.copiableValues o =
+      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
+        keywords := #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] } := by
+  unfold copiableValues isFaceDownMasked
+  have hm : (o.status.faceDown && (o.zone == .battlefield || o.zone == .stack)) = true := by
+    rcases hz with hz | hz <;> rw [hfd, hz] <;> decide
+  simp [hm, hnf, hw]
 
 theorem unmaskedCopiableValues_lki (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :

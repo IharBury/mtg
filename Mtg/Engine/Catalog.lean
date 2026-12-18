@@ -71,6 +71,8 @@ Horror (DSK) live in `Mtg.Engine.Catalog.Duskmourn`. Cards from Duskmourn: House
 of Horror Commander (DSC) live in `Mtg.Engine.Catalog.DuskmournCommander`. Cards
 from Bloomburrow (BLB) live in `Mtg.Engine.Catalog.Bloomburrow`. Cards from
 Bloomburrow Commander (BLC) live in `Mtg.Engine.Catalog.BloomburrowCommander`.
+Cards from Magic: The Gathering—Assassin's Creed (ACR) live in
+`Mtg.Engine.Catalog.AssassinsCreed`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

@@ -67,6 +67,8 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("it hasn't dealt combat damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn true none false))))),
     ("they haven't dealt damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))),
     ("it hasn't dealt damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))),
+    ("this permanent hasn't dealt damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))),
+    ("this creature hasn't dealt damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))),
     ("this has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("this permanent has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("its power is 1 or less", .forAll .this (.stat .power .le (.const 1))),
@@ -169,6 +171,11 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some core := dropSuffixCI? inner ")" then
       if let some c := recCond core then
         return some (.not c)
+  if l == "another creature died this turn" then
+    match opts.lastSubject? with
+    | some (.target i) =>
+      return some (.turnHistory (.eventOccurredThisTurn .any (.permanentDied (.all #[.otherThan (.target i), .hasType .creature]))))
+    | _ => pure ()
   if l == "that card is still on top of your library" || l == "it is still on top of your library" ||
       l == "it's still on top of your library" then
     return some (.exists (.filter (.topOfLibrary .you (.const 1)) (.sameAs (.stepVar stepVar))))
@@ -344,6 +351,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     return some (.playerPred (.stepPlayers stepVar) .any)
   if l == "the discarded card wasn't a land card" || l == "the discarded card was not a land card" then
     return some (.not (.exists (.filter .costPaidObjects (.hasType .land))))
+  if let some predStr := slI.dropPrefixLow? "the discarded card was " then
+    if let some np := parseNounPhrase predStr then
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | other => other
+      let src : ObjectExpr := if opts.lastActionVar?.isSome then .stepObjects stepVar else .costPaidObjects
+      return some (.exists (.filter src pred))
   if l == "you discarded a card this way" || l == "you discard a card this way" then
     return some (.exists (.filter (.stepObjects stepVar) (.ownedBy .you)))
   if l == "you put no cards into your hand this way" || l == "you didn't put a card into your hand this way" ||

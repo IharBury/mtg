@@ -32,6 +32,9 @@ open Mtg.Engine.OracleNorm
       match pSplitFirstCI? restFor ", reveal " with
     | some (a, b) => (a, "reveal " ++ b, false)
     | none =>
+      match pSplitFirstCI? restFor ", reveals " with
+      | some (a, b) => (a, "reveal " ++ b, false)
+      | none =>
       match pSplitFirstCI? restFor ", put " with
       | some (a, b) => (a, "put " ++ b, false)
       | none =>
@@ -44,25 +47,29 @@ open Mtg.Engine.OracleNorm
           match pSplitFirstCI? restFor ", shuffle" with
           | some (a, b) => (a, "shuffle" ++ b, false)
           | none =>
-            match pSplitFirstCI? restFor ", then " with
-            | some (a, b) => (a, "then " ++ b, false)
+            let earliestSplit? : Option (String × String) :=
+              #[
+                (", then ", "then "),
+                (" and put ", "put "),
+                (" and reveal ", "reveal "),
+                (" and exile ", "unlinked_exile ")
+              ].foldl (fun best (sep, pfx) =>
+                match pSplitFirstCI? restFor sep with
+                | none => best
+                | some (a, b) =>
+                  match best with
+                  | none => some (a, pfx ++ b)
+                  | some (ba, _) => if a.length < ba.length then some (a, pfx ++ b) else best) none
+            match earliestSplit? with
+            | some (a, b) => (a, b, false)
             | none =>
-              match pSplitFirstCI? restFor " and put " with
-              | some (a, b) => (a, "put " ++ b, false)
-              | none =>
-                match pSplitFirstCI? restFor " and reveal " with
-                | some (a, b) => (a, "reveal " ++ b, false)
-                | none =>
-                  match pSplitFirstCI? restFor " and exile " with
-                  | some (a, b) => (a, "unlinked_exile " ++ b, false)
-                  | none =>
-                    match pSplitFirstCI? restFor ", " with
-                    | some (a, b) =>
-                      let bLow := pLower b
-                      if bLow.startsWith "a " || bLow.startsWith "an " || bLow.startsWith "and a " || bLow.startsWith "and an " || (pLower a).contains " named " then
-                        (restFor, "", false)
-                      else (a, b, false)
-                    | none => (restFor, "", false)
+              match pSplitFirstCI? restFor ", " with
+              | some (a, b) =>
+                let bLow := pLower b
+                if bLow.startsWith "a " || bLow.startsWith "an " || bLow.startsWith "and a " || bLow.startsWith "and an " || (pLower a).contains " named " then
+                  (restFor, "", false)
+                else (a, b, false)
+              | none => (restFor, "", false)
 
 @[noinline] private def parseSearchCountAndFilter (ctx2 : DiscourseCtx) (specPart : String) :
     ExprCountRange × ObjectPred × Option ObjectPred × Array ObjectPred × Option GroupTargetConstraint := Id.run do
@@ -201,6 +208,7 @@ private structure SearchAfterParsed where
   shuffle : Bool := false
   dest : DestZoneSpec := .hand .controller
   mods : MoveMods := {}
+  firstDestCount : Nat := 1
   secondDest? : Option (DestZoneSpec × MoveMods) := none
   altDest? : Option (DestZoneSpec × MoveMods) := none
   altDestIf? : Option Condition := none
@@ -221,6 +229,7 @@ private structure SearchAfterParsed where
   let mut shuffle := false
   let mut dest : DestZoneSpec := .hand .controller
   let mut mods : MoveMods := {}
+  let mut firstDestCount : Nat := 1
   let mut secondDest? : Option (DestZoneSpec × MoveMods) := none
   let mut altDest? : Option (DestZoneSpec × MoveMods) := none
   let mut altDestIf? : Option Condition := none
@@ -278,8 +287,46 @@ private structure SearchAfterParsed where
                 return { reveal, shuffle, dest, mods, secondDest?, conditionalDest? := condDest, consumed, ctx := ctx3 }
               | _, _, _ => pure ()
 
+  -- `Loyal Inventor`: `"Search your library for <filter>, reveal it, then shuffle. Put that card <d2> if <cond>. Otherwise, put that card <d1>."`
+  if pLower after == "reveal it, then shuffle" || pLower after == "reveal that card, then shuffle" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := pClean (sents[idx + 1]'(by omega))
+      let s2 := pClean sents[idx + 2]
+      if let some putD2Rest := (pDropPrefixCI? s1 "put that card ").orElse (fun _ => pDropPrefixCI? s1 "put it ") then
+        if let some (d2Raw, condStr) := pSplitFirstCI? putD2Rest " if " then
+          if let some d1Raw := (pDropPrefixCI? s2 "otherwise, put that card ").orElse (fun _ => pDropPrefixCI? s2 "otherwise, put it ") then
+            match parseCondition condStr, parseDestZoneWithMods? ctx3 d2Raw, parseDestZoneWithMods? ctx3 d1Raw with
+            | some cond, some (d2, m2, _), some (d1, m1, c4) =>
+              reveal := true
+              shuffle := true
+              dest := d1; mods := m1
+              let condDest := some (cond, ObjectPred.anyObject, d2, m2)
+              consumed := 3; ctx3 := c4
+              return { reveal, shuffle, dest, mods, firstDestCount, secondDest?, conditionalDest? := condDest, consumed, ctx := ctx3 }
+            | _, _, _ => pure ()
+
   if pLower after == "reveal those cards" || pLower after == "reveal them" then
     reveal := true
+    -- `Viewpoint Synchronization`: `"Put <N> of them <d1> and the other <d2>[, then shuffle]."`
+    if h1 : idx + 1 < sents.size then
+      let s1 := pClean sents[idx + 1]
+      if let some putRest0 := pDropPrefixCI? s1 "put " then
+        if let some (nStr, afterOfThem) := pSplitFirstCI? putRest0 " of them " then
+          if let some n := parseNatWord? nStr then
+            let (afterNoShuf, shuf1) :=
+              match pDropSuffixCI? afterOfThem ", then shuffle" with
+              | some a => (a, true)
+              | none => (afterOfThem, false)
+            if let some (d1Raw, d2Raw) := (pSplitFirstCI? afterNoShuf " and the other ").orElse
+                (fun _ => pSplitFirstCI? afterNoShuf " and the rest ") then
+              match parseDestZoneWithMods? ctx3 d1Raw, parseDestZoneWithMods? ctx3 d2Raw with
+              | some (d1, m1, c3), some (d2, m2, c4) =>
+                let _ := c3
+                dest := d1; mods := m1; firstDestCount := n
+                secondDest? := some (d2, m2)
+                shuffle := shuf1; consumed := 2; ctx3 := c4
+                return { reveal, shuffle, dest, mods, firstDestCount, secondDest?, consumed, ctx := ctx3 }
+              | _, _ => pure ()
     if h2 : idx + 2 < sents.size then
       let s1 := pClean (sents[idx + 1]'(by omega))
       let s2Clean := pClean sents[idx + 2]
@@ -322,10 +369,12 @@ private structure SearchAfterParsed where
         after := nxt
         consumed := consumed + 1
 
-  if let some r := (pDropPrefixCI? after "reveal it, ").orElse
-      (fun _ => (pDropPrefixCI? after "reveal them, ").orElse
-        (fun _ => (pDropPrefixCI? after "reveal that card, ").orElse
-          (fun _ => pDropPrefixCI? after "reveal those cards, "))) then
+  if let some r := (pDropPrefixCI? after "reveal it, and ").orElse
+      (fun _ => (pDropPrefixCI? after "reveal them, and ").orElse
+        (fun _ => (pDropPrefixCI? after "reveal it, ").orElse
+          (fun _ => (pDropPrefixCI? after "reveal them, ").orElse
+            (fun _ => (pDropPrefixCI? after "reveal that card, ").orElse
+              (fun _ => pDropPrefixCI? after "reveal those cards, "))))) then
     reveal := true; after := r
 
   -- Special pattern: `"then shuffle and put that card on top"` / `"then shuffles and puts that card on top"`
@@ -363,17 +412,31 @@ private structure SearchAfterParsed where
       dest := .exile
       mods := { mods with linkToSource := true }
     else
-      -- Parse `"put(s) it/them/that card/one <dest> [and one/the other <dest2>]"`
-      let putBody :=
-        ((pDropPrefixCI? after "put it ").orElse fun _ =>
-         (pDropPrefixCI? after "puts it ").orElse fun _ =>
-         (pDropPrefixCI? after "put them ").orElse fun _ =>
-         (pDropPrefixCI? after "puts them ").orElse fun _ =>
-         (pDropPrefixCI? after "put that card ").orElse fun _ =>
-         (pDropPrefixCI? after "puts that card ").orElse fun _ =>
-         (pDropPrefixCI? after "put those cards ").orElse fun _ =>
-         (pDropPrefixCI? after "puts those cards ").orElse fun _ =>
-         pDropPrefixCI? after "put one ").getD after
+      -- Parse `"put(s) <N> of them / it / them / that card / one <dest> [and one/the other <dest2>]"`
+      let (putBody, parsedFirstCnt) : String × Nat :=
+        match pDropPrefixCI? after "put " with
+        | some pRest =>
+          match pSplitFirstCI? pRest " of them " with
+          | some (nStr, afterOf) =>
+            match parseNatWord? nStr with
+            | some n => (afterOf, n)
+            | none => (after, 1)
+          | none =>
+            (((pDropPrefixCI? after "put it ").orElse fun _ =>
+              (pDropPrefixCI? after "puts it ").orElse fun _ =>
+              (pDropPrefixCI? after "put them ").orElse fun _ =>
+              (pDropPrefixCI? after "puts them ").orElse fun _ =>
+              (pDropPrefixCI? after "put that card ").orElse fun _ =>
+              (pDropPrefixCI? after "puts that card ").orElse fun _ =>
+              (pDropPrefixCI? after "put those cards ").orElse fun _ =>
+              (pDropPrefixCI? after "puts those cards ").orElse fun _ =>
+              pDropPrefixCI? after "put one ").getD after, 1)
+        | none =>
+          (((pDropPrefixCI? after "puts it ").orElse fun _ =>
+            (pDropPrefixCI? after "puts them ").orElse fun _ =>
+            (pDropPrefixCI? after "puts that card ").orElse fun _ =>
+            pDropPrefixCI? after "puts those cards ").getD after, 1)
+      firstDestCount := parsedFirstCnt
       let (d1Raw, d2Raw?, altRaw?) : String × Option String × Option String :=
         match (pSplitFirstCI? putBody " and one ").orElse (fun _ => pSplitFirstCI? putBody " and the other ") with
         | some (a, b) => (a, some b, none)
@@ -395,7 +458,7 @@ private structure SearchAfterParsed where
       if let some altStr := altRaw? then
         if let some (da, ma, c4) := parseDestZoneWithMods? ctx3 altStr then
           altDest? := some (da, ma); ctx3 := c4
-  return { reveal, shuffle, dest, mods, secondDest?, altDest?, altDestIf?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, consumed, ctx := ctx3 }
+  return { reveal, shuffle, dest, mods, firstDestCount, secondDest?, altDest?, altDestIf?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, consumed, ctx := ctx3 }
 
 @[noinline] private def parseSearchFollowupSents (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
     (consumed0 : Nat) (shuffle0 : Bool) : Bool × Option Condition × Option (Condition × ObjectPred × DestZoneSpec × MoveMods) × Option (Condition × DestZoneSpec × MoveMods) × Nat := Id.run do
@@ -407,7 +470,9 @@ private structure SearchAfterParsed where
     if nxtLow == "then shuffle" || nxtLow == "shuffle" ||
         nxtLow == "then that player shuffles" || nxtLow == "that player shuffles" ||
         nxtLow == "if you search your library this way, shuffle" ||
-        nxtLow == "if you searched your library this way, shuffle" then
+        nxtLow == "if you searched your library this way, shuffle" ||
+        nxtLow == "if they search their library this way, they shuffle" ||
+        nxtLow == "if that player searches their library this way, they shuffle" then
       shuffle := true
       consumed := consumed + 1
 
@@ -571,7 +636,8 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   let searchInstr : Instruction := .player (.searchLibrary {
     searcher, zones, filter := filterPred, secondFilter?, extraFilters, count, groupConstraint? := gc?
-    dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?, altDest?, altDestIf?
+    dest := parsed.dest, mods := parsed.mods, firstDestCount := parsed.firstDestCount
+    secondDest? := parsed.secondDest?, altDest?, altDestIf?
     reveal := parsed.reveal, shuffle, exileRest, untapIf?, conditionalDest?
   })
   if let some n := parsed.trailingGainLife? then

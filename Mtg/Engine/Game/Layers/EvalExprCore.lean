@@ -2319,6 +2319,29 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
               eo.id == some oid && (vehicleIds.contains forObj || crewAbilityIds.contains forObj)
             | _, _ => false) lo hi
+    | .wasCrewedByMatchingThisTurn crewerPred =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        let hi' := min hi st.events.size
+        let crewAbilityIds : Array ObjectId := Id.run do
+          let mut acc : Array ObjectId := #[]
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == st.turnNumber then
+              match e.change with
+              | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
+                if srcSnap.id == some oid then
+                  acc := pushUnique acc aid
+              | _ => pure ()
+          return acc
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change, e.cause? with
+          | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
+            (forObj == oid || crewAbilityIds.contains forObj) &&
+              evalObjectPredFuel ops g env (.lki eo) crewerPred {} fuel
+          | _, _ => false) lo hi
     | .wasCrewedByThisTurn crewerExpr =>
       match v.id? with
       | none => false

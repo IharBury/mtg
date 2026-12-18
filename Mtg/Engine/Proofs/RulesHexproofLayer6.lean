@@ -1482,6 +1482,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_bare_hexproof (trackKw isOnBf 
         cases q? with
         | none => exact hnot hr'
         | some _ => exact Bool.noConfusion hmatch
+      | protection pq => cases pq <;> exact Bool.noConfusion hmatch
       | ward _ => exact Bool.noConfusion hmatch
       | outlast _ => exact Bool.noConfusion hmatch
       | reinforce _ _ => exact Bool.noConfusion hmatch

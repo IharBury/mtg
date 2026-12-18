@@ -99,7 +99,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
-      g.setObjectAt i { o with status := { o.status with faceDown := false, manifested := false, faceDownForest := false } } hi rfl rfl
+      g.setObjectAt i { o with status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } } hi rfl rfl
     | none => g
   | .turnedFaceDown object =>
     match h : findEventObjectIdx? g object.id with

@@ -338,10 +338,25 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
   if let some obj := rSl.dropSuffixLow? " from your hand" then
     if isSelfObjectPhrase obj then
       return some (.exile (.exact 1) .yourHand .self false)
-  if let some (_, rhs0) := rSl.splitFirstLow? " with " false then
+  if let some (lhs0, rhs0) := rSl.splitFirstLow? " with " false then
     let rhs :=
       ((dropSuffixCI? rhs0 " from your graveyard").orElse fun _ =>
         (dropSuffixCI? rhs0 " from your hand").orElse fun _ => some rhs0) |>.getD rhs0
+    -- `"Exile any number of <cards> from your graveyard with total mana value N or greater"` (The Capitoline Triad)
+    if let some mvPart := dropPrefixCI? rhs "total mana value " then
+      if let some nStr := (dropSuffixCI? mvPart " or greater").orElse fun _ => dropSuffixCI? mvPart " or more" then
+        if let some n := parseNatWord? nStr then
+          let zones : ZoneSetSpec :=
+            if rSl.low.contains "graveyard" then .yourGraveyard
+            else if rSl.low.contains "hand" then .yourHand
+            else .battlefield
+          let lhsStrip := ((dropSuffixCI? lhs0 " from your graveyard").orElse fun _ =>
+            (dropSuffixCI? lhs0 " from your hand").orElse fun _ => some lhs0) |>.getD lhs0
+          let pred :=
+            match parseNounPhrase lhsStrip with
+            | some np => np.filter.pred
+            | none => .isKind .card
+          return some (.exile (.totalManaValueAtLeast (.const n)) zones (.filter pred) false)
     if let some symPart := dropSuffixCI? rhs " mana symbols among their mana costs" then
       if let some (nStr, colStr) := splitFirstCI? symPart " or more " then
         if let some n := parseNatWord? nStr then

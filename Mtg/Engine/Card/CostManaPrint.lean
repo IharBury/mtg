@@ -434,6 +434,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       s!"Spend this mana only to cast a spell of the chosen type or activate an ability of a source of the chosen type{riderText rs}."
     | .hasType .enchantment, .or .unlockDoor .turnFaceUp =>
       s!"Spend this mana only to cast an enchantment spell, unlock a door, or turn a permanent face up{riderText rs}."
+    | .or (.hasSubtype sub) .hasFreerunning, .sourceMatches (.hasSubtype sub2) false =>
+      s!"Spend this mana only to cast {indefinite sub.englishName} {sub.englishName} spell or a spell that has freerunning, or to activate an ability of {indefinite sub2.englishName} {sub2.englishName} source{riderText rs}."
     | _, _ =>
       let abClause :=
         match ab with
@@ -642,6 +644,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .notInCommanderIdentity => "each color that's not in your commander's color identity"
   | .opponents => "each of your opponents"
   | .colorOrColorlessFromStep _ => "the chosen color or colorless"
+  | .any => ""
 
 instance : ToOracle ProtectionQuality := ⟨toOraclePhrase⟩
 
@@ -727,7 +730,9 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .simple s => s.oracleName
     | .hexproof none => "hexproof"
     | .hexproof (some q) => s!"hexproof from {QualityFilter.toOraclePhrase ctx q}"
-    | .ward cost => formatCostKeyword "ward" cost
+    | .ward cost =>
+      if cost.isEmpty then "ward" else formatCostKeyword "ward" cost
+    | .protection .any => "protection"
     | .protection q => s!"protection from {ProtectionQuality.toOraclePhrase ctx q}"
     | .landwalk .. | .affinity .. | .equip .. | .cycling .. | .champion .. =>
       toOracleStrParameterized ctx kw
@@ -738,6 +743,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .harmonize cost => formatCostKeyword "harmonize" cost
     | .morph cost => formatCostKeyword "morph" cost
     | .megamorph cost => formatCostKeyword "megamorph" cost
+    | .disguise cost => formatCostKeyword "disguise" cost
     | .impending n cost => s!"impending {n}—{cost.toNotation}"
     | .sneak cost => s!"sneak {cost.toNotation}"
     | .crew n => s!"crew {n}"

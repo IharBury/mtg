@@ -76,6 +76,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       { faceDown := faceDown
         manifested := faceDown && after.manifested
         faceDownForest := faceDown && after.faceDownForest
+        faceDownWard := faceDown && after.faceDownWard
         tapped := after.tapped
         summoningSick := sick
         attackingTarget := after.attackingTarget
@@ -101,7 +102,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         leftDoorUnlockedEventIdx := if !faceDown && after.leftDoorUnlocked then evIdx? else none
         rightDoorUnlockedEventIdx := if !faceDown && after.rightDoorUnlocked then evIdx? else none }
     else if toZone == .stack then
-      { faceDown := faceDown, transformed := after.transformed, bestowed := bestowed }
+      { faceDown := faceDown, faceDownWard := faceDown && after.faceDownWard, transformed := after.transformed, bestowed := bestowed }
     else if toZone == .exile then
       { faceDown := faceDown }
     else {}

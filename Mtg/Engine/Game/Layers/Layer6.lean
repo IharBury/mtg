@@ -173,7 +173,9 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       let kwMatchesRemoved (removed k : KeywordAbility) : Bool :=
         match removed, k with
         | .hexproof none, .hexproof _ => true
+        | .protection .any, .protection _ => true
         | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
+        | .disguise c1, .disguise c2 => c1.items.isEmpty || c1 == c2
         | .outlast c1, .outlast c2 => c1.items.isEmpty || c1 == c2
         | .blitz c1, .blitz c2 => c1.items.isEmpty || c1 == c2
         | .reinforce n1? c1, .reinforce n2? c2 =>
@@ -191,11 +193,14 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         | a, b => a == b
       { cur with
         kw := cur.kw.filter (fun k => !ks.any (fun r => kwMatchesRemoved r k))
+        wards :=
+          cur.wards.filter (fun cs =>
+            !ks.any (fun r => kwMatchesRemoved r (.ward cs)))
         offspringInstances :=
           cur.offspringInstances.filter (fun (_, cs) =>
             !ks.any (fun r => kwMatchesRemoved r (.offspring cs))) }
     else cur
-  | .all => {}
+  | .all => { strippedAllAbilities := true }
 
 @[noinline] def applyLayer6Entry (mode : Layer6Mode) (trackKw isOnBf : Bool)
     (staticTsOf : Layer6UnifiedEntry → Nat × Nat)
@@ -218,7 +223,8 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       activated := base.activated ++ e.addActivated
       enchantRestrictionOverride? := nextEnch
       keepProtectionSourceAuras := nextKeepProt
-      offspringInstances := base.offspringInstances ++ e.addOffspringInstances }
+      offspringInstances := base.offspringInstances ++ e.addOffspringInstances
+      strippedAllAbilities := base.strippedAllAbilities }
   else if mode == .statics then
     { retainsBase := base.retainsBase
       activeGrantedIdx := nextGranted
@@ -228,7 +234,8 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       enchantRestrictionOverride? := nextEnch
       keepProtectionSourceAuras := nextKeepProt
       offspringInstances :=
-        if trackKw then base.offspringInstances ++ e.addOffspringInstances else base.offspringInstances }
+        if trackKw then base.offspringInstances ++ e.addOffspringInstances else base.offspringInstances
+      strippedAllAbilities := base.strippedAllAbilities }
   else
     let nextTrigEnvs : Array (Array (VarId × StepOutcome)) :=
       if base.triggerEnvs.isEmpty && e.addTriggerEnvs.isEmpty then #[]
@@ -276,7 +283,8 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       colorlessGrant := base.colorlessGrant || e.addColorlessGrant
       enchantRestrictionOverride? := nextEnch
       keepProtectionSourceAuras := nextKeepProt
-      offspringInstances := base.offspringInstances ++ e.addOffspringInstances }
+      offspringInstances := base.offspringInstances ++ e.addOffspringInstances
+      strippedAllAbilities := base.strippedAllAbilities }
 
 @[noinline] private def resolveGrantedProtectionKw (g : Game) (eid : EffectId)
     (d : EffectDuration) (kws : Array KeywordAbility) : Array KeywordAbility :=
@@ -990,6 +998,16 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
     (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
     Array (L6TsSource × Layer6UnifiedEntry) :=
+  -- 0a. CR 702.168 / 701.58: Disguised/cloaked face-down permanents carry `ward {2}` at `.base`
+  -- timestamp so later Layer-6 ability removal (Dress Down, Shay Cormac) strips it cleanly.
+  let pending0 :=
+    if o.isOnBattlefield && isFaceDownMasked o && o.status.faceDownWard && trackKw then
+      pending0.push (.base, {
+        idx := pending0.size
+        scope := .objects #[o.id]
+        addKw := #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))]
+      })
+    else pending0
   -- 0b. CR 702.152a Blitz battlefield static: "As long as this permanent's blitz cost was paid,
   -- it has haste and 'When this permanent is put into a graveyard from the battlefield, draw a
   -- card.'" Evaluated at `.base` and gated on retaining `.blitz _` in Layer 6 (CR 613.7 / 613.8),

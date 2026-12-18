@@ -243,6 +243,13 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
         (.types .addDedup #[] #[sub] #[]) dur)
         (cause := some cause)
     | none => g
+  | .setChosenCreatureType =>
+    match (ctx.sourceId.bind g.findObject?).bind (·.status.chosenCreatureType) with
+    | some sub =>
+      g.createEffect (.layered (.objects #[o.id])
+        (.types .addDedup #[] #[sub] #[] #[] #[] #[] true false) dur)
+        (cause := some cause)
+    | none => g
   | .loseAllLandTypes =>
     g.createEffect (.layered (.objects #[o.id])
       (.types .add #[] #[] #[] #[] #[] #[] false true) dur)
@@ -478,7 +485,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     applyContinuousModPT g env o dur mod cause
   | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
-  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
+  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
   | .setCreatureTypeFromStep sv =>
     match (env.stepOutcome? sv).bind (·.chosenSubtype?) with

@@ -312,9 +312,14 @@ def randomPromptBlock (g : Game) : Option String :=
       "  shuffle            keep the current order\n" ++
       "  shuffle <id>...\n" ++
       randomChoiceLines g lib
-  | some (.orderInto ids dest _) =>
+  | some (.orderInto ids dest _ cloak?) =>
+    let header :=
+      if cloak?.isSome then
+        "Provide the random order to cloak these cards face down (first listed = first cloaked).\n"
+      else
+        s!"Provide the random order of these cards into {zoneLabel g dest} (first listed = first / bottom).\n"
     some <|
-      s!"Provide the random order of these cards into {zoneLabel g dest} (first listed = first / bottom).\n" ++
+      header ++
       "  order              keep their current order\n" ++
       "  order <id>...\n" ++
       randomChoiceLines g ids

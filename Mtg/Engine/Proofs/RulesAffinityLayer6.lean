@@ -1185,6 +1185,8 @@ theorem applyLayer6Removal_loseKeywords_preserves_affinity (trackKw isOnBf : Boo
       exact hnotAff (.affinity f') hrMem f' rfl
     | hexproof q? =>
       cases q? <;> exact Bool.noConfusion hmatch
+    | protection pq =>
+      cases pq <;> exact Bool.noConfusion hmatch
     | _ =>
       exact Bool.noConfusion hmatch
   · rfl

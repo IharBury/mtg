@@ -921,8 +921,27 @@ theorem evalLayer6SelfPending_exalted_counter_none (g : Game) (o : GameObject)
           })
         else pending) by
     apply hbase
+    have hfdw : ∀ e, (.counter .exalted, e) ∉
+        (if o.isOnBattlefield && isFaceDownMasked o && o.status.faceDownWard && trackKw then
+          pending0.push (.base, {
+            idx := pending0.size
+            scope := .objects #[o.id]
+            addKw := #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))]
+          })
+        else pending0) := by
+      split
+      · exact hpush_ne .base _ pending0 (by simp) hinit
+      · exact hinit
     have hblitz : ∀ e, (.counter .exalted, e) ∉
-        (if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && castForBlitzFast g o.id then
+        (let pending0 :=
+          if o.isOnBattlefield && isFaceDownMasked o && o.status.faceDownWard && trackKw then
+            pending0.push (.base, {
+              idx := pending0.size
+              scope := .objects #[o.id]
+              addKw := #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))]
+            })
+          else pending0
+        if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && castForBlitzFast g o.id then
           let blitzKw := if trackKw then #[Keyword.haste] else #[]
           let blitzTr := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
           if !blitzKw.isEmpty || !blitzTr.isEmpty then
@@ -935,17 +954,18 @@ theorem evalLayer6SelfPending_exalted_counter_none (g : Game) (o : GameObject)
             })
           else pending0
         else pending0) := by
+      dsimp only
       by_cases hcond : (o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && castForBlitzFast g o.id) = true
       · simp only [hcond, ↓reduceIte]
         by_cases hneB :
             (!(if trackKw then #[Keyword.haste] else #[]).isEmpty ||
               !(if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]).isEmpty) = true
         · simp only [hneB, ↓reduceIte]
-          exact hpush_ne .base _ pending0 (by simp) hinit
+          exact hpush_ne .base _ _ (by simp) hfdw
         · simp only [hneB]
-          exact hinit
+          exact hfdw
       · simp only [hcond]
-        exact hinit
+        exact hfdw
     split
     · exact hpush_ne .base _ _ (by simp) hblitz
     · exact hblitz
@@ -1337,7 +1357,9 @@ theorem applyLayer6Removal_loseKeywords_preserves_exaltedCount (trackKw isOnBf :
       have hex : ∃ r ∈ ks.toList,
           (match r, Keyword.exalted with
            | .hexproof none, .hexproof _ => true
+           | .protection .any, .protection _ => true
            | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
+           | .disguise c1, .disguise c2 => c1.items.isEmpty || c1 == c2
            | .outlast c1, .outlast c2 => c1.items.isEmpty || c1 == c2
            | .blitz c1, .blitz c2 => c1.items.isEmpty || c1 == c2
            | .reinforce n1? c1, .reinforce n2? c2 =>
@@ -1364,7 +1386,8 @@ theorem applyLayer6Removal_loseKeywords_preserves_exaltedCount (trackKw isOnBf :
         subst hsk
         exact hnot hr'
       | hexproof q? => cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _
+      | protection pq => cases pq <;> exact Bool.noConfusion hmatch
+      | ward _ | disguise _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _
       | entwine _ | freerunning _ | surge _ | offspring _ | prowl _ | emerge _ _ =>
         exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch

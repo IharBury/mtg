@@ -1369,6 +1369,18 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         let inner := stripCreature np.filter.pred
         if inner != .anyObject then
           return some #[.ruleModifying cond? (.combat (.cantBlockMatching (.sameAs .this) (.not inner)))]
+  if let some subjStr := (b1Sl.dropSuffixLow? " attacks each combat if able, can't be sacrificed, and can't attack its owner").orElse
+      (fun _ => b1Sl.dropSuffixLow? " attacks each combat if able, can't be sacrificed, and can't attack this permanent's owner") then
+    if DiscourseCtx.isSelfPhrase subjStr then
+      return some #[
+        .ruleModifying cond? (.combat (.attacksEachCombatIfAble .self)),
+        .ruleModifying cond? (.player (.cantSacrifice .any (.sameAs .this))),
+        .ruleModifying cond? (.combat (.cantAttackOwner .self))
+      ]
+  if let some subjStr := (b1Sl.dropSuffixLow? " can't attack its owner").orElse
+      (fun _ => b1Sl.dropSuffixLow? " can't attack this permanent's owner") then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.cantAttackOwner subj))]
   if let some subjStr := (b1Sl.dropSuffixLow? " attacks each combat if able and can't attack its owner or planeswalkers its owner controls").orElse
       (fun _ => b1Sl.dropSuffixLow? " attacks each combat if able and can't attack this permanent's owner or planeswalkers this permanent's owner controls") then
     if DiscourseCtx.isSelfPhrase subjStr then
@@ -1577,6 +1589,10 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some amtStr := dropSuffixCI? restEq " less to activate" then
       if let some mc := parseManaCost? amtStr then
         return some #[.costModifier cond? (.abilities .you (some (.equip none)) StaticAbility.scopeSelf none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+  if let some r := b1Sl.dropPrefixLow? "equip abilities you activate cost " then
+    if let some amtStr := dropSuffixCI? r " less to activate" then
+      if let some mc := parseManaCost? amtStr then
+        return some #[.costModifier cond? (.abilities .you (some (.equip none)) { zones := .battlefield, pred := .anyObject } none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   if let some r := b1Sl.dropPrefixLow? "equip abilities you activate that target " then
     if let some (subjStr, rest) := splitFirstUnquotedCI? r " cost " then
       if let some amtStr := dropSuffixCI? rest " less to activate" then
@@ -2018,7 +2034,8 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   let b0Low := lower body0
   if b0Low.startsWith "when " || b0Low.startsWith "whenever " || b0Low.startsWith "at the beginning" then
     return none
-  let beforeQuote := (body0.splitOn "\"").headD body0
+  let body0NoCard := replaceCardNameOutsideQuotes body0 cardName "this permanent"
+  let beforeQuote := (body0NoCard.splitOn "\"").headD body0NoCard
   if beforeQuote.contains ':' then
     return none
 
@@ -2205,6 +2222,21 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- `Leyline of Transformation`: `"Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
   if normSl.low == "creatures you control are the chosen type in addition to their other types. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
     return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addChosenCreatureType]
+  -- `Conspiracy`: `"Creatures you control are the chosen type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
+  if normSl.low == "creatures you control are the chosen type. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
+    return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .setChosenCreatureType]
+  -- `Roshan, Hidden Magister` / subtype-grant across battlefield + spells + off-battlefield cards
+  if let some preSame := normSl.dropSuffixLow? " in addition to their other types. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
+    let pSl := LowerSlice.of preSame
+    let (isOther, subStr?) :=
+      if let some r := pSl.dropPrefixLow? "other creatures you control are " then (true, some r)
+      else if let some r := pSl.dropPrefixLow? "creatures you control are " then (false, some r)
+      else (false, none)
+    if let some subStr := subStr? then
+      if let some sub := CardSubtype.ofOracle? subStr then
+        let pred := if isOther then ObjectPred.all #[.otherThan .this, .hasType .creature, .controlledBy .you]
+          else ObjectPred.all #[.hasType .creature, .controlledBy .you]
+        return some #[.continuous none { zones := .allZones, pred } (.modifyTypes { mode := .add, subtypes := #[sub] })]
   -- `Duplicant`: `"As long as a card exiled with this creature is a creature card, this creature has the power, toughness, and creature types of the last creature card exiled with it. It's still a Shapeshifter."`
   if normSl.low.contains "has the power, toughness, and creature types of the last creature card exiled with it" then
     if let some (_, afterEx) := normSl.splitFirstLow? "has the power, toughness, and creature types of the last creature card exiled with it" then
@@ -2260,6 +2292,7 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       else if let some rest := dropPrefixCI? body1Raw "it " then attachedHostLabel ++ rest
       else body1Raw
     else if let some rest := dropPrefixCI? body1Raw "it's " then "this permanent is " ++ rest
+    else if let some rest := dropPrefixCI? body1Raw "it " then "this permanent " ++ rest
     else body1Raw
   let b1Sl := LowerSlice.of body1
   if b1Sl.low == "if a triggered ability of this permanent or an equipment attached to it triggers, that ability triggers an additional time" ||
@@ -2307,7 +2340,21 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
         if !cardName.isEmpty && (lower partA0).endsWith " doesn't apply to them" then
           ((partA0.dropEnd 4).copy) ++ s!"permanents named {cardName}"
         else partA0
-      if let (some sasA, some sasB) := (parseStaticAbilityWith qp partA cardName, parseStaticAbilityWith qp partB cardName) then
+      let partBEff :=
+        let pbl := lower partB
+        let isBareVerb :=
+          pbl.startsWith "can't " || pbl.startsWith "cannot " || pbl.startsWith "has " ||
+          pbl.startsWith "is " || pbl.startsWith "gets " || pbl.startsWith "attacks " ||
+          pbl.startsWith "gains " || pbl.startsWith "loses "
+        if isBareVerb then
+          let subjPfx? := #["this permanent ", "this creature ", "equipped creature ", "enchanted creature ", "enchanted permanent "].find? fun p =>
+            (lower partA).startsWith p
+          match subjPfx? with
+          | some p => p ++ partB
+          | none => partB
+        else partB
+      if let (some sasA, some sasB) := (parseStaticAbilityWith qp partA cardName,
+          (parseStaticAbilityWith qp partB cardName).orElse fun _ => parseStaticAbilityWith qp partBEff cardName) then
         if !sasA.isEmpty && !sasB.isEmpty then
           let attachCond : StaticAbility → StaticAbility
             | .continuous none sc m => .continuous (some c) sc m

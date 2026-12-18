@@ -143,7 +143,7 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
   let libOwner := libraryOwner?.getD p
   let g :=
     match dest with
-    | .battlefieldTappedThenHand =>
+    | .battlefieldTappedThenHand _ =>
       if handRest.isEmpty then g
       else g.withBatch cause fun g =>
         g.placeSearchedHandLoop p handRest (cause := cause)
@@ -389,20 +389,24 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g := g.withBatch (some linkCause) fun g =>
         g.exileSearchedLinkedLoop searcher ids source (cause := some linkCause)
       if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
-    | .battlefieldTappedThenHand =>
+    | .battlefieldTappedThenHand tappedCount =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
       let g := exileUnchosen g cause
-      let handRest := ids.extract 1 ids.size
+      let bfIds := ids.extract 0 tappedCount
+      let handRest := ids.extract tappedCount ids.size
       let g :=
-        match ids[0]? with
-        | some id => (g.placeSearched searcher id true (cause := some cause)).1
-        | none => g
+        if bfIds.isEmpty then g
+        else if bfIds.size == 1 then
+          match bfIds[0]? with
+          | some id => (g.placeSearched searcher id true (cause := some cause)).1
+          | none => g
+        else g.placeSearchedBatch searcher bfIds true (cause := some cause)
       if g.pending != .none then
         g.chainWork
-          (.finishSearchAfterPlace searcher ids[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?)
+          (.finishSearchAfterPlace searcher bfIds[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?)
       else
-        g.finishSearchAfterPlace searcher ids[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?
+        g.finishSearchAfterPlace searcher bfIds[0]? dest after shufflesLibrary handRest (some cause) libraryOwner?
     | .handOrGraveyard =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
@@ -489,7 +493,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g :=
         if handIds.isEmpty then g
         else if g.pending != .none then
-          g.chainWork (.finishSearchAfterPlace searcher none .battlefieldTappedThenHand after false handIds (some cause) libraryOwner?)
+          g.chainWork (.finishSearchAfterPlace searcher none (.battlefieldTappedThenHand 1) after false handIds (some cause) libraryOwner?)
         else
           g.withBatch (some cause) fun g => g.placeSearchedHandLoop searcher handIds (cause := some cause)
       if g.pending != .none then
@@ -513,7 +517,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       let g :=
         if handIds.isEmpty then g
         else if g.pending != .none then
-          g.chainWork (.finishSearchAfterPlace searcher none .battlefieldTappedThenHand after false handIds (some cause) libraryOwner?)
+          g.chainWork (.finishSearchAfterPlace searcher none (.battlefieldTappedThenHand 1) after false handIds (some cause) libraryOwner?)
         else
           g.withBatch (some cause) fun g => g.placeSearchedHandLoop searcher handIds (cause := some cause)
       if g.pending != .none then
@@ -620,7 +624,7 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
     (exileForController? : Option (PlayerId × Bool) := none)
     (searcher? : Option PlayerId := none) (shareLandType : Bool := false)
     (mustFind : Bool := false) : ObjectChoiceSpec :=
-  let tappedThenHand := dest == .battlefieldTappedThenHand
+  let tappedThenHand := match dest with | .battlefieldTappedThenHand _ => true | _ => false
   let defaultPick : ObjectChoiceDefault :=
     if shareLandType then .shareLandType count
     else if distinctNames then .distinctNames count

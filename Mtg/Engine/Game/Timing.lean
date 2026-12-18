@@ -1782,7 +1782,7 @@ def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
 def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .library p &&
     (g.findPlayer? p).bind (·.library.back?) == some o.id &&
-    (((g.isCreature o || ({ g.baseCard o with keywords := g.currentKeywords o }).morph.isSome) &&
+    (((g.isCreature o || ({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome) &&
         g.controlsCastCreaturesFromTop p) ||
       (g.isLand o && g.controlsPlayLandsFromTop p) ||
       (g.libraryTopPlayPermissionsFor p o).any (fun pm => !g.isLand o || pm.landsAllowed) ||

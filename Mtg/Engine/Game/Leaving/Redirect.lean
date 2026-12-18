@@ -1700,11 +1700,12 @@ the game (CR 800.4f–h). -/
     else if g.afterRandom.player?.any (fun r => r == p || !g.stillInGame r) then
       (g.change (.afterRandom .none), pending)
     else (g, pending)
-  | .orderInto ids dest cause =>
+  | .orderInto ids dest cause cloak? =>
     let destGone :=
-      match dest with
-      | .library q | .hand q | .graveyard q | .outside q => q == p || !g.stillInGame q
-      | _ => false
+      match dest, cloak? with
+      | .library q, _ | .hand q, _ | .graveyard q, _ | .outside q, _ => q == p || !g.stillInGame q
+      | .battlefield, some (q, _) => q == p || !g.stillInGame q
+      | _, _ => false
     let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
     if destGone || liveIds.isEmpty then
       if g.afterRandom == .none ||
@@ -1721,13 +1722,18 @@ the game (CR 800.4f–h). -/
         let after := g.afterRandom
         let clearAfter : Array EngineChange :=
           if after != .none then #[.afterRandom .none] else #[]
-        let g := (clearPendingAndLocal g clearAfter).moveIdsInOrder liveIds dest (cause := cause)
+        let g :=
+          match cloak? with
+          | some (ctrl, enterTapped) =>
+            (clearPendingAndLocal g clearAfter).cloakIdsInOrder ctrl liveIds enterTapped (cause := cause)
+          | none =>
+            (clearPendingAndLocal g clearAfter).moveIdsInOrder liveIds dest (cause := cause)
         if after != .none && !after.player?.any (fun r => r == p || !g.stillInGame r) then
           g.chainWork (.finishPostStep (.runAfterRandom after))
         else g
       (g, g.pending)
     else if liveIds != ids then
-      (g, .resolveRandom (.orderInto liveIds dest cause))
+      (g, .resolveRandom (.orderInto liveIds dest cause cloak?))
     else (g, pending)
   | .chooseObject ids =>
     let liveIds := ids.filter (fun id => (g.findObject? id).isSome)
