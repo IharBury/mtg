@@ -1194,8 +1194,8 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, Array.foldl_empty,
-    hnoDrawHalf, applyDrawHalfSpecs_empty,
+    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    applyDrawHalfSpecs_empty, Array.foldl_empty,
     hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and]
   apply withBatch_congr_inf
   intro cb ob q
@@ -1349,8 +1349,8 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, Array.foldl_empty,
-    hnoDrawHalf, applyDrawHalfSpecs_empty,
+    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    applyDrawHalfSpecs_empty, Array.foldl_empty,
     hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and]
   apply withBatch_congr_inf
   intro cb ob q
@@ -1400,7 +1400,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     Bool.true_and, Bool.not_true, hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, hpl, hrep,
     hchoice, hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions,
     Array.isEmpty_empty, Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc,
-    hnoMill, Array.foldl_empty, hnoDrawHalf, applyDrawHalfSpecs_empty, hnoProtAll, hnoProtSt,
+    hnoMill, hnoDrawHalf, applyDrawHalfSpecs_empty, Array.foldl_empty, hnoProtAll, hnoProtSt,
     hnoProtRule, hprev, Bool.true_or, Option.isSome_some, Bool.and_false, Bool.false_and,
     Bool.false_or, hnoBack, hnoTok, hnoRefl, queuePreventedDamageReflexive, Option.getD_some,
     Option.bind_some]

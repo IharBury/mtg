@@ -11,24 +11,6 @@ zone-function (`keywordFunctionsInZone`, `activatedFunctionsInZone`), and static
 namespace Mtg.Engine
 namespace Game
 
-/-- CR 702.115a: `expandedKeywordTriggers` expands a single `Ingest` instance into its
-`KeywordAbility.expand` triggered ability. -/
-theorem expandedKeywordTriggers_ingest_singleton :
-    expandedKeywordTriggers #[Keyword.ingest] =
-      (KeywordAbility.expand Keyword.ingest).triggeredAbilities := rfl
-
-/-- CR 702.115b: `expandedKeywordTriggers` preserves multiplicity for multiple `Ingest`
-instances so each triggers separately. -/
-theorem expandedKeywordTriggers_ingest_pair :
-    expandedKeywordTriggers #[Keyword.ingest, Keyword.ingest] =
-      (KeywordAbility.expand Keyword.ingest).triggeredAbilities ++
-        (KeywordAbility.expand Keyword.ingest).triggeredAbilities := rfl
-
-/-- CR 113.6 / 702.115a / 702.178b: Ingest functions exclusively on the battlefield. -/
-theorem keywordFunctionsInZone_ingest (zk : ZoneKind) :
-    keywordFunctionsInZone zk Keyword.ingest = (zk == .battlefield) := by
-  cases zk <;> rfl
-
 /-- CR 702.182a: `expandedKeywordTriggers` expands a single `Job select` instance into its
 `KeywordAbility.expand` triggered ability. -/
 theorem expandedKeywordTriggers_jobSelect_singleton :

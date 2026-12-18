@@ -430,7 +430,8 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     -- still in an active zone of the triggering ability (battlefield for permanents,
     -- graveyard for graveyard-active abilities like Bridge from Below); a resolving spell
     -- exiling itself (e.g. Chronomantic Escape) moves itself from `.stack`.
-    if objs == .this && dest == .exile && verb == .exile && g.resolvingSpell.isNone then
+    if (match objs with | .this => true | _ => false) &&
+        dest == .exile && verb == .exile && g.resolvingSpell.isNone then
       match g.resolvingAbilityObject?.bind (·.triggeredAbility) with
       | some ta => raw.filter (fun o => ta.activeZones.contains o.zone.kind)
       | none => raw.filter (·.isOnBattlefield)
@@ -528,12 +529,13 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         else g
       | _, _ => g
     (g, #[])
-  else if h1tok : objs == .triggerSubject && dest == .hand .owner &&
+  else if h1tok : (match objs with | .triggerSubject => true | _ => false) && dest == .hand .owner &&
       targets.size == 1 && (targets[0]?.any (·.printed.isToken)) then
     match targets[0]? with
     | some t0 => (g.logMsg s!"{g.name t0} ceases to exist", #[])
     | none => (g, #[])
-  else if objs == .linkedExile .this && dest == .battlefield .owner && verb == .put then
+  else if (match objs with | .linkedExile .this => true | _ => false) &&
+      dest == .battlefield .owner && verb == .put then
     (g.withBatch (some cause) fun g =>
       g.returnLinkedExileLoop (targets.map (·.id)) (cause := some cause), #[])
   else if verb == .destroy && dest == .graveyard && targets.size > 1 then
@@ -719,6 +721,33 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
         execMoveZoneGeneralChoice g env ctx objs dest verb mods ch chooser cands lo hi isFiltered cause
     | none =>
       execMoveZoneDirect g env ctx objs dest verb mods cause
+
+/-- Executing `execMoveZone` for a plain (`mods = {}`) `.topOfLibrary whoExpr countExpr` move
+to `.exile` with verb `.exile` returns `(g, #[])` with zero events and zero log messages
+whenever `resolveLiveObjects` yields `#[]`. -/
+theorem execMoveZone_topOfLibrary_exile_plain_empty (g : Game) (ctx : InterpCtx)
+    (whoExpr : PlayerExpr) (countExpr : ValueExpr)
+    (hemp : resolveLiveObjects g (interpEnv g ctx) (.topOfLibrary whoExpr countExpr) = #[]) :
+    execMoveZone g ctx (.topOfLibrary whoExpr countExpr) .exile .exile {} = (g, #[]) := by
+  unfold execMoveZone execMoveZoneDirect resolveMoveZoneDirectTargets
+  simp [hemp]
+
+/-- Executing `execMoveZone` for a plain (`mods = {}`) `.topOfLibrary whoExpr countExpr` move
+to `.exile` with verb `.exile` when `resolveLiveObjects` yields a singleton `#[o]` runs a single
+batched `moveOneObject g (interpEnv g ctx) ctx cur .exile .exile {} (interpCause g ctx)`. -/
+theorem execMoveZone_topOfLibrary_exile_plain_singleton (g : Game) (ctx : InterpCtx)
+    (whoExpr : PlayerExpr) (countExpr : ValueExpr) (o : GameObject)
+    (hsing : resolveLiveObjects g (interpEnv g ctx) (.topOfLibrary whoExpr countExpr) = #[o]) :
+    let env := interpEnv g ctx
+    let cause := interpCause g ctx
+    execMoveZone g ctx (.topOfLibrary whoExpr countExpr) .exile .exile {} =
+      let (g', cont?) := g.withBatchReturn (some cause) fun g =>
+        match g.findObject? o.id with
+        | some cur => moveOneObject g env ctx cur .exile .exile {} cause
+        | none => (g, none)
+      (g', cont?.toArray) := by
+  unfold execMoveZone execMoveZoneDirect resolveMoveZoneDirectTargets
+  simp [hsing]
 
 end Game
 end Mtg.Engine
