@@ -34,7 +34,7 @@ Non-precompiled `Mtg.Engine.GameCore`-tier Tier-B kernel-checked formal proof su
 - **CR 122.1b** (absence of renown keyword counters: `CounterKind.grantedKeyword?_ne_renown`,
   `keywordCounterAbilities_renownValues_empty`, `keywordCounterAbilities_hasRenown_false`, and
   `keywordCounterAbilities_renownCount_zero`)
-- **CR 101.2 / CR 113.2c / CR 113.6 / CR 113.7a / CR 305.7 / CR 613.1a,c,f / CR 702.178b /
+- **CR 101.2 / CR 113.2c / CR 113.6 / CR 113.7a / CR 305.7 / CR 613.1a,c,f / CR 702.112a /
   CR 708.2a** (battlefield-only `keywordFunctionsInZone`, `resolveProtectionKeywords`,
   `baseKeywordsWithCounters`, LKI snapshots, `mkLayer6InitState` face-down masking and face-up
   multiplicity, `applyLayer6Removal`, `applyLayer6Entry`, `finalizeLayer6State` CR 101.2

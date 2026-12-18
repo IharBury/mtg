@@ -51,8 +51,8 @@ and CR 704.5q `+1/+1` / `-1 / -1` counter annihilation preserving `status.renown
     `triggeredAbility = some (renownTrigger n)`.
   - Resolution-time `triggerInterveningHolds` on `renownTrigger n` evaluates to
     `!src.status.renowned` on a live non-LKI source (independent of losing Renown/abilities per
-    CR 113.7a, losing creature type per CR 700.7 / CR 702.112b, or changing controller per
-    CR 603.3a) and to `!eo.renowned` on a departed LKI snapshot `eo`.
+    CR 113.7a, ceasing to be a creature per CR 700.7 / CR 702.112b, or changing controllers per
+    CR 702.112b) and to `!eo.renowned` on a departed LKI snapshot `eo`.
   - `applyTriggeredAbility` skips `applyUnifiedAbility`, emits zero counter/designation events, and
     logs `"{srcName}'s ability has no effect"` when `triggerInterveningHolds = false` (CR 603.4 /
     CR 608.2a / CR 702.112c), and dispatches directly to `applyUnifiedAbility` when `true`.
@@ -71,12 +71,15 @@ and CR 704.5q `+1/+1` / `-1 / -1` counter annihilation preserving `status.renown
   and CR 702.112c sequential multi-instance suppression)**:
   - `stepInterpInstr` on `(renownTrigger n).effect.body` queues the counter-placement step first
     and `.permanent (.setDesignation .this .renowned true)` second.
-  - Counter-placement step: `Renown 0` (`n = 0`), departed/missing/phased-out source (CR 400.7 /
-    CR 702.26b), and CR 101.2 `cantHaveCountersPutOn` emit zero counter events while leaving the
-    permanent free to become renowned in Step 2 (CR 101.3); for `n > 0` on a live phased-in
-    battlefield permanent, invokes `addPlusOnePlusOneTo src n` with CR 616.1 replacement scaling
-    and interactive pause support, without re-checking Renown (CR 113.7a), targeting (CR 115.10a),
-    or creature type (CR 700.7).
+  - Counter-placement step: departed, missing, or phased-out sources no-op with zero counter events
+    (CR 400.7 / CR 702.26b; Step 2 also no-ops on those sources per CR 400.7 / CR 702.26b /
+    CR 702.112b); for `Renown 0` (`n = 0`, CR 702.112a) on a live phased-in battlefield permanent,
+    `execCounterOpStep` places zero counters and returns cleanly so Step 2 proceeds; for `n > 0` on
+    a live phased-in battlefield permanent, invokes `addPlusOnePlusOneTo src n`, which leaves `g`
+    unchanged under CR 101.2 `cantHaveCountersPutOn` while allowing Step 2 to still make the
+    permanent renowned per CR 101.3, and otherwise honors CR 616.1 replacement scaling and
+    interactive pauses without re-checking Renown (CR 113.7a), targeting (CR 115.10a), or creature
+    type (CR 700.7).
   - Designation step: no-ops cleanly with zero events when `sourceId = none`, departed (CR 400.7),
     non-battlefield/phased-out (CR 702.112b / CR 110.1 / CR 702.26b), or already renowned; on a
     live phased-in unrenowned battlefield permanent in an open batch, sets solely
@@ -1270,7 +1273,7 @@ theorem applyTriggerQueueEvent_putOnStack_renown (g : Game) (stackObj : ObjectId
 `triggerInterveningHolds` characterization for `renownTrigger n` when `src` is live
 (`g.findLiveSourceObject? src.id = some src`, `src.isLkiSnapshot = false`): evaluates strictly to
 `!src.status.renowned`, regardless of losing Renown or all abilities (CR 113.7a), ceasing to be a
-creature (CR 700.7 / CR 702.112b), or changing controllers (CR 603.3a). -/
+creature (CR 700.7 / CR 702.112b), or changing controllers (CR 702.112b). -/
 theorem triggerInterveningHolds_renown_live (g : Game) (controller : PlayerId) (n : Nat)
     (src : GameObject) (targets : Array Target := #[]) (lkp : Option Int := none)
     (causeId : Option ObjectId := none) (causeSt : Option Status := none)
@@ -1721,7 +1724,7 @@ theorem execPermanent_renown_counters_live_on_battlefield (g : Game) (ctx : Inte
   rw [hfilt]
   simp
 
-/-- CR 702.112a / CR 101.3: For `Renown 0` (`n = 0`), `execCounterOpStep` places ZERO counters,
+/-- CR 702.112a: For `Renown 0` (`n = 0`), `execCounterOpStep` places ZERO counters,
 emits zero counter events, leaves `g` completely unchanged, and returns no continuations—so
 Step 2 immediately proceeds to make the permanent renowned. -/
 theorem execCounterOpStep_renown_zero (g : Game) (ctx : InterpCtx)
@@ -2008,15 +2011,15 @@ theorem execPermanent_renown_designation_this_already_renowned (g : Game) (ctx :
   execPermanent_renown_designation_already_renowned g ctx .this o cur
     (resolveLiveObjects_this_live_rn g ctx sid o hsrc hlki hlive) hfind hren
 
-/-- CR 702.112a–b / CR 101.3 / CR 113.7a / CR 700.7: End-to-end open-batch execution of
+/-- CR 702.112a–b / CR 113.7a / CR 700.7: End-to-end open-batch execution of
 `PermanentOp.setDesignation objs .renowned true` on a single unrenowned phased-in battlefield
 permanent `o` at slot `i` (`g.findObject? o.id = some o`, `o.isOnBattlefield = true`,
 `o.status.renowned = false`):
 1. Returns `(g', none, #[])` with no continuations.
 2. Preserves `g.objects.size`, sets solely `status.renowned := true` on slot `i`, and leaves
-   every other object slot `k ≠ i` bit-for-bit identical—regardless of whether `N = 0` or counters
-   were prevented (CR 101.3), whether Renown or all abilities were lost (CR 113.7a), or whether the
-   permanent ceased to be a creature (CR 700.7 / CR 702.112b).
+   every other object slot `k ≠ i` bit-for-bit identical—regardless of whether Renown or all
+   abilities were lost (CR 113.7a) or whether the permanent ceased to be a creature (CR 700.7 /
+   CR 702.112b).
 3. Appends exactly two events: at `g.events.size`, the `.rules`
    `PermanentEvent.designation { g.snapshot o with renowned := true } .renowned true` stamped with
    `batchId`, followed at `g.events.size + 1` by the `.logMsg` event. -/
