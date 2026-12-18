@@ -941,6 +941,21 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
         (g.livingOpponents p).filter (fun pl =>
           g.teamPoison pl.id > 0 || pl.counters.any (fun (_, c) => c > 0)) |>.map (Target.player ·.id)
       some (.targets (own ++ opps))
+    | .chooseTimeTravel _ _ =>
+      let suspRemove :=
+        ((g.zoneObjects .exile).filter fun o =>
+          o.owner == p && g.isSuspendedCard o && g.canTimeTravelRemove p o).map (·.id)
+      let (permAdd, permRemove) :=
+        (g.permanentsOf p).foldl (fun (adds, rems) o =>
+          if o.status.time > 0 then
+            let isImpendingNonCreature :=
+              (g.evalLayer6Fast o).kw.any (fun | .impending _ _ => true | _ => false) && !g.isCreature o
+            if isImpendingNonCreature then
+              if g.canTimeTravelRemove p o then (adds, rems.push o.id) else (adds, rems)
+            else
+              if g.canTimeTravelAdd p o then (adds.push o.id, rems) else (adds, rems)
+          else (adds, rems)) (#[], #[])
+      some (.timeTravel permAdd (suspRemove ++ permRemove))
     | .resolveRandom _ => none
     | .none =>
       let gyObjs := ((g.findPlayer? p).map (·.graveyard) |>.getD #[]).filterMap g.findObject?

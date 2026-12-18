@@ -473,6 +473,8 @@ def helpInteractive (controlAll : Bool := false)
   convoke <id> [id...]  Tap those creatures to help pay for the spell (CR 702.51)
   improvise <id> [id...]  Tap those artifacts to help pay for the spell (CR 702.126)
   proliferate [id|name|opponent ...]  Give each chosen permanent and player another counter of each kind it has (CR 701.34)
+  timetravel           Finish time traveling, choosing nothing (CR 701.56)
+  timetravel [add <id>...] [remove <id>...]  Put or remove a time counter on chosen permanents/suspended cards (CR 701.56)
   discard <id>         Discard a card (CR 701.9), or pay an additional cost
   discard              Choose to discard as an additional cost (CR 601.2b)
   attach <id>          Attach that Equipment you control

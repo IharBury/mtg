@@ -1325,6 +1325,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [announce teamwork (CR 702.194, {g.playerName p})]"
   | .chooseProliferate p n =>
     s!" [proliferate ({n} more, CR 701.34, {g.playerName p})]"
+  | .chooseTimeTravel p n =>
+    s!" [time travel ({n} more, CR 701.56, {g.playerName p})]"
   | .resolutionChoice p choice =>
     let who := g.playerName p
     let what := resolutionChoiceHeaderText g viewer p choice

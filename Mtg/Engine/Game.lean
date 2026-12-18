@@ -289,6 +289,8 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
     else mustApply g actor .decline
   | .chooseProliferate _ _, some actor =>
     mustApply g actor (.targets #[])
+  | .chooseTimeTravel _ _, some actor =>
+    mustApply g actor (.timeTravel #[] #[])
   | .resolutionChoice _ choice, some actor =>
     mustApply g actor (g.defaultChoiceAction p choice)
   | .chooseReplacement seat choices, some actor =>

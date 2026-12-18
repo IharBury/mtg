@@ -976,6 +976,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .proliferate w t tgt? =>
     .proliferate (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
       (tgt?.map tr.expr.mapObjectExpr)
+  | .timeTravel w t => .timeTravel (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
   | .temptWithRing w => .temptWithRing (tr.expr.mapPlayerExpr w)
   | .explore o => .explore (tr.expr.mapObjectExpr o)
   | .amass w sub a => .amass (tr.expr.mapPlayerExpr w) sub (tr.expr.mapValueExpr a)

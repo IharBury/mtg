@@ -93,7 +93,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil" | "fateseal"
-    | "discover" | "proliferate" | "amass" | "empower"
+    | "discover" | "proliferate" | "time" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
     | "flip" | "roll" | "blight" | "bolster" | "clash" | "airbend" | "earthbend" =>
       parsePlayerStackTurnLead? ctx norm sl lead
@@ -431,7 +431,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if rl.startsWith "searches " || rl.startsWith "discards " || rl.startsWith "draws " ||
             rl.startsWith "loses " || rl.startsWith "gains " || rl.startsWith "sacrifices " ||
             rl.startsWith "mills " || rl.startsWith "exiles " || rl.startsWith "shuffles " ||
-            rl.startsWith "fateseals " then
+            rl.startsWith "fateseals " || rl == "time travels" || rl.startsWith "time travels " then
           "that player " ++ rhs0
         else rhs0
       if let some (i2Raw, b2, ctx2) := parseSub ctxMid rhs then

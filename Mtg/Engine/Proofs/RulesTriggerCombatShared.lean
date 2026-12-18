@@ -95,7 +95,7 @@ private def maskAddPermanentSpec (m : BatchEventMask) : PermanentEvent → Batch
 
 private def maskAddPlayerSpec (m : BatchEventMask) : PlayerEvent → BatchEventMask
   | .lost _ _ => { m with hasPlayerLost := true, hasPlayerAction := true }
-  | .scried .. | .surveilled .. | .proliferated ..
+  | .scried .. | .surveilled .. | .proliferated .. | .timeTraveled ..
   | .ringTempted .. | .manaAdded .. | .facedDilemma ..
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
@@ -202,6 +202,7 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
       | .cast _ => m
       | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
       | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
+      | .player (.timeTraveled ..)
       | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
       | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
       | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)

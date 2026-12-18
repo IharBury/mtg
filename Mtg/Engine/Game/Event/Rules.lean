@@ -180,6 +180,10 @@ inductive PlayerEvent where
   `PermanentEvent.counters` event. -/
   | proliferated (player : PlayerId) (permanents : Array ObjectId := #[])
       (players : Array PlayerId := #[])
+  /-- `player` time traveled (CR 701.56a). Each time counter added or removed also
+  emits its own `PermanentEvent.counters` event. -/
+  | timeTraveled (player : PlayerId) (added : Array ObjectId := #[])
+      (removed : Array ObjectId := #[])
   /-- The Ring tempted `player` at `stage` with `bearer` (CR 701.54). -/
   | ringTempted (player : PlayerId) (bearer : Option ObjectId) (stage : Nat)
   /-- `player` beheld `quality` (CR 701.4). Later zone changes do not undo it. -/

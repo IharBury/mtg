@@ -154,7 +154,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         | none => out.objects
       ({ out with objects := objs, succeeded := true }, movedByPlayer)
     | .player (.scried p ..) | .player (.surveilled p ..) | .player (.fatesealed p ..)
-    | .player (.proliferated p ..) | .player (.ringTempted p ..) =>
+    | .player (.proliferated p ..) | .player (.timeTraveled p ..) | .player (.ringTempted p ..) =>
       ({ out with players := pushUniq out.players p, succeeded := true }, movedByPlayer)
     | .player (.searched p _ found) =>
       let objs := found.foldl pushUniq out.objects

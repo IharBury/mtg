@@ -222,7 +222,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .ringTempted .. | .becameMonarch .. | .gainedDesignation ..
   | .lost .. | .leftGame .. | .speedSet .. | .gameEnded .. =>
     applyPlayerStatusEvent g e
-  | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
+  | .proliferated .. | .timeTraveled .. | .sheHulkDealtDamage .. | .beheld ..
   | .optionalOnceActed .. | .muldrothaTypeUsed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
   | .randomAction .. | .coinFlipped .. | .bent .. | .committedCrime ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..

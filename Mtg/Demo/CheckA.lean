@@ -4220,6 +4220,43 @@ def fatesealIdNamed (name : String) : String :=
   | .error e => Tests.mentions e "Not time to fateseal"
   | .ok _ => false
 #guard (header fatesealBearsGiant).contains "[fateseal 2 ("
+
+-- CR 701.56a: Time travel CLI command (`timetravel`), help text, and prompt header rendering.
+#guard ((helpInteractive false).splitOn "timetravel [add").length > 1
+#guard
+  let (g0, permObj) := Tests.afterDraw.allocObject Catalog.grizzlyBears ⟨0⟩ .battlefield (some ⟨0⟩)
+    (status := { counters := #[(CounterKind.time, 2)] })
+  let (g0, perm2Obj) := g0.allocObject Catalog.hillGiant ⟨0⟩ .battlefield (some ⟨0⟩)
+    (status := { counters := #[(CounterKind.time, 2)] })
+  let gTt := g0.continueTimeTravel ⟨0⟩ 2 none
+  let hdrOk := (header gTt).contains "[time travel (2 more, CR 701.56,"
+  let emptyOk :=
+    match applyInteractiveAsActor gTt "timetravel" [] with
+    | .ok g1 => g1.pending == .chooseTimeTravel ⟨0⟩ 1 && (g1.object! permObj.id).status.time == 2
+    | .error _ => false
+  let addRemOk :=
+    match applyInteractiveAsActor gTt "timetravel" ["add", toString permObj.id, "remove", toString perm2Obj.id] with
+    | .ok g1 =>
+      g1.pending == .chooseTimeTravel ⟨0⟩ 1 &&
+      (g1.object! permObj.id).status.time == 3 &&
+      (g1.object! perm2Obj.id).status.time == 1
+    | .error _ => false
+  let remAddOk :=
+    match applyInteractiveAsActor gTt "timetravel" ["remove", toString permObj.id, "add", toString perm2Obj.id] with
+    | .ok g1 =>
+      g1.pending == .chooseTimeTravel ⟨0⟩ 1 &&
+      (g1.object! permObj.id).status.time == 1 &&
+      (g1.object! perm2Obj.id).status.time == 3
+    | .error _ => false
+  let badUsageOk :=
+    match applyInteractiveAsActor gTt "timetravel" ["top", toString permObj.id] with
+    | .error e => e == timeTravelUsage
+    | .ok _ => false
+  let notTimeOk :=
+    match applyInteractiveAsActor Tests.afterDraw "timetravel" [] with
+    | .error e => Tests.mentions e "Not time to time travel"
+    | .ok _ => false
+  hdrOk && emptyOk && addRemOk && remAddOk && badUsageOk && notTimeOk
 #guard
   match scryLookBlock fatesealBearsGiant (some ⟨0⟩) with
   | some b => b.startsWith "Fateseal (top last):" && (b.splitOn "Grizzly Bears").length == 2

@@ -958,6 +958,7 @@ private inductive ForEachPlayerBatchKind where
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
           | .afterConniveLoop .. | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop ..
           | .afterSurveilLoop .. | .afterFatesealLoop .. | .afterProliferateLoop ..
+          | .afterTimeTravelLoop ..
           | .afterFlipCoinLoop .. | .afterRollDieLoop ..
           | .afterExileAsManyAsYouChoose .. | .afterExileUntilTotalMv ..
           | .afterFaceDownFaceUpPileChoice .. | .afterInspectAttachEquipment ..
