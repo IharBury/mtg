@@ -505,6 +505,9 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
   | .replacementOrder ids => { g with replacementOrder := ids }
   | .castingFromTop v => { g with castingFromTop := v }
   | .sbaChecked => g
+  | .retargetEffect eid spec =>
+    { g with activeEffects := g.activeEffects.map fun (id, cur) =>
+        if id == eid then (id, spec) else (id, cur) }
   | _ => g
 
 @[noinline] def applyPfeChange (g : Game) (c : EngineChange) : Game :=

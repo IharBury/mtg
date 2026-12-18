@@ -961,6 +961,26 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
   let happenedCause :=
     (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
   let baseHappenedCause := happenedCause.unreplaced
+  -- CR 400.7a / 613.7b: retarget active stack-spell characteristic-changing effects
+  -- (Layer-3 text/name changes such as Artificial Evolution, Layer-4 type changes, and
+  -- Layer-5 color changes) onto `newId` in place before leaving-zone expiry so each
+  -- effect retains its original `EffectId` and CR 613.7b creation timestamp.
+  let g :=
+    if dest == .battlefield && old.zone == .stack && verb != some .counter &&
+        (g.findObject? newId).any (·.isOnBattlefield) then
+      g.activeEffects.foldl (fun g (oldEid, eff) =>
+        match eff with
+        | .layered (.objects ids) le dur =>
+          if isStackTransferableCharEffect le && ids.contains old.id && preMove.durationActive dur then
+            let nextDur :=
+              match dur with
+              | .whileInZone sid .stack => if sid == old.id then .indefinite else dur
+              | other => other
+            let nextIds := ids.map (fun id => if id == old.id then newId else id)
+            g.change (.retargetEffect oldEid (.layered (.objects nextIds) le nextDur))
+          else g
+        | _ => g) g
+    else g
   let g : Game :=
     match (if dest == .battlefield then fresh.status.attackingTarget else none), g.findObject? newId with
     | some tgt, some curObj =>
@@ -1065,26 +1085,6 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
                       if (g.findObject? newId).any (·.isOnBattlefield) then
                         g.createEffectWith localHooks
                           (.layered (.objects nextIds) (.abilities nextAb .none) nextDur)
-                          (cause := some baseHappenedCause)
-                      else g
-                    else g
-                  | .layered (.objects ids) le dur =>
-                    -- CR 400.7a: characteristic-changing effects (e.g. Artificial Evolution
-                    -- text changes, type changes, color changes) on a permanent spell on the
-                    -- stack continue to apply to the permanent that spell becomes.
-                    if isStackTransferableCharEffect le && ids.contains old.id && preMove.durationActive dur then
-                      let nextDur :=
-                        match dur with
-                        | .whileInZone sid .stack => if sid == old.id then .indefinite else dur
-                        | other => other
-                      let nextIds := ids.map (fun id => if id == old.id then newId else id)
-                      let g :=
-                        if g.activeEffects.any (·.1 == oldEid) then
-                          g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
-                        else g
-                      if (g.findObject? newId).any (·.isOnBattlefield) then
-                        g.createEffectWith localHooks
-                          (.layered (.objects nextIds) le nextDur)
                           (cause := some baseHappenedCause)
                       else g
                     else g

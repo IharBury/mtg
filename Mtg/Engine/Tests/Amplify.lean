@@ -830,6 +830,48 @@ private def testCreatureTypeSharingEdgeCases : Bool :=
     (.layered (.objects #[l4SpellId]) (.types .add #[] #[.beast] #[]) .untilEndOfTurn)
   let gL4SpP := ampResolveToReplacement gL4SpMod
   let gL4SpDone := Idle.settle (ampPickReveal gL4SpP ⟨0⟩ l4BstId) 40
+  -- CR 400.7a / 613.7b timestamp preservation across stack-to-battlefield transfer:
+  -- Case 1: T1 (earlier) sets the spell's creature type to Goblin; T2 (later) sets all creatures
+  -- you control to Beast -> T2 wins BOTH in Amplify lookahead AND on the battlefield!
+  let gTsBase := addToHand (addToHand ampMain ampGoblinCard ⟨0⟩) ampBeastCard ⟨0⟩
+  let tsGobId := (handCardNamed gTsBase ⟨0⟩ "Goblin Piker Test").id
+  let tsBstId := (handCardNamed gTsBase ⟨0⟩ "Baloth Test").id
+  let gTsStack1 := ampCastStart gTsBase ⟨0⟩ ampKilnmouthDragon
+  let tsSpell1 := (gTsStack1.stack[0]!).objectId
+  let eff1Id : EffectId := ⟨gTsStack1.nextEffectId⟩
+  let gTs1a := gTsStack1.createEffect
+    (.layered (.objects #[tsSpell1]) (.types .set #[.creature] #[.goblin] #[]) .untilEndOfTurn)
+  let origTs1 := gTs1a.effectTimestamp eff1Id 0
+  let gTs1b := gTs1a.createEffect
+    (.layered (.creaturesControlledBy ⟨0⟩) (.types .set #[.creature] #[.beast] #[]) .untilEndOfTurn)
+  let gTs1P := ampResolveToReplacement gTs1b
+  let gTs1Done := Idle.settle (ampPickReveal gTs1P ⟨0⟩ tsBstId) 40
+  let kmTs1 := namedPermanent gTs1Done "Kilnmouth Dragon"
+  let tsOrder1Ok :=
+    ampRevealChoices gTs1P == #[tsBstId] &&
+    kmTs1.status.counterCount .plusOnePlusOne == 3 &&
+    gTs1Done.hasSubtype kmTs1 .beast &&
+    !gTs1Done.hasSubtype kmTs1 .goblin &&
+    gTs1Done.activeEffects.any (·.1 == eff1Id) &&
+    gTs1Done.effectTimestamp eff1Id 0 == origTs1 &&
+    Game.replayEvents gTs1Done.events == gTs1Done
+  -- Case 2 (reverse order): T1 (earlier) sets creatures you control to Beast; T2 (later) sets
+  -- the spell's creature type to Goblin -> T2 wins BOTH in Amplify lookahead AND on the battlefield!
+  let gTsStack2 := ampCastStart gTsBase ⟨0⟩ ampKilnmouthDragon
+  let tsSpell2 := (gTsStack2.stack[0]!).objectId
+  let gTs2a := gTsStack2.createEffect
+    (.layered (.creaturesControlledBy ⟨0⟩) (.types .set #[.creature] #[.beast] #[]) .untilEndOfTurn)
+  let gTs2b := gTs2a.createEffect
+    (.layered (.objects #[tsSpell2]) (.types .set #[.creature] #[.goblin] #[]) .untilEndOfTurn)
+  let gTs2P := ampResolveToReplacement gTs2b
+  let gTs2Done := Idle.settle (ampPickReveal gTs2P ⟨0⟩ tsGobId) 40
+  let kmTs2 := namedPermanent gTs2Done "Kilnmouth Dragon"
+  let tsOrder2Ok :=
+    ampRevealChoices gTs2P == #[tsGobId] &&
+    kmTs2.status.counterCount .plusOnePlusOne == 3 &&
+    gTs2Done.hasSubtype kmTs2 .goblin &&
+    !gTs2Done.hasSubtype kmTs2 .beast &&
+    Game.replayEvents gTs2Done.events == gTs2Done
   let textChangeSharesOk :=
     ampRevealChoices gTcP == #[gobId] &&
     kmTcBf.status.counterCount .plusOnePlusOne == 3 &&
@@ -837,7 +879,8 @@ private def testCreatureTypeSharingEdgeCases : Bool :=
     !gTcDone.hasSubtype kmTcBf .dragon &&
     ampRevealChoices gL4SpP == #[l4BstId] &&
     (namedPermanent gL4SpDone "Kilnmouth Dragon").status.counterCount .plusOnePlusOne == 3 &&
-    gL4SpDone.hasSubtype (namedPermanent gL4SpDone "Kilnmouth Dragon") .beast
+    gL4SpDone.hasSubtype (namedPermanent gL4SpDone "Kilnmouth Dragon") .beast &&
+    tsOrder1Ok && tsOrder2Ok
   kindredChangelingOk && zeroTypeExclusionOk && dfcAndAdvOk && maskwoodOk &&
     selfMaskwoodNoLeakOk && leylineOk && mimicOk && textChangeSharesOk
 

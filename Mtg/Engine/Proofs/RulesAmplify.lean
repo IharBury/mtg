@@ -43,7 +43,8 @@ masking, and `evalLayer6Fast`/`evalLayer6`/snapshot agreement), and **CR 616.1 /
     `replacementPairCommutes_amplify_entersWithExtraCounters`,
     `replacementPairCommutes_amplify_unleash`
   - `Game.isStackTransferableCharEffect_text`, `isStackTransferableCharEffect_types`,
-    `mkEtbStackCharBoard_none`
+    `mkEtbStackCharBoard_none`, `applyEngineChange_retargetEffect_preserves_events`,
+    `applyEngineChange_retargetEffect_preserves_effectTimestamp`
   - `Game.recordAmplifyRevealBatch_empty`, `amplifyPickedInOrder_of_empty_order`
 -/
 
@@ -396,6 +397,18 @@ theorem isStackTransferableCharEffect_types (mode : SetOrAdd)
 
 theorem mkEtbStackCharBoard_none (g board : Game) (cur : GameObject) :
     mkEtbStackCharBoard g board cur none = board := rfl
+
+/-- CR 400.7a / 613.7b: Retargeting an active continuous effect in place via
+`EngineChange.retargetEffect` leaves `Game.events` and every `effectTimestamp` unchanged. -/
+theorem applyEngineChange_retargetEffect_preserves_events (g : Game)
+    (eid : EffectId) (spec : ContinuousEffectSpec) (evIdx? : Option Nat) :
+    (g.applyEngineChange (.retargetEffect eid spec) evIdx?).events = g.events := rfl
+
+theorem applyEngineChange_retargetEffect_preserves_effectTimestamp (g : Game)
+    (eid : EffectId) (spec : ContinuousEffectSpec) (evIdx? : Option Nat)
+    (q : EffectId) (pos : Nat) :
+    (g.applyEngineChange (.retargetEffect eid spec) evIdx?).effectTimestamp q pos =
+      g.effectTimestamp q pos := rfl
 
 /-- CR 702.38a / 701.20a: Recording an empty Amplify reveal batch emits zero
 `GameEvent.revealed` events and leaves the game state unchanged. -/
