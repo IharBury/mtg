@@ -36,7 +36,7 @@ structure Layer6BoardScan where
   emblems : Array GameObject := #[]
   gySources : Array GameObject := #[]
 
-@[inline] private def pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
+@[inline] def pushUniqMana (acc xs : Array ManaType) : Array ManaType :=
   xs.foldl (fun a t => if a.contains t then a else a.push t) acc
 
 @[noinline] def evalLayer6LkiSnapshot (g : Game) (needStaticsTs : Bool)
@@ -332,7 +332,7 @@ private def backupGrantedMod (abs : Array GrantedAbility) : ContinuousModificati
   | _ => .all mods
 
 /-- Synthesize CR 702.165a Backup ETB triggered abilities for each `.counted .backup n` keyword on `o`. -/
-private def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
+def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
     (ks : Array KeywordAbility) : Array TriggeredAbility :=
   let counts := ks.filterMap fun | .counted .backup n => some n | _ => none
   if counts.isEmpty then #[]
@@ -359,7 +359,7 @@ private def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
       }
     }
 
-private def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
+def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
   match ab with
   | .ruleModifying _ rule =>
     rule.flatten.any fun
@@ -367,7 +367,7 @@ private def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
       | _ => false
   | _ => false
 
-@[inline] private def castForEvokeFast (g : Game) (id : ObjectId) : Bool :=
+@[inline] def castForEvokeFast (g : Game) (id : ObjectId) : Bool :=
   let ix := g.stateIndex
   if ix.indexedEventsSize == g.events.size && !ix.hasEvokeCast then false
   else GameEvent.castForEvoke g.events id
@@ -471,7 +471,7 @@ by pairing and consuming each paid cast-time `OffspringOrigin` against a distinc
 `(origin, cost)` pair in `st.offspringInstances` (CR 702.175b / Ruling 9371: each instance
 triggers only from payments made for that exact printed occurrence or grant source, never
 from a distinct unpaid instance — even one with an identical cost — or a battlefield grant). -/
-@[noinline] private def offspringTriggersFor (g : Game) (o : GameObject)
+@[noinline] def offspringTriggersFor (g : Game) (o : GameObject)
     (surviving : Array (OffspringOrigin × CostSpec)) : Array TriggeredAbility :=
   if o.isOnBattlefield && !o.isLkiSnapshot && !surviving.isEmpty then
     let paid := GameEvent.paidOffspringOrigins g.events o.id
@@ -683,7 +683,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         else mappedOwnStatics.map (·, initBaseTs)
       offspringInstances := extractOffspringInstances OffspringOrigin.printed printedKw }
 
-@[noinline] private def appendLayer6BoardPending (g : Game) (hasCopy : Bool)
+@[noinline] def appendLayer6BoardPending (g : Game) (hasCopy : Bool)
     (bf : Array GameObject) (mode : Layer6Mode) (o : GameObject) (trackKw : Bool)
     (scan : Layer6BoardScan) (srcRelPred : StaticAbility → Bool)
     (hasStaticEff hasAnyStaticGrant : Bool)

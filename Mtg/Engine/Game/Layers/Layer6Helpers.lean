@@ -248,7 +248,13 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 (!condNeedsDep ||
                   cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some kwFn) none (some extraFn)))
         let isFull := mode == .full
-        let isLanternScope := isFull && sc == StaticAbility.scopeLandsYouControl
+        let isLanternScope := isFull &&
+          match sc.pred with
+          | .all ps =>
+            match sc.zones.owner, sc.zones.zones.toList, ps.toList with
+            | .any, [.battlefield], [.hasType .land, .controlledBy { relation := .you, pred := .any }] => true
+            | _, _, _ => false
+          | _ => false
         let d := mod.flatten.foldl (fun (acc : Layer6Delta) m =>
           match m with
           | .loseAllAbilities => { acc with rem := .all }
@@ -606,7 +612,11 @@ def extractNonBattlefieldSelfL6 (g : Game) (o : GameObject) (oCtrl : PlayerId)
   else
     match ab with
     | .continuous (some cond) sc mod =>
-      if cond == StaticAbility.condMaxSpeed && StaticAbility.isScopeSelf sc then
+      let isMaxSpeedCond : Bool :=
+        match cond with
+        | .cmp .ge (.playerMetric .speed .you) (.const 4) => true
+        | _ => false
+      if isMaxSpeedCond && StaticAbility.isScopeSelf sc then
         let zk := o.zone.kind
         let isEmblem := zk == .command && isCommandActiveCard o (g.baseCard o)
         let filteredMod? : Option ContinuousModification :=
