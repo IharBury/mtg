@@ -91,7 +91,7 @@ reducer semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.l
     tokens cleanly (CR 111.7 / 704.5d); and `stepInterpCont` on `.bindClose` stores the bound
     `StepOutcome` in `⟨0⟩` and queues `#[jobSelectAttachInstr]`.
 - **CR 702.182a / CR 115.10a / CR 301.5c / CR 400.7 / CR 609.3 / CR 613.7e / CR 700.7 /
-  CR 701.3a–b / CR 702.16d / CR 702.26b / CR 702.151 / CR 800.4a (Resolution Step 2: Equipment
+  CR 701.3a–b / CR 702.16d / CR 702.26b / CR 702.151 / CR 800.4g (Resolution Step 2: Equipment
   attachment legality, pool selection & attachment reducers)**:
   - Exact `Game.canAttachSourceTo` characterizations for non-creature Equipment and creature
     Equipment (CR 301.5c / 701.3a–b / 702.16d / 702.151): enforces phased-in battlefield presence
@@ -108,7 +108,8 @@ reducer semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.l
     after filtering out extra noncreature replacement tokens); prompts the Equipment's controller
     (`(g.controllerOf att).getD ctx.controller`, CR 301.5c) via `Pending.chooseObjects` +
     `.onObjectsChoice (.attachObjectToChosen att.id)` when multiple legal hosts exist and the
-    chooser is still in the game (and no-ops when departed per CR 800.4a); and `stepInterpCont` on
+    chooser is still in the game (and skips the prompt when departed, reflecting the documented
+    CR 800.4g gap); and `stepInterpCont` on
     `.attachObjectToChosen` calls `attachSourceTo` when both chosen host and Equipment remain
     phased-in on the battlefield.
   - `applyPermanentAttachEvent` on `PermanentEvent.attached`: updates `attachedTo := some host`,
@@ -1969,7 +1970,7 @@ theorem stepInterpCont_jobSelect_bindClose (g : Game) (ctx : InterpCtx)
   stepInterpCont_bindClose_permanent g ctx queue pc stack ⟨0⟩ startEventIdx stepEffectId
     (.attach .this (.stepObjects ⟨0⟩) true) override?
 
-/-! ### 9. CR 702.182a / CR 115.10a / CR 301.5c / CR 400.7 / CR 609.3 / CR 613.7e / CR 700.7 / CR 701.3a–b / CR 702.16d / CR 702.26b / CR 702.151 / CR 800.4a — Resolution Step 2: Equipment Attachment Legality, Pool Selection & Attach Reducers -/
+/-! ### 9. CR 702.182a / CR 115.10a / CR 301.5c / CR 400.7 / CR 609.3 / CR 613.7e / CR 700.7 / CR 701.3a–b / CR 702.16d / CR 702.26b / CR 702.151 / CR 800.4g — Resolution Step 2: Equipment Attachment Legality, Pool Selection & Attach Reducers -/
 
 /-- CR 301.5c / CR 701.3a–b / CR 702.16d / CR 115.10a: Exact characterization of
 `Game.canAttachSourceTo` for a non-battle, non-creature, non-Aura Equipment `src`: it can attach
@@ -2206,7 +2207,7 @@ theorem execPermanent_jobSelect_attach_soleLegalHost (g : Game) (ctx : InterpCtx
   rw [execPermanent_attach_this_stepObjects_pool]
   simp [hHost, hAtt, hSole]
 
-/-- CR 301.5c / CR 616.1 / CR 702.182a: In Job select Step 2, when multiple created tokens pass
+/-- CR 301.5c / CR 702.182a: In Job select Step 2, when multiple created tokens pass
 `Game.canAttachSourceTo att ·` (e.g. a token doubler created two Hero tokens) and the chooser
 (the Equipment's current controller when `g.isEquipment att`, else `ctx.controller`) is still in
 the game, `execPermanent` prompts that chooser to pick exactly one creature from `legalHosts` via
@@ -2248,9 +2249,10 @@ theorem execPermanent_jobSelect_attach_multiLegalHosts_prompts (g : Game) (ctx :
   rw [hne1, hLiveChooser]
   rfl
 
-/-- CR 800.4a / CR 301.5c / CR 702.182a: When multiple legal hosts exist but the attachment chooser
-has left the game (`g.stillInGame chooser = false`), `execPermanent` safely no-ops without
-entering an unanswerable prompt. -/
+/-- CR 800.4g / CR 301.5c / CR 702.182a: When multiple legal hosts exist but the attachment chooser
+has left the game (`g.stillInGame chooser = false`), `execPermanent` skips the prompt and safely
+no-ops (reflecting the documented CR 800.4g gap where departed non-cost object choices are skipped
+rather than handing the choice to a replacement player). -/
 theorem execPermanent_jobSelect_attach_multiLegalHosts_departed_noop (g : Game) (ctx : InterpCtx)
     (h0 att firstLegal : GameObject)
     (hHost : ((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield))[0]? = some h0)
