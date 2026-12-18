@@ -30,6 +30,7 @@ private def convokeImproviseStepCosts (cost : ManaCost) (colors? : Option ColorS
         match s with
         | .colored c => colors.contains c
         | .hybrid a b => colors.contains a || colors.contains b
+        | .colorlessHybrid c => colors.contains c
         | .twobrid c => colors.contains c
         | .phyrexian c => colors.contains c
         | _ => false

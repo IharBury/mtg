@@ -1463,6 +1463,7 @@ theorem triggerInterveningHolds_increment_noncreature_false (g : Game) (controll
     rw [hliveSrc]
     rfl
   simp only [Option.bind_some, hdsSrc, Option.orElse_some]
+  change g.evalTriggerCond controller (some src) _ KeywordAbility.incrementInterveningIf = false
   unfold evalTriggerCond
   simp only [hnotLki, Bool.false_eq_true, ↓reduceIte, hliveSrc]
   unfold evalStaticCondL5 evalStaticCondCore
@@ -1521,6 +1522,7 @@ theorem triggerInterveningHolds_increment_noSource_false (g : Game) (controller 
   unfold triggerInterveningHolds
   dsimp only [KeywordAbility.incrementTrigger]
   simp only [Option.bind_some, hgone, Option.orElse_some]
+  change g.evalTriggerCond controller none _ KeywordAbility.incrementInterveningIf = false
   unfold evalTriggerCond
   dsimp only
   unfold evalStaticCondL5 evalStaticCondCore

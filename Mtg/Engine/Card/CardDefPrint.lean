@@ -289,7 +289,9 @@ def renderFaceOracle (c : CardDef) : String :=
   let kwLines := KeywordAbility.renderOracleLines nonCyclingKws
   let cyclingLines := KeywordAbility.renderOracleLines cyclingKws
   let abilityLines := c.abilityOracleLines (dedupCycling := true)
-  let loyalty := match c.loyalty with | some n => [s!"Loyalty: {n}"] | none => []
+  let loyalty :=
+    if c.loyaltyIsX then ["Loyalty: X"]
+    else match c.loyalty with | some n => [s!"Loyalty: {n}"] | none => []
   let defense := match c.defense with | some n => [s!"Defense: {n}"] | none => []
   let handMod := match c.handModifier with | some n => [s!"Hand: {renderModifierInt n}"] | none => []
   let lifeMod := match c.lifeModifier with | some n => [s!"Life: {renderModifierInt n}"] | none => []

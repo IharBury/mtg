@@ -81,13 +81,24 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx1 destFull then
               let ch : MoveChoiceSpec := { chooser := .controller, count := .exact cnt }
               return some (.moveZone poolObj dest .put { mods with choice? := some ch }, true, ctx2)
-  -- `Processing Plant`: `"put a card an opponent owns from exile into that player's graveyard"`
-  if rSl.low == "a card an opponent owns from exile into that player's graveyard" ||
-      rSl.low == "a card an opponent owns from exile into its owner's graveyard" ||
-      rSl.low == "a card an opponent owns in exile into its owner's graveyard" then
-    let pool : ObjectExpr := .inZones .exile (.all #[.isKind .card, .ownedBy .opponent])
-    let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1) }
-    return some (.moveZone pool .graveyard .put { choice? := some ch }, true, ctx)
+  -- `Processing Plant` / `Ulamog's Nullifier`: `"put <N> card(s) an opponent owns / your opponents own from/in exile into ... graveyard(s)"`
+  for (exPfx, exSfx) in #[
+      (" an opponent owns from exile into that player's graveyard", ""),
+      (" an opponent owns from exile into its owner's graveyard", ""),
+      (" an opponent owns in exile into its owner's graveyard", ""),
+      (" your opponents own from exile into their owners' graveyards", ""),
+      (" your opponents own in exile into their owners' graveyards", ""),
+      (" your opponents own from exile into its owner's graveyard", "")
+    ] do
+    if let some cntCardPart := rSl.dropSuffixLow? (exPfx ++ exSfx) then
+      let cntStr? : Option String :=
+        if lower cntCardPart == "a card" then some "1"
+        else (dropSuffixCI? cntCardPart " cards").orElse (fun _ => dropSuffixCI? cntCardPart " card")
+      if let some cntStr := cntStr? then
+        if let some cnt := parseCountVal? cntStr then
+          let pool : ObjectExpr := .inZones .exile (.all #[.isKind .card, .ownedBy .opponent])
+          let ch : MoveChoiceSpec := { chooser := .controller, count := .exact cnt }
+          return some (.moveZone pool .graveyard .put { choice? := some ch }, true, ctx)
   -- `Call from the Grave`: `"put a random creature from a random graveyard into play under your control"`
   if rSl.low == "a random creature from a random graveyard into play under your control" ||
       rSl.low == "a creature card in a graveyard onto the battlefield under your control at random" ||

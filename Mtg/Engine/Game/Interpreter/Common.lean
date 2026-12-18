@@ -354,6 +354,12 @@ def resolveDestPlayer (g : Game) (env : EvalEnv) (o : GameObject) (who : DestOwn
 def resolveLiveObjects (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array GameObject :=
   (EvalExpr.evalObjects g env expr).filterMap ObjectView.live?
 
+/-- Like `resolveLiveObjects`, with `Game.spellCouldTargetPerm` wired so expressions using
+`ObjectPred.couldBeTargetedByTriggerSpell` run through `Game.targetSpecOf` and
+`Game.validTargetArrayForEntry` / `Game.legalTargetsForSlot` (Exterminator Magmarch). -/
+def resolveLiveObjectsWithTargeting (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array GameObject :=
+  (EvalExpr.evalObjectsWith EvalExpr.fullTargetingOps g env expr).filterMap ObjectView.live?
+
 def resolveObjectIds (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array ObjectId :=
   (EvalExpr.evalObjects g env expr).filterMap ObjectView.id?
 

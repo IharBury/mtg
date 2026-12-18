@@ -357,6 +357,8 @@ def toClause : SpellRiderSpec → String
     ", and that commander enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game"
   | .onCommanderCastScryCount =>
     ", and when you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game"
+  | .copySpellOrAbility =>
+    ", and when you spend this mana to cast a spell or activate an ability, copy that spell or ability. You may choose new targets for the copy"
 
 /-- Standalone sentence for an unrestricted mana rider (CR 106.6). -/
 def toStandaloneSentence : SpellRiderSpec → String
@@ -376,6 +378,8 @@ def toStandaloneSentence : SpellRiderSpec → String
     "If you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game."
   | .onCommanderCastScryCount =>
     "When you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game."
+  | .copySpellOrAbility =>
+    "When you spend this mana to cast a spell or activate an ability, copy that spell or ability. You may choose new targets for the copy."
 
 end SpellRiderSpec
 
@@ -399,6 +403,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   | .onlyForSpells pred rs =>
     let objPhrase :=
       match pred with
+      | .hasDevoid => "a spell with devoid"
       | .and (.hasType .creature) .hasChosenSubtype => "a creature spell of the chosen type"
       | .or _ (.or _ _) => s!"{pred.label} spells"
       | .hasSubtype _ =>
@@ -807,6 +812,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .levelUp cost => formatCostKeyword "level up" cost
     | .scavenge cost => formatCostKeyword "scavenge" cost
     | .offspring cost => formatCostKeyword "offspring" cost
+    | .reconfigure cost => formatCostKeyword "reconfigure" cost
     | .playtest pk =>
       match pk with
       | .equipmentSwap cost => formatCostKeyword "equipment swap" cost

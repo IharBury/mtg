@@ -155,6 +155,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .madnessDiscard oid => .madnessDiscard (ro oid)
   | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
+  | .asEntersChoosePlayer oid p => .asEntersChoosePlayer (ro oid) p
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind

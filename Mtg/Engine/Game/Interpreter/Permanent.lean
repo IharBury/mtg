@@ -359,6 +359,12 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       else rawPids
     if pids.isEmpty then (g, #[])
     else execPopulateLoopStep g ctx pids cause
+  | .benthicAnomalyCopy =>
+    -- Benthic Anomaly (M3C): for each living opponent, choose a creature they control;
+    -- then copy one of them with total P/T and colorless Eldrazi creature overrides.
+    let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+    if opps.isEmpty then (g, #[])
+    else (g, #[.ext (.benthicAnomalyStep opps 0 #[] false cause none)])
 
 /-- Scale a `ManaCost` by `n` for CR 702.24a cumulative upkeep, combining generic symbols
 cleanly (`{1}` × 3 → `{3}`) and yielding `{0}` when `n = 0`. -/
@@ -2029,13 +2035,55 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
               })
               s!"{g.playerName ctx.controller} may choose a creature to pair with {g.name a} (soulbond)"
             (g1, #[.onObjectsChoice (.soulbondPairChosen a.id cause)])
-  | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
+  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     Game × Option StepOutcome × Array InterpCont :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
+  | .removeAllCountersFromTarget slot =>
+    let slotTargets := ctx.targetSlots[slot]?.getD #[]
+    let (g1, totalRemoved, affObjs, affPlayers) :=
+      slotTargets.foldl (fun (acc : Game × Nat × Array ObjectId × Array PlayerId) t =>
+        let (g, tot, objs, pls) := acc
+        match t with
+        | .permanent oid =>
+          match g.findObject? oid with
+          | some o =>
+            if o.isOnBattlefield && o.status.hasCounters then
+              let bag := o.status.toCounterBag.filter fun (k, cnt) =>
+                cnt > 0 && !g.cantRemoveCounterFrom o k
+              let (g', rem) := bag.foldl (fun (a : Game × Nat) (k, cnt) =>
+                let (gCur, n) := a
+                let gNext := gCur.recordRemoveCounters o.id k cnt
+                  (byPlayer := some ctx.controller) (cause := some cause)
+                (gNext, n + cnt)) (g, 0)
+              (g', tot + rem, objs.push o.id, pls)
+            else (g, tot, objs, pls)
+          | none => (g, tot, objs, pls)
+        | .player pid =>
+          if g.stillInGame pid then
+            let bag : CounterBag :=
+              match g.findPlayer? pid with
+              | some pl => pl.counters.filter fun (_, cnt) => cnt > 0
+              | none => #[]
+            let (g', rem) := bag.foldl (fun (a : Game × Nat) (k, cnt) =>
+              let (gCur, n) := a
+              let gNext := (gCur.record (GameEvent.playerCounters gCur.turnNumber pid k (.removed cnt)
+                (byPlayer := some ctx.controller) (cause := cause)))
+                |>.logMsg s!"{gCur.playerName pid} loses {k.countersPhrase cnt}"
+              (gNext, n + cnt)) (g, 0)
+            (g', tot + rem, objs, pls.push pid)
+          else (g, tot, objs, pls)
+        | .card _ => (g, tot, objs, pls)) (g, 0, #[], #[])
+    let ov : StepOutcome := {
+      objects := affObjs
+      players := affPlayers
+      countersChanged := Int.ofNat totalRemoved
+      succeeded := totalRemoved > 0
+    }
+    (g1, some ov, #[])
   | .setTapped objs tapped choice? =>
     let (g1, cs) := execPermanentSetTapped g ctx env cause objs tapped choice?
     (g1, none, cs)

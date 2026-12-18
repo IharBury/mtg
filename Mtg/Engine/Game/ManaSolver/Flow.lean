@@ -569,6 +569,26 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
         else reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+    | .colorlessHybrid c =>
+      let tryC := (cPool.spendOneUnit? (.colored c) spend).map Prod.fst
+      let tryCl := (cPool.spendOneUnit? .colorless spend).map Prod.fst
+      match tryC, tryCl with
+      | some pC, some pCl =>
+        let rC := reduceCostByNonGenPoolAux spend rest pC acc
+        let rCl := reduceCostByNonGenPoolAux spend rest pCl acc
+        rCl.foldl (fun out mc => if out.contains mc then out else out.push mc) rC
+      | some pC, none => reduceCostByNonGenPoolAux spend rest pC acc
+      | none, some pCl => reduceCostByNonGenPoolAux spend rest pCl acc
+      | none, none =>
+        if spend.spendAsAnyColor then
+          match cPool.spendAnyUnit? spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+        else
+          let wildColors := Color.all.filter spend.spendColorAsAny.contains
+          match wildColors.findSome? fun wc => cPool.spendOneUnit? (.colored wc) spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
     | .twobrid c =>
       match cPool.spendOneUnit? (.colored c) spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
@@ -588,7 +608,7 @@ def reduceCostByNonGenPool (cPool : ManaPool) (cost : ManaCost) (spend : ManaSpe
     let fixed := cost.symbols.filter fun
       | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary => true | _ => false
     let flex := cost.symbols.filter fun
-      | .hybrid _ _ | .twobrid _ => true | _ => false
+      | .hybrid _ _ | .colorlessHybrid _ | .twobrid _ => true | _ => false
     let gen := cost.symbols.filter fun
       | .generic _ | .landDrop | .x => true | _ => false
     reduceCostByNonGenPoolAux spend (fixed ++ flex ++ gen).toList cPool #[]
@@ -679,6 +699,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         isCommander := spellObj.isCommander
         manaValue := g.objectManaValue spellObj
         spellIsColorless := (g.colors spellObj).isColorless
+        spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords spellObj)
         hasXInManaCost := hasX
         costContainsX := hasX || cost.containsX } none
   let sources :=

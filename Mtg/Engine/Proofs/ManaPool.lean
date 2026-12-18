@@ -117,6 +117,7 @@ private def symbolManaValue : ManaSymbol → Nat
   | .colored _ => 1
   | .colorless => 1
   | .hybrid _ _ => 1
+  | .colorlessHybrid _ => 1
   | .twobrid _ => 2
   | .phyrexian _ => 1
   | .phyrexianColorless => 1
@@ -232,7 +233,7 @@ private theorem tierPred_imp_spendPriorityTier (u : ManaUnit) (spend : ManaSpend
     (h : (u.restriction == some .cantPayGeneric && !spend.forGeneric) = true ∨
          (match u.restriction with | some r => r.isNarrow && r.allows spend | none => false) = true ∨
          (match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false) = true ∨
-         (u.restriction.isNone && spend.spell && !u.riders.isEmpty) = true ∨
+         (u.restriction.isNone && (spend.spell || u.riders.contains .copySpellOrAbility) && !u.riders.isEmpty) = true ∨
          (u.restriction.isNone && u.fromTreasure) = true ∨
          (u.restriction.isNone && u.riders.isEmpty) = true ∨
          u.restriction.isNone = true) :
@@ -501,7 +502,7 @@ private theorem payFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
           simp only [Array.size_push] at hrec
           exact ⟨by omega, hrec.2⟩
       · exact payFixedPass_conservation syms (idx + 1) spend pool units hunits p' units' h
-    | twobrid _ | generic _ | landDrop | x =>
+    | colorlessHybrid _ | twobrid _ | generic _ | landDrop | x =>
       rw [hsym] at h
       dsimp only at h
       exact payFixedPass_conservation syms (idx + 1) spend pool units hunits p' units' h
@@ -510,7 +511,7 @@ private theorem payFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
 termination_by syms.size - idx
 
 private theorem payFlexiblePass_conservation (syms : Array ManaSymbol) (idx : Nat)
-    (twobrids : Array (Color × Nat)) (hybrids : Array (Color × Color × Nat))
+    (twobrids : Array (Color × Nat)) (hybrids : Array (ManaType × ManaType × Nat))
     (spend : ManaSpend) (pool : ManaPool) (units : Array ManaUnit)
     (tbRem hybARem hybBRem : Array Nat)
     (htb : tbRem.size = twobrids.size)
@@ -578,6 +579,37 @@ private theorem payFlexiblePass_conservation (syms : Array ManaSymbol) (idx : Na
             · cases h
         · exact payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
             pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
+      · exact payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
+          pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
+    | colorlessHybrid c =>
+      rw [hsym] at h
+      dsimp only at h
+      split at h
+      · split at h
+        · cases hsp : pool.spendOneUnit? .colorless spend with
+          | none => rw [hsp] at h; cases h
+          | some res =>
+            rcases res with ⟨p1, u⟩
+            rw [hsp] at h
+            have hsound := spendOneUnit?_sound pool .colorless spend p1 u hsp
+            have hrec := payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
+              p1 (units.push u) tbRem _ hybBRem htb _ hhybB
+              (all_push_usable hunits hsound.2.1) p' units' h
+            simp only [Array.size_push] at hrec
+            exact ⟨by omega, hrec.2⟩
+        · split at h
+          · cases hsp : pool.spendOneUnit? (.colored c) spend with
+            | none => rw [hsp] at h; cases h
+            | some res =>
+              rcases res with ⟨p1, u⟩
+              rw [hsp] at h
+              have hsound := spendOneUnit?_sound pool (.colored c) spend p1 u hsp
+              have hrec := payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
+                p1 (units.push u) tbRem hybARem _ htb hhybA _
+                (all_push_usable hunits hsound.2.1) p' units' h
+              simp only [Array.size_push] at hrec
+              exact ⟨by omega, hrec.2⟩
+          · cases h
       · exact payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
           pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
     | generic _ | colored _ | colorless | phyrexian _
@@ -684,52 +716,52 @@ private theorem payColorlessPass_conservation (syms : Array ManaSymbol) (idx : N
           (all_push_usable hunits hsound.2.1) p' units' h
         simp only [Array.size_push] at hrec
         exact ⟨by omega, hrec.2⟩
-    | generic _ | colored _ | hybrid _ _ | twobrid _ | phyrexian _ | landDrop | x =>
+    | generic _ | colored _ | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _ | landDrop | x =>
       rw [hsym] at h; dsimp only at h
       exact payColorlessPass_conservation syms (idx + 1) spend pool units hunits p' units' h
   · cases h
     exact ⟨rfl, hunits⟩
 termination_by syms.size - idx
 
-private theorem payColorCountPass_conservation (c : Color) (rem : Nat) (spend : ManaSpend)
+private theorem payManaTypeCountPass_conservation (t : ManaType) (rem : Nat) (spend : ManaSpend)
     (pool : ManaPool) (units : Array ManaUnit)
     (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
     (p' : ManaPool) (units' : Array ManaUnit)
-    (h : payColorCountPass c rem spend pool units = some (p', units')) :
+    (h : payManaTypeCountPass t rem spend pool units = some (p', units')) :
     p'.total + units'.size = pool.total + units.size ∧
     ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
   induction rem generalizing pool units with
   | zero => cases h; exact ⟨rfl, hunits⟩
   | succ rem' ih =>
-    unfold payColorCountPass at h
-    cases hsp : pool.spendOneUnit? (.colored c) spend with
+    unfold payManaTypeCountPass at h
+    cases hsp : pool.spendOneUnit? t spend with
     | none => rw [hsp] at h; cases h
     | some res =>
       rcases res with ⟨p1, u⟩
       rw [hsp] at h
-      have hsound := spendOneUnit?_sound pool (.colored c) spend p1 u hsp
+      have hsound := spendOneUnit?_sound pool t spend p1 u hsp
       have hrec := ih p1 (units.push u) (all_push_usable hunits hsound.2.1) h
       simp only [Array.size_push] at hrec
       exact ⟨by omega, hrec.2⟩
 
-private theorem payColorCountsPass_conservation (counts : List (Color × Nat)) (spend : ManaSpend)
+private theorem payManaTypeCountsPass_conservation (counts : List (ManaType × Nat)) (spend : ManaSpend)
     (pool : ManaPool) (units : Array ManaUnit)
     (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
     (p' : ManaPool) (units' : Array ManaUnit)
-    (h : payColorCountsPass counts spend pool units = some (p', units')) :
+    (h : payManaTypeCountsPass counts spend pool units = some (p', units')) :
     p'.total + units'.size = pool.total + units.size ∧
     ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
   induction counts generalizing pool units with
   | nil => cases h; exact ⟨rfl, hunits⟩
   | cons hd rest ih =>
-    rcases hd with ⟨c, cnt⟩
-    unfold payColorCountsPass at h
-    cases hstep : payColorCountPass c cnt spend pool units with
+    rcases hd with ⟨t, cnt⟩
+    unfold payManaTypeCountsPass at h
+    cases hstep : payManaTypeCountPass t cnt spend pool units with
     | none => rw [hstep] at h; cases h
     | some res =>
       rcases res with ⟨p1, u1⟩
       rw [hstep] at h
-      have h1 := payColorCountPass_conservation c cnt spend pool units hunits p1 u1 hstep
+      have h1 := payManaTypeCountPass_conservation t cnt spend pool units hunits p1 u1 hstep
       have h2 := ih p1 u1 h1.2 h
       exact ⟨by omega, h2.2⟩
 
@@ -841,7 +873,7 @@ private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : N
             exact ⟨by omega, hrec.2⟩
       · exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units wildNeed
           hunits p' units' wildNeed' h
-    | twobrid _ | generic _ | landDrop | x =>
+    | colorlessHybrid _ | twobrid _ | generic _ | landDrop | x =>
       rw [hsym] at h; dsimp only at h
       exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units wildNeed
         hunits p' units' wildNeed' h
@@ -900,12 +932,12 @@ private theorem payUnitsWithWild?_conservation (p : ManaPool) (cost : ManaCost)
       · split at h
         · cases h
         · next natCounts wildFlex genNeed _ =>
-          cases hnc : payColorCountsPass natCounts spend pool2 units2 with
+          cases hnc : payManaTypeCountsPass natCounts spend pool2 units2 with
           | none => rw [hnc] at h; cases h
           | some r3 =>
             rcases r3 with ⟨pool3, units3⟩
             rw [hnc] at h; dsimp only at h
-            have h3 := payColorCountsPass_conservation natCounts spend pool2 units2 h2.2 pool3 units3 hnc
+            have h3 := payManaTypeCountsPass_conservation natCounts spend pool2 units2 h2.2 pool3 units3 hnc
             cases hw2 : payWildPass wildFlex spend.spendColorAsAny spend pool3 units3 with
             | none => rw [hw2] at h; cases h
             | some r4 =>
@@ -959,11 +991,12 @@ theorem canPay_iff_pay?_isSome (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
 private def fixedSymbolValue : ManaSymbol → Nat
   | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary => 1
   | .hybrid a b => if a == b then 1 else 0
-  | .twobrid _ | .generic _ | .landDrop | .x => 0
+  | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x => 0
 
 private def flexSymbolValue : ManaSymbol → Nat
   | .twobrid _ => 2
   | .hybrid a b => if a != b then 1 else 0
+  | .colorlessHybrid _ => 1
   | .generic n => n
   | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary | .landDrop | .x => 0
 
@@ -977,7 +1010,7 @@ private theorem fixed_add_flex_eq_manaValue (s : ManaSymbol) :
     · have hb : (a == b) = false := beq_false_of_ne hab
       have hne : (a != b) = true := bne_iff_ne.mpr hab
       simp [hb, hne]
-  | generic _ | colored _ | colorless | twobrid _ | phyrexian _
+  | colorlessHybrid _ | generic _ | colored _ | colorless | twobrid _ | phyrexian _
   | phyrexianColorless | snow | landDrop | legendary | x =>
     simp [fixedSymbolValue, flexSymbolValue, ManaCost.symbolManaValue]
 
@@ -1069,7 +1102,7 @@ private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend :
           omega
       · have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
         omega
-    | twobrid _ | generic _ | landDrop | x =>
+    | colorlessHybrid _ | twobrid _ | generic _ | landDrop | x =>
       dsimp only
       simp only [fixedSymbolValue]
       have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
@@ -1082,8 +1115,8 @@ private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend :
 termination_by syms.size - idx
 
 private def groupFlexibleStep
-    (acc : Array (Color × Nat) × Array (Color × Color × Nat) × Nat) (s : ManaSymbol) :
-    Array (Color × Nat) × Array (Color × Color × Nat) × Nat :=
+    (acc : Array (Color × Nat) × Array (ManaType × ManaType × Nat) × Nat) (s : ManaSymbol) :
+    Array (Color × Nat) × Array (ManaType × ManaType × Nat) × Nat :=
   let (twobrids, hybrids, genericNeed) := acc
   match s with
   | .twobrid c =>
@@ -1095,18 +1128,25 @@ private def groupFlexibleStep
     | none => (twobrids.push (c, 1), hybrids, genericNeed)
   | .hybrid a b =>
     if a != b then
-      match h : hybrids.findIdx? (fun (a', b', _) => a' == a && b' == b) with
+      match h : hybrids.findIdx? (fun (a', b', _) => a' == .colored a && b' == .colored b) with
       | some i =>
         have hi : i < hybrids.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
         let (_, _, k) := hybrids[i]'hi
-        (twobrids, hybrids.set i (a, b, k + 1) hi, genericNeed)
-      | none => (twobrids, hybrids.push (a, b, 1), genericNeed)
+        (twobrids, hybrids.set i (.colored a, .colored b, k + 1) hi, genericNeed)
+      | none => (twobrids, hybrids.push (.colored a, .colored b, 1), genericNeed)
     else (twobrids, hybrids, genericNeed)
+  | .colorlessHybrid c =>
+    match h : hybrids.findIdx? (fun (a', b', _) => a' == .colorless && b' == .colored c) with
+    | some i =>
+      have hi : i < hybrids.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+      let (_, _, k) := hybrids[i]'hi
+      (twobrids, hybrids.set i (.colorless, .colored c, k + 1) hi, genericNeed)
+    | none => (twobrids, hybrids.push (.colorless, .colored c, 1), genericNeed)
   | .generic n => (twobrids, hybrids, genericNeed + n)
   | _ => (twobrids, hybrids, genericNeed)
 
 private theorem groupFlexibleSymbols_fold_sum (syms : List ManaSymbol)
-    (twobrids : Array (Color × Nat)) (hybrids : Array (Color × Color × Nat))
+    (twobrids : Array (Color × Nat)) (hybrids : Array (ManaType × ManaType × Nat))
     (genericNeed : Nat) :
     let res := syms.foldl groupFlexibleStep (twobrids, hybrids, genericNeed)
     2 * listSum Prod.snd res.1.toList +
@@ -1149,14 +1189,14 @@ private theorem groupFlexibleSymbols_fold_sum (syms : List ManaSymbol)
           rcases hval : hybrids[i]'hi with ⟨a', b', k⟩
           have hget : hybrids.toList[i]'hiList = (a', b', k) := by
             simpa [Array.getElem_toList] using hval
-          have hset := listSum_set (fun x : Color × Color × Nat => x.2.2) hybrids.toList i
-            (a, b, k + 1) hiList
+          have hset := listSum_set (fun x : ManaType × ManaType × Nat => x.2.2) hybrids.toList i
+            (.colored a, .colored b, k + 1) hiList
           rw [hget] at hset
           rw [ih]
           rw [Array.toList_set]
           dsimp only at hset ⊢
           omega
-        · have hrec := ih twobrids (hybrids.push (a, b, 1)) genericNeed
+        · have hrec := ih twobrids (hybrids.push (.colored a, .colored b, 1)) genericNeed
           dsimp only at hrec ⊢
           simp only [Array.toList_push, listSum_append, listSum] at hrec ⊢
           omega
@@ -1164,6 +1204,26 @@ private theorem groupFlexibleSymbols_fold_sum (syms : List ManaSymbol)
         simp only [hf, Bool.false_eq_true, ↓reduceIte, flexSymbolValue]
         have hrec := ih twobrids hybrids genericNeed
         dsimp only at hrec ⊢
+        omega
+    | colorlessHybrid c =>
+      simp only [groupFlexibleStep, flexSymbolValue]
+      split
+      · next i hf =>
+        have hi : i < hybrids.size := (Array.findIdx?_eq_some_iff_getElem.mp hf).1
+        have hiList : i < hybrids.toList.length := by simpa using hi
+        rcases hval : hybrids[i]'hi with ⟨a', b', k⟩
+        have hget : hybrids.toList[i]'hiList = (a', b', k) := by
+          simpa [Array.getElem_toList] using hval
+        have hset := listSum_set (fun x : ManaType × ManaType × Nat => x.2.2) hybrids.toList i
+          (.colorless, .colored c, k + 1) hiList
+        rw [hget] at hset
+        rw [ih]
+        rw [Array.toList_set]
+        dsimp only at hset ⊢
+        omega
+      · have hrec := ih twobrids (hybrids.push (.colorless, .colored c, 1)) genericNeed
+        dsimp only at hrec ⊢
+        simp only [Array.toList_push, listSum_append, listSum] at hrec ⊢
         omega
     | generic n =>
       simp only [groupFlexibleStep]
@@ -1227,6 +1287,24 @@ private theorem groupFlexibleSymbols_eq_fold (cost : ManaCost) :
           cases hcontra
         · rfl
     · simp [hne]
+  | colorlessHybrid c =>
+    simp only [groupFlexibleStep]
+    split
+    · next i1 h1 =>
+      split
+      · next i2 h2 =>
+        have hEq : i1 = i2 := Option.some.inj (h1.symm.trans h2)
+        subst hEq
+        rfl
+      · next h2 =>
+        have hcontra := h1.symm.trans h2
+        cases hcontra
+    · next h1 =>
+      split
+      · next i2 h2 =>
+        have hcontra := h1.symm.trans h2
+        cases hcontra
+      · rfl
   | generic _ | colored _ | colorless | phyrexian _
   | phyrexianColorless | snow | landDrop | legendary | x => rfl
 
@@ -1240,7 +1318,7 @@ private theorem groupFlexibleSymbols_sum (cost : ManaCost) :
   simpa [listSum] using h
 
 private theorem solveHybridsCoverLoop_le (limit paidSoFar remCap maxA m : Nat)
-    (a b : Color) (cc : ColorCounts) (step : ColorCounts → Nat → Nat)
+    (a b : ManaType) (cc : ColorCounts) (step : ColorCounts → Nat → Nat)
     (bound : Nat)
     (hstep : ∀ cc' cur, cur ≤ bound → step cc' cur ≤ bound)
     (off curBest : Nat) (hcur : curBest ≤ bound) :
@@ -1254,7 +1332,7 @@ private theorem solveHybridsCoverLoop_le (limit paidSoFar remCap maxA m : Nat)
   · exact hcur
 termination_by limit - off
 
-private theorem solveHybridsCover_le (hybrids : List (Color × Color × Nat))
+private theorem solveHybridsCover_le (hybrids : List (ManaType × ManaType × Nat))
     (cc : ColorCounts) (paidSoFar remCap best bound : Nat)
     (hbest : best ≤ bound)
     (hcap : paidSoFar + remCap ≤ bound)
@@ -1277,8 +1355,8 @@ private theorem solveHybridsCover_le (hybrids : List (Color × Color × Nat))
       · exact ih cc paidSoFar (remCap - k) best hbest (by omega) (by omega)
       · apply solveHybridsCoverLoop_le _ _ _ _ _ _ _ _ _ bound _ 0 best hbest
         intro cc' cur hcur
-        have hm : Nat.min k (cc.get a + cc.get b) ≤ k := Nat.min_le_left _ _
-        exact ih cc' (paidSoFar + Nat.min k (cc.get a + cc.get b)) (remCap - k) cur
+        have hm : Nat.min k (cc.getType a + cc.getType b) ≤ k := Nat.min_le_left _ _
+        exact ih cc' (paidSoFar + Nat.min k (cc.getType a + cc.getType b)) (remCap - k) cur
           hcur (by omega) (by omega)
 
 private theorem solveTwobridsCoverLoop_le (limit maxPossible maxJ : Nat)
@@ -1296,7 +1374,7 @@ private theorem solveTwobridsCoverLoop_le (limit maxPossible maxJ : Nat)
 termination_by limit - off
 
 private theorem solveTwobridsCover_le (twobrids : List (Color × Nat))
-    (hybrids : List (Color × Color × Nat)) (totalHybrids : Nat)
+    (hybrids : List (ManaType × ManaType × Nat)) (totalHybrids : Nat)
     (cc : ColorCounts) (totalRem paidSoFar genericNeed maxPossible best bound : Nat)
     (htot : listSum (fun x => x.2.2) hybrids ≤ totalHybrids)
     (hbest : best ≤ bound)
@@ -1354,26 +1432,26 @@ theorem coveredMana_le_manaValue (p : ManaPool) (cost : ManaCost) (spend : ManaS
       · split
         · apply solveTwobridsCover_le
           · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
                 (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
               foldl_add_eq_listSum, Nat.zero_add]
             exact Nat.le_refl _
           · omega
           · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
                 (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
               foldl_add_eq_listSum, Nat.zero_add]
             omega
         · refine Nat.le_trans (Nat.min_le_left _ _) ?_
           apply solveTwobridsCover_le
           · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
                 (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
               foldl_add_eq_listSum, Nat.zero_add]
             exact Nat.le_refl _
           · omega
           · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : Color × Color × Nat) => acc + x.2.2) hybrids.toList 0
+              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
                 (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
               foldl_add_eq_listSum, Nat.zero_add]
             omega

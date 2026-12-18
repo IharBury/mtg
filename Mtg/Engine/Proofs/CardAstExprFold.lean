@@ -262,7 +262,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
     R acc (f.foldObjectHistoryPred acc hp) := by
   match hp with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
-  | .wasDealtDamageByThisThisTurn
+  | .wasDealtExcessDamageThisTurn | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand
@@ -309,7 +309,8 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
     | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
-    | .manaCostOneOf _ | .hasSubtypeOnBuddyList => exact h.refl _
+    | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasNonbasicLandType
+    | .couldBeTargetedByTriggerSpell _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs

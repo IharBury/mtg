@@ -110,6 +110,11 @@ structure CharacteristicOps where
   candidateView? : Option ObjectView := none
   lazyChosenX : Bool := false
   allRandomPlayers : Bool := false
+  /-- Optional real targeting legality callback (`Game.spellCouldTargetPerm`) injected by
+  post-targeting evaluators (`SpellTargets` / `TriggerMatch` / `ResolutionEffects` /
+  `Interpreter`) so `.couldBeTargetedByTriggerSpell` delegates directly to `Game.targetSpecOf`,
+  `Game.legalTargetsForSlot`, and `Game.validTargetArrayForEntry` (CR 115 / 702.11 / 702.16). -/
+  spellCouldTargetPerm? : Option (Game → EvalEnv → ObjectView → GameObject → Bool → Bool) := none
 
 def pushUnique {α : Type} [BEq α] (acc : Array α) (x : α) : Array α :=
   if acc.contains x then acc else acc.push x
@@ -818,6 +823,7 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | some pl => if pl.hasCommander then Int.ofNat pl.commanderColorIdentity.count else 0
     | none => 0
   | .counterCount k => Int.ofNat ((pl?.map (·.counterCount k)).getD 0)
+  | .countersLostThisTurn k => Int.ofNat (GameEvent.playerCountersRemoved st.events st.turnNumber p k lo hi)
   | .one => 1
 
 /-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once

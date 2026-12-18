@@ -640,7 +640,7 @@ def triggerInterveningHolds (g : Game) (controller : PlayerId)
             if o.isOnBattlefield then some o else some { o with status := st }
           | none => some o
         | none => none
-    g.evalTriggerCond controller src cause cond
+    g.evalTriggerCondWithTargeting controller src cause cond (some Game.spellCouldTargetPerm)
 
 end Game
 end Mtg.Engine

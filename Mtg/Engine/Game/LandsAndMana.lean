@@ -25,10 +25,11 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
   match g.findObject? id with
   | none => g
   | some card =>
+    let fromAnyGy : Bool := match card.zone with | .graveyard _ => true | _ => false
     let gyGrant? :=
-      if card.zone == .graveyard p then g.staticPlayFromZoneGrants? p card .graveyard else none
+      if fromAnyGy then g.staticPlayFromZoneGrants? p card .graveyard else none
     let muldrothaLandSlot? : Option (ObjectId × CardType) :=
-      if card.zone == .graveyard p && gyGrant?.isNone &&
+      if fromAnyGy && gyGrant?.isNone &&
           !g.hasSelfStaticPlayFromZone p card (g.baseCard card) .graveyard (landsOnly := true) then
         (g.availableMuldrothaSlotsFor p card #[.land])[0]?
       else none
@@ -229,7 +230,7 @@ def minManaUnitsForCost (cost : ManaCost) : Nat :=
     (fun acc s =>
       match s with
       | .generic n => acc + n
-      | .colored _ | .colorless | .hybrid _ _ | .twobrid _ | .snow | .legendary => acc + 1
+      | .colored _ | .colorless | .hybrid _ _ | .colorlessHybrid _ | .twobrid _ | .snow | .legendary => acc + 1
       | .phyrexian _ | .phyrexianColorless | .landDrop | .x => acc)
     0
 

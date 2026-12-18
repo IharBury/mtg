@@ -52,7 +52,8 @@ def parseManaSymbol? (s : String) : Option (ManaSymbol × String) :=
             if b == "P" then some (.phyrexian ca, after)
             else none
           | none, some cb =>
-            if a.all Char.isDigit && !a.isEmpty then some (.twobrid cb, after)
+            if a == "C" then some (.colorlessHybrid cb, after)
+            else if a.all Char.isDigit && !a.isEmpty then some (.twobrid cb, after)
             else none
           | _, _ => none
         | _ =>
@@ -726,6 +727,10 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
           return some (CostSpec.ofItems #[.discard cnt1 w1, .discard cnt2 w2])
 
   if let some rest := dropPrefixCI? s "pay " then
+    if let some (lhs, rhs) := splitFirstCI? rest " or " then
+      if let some c1 := parseCostItem ("pay " ++ lhs) then
+        if let some c2 := parseCostItem ("pay " ++ rhs) then
+          return some (CostSpec.ofItem (.or #[CostSpec.ofItem c1, CostSpec.ofItem c2]))
     if let some (lhs, rhs) := splitFirstCI? rest " and " then
       if let some c1 := parseCostItem ("pay " ++ lhs) then
         if let some c2 := parseCostItem ("pay " ++ rhs) then

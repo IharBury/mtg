@@ -233,6 +233,13 @@ private structure PredPartAcc where
   | .counterCount k =>
     if isYou then s!"the number of {k.oracleName} counters you have"
     else s!"the number of {k.oracleName} counters {subj} has"
+  | .countersLostThisTurn k =>
+    if k == .energy then
+      if isYou then "the amount of {E} you've paid or lost this turn"
+      else s!"the amount of \{E} {subj} paid or lost this turn"
+    else
+      if isYou then s!"the number of {k.oracleName} counters you've paid or lost this turn"
+      else s!"the number of {k.oracleName} counters {subj} paid or lost this turn"
 
 @[noinline] private def printValueCastCount (k : CastCountKind) (objS : String) : String :=
   match k with
@@ -353,6 +360,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .commanderColorIdentityCount => "number of colors in commanders' color identity"
       | .turnsTakenThisGame => "number of turns taken this game"
       | .counterCount k => s!"{k.oracleName} counters"
+      | .countersLostThisTurn k => s!"{k.oracleName} counters lost this turn"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
     match minC with
@@ -610,6 +618,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .firstCounterPutThisTurn => "that had counters put on it for the first time this turn"
     | .playedFromHand => "that was played from your hand"
     | .enteredByThisAbility => "that was put onto the battlefield with this ability"
+    | .wasDealtExcessDamageThisTurn => "that was dealt excess damage this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -790,6 +799,12 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ [s!"hosted at {realmS}"] }
   | .unlessBracketRemoved idx inner =>
     { acc with thatClauses := acc.thatClauses ++ [s!"[bracket {idx} - {printObjectPredParts ctx inner zones}]"] }
+  | .hasNonbasicLandType =>
+    { acc with thatClauses := acc.thatClauses ++ ["that has a nonbasic land type"] }
+  | .couldBeTargetedByTriggerSpell true =>
+    { acc with thatClauses := acc.thatClauses ++ ["another opponent controls that spell could target"] }
+  | .couldBeTargetedByTriggerSpell false =>
+    { acc with thatClauses := acc.thatClauses ++ ["that spell could target"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtomRoleStatus (ctx : PrintCtx)
@@ -1175,6 +1190,11 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let recS := printObjectExpr { ctx with capitalize := false } recObj
     let byS := printPlayerExpr { ctx with capitalize := false } byP
     s!"the amount of damage dealt to {recS} this turn by sources {byS} controlled"
+  | .playersWhoLostCount =>
+    "the number of players who have lost the game"
+  | .excessDamageDealtThisTurn obj =>
+    let objS := printObjectExpr { ctx with capitalize := false } obj
+    s!"the excess damage dealt to {objS} this turn"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1457,6 +1477,8 @@ private def printCastPred : CastContextPred → String
     "commander-counter mana was spent to cast this spell"
   | .manaSpentMatches (.withRider .onCommanderCastScryCount) _ =>
     "commander-scry mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .copySpellOrAbility) _ =>
+    "copy-spell mana was spent to cast this spell"
   | .manaSpentMatches .byAnotherPlayer _ =>
     "another player spent mana to cast this spell"
   | .manaSpentMatches (.manaTypes ts) _ =>
@@ -1508,6 +1530,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       "a creature card is put into a graveyard this way"
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
       "you control your commander"
+    else if zs == .battlefield && pred == .all #[.not (.hasType .land), .couldBeTargetedByTriggerSpell true] then
+      "another opponent controls one or more nonland permanents that spell could target"
     else
       let landOrCtrl? : Option String :=
         if zs == .battlefield then
@@ -1562,6 +1586,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you control a creature with the greatest power among creatures on the battlefield"
   | .exists (.filter .this (.combatRole (.attackingPlayer (.matching .anyPlayer .mostLife)))) =>
     "it's attacking the player with the most life or tied for most life"
+  | .exists (.filter .costPaidObjects .hasNonbasicLandType) =>
+    "that land had a nonbasic land type"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
   | .forAll .this (.statParity .power .even) => s!"{ctx.selfRef}'s power is even"
@@ -1746,6 +1772,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you haven't added mana with this ability this turn"
   | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } .activatedExhaust)) =>
     "you haven't activated an exhaust ability this turn"
+  | .not (.exists (.filter .costPaidObjects .hasNonbasicLandType)) =>
+    "that land didn't have a nonbasic land type"
   | .not (.exists (.filter .triggerSubject .wasCast)) =>
     "it wasn't cast"
   | .not (.exists (.filter .triggerSubject (.history .enteredByThisAbility))) =>

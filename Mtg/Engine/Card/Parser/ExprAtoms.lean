@@ -422,6 +422,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" defending player controls", #[.controlledBy .defendingPlayer]),
   (" the active player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }]),
   (" active player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }]),
+  (" the chosen player controls", #[.controlledBy { relation := .anyPlayer, pred := .isChosenPlayer }]),
   (" target player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.target 0) }]),
   (" target opponent controls", #[.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }]),
   (" that player controls", #[.controlledBy .thatPlayer]),
@@ -435,6 +436,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" you own", #[.ownedBy .you]),
   (" an opponent owns", #[.ownedBy .opponent]),
   (" opponents own", #[.ownedBy .opponent]),
+  (" the chosen player owns", #[.ownedBy { relation := .anyPlayer, pred := .isChosenPlayer }]),
   (" that player owns", #[.ownedBy .thatPlayer]),
   (" that opponent owns", #[.ownedBy .thatPlayer]),
   (" they own", #[.ownedBy .thatPlayer])

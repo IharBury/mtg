@@ -77,6 +77,7 @@ def name : NamedCardToken → String
   | .urabraskHereticPraetor => "Urabrask, Heretic Praetor"
   | .vorinclexMonstrousRaider => "Vorinclex, Monstrous Raider"
   | .ebonPraetor => "Ebon Praetor"
+  | .tarmogoyf => "Tarmogoyf"
 
 def oracleNoun (c : NamedCardToken) : String :=
   s!"{c.name} token"
@@ -99,6 +100,7 @@ def ofOracle? (s : String) : Option NamedCardToken :=
   | "urabrask, heretic praetor" => some .urabraskHereticPraetor
   | "vorinclex, monstrous raider" => some .vorinclexMonstrousRaider
   | "ebon praetor" => some .ebonPraetor
+  | "tarmogoyf" => some .tarmogoyf
   | _ => none
 
 end NamedCardToken

@@ -997,6 +997,13 @@ namespace Game
 private theorem cardDef_hasSimpleKeyword_changeling_iff (c : CardDef) :
     c.hasSimpleKeyword .changeling = KeywordAbility.hasChangeling c.keywords := rfl
 
+private theorem mem_if_pushDedup {α : Type} [BEq α] [LawfulBEq α]
+    (cond : Bool) (acc elems : Array α) (x : α) (hx : x ∈ acc) :
+    x ∈ (if cond = true then elems.foldl (fun a y => if a.contains y then a else a.push y) acc else acc) := by
+  cases cond
+  · exact hx
+  · exact (array_foldl_pushDedup_mem acc elems x).mpr (Or.inl hx)
+
 /-- CR 702.73a / 604.3 / 113.6a / 205.3m / 308.2: In any non-battlefield zone (`hand`,
 `library`, `graveyard`, `stack`, `exile`, `command`, `ante`, or `outside`), an unmasked object
 whose Layer-1 base card has `Keyword.changeling` and whose Layer-4 non-battlefield types
@@ -1015,15 +1022,19 @@ theorem evalLayer4NonBattlefield_mem_of_changeling (g : Game) (o : GameObject)
     simp only [hbest, hfd, Bool.false_eq_true, ↓reduceIte] at htype ⊢ <;>
     rcases htype with hc | hk
   · simp only [hch, hc, Bool.not_false, Bool.true_or, Bool.true_and, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
   · simp only [hch, hk, Bool.not_false, Bool.true_or, Bool.or_true, Bool.true_and, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
   · simp only [hch, hc, Bool.not_false, Bool.true_or, Bool.true_and, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
   · simp only [hch, hk, Bool.not_false, Bool.true_or, Bool.or_true, Bool.true_and, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
 
@@ -1060,18 +1071,22 @@ theorem evalLayer4NonBattlefield_mem_of_allCreatureTypes_cda (g : Game) (o : Gam
       Bool.true_and, Bool.false_eq_true, ↓reduceIte] at htype ⊢ <;>
     rcases htype with hc | hk
   · simp only [hc, Bool.true_or, Bool.and_true, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [hany _ rfl, Bool.or_true]
     simp only [↓reduceIte, array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
   · simp only [hk, Bool.or_true, Bool.and_true, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [hany _ rfl, Bool.or_true]
     simp only [↓reduceIte, array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
   · simp only [hc, Bool.true_or, Bool.and_true, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [hany _ rfl, Bool.or_true]
     simp only [↓reduceIte, array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
   · simp only [hk, Bool.or_true, Bool.and_true, ↓reduceIte]
+    apply mem_if_pushDedup
     rw [hany _ rfl, Bool.or_true]
     simp only [↓reduceIte, array_foldl_pushDedup_mem]
     exact Or.inr ((CardSubtype.mem_allCreatureSubtypes_iff s).mpr ⟨hsValid, hsCr⟩)
@@ -1093,7 +1108,7 @@ theorem evalLayer4NonBattlefield_noncreature_subtype_of_changeling (g : Game) (o
         else (g.baseCard o).subtypes.map (TextChange.applySubtype (g.evalLayer3 o))) := by
   unfold evalLayer4NonBattlefield at htype ⊢
   simp only [hfd, hnotBestow, hnoSetTypes, Array.isEmpty_empty, Bool.or_true, Bool.false_eq_true,
-    Bool.not_false, Bool.true_and, Bool.or_false, Array.any_empty, Array.foldl_empty,
+    Bool.not_false, Bool.true_and, Bool.or_false, Bool.false_and, Array.any_empty, Array.foldl_empty,
     ↓reduceIte] at htype ⊢
   have hck : ((g.baseCard o).types.contains .creature || (g.baseCard o).types.contains .kindred) = true :=
     Bool.or_eq_true _ _ |>.mpr htype
@@ -1476,7 +1491,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
           intro α c body hb; rw [hb]; cases c <;> rfl
         apply hifNoop
         simp only [hst, Bool.not_false, Bool.true_and, hlmFalse, Array.isEmpty_empty,
-          Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   unfold evalLayer4Finish
   rw [evalLayer4Branch_subtypes_of_empty _ hpend]
   have hnoCh : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = false := by
@@ -1498,6 +1513,7 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
+    (hnoRec : o.attachedTo = none)
     (hch : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = true)
     (hnoLm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = false)
@@ -1567,9 +1583,9 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
       unfold evalLayer4Prepare
-      simp only [Option.getD_none, hfd, Bool.false_eq_true, ↓reduceIte,
+      simp only [Option.getD_none, hfd, hnoRec, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
         hnoType, hnoOwnStat, Array.isEmpty_empty,
-        Bool.not_false, Bool.true_and, hnoLm, Bool.and_false]
+        Bool.not_false, Bool.true_and, hnoLm, Bool.and_false, Bool.false_and]
       dsimp only [Id.run, bind, pure]
       rw [forIn_array_noop_id g.battlefield #[]]
       · dsimp only [Id.run, bind, pure]
@@ -1668,6 +1684,7 @@ theorem hasSubtype_battlefield_of_changeling_of_no_l4_effects (g : Game) (o : Ga
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
+    (hnoRec : o.attachedTo = none)
     (hch : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = true)
     (hnoLm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = false)
@@ -1685,7 +1702,7 @@ theorem hasSubtype_battlefield_of_changeling_of_no_l4_effects (g : Game) (o : Ga
     (hsValid : s.Valid) (hsCr : s.isCreatureType = true) :
     g.hasSubtype o s = true := by
   have hmem : s ∈ (g.evalLayer4Full o).subtypes :=
-    (evalLayer4Full_battlefield_changeling_of_no_l4_effects g o hlki hbf hfd hnotBestow
+    (evalLayer4Full_battlefield_changeling_of_no_l4_effects g o hlki hbf hfd hnotBestow hnoRec
       hch hnoLm hnoOwnStat hnoType hbfNoStat hcmdNoStat htype s).1 hsValid hsCr
   unfold hasSubtype
   simp only [hlki, hnotBestow, hbf, Bool.false_eq_true, Bool.not_true,
@@ -1853,6 +1870,7 @@ theorem evalLayer4Full_battlefield_changeling_survives_layer6_removal (g : Game)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
+    (hnoRec : o.attachedTo = none)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoType : g.layerSummary.hasType = false)
     (hnotRoom : o.printed.isRoomCard = false)
@@ -1892,14 +1910,14 @@ theorem evalLayer4Full_battlefield_changeling_survives_layer6_removal (g : Game)
     rw [hfbEq]
     exact hbfNoStat src hsrc
   have hmem : s ∈ (g'.evalLayer4Full o).subtypes :=
-    (evalLayer4Full_battlefield_changeling_of_no_l4_effects g' o hlki hbf hfd hnotBestow
+    (evalLayer4Full_battlefield_changeling_of_no_l4_effects g' o hlki hbf hfd hnotBestow hnoRec
       (by rw [hfbO]; exact hch)
       (by rw [hfbO]; exact hnoLm)
       (by rw [hfbO]; exact hnoOwnStat)
       htype' hbfNoStat' hcmdNoStat
       (by rw [hfbO]; exact htype) s).1 hsValid hsCr
   have hhas : g'.hasSubtype o s = true :=
-    hasSubtype_battlefield_of_changeling_of_no_l4_effects g' o s hlki hbf hfd hnotBestow
+    hasSubtype_battlefield_of_changeling_of_no_l4_effects g' o s hlki hbf hfd hnotBestow hnoRec
       (by rw [hfbO]; exact hch)
       (by rw [hfbO]; exact hnoLm)
       (by rw [hfbO]; exact hnoOwnStat)

@@ -94,6 +94,10 @@ structure CardDef where
   the battlefield, its loyalty is this number. It enters the battlefield
   with that many loyalty counters. -/
   loyalty : Option Int := none
+  /-- True when this planeswalker's printed loyalty box is `X` (CR 209.1 / 107.3a,
+  e.g. Nissa, Steward of Elements). Off the battlefield its loyalty is 0 (`loyalty = some 0`);
+  when entering the battlefield from a spell cast with `{X}`, it enters with `X` loyalty counters. -/
+  loyaltyIsX : Bool := false
   /-- Printed defense number (CR 210.1). While this battle is not on
   the battlefield, its defense is this number. It enters the battlefield
   with that many defense counters. -/
@@ -148,6 +152,7 @@ def beqCardDef (a b : CardDef) : Bool :=
   a.power == b.power &&
   a.toughness == b.toughness &&
   a.loyalty == b.loyalty &&
+  a.loyaltyIsX == b.loyaltyIsX &&
   a.defense == b.defense &&
   a.handModifier == b.handModifier &&
   a.lifeModifier == b.lifeModifier &&
@@ -304,6 +309,10 @@ def beamMeUpCost? (c : CardDef) : Option CostSpec :=
 /-- Printed Crew power threshold, if any (CR 702.122). -/
 def crew (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .crew n => some n | _ => none
+
+/-- True when `c` has any printed Reconfigure keyword ability (CR 702.151). -/
+def hasReconfigure (c : CardDef) : Bool :=
+  KeywordAbility.hasReconfigure c.keywords
 
 /-- True when `c` has Daybound (CR 702.145). -/
 def daybound (c : CardDef) : Bool :=

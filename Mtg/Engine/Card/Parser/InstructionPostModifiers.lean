@@ -556,8 +556,8 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))))) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"It's still a land."`
-  if sLow == "it's still a land" then
+  -- `"It's still a land."` / `"They're still lands."`
+  if sLow == "it's still a land" || sLow == "they're still lands" || sLow == "they are still lands" then
     let steps' := match prev with
       | .installEffect (.applyContinuous dur o mod) =>
         steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod))) (by omega)
@@ -1174,31 +1174,44 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with goadIndefinitely := true })) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- Selenia / Warping Wail: `"The token has <abilities>."` / `"It has <abilities>."` folding into preceding custom `CreateOp.tokens`
-  if let some abRest := (sl.dropPrefixLow? "the token has ").orElse (fun _ => sl.dropPrefixLow? "it has ") then
+  -- Selenia / Warping Wail / Eldrazi Scion & Spawn: `"The token(s) / Those tokens / They / It has/have <abilities>."` folding into preceding custom `CreateOp.tokens`
+  let tokHasRest? : Option String :=
+    (sl.dropPrefixLow? "the token has ").orElse fun _ =>
+    (sl.dropPrefixLow? "that token has ").orElse fun _ =>
+    (sl.dropPrefixLow? "it has ").orElse fun _ =>
+    (sl.dropPrefixLow? "the tokens have ").orElse fun _ =>
+    (sl.dropPrefixLow? "those tokens have ").orElse fun _ =>
+    sl.dropPrefixLow? "they have "
+  if let some abRest := tokHasRest? then
+    let patchTokSpec (w : PlayerExpr) (c : ValueExpr) (cs : CustomTokenSpec) (m : EnterMods) : Option Instruction := Id.run do
+      let items := splitTopLevelList abRest
+      if items.isEmpty then return none
+      let tokNm := cs.name?.getD ""
+      let mut kws := cs.keywords
+      let mut abs := cs.abilities
+      let mut allOk := true
+      for it in items do
+        let itTrim := it.trimAscii.copy
+        if itTrim.startsWith "\"" then
+          match parseGrantedAbility? qp itTrim tokNm with
+          | some ga => abs := abs.push ga
+          | none => allOk := false; break
+        else if let some kw := parseKeywordAbility itTrim then
+          kws := kws.push kw
+        else
+          match parseGrantedAbility? qp itTrim tokNm with
+          | some ga => abs := abs.push ga
+          | none => allOk := false; break
+      if allOk then
+        return some (.create (.tokens w c (.custom { cs with keywords := kws, abilities := abs }) m))
+      else return none
     match prev with
     | .create (.tokens w c (.custom cs) m) =>
-      let items := splitTopLevelList abRest
-      if !items.isEmpty then
-        let tokNm := cs.name?.getD ""
-        let mut kws := cs.keywords
-        let mut abs := cs.abilities
-        let mut allOk := true
-        for it in items do
-          let itTrim := it.trimAscii.copy
-          if itTrim.startsWith "\"" then
-            match parseGrantedAbility? qp itTrim tokNm with
-            | some ga => abs := abs.push ga
-            | none => allOk := false; break
-          else if let some kw := parseKeywordAbility itTrim then
-            kws := kws.push kw
-          else
-            match parseGrantedAbility? qp itTrim tokNm with
-            | some ga => abs := abs.push ga
-            | none => allOk := false; break
-        if allOk then
-          let cs' := { cs with keywords := kws, abilities := abs }
-          return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c (.custom cs') m)) (by omega), idx := idx + 1 }
+      if let some newTok := patchTokSpec w c cs m then
+        return some { st with steps := steps.set (steps.size - 1) (v?, newTok) (by omega), idx := idx + 1 }
+    | .optional ow oc (.create (.tokens w c (.custom cs) m)) oElse om =>
+      if let some newTok := patchTokSpec w c cs m then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .optional ow oc newTok oElse om) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- Madcap Jester: `"Mana of any type can be spent to cast spells this way."`

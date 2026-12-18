@@ -142,6 +142,8 @@ inductive PlayerMetric where
   | commanderColorIdentityCount
   | turnsTakenThisGame
   | counterCount (kind : CounterKind)
+  /-- Total number of counters of `kind` paid or lost by this player this turn (e.g. Blaster Hulk). -/
+  | countersLostThisTurn (kind : CounterKind)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/
@@ -1079,6 +1081,7 @@ inductive ParamKeywordTag where
   | levelUp
   | scavenge
   | offspring
+  | reconfigure
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1156,6 +1159,7 @@ def oracleName : ParamKeywordTag → String
   | .levelUp => "level up"
   | .scavenge => "scavenge"
   | .offspring => "offspring"
+  | .reconfigure => "reconfigure"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1231,6 +1235,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "level up" => some .levelUp
   | "scavenge" => some .scavenge
   | "offspring" => some .offspring
+  | "reconfigure" => some .reconfigure
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

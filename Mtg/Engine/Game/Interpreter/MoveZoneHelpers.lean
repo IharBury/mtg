@@ -168,6 +168,11 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (.whileInZone moved.id .exile))
             (cause := some cause)
         else g
+      let g :=
+        if mods.controllerMayLookAt && moved.status.faceDown then
+          (g.record (GameEvent.lookedAt g.turnNumber ctx.controller #[moved.id] (cause := some cause))).logMsg
+            s!"{g.playerName ctx.controller} looks at the face-down exiled card"
+        else g
       if mods.exileUntilOpponentBecomesMonarch && !moved.printed.isToken then
         g.createEffect
           (.gameRule (.returnOnOpponentMonarch moved.id ctx.controller) (.whileInZone moved.id .exile))

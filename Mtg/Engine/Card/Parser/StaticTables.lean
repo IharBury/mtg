@@ -221,6 +221,10 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.ruleModifying none (.play (.mayPlayFrom .you .library (.all #[.hasType .creature, .hasSubtype .chosenOnSource]) false))]),
     ("during each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard",
       #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard .anyObject true (perPermanentTypeEachTurn := true)))]),
+    ("during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn",
+      #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.history .putIntoGraveyardFromLibraryThisTurn)
+        (landsAllowed := true) (zoneOwner? := some .any) (duringYourTurnOnly := true)
+        (onceLandAndOnceSpellEachTurn := true)))]),
     ("damage can't be prevented",
       #[.ruleModifying none (.game .damageCantBePrevented)]),
     ("combat damage can't be prevented",
@@ -356,6 +360,10 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.characteristicDefining .allCardNames]),
     ("this permanent has every card name",
       #[.characteristicDefining .allCardNames]),
+    ("this land is every nonbasic land type",
+      #[.characteristicDefining .allNonbasicLandTypes]),
+    ("this permanent is every nonbasic land type",
+      #[.characteristicDefining .allNonbasicLandTypes]),
     ("as you search your library for one or more cards, you may choose this permanent as one of those cards",
       #[.ruleModifying none (.playtest .mayFindWhileSearching)]),
     ("as you search your library for one or more cards, you may choose this card as one of them",

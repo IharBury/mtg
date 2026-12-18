@@ -196,7 +196,10 @@ def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     some .hasChosenSubtype
   else
   let base? : Option ManaObjectPred :=
-    if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
+    if sl.low == "a spell with devoid" || sl.low == "spells with devoid" ||
+        sl.low == "a spell that has devoid" || sl.low == "spells that have devoid" then
+      some .hasDevoid
+    else if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
         sl.low == "commander spells" then
       some .isCommander
     else if let some (lhs, rhs) := sl.splitFirstLow? " spell or " false then
@@ -635,7 +638,8 @@ private def standaloneRiderMap : Std.HashMap String SpellRiderSpec :=
     ("if that mana is spent to cast a creature spell, that creature enters with a +1/+1 counter on it", .entersWithPlusOneCounters 1),
     ("if that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it", .entersWithPlusOneCounters 1),
     ("if you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game", .commanderCastCountPlusOneCounters),
-    ("when you spend this mana to cast your commander, scry x, where x is the number of times it's been cast from the command zone this game", .onCommanderCastScryCount)
+    ("when you spend this mana to cast your commander, scry x, where x is the number of times it's been cast from the command zone this game", .onCommanderCastScryCount),
+    ("when you spend this mana to cast a spell or activate an ability, copy that spell or ability", .copySpellOrAbility)
   ]
 
 private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec := Id.run do
@@ -775,6 +779,8 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       | none => return none
     else if let some rd := parseStandaloneRiderSentence? sent then
       if !riders.contains rd then riders := riders.push rd
+    else if sLow == "you may choose new targets for the copy" && riders.contains .copySpellOrAbility then
+      pure ()
     else if sLow.startsWith "when that mana is spent to cast a creature spell that shares a creature type with your commander, scry " then
       pure ()
     else
@@ -870,6 +876,30 @@ def parseManaAbilityLine (raw : String) (cardName : String := "") : Option Activ
 
   if isSolved then
     condition? := conjoinManaCond condition? (Condition.thisMatches (.hasDesignation .solved))
+
+  -- Conditional mana replacement: `"Add <base>. If <cond>, add <alt> instead."` (Urza's Mine/Power Plant/Tower)
+  if hm2 : manaSents.size = 2 then
+    let s0 := manaSents[0]'(by omega)
+    let s1 := manaSents[1]'(by omega)
+    if let some ifRest := dropPrefixCI? s1 "if " then
+      if let some (condStr, addTail) := splitFirstCI? ifRest ", add " then
+        if let some altManaStr := dropSuffixCI? addTail " instead" then
+          let condStrNorm := replaceCardNameOutsideQuotes condStr cardName "this permanent"
+          match parseManaProductionSpec #[s0] cardName,
+                parseManaProductionSpec #["Add " ++ altManaStr] cardName,
+                parseCondition condStrNorm with
+          | some baseMp, some altMp, some cond =>
+            return some {
+              cost
+              effect := { body := .ifCond cond (.player (.addMana .you altMp)) (.player (.addMana .you baseMp)) }
+              timing
+              activeZones
+              turnLimit?
+              lifetimeLimit?
+              condition?
+              tag?
+            }
+          | _, _, _ => pure ()
 
   let some mp := parseManaProductionSpec manaSents cardName | return none
   return some {
