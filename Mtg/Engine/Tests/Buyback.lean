@@ -48,11 +48,14 @@ covering **CR 702.27** (**CR 702.27a**) and related rules interactions:
    - Two identical `Buyback {2}` instances (all 4 accept/decline subsets) and two distinct instances
    - *Sprout Swarm* (`Convoke` + `Buyback {3}`): Convoke helps pay combined `{4}{G}` total cost
    - *Haze of Rage* (`Buyback {2}` + `Storm`) and *Reiterate* (`Buyback {3}`): spell copies copy
-     `wasBuybackPaid` (CR 707.10) and cease to exist on resolution (CR 704.5e), never entering hand
+     `wasBuybackPaid` (CR 707.10), move to their owner's hand on resolution via CR 702.27a (and
+     compete at CR 616.1e against *Rest in Peace* and Omen), then cease to exist via CR 704.5e /
+     CR 707.10a SBAs
    - CR 601.2f cost reduction (`-{1}`) & cost increase (`+{1}`) applying to combined cost
    - CR 118.9d alternative costs + Buyback: `"without paying its mana cost"`, Escape (returns to
-     hand), Madness (returns to hand), Flashback (exiled per CR 702.34a), Jump-start (exiled per
-     CR 702.133a)
+     hand), Madness (returns to hand), Flashback (CR 702.34a), Jump-start (CR 702.133a),
+     Harmonize (CR 702.180a), and Aftermath (CR 702.127a) — all four leave-stack exile replacements
+     compete with Buyback at CR 616.1e and still exile via CR 616.1f if Buyback is chosen first
    - Modal Entwine + Buyback and Escalate + Buyback composition
 5. **CR 616.1e Replacement Effect Interactions**:
    - Buyback vs. *Rest in Peace* (`exileInsteadOfGraveyard`): controller chooses hand vs. exile
@@ -148,6 +151,26 @@ private def bbChooseRepl (g : Game) (p : PlayerId) (k : ReplacementEffectKind) :
     | some rid => mustApply g p (.chooseReplacement rid)
     | none => g
   | _ => g
+
+/-- Verify that a resolving spell copy named `name` moved from `.stack` to `dest` (preserving
+`isCopy = true`) and subsequently ceased to exist from `dest` via CR 704.5e / 707.10a SBA. -/
+private def bbCopyMovedAndCeased (g : Game) (name : String) (dest : Zone) : Bool :=
+  let indexed := g.events.toList.zipIdx
+  let movedCopies := indexed.filterMap fun (e, moveIdx) =>
+    match e with
+    | .rules _ (.zone (.moved before after .stack toZone _ _ _ _ _)) _ _ =>
+      if before.isCopy && after.isCopy && before.name == name && toZone == dest then
+        after.id.map (fun cid => (cid, moveIdx))
+      else none
+    | _ => none
+  !movedCopies.isEmpty &&
+    movedCopies.all fun (cid, moveIdx) =>
+      indexed.any fun (e, ceaseIdx) =>
+        ceaseIdx > moveIdx &&
+          match e with
+          | .rules _ (.zone (.ceasedToExist eo)) (.stateBased .copyOutsideStackOrBf) _ =>
+            eo.id == some cid && eo.isCopy && eo.zone == dest
+          | _ => false
 
 -- ============================================================================
 -- Official Gatherer Buyback Cards
@@ -648,6 +671,31 @@ private def bbJumpStartBuyback : CardDef :=
     "You gain 1 life."
   ]
 
+private def bbHarmonizeBuyback : CardDef :=
+  fromOracle [
+    "Harmonize Buyback Test",
+    "{R}",
+    "Sorcery",
+    "Buyback {2}",
+    "Harmonize {1}{R}",
+    "You gain 1 life."
+  ]
+
+private def bbAftermathBuyback : CardDef :=
+  fromOracle [
+    "Before Test",
+    "{W}",
+    "Sorcery",
+    "You gain 1 life.",
+    "//SPLIT//",
+    "After Buyback Test",
+    "{R}",
+    "Sorcery",
+    "Aftermath",
+    "Buyback {2}",
+    "You gain 1 life."
+  ]
+
 private def bbEscapeBuyback : CardDef :=
   fromOracle [
     "Escape Buyback Test",
@@ -756,6 +804,20 @@ private def bbOmenCard : CardDef :=
     "You gain 2 life. (Then shuffle this card into its owner's library.)"
   ]
 
+private def bbOmenBuybackCard : CardDef :=
+  fromOracle [
+    "Omen Buyback Dragon Test",
+    "{4}{U}",
+    "Creature — Dragon",
+    "4/4",
+    "//OMEN//",
+    "Omen Buyback Spell Test",
+    "{1}{U}",
+    "Instant — Omen",
+    "Buyback {2}",
+    "You gain 2 life. (Then shuffle this card into its owner's library.)"
+  ]
+
 -- ============================================================================
 -- Section 1: Parser, AST, HasTextChange, Color Identity, & Canonical Round-Trips
 -- ============================================================================
@@ -775,7 +837,8 @@ private def bbOmenCard : CardDef :=
     bbPhyrexianBuyback, bbMixedBuyback, bbXOnlyBuyback, bbPayXLifeBuyback, bbSharedXBuyback,
     bbDiscardHandBuyback, bbExileGyBuyback, bbReturnLandBuyback, bbTapTwoBuyback, bbMillBuyback,
     bbSacAndMillBuyback, bbBeholdBuyback, bbOppGainLifeBuyback, bbPoisonBuyback, bbEnergyBuyback,
-    bbWaterbendBuyback, bbReboundBuyback, bbFlashbackBuyback, bbJumpStartBuyback, bbEscapeBuyback,
+    bbWaterbendBuyback, bbReboundBuyback, bbFlashbackBuyback, bbJumpStartBuyback,
+    bbHarmonizeBuyback, bbAftermathBuyback, bbEscapeBuyback,
     bbMadnessBuyback, bbEntwineBuyback, bbEscalateBuyback, bbMaxSpeedBuyback].all bbRoundtripOk &&
   -- Dual identical Buyback preserves multiplicity (CR 113.2c).
   bbDualIdentical.buybackCosts.size == 2 &&
@@ -1194,7 +1257,8 @@ private def bbOmenCard : CardDef :=
     ((sw4.permanentsOf ⟨0⟩).filter (·.name == "Saproling")).size == 1 &&
     bbHandCountNamed sw4 ⟨0⟩ "Sprout Swarm" == 1 &&
     (sw4.player ⟨0⟩).manaPool.isEmpty
-  -- 4c. Haze of Rage (Buyback {2} + Storm): 1 prior spell -> Storm copy ceases to exist (CR 704.5e),
+  -- 4c. Haze of Rage (Buyback {2} + Storm): 1 prior spell -> Storm copy copies wasBuybackPaid (CR 707.10),
+  --     moves from stack to owner's hand via Buyback (CR 702.27a), then ceases to exist via CR 704.5e / 707.10a;
   --     original returns to hand, creature gets +2/+0 total!
   let hr0 := addPermanent bbMain bbBear ⟨0⟩ ⟨0⟩
   let (hr1, _) := bbCastInHand hr0 ⟨0⟩ bbPlainInstant
@@ -1204,11 +1268,12 @@ private def bbOmenCard : CardDef :=
   let stormBearPow := ((hr4.permanentsOf ⟨0⟩)[0]?).map hr4.power
   let stormOk :=
     stormBearPow == some 4 &&
+    bbCopyMovedAndCeased hr4 "Haze of Rage" (.hand ⟨0⟩) &&
     bbHandCountNamed hr4 ⟨0⟩ "Haze of Rage" == 1 &&
     bbGyCountNamed hr4 ⟨0⟩ "Haze of Rage" == 0
   -- 4d. Reiterate (Buyback {3}) copying a bought-back Searing Touch:
-  --     CR 707.10 copy has wasBuybackPaid = true, resolves for 1 damage, ceases to exist (CR 704.5e);
-  --     both original Reiterate and original Searing Touch return to hand!
+  --     CR 707.10 copy has wasBuybackPaid = true, resolves for 1 damage, moves to owner's hand via CR 702.27a,
+  --     then ceases to exist from hand via CR 704.5e / 707.10a; both original Reiterate & Searing Touch return to hand!
   let (ri1, stId) := bbCastInHand bbMain ⟨0⟩ bbSearingTouch
   let ri2 := bbFinishCast (mustApply (mustApply ri1 ⟨0⟩ .accept) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩
   let (ri3, _) := bbCastInHand ri2 ⟨0⟩ bbReiterate
@@ -1222,11 +1287,65 @@ private def bbOmenCard : CardDef :=
   let ri9 := bbResolveStack ri8
   let reiterateOk :=
     copyPaidOk &&
+    bbCopyMovedAndCeased ri9 "Searing Touch" (.hand ⟨0⟩) &&
     (ri9.player ⟨1⟩).life == 18 &&
     bbHandCountNamed ri9 ⟨0⟩ "Reiterate" == 1 &&
     bbHandCountNamed ri9 ⟨0⟩ "Searing Touch" == 1 &&
     bbGyCountNamed ri9 ⟨0⟩ "Searing Touch" == 0
-  sproutOk && stormOk && reiterateOk
+  -- 4d-ii. CR 616.1e replacement choices on bought-back spell copies (Rest in Peace & Omen):
+  --     (a) Reiterate copy of bought-back Searing Touch with Rest in Peace on the battlefield:
+  --         pauses at CR 616.1e for the copy with .buybackReturnToHand vs .exileAllGraveyard!
+  let rcp0 := addPermanent bbMain bbRestInPeace ⟨1⟩ ⟨1⟩
+  let (rcp1, rcpStId) := bbCastInHand rcp0 ⟨0⟩ bbSearingTouch
+  let rcp2 := bbFinishCast (mustApply (mustApply rcp1 ⟨0⟩ .accept) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩
+  let (rcp3, _) := bbCastInHand rcp2 ⟨0⟩ bbReiterate
+  let rcp4 := bbFinishCast (mustApply (mustApply rcp3 ⟨0⟩ .decline) ⟨0⟩ (.target (.card rcpStId))) ⟨0⟩
+  -- Resolve Reiterate (not bought back -> Rest in Peace exiles Reiterate; creates copy of bought-back Searing Touch)
+  let rcp5 := mustApply (mustApply rcp4 ⟨0⟩ .pass) ⟨1⟩ .pass
+  let rcp6 := if rcp5.pending != .none then mustApply rcp5 ⟨0⟩ .decline else rcp5
+  -- Resolve the copy of bought-back Searing Touch -> pauses at CR 616.1e choice!
+  let rcpCopyPause := mustApply (mustApply rcp6 ⟨0⟩ .pass) ⟨1⟩ .pass
+  let rcpCopyPausedOk :=
+    bbHasChoiceKind rcpCopyPause .buybackReturnToHand &&
+    bbHasChoiceKind rcpCopyPause .exileAllGraveyard
+  let rcpCopyHand := bbChooseRepl rcpCopyPause ⟨0⟩ .buybackReturnToHand
+  let rcpCopyExile := bbChooseRepl rcpCopyPause ⟨0⟩ .exileAllGraveyard
+  let copyRipOk :=
+    rcpCopyPausedOk &&
+    bbCopyMovedAndCeased rcpCopyHand "Searing Touch" (.hand ⟨0⟩) &&
+    bbHandCountNamed rcpCopyHand ⟨0⟩ "Searing Touch" == 0 &&
+    bbCopyMovedAndCeased rcpCopyExile "Searing Touch" .exile &&
+    bbExileCountNamed rcpCopyExile "Searing Touch" == 0
+  --     (b) Reiterate copy of bought-back Omen spell (CR 721.3c–d + CR 702.27a + CR 707.10):
+  --         pauses at CR 616.1e for the copy with .buybackReturnToHand vs .omenShuffle!
+  let ocp1 := addToHand (bbEveryColor bbMain ⟨0⟩ 10) bbOmenBuybackCard ⟨0⟩
+  let ocpCardId := (handCardNamed ocp1 ⟨0⟩ "Omen Buyback Dragon Test").id
+  let ocp2 := mustApply ocp1 ⟨0⟩ (.castOmen ocpCardId)
+  let ocpSpellId := (ocp2.proposedSpell.map (·.spellId)).getD ocpCardId
+  let ocp3 := bbFinishCast (mustApply ocp2 ⟨0⟩ .accept) ⟨0⟩
+  let (ocp4, _) := bbCastInHand ocp3 ⟨0⟩ bbReiterate
+  let ocp5 := bbFinishCast (mustApply (mustApply ocp4 ⟨0⟩ .decline) ⟨0⟩ (.target (.card ocpSpellId))) ⟨0⟩
+  let ocp6 := mustApply (mustApply ocp5 ⟨0⟩ .pass) ⟨1⟩ .pass
+  let ocp7 := if ocp6.pending != .none then mustApply ocp6 ⟨0⟩ .decline else ocp6
+  let ocpCopyPause := mustApply (mustApply ocp7 ⟨0⟩ .pass) ⟨1⟩ .pass
+  let ocpCopyPausedOk :=
+    bbHasChoiceKind ocpCopyPause .buybackReturnToHand &&
+    bbHasChoiceKind ocpCopyPause .omenShuffle
+  let shufflesBefore := ocpCopyPause.events.foldl (fun n e =>
+    match e with | .rules _ (.player (.shuffled _ _)) _ _ => n + 1 | _ => n) 0
+  let ocpCopyHand := bbChooseRepl ocpCopyPause ⟨0⟩ .buybackReturnToHand
+  let ocpCopyLib := bbChooseRepl ocpCopyPause ⟨0⟩ .omenShuffle
+  let shufflesAfterHand := ocpCopyHand.events.foldl (fun n e =>
+    match e with | .rules _ (.player (.shuffled _ _)) _ _ => n + 1 | _ => n) 0
+  let shufflesAfterLib := ocpCopyLib.events.foldl (fun n e =>
+    match e with | .rules _ (.player (.shuffled _ _)) _ _ => n + 1 | _ => n) 0
+  let copyOmenOk :=
+    ocpCopyPausedOk &&
+    bbCopyMovedAndCeased ocpCopyHand "Omen Buyback Spell Test" (.hand ⟨0⟩) &&
+    shufflesAfterHand == shufflesBefore &&
+    bbCopyMovedAndCeased ocpCopyLib "Omen Buyback Spell Test" (.library ⟨0⟩) &&
+    shufflesAfterLib == shufflesBefore + 1
+  sproutOk && stormOk && reiterateOk && copyRipOk && copyOmenOk
 
 #guard
   -- 4e. CR 601.2f cost reduction (-{1}) & increase (+{1}) on combined cost with Buyback.
@@ -1290,26 +1409,72 @@ private def bbOmenCard : CardDef :=
     (mdDone.player ⟨0⟩).life == 21 &&
     bbHandCountNamed mdDone ⟨0⟩ "Madness Buyback Test" == 1 &&
     bbExileCountNamed mdDone "Madness Buyback Test" == 0
-  --     (iv) Flashback + Buyback -> exiled (CR 702.34a overrides/follows Buyback)
+  --     (iv) Flashback + Buyback -> CR 616.1e choice (.buybackReturnToHand vs .flashbackExile);
+  --          even choosing Buyback first, CR 616.1f applies Flashback's leave-stack exile (CR 702.34a)!
   let (fb0, fbCard) := (bbEveryColor bbMain ⟨0⟩ 6).allocObject bbFlashbackBuyback ⟨0⟩ (.graveyard ⟨0⟩) none
   let fb1 := mustApply fb0 ⟨0⟩ (.cast fbCard.id)
   let fb2 := mustApply fb1 ⟨0⟩ .accept -- pay Buyback {2}
-  let fb3 := bbResolveStack (bbFinishCast fb2 ⟨0⟩)
+  let fbPause := bbResolveStack (bbFinishCast fb2 ⟨0⟩)
+  let fbPausedOk := bbHasChoiceKind fbPause .buybackReturnToHand && bbHasChoiceKind fbPause .flashbackExile
+  let fbChooseBb := bbResolveStack (bbChooseRepl fbPause ⟨0⟩ .buybackReturnToHand)
+  let fbChooseFb := bbResolveStack (bbChooseRepl fbPause ⟨0⟩ .flashbackExile)
   let flashbackOk :=
-    (fb3.player ⟨0⟩).life == 21 &&
-    bbHandCountNamed fb3 ⟨0⟩ "Flashback Buyback Test" == 0 &&
-    bbExileCountNamed fb3 "Flashback Buyback Test" == 1
-  --     (v) Jump-start + Buyback -> exiled (CR 702.133a overrides/follows Buyback)
+    fbPausedOk &&
+    (fbChooseBb.player ⟨0⟩).life == 21 &&
+    bbHandCountNamed fbChooseBb ⟨0⟩ "Flashback Buyback Test" == 0 &&
+    bbExileCountNamed fbChooseBb "Flashback Buyback Test" == 1 &&
+    bbHandCountNamed fbChooseFb ⟨0⟩ "Flashback Buyback Test" == 0 &&
+    bbExileCountNamed fbChooseFb "Flashback Buyback Test" == 1
+  --     (v) Jump-start + Buyback -> CR 616.1e choice (.buybackReturnToHand vs .jumpStartExile);
+  --         choosing Buyback first still ends in exile via CR 616.1f (CR 702.133a)!
   let (js0, jsCard) := (addToHand (bbEveryColor bbMain ⟨0⟩ 6) bbFillerCard ⟨0⟩).allocObject bbJumpStartBuyback ⟨0⟩ (.graveyard ⟨0⟩) none
   let jsDisc := (handCardNamed js0 ⟨0⟩ "Plains Filler").id
   let js1 := mustApply js0 ⟨0⟩ (.cast jsCard.id)
   let js2 := mustApply js1 ⟨0⟩ .accept -- pay Buyback {2}
   let js3 := bbFinishCast js2 ⟨0⟩
-  let js4 := bbResolveStack (mustApply js3 ⟨0⟩ (.choosePermanents #[jsDisc]))
+  let jsPause := bbResolveStack (mustApply js3 ⟨0⟩ (.choosePermanents #[jsDisc]))
+  let jsPausedOk := bbHasChoiceKind jsPause .buybackReturnToHand && bbHasChoiceKind jsPause .jumpStartExile
+  let jsChooseBb := bbResolveStack (bbChooseRepl jsPause ⟨0⟩ .buybackReturnToHand)
+  let jsChooseJs := bbResolveStack (bbChooseRepl jsPause ⟨0⟩ .jumpStartExile)
   let jumpStartOk :=
-    (js4.player ⟨0⟩).life == 21 &&
-    bbHandCountNamed js4 ⟨0⟩ "Jump-Start Buyback Test" == 0 &&
-    bbExileCountNamed js4 "Jump-Start Buyback Test" == 1
+    jsPausedOk &&
+    (jsChooseBb.player ⟨0⟩).life == 21 &&
+    bbHandCountNamed jsChooseBb ⟨0⟩ "Jump-Start Buyback Test" == 0 &&
+    bbExileCountNamed jsChooseBb "Jump-Start Buyback Test" == 1 &&
+    bbHandCountNamed jsChooseJs ⟨0⟩ "Jump-Start Buyback Test" == 0 &&
+    bbExileCountNamed jsChooseJs "Jump-Start Buyback Test" == 1
+  --     (vi) Harmonize + Buyback -> CR 616.1e choice (.buybackReturnToHand vs .harmonizeExile);
+  --          choosing Buyback first still ends in exile via CR 616.1f (CR 702.180a)!
+  let (hm0, hmCard) := (bbEveryColor bbMain ⟨0⟩ 6).allocObject bbHarmonizeBuyback ⟨0⟩ (.graveyard ⟨0⟩) none
+  let hm1 := mustApply hm0 ⟨0⟩ (.cast hmCard.id)
+  let hm2 := mustApply hm1 ⟨0⟩ .accept -- pay Buyback {2}
+  let hmPause := bbResolveStack (bbFinishCast hm2 ⟨0⟩)
+  let hmPausedOk := bbHasChoiceKind hmPause .buybackReturnToHand && bbHasChoiceKind hmPause .harmonizeExile
+  let hmChooseBb := bbResolveStack (bbChooseRepl hmPause ⟨0⟩ .buybackReturnToHand)
+  let hmChooseHm := bbResolveStack (bbChooseRepl hmPause ⟨0⟩ .harmonizeExile)
+  let harmonizeOk :=
+    hmPausedOk &&
+    (hmChooseBb.player ⟨0⟩).life == 21 &&
+    bbHandCountNamed hmChooseBb ⟨0⟩ "Harmonize Buyback Test" == 0 &&
+    bbExileCountNamed hmChooseBb "Harmonize Buyback Test" == 1 &&
+    bbHandCountNamed hmChooseHm ⟨0⟩ "Harmonize Buyback Test" == 0 &&
+    bbExileCountNamed hmChooseHm "Harmonize Buyback Test" == 1
+  --     (vii) Aftermath + Buyback -> CR 616.1e choice (.buybackReturnToHand vs .aftermathExile);
+  --           choosing Buyback first still ends in exile via CR 616.1f (CR 702.127a)!
+  let (am0, amCard) := (bbEveryColor bbMain ⟨0⟩ 6).allocObject bbAftermathBuyback ⟨0⟩ (.graveyard ⟨0⟩) none
+  let am1 := mustApply am0 ⟨0⟩ (.castSplitRight amCard.id)
+  let am2 := mustApply am1 ⟨0⟩ .accept -- pay Buyback {2}
+  let amPause := bbResolveStack (bbFinishCast am2 ⟨0⟩)
+  let amPausedOk := bbHasChoiceKind amPause .buybackReturnToHand && bbHasChoiceKind amPause .aftermathExile
+  let amChooseBb := bbResolveStack (bbChooseRepl amPause ⟨0⟩ .buybackReturnToHand)
+  let amChooseAm := bbResolveStack (bbChooseRepl amPause ⟨0⟩ .aftermathExile)
+  let aftermathOk :=
+    amPausedOk &&
+    (amChooseBb.player ⟨0⟩).life == 21 &&
+    bbHandCountNamed amChooseBb ⟨0⟩ "Before Test" == 0 &&
+    bbExileCountNamed amChooseBb "Before Test" == 1 &&
+    bbHandCountNamed amChooseAm ⟨0⟩ "Before Test" == 0 &&
+    bbExileCountNamed amChooseAm "Before Test" == 1
   -- 4g. Entwine + Buyback and Escalate + Buyback composition
   let (eb1, _) := bbCastInHand bbMain ⟨0⟩ bbEntwineBuyback
   let eb2 := mustApply eb1 ⟨0⟩ .accept -- Entwine {1}
@@ -1325,7 +1490,8 @@ private def bbOmenCard : CardDef :=
   let escalateBbOk :=
     (sc4.player ⟨0⟩).life == 22 &&
     bbHandCountNamed sc4 ⟨0⟩ "Escalate Buyback Test" == 1
-  redOk && taxOk && woOk && escapeOk && madnessOk && flashbackOk && jumpStartOk && entwineBbOk && escalateBbOk
+  redOk && taxOk && woOk && escapeOk && madnessOk && flashbackOk && jumpStartOk &&
+    harmonizeOk && aftermathOk && entwineBbOk && escalateBbOk
 
 -- ============================================================================
 -- Section 5: CR 616.1e Replacement Interactions (Rest in Peace, Rebound,
@@ -1388,20 +1554,22 @@ private def bbOmenCard : CardDef :=
     bbHandCountNamed omHand ⟨0⟩ "Omen Dragon Test" == 1 &&
     bbHandCountNamed omLib ⟨0⟩ "Omen Dragon Test" == 0 &&
     (omLib.player ⟨0⟩).library.any (fun id => (omLib.findObject? id).any (·.name == "Omen Dragon Test"))
-  -- 5e. Buyback vs. Beam me up (CR 702.196a): even choosing Buyback first, CR 616.1f re-applies exile!
+  -- 5e. Buyback vs. Beam me up (CR 702.196a): CR 616.1e choice; even choosing Buyback first, CR 616.1f re-applies exile!
   let bm0 := addPermanent (bbEveryColor bbMain ⟨0⟩ 6) bbBear ⟨0⟩ ⟨0⟩
   let bmBear := (bm0.permanentsOf ⟨0⟩)[0]!.id
   let (bm1, bmCard) := bm0.allocObject bbBeamMeUpBuyback ⟨0⟩ (.graveyard ⟨0⟩) none
   let bm2 := mustApply bm1 ⟨0⟩ (.castWithBeamMeUp bmCard.id bmBear)
   let bm3 := bbFinishCast (mustApply bm2 ⟨0⟩ .accept) ⟨0⟩
   let bmPause := bbResolveStack bm3
-  let bmDone :=
-    if bbHasChoiceKind bmPause .buybackReturnToHand then
-      bbResolveStack (bbChooseRepl bmPause ⟨0⟩ .buybackReturnToHand)
-    else bmPause
+  let bmPausedOk := bbHasChoiceKind bmPause .buybackReturnToHand && bbHasChoiceKind bmPause .beamMeUpExile
+  let bmChooseBb := bbResolveStack (bbChooseRepl bmPause ⟨0⟩ .buybackReturnToHand)
+  let bmChooseBm := bbResolveStack (bbChooseRepl bmPause ⟨0⟩ .beamMeUpExile)
   let beamOk :=
-    bbHandCountNamed bmDone ⟨0⟩ "Beam-Me-Up Buyback Test" == 0 &&
-    bbExileCountNamed bmDone "Beam-Me-Up Buyback Test" == 1
+    bmPausedOk &&
+    bbHandCountNamed bmChooseBb ⟨0⟩ "Beam-Me-Up Buyback Test" == 0 &&
+    bbExileCountNamed bmChooseBb "Beam-Me-Up Buyback Test" == 1 &&
+    bbHandCountNamed bmChooseBm ⟨0⟩ "Beam-Me-Up Buyback Test" == 0 &&
+    bbExileCountNamed bmChooseBm "Beam-Me-Up Buyback Test" == 1
   ripOk && rbBranchesOk && advOk && omOk && beamOk
 
 -- ============================================================================

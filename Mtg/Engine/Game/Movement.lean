@@ -237,10 +237,12 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               controller := some rbCtrl
               affectedPlayer := affected
               kind := .reboundExile old.id rbCtrl }, none, false)
-        -- CR 702.27a: buyback puts a resolving spell whose buyback cost was paid into
-        -- its owner's hand instead of into that player's graveyard as it resolves (CR 616.1).
+        -- CR 702.27a / 707.10: buyback puts a resolving spell (including a copy whose
+        -- copied buyback cost was paid) into its owner's hand instead of into that player's
+        -- graveyard as it resolves (CR 616.1); CR 704.5e / 707.10a then ceases any copy in
+        -- hand to exist on the next SBA pass.
         if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
-            g.hasBuyback old && !old.isCopy && GameEvent.wasBuybackPaid g.events old.id then
+            g.hasBuyback old && GameEvent.wasBuybackPaid g.events old.id then
           specs := specs.push (
             { id := { kind := .buybackReturnToHand, object := some old.id }
               source := some old.id
@@ -258,10 +260,11 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               controller := some advCtrl
               affectedPlayer := affected
               kind := .adventureExile old.id advCtrl }, none, false)
-        -- CR 721.3d: Omen shuffles a resolving Omen spell into its owner's library instead of
-        -- putting it into its owner's graveyard (participates in CR 616.1 alongside Buyback).
+        -- CR 721.3c–d: Omen shuffles a resolving Omen spell (including a copy of an Omen spell)
+        -- into its owner's library instead of putting it into its owner's graveyard
+        -- (participates in CR 616.1 alongside Buyback).
         if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
-            old.isOmenSpell && !old.isCopy then
+            old.isOmenSpell then
           specs := specs.push (
             { id := { kind := .omenShuffle, object := some old.id }
               source := some old.id
@@ -585,6 +588,10 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
           { st with
             dest := .exile
             exileInstead := true
+            buybackReturned := false
+            shuffleIntoLibrary := false
+            reboundController? := none
+            adventureController? := none
             finalityExile := st.finalityExile || isFinality
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }

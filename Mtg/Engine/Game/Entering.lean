@@ -560,7 +560,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
               }).logMsg s!"{cardName} establishes a paradigm for {g.playerName entry.controller} (CR 702.192a)"
             else g
           else g
-        let hasActiveBuyback := !obj.isCopy && g.hasBuyback obj && GameEvent.wasBuybackPaid g.events obj.id
+        let hasActiveBuyback := g.hasBuyback obj && GameEvent.wasBuybackPaid g.events obj.id
         let g :=
           if obj.isAdventureSpell && !hasActiveBuyback then
             g.resolveAdventureSpell entry obj
@@ -597,17 +597,27 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
                   g.afterPermanentEnters o
                 else g
               | none => g
-          else if obj.isCopy then
+          else if obj.isCopy && !hasActiveBuyback then
             (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
               s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
-          else if hasFlashback || hasHarmonize || hasAftermath || hasJumpStart || hasParadigm then
+          else if hasParadigm then
+            -- CR 702.192a: Paradigm's second spell ability is the one-shot instruction "Exile this spell."
+            let objName := g.name obj
+            let (g, _) := g.move obj.id .exile none
+              (verb := some .resolve) (actor := some entry.controller) (cause := some finishCause)
+            if let .chooseReplacement .. := g.pending then
+              g.chainWork
+                (.finishPostStep (.logExiledIfInExile obj.id s!"{objName} is exiled (paradigm)"))
+            else if (g.followMovedToZone? obj.id (· == .exile)).isSome then
+              g.logMsg s!"{objName} is exiled (paradigm)"
+            else g
+          else if (hasFlashback || hasHarmonize || hasAftermath || hasJumpStart) && !hasActiveBuyback then
             let objName := g.name obj
             let tag :=
               if hasFlashback then "flashback"
               else if hasHarmonize then "harmonize"
               else if hasAftermath then "aftermath"
-              else if hasJumpStart then "jump-start"
-              else "paradigm"
+              else "jump-start"
             let (g, _) := g.move obj.id .exile none
               (verb := some .resolve) (actor := some entry.controller) (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then
