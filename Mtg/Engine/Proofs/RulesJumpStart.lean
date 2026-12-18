@@ -444,6 +444,7 @@ theorem legalGraveyardCastOptions_jumpStart_mem_iff (g : Game) (p : PlayerId)
       · apply hite_iff
         · apply hite_js
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
+          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
@@ -454,6 +455,7 @@ theorem legalGraveyardCastOptions_jumpStart_mem_iff (g : Game) (p : PlayerId)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
           exact h0ns
         · apply hite_js
+          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
@@ -466,6 +468,7 @@ theorem legalGraveyardCastOptions_jumpStart_mem_iff (g : Game) (p : PlayerId)
       · apply hite_iff
         · apply hite_js
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
+          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
@@ -476,6 +479,7 @@ theorem legalGraveyardCastOptions_jumpStart_mem_iff (g : Game) (p : PlayerId)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
           exact h0
         · apply hite_js
+          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
           apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)

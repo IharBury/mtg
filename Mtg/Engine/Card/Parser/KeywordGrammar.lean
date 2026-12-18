@@ -21,6 +21,9 @@ def parseQualityFilter? (raw : String) : Option QualityFilter := Id.run do
   let lowS := lower s
   if lowS == "multicolored" then return some .multicolored
   if lowS == "each of its colors" then return some .eachOfItsColors
+  if lowS == "each color" || lowS == "all colors" then return some .allColors
+  if lowS == "activated and triggered abilities" || lowS == "activated or triggered abilities" then
+    return some .activatedOrTriggeredAbilities
   if lowS == "the chosen color" then return some (.color .chosenOnSource)
   if let some col := parseColorWord? lowS then return some (.color (.literal col))
   if let some ct := CardType.ofOracle? lowS then return some (.cardType ct)
@@ -34,6 +37,9 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
   let s := stripTrailingPeriod (cleanClause raw)
   let lowS := lower s
   if lowS == "everything" then return some .everything
+  if lowS == "spells and from permanents that were cast this turn" ||
+      lowS == "spells and permanents that were cast this turn" then
+    return some .spellsAndPermanentsCastThisTurn
   if lowS == "each of your opponents" then return some .opponents
   if lowS == "all colors" || lowS == "each color" then return some .allColors
   if lowS == "each color that's not in your commander's color identity" ||
@@ -69,6 +75,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       return some (.ward cost)
 
   if let some qStr := sl.dropPrefixLow? "protection from " then
+    let qLow := lower (stripTrailingPeriod (cleanClause qStr))
+    if qLow == "spells and from permanents that were cast this turn" ||
+        qLow == "spells and permanents that were cast this turn" then
+      return some (.protection .spellsAndPermanentsCastThisTurn)
     if !((lower qStr).contains " and ") then
       if let some q := parseProtectionQuality? qStr then
         return some (.protection q)
@@ -117,6 +127,9 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if let some mobRest := sl.dropPrefixLow? "mobilize x, where x is " then
     if let some v := parseValueExpr mobRest then
       return some (.mobilizeX v)
+  if let some annRest := sl.dropPrefixLow? "annihilator x, where x is " then
+    if let some v := parseValueExpr annRest then
+      return some (.annihilatorX v)
   if let some nStr := sl.dropPrefixLow? "toxic " then
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then
@@ -291,6 +304,22 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       if let some cost := parseCostSpec rest then
         return some (ctor cost)
 
+  -- `Prototype <manaCost> — <P>/<T>` (CR 702.160 / 719, e.g. Frogmyr Enforcer).
+  if let some rest := sl.dropPrefixLow? "prototype " then
+    let split? :=
+      (splitFirstCI? rest " — ").orElse fun _ =>
+      (splitFirstCI? rest "—").orElse fun _ =>
+      splitFirstCI? rest " - "
+    if let some (mcStr, ptStr) := split? then
+      if let some mc := parseManaCost? mcStr.trimAscii.copy then
+        let ptClean := ptStr.trimAscii.copy.replace " " ""
+        match ptClean.splitOn "/" with
+        | [pS, tS] =>
+          match pS.toInt?, tS.toInt? with
+          | some p, some t => return some (.prototype mc p t)
+          | _, _ => pure ()
+        | _ => pure ()
+
   -- `Splice onto <Subtype> [cost]` / `Splice onto <Subtype>—[cost]` (CR 702.47a).
   if let some rest := sl.dropPrefixLow? "splice onto " then
     let split? : Option (String × String) :=
@@ -422,6 +451,13 @@ def parseKeywordLine (raw : String) : Option (Array KeywordAbility) := Id.run do
   if let some kw := parseKeywordAbility s then
     return some #[kw]
 
+  -- Dual kicker (`"Kicker {G} and/or {1}{U}"`, CR 702.33b, e.g. Wastescape Battlemage).
+  if let some kickRest := dropPrefixCI? s "kicker " then
+    if let some (c1Str, c2Str) := splitFirstCI? kickRest " and/or " then
+      match parseCostSpec c1Str, parseCostSpec c2Str with
+      | some c1, some c2 => return some #[.kicker c1, .kicker c2]
+      | _, _ => pure ()
+
   let semiParts := (s.splitOn ";").map (fun p => p.trimAscii.copy) |>.filter (!·.isEmpty)
   let mut out : Array KeywordAbility := #[]
   for semi in semiParts do
@@ -449,6 +485,8 @@ def parseKeywordLine (raw : String) : Option (Array KeywordAbility) := Id.run do
 /-- Parse a comma/`and`-separated list of inline granted keywords (`"flying, trample, and haste"`),
 sorted by canonical `KeywordAbility.displayOrder`. -/
 def parseKeywordList? (raw : String) : Option (Array KeywordAbility) := Id.run do
+  if let some k := parseKeywordAbility raw then
+    return some #[k]
   let parts := splitTopLevelList ((cleanClause raw).replace " and from " ", protection from ")
   if parts.isEmpty then return none
   let mut out : Array KeywordAbility := #[]

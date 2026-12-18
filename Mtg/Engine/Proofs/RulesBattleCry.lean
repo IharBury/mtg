@@ -422,7 +422,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .continuousEffect _ | .delayedTrigger _ => m
 
 private def maskStepSpecBc (m : BatchEventMask) (e : GameEvent) : BatchEventMask :=
-  let m := if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m
+  let m := if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then { m with hasCounters := true } else m
   match e.change with
   | .engine _ => m
   | .rules r => maskAddRuleSpecBc m r
@@ -498,7 +498,7 @@ theorem batchEventMask_ofBatch_hasAttack_iff_bc (batch : Array GameEvent) (hcl :
             ∃ p decls, e.change = .rules (.combat (.attackersDeclared p decls)) := by
       unfold maskStepSpecBc
       have hcnt :
-          (if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m).hasAttack =
+          (if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then { m with hasCounters := true } else m).hasAttack =
             m.hasAttack := by
         split <;> rfl
       cases hch : e.change with
@@ -975,10 +975,11 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem_bc (g : Game) (controller : 
     (source : GameObject) (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 :=
   TriggerCombatShared.extraTriggerCopies_nonBattlefield_nonEmblem g controller source causeEv?
-    matchedPat? hnotBf hnotEmb
+    matchedPat? hnotBf hnotEmb hnotSpell
 
 /-- CR 508.3a / CR 603.2d / CR 702.91a: Because Battle cry IS an attack trigger
 (`GameEvent.attackersDeclared`), an attack-trigger doubler static

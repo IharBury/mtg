@@ -1069,7 +1069,7 @@ private theorem expandKwTrigStep_filter_nonExalted_empty (k : KeywordAbility)
     isExaltedTrigger_imp_wheneverAttacks k
     (fun hk => absurd hk hnon)
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- CR 113.2c / 702.83a: Across ANY keyword array `ks` (containing Exalted alongside arbitrary
 other keywords), filtering `expandedKeywordTriggers ks` by `isExaltedTrigger` yields exactly

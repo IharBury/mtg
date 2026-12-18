@@ -83,7 +83,7 @@ end ManaSymbol
 /-- A mana cost printed on a card (CR 202). -/
 structure ManaCost where
   symbols : Array ManaSymbol
-deriving BEq, Repr, Inhabited
+deriving DecidableEq, BEq, Repr, Inhabited
 
 namespace ManaCost
 

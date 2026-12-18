@@ -48,6 +48,7 @@ import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.AssassinsCreed
 import Mtg.Engine.Catalog.ModernHorizons3Commander
+import Mtg.Engine.Catalog.ModernHorizons3
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1264,5 +1265,76 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := findFinality; c.name == "Find" && c.combinedName == "Find // Finality" && c.splitFace.isSome && c.manaValue == 8 && c.modellingError?.isNone) &&
   (let c := planarNexus; c.types == #[.land] && c.modellingError?.isNone) &&
   (let c := morophonTheBoundless; KeywordAbility.hasChangeling c.keywords && c.modellingError?.isNone)
+
+/-! ### Modern Horizons 3 (MH3) spot checks -/
+
+#guard #[
+  (aetherRevolt, "Aether Revolt"),
+  (ajaniNacatlPariah, "Ajani, Nacatl Pariah"),
+  (ampedRaptor, "Amped Raptor"),
+  (arenaOfGlory, "Arena of Glory"),
+  (arnaKennerudSkycaptain, "Arna Kennerüd, Skycaptain"),
+  (ashlingFlameDancer, "Ashling, Flame Dancer"),
+  (baskingBroodscale, "Basking Broodscale"),
+  (birthingRitual, "Birthing Ritual"),
+  (chthonianNightmare, "Chthonian Nightmare"),
+  (corruptedShapeshifter, "Corrupted Shapeshifter"),
+  (detectivesPhoenix, "Detective's Phoenix"),
+  (devourerOfDestiny, "Devourer of Destiny"),
+  (disruptorFlute, "Disruptor Flute"),
+  (echoesOfEternity, "Echoes of Eternity"),
+  (eladamriKorvecdal, "Eladamri, Korvecdal"),
+  (emrakulTheWorldAnew, "Emrakul, the World Anew"),
+  (etchedSlith, "Etched Slith"),
+  (flareOfDenial, "Flare of Denial"),
+  (frogmyrEnforcer, "Frogmyr Enforcer"),
+  (galvanicDischarge, "Galvanic Discharge"),
+  (gristVoraciousLarva, "Grist, Voracious Larva"),
+  (guideOfSouls, "Guide of Souls"),
+  (herigastEruptingNullkite, "Herigast, Erupting Nullkite"),
+  (hydroelectricSpecimen, "Hydroelectric Specimen"),
+  (kozilekTheBrokenReality, "Kozilek, the Broken Reality"),
+  (naduWingedWisdom, "Nadu, Winged Wisdom"),
+  (nethergoyf, "Nethergoyf"),
+  (ocelotPride, "Ocelot Pride"),
+  (onduKnotmaster, "Ondu Knotmaster"),
+  (pheliaExuberantShepherd, "Phelia, Exuberant Shepherd"),
+  (phlageTitanOfFiresFury, "Phlage, Titan of Fire's Fury"),
+  (primalPrayers, "Primal Prayers"),
+  (psychicFrog, "Psychic Frog"),
+  (ralMonsoonMage, "Ral, Monsoon Mage"),
+  (shadowOfTheSecondSun, "Shadow of the Second Sun"),
+  (shiftingWoodland, "Shifting Woodland"),
+  (shilgengarSireOfFamine, "Shilgengar, Sire of Famine"),
+  (sinkIntoStupor, "Sink into Stupor"),
+  (six, "Six"),
+  (sorinOfHouseMarkov, "Sorin of House Markov"),
+  (springheartNantuko, "Springheart Nantuko"),
+  (tamiyoInquisitiveStudent, "Tamiyo, Inquisitive Student"),
+  (theCreationOfAvacyn, "The Creation of Avacyn"),
+  (theNecrobloom, "The Necrobloom"),
+  (uginsLabyrinth, "Ugin's Labyrinth"),
+  (ulamogTheDefiler, "Ulamog, the Defiler"),
+  (voidpouncer, "Voidpouncer"),
+  (wastescapeBattlemage, "Wastescape Battlemage"),
+  (wheelOfPotential, "Wheel of Potential"),
+  (witchEnchanter, "Witch Enchanter"),
+  (wrathOfTheSkies, "Wrath of the Skies")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := ajaniNacatlPariah; c.name == "Ajani, Nacatl Pariah" && !c.isModalDfc && c.otherFace.any (fun b => b.name == "Ajani, Nacatl Avenger" && b.isPlaneswalker) && c.modellingError?.isNone) &&
+  (let c := gristVoraciousLarva; c.name == "Grist, Voracious Larva" && !c.isModalDfc && c.otherFace.any (fun b => b.name == "Grist, the Plague Swarm" && b.isPlaneswalker) && c.modellingError?.isNone) &&
+  (let c := ralMonsoonMage; c.name == "Ral, Monsoon Mage" && !c.isModalDfc && c.otherFace.any (fun b => b.name == "Ral, Leyline Prodigy" && b.isPlaneswalker) && c.modellingError?.isNone) &&
+  (let c := sorinOfHouseMarkov; c.name == "Sorin of House Markov" && !c.isModalDfc && c.otherFace.any (fun b => b.name == "Sorin, Ravenous Neonate" && b.isPlaneswalker) && c.modellingError?.isNone) &&
+  (let c := tamiyoInquisitiveStudent; c.name == "Tamiyo, Inquisitive Student" && !c.isModalDfc && c.otherFace.any (fun b => b.name == "Tamiyo, Seasoned Scholar" && b.isPlaneswalker) && c.modellingError?.isNone) &&
+  (let c := sinkIntoStupor; c.isModalDfc && c.otherFace.any (fun b => b.name == "Soporific Springs" && b.isLand) && c.modellingError?.isNone) &&
+  (let c := witchEnchanter; c.isModalDfc && c.otherFace.any (fun b => b.name == "Witch-Blessed Meadow" && b.isLand) && c.modellingError?.isNone) &&
+  (let c := hydroelectricSpecimen; c.isModalDfc && c.otherFace.any (fun b => b.name == "Hydroelectric Laboratory" && b.isLand) && c.modellingError?.isNone) &&
+  (let c := onduKnotmaster; c.name == "Ondu Knotmaster" && c.adventure.any (fun a => a.name == "Throw a Line") && c.modellingError?.isNone) &&
+  (let c := frogmyrEnforcer; c.prototypeSpec?.isSome && c.modellingError?.isNone) &&
+  (let c := ulamogTheDefiler; c.staticAbilities.any (fun | .continuous _ _ (.grantKeywords kws) => kws.any (fun | .annihilatorX _ => true | _ => false) | _ => false) && c.modellingError?.isNone) &&
+  (let c := wastescapeBattlemage; (c.keywords.filter (fun | .kicker _ => true | _ => false)).size == 2 && c.modellingError?.isNone) &&
+  (let c := detectivesPhoenix; c.keywords.any (fun | .bestow _ => true | _ => false) && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -1136,21 +1136,42 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .disturb =>
     throw "Disturb must be chosen when casting from a graveyard (CR 702.146a)"
 
-/-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
+/-- Mark the proposed spell kicked and add the kicker cost. Supports both single kicker
+(CR 702.33a) and multiple distinct kicker costs (CR 702.33b, e.g. Wastescape Battlemage). -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
   let some prop := g.proposedSpell | throw "No spell is waiting for kicker"
-  if prop.kicked && kick then
-    throw "The kicker ability doesn't let you pay a kicker cost more than once"
   let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
   let rawFace := g.baseCard spell
   let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+  let kickers : Array CostSpec := kwFace.keywords.filterMap fun
+    | .kicker cs => some cs
+    | _ => none
+  if kickers.isEmpty then
+    if !kick then return g.changeProposals #[.kicked false, .kickerAnnounced true]
+    else throw "That spell has no kicker"
+  if prop.kickerNextIdx ≥ kickers.size then
+    throw "The kicker ability doesn't let you pay a kicker cost more than once"
+  let nextIdx := prop.kickerNextIdx + 1
+  let done := nextIdx ≥ kickers.size
   if !kick then
-    return g.changeProposals #[.kicked false, .kickerAnnounced true]
-  let some _ := kwFace.kicker | throw "That spell has no kicker"
-  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.kicker]))
-  let prop' : ProposedSpell := { prop with kicked := true, kickerAnnounced := true }
+    return g.changeProposals #[.kickerNextIdx nextIdx, .kickerAnnounced done]
+  let some kcs := kickers[prop.kickerNextIdx]? | throw "That spell has no kicker"
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.kicker, .kickerCost kcs.manaCost]))
+  let kickedCosts' := prop.kickedCosts.push kcs.manaCost
+  let times' := prop.timesKicked + 1
+  let prop' : ProposedSpell := {
+    prop with
+      kicked := true
+      timesKicked := times'
+      kickerNextIdx := nextIdx
+      kickedCosts := kickedCosts'
+      kickerAnnounced := done
+  }
   let (_, cost) := prop'.effectiveFaceAndCost g spell
-  return g.changeProposals #[.kicked true, .kickerAnnounced true, .cost cost]
+  return g.changeProposals #[
+    .kicked true, .timesKicked times', .kickerNextIdx nextIdx,
+    .kickedCosts kickedCosts', .kickerAnnounced done, .cost cost
+  ]
 
 /-- Announce paying a repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) `times` times on the proposed spell (CR 601.2b / 601.2f). -/
@@ -1215,11 +1236,12 @@ to `.exile` completes. -/
 def finishExileUntilNextEndStep (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
     (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
     (tappedIfPred? : Option ObjectPred := none)
-    (enterCounters : Array (CounterKind × Nat) := #[]) : Game :=
+    (enterCounters : Array (CounterKind × Nat) := #[])
+    (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none) : Game :=
   (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let g := g.registerDelayedTrigger
       { controller := ctrl, source := some moved
-        kind := .endStepReturn moved.id tapped underController tappedIfPred? enterCounters, cause }
+        kind := .endStepReturn moved.id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?, cause }
     g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step") g
 
 /-- Exile `o` and return it at the beginning of the next end step. -/
@@ -1227,8 +1249,10 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
     (cause : Option EventCause := none) (tapped : Bool := false)
     (underController : Option PlayerId := none)
     (tappedIfPred? : Option ObjectPred := none)
-    (enterCounters : Array (CounterKind × Nat) := #[]) : Game :=
-  let curCtrl := g.controllerOf o
+    (enterCounters : Array (CounterKind × Nat) := #[])
+    (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
+    (triggerController? : Option PlayerId := none) : Game :=
+  let curCtrl := triggerController?.orElse (fun _ => g.controllerOf o)
   let (g, cause) :=
     match cause with
     | some c => (g, c)
@@ -1237,9 +1261,9 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
   let (g, _) := g.move o.id .exile none (cause := some cause)
   if let .chooseReplacement .. := g.pending then
     g.chainWork
-      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters))
+      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?))
   else
-    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters
+    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?
 
 /-- Finish registering `.endStepReturnUnlessPays` for `exileUntilNextEndStepUnlessPays`
 once `g.move` to `.exile` completes (Koya, Death from Above). -/

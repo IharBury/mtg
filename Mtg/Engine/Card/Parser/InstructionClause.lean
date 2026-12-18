@@ -599,6 +599,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | .cmp .gt a b => { ctxPre with lastCmpDiff? := some (a, b) }
             | .cmp .lt a b => { ctxPre with lastCmpDiff? := some (b, a) }
             | .playerPred (.stepPlayers v) .any => { ctxPre with lastPlayer? := some (.stepPlayers v) }
+            | .exists (.filter .costPaidObjects _) => { ctxPre with lastSubject? := some .costPaidObjects }
             | .castPred (.castFrom _ .this _) =>
               let tl := lower thenStr
               let hasTargetSubj := match ctxPre.lastSubject? with | some (.target _) => true | _ => false
@@ -642,6 +643,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
     let ml := lower mayRest
     if ml == "forage" then
       return some (.optional .you (some .forage) .noop .noop, false, ctx)
+    if ml == "pay any amount of {e}" then
+      return some (.optional .you (some (CostSpec.ofItem (.payPlayerCounters .anyNumber .energy))) .noop .noop, false, ctx)
     if !ml.startsWith "cast " && !ml.startsWith "play " && !ml.startsWith "choose new targets" &&
         !ml.startsWith "activate loyalty abilities" && !ml.startsWith "reselect " then
       if let some (inner, b, ctx1) := parseSub ctx mayRest then
@@ -812,8 +815,12 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         let bCandidate :=
           let bl := lower b
           if bl.startsWith "lose " || (bl.startsWith "gain " && !bl.startsWith "gain control ") then "you " ++ b
+          else if bl.startsWith "get " then
+            match ctx1.lastPlayer? with
+            | none | some .you => "you " ++ b
+            | some _ => "that player " ++ b
           else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
-              bl.startsWith "gets " || bl.startsWith "get " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
+              bl.startsWith "gets " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
             match ctx1.lastPlayer? with
             | some _ => "that player " ++ b
             | none => b

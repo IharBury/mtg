@@ -617,7 +617,7 @@ def expandKwTrigStep (acc : Array TriggeredAbility) (k : KeywordAbility) :
   | .evoke _ | .champion _ | .echo _ | .partnerWith _
   | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
   | .firebendingX _
-  | .counted .annihilator _ | .counted .graft _ | .counted .modular _
+  | .counted .annihilator _ | .annihilatorX _ | .counted .graft _ | .counted .modular _
   | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
   | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
   | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
@@ -640,7 +640,7 @@ theorem expandKwTrigStep_eq_or (acc : Array TriggeredAbility) (k : KeywordAbilit
       | _ => exact Or.inl rfl
     | _ => exact Or.inl rfl
   | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
-  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | mobilizeX _ | gift _ =>
+  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | annihilatorX _ | mobilizeX _ | gift _ =>
     exact Or.inr rfl
   | counted ck _ =>
     cases ck with
@@ -664,7 +664,7 @@ theorem expandKwTrigStep_append (a b : Array TriggeredAbility) (k : KeywordAbili
       | _ => rfl
     | _ => rfl
   | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
-  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | mobilizeX _ | gift _ =>
+  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | annihilatorX _ | mobilizeX _ | gift _ =>
     exact Array.append_assoc
   | counted ck _ =>
     cases ck with
@@ -811,7 +811,8 @@ theorem expandKwTrigStep_filter_empty_of_wheneverAttacks (isTrig : TriggeredAbil
     (h_firebendingX : ∀ x, k = .firebendingX x → (KeywordAbility.expand (.firebendingX x)).triggeredAbilities.filter isTrig = #[])
     (h_annihilator : ∀ n, k = .counted .annihilator n → (KeywordAbility.expand (.counted .annihilator n)).triggeredAbilities.filter isTrig = #[])
     (h_mobilize : ∀ n, k = .counted .mobilize n → (KeywordAbility.expand (.counted .mobilize n)).triggeredAbilities.filter isTrig = #[])
-    (h_mobilizeX : ∀ x, k = .mobilizeX x → (KeywordAbility.expand (.mobilizeX x)).triggeredAbilities.filter isTrig = #[]) :
+    (h_mobilizeX : ∀ x, k = .mobilizeX x → (KeywordAbility.expand (.mobilizeX x)).triggeredAbilities.filter isTrig = #[])
+    (h_annihilatorX : ∀ x, k = .annihilatorX x → (KeywordAbility.expand (.annihilatorX x)).triggeredAbilities.filter isTrig = #[]) :
     (expandKwTrigStep #[] k).filter isTrig = #[] := by
   rcases expandKwTrigStep_eq_or #[] k with h0 | h1
   · rw [h0]; rfl
@@ -841,6 +842,7 @@ theorem expandKwTrigStep_filter_empty_of_wheneverAttacks (isTrig : TriggeredAbil
     | playtest pk =>
       cases pk <;> exact array_filter_eq_empty_of_all_not _ isTrig isWheneverAttacksTrigger hpat rfl
     | firebendingX x => exact h_firebendingX x rfl
+    | annihilatorX x => exact h_annihilatorX x rfl
     | mobilizeX x => exact h_mobilizeX x rfl
     | counted ck n =>
       cases ck with

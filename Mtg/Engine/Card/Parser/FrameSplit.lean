@@ -311,14 +311,20 @@ def parseColorIndicator (line : String) : Option ColorSet :=
 def nonEmptyLines (text : String) : List String :=
   text.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (· != "")
 
+/-- Split a back face introduced by `//` (transforming DFC) or `//MDFC//` (modal DFC, CR 712).
+Returns `(frontLines, backLines?, isModalDfc)`. -/
+def splitBackFaceKind (lines : List String) : List String × Option (List String) × Bool :=
+  match lines.idxOf? "//MDFC//" with
+  | some i => (lines.take i, some (lines.drop (i + 1)), true)
+  | none =>
+    match lines.idxOf? "//" with
+    | some i => (lines.take i, some (lines.drop (i + 1)), false)
+    | none => (lines, none, false)
+
 /-- Split a back face introduced by a line that is exactly `//` (CR 712). -/
 def splitBackFace (lines : List String) : List String × Option (List String) :=
-  match lines.idxOf? "//" with
-  | none => (lines, none)
-  | some i =>
-    let front := lines.take i
-    let back := lines.drop (i + 1)
-    (front, some back)
+  let (f, b?, _) := splitBackFaceKind lines
+  (f, b?)
 
 /-- Pull a marked alternate-face block (`//ADV//` or `//PREP//`) out of the rules. -/
 def splitMarked (mark : String) (lines : List String) : List String × Option (List String) :=
@@ -692,10 +698,11 @@ structure FaceFrame where
   rules : List String
   subFaces : Array SubFaceFrame := #[]
 
-/-- Parsed frame of a full printed card (front face + optional `//` back face, CR 712). -/
+/-- Parsed frame of a full printed card (front face + optional `//` or `//MDFC//` back face, CR 712). -/
 structure CardFrame where
   front : FaceFrame
   back? : Option FaceFrame := none
+  isModalDfc : Bool := false
 
 /-- Stage-1 split of an Adventure (`//ADV//`) or Prepare (`//PREP//`) sub-face block. -/
 def splitSubFaceFrame (kind : SubFaceKind) (lines : List String) : Except String SubFaceFrame :=
@@ -820,18 +827,18 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
         | .error e => .error e
         | .ok subFaces => .ok { base, rules, subFaces }
 
-/-- Stage-1 split of a full printed card (front + optional `//` back face). -/
+/-- Stage-1 split of a full printed card (front + optional `//` or `//MDFC//` back face). -/
 def splitCardFrame (text : String) : Except String CardFrame :=
   let lines := nonEmptyLines text
-  let (frontLines, backLines?) := splitBackFace lines
+  let (frontLines, backLines?, isModalDfc) := splitBackFaceKind lines
   match splitFaceFrame frontLines with
   | .error e => .error e
   | .ok front =>
     match backLines? with
-    | none => .ok { front, back? := none }
+    | none => .ok { front, back? := none, isModalDfc := false }
     | some backLines =>
       match splitFaceFrame backLines with
       | .error e => .error e
-      | .ok back => .ok { front, back? := some back }
+      | .ok back => .ok { front, back? := some back, isModalDfc }
 
 end Mtg.Engine.Parser

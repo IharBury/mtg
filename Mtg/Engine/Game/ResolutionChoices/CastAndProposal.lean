@@ -104,7 +104,7 @@ namespace Game
 looked-at spells, graveyard casts, and hand casts). -/
 def validateResolutionCast (g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false)
-    (asOmen : Bool := false) : Except String GameObject := do
+    (asOmen : Bool := false) (asPrototyped : Bool := false) : Except String GameObject := do
   if !spec.eligible.contains id then
     throw "That card can't be cast this way"
   if let .multiExile castsLeft := spec.cleanup then
@@ -114,7 +114,9 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let some o := g.findObject? id | throw "no such object"
   -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
   -- restrictions but still obeys active-turn and land-play-per-turn rules.
-  if !asBackFace && !asOmen && spec.landsAllowed && g.isLand o then
+  if !asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand o then
+    return (← validateResolutionPlayLand g p spec o)
+  if asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? o).isSome then
     return (← validateResolutionPlayLand g p spec o)
   validateResolutionCastFilter g p spec id o
   let effBackFace := asBackFace || spec.castTransformed
@@ -131,9 +133,13 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       match (g.baseCard o).omenFace with
       | some om => pure om.toCardDef
       | none => throw s!"{g.name o} has no Omen to cast"
+    else if asPrototyped then
+      match (g.baseCard o).prototypeSpec? with
+      | some (mc, pw, tw) => pure ((g.baseCard o).prototypedCardDef mc pw tw)
+      | none => throw s!"{g.name o} does not have prototype (CR 702.160a)"
     else
       pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if effBackFace || asOmen then rawFace.keywords else g.currentKeywords o }
+  let kwFace := { rawFace with keywords := if effBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
     match spec.cleanup with
@@ -181,7 +187,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   return o
 
 @[noinline] private def executeResolutionPlayLand (g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) : Game :=
+    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false) : Game :=
   match spec.cleanup with
   | .multiExile castsLeft =>
     let rest := spec.eligible.filter (· != id)
@@ -189,7 +195,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
     let nextSpec? := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (nextMultiExileSpec (some spec) rest (castsLeft - 1)) else none
     let g := g.changes #[.pending .none, .pendingMayCastFromExile nextStash nextSpec?]
-    let g := g.finishPlayLand p id
+    let g := g.finishPlayLand p id (asBackFace := asBackFace)
     let g :=
       if g.pending == .none && keepForCease then
         g.reopenPendingMayCastFromExile
@@ -199,7 +205,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     if g.pending == .none then g.finishResolutionChoice else g
   | .bottomExiledRandom owner others =>
     let g := g.change (.pending .none)
-    let g := g.finishPlayLand p id
+    let g := g.finishPlayLand p id (asBackFace := asBackFace)
     let liveOthers := others.filter fun oid => (g.findObject? oid).any (·.zone == .exile)
     let g :=
       if liveOthers.isEmpty then g
@@ -211,7 +217,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     if g.pending == .none then g.finishResolutionChoice else g
   | .bottomLookedRandom allLooked =>
     let g := g.change (.pending .none)
-    let g := g.finishPlayLand p id
+    let g := g.finishPlayLand p id (asBackFace := asBackFace)
     let rest := allLooked.filter fun oid => oid != id && (g.findObject? oid).any (·.zone == .library p)
     let g :=
       if rest.isEmpty then g
@@ -221,7 +227,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     if g.pending == .none then g.finishResolutionChoice else g
   | _ =>
     let g := g.change (.pending .none)
-    let g := g.finishPlayLand p id
+    let g := g.finishPlayLand p id (asBackFace := asBackFace)
     if g.pending == .none then g.finishResolutionChoice else g
 
 @[noinline] private def executeResolutionCastMultiFreeCopies (gPre g : Game) (p : PlayerId)
@@ -281,7 +287,8 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 
 @[noinline] private def executeResolutionCastWithCleanup (gPre : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (postCleanup : PostCastCleanup)
-    (withoutManaCost onlyExplicitPerm grantHaste : Bool) (asOmen : Bool := false) : Game :=
+    (withoutManaCost onlyExplicitPerm grantHaste : Bool) (asOmen : Bool := false)
+    (asPrototyped : Bool := false) : Game :=
   let g := gPre.pushProposalScope p (.spell false)
   let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
   let g := g.changes #[.postCastCleanup (some postCleanup), .pending .none]
@@ -296,6 +303,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (extraGenericCost := spec.extraGenericCost)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     (asOmen := asOmen)
+    (asPrototyped := asPrototyped)
     (allowFaceDown :=
       match spec.filter with
       | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
@@ -307,7 +315,8 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   else g.finishResolutionChoice
 
 @[noinline] private def executeResolutionCastMultiExile (gPre : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) (castsLeft : Nat) (asOmen : Bool := false) : Game :=
+    (spec : ResolutionCastSpec) (id : ObjectId) (castsLeft : Nat) (asOmen : Bool := false)
+    (asPrototyped : Bool := false) : Game :=
   let rest := spec.eligible.filter (· != id)
   let keepForCease := castsLeft == 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
   let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
@@ -327,6 +336,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (extraGenericCost := spec.extraGenericCost)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     (asOmen := asOmen)
+    (asPrototyped := asPrototyped)
     (allowFaceDown :=
       match spec.filter with
       | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
@@ -347,11 +357,13 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 configured `ResolutionCastCleanup`. -/
 def executeResolutionCast (gPre g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false)
-    (asOmen : Bool := false) : Except String Game := do
-  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace) (asOmen := asOmen)
+    (asOmen : Bool := false) (asPrototyped : Bool := false) : Except String Game := do
+  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace) (asOmen := asOmen) (asPrototyped := asPrototyped)
   -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
-  if !asBackFace && !asOmen && spec.landsAllowed && g.isLand card then
+  if !asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand card then
     return executeResolutionPlayLand g p spec id
+  if asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? card).isSome then
+    return executeResolutionPlayLand g p spec id (asBackFace := true)
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
     executeResolutionCastMultiFreeCopies gPre g p spec id card budget castsLeft
@@ -359,19 +371,19 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     let postCleanup : PostCastCleanup :=
       if owner == p then .cascadeBottom p id others else .grimaBottom owner id others
     return executeResolutionCastWithCleanup gPre p spec id postCleanup
-      spec.withoutPaying spec.onlyExplicitPerm spec.grantHasteWhileControlled (asOmen := asOmen)
+      spec.withoutPaying spec.onlyExplicitPerm spec.grantHasteWhileControlled (asOmen := asOmen) (asPrototyped := asPrototyped)
   | .bottomLookedRandom allLooked =>
     return executeResolutionCastWithCleanup gPre p spec id (.lookedBottom p id allLooked)
-      spec.withoutPaying false false (asOmen := asOmen)
+      spec.withoutPaying false false (asOmen := asOmen) (asPrototyped := asPrototyped)
   | .ceaseCopy =>
     let isFree :=
       let perms := gPre.playPermissionsFor p card
       if spec.withoutPaying then perms.isEmpty || perms.any (·.withoutManaCost) else false
     return executeResolutionCastWithCleanup gPre p spec id (.copyCeaseToExist id)
-      isFree true spec.grantHasteWhileControlled (asOmen := asOmen)
+      isFree true spec.grantHasteWhileControlled (asOmen := asOmen) (asPrototyped := asPrototyped)
   | .multiExile castsLeft =>
     if !asBackFace then
-      return executeResolutionCastMultiExile gPre p spec id castsLeft (asOmen := asOmen)
+      return executeResolutionCastMultiExile gPre p spec id castsLeft (asOmen := asOmen) (asPrototyped := asPrototyped)
     else
       let g := gPre.pushProposalScope p (.spell false)
       let g := g.change (.pending .none)
@@ -406,6 +418,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
       (asBackFace := effBackFace)
       (asOmen := asOmen)
+      (asPrototyped := asPrototyped)
       (castTransformed := spec.castTransformed)
       (allowFaceDown :=
         match spec.filter with

@@ -1068,8 +1068,16 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
             else
               s!"{g.playerName g.activePlayer} skips their draw step (CR 614.10)"
           let g := g.logMsg msg
+          let wasExtraBeg := g.inExtraBeginningPhase
           let g := g.recordPhaseEnded .beginning
           if g.over then g
+          else if wasExtraBeg then
+            if g.pendingExtraBeginningPhases > 0 then
+              let g := g.logMsg "An additional beginning phase begins"
+              let g := g.chainTask (.driver (.turnStep (.beginStep .untap)))
+              g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
+            else
+              g.chainTask (.driver (.turnStep (.beginStepCont .end)))
           else g.chainTask (.driver (.turnStep (.beginStepCont .precombatMain)))
         else
           -- The turn-based draw happens before triggers (ruling 770).
@@ -1292,6 +1300,23 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont .end)))
+      else if g.step == .postcombatMain && g.pendingExtraBeginningPhases > 0 then
+        -- CR 500.8 / Shadow of the Second Sun: an additional beginning phase occurs after postcombat main.
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else
+          let g := g.logMsg "An additional beginning phase begins"
+          let g := g.chainTask (.driver (.turnStep (.beginStep .untap)))
+          g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
+      else if g.step == .draw && g.inExtraBeginningPhase then
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else if g.pendingExtraBeginningPhases > 0 then
+          let g := g.logMsg "An additional beginning phase begins"
+          let g := g.chainTask (.driver (.turnStep (.beginStep .untap)))
+          g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
+        else
+          g.chainTask (.driver (.turnStep (.beginStepCont .end)))
       else
         match g.step.next? with
         | some st =>

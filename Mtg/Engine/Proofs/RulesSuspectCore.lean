@@ -809,7 +809,9 @@ private theorem applyTurnBeganEvent_preserves_suspected (g : Game) (priorLimit :
 private theorem applyTurnStepPhaseEvent_objects_sus (g : Game) (e : TurnEvent) :
     (g.applyTurnStepPhaseEvent e).objects = g.objects := by
   unfold applyTurnStepPhaseEvent
-  cases e <;> first | rfl | (dsimp only; split <;> first | rfl | (split <;> rfl))
+  cases e <;> first
+    | rfl
+    | (dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> rfl)))
 
 private theorem applyTurnExtraAndDayNightEvent_objects_sus (g : Game) (e : TurnEvent) :
     (g.applyTurnExtraAndDayNightEvent e).objects = g.objects := by
@@ -823,7 +825,7 @@ private theorem applyTurnExtraAndDayNightEvent_objects_sus (g : Game) (e : TurnE
     · cases afterPhase with
       | after ph => cases ph <;> first | rfl | (dsimp only; split <;> rfl)
       | current => dsimp only; split <;> rfl
-    · rfl
+    · split <;> rfl
   | _ => rfl
 
 /-- CR 701.60a: Every `TurnEvent` (turns, phases, steps, extra turns/phases/steps, day/night)
@@ -839,7 +841,7 @@ theorem applyTurnEvent_preserves_suspected (g : Game) (e : TurnEvent) :
     apply PreservesSuspected.of_objects_eq
     unfold applyPhaseBeganEvent
     dsimp only
-    (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try rfl)
+    (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try rfl)
   | extraTurnAdded _ _ _ =>
     apply PreservesSuspected.of_objects_eq
     unfold applyExtraTurnAddedEvent

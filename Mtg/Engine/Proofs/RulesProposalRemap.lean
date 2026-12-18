@@ -135,6 +135,10 @@ theorem remapProposalResolutionCastSpec_id (spec : ResolutionCastSpec) :
 theorem remapProposalDelayedKind_id (k : DelayedTriggerKind) :
     remapProposalDelayedKind id k = k := by
   cases k with
+  | endStepReturn oid t u p ecs ifUnder? =>
+    cases ifUnder? with
+    | none => rfl
+    | some x => rcases x with ⟨sid, ck, n⟩; rfl
   | copyNextInstantSorceryThisTurn opt =>
     cases opt with
     | none => rfl

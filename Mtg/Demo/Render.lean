@@ -966,6 +966,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .selfGraveyardAlt cs => s!"cast from graveyard ({CostSpec.toNotation cs})"
       | .warp cs => s!"warp {CostSpec.toNotation cs}"
       | .blitz cs => s!"blitz {CostSpec.toNotation cs}"
+      | .bestow cs => s!"bestow {CostSpec.toNotation cs}"
       | .disturb cs => s!"disturb {CostSpec.toNotation cs}"
       | .jumpStart => "jump-start (discard a card, exile when leaving stack)"
     let opts := renderIndexed options describe

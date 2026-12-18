@@ -1015,6 +1015,10 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
     let cause := interpCause g ctx
     let g := g.record (GameEvent.extraStepAdded g.turnNumber step .afterCurrent (cause := cause))
     g.logMsg s!"After this step, there is an additional {step.englishName}"
+  | .extraPhase .beginning _ _ =>
+    let cause := interpCause g ctx
+    let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .beginning .current (cause := cause))
+    g.logMsg "After this phase, there is an additional beginning phase"
   | .extraPhase .. => g
 
 end Game

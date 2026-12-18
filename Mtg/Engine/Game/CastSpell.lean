@@ -32,6 +32,7 @@ private structure CastSpellPermResolution where
   singleSelfGyAltSpec? : Option CostSpec := none
   singleWarpSpec? : Option CostSpec := none
   singleBlitzSpec? : Option CostSpec := none
+  singleBestowSpec? : Option CostSpec := none
   singleDisturbSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   staticGyExtraCost? : Option CostSpec := none
@@ -100,6 +101,7 @@ private structure GyCastPermCheck where
   singleSelfGyAltSpec? : Option CostSpec
   singleWarpSpec? : Option CostSpec := none
   singleBlitzSpec? : Option CostSpec := none
+  singleBestowSpec? : Option CostSpec := none
   singleDisturbSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   staticGyExtraCost? : Option CostSpec := none
@@ -221,6 +223,10 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.blitz cs] => some cs
     | _ => none
+  let singleBestowSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.bestow cs] => some cs
+    | _ => none
   let singleDisturbSpec? : Option CostSpec :=
     match gyOpts.toList with
     | [.disturb cs] => some cs
@@ -262,7 +268,7 @@ private structure GyCastPermCheck where
       !singleJumpStart &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
       singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone &&
-      singleWarpSpec?.isNone && singleBlitzSpec?.isNone && singleDisturbSpec?.isNone
+      singleWarpSpec?.isNone && singleBlitzSpec?.isNone && singleBestowSpec?.isNone && singleDisturbSpec?.isNone
   return {
     fromGraveyard, hadFlashbackPerm, hadHarmonizePerm, gyOpts, needsGyChoice,
     isFlashbackCast := allFbGy,
@@ -270,7 +276,7 @@ private structure GyCastPermCheck where
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
     isJumpStartCast,
-    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?, singleDisturbSpec?,
+    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?, singleBestowSpec?, singleDisturbSpec?,
     staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?, staticGyEntersTapped,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
@@ -295,7 +301,7 @@ private structure GyCastPermCheck where
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
       ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isHarmonizeCast ||
         gy.isEscapeCast || gy.isMayhemCast ||
-        gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome ||
+        gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome || gy.singleBestowSpec?.isSome ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -323,7 +329,7 @@ private structure GyCastPermCheck where
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isHarmonizeCast ||
       gy.isEscapeCast || gy.isMayhemCast ||
-      gy.singleSelfGyAltSpec?.isSome || gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome || gy.singleDisturbSpec?.isSome ||
+      gy.singleSelfGyAltSpec?.isSome || gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome || gy.singleBestowSpec?.isSome || gy.singleDisturbSpec?.isSome ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
@@ -333,6 +339,7 @@ private structure GyCastPermCheck where
       else rawFace
     let valCard :=
       if gy.singleDisturbSpec?.isSome then { card with printed := valFace, status := { card.status with transformed := true } }
+      else if gy.singleBestowSpec?.isSome then { card with status := { card.status with bestowed := true } }
       else card
     g.validateFrontFaceCast p valCard valFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
   let fbOnly := gy.gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
@@ -371,6 +378,7 @@ private structure GyCastPermCheck where
     singleSelfGyAltSpec? := gy.singleSelfGyAltSpec?,
     singleWarpSpec? := gy.singleWarpSpec?,
     singleBlitzSpec? := gy.singleBlitzSpec?,
+    singleBestowSpec? := gy.singleBestowSpec?,
     singleDisturbSpec? := gy.singleDisturbSpec?,
     staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
     staticGyExtraCost? := gy.staticGyExtraCost?,
@@ -389,7 +397,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     (asBackFace : Bool := false)
     (asSplitRight : Bool := false)
     (asFused : Bool := false)
-    (asOmen : Bool := false) : Except String Game := do
+    (asOmen : Bool := false)
+    (asPrototyped : Bool := false) : Except String Game := do
   if !g.hasPriority p then
     throw "You don't have priority"
   if g.cantCastSpellsThisTurn p then
@@ -401,7 +410,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
   let modeFlags := (if asAdventure then 1 else 0) + (if asOmen then 1 else 0) +
-    (if asBackFace then 1 else 0) + (if asSplitRight then 1 else 0) + (if asFused then 1 else 0)
+    (if asBackFace then 1 else 0) + (if asSplitRight then 1 else 0) + (if asFused then 1 else 0) +
+    (if asPrototyped then 1 else 0)
   if modeFlags > 1 then
     throw "Cannot combine multiple face/split cast modes"
   let some card := g.findObject? id | throw "no such object"
@@ -442,23 +452,31 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if !asAdventure && !asOmen && !asBackFace && bc.isSplitCard then
       pure (some bc.leftSplitCardDef)
     else pure none
+  let protoFace? : Option CardDef ←
+    if asPrototyped then
+      match bc.prototypeSpec? with
+      | some (mc, pw, tw) => pure (some (bc.prototypedCardDef mc pw tw))
+      | none => throw s!"{g.name card} does not have prototype (CR 702.160a)"
+    else pure none
   let isSplitCast := splitOverride?.isSome
   let rawFace :=
-    match asAdventure, bc.adventure, asOmen, bc.omenFace, backFace?, splitOverride? with
-    | true, some adv, _, _, _, _ => adv.toCardDef
-    | _, _, true, some om, _, _ => om.toCardDef
-    | _, _, _, _, some bf, _ => bf
-    | _, _, _, _, _, some sf => sf
-    | _, _, _, _, _, _ => bc
+    match asAdventure, bc.adventure, asOmen, bc.omenFace, backFace?, splitOverride?, protoFace? with
+    | true, some adv, _, _, _, _, _ => adv.toCardDef
+    | _, _, true, some om, _, _, _ => om.toCardDef
+    | _, _, _, _, some bf, _, _ => bf
+    | _, _, _, _, _, some sf, _ => sf
+    | _, _, _, _, _, _, some pf => pf
+    | _, _, _, _, _, _, _ => bc
   let evalCard :=
-    match backFace?, splitOverride? with
-    | some bf, _ => { card with printed := bf, status := { card.status with transformed := true } }
-    | none, some sf => { card with printed := sf }
-    | none, none => card
+    match backFace?, splitOverride?, protoFace? with
+    | some bf, _, _ => { card with printed := bf, status := { card.status with transformed := true } }
+    | none, some sf, _ => { card with printed := sf }
+    | none, none, some pf => { card with printed := pf, unprototypedCard := some bc }
+    | none, none, none => card
   let grantedSpellKws :=
     g.staticSpellKeywordGrants p evalCard ++ g.matchingNextSpellKeywords p evalCard
   let kwFace :=
-    if asAdventure || asOmen || asBackFace || isSplitCast then
+    if asAdventure || asOmen || asBackFace || isSplitCast || asPrototyped then
       { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
     else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
   let pName := g.playerName p
@@ -467,6 +485,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let res ←
     resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure asOmen sneakAttacker sneakCost chosenBeamMeUpCost
   let flashExtraCost? := g.spellFlashExtraCost? p evalCard rawFace
+  let flashAltOnly? := g.spellFlashAltCostOnly? p evalCard rawFace
   let fromTop :=
     card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
   let libGrant? :=
@@ -507,6 +526,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
     else if res.singleWarpSpec?.isSome then .alternative "warp"
     else if res.singleBlitzSpec?.isSome then .alternative "blitz"
+    else if res.singleBestowSpec?.isSome then .alternative "bestow"
     else if res.singleDisturbSpec?.isSome then .alternative "disturb"
     else if res.singleSelfGyAltSpec?.isSome then .alternative "graveyard"
     else if res.origPerm.any (·.foretellCost?.isSome) then .alternative "foretell"
@@ -518,6 +538,24 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
         { player := p, landsAllowed := false, extraCost? := some ec }
   let isDisturbDirect := res.singleDisturbSpec?.isSome
   let disturbBackFace? := if isDisturbDirect then g.transformedBackFaceCardDef? card else none
+  let baseChosenAltCast : Option AlternativeCastChoice :=
+    if res.isEscapeCast then some .escape
+    else if res.singleMayhemSpec?.isSome then some .mayhem
+    else if res.singleWarpSpec?.isSome then some .warp
+    else if res.singleBlitzSpec?.isSome then some .blitz
+    else if res.singleBestowSpec?.isSome then some .bestow
+    else if res.singleDisturbSpec?.isSome then some .disturb
+    else if res.singleSelfGyAltSpec?.isSome then some .costSpec
+    else none
+  let baseAltCostSpec? : Option CostSpec :=
+    res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleWarpSpec?.orElse (fun _ => res.singleBlitzSpec?.orElse (fun _ => res.singleBestowSpec?.orElse (fun _ => res.singleDisturbSpec?.orElse (fun _ => res.singleSelfGyAltSpec?))))))
+  let useFlashAlt := baseChosenAltCast.isNone && !res.altCost && flashAltOnly?.isSome
+  let chosenAltCast := if useFlashAlt then some .costSpec else baseChosenAltCast
+  let altCostSpec? := if useFlashAlt then flashAltOnly?.map Prod.fst else baseAltCostSpec?
+  let altCostAnnounced := baseChosenAltCast.isSome || useFlashAlt
+  let staticGyOnceSourceId? :=
+    if useFlashAlt then staticGyOnceSourceId?.orElse (fun _ => flashAltOnly?.bind Prod.snd)
+    else staticGyOnceSourceId?
   let (g', _) ← g.beginSpellProposal {
     caster := p
     card
@@ -526,10 +564,12 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     isCopy := if prepSrc.isSome then some true else none
     overridePrinted :=
       if let some dbf := disturbBackFace? then some dbf
-      else if asAdventure || asOmen || asBackFace || isSplitCast then some rawFace
+      else if asAdventure || asOmen || asBackFace || isSplitCast || asPrototyped then some rawFace
       else none
     adventurerCard := if asAdventure || asOmen || isSplitCast then some card.printed else none
     asBackFace := asBackFace || isDisturbDirect
+    unprototypedCard := if asPrototyped then some bc else none
+    asPrototyped
     moveCause := some (.gameRule .spellCast)
     grantPriorityOnComplete := true
     resolutionCast := false
@@ -545,16 +585,9 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     harmonizeCostAnnounced := res.harmAnnounced
     harmonizeCostSpec? := res.harmSpec?
     flashExtraCost?
-    chosenAltCast :=
-      if res.isEscapeCast then some .escape
-      else if res.singleMayhemSpec?.isSome then some .mayhem
-      else if res.singleWarpSpec?.isSome then some .warp
-      else if res.singleBlitzSpec?.isSome then some .blitz
-      else if res.singleDisturbSpec?.isSome then some .disturb
-      else if res.singleSelfGyAltSpec?.isSome then some .costSpec
-      else none
-    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome || res.singleWarpSpec?.isSome || res.singleBlitzSpec?.isSome || res.singleDisturbSpec?.isSome || res.singleSelfGyAltSpec?.isSome
-    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleWarpSpec?.orElse (fun _ => res.singleBlitzSpec?.orElse (fun _ => res.singleDisturbSpec?.orElse (fun _ => res.singleSelfGyAltSpec?)))))
+    chosenAltCast
+    altCostAnnounced
+    altCostSpec?
     fromTop
     sneakAttacker
     sneakCost
@@ -574,7 +607,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     muldrothaSlot? := res.muldrothaSlot?
     muldrothaSlotAnnounced := res.muldrothaSlotAnnounced
     muldrothaCandidates := res.muldrothaCandidates
-    alternativeCost := res.altCost
+    alternativeCost := res.altCost || useFlashAlt
     payLifeWhenPerm := true
     beginCastingLog? := some s!"{pName} begins casting {rawFace.name}"
     drainResCast := true

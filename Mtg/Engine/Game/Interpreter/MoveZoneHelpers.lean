@@ -576,7 +576,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               stack := #[.afterExileImmediateReturn dstP o.id tapped mods' false cause] }), none)
           else
             (finishExileImmediateReturn g ctx dstP o.id tapped mods' false cause, none)
-      | some (.atNextEndStep tapped under tappedIfPred? enterCounters) =>
+      | some (.atNextEndStep tapped under tappedIfPred? enterCounters ifEnteredUnderYourControl?) =>
         let under? :=
           match under with
           | .owner => none
@@ -584,8 +584,15 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         let evalCtrs : Array (CounterKind × Nat) := enterCounters.filterMap fun (ck, vExpr) =>
           let n := (EvalExpr.evalValue g env vExpr).toNat
           if n > 0 then some (ck, n) else none
+        let ifUnder? : Option (ObjectId × CounterKind × Nat) :=
+          ifEnteredUnderYourControl?.bind fun (ck, vExpr) =>
+            ctx.sourceId.bind fun sid =>
+              let n := (EvalExpr.evalValue g env vExpr).toNat
+              if n > 0 then some (sid, ck, n) else none
         (g.exileUntilNextEndStep o (cause := some cause) (tapped := tapped)
-          (underController := under?) (tappedIfPred? := tappedIfPred?) (enterCounters := evalCtrs), none)
+          (underController := under?) (tappedIfPred? := tappedIfPred?) (enterCounters := evalCtrs)
+          (ifEnteredUnderYourControl? := ifUnder?)
+          (triggerController? := if ifUnder?.isSome then some ctx.controller else none), none)
       | some (.atNextEndStepUnlessPays cost tapped under) =>
         let under? :=
           match under with

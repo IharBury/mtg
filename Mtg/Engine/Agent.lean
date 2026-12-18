@@ -968,7 +968,12 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
       if g.canPlayLand p then
         match lands[0]? with
         | some land => some (.playLand land.id)
-        | none => chooseActivate g p
+        | none =>
+          let backLands :=
+            (g.handObjects p ++ g.exiledPlayable p ++ gyObjs ++ libTopObjs).filter (g.canPlayBackFaceLand p)
+          match backLands[0]? with
+          | some land => some (.playBackFaceLand land.id)
+          | none => chooseActivate g p
       else
         chooseActivate g p
 

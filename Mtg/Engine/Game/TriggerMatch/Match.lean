@@ -48,13 +48,34 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
         fs.any (fun (sid, a) => sid == source.id && a == ab)) then (w, fs)
   else if ab.optionalOnceEachTurn && post.optionalOnceUsedThisTurn source.id then (w, fs)
   else
-    let fs := if ab.onceEachTurn || ab.onceEver then fs.push (source.id, ab) else fs
+    let turnLimitMax? : Option Nat :=
+      match ab.limit with
+      | .timesEachTurn n => some n
+      | _ => none
+    let usedThisTurn :=
+      match turnLimitMax? with
+      | some _ =>
+        post.loggedTriggeredCountThisTurn source.id ab +
+          (fs.filter (fun (sid, a) => sid == source.id && a == ab)).size
+      | none => 0
+    if turnLimitMax?.any (fun lim => usedThisTurn ≥ lim) then (w, fs)
+    else
+    let copies0 := board.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := some matchedPat) + 1
+    let copies :=
+      match turnLimitMax? with
+      | some lim => min copies0 (lim - usedThisTurn)
+      | none => copies0
+    if copies == 0 then (w, fs)
+    else
+    let fs :=
+      if ab.onceEachTurn || ab.onceEver then fs.push (source.id, ab)
+      else if turnLimitMax?.isSome then fs ++ Array.replicate copies (source.id, ab)
+      else fs
     let curSource :=
       if source.isLkiSnapshot || board.findObject? source.id == some source then source
       else
         ((post.findObject? source.id).filter fun o =>
           !(o.zone == .battlefield && o.status.phasedOut && !source.status.phasedOut)).getD source
-    let copies := board.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := some matchedPat) + 1
     let wt : WaitingTrigger :=
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,
@@ -311,6 +332,19 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                       pattern := pat, eventCause := some dt.cause,
                       delayedTrigger := some (dt.kind, dt.cause), checked := true,
                       sourceTransformCount? := dt.source.map (·.transformCount) }
+              | .devourerFirstUpkeep owner _ _ =>
+                if post.isOnActiveTeam owner then
+                  let src := dt.source.getD
+                    { printed := { name := "Devourer of Destiny", types := #[.creature] }
+                      id := noSourceSentinelId, owner := owner,
+                      controller := some owner, zone := .hand owner }
+                  let pat : TriggerPattern := .stepBegins .upkeep (.player .you)
+                  let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat { body := .noop }
+                  waiting := waiting.push
+                    { controller := owner, source := src, ability := ab,
+                      pattern := pat, eventCause := some dt.cause,
+                      delayedTrigger := some (dt.kind, dt.cause), checked := true,
+                      sourceTransformCount? := dt.source.map (·.transformCount) }
               | _ => pure ()
       | .end =>
         if post.isSharedTurnFinalSeat then
@@ -336,7 +370,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               | .endStepGraveReturn _ _ | .atNextStep .end _ =>
                 let obj? : Option GameObject :=
                   match dt.kind with
-                  | .endStepReturn oid _ _ _ _ | .endStepReturnUnlessPays oid _ _ _
+                  | .endStepReturn oid _ _ _ _ _ | .endStepReturnUnlessPays oid _ _ _
                   | .endStepExile oid | .warpExile oid | .dashReturnToHand oid | .endStepDestroy oid | .endStepSacrifice oid
                   | .endStepSacrificeUnless oid _
                   | .endStepGraveReturn oid _ => post.findObject? oid

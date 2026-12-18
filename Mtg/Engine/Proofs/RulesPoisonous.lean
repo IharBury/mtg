@@ -1053,10 +1053,11 @@ source. -/
 theorem extraTriggerCopies_nonBattlefield_zero_po (g : Game) (controller : PlayerId)
     (source : GameObject) (causeEv? : Option GameEvent) (matchedPat? : Option TriggerPattern)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 := by
   unfold extraTriggerCopies
-  simp [hnotBf, hnotEmb]
+  simp [hnotBf, hnotEmb, hnotSpell]
 
 private theorem activeEffects_extraTrigger_zero_po (g : Game) (source : GameObject)
     (hnoEff : ∀ p ∈ g.activeEffects, ∀ oid ex d, p.2 ≠ .gameRule (.extraTrigger oid ex) d) :

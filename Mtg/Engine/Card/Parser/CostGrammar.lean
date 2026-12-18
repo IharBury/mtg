@@ -207,6 +207,13 @@ private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × Self
   if let some rest := sl.dropPrefixLow? "another " then
     if let some sub := CardSubtype.ofOracle? rest then
       return some (.exact 1, .filter (.all #[.otherThan .this, .hasSubtype (.literal sub)]))
+  if let [nWord, subWord] := (splitWords s).toList then
+    if let some n := parseNatWord? nWord then
+      if n ≥ 1 then
+        let sub? := (CardSubtype.ofOracle? subWord).orElse fun _ =>
+          if subWord.endsWith "s" then CardSubtype.ofOracle? (subWord.dropEnd 1).copy else none
+        if let some sub := sub? then
+          return some (.exact n, .filter (.hasSubtype (.literal sub)))
   if let some rest := sl.dropPrefixLow? "x " then
     if let some np := parseNounPhrase ("two " ++ rest) then
       if !np.isTarget then
@@ -343,6 +350,20 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
     let rhs :=
       ((dropSuffixCI? rhs0 " from your graveyard").orElse fun _ =>
         (dropSuffixCI? rhs0 " from your hand").orElse fun _ => some rhs0) |>.getD rhs0
+    -- `"Exile any number of other cards from your graveyard with four or more card types among them"` (Nethergoyf)
+    if let some ctPart := dropSuffixCI? rhs " or more card types among them" then
+      if let some n := parseNatWord? ctPart then
+        let zones : ZoneSetSpec :=
+          if rSl.low.contains "graveyard" then .yourGraveyard
+          else if rSl.low.contains "hand" then .yourHand
+          else .battlefield
+        let lhsStrip := ((dropSuffixCI? lhs0 " from your graveyard").orElse fun _ =>
+          (dropSuffixCI? lhs0 " from your hand").orElse fun _ => some lhs0) |>.getD lhs0
+        let pred :=
+          match parseNounPhrase lhsStrip with
+          | some np => np.filter.pred
+          | none => .isKind .card
+        return some (.exile (.distinctCardTypesAtLeast n) zones (.filter pred) false)
     -- `"Exile any number of <cards> from your graveyard with total mana value N or greater"` (The Capitoline Triad)
     if let some mvPart := dropPrefixCI? rhs "total mana value " then
       if let some nStr := (dropSuffixCI? mvPart " or greater").orElse fun _ => dropSuffixCI? mvPart " or more" then
@@ -462,13 +483,23 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some sym := parseLoyaltySymbol? s then return some (.loyalty sym)
   if let some mc := parseManaCost? s then return some (.mana mc)
   if let some eachPart := sl.dropPrefixLow? "{1} for each " then
-    if lower eachPart == "card in your graveyard" then
+    let eLow := lower eachPart
+    if eLow == "{e} paid this way" || eLow == "that amount" then
+      return some (.payGenericValue .eventAmount)
+    if eLow == "card in your graveyard" then
       return some (.payGenericValue (.playerMetric .graveyardSize .you))
     if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
       return some (.payGenericValue v)
   if let some rest := sl.dropPrefixLow? "pay " then
     if let some mc := parseManaCost? rest then
       return some (.mana mc)
+    -- Written-out repeated single mana symbol (`"Pay six {C}"`, e.g. Emrakul, the World Anew).
+    if let [nWord, symStr] := (splitWords rest).toList then
+      if let some n := parseNatWord? nWord then
+        if n ≥ 1 then
+          if let some (sym, tail) := parseManaSymbol? symStr then
+            if tail.isEmpty then
+              return some (.mana { symbols := Array.replicate n sym })
     -- Energy counter payment (`{E}`, `{E}{E}`, `six {E}`, `one or more {E}`, `any amount of {E}`, `an amount of {E} equal to <val>`)
     let rLow := lower (rest.trimAscii.copy)
     if rLow.contains "{e}" then
@@ -489,7 +520,10 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
         if let some v := parseValueExpr preE then
           return some (.payPlayerCounters (.count v) .energy)
     if let some eachPart := dropPrefixCI? rest "{1} for each " then
-      if lower eachPart == "card in your graveyard" then
+      let eLow := lower eachPart
+      if eLow == "{e} paid this way" || eLow == "that amount" then
+        return some (.payGenericValue .eventAmount)
+      if eLow == "card in your graveyard" then
         return some (.payGenericValue (.playerMetric .graveyardSize .you))
       if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
         return some (.payGenericValue v)

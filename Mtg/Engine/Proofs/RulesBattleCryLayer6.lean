@@ -663,7 +663,7 @@ private theorem expandKwTrigStep_filter_nonBattleCry_empty (k : KeywordAbility)
     isBattleCryTrigger_imp_wheneverAttacks k
     (fun _ => rfl) (fun _ => rfl) (fun hk => absurd hk hnon)
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- CR 702.91a–b: Across ANY keyword array `ks` (containing Battle cry alongside arbitrary other
 keywords), filtering `expandedKeywordTriggers ks` by `isBattleCryTrigger` yields exactly

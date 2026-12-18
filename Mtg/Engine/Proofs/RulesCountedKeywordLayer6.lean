@@ -246,7 +246,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | partnerWith _ | foretell _ | companion _ | cumulativeUpkeep _ | outlast _
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
     | reinforce _ _ | transfigure _ | transmute _ | harmonize _ | eternalize _
-    | embalm _ | firebendingX _ | mobilizeX _ | madness _ | emerge _ _ | disturb _
+    | embalm _ | firebendingX _ | mobilizeX _ | annihilatorX _ | prototype _ _ _ | madness _ | emerge _ _ | disturb _
     | splice _ _ | freerunning _ | surge _ | prowl _ | levelUp _ | scavenge _ | buyback _ | playtest _ =>
       change KeywordAbility.countedVal? ck (if tcs.isEmpty then _ else _) = none
       simp only [hemp, Bool.false_eq_true, ↓reduceIte]
@@ -275,7 +275,7 @@ theorem matchesTag_counted_param_iff (ck : CountedKeyword) (n : Nat) (pt : Param
     exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
 
 theorem matchesTag_eq_param_counted_iff (ck : CountedKeyword)
-    (hnoX : (ck != .bloodthirst && ck != .firebending && ck != .mobilize) = true)
+    (hnoX : (ck != .bloodthirst && ck != .firebending && ck != .mobilize && ck != .annihilator) = true)
     (kw : KeywordAbility) :
     kw.matchesTag (.param (.counted ck)) = true ↔ ∃ n, kw = .counted ck n := by
   have hnb : (CountedKeyword.bloodthirst == ck) = false := by
@@ -310,11 +310,15 @@ theorem matchesTag_eq_param_counted_iff (ck : CountedKeyword)
     cases ck <;> first
       | exact Bool.noConfusion hnoX
       | exact ⟨fun h => Bool.noConfusion h, fun ⟨_, h⟩ => nomatch h⟩
+  | annihilatorX _ =>
+    cases ck <;> first
+      | exact Bool.noConfusion hnoX
+      | exact ⟨fun h => Bool.noConfusion h, fun ⟨_, h⟩ => nomatch h⟩
   | _ =>
     exact ⟨fun h => Bool.noConfusion h, fun ⟨_, h⟩ => nomatch h⟩
 
 theorem hasTag_counted_eq_hasCounted (ck : CountedKeyword)
-    (hnoX : (ck != .bloodthirst && ck != .firebending && ck != .mobilize) = true)
+    (hnoX : (ck != .bloodthirst && ck != .firebending && ck != .mobilize && ck != .annihilator) = true)
     (ks : Array KeywordAbility) :
     KeywordAbility.hasTag ks (.param (.counted ck)) = KeywordAbility.hasCounted ck ks := by
   apply Bool.eq_iff_iff.mpr

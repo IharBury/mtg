@@ -19,19 +19,42 @@ def recordLandPlayed (g : Game) (p : PlayerId) : Game :=
     (after := some snap) (verb := some .playLand) (actor := some p)
     (cause := .specialAction .playLand p))
 
+/-- Back-face land `CardDef` (with front face linked as `otherFace`) when `o` is a
+modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.3 / 712.9). -/
+private def modalLandBackFaceOf? (g : Game) (o : GameObject) : Option CardDef :=
+  let bc := g.baseCard o
+  if !bc.isModalDfc then none
+  else
+    match bc.otherFace with
+    | some back =>
+      if back.isLand then
+        some { back with
+          isToken := bc.isToken
+          isModalDfc := true
+          otherFace := some { bc with isToken := bc.isToken, isModalDfc := true, otherFace := none } }
+      else none
+    | none => none
+
 /-- Put `id` onto the battlefield as `p`'s land play and run its enters
 processing (CR 305.1). -/
-def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := false) : Game :=
+def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := false)
+    (asBackFace : Bool := false) : Game :=
   match g.findObject? id with
   | none => g
   | some card =>
+    let landObj : GameObject :=
+      if asBackFace then
+        match modalLandBackFaceOf? g card with
+        | some bf => { card with printed := bf, status := { card.status with transformed := true } }
+        | none => card
+      else card
     let fromAnyGy : Bool := match card.zone with | .graveyard _ => true | _ => false
     let gyGrant? :=
-      if fromAnyGy then g.staticPlayFromZoneGrants? p card .graveyard else none
+      if fromAnyGy then g.staticPlayFromZoneGrants? p landObj .graveyard else none
     let muldrothaLandSlot? : Option (ObjectId × CardType) :=
       if fromAnyGy && gyGrant?.isNone &&
-          !g.hasSelfStaticPlayFromZone p card (g.baseCard card) .graveyard (landsOnly := true) then
-        (g.availableMuldrothaSlotsFor p card #[.land])[0]?
+          !g.hasSelfStaticPlayFromZone p landObj (g.baseCard landObj) .graveyard (landsOnly := true) then
+        (g.availableMuldrothaSlotsFor p landObj #[.land])[0]?
       else none
     let exileOnceSrc? : Option ObjectId :=
       if card.zone == .exile then
@@ -61,6 +84,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
         (g.playPermissionsFor p card).any (fun pm => pm.landsAllowed && pm.ownerDrawsOnPlay)
     let (g, newId) := g.putOntoBattlefield id p
       (tapped := tapped || permLandTapped)
+      (nightBack := asBackFace)
       (verb := some .playLand) (actor := some p)
       (cause := some (.specialAction .playLand p))
     let g :=
@@ -74,7 +98,7 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
             (cause := some (.specialAction .playLand p))
         else g
       | none => g
-    let g := g.logMsg s!"{g.playerName p} plays {g.name card}"
+    let g := g.logMsg s!"{g.playerName p} plays {if asBackFace then landObj.printed.name else g.name card}"
     let g :=
       if ownerDrawPerm && g.stillInGame p then
         let drawEff : Effect := { body := .player (.drawCards (.ownerOf .triggerSubject) (.const 1)) }
@@ -115,6 +139,22 @@ def playLandWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : Objec
     throw (g.playLandZoneError p card)
   let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
     (g.withPushedTask (.driver (.receivePriority p)) fun g => g.finishPlayLand p id, ())
+  return drain g stop
+
+/-- Play the land back face of a modal double-faced card `id` (CR 712.8b / 305.1). -/
+def playBackFaceLandWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) :
+    Except String Game := do
+  if !g.canPlayLand p then
+    throw "Can't play a land now (CR 116.2a / 305.3)"
+  let some card := g.findObject? id | throw "no such object"
+  let some backFace := modalLandBackFaceOf? g card
+    | throw s!"{g.name card} has no modal land back face (CR 712.8b)"
+  let backObj : GameObject := { card with printed := backFace, status := { card.status with transformed := true } }
+  if !g.mayPlayLand p backObj then
+    throw (g.playLandZoneError p backObj)
+  let (g, stop, _) := g.withProtectedTaskPrefix fun g =>
+    (g.withPushedTask (.driver (.receivePriority p)) fun g =>
+      g.finishPlayLand p id (asBackFace := true), ())
   return drain g stop
 
 def manaSources (g : Game) (p : PlayerId) : Array (GameObject × Array ManaType) :=

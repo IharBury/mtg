@@ -2713,6 +2713,8 @@ structure SpellProposalSpec where
   muldrothaSlotAnnounced : Bool := true
   muldrothaCandidates : Array (ObjectId × CardType) := #[]
   alternativeCost : Bool := false
+  unprototypedCard : Option CardDef := none
+  asPrototyped : Bool := false
   payLifeWhenPerm : Bool := true
   extraChanges : Array EngineChange := #[]
   castLog? : Option String := none
@@ -2739,6 +2741,14 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       (cause := spec.moveCause)
     let some spellObj := (g.findObject? newId).filter (·.zone == .stack)
       | throw s!"{original.printed.name} cannot be moved to the stack"
+    let g :=
+      match spec.unprototypedCard with
+      | some origCard => g.changeObject newId (.unprototypedCard (some origCard))
+      | none => g
+    let g :=
+      if spec.chosenAltCast == some .bestow then
+        g.changeObject newId (.bestowed true)
+      else g
     let g :=
       if spec.hadFlashbackPerm && spec.isFlashbackCast then
         g.createEffect (.flashbackUntilEot newId) (cause := some (.gameRule .spellCast))
@@ -2784,6 +2794,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.escape]))
       else if spec.chosenAltCast == some .warp && spec.way != .alternative "warp" then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.warp]))
+      else if spec.chosenAltCast == some .bestow then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.bestow]))
       else g
     let g :=
       if spec.isJumpStartCast then
@@ -2910,6 +2922,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
+      bestowAnnounced := spec.chosenAltCast == some .bestow
       warpAnnounced := spec.chosenAltCast == some .warp
       warpCost? := if spec.chosenAltCast == some .warp then spec.altCostSpec? else none
       blitzAnnounced := spec.chosenAltCast == some .blitz
@@ -2930,6 +2943,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       sneakCostOptions := spec.sneakCostOptions
       beamMeUpCreature := spec.beamMeUpCreature
       alternativeCost := spec.alternativeCost
+      asPrototyped := spec.asPrototyped
       resolutionCast := spec.resolutionCast
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
       allowFaceDown := spec.allowFaceDown
@@ -2953,7 +2967,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
     (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false)
     (asOmen : Bool := false) (castTransformed : Bool := false)
-    (allowFaceDown : Bool := true) :
+    (allowFaceDown : Bool := true) (asPrototyped : Bool := false) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
@@ -2971,9 +2985,13 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       match (g.baseCard o).omenFace with
       | some om => pure om.toCardDef
       | none => throw s!"{g.name o} has no Omen to cast"
+    else if asPrototyped then
+      match (g.baseCard o).prototypeSpec? with
+      | some (mc, pw, tw) => pure ((g.baseCard o).prototypedCardDef mc pw tw)
+      | none => throw s!"{g.name o} does not have prototype (CR 702.160a)"
     else
       pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if asBackFace || asOmen then rawFace.keywords else g.currentKeywords o }
+  let kwFace := { rawFace with keywords := if asBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
   let hasNonPayLifePerm :=
@@ -3096,16 +3114,16 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
     (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
-    (allowFaceDown : Bool := true) : Game :=
+    (allowFaceDown : Bool := true) (asPrototyped : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   let effBackFace := asBackFace || castTransformed
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
       maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := effBackFace) (asOmen := asOmen)
-      (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) with
+      (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := if effBackFace || asOmen then rawFace.name else g.name o
+    let name := if effBackFace || asOmen || asPrototyped then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
@@ -3115,9 +3133,11 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       origPerm
       way
       isCopy := some o.isCopy
-      overridePrinted := if effBackFace || asOmen then some rawFace else none
+      overridePrinted := if effBackFace || asOmen || asPrototyped then some rawFace else none
       adventurerCard := if asOmen then some o.printed else none
       asBackFace := effBackFace
+      unprototypedCard := if asPrototyped then some (g.baseCard o) else none
+      asPrototyped
       moveCause := none
       callerCheckpoint
       grantPriorityOnComplete := false

@@ -224,6 +224,9 @@ def tapForMana (g : Game) (p : PlayerId) (id : ObjectId) (mana : ManaType) : Exc
 def playLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
   g.playLandWith trampolineDrain p id
 
+def playBackFaceLand (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :=
+  g.playBackFaceLandWith trampolineDrain p id
+
 def reverseProposedSpellCore? (g : Game) (resumeContinuation : Bool := false)
     (extraLog : Option String := none)
     (alwaysGrantPriority : Bool := false)
@@ -482,12 +485,12 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
     (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
-    (allowFaceDown : Bool := true) : Game :=
+    (allowFaceDown : Bool := true) (asPrototyped : Bool := false) : Game :=
   g.castAsPartOfResolutionWith trampolineDrain p id ignoreTiming withoutManaCost
     exileInstantSorceryInstead callerCheckpoint maxManaValue? onlyExplicitPerm
     grantHasteWhileControlled payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
     grantCreatureHasteAndEndStepSacrifice (asBackFace := asBackFace) (asOmen := asOmen)
-    (castTransformed := castTransformed) (allowFaceDown := allowFaceDown)
+    (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped)
 
 def finishHostRandom (g : Game) : Game :=
   g.finishHostRandomWith trampolineDrain

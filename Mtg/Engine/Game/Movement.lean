@@ -96,7 +96,9 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     (dedupSubtypeObj? : Option GameObject := none)
     (betweenBaseAndMods : Game → Game := id)
     (hooks? : Option MovementHooks := none)
-    (riotHaste : Bool := false) : Game := Id.run do
+    (riotHaste : Bool := false)
+    (entersKeywords : Array KeywordAbility := #[])
+    (entersBasePt? : Option (Int × Int × KeywordAbility) := none) : Game := Id.run do
   let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
     if record then
       match hooks? with
@@ -119,6 +121,17 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     g' := addEff g' (.onlyFoodArtifact newId) baseCause
   if riotHaste then
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite) baseCause
+  if !entersKeywords.isEmpty then
+    g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := entersKeywords } .none) .indefinite) baseCause
+  if let some (p0, t0, kw) := entersBasePt? then
+    let baseCard? :=
+      (dedupSubtypeObj?.orElse fun _ => g'.findObject? newId).map fun obj => g'.copiableValues obj
+    if let some base := baseCard? then
+      let copyCard : CardDef := { base with
+        power := some (.fixed p0)
+        toughness := some (.fixed t0)
+        keywords := KeywordAbility.merge base.keywords #[kw] }
+      g' := addEff g' (.copy newId copyCard (untilEot := false)) baseCause
   g' := betweenBaseAndMods g'
   for m in enterMods do
     match m with
@@ -694,6 +707,8 @@ private structure MoveArrivalResult where
   removeAllCountersTargets : Array ObjectId := #[]
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   buddyListSub? : Option CardSubtype := none
+  entersKeywords : Array KeywordAbility := #[]
+  entersBasePt? : Option (Int × Int × KeywordAbility) := none
 
 /-- Ordered, deduplicated hand card `ObjectId`s already recorded in `g.replacementOrder`
 for Amplify instance `instIdx` of entering object `obj?`. -/
@@ -743,26 +758,38 @@ def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array Obj
     match overridePrinted with
     | some p => p
     | none =>
-      if old.zone == .stack && targetZone != .stack then
+      if leavingPlay then
+        if let some origCard := old.unprototypedCard then
+          origCard
+        else if old.zone == .stack && targetZone != .stack then
+          match old.adventurerCard with
+          | some advOrig => advOrig
+          | none =>
+            if old.status.transformed then
+              match old.printed.otherFace with
+              | some front =>
+                let keepToken := old.printed.isToken
+                let keepModal := old.printed.isModalDfc
+                { front with
+                  isToken := keepToken
+                  isModalDfc := keepModal
+                  otherFace := some { old.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
+              | none => old.printed
+            else old.printed
+        else if old.status.transformed then
+          match old.printed.otherFace with
+          | some front =>
+            let keepToken := old.printed.isToken
+            let keepModal := old.printed.isModalDfc
+            { front with
+              isToken := keepToken
+              isModalDfc := keepModal
+              otherFace := some { old.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
+          | none => old.printed
+        else old.printed
+      else if old.zone == .stack && targetZone != .stack then
         match old.adventurerCard with
         | some advOrig => advOrig
-        | none =>
-          if leavingPlay && old.status.transformed then
-            match old.printed.otherFace with
-            | some front =>
-              let keepToken := old.printed.isToken
-              { front with
-                isToken := keepToken
-                otherFace := some { old.printed with isToken := keepToken, otherFace := none } }
-            | none => old.printed
-          else old.printed
-      else if leavingPlay && old.status.transformed then
-        match old.printed.otherFace with
-        | some front =>
-          let keepToken := old.printed.isToken
-          { front with
-            isToken := keepToken
-            otherFace := some { old.printed with isToken := keepToken, otherFace := none } }
         | none => old.printed
       else old.printed
   -- CR 608.3f / 707.10f: a resolving or entering copy of a permanent becomes
@@ -895,7 +922,9 @@ def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array Obj
       exileCopiedTarget := etb.exileCopiedTarget
       removeAllCountersTargets := etb.removeAllCountersTargets
       exileCardsOnEnter := etb.exileCardsOnEnter
-      buddyListSub? := etb.buddyListSub? }
+      buddyListSub? := etb.buddyListSub?
+      entersKeywords := etb.entersKeywords
+      entersBasePt? := etb.entersBasePt? }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -992,6 +1021,7 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
       installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods
         (record := false) (dedupSubtypeObj? := some freshForSnap) (riotHaste := arr.riotHaste)
+        (entersKeywords := arr.entersKeywords) (entersBasePt? := arr.entersBasePt?)
     else gBase
   let afterSnap : EventObject :=
     match arr.tempCopyUntilEot with
@@ -1078,6 +1108,8 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
           (record := true) (baseCause := some baseHappenedCause)
           (hooks? := some localHooks)
           (riotHaste := arr.riotHaste)
+          (entersKeywords := arr.entersKeywords)
+          (entersBasePt? := arr.entersBasePt?)
           (betweenBaseAndMods := fun g =>
             let g : Game :=
               if old.zone == .stack && preMove.isCreature old &&

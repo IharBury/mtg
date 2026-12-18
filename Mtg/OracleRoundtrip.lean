@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, and M3C against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, and MH3 against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 11444),
+    ("supportedCatalogCards", supportedCatalogCards.size, 11753),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -174,7 +174,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("bloomburrowCards", bloomburrowCards.size, 279),
     ("bloomburrowCommanderCards", bloomburrowCommanderCards.size, 312),
     ("assassinsCreedCards", assassinsCreedCards.size, 138),
-    ("modernHorizons3CommanderCards", modernHorizons3CommanderCards.size, 320)
+    ("modernHorizons3CommanderCards", modernHorizons3CommanderCards.size, 320),
+    ("modernHorizons3Cards", modernHorizons3Cards.size, 309)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -543,7 +544,23 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Rampant Frogantua", "Razorfield Ripper", "Satya, Aetherflux Genius",
     "Sawhorn Nemesis", "Selective Obliteration", "Sunken Palace",
     "Tempt with Mayhem", "Ugin, the Ineffable", "Ulalek, Fused Atrocity",
-    "Wonderscape Sage"
+    "Wonderscape Sage",
+    "Aether Revolt", "Ajani, Nacatl Pariah", "Amped Raptor", "Arena of Glory",
+    "Arna Kennerüd, Skycaptain", "Ashling, Flame Dancer", "Basking Broodscale",
+    "Birthing Ritual", "Chthonian Nightmare", "Corrupted Shapeshifter",
+    "Detective's Phoenix", "Devourer of Destiny", "Disruptor Flute",
+    "Echoes of Eternity", "Eladamri, Korvecdal", "Emrakul, the World Anew",
+    "Etched Slith", "Flare of Denial", "Frogmyr Enforcer", "Galvanic Discharge",
+    "Grist, Voracious Larva", "Guide of Souls", "Herigast, Erupting Nullkite",
+    "Hydroelectric Specimen", "Kozilek, the Broken Reality", "Nadu, Winged Wisdom",
+    "Nethergoyf", "Ocelot Pride", "Ondu Knotmaster", "Phelia, Exuberant Shepherd",
+    "Phlage, Titan of Fire's Fury", "Primal Prayers", "Psychic Frog",
+    "Ral, Monsoon Mage", "Shadow of the Second Sun", "Shifting Woodland",
+    "Shilgengar, Sire of Famine", "Sink into Stupor", "Six",
+    "Sorin of House Markov", "Springheart Nantuko", "Tamiyo, Inquisitive Student",
+    "The Creation of Avacyn", "The Necrobloom", "Ugin's Labyrinth",
+    "Ulamog, the Defiler", "Voidpouncer", "Wastescape Battlemage",
+    "Wheel of Potential", "Witch Enchanter", "Wrath of the Skies"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -584,6 +601,16 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Cayth, Famed Mechanist").isSome &&
       (supportedCard? "Jyoti, Moag Ancient").isSome &&
       (supportedCard? "Find // Finality").isSome &&
+      (supportedCard? "Ajani, Nacatl Pariah").isSome &&
+      (supportedCard? "Sink into Stupor").isSome &&
+      (supportedCard? "Ondu Knotmaster").isSome &&
+      (supportedCard? "Frogmyr Enforcer").isSome &&
+      (supportedCard? "Nadu, Winged Wisdom").isSome &&
+      (supportedCard? "Echoes of Eternity").isSome &&
+      (supportedCard? "Emrakul, the World Anew").isSome &&
+      (supportedCard? "Ulamog, the Defiler").isSome &&
+      (supportedCard? "Kozilek, the Broken Reality").isSome &&
+      (supportedCard? "Phlage, Titan of Fire's Fury").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -644,7 +671,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("BLB", bloomburrowCards),
     ("BLC", bloomburrowCommanderCards),
     ("ACR", assassinsCreedCards),
-    ("M3C", modernHorizons3CommanderCards)
+    ("M3C", modernHorizons3CommanderCards),
+    ("MH3", modernHorizons3Cards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -732,7 +760,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "blb", setLabel := "BLB", catalogLabel := "bloomburrowCards", rulings := uniqueBlbOracleRulings, cards := bloomburrowCards, expCards := 197, expAssocs := 913 },
     { setCode := "blc", setLabel := "BLC", catalogLabel := "bloomburrowCommanderCards", rulings := uniqueBlcOracleRulings, cards := bloomburrowCommanderCards, expCards := 196, expAssocs := 733, splitSlash := true },
     { setCode := "acr", setLabel := "ACR", catalogLabel := "assassinsCreedCards", rulings := uniqueAcrOracleRulings, cards := assassinsCreedCards, expCards := 89, expAssocs := 300 },
-    { setCode := "m3c", setLabel := "M3C", catalogLabel := "modernHorizons3CommanderCards", rulings := uniqueM3cOracleRulings, cards := modernHorizons3CommanderCards, expCards := 233, expAssocs := 1117, splitSlash := true }
+    { setCode := "m3c", setLabel := "M3C", catalogLabel := "modernHorizons3CommanderCards", rulings := uniqueM3cOracleRulings, cards := modernHorizons3CommanderCards, expCards := 233, expAssocs := 1117, splitSlash := true },
+    { setCode := "mh3", setLabel := "MH3", catalogLabel := "modernHorizons3Cards", rulings := uniqueMh3OracleRulings, cards := modernHorizons3Cards, expCards := 241, expAssocs := 1486, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

@@ -284,6 +284,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
         pre ++ "Firebending X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
       else if let some (pre, tail) := pSplitFirstCI? body "mobilize x, where x is " then
         pre ++ "Mobilize X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
+      else if let some (pre, tail) := pSplitFirstCI? body "annihilator x, where x is " then
+        pre ++ "Annihilator X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
       else if bLow.startsWith "ward—" || bLow.startsWith "ward - " || bLow.startsWith "ward " then
         replaceCardNameOutsideQuotes body c.name "this permanent"
       else body
@@ -650,7 +652,7 @@ def parseOracleCardCompositional (text : String) : Except String CardDef := do
     | none => pure front
     | some bf =>
       let back ← parseFaceCompositional bf
-      pure { front with otherFace := some back }
+      pure { front with otherFace := some back, isModalDfc := frame.isModalDfc }
   .ok full
 
 end Mtg.Engine.Parser

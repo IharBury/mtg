@@ -503,7 +503,7 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
       leftMv + rightMv
     else
       let mc :=
-        if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
+        if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand && !cv.isModalDfc &&
             (o.status.transformed ||
               (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
           (cv.otherFace.map (·.manaCost)).getD cv.manaCost

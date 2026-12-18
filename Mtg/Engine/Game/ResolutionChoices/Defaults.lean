@@ -250,7 +250,7 @@ namespace Game
         (!needsDisc || !(g.discardableHandIdsMatching p discPred?).isEmpty) && g.canPayLife p cs.payLife
       | .jumpStart =>
         !(g.discardableHandIds p).isEmpty
-      | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs =>
+      | .selfGraveyardAlt cs | .warp cs | .blitz cs | .bestow cs | .disturb cs =>
         match propSpell? with
         | some (prop, _) => g.canPayStaticAltCostNonMana p prop.spellId cs
         | none => g.canPayLife p cs.payLife
@@ -261,7 +261,7 @@ namespace Game
         match opt with
         | .normalStatic | .selfGraveyardExtra _ | .jumpStart =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .harmonize cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs => cs.mana
+        | .flashback cs | .harmonize cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .bestow cs | .disturb cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -279,7 +279,7 @@ namespace Game
               let raw := g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
               raw.reduceGeneric (g.maxHarmonizeTapReduction p)
-            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs =>
+            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .bestow cs | .disturb cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
           g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)

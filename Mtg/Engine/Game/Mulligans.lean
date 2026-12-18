@@ -57,14 +57,26 @@ def openingBeginSpec? (g : Game) (o : GameObject) : Option (Bool × Option Count
         | _ => none
     | _ => none
 
+/-- Opening-hand reveal-for-first-upkeep specification `(lookCount, keepTopCount)`
+on `o` (CR 103.6, e.g. Devourer of Destiny). -/
+def openingRevealUpkeepSpec? (g : Game) (o : GameObject) : Option (Nat × Nat) :=
+  (g.staticAbilities o).findSome? fun ab =>
+    match ab with
+    | .ruleModifying _ rule =>
+      rule.flatten.findSome? fun
+        | .play (.mayRevealOpeningHandUpkeepLook lookCount keepTopCount) =>
+          some (lookCount, keepTopCount)
+        | _ => none
+    | _ => none
+
 /-- Cards that may begin the game on the battlefield from an opening hand
 (CR 103.6, e.g. Quicksilver, Gemstone Caverns). -/
 def beginsOnBattlefieldFromOpeningHand (g : Game) (o : GameObject) : Bool :=
   (g.openingBeginSpec? o).isSome
 
-/-- Opening-hand cards that may begin the game on the battlefield, starting
-player first (CR 103.6). Cards requiring `"you're not the starting player"` are
-skipped for `g.startingPlayer`. -/
+/-- Opening-hand cards that may begin the game on the battlefield or be revealed from an
+opening hand for a first-upkeep delayed trigger, starting player first (CR 103.6). Cards
+requiring `"you're not the starting player"` are skipped for `g.startingPlayer`. -/
 def openingBeginCandidates (g : Game) : Array ObjectId :=
   Id.run do
     let mut ids : Array ObjectId := #[]
@@ -76,7 +88,9 @@ def openingBeginCandidates (g : Game) : Array ObjectId :=
           | some (notStarting, _, _) =>
             if !notStarting || pid != g.startingPlayer then
               ids := ids.push id
-          | none => pure ()
+          | none =>
+            if (g.openingRevealUpkeepSpec? o).isSome then
+              ids := ids.push id
         | none => pure ()
     return ids
 
@@ -101,10 +115,17 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
       if !g.stillInGame o.owner || o.zone != .hand o.owner then
         g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
       else
-        g.change (.pending (.resolutionChoice o.owner
-          (.chooseBool s!"may begin the game with it on the battlefield ({rest.size} left): accept, or decline"
-            (defaultAns := .decline) (kind := .beginOnBattlefield rest))))
-          |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
+        match g.openingRevealUpkeepSpec? o with
+        | some (lookCount, keepTopCount) =>
+          g.change (.pending (.resolutionChoice o.owner
+            (.chooseBool s!"may reveal {g.name o} from your opening hand ({rest.size} left): accept, or decline"
+              (defaultAns := .decline) (kind := .revealOpeningHandUpkeepLook rest lookCount keepTopCount))))
+            |>.logMsg s!"{g.playerName o.owner} may reveal {g.name o} from their opening hand"
+        | none =>
+          g.change (.pending (.resolutionChoice o.owner
+            (.chooseBool s!"may begin the game with it on the battlefield ({rest.size} left): accept, or decline"
+              (defaultAns := .decline) (kind := .beginOnBattlefield rest))))
+            |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
     | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
 
 /-- Prompt `exileOwner?` to exile a card from their hand as instructed by a

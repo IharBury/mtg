@@ -139,6 +139,10 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     attachedTo := attachedTo
     attachedToPlayer := attachedToPlayer
     adventurerCard := if toZone == .stack then after.adventurerCard else none
+    unprototypedCard :=
+      if toZone == .stack || toZone == .battlefield then
+        existing?.bind (·.unprototypedCard)
+      else none
     chosenX := chosenX
     linkedExile :=
       if toZone == .battlefield then
@@ -176,21 +180,29 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       match after.printed with
       | some p => p
       | none =>
-        if leavingPlay && existing.status.transformed then
-          match existing.printed.otherFace with
-          | some front =>
-            let keepToken := existing.printed.isToken
-            { front with
-              isToken := keepToken
-              otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
-          | none => existing.printed
+        if leavingPlay then
+          if let some origCard := existing.unprototypedCard then
+            origCard
+          else if existing.status.transformed then
+            match existing.printed.otherFace with
+            | some front =>
+              let keepToken := existing.printed.isToken
+              let keepModal := existing.printed.isModalDfc
+              { front with
+                isToken := keepToken
+                isModalDfc := keepModal
+                otherFace := some { existing.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
+            | none => existing.printed
+          else existing.printed
         else if (toZone == .battlefield || toZone == .stack) && after.transformed && !existing.status.transformed then
           match existing.printed.otherFace with
           | some back =>
             let keepToken := existing.printed.isToken
+            let keepModal := existing.printed.isModalDfc
             { back with
               isToken := keepToken
-              otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
+              isModalDfc := keepModal
+              otherFace := some { existing.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
           | none => existing.printed
         else existing.printed
     let printed : CardDef := adjustTokenCardDef after.token printed0

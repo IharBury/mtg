@@ -68,6 +68,10 @@ inductive QualityFilter where
   | multicolored
   /-- Hexproof from each of the permanent's own colors (CR 702.11d, e.g. Tam, Mindful First-Year). -/
   | eachOfItsColors
+  /-- Hexproof from each color (CR 702.11d, e.g. Breaker of Creation). -/
+  | allColors
+  /-- Hexproof from activated and triggered abilities (CR 702.11d, e.g. Volatile Stormdrake). -/
+  | activatedOrTriggeredAbilities
 deriving Inhabited, BEq, HasTextChange
 
 /-- Quality protected against by `"protection from [quality]"` (CR 702.16). -/
@@ -85,6 +89,8 @@ inductive ProtectionQuality where
   | opponents
   /-- Protection from colorless or from the color chosen in step `v` (Giver of Runes). -/
   | colorOrColorlessFromStep (v : VarId)
+  /-- Protection from spells and from permanents that were cast this turn (CR 702.16, e.g. Emrakul, the World Anew). -/
+  | spellsAndPermanentsCastThisTurn
   /-- Wildcard matching any protection ability (used only in `loseKeywords`, e.g. Shay Cormac). -/
   | any
 deriving Inhabited, BEq, HasTextChange
@@ -375,6 +381,10 @@ inductive KeywordAbility where
   target creature you control or unattach while attached; while attached, this Equipment isn't a
   creature (Layer 4). -/
   | reconfigure (cost : CostSpec)
+  /-- Prototype `[manaCost] — P/T` (CR 702.160 / 719): may cast this spell with alternative
+  printed mana cost (and derived color/MV) and base P/T as its copiable values on the stack
+  and battlefield, while retaining its name, types, subtypes, and abilities. -/
+  | prototype (manaCost : ManaCost) (power toughness : Int)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -386,6 +396,8 @@ inductive KeywordAbility where
   | firebendingX (amount : ValueExpr)
   /-- Mobilize `X`, where `X` is `amount` (CR 702.181a, e.g. Avenger of the Fallen). -/
   | mobilizeX (amount : ValueExpr)
+  /-- Annihilator `X`, where `X` is `amount` (CR 702.86a, e.g. Ulamog, the Defiler). -/
+  | annihilatorX (amount : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- One parsed or granted Emerge alternative-cost option: `Emerge [cost]`
@@ -459,7 +471,7 @@ multiplicity (CR 113.2c; 702.21b / 702.23c / 702.25b / 702.33c / 702.39b / 702.4
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .counted k _ => k.isCumulative
-  | .firebendingX _ | .mobilizeX _ => true
+  | .firebendingX _ | .mobilizeX _ | .annihilatorX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .offspring _
   | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ | .escalate _ | .buyback _ => true
   | _ => false
@@ -572,10 +584,12 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .scavenge _, .param .scavenge => true
   | .offspring _, .param .offspring => true
   | .reconfigure _, .param .reconfigure => true
+  | .prototype _ _ _, .param .prototype => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | .mobilizeX _, .param (.counted .mobilize) => true
+  | .annihilatorX _, .param (.counted .annihilator) => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -665,6 +679,7 @@ def displayOrder : KeywordAbility → Nat
   | .counted k _ => 118 + k.displayOffset
   | .firebendingX _ => 118 + CountedKeyword.firebending.displayOffset
   | .mobilizeX _ => 118 + CountedKeyword.mobilize.displayOffset
+  | .annihilatorX _ => 118 + CountedKeyword.annihilator.displayOffset
   | .foretell _ => 150
   | .companion _ => 151
   | .cumulativeUpkeep _ => 152
@@ -693,6 +708,7 @@ def displayOrder : KeywordAbility → Nat
   | .prowl _ => 175
   | .buyback _ => 176
   | .reconfigure _ => 177
+  | .prototype _ _ _ => 178
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and

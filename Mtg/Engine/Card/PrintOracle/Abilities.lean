@@ -235,7 +235,34 @@ def printEffectCore (h : PrintOracleHooks) (ctx : PrintCtx) (e : Effect) : Strin
             let bodyS := h.printInstructionWith { ctx with capitalize := false } innerTargets e.body #[]
             s!"for {who}, {bodyS}"
         if ctx.capitalize then capitalizeAscii full else full
-      | none => h.printInstructionWith ctx e.targets e.body #[]
+      | none =>
+        let handledInBody : Bool :=
+          match slot.altDomainIf? with
+          | some (.castPred (.wasKicked _), _) =>
+            match e.body with
+            | .moveZone (.target 0) (.hand .controller) .. => true
+            | .bind _ (.moveZone (.target 0) (.hand .controller) ..) _ => true
+            | _ => false
+          | some (.castPred (.teamworkPaid _), _) =>
+            match e.body with
+            | .moveZone (.target 0) (.battlefield _) .put .. => true
+            | _ => false
+          | _ => false
+        let altChoose? : Option (Condition × TargetDomain) :=
+          if handledInBody then none
+          else match slot.altDomainIf?, e.body with
+          | some (altC, altDom), .ifCond cond _ _ => if altC == cond then none else some (altC, altDom)
+          | some pair, _ => some pair
+          | none, _ => none
+        match altChoose? with
+        | some (altC, altDom) =>
+          let baseSlotS := slot.renderOracle { ctx with capitalize := false }
+          let altSlotS := ({ slot with domain := altDom, altDomainIf? := none } : TargetSlot).renderOracle { ctx with capitalize := false }
+          let condS := ToOracle.toOracle { ctx with capitalize := false } altC
+          let bodyS := h.printInstructionWith { ctx with capitalize := true } e.targets e.body #[0]
+          let full := s!"choose {baseSlotS}. If {condS}, instead choose {altSlotS}. {bodyS}"
+          if ctx.capitalize then capitalizeAscii full else full
+        | none => h.printInstructionWith ctx e.targets e.body #[]
     | _ => h.printInstructionWith ctx e.targets e.body #[]
   match e.targets.slots.findSome? (fun s => match s.xBound? with | some .eventAmount => none | other => other) with
   | some xv =>
@@ -272,9 +299,12 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
     let solvedPrefix := if isSolvedTrig then "Solved — " else ""
     if ab.isModal then
       let once :=
-        if ab.onceEachTurn then " This ability triggers only once each turn."
-        else if ab.onceEver then " This ability triggers only once."
-        else ""
+        match ab.limit with
+        | .onceEachTurn => " This ability triggers only once each turn."
+        | .timesEachTurn 2 => " This ability triggers only twice each turn."
+        | .timesEachTurn n => s!" This ability triggers only {englishNumber n} times each turn."
+        | .once => " This ability triggers only once."
+        | _ => ""
       match ab.effect.body with
       | .chooseModes spec =>
         let isInlineCounterPutChoice : Bool :=
@@ -316,10 +346,12 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
         s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, choose one — {" ".intercalate modeTexts}{once}"
     else
       let once :=
-        if ab.onceEachTurn then " This ability triggers only once each turn."
-        else if ab.onceEver then " This ability triggers only once."
-        else if ab.optionalOnceEachTurn then " Do this only once each turn."
-        else ""
+        match ab.limit with
+        | .onceEachTurn => " This ability triggers only once each turn."
+        | .timesEachTurn 2 => " This ability triggers only twice each turn."
+        | .timesEachTurn n => s!" This ability triggers only {englishNumber n} times each turn."
+        | .once => " This ability triggers only once."
+        | _ => if ab.optionalOnceEachTurn then " Do this only once each turn." else ""
       let eminencePrefix :=
         if ab.activeZones.contains .command && ab.activeZones.contains .battlefield then "Eminence — "
         else ""
@@ -589,6 +621,33 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     s!"If this creature was kicked, it enters with {cnt} on it."
+  | some (.castPred (.wasKicked .this)), .all xs =>
+    let isKickedCombo := !xs.isEmpty && xs.all fun
+      | .entersWithCounters .self _ _ false | .entersWithKeywords _ => true
+      | _ => false
+    if isKickedCombo then
+      let ctrParts : List String := xs.toList.filterMap fun
+        | .entersWithCounters .self k v false =>
+          some (match printCountInt v with
+            | some n => k.countersPhrase n
+            | none => s!"{printVal ctx v} {k.oracleName} counters")
+        | _ => none
+      let kwParts : List String := xs.toList.filterMap fun
+        | .entersWithKeywords kws =>
+          if kws.isEmpty then none else some (KeywordAbility.joinedAnd kws)
+        | _ => none
+      let ctrClause := if ctrParts.isEmpty then "" else s!"{String.intercalate " and " ctrParts} on it"
+      let kwClause := if kwParts.isEmpty then "" else s!"with {String.intercalate " and " kwParts}"
+      let joined := match ctrClause.isEmpty, kwClause.isEmpty with
+        | false, false => s!"{ctrClause} and {kwClause}"
+        | false, true => ctrClause
+        | true, false => (kwClause.drop 5).copy
+        | true, true => ""
+      s!"If this creature was kicked, it enters with {joined}."
+    else
+      let flat := spec.flatten
+      let body := String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
+      s!"As long as this spell was kicked, {lowerFirstAscii body}"
   | some (.castPred (.webSlingingPaid .this)), .entersWithCounters .self k (.objectStat .manaValue .costPaidObjects) false =>
     s!"If this creature was cast using web-slinging, it enters with X {k.oracleName} counters on it, where X is the mana value of the returned creature."
   | some c@(.turnHistory _), .entersWithCounters .self k v false =>

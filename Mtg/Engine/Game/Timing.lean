@@ -22,6 +22,8 @@ game, the starting player or starting team skips the draw step of their first
 turn. Multiplayer games with more than two teams/sides do not skip that draw
 (CR 103.8c). -/
 def skipsFirstDraw (g : Game) : Bool :=
+  if g.inExtraBeginningPhase then false
+  else
   let teamCount := (g.players.foldl (fun (reps : Array PlayerId) pl =>
     if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
     else reps.push pl.id) #[]).size
@@ -335,9 +337,10 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
   let spellView := EvalExpr.spellFaceView g dummy actualFace p (g.actualCastManaValue dummy face)
   let hasPeerFlash :=
     g.battlefieldAndEmblems.any fun o =>
-      let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).any fun ab =>
-        ab.anyRule fun cond? r =>
+        (ab.anyRule fun cond? r =>
           match r with
           | .play (.castAsThoughFlash who spellPred false nth? false none) =>
             EvalExpr.matchesPlayerFilter g env who p &&
@@ -346,7 +349,22 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
                | .anyObject => true
                | _ => EvalExpr.evalObjectPred g env spellView spellPred) &&
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
-          | _ => false
+          | _ => false) ||
+        (match ab with
+         | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) (.alternativeCost cs true) =>
+           let origZk := card?.map (·.zone.kind)
+           activeZones.contains o.zone.kind &&
+             EvalExpr.matchesPlayerFilter g env casterFilter p &&
+             (!duringYourTurnOnly || (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+             (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
+             notFrom?.all (fun zk => origZk != some zk) &&
+             fromZone?.all (fun zk => origZk == some zk) &&
+             cond?.all (EvalExpr.evalCondition g env) &&
+             EvalExpr.evalObjectPred g env spellView spellPred &&
+             nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
+             cs.fixedPlayerCounterCosts.all (fun (k, n) => g.canPayPlayerCounters p k n) &&
+             g.canPayLife p cs.payLife
+         | _ => false)
   let hasNextSpellFlash :=
     g.activeEffects.any fun (_, eff) =>
       match eff with
@@ -476,6 +494,98 @@ def spellFlashExtraCost? (g : Game) (p : PlayerId) (card : GameObject) (face : C
               some ec
             else none
           | _ => none
+
+/-- When casting `face` (`card`) at instant speed requires using an `asFlash := true`
+static alternative cost (e.g. Primal Prayers: "You may cast creature spells with mana
+value 3 or less as though they had flash by paying {E} rather than paying their mana
+costs."), return `some (cs, onceSrc?)`. Returns `none` when sorcery timing or another
+flash permission already allows casting. -/
+def spellFlashAltCostOnly? (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef) :
+    Option (CostSpec × Option ObjectId) :=
+  let sorceryOk :=
+    !g.over && !(g.stack.any (·.objectId != card.id)) &&
+      g.step.isMainPhase && g.activePlayer == p
+  if sorceryOk || g.castSpellsOnlyAsSorcery p then none
+  else
+    let actualFace : CardDef :=
+      match g.actualPrintedManaCost? card face with
+      | some mc => if mc == face.manaCost then face else { face with manaCost := mc }
+      | none => if face.name == "" then { face with manaCost := { symbols := #[] } } else face
+    let spellObj : GameObject :=
+      { card with
+        zone := .stack
+        controller := some p
+        printed := actualFace
+        status := { card.status with faceDown := (face.name == "") } }
+    let (faceTypes, _, _) := g.faceCdaCharacteristics spellObj actualFace
+    let originFaceObj :=
+      { card with printed := actualFace, status := { card.status with faceDown := (face.name == "") } }
+    let faceHasSorcerySpeed :=
+      !faceTypes.contains .instant && !faceTypes.contains .land &&
+        !KeywordAbility.hasFlash (g.currentKeywords spellObj) &&
+        !KeywordAbility.hasFlash (g.currentKeywords originFaceObj)
+    if !faceHasSorcerySpeed then none
+    else
+      let selfEnv : EvalEnv := { controller := p, sourceId := some card.id }
+      let faceStatics := g.staticAbilities spellObj
+      let hasPlainSelfFlash :=
+        faceStatics.any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .play (.castAsThoughFlash who spellPred true nth? false _) =>
+              EvalExpr.matchesPlayerFilter g selfEnv who p &&
+                cond?.all (EvalExpr.evalCondition g selfEnv) &&
+                nth?.all (fun n => g.countMatchingSpellsCastThisTurn p selfEnv spellPred + 1 == n)
+            | _ => false
+      let spellView := EvalExpr.spellFaceView g card actualFace p (g.actualCastManaValue card face)
+      let hasPlainPeerFlash :=
+        g.battlefieldAndEmblems.any fun o =>
+          let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+          (g.staticAbilities o).any fun ab =>
+            ab.anyRule fun cond? r =>
+              match r with
+              | .play (.castAsThoughFlash who spellPred false nth? false none) =>
+                EvalExpr.matchesPlayerFilter g env who p &&
+                  cond?.all (EvalExpr.evalCondition g env) &&
+                  (match spellPred with
+                   | .anyObject => true
+                   | _ => EvalExpr.evalObjectPred g env spellView spellPred) &&
+                  nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
+              | _ => false
+      let hasNextSpellFlash :=
+        g.activeEffects.any fun (_, eff) =>
+          match eff with
+          | .playerRule q (.nextSpellHasFlash spellPred) d =>
+            q == p && g.durationActive d &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g { controller := p } spellView spellPred)
+          | _ => false
+      let hasPermFlash :=
+        (g.playPermissionsFor p card).any (fun pm => pm.asFlash || pm.ignoreTiming) ||
+          (g.exiledBySourcePlayPermission? p card).any (fun pm => pm.asFlash || pm.ignoreTiming)
+      if hasPlainSelfFlash || hasPlainPeerFlash || hasNextSpellFlash || hasPermFlash then none
+      else
+        g.battlefieldAndEmblems.findSome? fun o =>
+          let srcCtrl := (g.controllerOf o).getD o.owner
+          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+          (g.staticAbilities o).findSome? fun ab =>
+            match ab with
+            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) (.alternativeCost cs true) =>
+              if activeZones.contains o.zone.kind &&
+                  EvalExpr.matchesPlayerFilter g env casterFilter p &&
+                  (!duringYourTurnOnly || (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+                  (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
+                  notFrom?.all (fun zk => card.zone.kind != zk) &&
+                  fromZone?.all (fun zk => card.zone.kind == zk) &&
+                  cond?.all (EvalExpr.evalCondition g env) &&
+                  EvalExpr.evalObjectPred g env spellView spellPred &&
+                  nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
+                  cs.fixedPlayerCounterCosts.all (fun (k, n) => g.canPayPlayerCounters p k n) &&
+                  g.canPayLife p cs.payLife then
+                some (cs, if onceEachTurn then some o.id else none)
+              else none
+            | _ => none
 
 /-- True when `perm` is a clean (non-alternative, non-prepare) play permission
 usable alongside Morph, Impending, Sneak, or Beam Me Up (CR 118.9a / 601.1a). -/
@@ -754,7 +864,7 @@ def hasSelfStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (face :
               (landsAllowed := landsAllowed) (linkedExile := false) (secondZone? := z2?)
               (enterCounter? := _) (asBeamMeUp := false) (zoneOwner? := none)
               (extraCost? := none) (altCost? := none) (thisCardOnly := thisCardOnly)
-              (asWarp := false) (asBlitz := false) ..) =>
+              (asWarp := false) (asBlitz := false) (asBestow := false) ..) =>
             (z == zk || z2? == some zk) &&
               (!landsOnly || landsAllowed) &&
               (thisCardOnly || pred == .sameAs .this) &&
@@ -1121,7 +1231,7 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
               (onceEachTurn := onceEachTurn) (secondZone? := z2?)
               (enterCounter? := enterCtr?) (asBeamMeUp := false) (zoneOwner? := none)
               (extraCost? := none) (altCost? := none) (thisCardOnly := thisCardOnly)
-              (grantDieExileGainLife? := grantDie?) (asWarp := false) (asBlitz := false)
+              (grantDieExileGainLife? := grantDie?) (asWarp := false) (asBlitz := false) (asBestow := false)
               (asSneak := false) (enterCounterCreaturesOnly := enterCtrCreaturesOnly)
               (perPermanentTypeEachTurn := false) ..) =>
             if (z == zk || z2? == some zk) &&
@@ -1709,6 +1819,51 @@ def playableGraveyardBlitzCosts (g : Game) (p : PlayerId) (o : GameObject) (face
   else if !g.hasSelfStaticPlayFromZoneAsBlitz p o face .graveyard then #[]
   else (g.effectiveBlitzCosts p o face).filter (fun cs => g.canPayLife p cs.payLife)
 
+/-- All active Bestow costs for casting `o` (`face`) by `p` (CR 702.103a). -/
+def effectiveBestowCosts (g : Game) (_p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if face.isLand then return #[]
+  let mut out : Array CostSpec := #[]
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  for kw in kwFace.keywords do
+    if let .bestow cs := kw then
+      if !out.contains cs then
+        out := out.push cs
+  return out
+
+/-- Whether `o` (`face`) has a self-static permission to be cast from zone `zk` using its
+bestow ability (e.g. Detective's Phoenix: "You may cast this card from your graveyard using
+its bestow ability", CR 702.103a). -/
+def hasSelfStaticPlayFromZoneAsBestow (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
+    (zk : ZoneKind) : Bool :=
+  o.owner == p && isDiscardableCard o && !o.status.faceDown && !face.isLand &&
+    let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let kwFace :=
+      if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+      else face
+    let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
+    let env : EvalEnv := { controller := p, sourceId := some o.id }
+    allStatics.any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (EvalExpr.evalCondition g env) &&
+          match r with
+          | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+              (thisCardOnly := thisCardOnly) (asBestow := true) ..) =>
+            z == zk &&
+              (thisCardOnly || pred == .sameAs .this || EvalExpr.evalObjectPred g env (.live checkObj) pred) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+
+/-- All playable Bestow costs for casting `o` (`face`) from `p`'s graveyard when permitted by
+the card's own graveyard static ability (e.g. Detective's Phoenix, CR 702.103a / 601.2b). -/
+def playableGraveyardBestowCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec :=
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then #[]
+  else if !g.hasSelfStaticPlayFromZoneAsBestow p o face .graveyard then #[]
+  else (g.effectiveBestowCosts p o face).filter (fun cs => g.canPayLife p cs.payLife)
+
 /-- Characteristics of a face-down Morph or Disguise spell on the stack (CR 202.3b / 702.37a /
 702.168a / 708.2a): nameless, colorless 2/2 creature with no mana cost (mana value 0), plus
 `ward {2}` when cast via Disguise. Use `morphSpellFace` only for the `{3}` alternative cost. -/
@@ -1761,6 +1916,8 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !(g.playableGraveyardWarpCosts p o bc).isEmpty
   let hasPlayableGyBlitz :=
     !(g.playableGraveyardBlitzCosts p o bc).isEmpty
+  let hasPlayableGyBestow :=
+    !(g.playableGraveyardBestowCosts p o bc).isEmpty
   let hasPlayableDisturb :=
     bc.otherFace.any (!·.isLand) &&
       kwFace.disturbCosts.any (fun cs => !cs.items.isEmpty)
@@ -1789,6 +1946,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       hasSelfGyAlt ||
       hasPlayableGyWarp ||
       hasPlayableGyBlitz ||
+      hasPlayableGyBestow ||
       hasPlayableDisturb ||
       hasPlayableJumpStart ||
       (g.effectiveBeamMeUpCost? p o).isSome ||

@@ -617,7 +617,8 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. => .choose616e
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChoosePtAndKeyword .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
   | .modifyCountersPut _ k add mult _ _ _ _ => .modifyCountersPut k add mult

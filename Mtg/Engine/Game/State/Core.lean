@@ -119,6 +119,11 @@ structure CoreGameState where
   /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
   (CR 500.8, e.g. World at War); each `Bool` records `untapAttackedAtStart`. -/
   scheduledPostMainCombats : Array Bool := #[]
+  /-- Extra beginning phases queued after the current phase (CR 500.8, e.g. Shadow of the Second Sun). -/
+  pendingExtraBeginningPhases : Nat := 0
+  /-- True while executing an additional beginning phase added after postcombat main (CR 500.8),
+  so its draw step proceeds to the next extra beginning phase or the end step. -/
+  inExtraBeginningPhase : Bool := false
   /-- Extra combat phases scheduled after the current main phase (CR 500.8, e.g. Own the Day, Moraug). -/
   pendingAfterCurrentMainCombats : Array QueuedMainExtraCombat := #[]
   /-- Extra main phases owed immediately after the current/upcoming combat phase. -/

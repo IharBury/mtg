@@ -877,12 +877,25 @@ def activationTagWord : ActivationMechanicTag → String
     (castAnyTypeMana : Bool := false) (payLifeInsteadOfMana : Bool := false)
     (asWarp : Bool := false) (asBlitz : Bool := false) (entersTapped : Bool := false)
     (grantHaste : Bool := false) (onlyLifeLossMana : Bool := false)
-    (onceLandAndOnceSpellEachTurn : Bool := false) : String :=
+    (onceLandAndOnceSpellEachTurn : Bool := false) (asBestow : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
   if onceLandAndOnceSpellEachTurn && z == .graveyard && lands && duringYourTurnOnly &&
       zo? == some .any && p == .history .putIntoGraveyardFromLibraryThisTurn then
     fin "during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn"
+  else if asBestow then
+    let fromS := match z with
+      | .graveyard => "your graveyard"
+      | .exile => "exile"
+      | .library => "the top of your library"
+      | _ => z.englishName
+    if thisCardOnly then
+      fin s!"you may cast this card from {fromS} using its bestow ability"
+    else
+      let what :=
+        if p == .anyObject then "cards"
+        else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} cards"
+      fin s!"you may cast {what} from {fromS} using their bestow abilities"
   else if asBlitz then
     let fromS := match z with
       | .graveyard => "your graveyard"
@@ -914,7 +927,7 @@ def activationTagWord : ActivationMechanicTag → String
   else if payLifeInsteadOfMana && z == .library && lands && p == .anyObject && !linked && !once && z2?.isNone && zo?.isNone then
     fin "you may play cards from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost"
   else
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !asBestow && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .graveyard && lands && (match p with | .hasSubtype (.literal _) => true | _ => false) then
@@ -1178,8 +1191,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow
   | .castAsThoughFlash _ p ts nth nextOnly extraCost? =>
     if ts then
       match extraCost? with
@@ -1227,14 +1240,14 @@ def activationTagWord : ActivationMechanicTag → String
   | .nextSpellCantBeCountered _ p =>
     if isStatic then fin "the next spell you cast can't be countered"
     else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
-  | .grantKeywordToSpells _ p kw nextOnly nth? duringYourTurn manaSpentPred? gainAsYouCast =>
+  | .grantKeywordToSpells _ p kw nextOnly nth? duringYourTurn manaSpentPred? gainAsYouCast fromZone? =>
     let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
     let hasOneOrMoreColors : Bool :=
       match p with
       | .colorCount .ge 1 => true
       | .all ps => ps.contains (.colorCount .ge 1)
       | _ => false
-    if hasOneOrMoreColors && !nextOnly && nth?.isNone && manaSpentPred?.isNone && !gainAsYouCast then
+    if hasOneOrMoreColors && !nextOnly && nth?.isNone && manaSpentPred?.isNone && !gainAsYouCast && fromZone?.isNone then
       let stripped : ObjectPred :=
         match p with
         | .colorCount .ge 1 => .anyObject
@@ -1251,7 +1264,7 @@ def activationTagWord : ActivationMechanicTag → String
         | _ => s!"{toOracleStr stripped { ctx with plural := false, capitalize := false }} "
       fin s!"each {pS}spell you cast that's one or more colors has {kwS}"
     else
-      let (pCore0, fromHandS) : ObjectPred × String :=
+      let (pCore0, fromHandS0) : ObjectPred × String :=
         match p with
         | .castFrom .hand => (.anyObject, " from your hand")
         | .all ps =>
@@ -1259,6 +1272,14 @@ def activationTagWord : ActivationMechanicTag → String
             (ObjectPred.andAll (ps.filter (· != .castFrom .hand)), " from your hand")
           else (p, "")
         | other => (other, "")
+      let fromHandS : String :=
+        match fromZone? with
+        | some .exile => " from exile"
+        | some .graveyard => " from your graveyard"
+        | some .hand => " from your hand"
+        | some .library => " from the top of your library"
+        | some z => s!" from {z.englishName}"
+        | none => fromHandS0
       let (pCore, permS) : ObjectPred × String :=
         match pCore0 with
         | .isKind .permanentCard => (.anyObject, "permanent ")
@@ -1434,6 +1455,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .lookAtOpponentsFaceDown w =>
     if w == .you then fin "you may look at face-down creatures your opponents control any time"
     else fin s!"{ruleModPlayerRef ctx targets anaphor0 w} may look at face-down creatures their opponents control any time"
+  | .mayRevealOpeningHandUpkeepLook lookCount keepTopCount =>
+    let keepS := if keepTopCount == 1 then "one" else englishNumber keepTopCount
+    fin s!"you may reveal this card from your opening hand. If you do, at the beginning of your first upkeep, look at the top {englishNumber lookCount} cards of your library. You may put {keepS} of those cards back on top of your library. Exile the rest"
 
 @[noinline] private def printCombatRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (dur? : Option DurationExpr) (anaphor0 : Array Nat) (isStatic : Bool)
@@ -1650,9 +1674,17 @@ def activationTagWord : ActivationMechanicTag → String
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
   let fin := finishRuleClause isStatic
   match tr with
-  | .extraTrigger sc n ev? incEmb =>
+  | .extraTrigger sc n ev? incEmb includeControlledSpellsPred? =>
     let embS := if incEmb then " or an emblem you own" else ""
     if isStatic then
+      match includeControlledSpellsPred? with
+      | some spPred =>
+        let spS := toOracleStr (ObjectFilter.mk .stack spPred) { ctx with plural := false, capitalize := false }
+        let spS := (spS.replace " on the stack" "").trimAscii.copy
+        let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+        let nounS := if noun.startsWith "another " then noun else s!"{indefinite noun} {noun}"
+        fin s!"if a triggered ability of {indefinite spS} {spS} you control or {nounS} triggers, that ability triggers an additional time"
+      | none =>
       match ev? with
       | some (.gainedLife _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -1936,7 +1968,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .increaseGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} more{castSfx}"
   | .increaseGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} more{castSfx}"
   | .alternativeFree => fin s!"{subjS} can be cast without paying its mana cost"
-  | .alternativeCost cs => fin s!"you may {lowerFirstAscii cs.toNotation} rather than pay {subjS}'s mana cost"
+  | .alternativeCost cs asFlash =>
+    let flashS := if asFlash then ". If you cast a spell this way, you may cast it as though it had flash" else ""
+    fin s!"you may {lowerFirstAscii cs.toNotation} rather than pay {subjS}'s mana cost{flashS}"
   | .increaseManaPerExtraTarget mc => fin s!"{subjS} cost {mc} more{castSfx} for each target beyond the first"
 
 @[noinline] private def printPlaytestRuleMod (ctx : PrintCtx) (isStatic : Bool)
@@ -2131,11 +2165,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     match cond? with
     | some c => s!"If {renderConditionClause ctx c}, you may cast this spell without paying its mana cost."
     | none => "You may cast this spell without paying its mana cost."
-  | .alternativeCost cs =>
+  | .alternativeCost cs asFlash =>
     let costStr := lowerFirstAscii cs.toNotation
+    let flashS := if asFlash then " If you cast a spell this way, you may cast it as though it had flash." else ""
     match cond? with
-    | some c => s!"If {renderConditionClause ctx c}, you may {costStr} rather than pay this spell's mana cost."
-    | none => s!"You may {costStr} rather than pay this spell's mana cost."
+    | some c => s!"If {renderConditionClause ctx c}, you may {costStr} rather than pay this spell's mana cost.{flashS}"
+    | none => s!"You may {costStr} rather than pay this spell's mana cost.{flashS}"
   | .reduceMana m coloredOnly =>
     let condClause :=
       match cond? with
@@ -2239,21 +2274,36 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | none => ""
     wrapCostModCond ctx cond? s!"{oncePfx}, you may cast {spS}{fromS} by paying life equal to its mana value rather than paying its mana cost."
   else if !once && !yourTurn && fromZ?.isNone && notFrom?.isNone && nth?.isNone &&
-      caster == .you && az == #[.battlefield] && (match mod with | .alternativeCost _ => true | _ => false) then
+      caster == .you && az == #[.battlefield] && (match mod with | .alternativeCost _ _ => true | _ => false) then
     match mod with
-    | .alternativeCost cs =>
-      let spS :=
-        if pred == .all #[] || pred == .anyObject then "spells you cast"
-        else if pred == .isKind .permanentCard then "permanent spells you cast"
-        else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells you cast"
-      wrapCostModCond ctx cond? s!"You may {lowerFirstAscii cs.toNotation} rather than pay the mana cost for {spS}."
+    | .alternativeCost cs asFlash =>
+      if asFlash then
+        let spS :=
+          match pred with
+          | .all #[.hasType t, .stat .manaValue op rhs false] =>
+            let rhsS := toOracleStr rhs { ctx with capitalize := false }
+            let bS := match op with
+              | .le => s!"{rhsS} or less" | .ge => s!"{rhsS} or greater"
+              | .lt => s!"less than {rhsS}" | .gt => s!"greater than {rhsS}" | _ => rhsS
+            s!"{t.oracleWord} spells with mana value {bS}"
+          | .anyObject => "spells"
+          | _ => s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells"
+        let cLow := lowerFirstAscii cs.toNotation
+        let payS := if cLow.startsWith "pay " then s!"paying {(cLow.drop 4).copy}" else cLow
+        wrapCostModCond ctx cond? s!"You may cast {spS} by {payS} rather than paying their mana costs. If you cast a spell this way, you may cast it as though it had flash."
+      else
+        let spS :=
+          if pred == .all #[] || pred == .anyObject then "spells you cast"
+          else if pred == .isKind .permanentCard then "permanent spells you cast"
+          else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells you cast"
+        wrapCostModCond ctx cond? s!"You may {lowerFirstAscii cs.toNotation} rather than pay the mana cost for {spS}."
     | _ => ""
   else
   let dir := match mod with
     | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ _ | .reduceColorOrGeneric _ _ => "less"
     | .increaseGeneric _ | .increaseManaPerExtraTarget _ => "more"
     | .alternativeFree => "free"
-    | .alternativeCost _ => "alternative"
+    | .alternativeCost _ _ => "alternative"
   let (amtSym, whereClause) :=
     match mod with
     | .reduceGeneric (.const n) | .reduceGenericMin (.const n) _ | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
@@ -2274,7 +2324,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | .reduceGeneric v | .reduceGenericMin v _ | .increaseGeneric v =>
       ("{X}", s!", where X is {toOracleStr v { ctx with capitalize := false }}")
     | .alternativeFree => ("{0}", "")
-    | .alternativeCost cs => (cs.toNotation, "")
+    | .alternativeCost cs _ => (cs.toNotation, "")
   let whoS :=
     match caster with
     | { relation := .you, pred := .any } => "you cast"
@@ -2305,6 +2355,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, none, .hasSubtype .chosenOnSource =>
       if caster == PlayerFilter.any && fromZ?.isNone then ("Spells of the chosen type", false)
       else (s!"Spells of the chosen type {whoS}{fromZS}", false)
+    | none, none, .named .chosenOnSource =>
+      if caster == PlayerFilter.any && fromZ?.isNone then ("Spells with the chosen name", false)
+      else (s!"Spells {whoS}{fromZS} with the chosen name", false)
+    | none, none, .all #[.hasType .creature, .hasSubtype .chosenOnSource] =>
+      if caster == PlayerFilter.any && fromZ?.isNone then ("Creature spells of the chosen type", false)
+      else (s!"Creature spells {whoS}{fromZS} of the chosen type", false)
     | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
       (s!"Other {s} spells {whoS}{fromZS}", false)
     | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
@@ -2312,8 +2368,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
     | none, none, .hasColor (.literal c) => (s!"{c.englishName} spells {whoS}{fromZS}", false)
     | none, none, .colorCount .eq 0 => (s!"Colorless spells {whoS}{fromZS}", false)
+    | none, none, .all #[.colorCount .eq 0, .stat sk .ge (.const n) false] =>
+      (s!"Colorless spells {whoS}{fromZS} with {sk.oracleWord} {n} or greater", false)
     | none, none, .attachedTo .this false => ("Enchanted card", true)
-    | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}{fromZS}", false)
+    | none, none, .not (.hasType .creature) =>
+      if caster == PlayerFilter.any && fromZ?.isNone then ("Noncreature spells", false)
+      else (s!"Noncreature spells {whoS}{fromZS}", false)
     | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
       (s!"Instant and sorcery spells {whoS}{fromZS}", false)
     | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n) false] =>
@@ -2418,7 +2478,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | .alternativeFree =>
         if isSing then "may be activated without paying its activation cost."
         else "may be activated without paying their activation costs."
-      | .alternativeCost cs =>
+      | .alternativeCost cs _ =>
         s!"may be activated by paying {cs.toNotation}."
       | .increaseManaPerExtraTarget mc =>
         s!"{verb} {mc} more to activate for each target beyond the first."

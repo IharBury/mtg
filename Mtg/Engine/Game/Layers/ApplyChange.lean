@@ -75,11 +75,17 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       regularCombatPending := if sameShared then g.regularCombatPending else true
       extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false
       extraCombatUntapAllControlled := if sameShared then g.extraCombatUntapAllControlled else false
-      pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
+      pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[]
+      pendingExtraBeginningPhases := if sameShared then g.pendingExtraBeginningPhases else 0
+      inExtraBeginningPhase := if sameShared then g.inExtraBeginningPhase else false }
   if sameShared then g else g.clearSummoningSickFor player
 
 @[noinline] def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
-  if phase == .combat then
+  if phase == .beginning && g.pendingExtraBeginningPhases > 0 && (g.step != .untap || g.inExtraBeginningPhase) then
+    { g with
+      pendingExtraBeginningPhases := g.pendingExtraBeginningPhases - 1
+      inExtraBeginningPhase := true }
+  else if phase == .combat then
     if g.step.phase == .combat && g.additionalCombatPhases > 0 then
       let pred? := g.additionalCombatAttackerPreds.back?.join
       let remPreds :=
@@ -170,6 +176,8 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         extraCombatUntapAllControlled := false }
     else if phase == .postcombatMain && !g.regularCombatPending then
       { g with firstPostcombatMainEnded := true }
+    else if phase == .beginning && g.inExtraBeginningPhase && g.pendingExtraBeginningPhases == 0 then
+      { g with inExtraBeginningPhase := false }
     else g
   | _ => g
 
@@ -205,6 +213,8 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         { g with
           additionalCombatPhases := g.additionalCombatPhases + 1
           additionalCombatAttackerPreds := g.additionalCombatAttackerPreds.push attackerPred? }
+    else if phase == .beginning then
+      { g with pendingExtraBeginningPhases := g.pendingExtraBeginningPhases + 1 }
     else g
   | _ => g
 

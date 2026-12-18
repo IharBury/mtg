@@ -235,6 +235,23 @@ def isOneOrMore : CostPick → Bool
     | .returnToHand .oneOrMore _ | .unattach .oneOrMore _ _ => true
     | _ => false
 
+/-- Required minimum total mana value when `pick` is a CR 701.59 Collect Evidence exile cost. -/
+def collectEvidenceMinMv? : CostPick → Option Nat
+  | .custom (.exile (.totalManaValueAtLeast (.const n)) _ _ _) =>
+    some (if n > 0 then n.toNat else 0)
+  | _ => none
+
+/-- Required minimum distinct card types when `pick` is a distinct-card-types exile cost
+(e.g. Nethergoyf Escape). -/
+def distinctCardTypesMin? : CostPick → Option Nat
+  | .custom (.exile (.distinctCardTypesAtLeast n) _ _ _) => some n
+  | _ => none
+
+/-- Whether `pick` accepts a variable-sized subset of candidates (`.oneOrMore`, Collect Evidence,
+or distinct-card-types exile). -/
+def isVariableCount (p : CostPick) : Bool :=
+  p.isOneOrMore || p.collectEvidenceMinMv?.isSome || p.distinctCardTypesMin?.isSome
+
 end CostPick
 
 /-- Instantiate `chosenX` into a `CostItem`'s `.count` / `.blight` X-expressions (CR 107.3a / 601.2h / 602.2b). -/
@@ -293,7 +310,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.sacrifice _ (.filter _))
   | item@(.discard _ .hand)
   | item@(.discard _ (.matching _))
-  | item@(.exile _ _ (.filter _) false)
+  | item@(.exile _ _ (.filter _) _)
   | item@(.putOnLibrary _ _ (.filter _) _)
   | item@(.removeCounters (.count _) _ (.filter _))
   | item@(.removeCounters (.count _) none .self)
@@ -610,6 +627,8 @@ inductive BoolChoiceKind where
       (kind : String := "a card") (searchZones : Array ZoneKind := #[.library])
   /-- Pre-game opening-hand battlefield placement (does not push a `ContinuationFrame`). -/
   | beginOnBattlefield (ids : Array ObjectId)
+  /-- Pre-game opening-hand reveal that creates a first-upkeep delayed trigger (Devourer of Destiny). -/
+  | revealOpeningHandUpkeepLook (ids : Array ObjectId) (lookCount keepTopCount : Nat)
   /-- Explore (CR 701.44a): put revealed top card `cardId` into graveyard on accept. -/
   | exploreGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Gathering Stone: if you didn't put the looked-at card into hand, you may put it into graveyard. -/

@@ -73,6 +73,7 @@ def mapCostCountSpec (tr : AstTransform) : CostCountSpec → CostCountSpec
   | .totalPowerAtLeast n => .totalPowerAtLeast (tr.expr.mapValueExpr n)
   | .totalManaValueAtLeast n => .totalManaValueAtLeast (tr.expr.mapValueExpr n)
   | .totalManaSymbolsAtLeast col? n => .totalManaSymbolsAtLeast col? (tr.expr.mapValueExpr n)
+  | .distinctCardTypesAtLeast n => .distinctCardTypesAtLeast n
 
 def mapSelfOrFilter (tr : AstTransform) : SelfOrFilter → SelfOrFilter
   | .self => .self
@@ -153,6 +154,8 @@ def mapQualityFilter (tr : AstTransform) : QualityFilter → QualityFilter
   | .objectPred p => .objectPred (tr.expr.mapObjectPred p)
   | .multicolored => .multicolored
   | .eachOfItsColors => .eachOfItsColors
+  | .allColors => .allColors
+  | .activatedOrTriggeredAbilities => .activatedOrTriggeredAbilities
 
 def mapProtectionQuality (tr : AstTransform) : ProtectionQuality → ProtectionQuality
   | .color c => .color (tr.expr.mapColorRef c)
@@ -166,6 +169,7 @@ def mapProtectionQuality (tr : AstTransform) : ProtectionQuality → ProtectionQ
   | .notInCommanderIdentity => .notInCommanderIdentity
   | .opponents => .opponents
   | .colorOrColorlessFromStep v => .colorOrColorlessFromStep (tr.expr.onVar v)
+  | .spellsAndPermanentsCastThisTurn => .spellsAndPermanentsCastThisTurn
   | .any => .any
 
 def mapPlaytestParamKeyword (tr : AstTransform) : PlaytestParamKeyword → PlaytestParamKeyword
@@ -254,10 +258,12 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .scavenge c => .scavenge (tr.mapCostSpec c)
   | .offspring c => .offspring (tr.mapCostSpec c)
   | .reconfigure c => .reconfigure (tr.mapCostSpec c)
+  | .prototype mc p t => .prototype mc p t
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
   | .mobilizeX amt => .mobilizeX (tr.expr.mapValueExpr amt)
+  | .annihilatorX amt => .annihilatorX (tr.expr.mapValueExpr amt)
 
 -- Layer 2: Targeting
 
@@ -356,6 +362,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .controlLost (tr.expr.mapObjectPred subj) (tr.expr.mapPlayerFilter fc) (nc?.map tr.expr.mapPlayerFilter)
   | .putCounters putter? k? subj inclP =>
     .putCounters (putter?.map tr.expr.mapPlayerFilter) k? (tr.expr.mapObjectPred subj) inclP
+  | .getPlayerCounters who k => .getPlayerCounters (tr.expr.mapPlayerFilter who) k
   | .lastCounterRemoved k subj => .lastCounterRemoved k (tr.expr.mapObjectPred subj)
   | .championed subj byObj =>
     .championed (tr.expr.mapObjectPred subj) (tr.expr.mapObjectPred byObj)
@@ -515,19 +522,19 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe
   | .castAsThoughFlash w p ts nth no ec? =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no (ec?.map tr.mapCostSpec)
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
   | .spellCantBeCopied p? => .spellCantBeCopied (p?.map tr.expr.mapObjectPred)
   | .nextSpellCantBeCountered w p =>
     .nextSpellCantBeCountered (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
-  | .grantKeywordToSpells w p kw nextOnly nth? yourTurn msp? gayc =>
+  | .grantKeywordToSpells w p kw nextOnly nth? yourTurn msp? gayc fz? =>
     .grantKeywordToSpells (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
-      (tr.mapKeywordAbility kw) nextOnly nth? yourTurn msp? gayc
+      (tr.mapKeywordAbility kw) nextOnly nth? yourTurn msp? gayc fz?
   | .grantEscape w p cs =>
     .grantEscape (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantFlashback w p cs? =>
@@ -557,6 +564,7 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .cascadeMayPutLandTapped w => .cascadeMayPutLandTapped (tr.expr.mapPlayerFilter w)
   | .cantSpendManaToCast => .cantSpendManaToCast
   | .mulliganAction k => .mulliganAction k
+  | .mayRevealOpeningHandUpkeepLook l k => .mayRevealOpeningHandUpkeepLook l k
   | .lookAtOpponentsFaceDown w => .lookAtOpponentsFaceDown (tr.expr.mapPlayerFilter w)
 
 def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatRule
@@ -610,8 +618,9 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .assignCombatDamageByManaValue sc => .assignCombatDamageByManaValue (tr.expr.mapObjectFilter sc)
 
 def mapStaticTriggerRule (tr : AstTransform) : StaticTriggerRule → StaticTriggerRule
-  | .extraTrigger sc n ev? incEmb =>
+  | .extraTrigger sc n ev? incEmb spellPred? =>
     .extraTrigger (tr.expr.mapObjectFilter sc) n (ev?.map tr.expr.mapEventPattern) incEmb
+      (spellPred?.map tr.expr.mapObjectPred)
   | .suppressEnteringTriggers sc => .suppressEnteringTriggers (tr.expr.mapObjectFilter sc)
 
 def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
@@ -667,7 +676,7 @@ def mapCostModification (tr : AstTransform) : CostModification → CostModificat
   | .reduceColorOrGeneric c v => .reduceColorOrGeneric c (tr.expr.mapValueExpr v)
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
-  | .alternativeCost cs => .alternativeCost (tr.mapCostSpec cs)
+  | .alternativeCost cs asF => .alternativeCost (tr.mapCostSpec cs) asF
   | .increaseManaPerExtraTarget m => .increaseManaPerExtraTarget m
 
 def mapPlaytestRuleMod (tr : AstTransform) : PlaytestRuleMod → PlaytestRuleMod
@@ -723,9 +732,10 @@ def mapGrantPlayPermSpec (tr : AstTransform) (g : GrantPlayPermSpec) : GrantPlay
 
 def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedReturnSpec
   | .immediately tap u atk => .immediately tap (tr.mapDestOwnerSpec u) atk
-  | .atNextEndStep tap u tappedIf? enterCounters =>
+  | .atNextEndStep tap u tappedIf? enterCounters ifCtrl? =>
     .atNextEndStep tap (tr.mapDestOwnerSpec u) (tappedIf?.map tr.expr.mapObjectPred)
       (enterCounters.map fun (k, v) => (k, tr.expr.mapValueExpr v))
+      (ifCtrl?.map fun (k, v) => (k, tr.expr.mapValueExpr v))
   | .atNextEndStepUnlessPays cs tap u =>
     .atNextEndStepUnlessPays (tr.mapCostSpec cs) tap (tr.mapDestOwnerSpec u)
   | .returnThenExileAtEndStep tap u => .returnThenExileAtEndStep tap (tr.mapDestOwnerSpec u)
@@ -875,6 +885,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .changeRoomDoor o m => .changeRoomDoor (tr.expr.mapObjectExpr o) m
   | .revealAndMayTurnFaceUp o cco => .revealAndMayTurnFaceUp (tr.expr.mapObjectExpr o) cco
   | .removeAllCountersFromTarget slot => .removeAllCountersFromTarget slot
+  | .removeCountersFromTarget slot k? cnt => .removeCountersFromTarget slot k? (tr.mapExprCountRange cnt)
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
@@ -1046,6 +1057,9 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .exileAndCloakPile objs topCnt et =>
     .exileAndCloakPile (tr.expr.mapObjectExpr objs) (tr.expr.mapValueExpr topCnt) et
   | .selectiveObliteration => .selectiveObliteration
+  | .eachMayExileHandAndDraw cnt => .eachMayExileHandAndDraw (tr.expr.mapValueExpr cnt)
+  | .revealHandOrTopAndPut who pred =>
+    .revealHandOrTopAndPut (tr.expr.mapPlayerExpr who) (tr.expr.mapObjectPred pred)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1065,7 +1079,8 @@ def mapStackOp (tr : AstTransform) : StackOp → StackOp
       (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg (em?.map tr.mapEnterMods)
       (fOlt?.map tr.expr.mapObjectFilter) aa (grantKws.map tr.mapKeywordAbility)
       (fixedTgt?.map tr.expr.mapObjectExpr)
-  | .chooseNewTargets o opt => .chooseNewTargets (tr.expr.mapObjectExpr o) opt
+  | .chooseNewTargets o opt fixedTgt? =>
+    .chooseNewTargets (tr.expr.mapObjectExpr o) opt (fixedTgt?.map tr.expr.mapObjectExpr)
   | .mayCastOrPlay o p => .mayCastOrPlay (tr.expr.mapObjectExpr o) (tr.mapGrantPlayPermSpec p)
   | .setChosenX o v => .setChosenX (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr v)
   | .demonstrateCopy o => .demonstrateCopy (tr.expr.mapObjectExpr o)
@@ -1095,6 +1110,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .entersTappedAndAttacking sc => .entersTappedAndAttacking (tr.expr.mapObjectFilter sc)
   | .entersWithCounters subj k cnt add =>
     .entersWithCounters (tr.mapStaticSubject subj) k (tr.expr.mapValueExpr cnt) add
+  | .entersWithKeywords kws => .entersWithKeywords (kws.map tr.mapKeywordAbility)
+  | .asEntersChoosePtAndKeyword opts =>
+    .asEntersChoosePtAndKeyword (opts.map fun (p, t, kw) => (p, t, tr.mapKeywordAbility kw))
   | .saveFromDestroyRemoveCounters sc k =>
     .saveFromDestroyRemoveCounters (tr.expr.mapObjectFilter sc) k
   | .multiplyTokens w n d => .multiplyTokens (tr.expr.mapPlayerFilter w) n d

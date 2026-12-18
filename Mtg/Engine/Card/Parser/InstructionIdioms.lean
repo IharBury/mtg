@@ -641,20 +641,25 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               idx := idx + 2
             }
 
-  -- 2a0a1g3. `Entropic Battlecruiser`: `"Each opponent/player discards a card. Each opponent/player who can't <onFail>."`
+  -- 2a0a1g3. `Entropic Battlecruiser` / `Refurbished Familiar`: `"Each opponent/player discards a card. Each opponent/player who can't <onFail>."` / `"For each opponent/player who can't, <onFail>."`
   if sLow == "each opponent discards a card" || sLow == "each player discards a card" then
     let pf : PlayerFilter := if sLow.startsWith "each opponent" then .opponent else .any
     if h1 : idx + 1 < sents.size then
       let s1 := cleanClause sents[idx + 1]
       let s1Sl := LowerSlice.of s1
-      let onFailStr? : Option String :=
-        (s1Sl.dropPrefixLow? "each opponent who can't ").orElse fun _ =>
-        s1Sl.dropPrefixLow? "each player who can't "
+      let (onFailStr?, prependThatPlayer) : Option String × Bool :=
+        match (s1Sl.dropPrefixLow? "each opponent who can't ").orElse (fun _ => s1Sl.dropPrefixLow? "each player who can't ") with
+        | some r => (some r, true)
+        | none =>
+          match (s1Sl.dropPrefixLow? "for each opponent who can't, ").orElse (fun _ => s1Sl.dropPrefixLow? "for each player who can't, ") with
+          | some r => (some r, false)
+          | none => (none, true)
       if let some onFailStr := onFailStr? then
         let (vP, ctx1) := ctx.allocLoopVar
         let (vD, ctx2) := ctx1.allocVar
         let loopCtx : DiscourseCtx := { ctx2 with lastPlayer? := some (.stepPlayers vP) }
-        if let some (onFailI, _, ctx3) := parseSingleClause qp loopCtx ("that player " ++ onFailStr) then
+        let onFailClause := if prependThatPlayer then "that player " ++ onFailStr else onFailStr
+        if let some (onFailI, _, ctx3) := parseSingleClause qp loopCtx onFailClause then
           let discI := Instruction.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) .graveyard .discard
             { choice? := some { chooser := .player (.stepPlayers vP), count := .exact (.const 1) } }
           let body := Instruction.bind vD discI (.ifCond (.not (.stepSucceeded vD)) onFailI .noop)
@@ -895,8 +900,25 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                 idx := idx + 2
               }
 
-  -- 2a0a1n2. `Chandra, Flameshaper` (+2): `"Exile the top N cards of your library. Choose one. You may play that card this turn."`
+  -- 2a0a1n2. `Chandra, Flameshaper` (+2) / `Party Thrasher`: `"Exile the top N cards of your library[. Choose one. / , then choose one of them.] You may play that card ..."`
   if let some topRest := sl.dropPrefixLow? "exile the top " then
+    if let some (exPart, _) := splitFirstUnquotedCI? topRest ", then choose one of them" then
+      if let some nStr := (dropSuffixCI? exPart " cards of your library").orElse
+          (fun _ => dropSuffixCI? exPart " card of your library") then
+        if let some amt := parseValueWithCtx ctx nStr then
+          if h1 : idx + 1 < sents.size then
+            let s1 := cleanClause sents[idx + 1]
+            let (vEx, ctx1) := ctx.allocVar
+            let (vCh, ctx2) := ctx1.allocVar
+            if let some (_, gpp, ctx3) := parseGrantPlayPermClause? ctx2 s1 then
+              let exI : Instruction := .moveZone (.topOfLibrary .you amt) .exile .exile {}
+              let chI : Instruction := .player (.chooseObjects .you (.stepObjects vEx) (.exact (.const 1)))
+              let playI : Instruction := .stack (.mayCastOrPlay (.stepObjects vCh) gpp)
+              return some {
+                ctx := ctx3
+                steps := steps.push (some vEx, exI) |>.push (some vCh, chI) |>.push (none, playI)
+                idx := idx + 2
+              }
     if let some nStr := (dropSuffixCI? topRest " cards of your library").orElse
         (fun _ => dropSuffixCI? topRest " card of your library") then
       if let some amt := parseValueWithCtx ctx nStr then
@@ -1409,6 +1431,110 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             steps := steps.push (none, .forEach (.eachPlayer .any) vPl (.moveZone pool .graveyard .sacrifice { choice? := some ch }))
             idx := idx + 2
           }
+
+  -- 2a12b2. `Ajani, Nacatl Avenger` (-4): `"Each opponent/player chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest."`
+  if let some restCh := (sl.dropPrefixLow? "each opponent chooses ").orElse (fun _ => sl.dropPrefixLow? "each player chooses ") then
+    let pf : PlayerFilter := if sl.startsWithLow "each opponent " then .opponent else .any
+    if let some (typePart, _) := splitFirstUnquotedCI? restCh " from among the nonland permanents they control, then sacrifices the rest" then
+      let parts := splitTopLevelList typePart
+      let cts := parts.filterMap fun p =>
+        let pc := ((dropPrefixCI? (cleanClause p) "an ").orElse fun _ => dropPrefixCI? (cleanClause p) "a ") |>.getD (cleanClause p)
+        CardType.ofOracle? (lower pc)
+      if cts.size >= 2 && cts.size == parts.size then
+        let (vPl, ctx1) := ctx.allocLoopVar
+        let pool : ObjectExpr := .inZones .battlefield (.all #[.not (.hasType .land), .controlledBy (.ofExpr (.stepPlayers vPl))])
+        let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers vPl), count := .exact (.const 1), invertSelection := true, onePerType := cts }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .forEach (.eachPlayer pf) vPl (.moveZone pool .graveyard .sacrifice { choice? := some ch }))
+          idx := idx + 1
+        }
+
+  -- 2a12b3. `Eladamri, Korvecdal`: `"Reveal a card from your hand or the top card of your library. If you reveal a <pred> card this way, put it onto the battlefield."`
+  if sLow == "reveal a card from your hand or the top card of your library" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      if let some revRest := dropPrefixCI? s1 "if you reveal " then
+        if let some whatStr := dropSuffixCI? revRest " this way, put it onto the battlefield" then
+          if let some np := parseNounPhrase whatStr then
+            let pred := match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            return some {
+              st with
+              steps := steps.push (none, .player (.revealHandOrTopAndPut .you pred))
+              idx := idx + 2
+            }
+
+  -- 2a12b4. `Rosheen, Roaring Prophet`: `"Reveal any number of cards with {X} in their mana cost in your hand. Add {C}{C} for each card revealed this way. Spend this mana only on costs that contain {X}."`
+  if sLow == "reveal any number of cards with {x} in their mana cost in your hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1Low == "add {c}{c} for each card revealed this way" &&
+          s2Low == "spend this mana only on costs that contain {x}" then
+        let (vRev, ctx1) := ctx.allocVar
+        let revI : Instruction := .player (.reveal .you (.inZones (.handOf .you) (.isKind .hasXInManaCost)) (some .anyNumber))
+        let addI : Instruction := .player (.addMana .you {
+          spec := .sequence #[(.colorless, .binary .mul (.const 2) (.stepMetric .movedCount vRev))]
+          restriction := some .onlyForCostsWithX
+        })
+        return some {
+          ctx := ctx1
+          steps := steps.push (some vRev, revI) |>.push (none, addI)
+          idx := idx + 3
+        }
+
+  -- 2a12b5. `Kozilek, the Broken Reality`: `"<tgtPlayers> each manifest <N> cards from their hands. For each card manifested this way, you draw a card."`
+  if let some (whoStr, manTail) := sl.splitFirstLow? " each manifest " then
+    if let some cntStr0 := dropSuffixCI? manTail " from their hands" then
+      let cntStr := ((dropSuffixCI? cntStr0 " cards").orElse fun _ => dropSuffixCI? cntStr0 " card") |>.getD cntStr0
+      if let some cntVal := parseCountVal? cntStr then
+        if let some slot := parseTargetSlot whoStr then
+          let (slotIdx, ctx1) := ctx.pushTargetSlot slot
+          let (vP, ctx2) := ctx1.allocLoopVar
+          let manI : Instruction := .forEach (.eachPlayer { relation := .anyPlayer, pred := .matchesExpr (.target slotIdx) }) vP
+            (.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) (.battlefield (.player (.stepPlayers vP))) .put
+              { enterAsManifest := true, choice? := some { chooser := .player (.stepPlayers vP), count := .exact cntVal } })
+          let hasDrawFollow : Bool :=
+            match sents[idx + 1]? with
+            | some s1 =>
+              let s1Low := lower (cleanClause s1)
+              s1Low == "for each card manifested this way, you draw a card" || s1Low == "for each card manifested this way, draw a card"
+            | none => false
+          match hasDrawFollow with
+          | true =>
+            let (vMan, ctx3) := ctx2.allocVar
+            return some {
+              ctx := ctx3
+              steps := steps.push (some vMan, manI) |>.push (none, .player (.drawCards .you (.stepMetric .movedCount vMan)))
+              idx := idx + 2
+            }
+          | false =>
+            return some {
+              ctx := ctx2
+              steps := steps.push (none, manI)
+              idx := idx + 1
+            }
+
+  -- 2a12b6. `Suppression Ray` (round-trip): `"Choose up to that many ... Put <ctr> on each of them."`
+  if sl.startsWithLow "choose up to that many " && !sLow.contains "target" then
+    if h1 : idx + 1 < sents.size then
+      let s1Sl := LowerSlice.of (cleanClause sents[idx + 1])
+      if let some putTail := s1Sl.dropPrefixLow? "put " then
+        if let some ctrStr := (dropSuffixCI? putTail " on each of them").orElse (fun _ => dropSuffixCI? putTail " on them") then
+          if let some (k, v) := parseCounterSpec? ctrStr then
+            let poolObj : ObjectExpr :=
+              match ctx.lastActionVar? with
+              | some vPrev => .stepObjects vPrev
+              | none => .inZones .battlefield (.hasType .creature)
+            return some {
+              ctx
+              steps := steps.push (none, .permanent (.modifyCounters (.put k v false) poolObj
+                (some { chooser := .controller, count := .upTo .eventAmount })))
+              idx := idx + 2
+            }
 
   -- 2a12c. `Willie Lumpkin, Postman`: `"<A> and <who> may <B>. If they do, <C>."`
   if let some (lhsA, rhsMay) := sl.splitFirstLow? " and " then

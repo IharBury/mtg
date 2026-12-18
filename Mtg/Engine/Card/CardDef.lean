@@ -128,6 +128,10 @@ structure CardDef where
   staticAbilities : Array StaticAbility := #[]
   /-- Back face of a double-faced card (CR 712). -/
   otherFace : Option CardDef := none
+  /-- True when this double-faced card is a modal double-faced card (CR 712.3; stack/battlefield
+  characteristics CR 712.6e; casting or playing the back face CR 712.8b / 712.9; serialized with
+  `//MDFC//`). -/
+  isModalDfc : Bool := false
   /-- Secondary sub-faces such as Adventure (CR 716) and prepare spells (CR 723). -/
   subFaces : Array SubFace := #[]
   /-- Constructed-play deck-limit override (CR 100.2a). -/
@@ -163,6 +167,7 @@ def beqCardDef (a b : CardDef) : Bool :=
   a.staticAbilities == b.staticAbilities &&
   a.subFaces == b.subFaces &&
   a.deckLimitOverride == b.deckLimitOverride &&
+  a.isModalDfc == b.isModalDfc &&
   a.lkiColors? == b.lkiColors? &&
   match h : a.otherFace, b.otherFace with
   | none, none => true
@@ -381,6 +386,24 @@ def hasStorm (c : CardDef) : Bool :=
 /-- Printed Bestow `CostSpec`, if any (CR 702.103). -/
 def bestowCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .bestow cost => some cost | _ => none
+
+/-- Printed Prototype `(manaCost, power, toughness)` box, if any (CR 702.160 / 719). -/
+def prototypeSpec? (c : CardDef) : Option (ManaCost × Int × Int) :=
+  c.keywords.findSome? fun | .prototype mc p t => some (mc, p, t) | _ => none
+
+/-- True when `c` has a Prototype ability (CR 702.160 / 719). -/
+def hasPrototype (c : CardDef) : Bool :=
+  c.prototypeSpec?.isSome
+
+/-- Construct the prototyped copiable `CardDef` (CR 719.3b): replaces only `manaCost` (and thus
+derived color/mana value), `power`, and `toughness`, preserving name, types, subtypes, and
+abilities. -/
+def prototypedCardDef (c : CardDef) (mc : ManaCost) (p t : Int) : CardDef :=
+  { c with manaCost := mc, colorIndicator := none, power := some (.fixed p), toughness := some (.fixed t) }
+
+/-- True when `c` is a modal double-faced card whose back face is a land (CR 712.3 / 712.9). -/
+def hasModalLandBackFace (c : CardDef) : Bool :=
+  c.isModalDfc && c.otherFace.any (·.types.contains .land)
 
 /-- Printed Backup counts on `c`, preserving multiplicity (CR 702.165). -/
 def backupCounts (c : CardDef) : Array Nat :=

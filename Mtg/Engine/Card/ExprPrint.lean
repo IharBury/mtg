@@ -994,6 +994,12 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
       | pe => s!"{printPlayerExpr { ctx with capitalize := false } pe}'s"
     match cnt with
     | .const 1 => s!"the top card of {whoS} library"
+    | .binary .divCeil (.playerMetric .librarySize o2) (.const 2) =>
+      if o2 == owner then s!"the top half of {whoS} library, rounded up"
+      else s!"the top {printValueExpr { ctx with capitalize := false } cnt} cards of {whoS} library"
+    | .binary .divFloor (.playerMetric .librarySize o2) (.const 2) =>
+      if o2 == owner then s!"the top half of {whoS} library, rounded down"
+      else s!"the top {printValueExpr { ctx with capitalize := false } cnt} cards of {whoS} library"
     | _ => s!"the top {printValueExpr { ctx with capitalize := false } cnt} cards of {whoS} library"
   | .bottomOfLibrary owner cnt =>
     let whoS :=
@@ -1403,6 +1409,7 @@ where
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
+  | .wasKickedWith cost _ => s!"it was kicked with its {cost} kicker"
   | .giftPromised _ => "the gift was promised"
   | .impendingPaid _ => "its impending cost was paid"
   | .teamworkPaid _ => "its teamwork cost was paid"
@@ -1553,6 +1560,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
         else s!"there is {indefinite noun} {noun}"
   | .exists (.filter .attachedHost (.hasType .creature)) =>
     s!"{ctx.selfRef} is attached to a creature"
+  | .exists (.filter .attachedHost (.all #[.hasType .creature, .controlledBy { relation := .you, pred := .any }])) =>
+    s!"{ctx.selfRef} is attached to a creature you control"
   | .exists (.filter .attachedHost (.combatRole .attacking)) =>
     "equipped creature is attacking"
   | .exists (.filter .attachedHost (.not (.controlledBy .you))) =>
@@ -1588,6 +1597,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "it's attacking the player with the most life or tied for most life"
   | .exists (.filter .costPaidObjects .hasNonbasicLandType) =>
     "that land had a nonbasic land type"
+  | .exists (.filter .costPaidObjects .isModified) =>
+    "the sacrificed creature was modified"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
   | .forAll .this (.statParity .power .even) => s!"{ctx.selfRef}'s power is even"
@@ -1737,6 +1748,11 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     let zS1 := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     let zS2 := if yourZ2 then s!"your {z2.englishName}" else renderZonePhrase z2
     s!"it entered from {zS1} or was cast from {zS2}"
+  | .any #[.all #[.exists .triggerSubject, .forAll .triggerSubject (.history (.enteredFrom z yourZ))],
+           .castPred (.castFrom z2 .triggerSubject yourZ2)] =>
+    let zS1 := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+    let zS2 := if yourZ2 then s!"your {z2.englishName}" else renderZonePhrase z2
+    s!"it entered from {zS1} or you cast it from {zS2}"
   | .any #[.exists (.filter .triggerSubject (.history (.enteredFrom z yourZ))),
            .castPred (.castFrom z2 .triggerSubject yourZ2)] =>
     let zS1 := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
@@ -1784,6 +1800,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} isn't on the battlefield"
   | .not (.exists (.filter .attachedHost (.not (.controlledBy .you)))) =>
     "another player doesn't control enchanted permanent"
+  | .not (.castPred (.manaSpentMatches (.manaTypes ts) _)) =>
+    s!"{manaSymbolsText ts} wasn't spent to cast it"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"
 
 instance : ToOracle Condition where

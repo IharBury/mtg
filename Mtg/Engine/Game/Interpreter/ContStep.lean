@@ -1693,7 +1693,12 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         queue := #[onNo]; pc := 0
   | .payPlayerCountersStep payer kind minAmt onYes onNo cause chosenAmount? =>
     let amt := chosenAmount?.getD 0
-    if amt ≥ minAmt && (amt > 0 || minAmt == 0) && g.stillInGame payer && g.canPayPlayerCounters payer kind amt then
+    if amt == 0 && minAmt == 0 && g.stillInGame payer then
+      ctx := { ctx with lastKnownPower := some 0 }
+      g := g.logMsg s!"{g.playerName payer} pays 0 {kind.oracleName} counters"
+      if onNo != .noop then
+        queue := #[onNo]; pc := 0
+    else if amt ≥ minAmt && amt > 0 && g.stillInGame payer && g.canPayPlayerCounters payer kind amt then
       match g.payPlayerCountersCost payer kind amt (forObject := ctx.sourceId) (cause := some cause) with
       | .ok g1 =>
         g := g1
@@ -2537,6 +2542,160 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           let totalCopies := 1 + accepted
           let g1 := copySingleStackOrCard g ctx.controller spell totalCopies true cause
           (g1, { ctx, queue, pc, stack })
+  | .eachMayExileHandAndDrawStep order idx optIn drawCount cause answer? =>
+    match answer? with
+    | some ans =>
+      let optIn' :=
+        match order[idx]? with
+        | some p => if ans && g.stillInGame p then optIn.push p else optIn
+        | none => optIn
+      let stack' := stack.push (.ext (.eachMayExileHandAndDrawStep order (idx + 1) optIn' drawCount cause none))
+      (g, { ctx, queue, pc, stack := stack' })
+    | none =>
+      let nextP? : Option (Nat × PlayerId) := Id.run do
+        for k in [idx : order.size] do
+          if let some pid := order[k]? then
+            if g.stillInGame pid then
+              return some (k, pid)
+        return none
+      match nextP? with
+      | some (k, pid) =>
+        let g1 := g.beginResolutionChoice pid
+          (.chooseBool s!"exile your hand and draw {drawCount} card(s), or decline"
+            (defaultAns := .acceptForAgent) (kind := .interp))
+          s!"{g.playerName pid} may exile their hand and draw {drawCount} card(s)"
+        let stack' := stack.push (.ext (.eachMayExileHandAndDrawStep order k optIn drawCount cause none))
+        (g1, { ctx, queue, pc, stack := stack' })
+      | none =>
+        let optLiving := optIn.filter g.stillInGame
+        if optLiving.isEmpty then
+          let (g1, stack') := deliverStepOutcomeOverride g stack { objects := #[], players := #[], succeeded := false }
+          (g1, { ctx, queue, pc, stack := stack' })
+        else
+          let (g1, exiledIds) : Game × Array ObjectId := Id.run do
+            let mut cur := g
+            let mut exIds : Array ObjectId := #[]
+            let toExile : Array (PlayerId × Array ObjectId) := optLiving.map fun pid =>
+              (pid, cur.discardableHandIds pid)
+            let anyCards := toExile.any fun (_, ids) => !ids.isEmpty
+            if anyCards then
+              let (cur', moved) := cur.withBatchReturn (some cause) fun g0 => Id.run do
+                let mut gCur := g0
+                let mut accIds : Array ObjectId := #[]
+                for (pid, ids) in toExile do
+                  for cid in ids do
+                    let (gNext, newId) := gCur.move cid .exile none
+                      (verb := some .exile) (actor := some pid) (cause := some cause)
+                    gCur := gNext
+                    for movedObj in gCur.followMovedAllToZone cid (· == .exile) do
+                      if !accIds.contains movedObj.id then
+                        accIds := accIds.push movedObj.id
+                    let _ := newId
+                  if !ids.isEmpty then
+                    gCur := gCur.logMsg s!"{gCur.playerName pid} exiles their hand"
+                return (gCur, accIds)
+              cur := cur'
+              exIds := moved
+            return (cur, exIds)
+          let ov : StepOutcome := {
+            objects := exiledIds
+            players := optLiving
+            movedCount := exiledIds.size
+            succeeded := true
+          }
+          let (g2, stack') := deliverStepOutcomeOverride g1 stack ov
+          let stack'' :=
+            if drawCount > 0 then
+              stack'.push (.ext (.temptingOfferDrawLoop (optLiving.map (·, drawCount)) cause))
+            else stack'
+          (g2, { ctx, queue, pc, stack := stack'' })
+  | .revealHandOrTopStep who pred cause fromHand? chosenHandIds? =>
+    if !g.stillInGame who then
+      let (g1, stack') := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
+      (g1, { ctx, queue, pc, stack := stack' })
+    else
+      let env := interpEnv g ctx
+      let handIds := g.discardableHandIds who
+      let libTop? := (g.findPlayer? who).bind (·.library.back?)
+      let putIfMatches (g0 : Game) (cid : ObjectId) (fromDesc : String) : Game × Array InterpCont :=
+        match g0.findObject? cid with
+        | none =>
+          let (g1, st1) := deliverStepOutcomeOverride g0 stack { objects := #[], succeeded := false }
+          (g1, st1)
+        | some card =>
+          let cardName := g0.name card
+          let g1 := g0.logMsg s!"{g0.playerName who} reveals {cardName} from {fromDesc}"
+          if EvalExpr.evalObjectPred g1 env (.live card) pred then
+            let isLand := g1.isLand card
+            let (g2, _) := g1.putOntoBattlefield cid who (cause := some cause)
+            let g3 :=
+              if g2.sbaPaused || (match g2.pending with | .chooseReplacement .. => true | _ => false) then
+                g2.chainWork (.finishPostStep (.enteredBattlefieldSilent cid isLand none))
+              else
+                match g2.followMovedToZone? cid (· == .battlefield) with
+                | some entered =>
+                  let g2 := g2.logMsg s!"{g2.playerName who} puts {cardName} onto the battlefield"
+                  if isLand then g2.afterLandEnters entered else g2.afterPermanentEnters entered
+                | none => g2
+            let (g4, st1) := deliverStepOutcomeOverride g3 stack { objects := #[cid], movedCount := 1, succeeded := true }
+            (g4, st1)
+          else
+            let (g2, st1) := deliverStepOutcomeOverride g1 stack { objects := #[cid], movedCount := 0, succeeded := false }
+            (g2, st1)
+      match fromHand?, chosenHandIds? with
+      | none, _ =>
+        if handIds.isEmpty && libTop?.isNone then
+          let (g1, st1) := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
+          (g1, { ctx, queue, pc, stack := st1 })
+        else if handIds.isEmpty then
+          let stack' := stack.push (.ext (.revealHandOrTopStep who pred cause (some false) none))
+          (g, { ctx, queue, pc, stack := stack' })
+        else if libTop?.isNone then
+          let stack' := stack.push (.ext (.revealHandOrTopStep who pred cause (some true) none))
+          (g, { ctx, queue, pc, stack := stack' })
+        else
+          let g1 := g.beginResolutionChoice who
+            (.chooseBool "reveal a card from your hand (accept) or the top card of your library (decline)"
+              (defaultAns := .decline) (kind := .interp))
+            s!"{g.playerName who} chooses whether to reveal a card from hand or the top of their library"
+          let stack' := stack.push (.ext (.revealHandOrTopStep who pred cause none none))
+          (g1, { ctx, queue, pc, stack := stack' })
+      | some false, _ =>
+        match libTop? with
+        | some tid =>
+          let (g1, st1) := putIfMatches g tid "the top of their library"
+          (g1, { ctx, queue, pc, stack := st1 })
+        | none =>
+          let (g1, st1) := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
+          (g1, { ctx, queue, pc, stack := st1 })
+      | some true, none =>
+        if handIds.isEmpty then
+          let (g1, st1) := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
+          (g1, { ctx, queue, pc, stack := st1 })
+        else if h1 : handIds.size = 1 then
+          let (g1, st1) := putIfMatches g (handIds[0]'(by omega)) "their hand"
+          (g1, { ctx, queue, pc, stack := st1 })
+        else
+          let g1 := g.beginResolutionChoice who
+            (.chooseObjects {
+              candidates := handIds
+              prompt := "choose a card from your hand to reveal"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .hand
+            })
+            s!"{g.playerName who} chooses a card from their hand to reveal"
+          let stack' := stack.push (.ext (.revealHandOrTopStep who pred cause (some true) none))
+          (g1, { ctx, queue, pc, stack := stack' })
+      | some true, some picked =>
+        match picked[0]? with
+        | some cid =>
+          let (g1, st1) := putIfMatches g cid "their hand"
+          (g1, { ctx, queue, pc, stack := st1 })
+        | none =>
+          let (g1, st1) := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
+          (g1, { ctx, queue, pc, stack := st1 })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

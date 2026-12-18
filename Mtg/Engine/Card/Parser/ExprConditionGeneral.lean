@@ -177,6 +177,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
     ("this permanent is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
     ("this permanent is attached to a creature", .exists (.filter .attachedHost (.hasType .creature))),
+    ("this permanent is attached to a creature you control", .exists (.filter .attachedHost (.all #[.hasType .creature, .controlledBy .you]))),
     ("this equipment is attached to a creature", .exists (.filter .attachedHost (.hasType .creature))),
     ("it's attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this creature is attacking", .exists (.filter .this (.combatRole .attacking))),
@@ -505,6 +506,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("another player spent mana to cast it", .castPred (.manaSpentMatches .byAnotherPlayer .this)),
     ("another player spent mana to cast this spell", .castPred (.manaSpentMatches .byAnotherPlayer .this)),
     ("this spell has {x} in its mana cost", .castPred (.hasXInManaCost .this)),
+    ("a card is exiled with this land", .exists (.linkedExile .this)),
+    ("a card is exiled with this permanent", .exists (.linkedExile .this)),
+    ("a card is exiled with it", .exists (.linkedExile .this)),
+    ("the modified creature was sacrificed", .exists (.filter .costPaidObjects .isModified)),
+    ("the sacrificed creature was modified", .exists (.filter .costPaidObjects .isModified)),
     ("this optional effect hasn't been used this turn", .not (.turnHistory (.nthResolutionThisTurn 1))),
     ("this is the first time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 1)),
     ("this is the second time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 2)),
@@ -688,7 +694,63 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       | some (.step st) => return some (.duringStep st)
       | some (.phase ph) => return some (.duringPhase ph)
       | none => pure ()
-  -- Cast context (`<color> mana was spent to cast this spell`, `{W}{W} was spent to cast it`, `cast from <zone>`).
+  -- Cast context (`<color> mana was spent to cast this spell`, `{W}{W} was spent to cast it`, `{C} wasn't spent to cast it`, `kicked with its {cost} kicker`, `cast from <zone>`).
+  if let some pre := (sl.dropPrefixLow? "it was kicked with its ").orElse
+      (fun _ => sl.dropPrefixLow? "this spell was kicked with its ") then
+    if let some mcStr := dropSuffixCI? pre " kicker" then
+      let mcClean := mcStr.trimAscii.copy
+      if mcClean.startsWith "{" && mcClean.endsWith "}" then
+        -- Parse concrete mana cost without importing CostGrammar (ExprConditionGeneral is below CostGrammar).
+        let rec parseSimpleMc (left : String) (acc : Array ManaSymbol) : Option ManaCost :=
+          if left.isEmpty then if acc.isEmpty then none else some { symbols := acc }
+          else if !left.startsWith "{" then none
+          else
+            match (left.drop 1).copy.splitOn "}" with
+            | head :: rest =>
+              let sym := head.trimAscii.copy.map Char.toUpper
+              let after := (String.intercalate "}" rest).trimAscii.copy
+              let s? : Option ManaSymbol :=
+                match sym with
+                | "W" => some (.colored .white) | "U" => some (.colored .blue)
+                | "B" => some (.colored .black) | "R" => some (.colored .red)
+                | "G" => some (.colored .green) | "C" => some .colorless
+                | "X" => some .x | "S" => some .snow
+                | _ => if !sym.isEmpty && sym.all Char.isDigit then sym.toNat?.map .generic else none
+              match s? with
+              | some ms => if after.length < left.length then parseSimpleMc after (acc.push ms) else none
+              | none => none
+            | [] => none
+        termination_by left.length
+        if let some mc := parseSimpleMc mcClean #[] then
+          return some (.castPred (.wasKickedWith mc .this))
+  if let some pre := (sl.dropPrefixLow? "you've paid or lost ").orElse
+      (fun _ => sl.dropPrefixLow? "you paid or lost ") then
+    if let some nStr := dropSuffixCI? pre " or more {e} this turn" then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .ge (.playerMetric (.countersLostThisTurn .energy) .you) (.const (Int.ofNat n)))
+  if let some pre := (sl.dropSuffixLow? " wasn't spent to cast it").orElse
+      (fun _ => sl.dropSuffixLow? " wasn't spent to cast this spell") then
+    let preTrim := pre.trimAscii.copy
+    if preTrim.startsWith "{" && preTrim.endsWith "}" then
+      let mut left := preTrim
+      let mut mts : Array ManaType := #[]
+      let mut ok := true
+      while !left.isEmpty && ok do
+        if !left.startsWith "{" then ok := false
+        else
+          match (left.drop 1).copy.splitOn "}" with
+          | head :: rest =>
+            let mt? : Option ManaType :=
+              match head.trimAscii.copy.map Char.toUpper with
+              | "W" => some (.colored .white) | "U" => some (.colored .blue)
+              | "B" => some (.colored .black) | "R" => some (.colored .red)
+              | "G" => some (.colored .green) | "C" => some .colorless | _ => none
+            match mt? with
+            | some mt => mts := mts.push mt; left := (String.intercalate "}" rest).trimAscii.copy
+            | none => ok := false
+          | [] => ok := false
+      if ok && !mts.isEmpty then
+        return some (.not (.castPred (.manaSpentMatches (.manaTypes mts) .this)))
   if let some pre := (sl.dropSuffixLow? " was spent to cast it").orElse
       (fun _ => sl.dropSuffixLow? " was spent to cast this spell") then
     let preTrim := pre.trimAscii.copy
@@ -719,6 +781,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           | [] => ok := false
       if ok && !mts.isEmpty then
         return some (.castPred (.manaSpentMatches (.manaTypes mts) .this))
+  if let some pre := (sl.dropSuffixLow? " {e} was paid this way").orElse
+      (fun _ => sl.dropSuffixLow? " {e} were paid this way") then
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op .eventAmount v)
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
     if let some c := parseColorWord? pre then
       return some (.castPred (.manaSpentMatches (.ofColor c) .this))
@@ -750,6 +816,25 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         .exists (.filter .triggerSubject (.history (.enteredFrom z yourZ))),
         .castPred (.castFrom z .triggerSubject yourZ)
       ])
+  -- Grist, Voracious Larva (`"it entered from your graveyard or you cast it from your graveyard"`):
+  if let some zStr0 := sl.dropPrefixLow? "it entered from " then
+    if let some (z1Raw, z2Raw) := (splitFirstCI? zStr0 " or you cast it from ").orElse
+        (fun _ => splitFirstCI? zStr0 " or was cast from ") then
+      let parseZ (raw : String) : Option (ZoneKind × Bool) :=
+        let (zs, yz) :=
+          match dropPrefixCI? raw "your " with
+          | some r => (r, true)
+          | none =>
+            ((dropPrefixCI? raw "a ").orElse (fun _ =>
+             (dropPrefixCI? raw "an ").orElse (fun _ =>
+             dropPrefixCI? raw "the ")) |>.getD raw, false)
+        (parseZoneKind? zs).map (·, yz)
+      if let (some (z1, yz1), some (z2, yz2)) := (parseZ z1Raw, parseZ z2Raw) then
+        if (lower zStr0).contains " or you cast it from " then
+          return some (.any #[
+            .exists (.filter .triggerSubject (.history (.enteredFrom z1 yz1))),
+            .castPred (.castFrom z2 .triggerSubject yz2)
+          ])
   if let some zStr0 := (sl.dropPrefixLow? "it entered from ").orElse
       (fun _ => (sl.dropPrefixLow? "this permanent entered from ").orElse
       (fun _ => sl.dropPrefixLow? "this creature entered from ")) then

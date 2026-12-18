@@ -1322,6 +1322,27 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         let shLow := lower subjHead
         if isSelfObjectPhrase subjHead || shLow == "it" || shLow == "he" || shLow == "she" || shLow == "they" then
           if let some cond := parseStaticCondition? condStr cardName then
+            -- Voidpouncer: `"If this creature was kicked, it enters with two +1/+1 counters and a trample counter on it and with haste."`
+            if let some (ctrAll, kwTail) := splitFirstCI? afterWith0 " and with " then
+              let ctrClean := (dropSuffixCI? ctrAll " on it").orElse
+                (fun _ => (dropSuffixCI? ctrAll " on him").orElse
+                  (fun _ => dropSuffixCI? ctrAll " on her")) |>.getD ctrAll
+              let ctrSegs := (ctrClean.splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+              let kwSegs := (kwTail.splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+              let mut specs : Array StaticReplacementSpec := #[]
+              let mut ok := !ctrSegs.isEmpty && !kwSegs.isEmpty
+              for cs in ctrSegs do
+                match parseFlexCounterCount? cs with
+                | some (v, some k) => specs := specs.push (.entersWithCounters .self k v false)
+                | _ => ok := false
+              let mut kws : Array KeywordAbility := #[]
+              for ks in kwSegs do
+                match KeywordAbility.ofSimpleName? ks with
+                | some kw => kws := kws.push kw
+                | none => ok := false
+              if ok && !kws.isEmpty then
+                specs := specs.push (.entersWithKeywords kws)
+                return some #[.replacement (some cond) (.all specs)]
             let (afterWith, whereX?) : String × Option ValueExpr :=
               match splitFirstCI? afterWith0 ", where x is " with
               | some (a, b) => (a, parseValueExpr b)
@@ -1389,11 +1410,22 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         match splitFirstCI? afterWith " for each " with
         | some (a, b) => (a, some b)
         | none => (afterWith, none)
-      let trimmed := (dropSuffixCI? ctrBase0 " on it").orElse
+      let trimmed0 := (dropSuffixCI? ctrBase0 " on it").orElse
         (fun _ => (dropSuffixCI? ctrBase0 " on him").orElse
           (fun _ => dropSuffixCI? ctrBase0 " on her")) |>.getD ctrBase0
+      let isAddSelf := (lower trimmed0).contains "additional "
+      let trimmed := (dropPrefixCI? trimmed0 "an additional ").map ("a " ++ ·)
+        |>.orElse (fun _ =>
+          match splitFirstCI? trimmed0 " additional " with
+          | some (nStr, rest) => some (nStr ++ " " ++ rest)
+          | none => none)
+        |>.getD trimmed0
       if let some (cntVal0, some kind) := parseFlexCounterCount? trimmed then
         let cntVal := match whereX?, cntVal0 with | some wv, .chosenX => wv | _, v => v
+        let mkSelfRepl (v : ValueExpr) : StaticAbility :=
+          match enterCond? with
+          | some cond => .replacement (some cond) (.entersWithCounters .self kind v isAddSelf)
+          | none => .replacement none (.entersWithCounters .self kind v isAddSelf)
         match cntVal, perEach? with
         | .const n, some eachStr =>
           let val? := (parseValueExpr eachStr).orElse
@@ -1401,8 +1433,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
               (fun _ => parseValueExpr ("the number of " ++ eachStr)))
           if let some v := val? then
             let total := if n == 1 then v else .binary .mul (.const n) v
-            return some (pushExtra (wrapWithCond kind total))
-        | v, none => return some (pushExtra (wrapWithCond kind v))
+            return some (pushExtra (mkSelfRepl total))
+        | v, none => return some (pushExtra (mkSelfRepl v))
         | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "the first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw " then
     if let some nStr := dropSuffixCI? rest " cards instead" then
@@ -1466,7 +1498,7 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       return some #[StaticAbility.asEntersChooseCardType]
     if sl.endsWithLow "choose a nonland card name" then
       return some #[StaticAbility.asEntersChooseNonlandCardName]
-    if sl.endsWithLow "choose any card name" then
+    if sl.endsWithLow "choose any card name" || sl.endsWithLow "choose a card name" then
       return some #[.replacement none (.asEntersChoose (.anyCardName false))]
     if sl.endsWithLow "choose an opponent" then
       return some #[.replacement none (.asEntersChoose .opponent)]
@@ -1497,6 +1529,26 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
           CardSubtype.ofOracle? pc'
         if subs.size == parts.size then
           return some #[.replacement none (.asEntersChoose (.creatureTypeOf subs))]
+  if sl.startsWithLow "as " && selfLow.contains " enters, it becomes your choice of " then
+    if let some (_, optsStr) := sl.splitFirstLow? " enters, it becomes your choice of " false then
+      let segs := splitTopLevelList optsStr
+      if segs.size ≥ 2 then
+        let mut opts : Array (Int × Int × KeywordAbility) := #[]
+        let mut ok := true
+        for seg0 in segs do
+          let seg := (dropPrefixCI? (cleanClause seg0) "or ").getD (cleanClause seg0)
+          let seg := ((dropPrefixCI? seg "a ").orElse fun _ => dropPrefixCI? seg "an ").getD seg
+          match splitFirstCI? seg " creature with " with
+          | some (ptStr, kwStr) =>
+            match (ptStr.trimAscii.copy.replace " " "").splitOn "/", KeywordAbility.ofSimpleName? (cleanClause kwStr) with
+            | [pS, tS], some kw =>
+              match pS.toInt?, tS.toInt? with
+              | some p, some t => opts := opts.push (p, t, kw)
+              | _, _ => ok := false
+            | _, _ => ok := false
+          | none => ok := false
+        if ok && opts.size ≥ 2 then
+          return some #[.replacement none (.asEntersChoosePtAndKeyword opts)]
   if sl.startsWithLow "as " &&
       (selfLow.contains " enters, you may exile a creature card from your graveyard or hand" ||
        selfLow.contains " enters, you may exile a creature card from your graveyard or your hand") &&

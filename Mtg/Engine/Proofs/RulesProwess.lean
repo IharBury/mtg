@@ -864,10 +864,11 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem_pr (g : Game) (controller : 
     (source : GameObject) (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 :=
   TriggerCombatShared.extraTriggerCopies_nonBattlefield_nonEmblem g controller source
-    causeEv? matchedPat? hnotBf hnotEmb
+    causeEv? matchedPat? hnotBf hnotEmb hnotSpell
 
 /-- CR 603.2d / CR 702.108a: An attack-trigger-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.attackedWith pred minCount thisCombatOnly)) incEmb)`)

@@ -50,6 +50,7 @@ inductive ObjectChange where
   | removedCleaveBrackets (v : Array Nat)
   | bandingGroup (v : Option Nat)
   | printed (v : CardDef)
+  | unprototypedCard (v : Option CardDef)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -95,7 +96,10 @@ inductive ProposalChange where
   | escalateTapIds (ids : Array ObjectId)
   | kicked (v : Bool)
   | kickerAnnounced (v : Bool)
+  | kickerNextIdx (n : Nat)
+  | kickedCosts (cs : Array ManaCost)
   | timesKicked (n : Nat)
+  | asPrototyped (v : Bool)
   | timesSquad (n : Nat)
   | squadAnnounced (v : Bool)
   | timesReplicate (n : Nat)
@@ -251,6 +255,10 @@ inductive ReplacementKind where
   | asEntersChooseAnchor (object : ObjectId) (anchor : String)
   /-- CR 616.1e / 614.1c / 614.12: Choose number `n` as `object` enters. -/
   | asEntersChooseNumber (object : ObjectId) (n : Int)
+  /-- CR 616.1e / 614.1c: Permanent enters with `kws` (e.g. Voidpouncer kicked). -/
+  | entersWithKeywords (object : ObjectId) (kws : Array KeywordAbility)
+  /-- CR 616.1e / 614.1c: Corrupted Shapeshifter enters as chosen `power`/`toughness` with `kw`. -/
+  | asEntersChoosePtAndKeyword (object : ObjectId) (power toughness : Int) (kw : KeywordAbility)
   /-- CR 616.1e / 614.1c: Causes `object` to enter untapped. -/
   | entersUntapped (object : Option ObjectId)
   /-- CR 616.1e / 614.1c / 508.4: Causes `object` to enter tapped and attacking `target?`. -/
@@ -1088,6 +1096,7 @@ deriving DecidableEq, Inhabited, BEq
 /-- An additional or alternative cost choice recorded during announcement (CR 601.2b). -/
 inductive AdditionalCostChoice where
   | kicker
+  | kickerCost (cost : ManaCost)
   | multikicker (times : Nat)
   | squad (times : Nat)
   | offspring (times : Nat) (origin : OffspringOrigin)

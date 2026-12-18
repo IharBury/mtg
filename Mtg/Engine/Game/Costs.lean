@@ -165,7 +165,7 @@ def foldSelfSpellCostMods (g : Game) (selfEnv : EvalEnv)
             if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds)
             else (inc, red, mreds, cmreds)
           else (inc, red, mreds, cmreds)
-        | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds)
+        | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds)
       else (inc, red, mreds, cmreds)
     | _ => (inc, red, mreds, cmreds)) (0, 0, (#[] : Array ManaCost), (#[] : Array ManaCost))
 
@@ -239,7 +239,7 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
                 if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds, omni)
                 else (inc, red, mreds, cmreds, omni)
               else (inc, red, mreds, cmreds, omni)
-            | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds, omni)
+            | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds, omni)
           else (inc, red, mreds, cmreds, omni)
         | _ =>
           if checkOmnipresent && !omni && isBfOrEmblem then

@@ -137,7 +137,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           break
     if let some endK := insteadIdx? then
       if let some (condStr, firstThen) := splitFirstUnquotedCI? ifRest ", " then
-        if let some cond := parseInstrCondition? condStr cardName (some ctx) then
+        let condCtx :=
+          if steps.size >= 1 && (steps.back?.bind Prod.fst) == ctx.lastActionVar? then
+            { ctx with lastActionVar? := none }
+          else ctx
+        if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
           let mut thenSents : Array String := #[]
           if endK == idx then
             thenSents := #[(dropSuffixCI? firstThen " instead").getD firstThen]
@@ -234,10 +238,15 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                         | _ => pure ()
                     return found
                 else none
+              let bodyCtx : DiscourseCtx :=
+                let subj? := match cond with
+                  | .exists (.filter .costPaidObjects _) => some .costPaidObjects
+                  | _ => ctx.lastSubject?
+                { ctx with lastActionVar? := chosenTypeVar?, lastSubject? := subj? }
               if thenSents.size == 1 && !(lower thenJoined).contains "target" then
-                (parseSingleClause qp { ctx with lastActionVar? := chosenTypeVar? } thenJoined).map fun (i, _, _) => (i, .none)
+                (parseSingleClause qp bodyCtx thenJoined).map fun (i, _, _) => (i, .none)
               else
-                (recParse thenJoined { cardName, isTrigger := opts.isTrigger, initLastActionVar? := chosenTypeVar? }).map fun e => (e.body, e.targets)
+                (recParse thenJoined { cardName, isTrigger := opts.isTrigger, initLastActionVar? := chosenTypeVar?, initLastSubject? := bodyCtx.lastSubject? }).map fun e => (e.body, e.targets)
           if let some (altBody, altTargets) := altBodyAndTargets? then
             let (steps', ctx') := applyInsteadStep cond altBody altTargets steps ctx
             return some { ctx := ctx', steps := steps', idx := endK + 1 }
@@ -331,6 +340,93 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     let mut extraConsumed : Nat := 0
     let fLow := lower followStr
     let mbLow := lower mayBody
+    -- `Springheart Nantuko`: `"you may pay <cost> if <cond>. If you do, <onYes>. If you didn't [create a token this way], <onNo>."`
+    if let some (payPre, ifCondStr) := splitFirstUnquotedCI? mayBody0 " if " then
+      let (_, _, condCost?) := parseMayUpToCost cardName payPre
+      if let some cost0 := condCost? then
+        if let some cond := parseInstrCondition? ifCondStr cardName (some ctx) then
+          let yesCtx : DiscourseCtx :=
+            match cond with
+            | .exists (.filter .attachedHost _) => { ctx with lastSubject? := some .attachedHost }
+            | _ => ctx
+          if let some (onYesI, _, ctxYes) := parseSingleClause qp yesCtx followStr then
+            let mut onNoI : Instruction := .noop
+            let mut ctxEnd := ctxYes
+            let mut cons := 2
+            if h2 : idx + 2 < sents.size then
+              let s2Clean := cleanClause sents[idx + 2]
+              let s2Sl := LowerSlice.of s2Clean
+              let elseTail? :=
+                (s2Sl.dropPrefixLow? "if you didn't create a token this way, ").orElse fun _ =>
+                (s2Sl.dropPrefixLow? "if you didn't, ").orElse fun _ =>
+                (s2Sl.dropPrefixLow? "if you don't, ").orElse fun _ =>
+                s2Sl.dropPrefixLow? "otherwise, "
+              if let some elseStr := elseTail? then
+                if let some (ei, _, ctxE) := parseSingleClause qp ctxYes elseStr then
+                  onNoI := ei; ctxEnd := ctxE; cons := 3
+            return some {
+              ctx := ctxEnd
+              steps := steps.push (none, .ifCond cond (.optional .you (some cost0) onYesI onNoI maxTimes) onNoI)
+              idx := idx + cons
+            }
+    -- `Party Thrasher`: `"you may discard a card. If you do, exile the top N cards of your library, then choose one of them. You may play that card this turn."`
+    if let some cost0 := parsedCost? then
+      let partyThrasherAmt? : Option ValueExpr :=
+        match splitFirstUnquotedCI? followStr ", then choose one of them" with
+        | some (exPart, chTail) =>
+          if chTail.isEmpty then
+            match dropPrefixCI? exPart "exile the top " with
+            | some topRest =>
+              match (dropSuffixCI? topRest " cards of your library").orElse (fun _ => dropSuffixCI? topRest " card of your library") with
+              | some nStr => parseValueWithCtx ctx nStr
+              | none => none
+            | none => none
+          else none
+        | none =>
+          match splitFirstUnquotedCI? followStr ", then choose a card exiled this way" with
+          | some (exPart, chTail) =>
+            if chTail.isEmpty then
+              match dropPrefixCI? exPart "exile a number of cards from the top of your library equal to " with
+              | some nStr => parseValueWithCtx ctx nStr
+              | none => none
+            else none
+          | none => none
+      if let some amt := partyThrasherAmt? then
+        if h2 : idx + 2 < sents.size then
+          let s2 := cleanClause sents[idx + 2]
+          let (vEx, ctx1) := ctx.allocVar
+          let (vCh, ctx2) := ctx1.allocVar
+          if let some (_, gpp, ctx3) := parseGrantPlayPermClause? ctx2 s2 then
+            let exI : Instruction := .moveZone (.topOfLibrary .you amt) .exile .exile {}
+            let chI : Instruction := .player (.chooseObjects .you (.stepObjects vEx) (.exact (.const 1)))
+            let playI : Instruction := .stack (.mayCastOrPlay (.stepObjects vCh) gpp)
+            let body := Instruction.bind vEx exI (.bind vCh chI playI)
+            return some {
+              ctx := ctx3
+              steps := steps.push (none, .optional .you (some cost0) body .noop maxTimes)
+              idx := idx + 3
+            }
+    -- `Suppression Ray`: `"You may pay any amount of {E}. If you do, choose up to that many <X>. Put <ctr> on each of them."`
+    if let some cost0 := parsedCost? then
+      if fLow.startsWith "choose up to that many " && !fLow.contains "target" then
+        if h2 : idx + 2 < sents.size then
+          let s2Clean := cleanClause sents[idx + 2]
+          let s2Sl := LowerSlice.of s2Clean
+          if let some putTail := s2Sl.dropPrefixLow? "put " then
+            if let some ctrStr := (dropSuffixCI? putTail " on each of them").orElse
+                (fun _ => dropSuffixCI? putTail " on them") then
+              if let some (k, v) := parseCounterSpec? ctrStr then
+                let poolObj : ObjectExpr :=
+                  match ctx.lastActionVar? with
+                  | some vPrev => .stepObjects vPrev
+                  | none => .inZones .battlefield (.hasType .creature)
+                let putI : Instruction := .permanent (.modifyCounters (.put k v false) poolObj
+                  (some { chooser := .controller, count := .upTo .eventAmount }))
+                return some {
+                  ctx
+                  steps := steps.push (none, .optional .you (some cost0) putI .noop maxTimes)
+                  idx := idx + 3
+                }
     -- `"You may look at the top X cards of your library... If you do, put one of those cards ..."` (`Cream of the Crop`)
     if (mbLow.startsWith "look at " || mbLow.startsWith "reveal ") && fLow.startsWith "put " then
       let fakeSents : Array String := #[mayBody, followStr] ++ sents.extract (idx + 2) sents.size
@@ -508,6 +604,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         let s2Low := lower s2Clean
         if s2Low.startsWith "if excess damage " || s2Low.startsWith "if the excess damage " ||
             s2Low.startsWith "that creature " || s2Low.startsWith "that permanent " ||
+            s2Low.startsWith "it becomes " ||
             s2Low.startsWith "that card " || s2Low.startsWith "if that creature " ||
             s2Low.startsWith "if that permanent " || s2Low.startsWith "if it would leave the battlefield" ||
             s2Low.startsWith "return it to the battlefield" || s2Low.startsWith "return it onto the battlefield" ||
@@ -552,15 +649,16 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       } then
         let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
         return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
-  else if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then
-    if let some (actInstr, _, ctx1) := parseSingleClause qp ctx mayBody then
-      if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx1 elseStr then
-        let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
-        return some { ctx := ctxA, steps := steps.push (v?, .optional .you none actInstr elseInstr maxTimes), idx := idx + 2 }
-    if let some cost0 := parsedCost? then
-      if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx elseStr then
-        let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
-        return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost0) .noop elseInstr maxTimes), idx := idx + 2 }
+  else if !(lower mayBody).contains " if " then
+    if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then
+      if let some (actInstr, _, ctx1) := parseSingleClause qp ctx mayBody then
+        if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx1 elseStr then
+          let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
+          return some { ctx := ctxA, steps := steps.push (v?, .optional .you none actInstr elseInstr maxTimes), idx := idx + 2 }
+      if let some cost0 := parsedCost? then
+        if let some (elseInstr, eb, ctx2) := parseSingleClause qp ctx elseStr then
+          let (v?, ctxA) := if eb then let (v, c) := ctx2.allocVar; (some v, c) else (none, ctx2)
+          return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost0) .noop elseInstr maxTimes), idx := idx + 2 }
   return none
 
 @[noinline] private def tryParseOtherMayPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
@@ -723,7 +821,14 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         | some (_, perm, _) => perm.condition?.isSome && !perm.castNow
         | none => false
       if lower condPart != "able" && !isCondGrantPlay then
-        if let some (tInstr, bT, ctx1) := parseSingleClause qp ctx thenPart then
+        if let some (tInstr, bT, ctx1Raw) := parseSingleClause qp ctx thenPart then
+          let ctx1 : DiscourseCtx :=
+            match tInstr with
+            | .optional .you none (.moveZone (.linkedExile .this) ..) .noop _ =>
+              { ctx1Raw with lastSubject? := some (.linkedExile .this) }
+            | .moveZone (.linkedExile .this) .. =>
+              { ctx1Raw with lastSubject? := some (.linkedExile .this) }
+            | _ => ctx1Raw
           if let some cond := parseInstrCondition? condPart cardName (some ctx1) then
             let mut eInstr : Instruction := .noop
             let mut ctxOut := ctx1
@@ -732,6 +837,10 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
               let nxtClean := cleanClause sents[idx + 1]
               let elseStr? : Option String :=
                 (dropPrefixCI? nxtClean "otherwise, ").orElse fun _ =>
+                (dropPrefixCI? nxtClean "if you don't put it onto the battlefield, ").orElse fun _ =>
+                (if (match tInstr with | .optional .you none _ .noop _ => true | _ => false) then
+                   dropPrefixCI? nxtClean "if you don't, "
+                 else none).orElse fun _ =>
                   match cond with
                   | .exists (.filter _ (.controlledBy .you)) =>
                     (dropPrefixCI? nxtClean "if you don't control it, ").orElse fun _ =>
@@ -785,7 +894,17 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
                     if let some (ei, _, ctx2) := parseSingleClause qp ctx1 elseStr then
                       eInstr := ei; ctxOut := ctx2; consumed := 2
             let (v?, ctxA) := if bT then let (v, c) := ctxOut.allocVar; (some v, c) else (none, ctxOut)
-            return some { ctx := ctxA, steps := steps.push (v?, .ifCond cond tInstr eInstr), idx := idx + consumed }
+            let ifInstr : Instruction :=
+              match tInstr with
+              | .optional .you none inner .noop m =>
+                if eInstr != .noop &&
+                    (sents[idx + 1]?.any fun s =>
+                      let sl1 := lower (cleanClause s)
+                      sl1.startsWith "if you don't put it onto the battlefield, " || sl1.startsWith "if you don't, ") then
+                  .ifCond cond (.optional .you none inner eInstr m) eInstr
+                else .ifCond cond tInstr eInstr
+              | _ => .ifCond cond tInstr eInstr
+            return some { ctx := ctxA, steps := steps.push (v?, ifInstr), idx := idx + consumed }
 
   -- 2i. `"If you do, search ..."` spanning multiple sentences
   if let some followStr := sl.dropPrefixLow? "if you do, " then

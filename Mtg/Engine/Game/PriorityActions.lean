@@ -554,7 +554,10 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
       g.objects.filter (g.mayPlayFromCommand p)
     let playable := handObjs ++ otherHandPlayable ++ g.exiledPlayable p ++ gyPlayable ++ libTopPlayable ++ cmdPlayable
     let canPlayLand :=
-      g.canPlayLand p && playable.any (g.mayPlayLand p)
+      g.canPlayLand p &&
+        (playable.any (fun o => g.mayPlayLand p o || g.canPlayBackFaceLand p o) ||
+          allGyObjs.any (g.canPlayBackFaceLand p) ||
+          ((pl?.bind (·.library.back?)).bind g.findObject?).any (g.canPlayBackFaceLand p))
     if canPlayLand || !(g.manaSources p).isEmpty || g.hasUsableNonPlainManaAbility p ||
         g.hasUsableZeroOutputTapManaAbility p then
       true
@@ -688,6 +691,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                          canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
                            (fromHand := false) (castFromZone := some o.zone.kind)
                            (faceOverride? := some warpFace)
+                   | .bestow cs =>
+                     let bestowObj := { casterObj with status := { casterObj.status with bestowed := true } }
+                     !(g.legalAuraTargetsOf p bestowObj).isEmpty &&
+                       g.canPayStaticAltCostNonMana p o.id cs (exileGySource := true) &&
+                       let bestowFace := { rawFace with manaCost := cs.mana }
+                       let bestowCost := g.playManaCost bestowObj bestowFace
+                         (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                       canPayManaOrPhyrexian g bestowObj bestowFace (bestowCost.reduceGeneric targetRed)
+                         false (some o.zone.kind) &&
+                         canPayAdd g o bestowFace targetRed (explicitAltCost := true) (flashback := some false)
+                           (fromHand := false) (castFromZone := some o.zone.kind)
+                           (faceOverride? := some bestowFace)
                    | .selfGraveyardExtra _ | .jumpStart =>
                      payOk (g.playManaCost casterObj rawFace
                        (flashback := some false) (useImplicitPermissions := false))
@@ -1182,7 +1197,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some escFace)
-                    | .disturb _ => false
+                    | .disturb _ | .bestow _ => false
                     | .warp cs | .blitz cs =>
                       g.canPayStaticAltCostNonMana p o.id cs &&
                         let warpFace := { face with manaCost := cs.mana }
@@ -1284,7 +1299,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some escFace)
-                    | .disturb _ => false
+                    | .disturb _ | .bestow _ => false
                     | .warp cs | .blitz cs =>
                       g.canPayStaticAltCostNonMana p o.id cs &&
                         let warpFace := { face with manaCost := cs.mana }
@@ -1340,7 +1355,20 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 canPayManaOrPhyrexian g fObj ff cost
                   (o.zone == .hand p) (some o.zone.kind)
             | none => false))
-        if canCastAdventure || canCastOmen || canCastBack || canCastSplit then true
+        let canCastProto := playable.any (fun o =>
+          g.canCastPrototyped p o &&
+            match (g.baseCard o).prototypeSpec? with
+            | some (mc, pw, tw) =>
+              let protoFace := (g.baseCard o).prototypedCardDef mc pw tw
+              let protoObj : GameObject :=
+                { o with controller := some p, printed := protoFace, unprototypedCard := some (g.baseCard o) }
+              let targetRed := g.maxSpellTargetGenericReduction p protoObj protoFace
+              let cost := (g.playManaCost protoObj protoFace (flashback := some false)
+                (useImplicitPermissions := false)).reduceGeneric targetRed
+              canPayManaOrPhyrexian g protoObj protoFace cost
+                (o.zone == .hand p) (some o.zone.kind)
+            | none => false)
+        if canCastAdventure || canCastOmen || canCastBack || canCastSplit || canCastProto then true
         else
           let canSuspend : Bool :=
             !g.cantCastSpellsThisTurn p &&

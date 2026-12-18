@@ -135,6 +135,19 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
         if !copies.isEmpty && copies.size == modeTexts.length then
           let freeCast := hdrLow.contains "without paying its mana cost"
           return some { targets := .none, body := .stack (.createNamedCopyAndMayCast copies true freeCast false) }
+      if hdrLow.contains "create a creature token with those characteristics" then
+        let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none
+        let mut modes : Array Effect := #[]
+        for mTxt in modeTexts do
+          let mClean := cleanClause mTxt
+          let withCreature :=
+            match splitFirstUnquotedCI? mClean " with " with
+            | some (pre, post) => s!"Create a {pre} creature token with {post}"
+            | none => s!"Create a {mClean} creature token"
+          let some mEff := recParse withCreature mOpts | return none
+          modes := modes.push mEff
+        if !modes.isEmpty then
+          return some { targets := .none, body := .chooseModes { baseSpec with modes } }
       if hdrLow.contains "return those cards from your graveyard to your hand" &&
           modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
         let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none

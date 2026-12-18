@@ -396,6 +396,7 @@ private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
   | .totalPowerAtLeast e => .totalPowerAtLeast (scaleValueByNat e n)
   | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
   | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)
+  | .distinctCardTypesAtLeast k => .distinctCardTypesAtLeast k
   | .anyNumber => .anyNumber
   | .oneOrMore => .oneOrMore
 
@@ -2035,7 +2036,7 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
               })
               s!"{g.playerName ctx.controller} may choose a creature to pair with {g.name a} (soulbond)"
             (g1, #[.onObjectsChoice (.soulbondPairChosen a.id cause)])
-  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. => (g, #[])
+  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. | .removeCountersFromTarget .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2084,6 +2085,72 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
       succeeded := totalRemoved > 0
     }
     (g1, some ov, #[])
+  | .removeCountersFromTarget slot kind? countRange =>
+    let amt? : Option Nat :=
+      match countRange with
+      | .exact v | .upTo v | .between _ v => some (EvalExpr.evalValue g env v).toNat
+      | .anyNumber => none
+    if amt? == some 0 then
+      (g, some { succeeded := false }, #[])
+    else
+      let slotTargets := ctx.targetSlots[slot]?.getD #[]
+      let (g1, totalRemoved, affObjs, affPlayers) :=
+        slotTargets.foldl (fun (acc : Game × Nat × Array ObjectId × Array PlayerId) t =>
+          let (g, tot, objs, pls) := acc
+          match t with
+          | .permanent oid =>
+            match g.findObject? oid with
+            | some o =>
+              if o.isOnBattlefield && o.status.hasCounters then
+                let bag := o.status.toCounterBag.filter fun (k, cnt) =>
+                  cnt > 0 && kind?.all (· == k) && !g.cantRemoveCounterFrom o k
+                let (g', rem, _) := bag.foldl (fun (a : Game × Nat × Option Nat) (k, cnt) =>
+                  let (gCur, removed, left?) := a
+                  match left? with
+                  | some 0 => (gCur, removed, some 0)
+                  | some left =>
+                    let take := min cnt left
+                    let gNext := gCur.recordRemoveCounters o.id k take
+                      (byPlayer := some ctx.controller) (cause := some cause)
+                    (gNext, removed + take, some (left - take))
+                  | none =>
+                    let gNext := gCur.recordRemoveCounters o.id k cnt
+                      (byPlayer := some ctx.controller) (cause := some cause)
+                    (gNext, removed + cnt, none)) (g, 0, amt?)
+                (g', tot + rem, if rem > 0 then objs.push o.id else objs, pls)
+              else (g, tot, objs, pls)
+            | none => (g, tot, objs, pls)
+          | .player pid =>
+            if g.stillInGame pid then
+              let bag : CounterBag :=
+                match g.findPlayer? pid with
+                | some pl => pl.counters.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+                | none => #[]
+              let (g', rem, _) := bag.foldl (fun (a : Game × Nat × Option Nat) (k, cnt) =>
+                let (gCur, removed, left?) := a
+                match left? with
+                | some 0 => (gCur, removed, some 0)
+                | some left =>
+                  let take := min cnt left
+                  let gNext := (gCur.record (GameEvent.playerCounters gCur.turnNumber pid k (.removed take)
+                    (byPlayer := some ctx.controller) (cause := cause)))
+                    |>.logMsg s!"{gCur.playerName pid} loses {k.countersPhrase take}"
+                  (gNext, removed + take, some (left - take))
+                | none =>
+                  let gNext := (gCur.record (GameEvent.playerCounters gCur.turnNumber pid k (.removed cnt)
+                    (byPlayer := some ctx.controller) (cause := cause)))
+                    |>.logMsg s!"{gCur.playerName pid} loses {k.countersPhrase cnt}"
+                  (gNext, removed + cnt, none)) (g, 0, amt?)
+              (g', tot + rem, objs, if rem > 0 then pls.push pid else pls)
+            else (g, tot, objs, pls)
+          | .card _ => (g, tot, objs, pls)) (g, 0, #[], #[])
+      let ov : StepOutcome := {
+        objects := affObjs
+        players := affPlayers
+        countersChanged := Int.ofNat totalRemoved
+        succeeded := totalRemoved > 0
+      }
+      (g1, some ov, #[])
   | .setTapped objs tapped choice? =>
     let (g1, cs) := execPermanentSetTapped g ctx env cause objs tapped choice?
     (g1, none, cs)

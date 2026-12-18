@@ -133,7 +133,10 @@ private def maskAddRuleSpec (m : BatchEventMask) : RulesEvent → BatchEventMask
   | .continuousEffect _ | .delayedTrigger _ => m
 
 private def maskStepSpec (m : BatchEventMask) (e : GameEvent) : BatchEventMask :=
-  let m := if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m
+  let m :=
+    if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then
+      { m with hasCounters := true }
+    else m
   match e.change with
   | .engine _ => m
   | .rules r => maskAddRuleSpec m r
@@ -343,8 +346,8 @@ private theorem batchEventMask_ofBatch_flag_iff (flag : BatchEventMask → Bool)
     have hstep : flag (maskStepSpec m e) = true ↔
         flag m = true ∨ ∃ r, e.change = .rules r ∧ P r := by
       unfold maskStepSpec
-      have hm : flag (if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m) =
-          flag m := by
+      have hm : flag (if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then
+          { m with hasCounters := true } else m) = flag m := by
         split
         · exact hcnt m
         · rfl
@@ -629,10 +632,11 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem (g : Game) (controller : Pla
     (source : GameObject) (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 := by
   unfold extraTriggerCopies
-  simp only [hnotBf, hnotEmb, Bool.not_false, Bool.and_self, ↓reduceIte]
+  simp only [hnotBf, hnotEmb, hnotSpell, Bool.not_false, Bool.and_self, ↓reduceIte]
 
 theorem activeEffects_extraTrigger_zero (g : Game) (source : GameObject)
     (hnoEff : ∀ p ∈ g.activeEffects, ∀ oid ex d, p.2 ≠ .gameRule (.extraTrigger oid ex) d) :
@@ -742,7 +746,10 @@ theorem extraTriggerCopies_singleton_doubler_eq (g : Game) (controller : PlayerI
           if oid == source.id && g.durationActive d then acc + ex else acc
         | _ => acc) 0 := by
   unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms]
+  have hnotStack : (source.zone == .stack) = false := by
+    cases hz : source.zone <;> simp only [GameObject.isOnBattlefield, hz, Bool.and_eq_true] at hsrcBf <;>
+      first | rfl | exact Bool.noConfusion hsrcBf.1
+  simp only [hsrcBf, hnotStack, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms]
   rw [foldl_singleton_array]
   rw [hstat, foldl_singleton_array]
   simp only [↓reduceIte, RuleModification.flatten]

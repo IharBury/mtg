@@ -3584,6 +3584,17 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if order.isEmpty then (g, none, #[])
     else
       (g, none, #[.ext (.selectiveObliterationStep order 0 #[] cause none)])
+  | .eachMayExileHandAndDraw drawCountExpr =>
+    let drawCount := (EvalExpr.evalValue g env drawCountExpr).toNat
+    let order := g.apnapOrder.filter g.stillInGame
+    if order.isEmpty then (g, some { objects := #[], players := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.eachMayExileHandAndDrawStep order 0 #[] drawCount cause none)])
+  | .revealHandOrTopAndPut whoExpr pred =>
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    if !g.stillInGame p then (g, some { objects := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.revealHandOrTopStep p pred cause none none)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

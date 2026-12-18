@@ -1907,8 +1907,9 @@ theorem beqCardDef_refl (c : CardDef)
   have h20 : (c.deckLimitOverride == c.deckLimitOverride) = true := option_beq_refl deckLimit_beq_refl _
   have h21 : (c.lkiColors? == c.lkiColors?) = true := option_beq_refl colorSet_beq_refl _
   have h22 : (c.loyaltyIsX == c.loyaltyIsX) = true := beq_self_eq_true _
+  have h23 : (c.isModalDfc == c.isModalDfc) = true := beq_self_eq_true _
   simp only [h01, h02, h03, h04, h05, h06, h07, h08, h09, h10,
-             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, Bool.true_and]
+             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, Bool.true_and]
   match hf : c.otherFace with
   | none => rfl
   | some back =>

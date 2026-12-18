@@ -530,6 +530,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
     lowerAscii (String.ofList (cs.extract st ed).toList)
   let badPrev : Array String := #[
     "named", "empower", "matching", "into", "this", "the", "a", "an", "another", "other", "each", "your", "target",
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "x", "more", "all",
     "white", "blue", "black", "red", "green", "colorless", "legendary",
     "attacking", "blocking", "tapped", "untapped", "blocked", "unblocked", "nontoken", "token", "modified", "nonlegendary"
   ]
@@ -602,6 +603,9 @@ private def replaceFullCardName (seg cn replacement : String) : String := Id.run
           let isLiteralName :=
             pw == "named" || pw == "this" || pw == "a" || pw == "an" ||
             pw == "another" || pw == "target" || pw == "each" ||
+            pw == "one" || pw == "two" || pw == "three" || pw == "four" || pw == "five" ||
+            pw == "six" || pw == "seven" || pw == "eight" || pw == "nine" || pw == "ten" ||
+            pw == "x" || pw == "other" || pw == "more" ||
             preLow.endsWith " name is " || preLow == "name is "
           if !isLiteralName then
             if isPoss then

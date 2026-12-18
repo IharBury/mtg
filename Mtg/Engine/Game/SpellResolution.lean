@@ -39,6 +39,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
 @[noinline] private def resolveDelayedEndStepReturn (g : Game) (controller : PlayerId)
     (id : ObjectId) (tapped : Bool) (underController : Option PlayerId)
     (tappedIfPred? : Option ObjectPred) (enterCounters : Array (CounterKind × Nat))
+    (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat))
     (cause : EventCause) : Game :=
   match g.findObject? id with
   | none => g
@@ -66,6 +67,19 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
                 g'.logMsg s!"{g'.name back} returns to the battlefield attached to {hostName} (beginning of end step)"
               | none =>
                 g'.logMsg s!"{g'.name back} returns to the battlefield (beginning of end step)"
+            let g' :=
+              match ifEnteredUnderYourControl? with
+              | some (srcId, ck, n) =>
+                if n > 0 && g'.controlledBy back controller then
+                  match g'.findObject? srcId with
+                  | some srcPerm =>
+                    if srcPerm.isOnBattlefield then
+                      (g'.addCounters srcPerm ck n (byPlayer := some controller) (cause := some cause))
+                        |>.logMsg s!"{g'.playerName controller} puts {ck.countersPhrase n} on {g'.name srcPerm}"
+                    else g'
+                  | none => g'
+                else g'
+              | none => g'
             if g'.isLand back then g'.afterLandEnters back else g'.afterPermanentEnters back
           | none => g'
     else g
@@ -394,8 +408,24 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           g.applyUnifiedAbility controller eff targets sourceId
       if g.currentBatch.isSome then run g
       else g.withBatch (some cause) run
-  | .endStepReturn id tapped underController tappedIfPred? enterCounters =>
-    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters cause
+  | .endStepReturn id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? =>
+    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? cause
+  | .devourerFirstUpkeep owner lookCount keepTopCount =>
+    if !g.stillInGame owner then g
+    else
+      let eff : Effect := {
+        body := .player (.inspectLibrary {
+          source := .topCards .you (.const (Int.ofNat lookCount)) false
+          action := .takeMatching .anyObject (.upTo (.const (Int.ofNat keepTopCount))) (.library .owner .top)
+          rest := .exile
+          chooser := .you
+        })
+      }
+      let run (g : Game) : Game :=
+        g.withContinuationFrame fun g =>
+          g.applyUnifiedAbility owner eff #[] sourceId
+      if g.currentBatch.isSome then run g
+      else g.withBatch (some cause) run
   | .endStepReturnUnlessPays id cost tapped underController =>
     match g.findObject? id with
     | none => g

@@ -112,6 +112,10 @@ inductive GyCastOption where
   "You may cast this card from your graveyard using its blitz ability"), paying its
   CR 702.152a blitz cost under CR 601.2b. -/
   | blitz (cost : CostSpec)
+  /-- Cast from graveyard via a card's own graveyard static permission (e.g. Detective's Phoenix:
+  "You may cast this card from your graveyard using its bestow ability"), paying its
+  CR 702.103a bestow cost under CR 601.2b. -/
+  | bestow (cost : CostSpec)
   /-- Cast transformed from graveyard via Disturb for `cost` (CR 702.146a). -/
   | disturb (cost : CostSpec)
   /-- Cast from graveyard via Jump-start by discarding a card as an additional cost
@@ -208,8 +212,14 @@ structure ProposedSpell where
   kicked : Bool := false
   /-- Kicker has been announced (paid or declined). -/
   kickerAnnounced : Bool := false
+  /-- Next distinct `.kicker` cost index being announced on multi-kicker cards (CR 702.33b, e.g. Wastescape Battlemage). -/
+  kickerNextIdx : Nat := 0
+  /-- Distinct kicker mana costs announced as paid on this spell (CR 702.33b). -/
+  kickedCosts : Array ManaCost := #[]
   /-- Number of times multikicker was announced on this spell (CR 702.33c). -/
   timesKicked : Nat := 0
+  /-- True when this spell is being cast as a prototyped spell (CR 702.160 / 719.3). -/
+  asPrototyped : Bool := false
   /-- Number of times squad was announced on this spell (CR 702.157a). -/
   timesSquad : Nat := 0
   /-- Squad has been announced (CR 702.157a). -/
