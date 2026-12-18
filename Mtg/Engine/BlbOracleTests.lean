@@ -604,6 +604,104 @@ private def testDrawBlockBlb : CardDef :=
   let e2Toks := ((gE2Done.permanentsOf ⟨0⟩).filter fun o => gE2Done.name o == "Single Offspring 1 BLB Test" && o.printed.isToken).size
   aToks == 0 && bToks == 1 && cToks == 2 && dToks == 1 && e1Toks == 1 && e2Toks == 0
 
+#guard
+  -- CR 702.175b / Ruling 9371 exact per-instance `OffspringOrigin` pairing:
+  let grantOff2Card : CardDef :=
+    { name := "Grant Offspring 2 Spell Test"
+      types := #[.creature]
+      power := some (.fixed 1)
+      toughness := some (.fixed 1)
+      staticAbilities := #[.ruleModifying none (.play
+        (.grantKeywordToSpells .you (.hasType .creature)
+          (.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2))) false none false))] }
+  -- (f) Same-cost printed + static grant (Intrepid Rabbit printed `Offspring {2}` + static
+  --     grant `Offspring {2}`): decline printed `{2}`, pay granted `{2}`:
+  --     (f1) grantor intact -> 1 token;
+  --     (f2) grantor destroyed before resolution -> unpaid printed `Offspring {2}` remains -> 0 tokens!
+  let gF0 := addPermanent (addToHand (addToHand blbMain intrepidRabbit ⟨0⟩) testDestroyBlb ⟨1⟩) grantOff2Card ⟨0⟩ ⟨0⟩
+  let gF0 := withBlackMana (withWhiteMana (gF0.addMana ⟨0⟩ .colorless 5) ⟨0⟩ 1) ⟨1⟩ 1
+  let rabF := handCardNamed gF0 ⟨0⟩ "Intrepid Rabbit"
+  let destF := handCardNamed gF0 ⟨1⟩ "Destroy BLB Test"
+  let grantorF := namedPermanent gF0 "Grant Offspring 2 Spell Test"
+  let gF1 := mustApply (mustApply (mustApply (mustApply gF0 ⟨0⟩ (.cast rabF.id)) ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay
+  let gF1Done := Idle.settle gF1 40
+  let f1Toks := ((gF1Done.permanentsOf ⟨0⟩).filter fun o => gF1Done.name o == "Intrepid Rabbit" && o.printed.isToken).size
+  let gF2Pass := mustApply gF1 ⟨0⟩ .pass
+  let gF2Kill := mustApply (mustApply (mustApply gF2Pass ⟨1⟩ (.cast destF.id)) ⟨1⟩ (.target (.permanent grantorF.id))) ⟨1⟩ .pay
+  let gF2Done := Idle.settle gF2Kill 40
+  let f2Toks := ((gF2Done.permanentsOf ⟨0⟩).filter fun o => gF2Done.name o == "Intrepid Rabbit" && o.printed.isToken).size
+  -- (g) Distinct non-mana costs (`sacrificeCreature` vs `sacrificeArtifact`):
+  --     pay creature-sacrifice instance, decline artifact-sacrifice instance:
+  --     (g1) no removal -> 1 token (and bear sacrificed);
+  --     (g2) `loseKeywords #[.offspring CostSpec.sacrificeCreature]` removes paid instance while
+  --          unpaid `sacrificeArtifact` remains -> 0 tokens!
+  let sacDualOff : CardDef :=
+    { flowerfootSwordmaster with
+      name := "Sac Dual Offspring BLB Test"
+      keywords := #[.offspring CostSpec.sacrificeCreature, .offspring CostSpec.sacrificeArtifact] }
+  let gG0 := addPermanent (addToHand blbMain sacDualOff ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gG0 := withWhiteMana gG0 ⟨0⟩ 1
+  let cG := handCardNamed gG0 ⟨0⟩ "Sac Dual Offspring BLB Test"
+  let gG1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gG0 ⟨0⟩ (.cast cG.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .decline) ⟨0⟩ .pay) 40
+  let g1Toks := ((gG1.permanentsOf ⟨0⟩).filter fun o => gG1.name o == "Sac Dual Offspring BLB Test" && o.printed.isToken).size
+  let g1SacOk := !hasPermanentBlb gG1 ⟨0⟩ "Grizzly Bears"
+  let stripSacCre : ContinuousEffectSpec :=
+    .layered (.creaturesControlledBy ⟨0⟩)
+      (.abilities {} (.loseKeywords #[.offspring CostSpec.sacrificeCreature]))
+      .indefinite
+  let gG2Base := gG0.createEffect stripSacCre
+  let gG2 := Idle.settle (mustApply (mustApply (mustApply (mustApply gG2Base ⟨0⟩ (.cast cG.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .decline) ⟨0⟩ .pay) 40
+  let g2Toks := ((gG2.permanentsOf ⟨0⟩).filter fun o => gG2.name o == "Sac Dual Offspring BLB Test" && o.printed.isToken).size
+  let g2SacOk := !hasPermanentBlb gG2 ⟨0⟩ "Grizzly Bears"
+  -- (h) Newly granted battlefield-only `Offspring {2}` after stripping paid printed `Offspring {2}`:
+  --     permanent has `Offspring {2}` on battlefield, yet paid printed instance was removed -> 0 tokens!
+  let stripOff2 : ContinuousEffectSpec :=
+    .layered (.creaturesControlledBy ⟨0⟩)
+      (.abilities {} (.loseKeywords #[.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2))]))
+      .indefinite
+  let bfGrantOff2Card : CardDef :=
+    { name := "BF Grant Offspring 2 Test"
+      types := #[.enchantment]
+      staticAbilities := #[.continuous none
+        { zones := { zones := #[.battlefield], owner := .any }, pred := .hasType .creature }
+        (.grantKeywords #[.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2))])] }
+  let gH0 := addPermanent ((addToHand blbMain flowerfootSwordmaster ⟨0⟩).createEffect stripOff2) bfGrantOff2Card ⟨0⟩ ⟨0⟩
+  let gH0 := withWhiteMana (gH0.addMana ⟨0⟩ .colorless 2) ⟨0⟩ 1
+  let swH := handCardNamed gH0 ⟨0⟩ "Flowerfoot Swordmaster"
+  let gH1 := Idle.settle (mustApply (mustApply (mustApply gH0 ⟨0⟩ (.cast swH.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay) 40
+  let hOrig := namedPermanent gH1 "Flowerfoot Swordmaster"
+  let hHasKw := (gH1.currentKeywords hOrig).any KeywordAbility.isOffspring
+  let hToks := ((gH1.permanentsOf ⟨0⟩).filter fun o => gH1.name o == "Flowerfoot Swordmaster" && o.printed.isToken).size
+  -- (i) One-shot `nextSpellHasKeyword` `Offspring {2}` alongside unpaid printed `Offspring {2}`:
+  --     decline printed `{2}`, pay next-spell `{2}` -> 1 token intact, 0 tokens when stripped!
+  let nextOff2 : ContinuousEffectSpec :=
+    .playerRule ⟨0⟩ (.nextSpellHasKeyword (.hasType .creature) (.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2)))) .untilEndOfTurn
+  let gI0 := (addToHand blbMain flowerfootSwordmaster ⟨0⟩).createEffect nextOff2
+  let gI0 := withWhiteMana (gI0.addMana ⟨0⟩ .colorless 2) ⟨0⟩ 1
+  let swI := handCardNamed gI0 ⟨0⟩ "Flowerfoot Swordmaster"
+  let gI1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gI0 ⟨0⟩ (.cast swI.id)) ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay) 40
+  let i1Toks := ((gI1.permanentsOf ⟨0⟩).filter fun o => gI1.name o == "Flowerfoot Swordmaster" && o.printed.isToken).size
+  let gI2Base := gI0.createEffect stripOff2
+  let gI2 := Idle.settle (mustApply (mustApply (mustApply (mustApply gI2Base ⟨0⟩ (.cast swI.id)) ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay) 40
+  let i2Toks := ((gI2.permanentsOf ⟨0⟩).filter fun o => gI2.name o == "Flowerfoot Swordmaster" && o.printed.isToken).size
+  -- (j) CR 613.7 timestamp ordering: Dress Down (ts 1) + enchantment static grantor `Offspring {2}` (ts 2):
+  --     (j1) pay printed `{2}`, decline granted `{2}` -> Dress Down strips printed, unpaid grant survives -> 0 tokens;
+  --     (j2) decline printed `{2}`, pay granted `{2}` -> Dress Down strips printed, paid grant survives -> 1 token!
+  let grantOff2Ench : CardDef :=
+    { grantOff2Card with name := "Grant Offspring 2 Ench Test", types := #[.enchantment], power := none, toughness := none }
+  let gJ0 := addPermanent (addPermanent (addToHand blbMain flowerfootSwordmaster ⟨0⟩) testDressDownBlb ⟨1⟩ ⟨1⟩) grantOff2Ench ⟨0⟩ ⟨0⟩
+  let gJ0 := withWhiteMana (gJ0.addMana ⟨0⟩ .colorless 2) ⟨0⟩ 1
+  let swJ := handCardNamed gJ0 ⟨0⟩ "Flowerfoot Swordmaster"
+  let gJ1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gJ0 ⟨0⟩ (.cast swJ.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .decline) ⟨0⟩ .pay) 40
+  let j1Toks := ((gJ1.permanentsOf ⟨0⟩).filter fun o => gJ1.name o == "Flowerfoot Swordmaster" && o.printed.isToken).size
+  let gJ2 := Idle.settle (mustApply (mustApply (mustApply (mustApply gJ0 ⟨0⟩ (.cast swJ.id)) ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay) 40
+  let j2Toks := ((gJ2.permanentsOf ⟨0⟩).filter fun o => gJ2.name o == "Flowerfoot Swordmaster" && o.printed.isToken).size
+  f1Toks == 1 && f2Toks == 0 &&
+    g1Toks == 1 && g1SacOk && g2Toks == 0 && g2SacOk &&
+    hHasKw && hToks == 0 &&
+    i1Toks == 1 && i2Toks == 0 &&
+    j1Toks == 0 && j2Toks == 1
+
 /-! ### Expend 4 (9239, 9240, 9325) -/
 
 #guard

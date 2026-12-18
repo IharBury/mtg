@@ -1127,6 +1127,49 @@ def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject)
     let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
     KeywordAbility.merge (KeywordAbility.merge stackKws preExtra) granted
 
+/-- Every Offspring `(OffspringOrigin, CostSpec)` instance currently on proposed spell `spell`,
+preserving exact per-instance origin identity across printed occurrences, stack/origin-zone
+Layer 6 effects, CR 400.7b static spell-keyword grants, and one-shot `nextSpellHasKeyword`
+grants (CR 702.175a–b). -/
+def proposedSpellOffspringInstances (g : Game) (prop : ProposedSpell) (spell : GameObject) :
+    Array (OffspringOrigin × CostSpec) :=
+  if isFaceDownMasked spell then
+    g.currentOffspringInstances spell
+  else
+    let preSpell := { spell with
+      id := prop.original.id
+      zone := prop.original.zone
+      exiledBy := prop.original.exiledBy
+      controller := some prop.caster }
+    let stackOff := g.currentOffspringInstances spell
+    let preExtraOff :=
+      (g.currentOffspringInstances preSpell).filter fun (orig, _) =>
+        match orig with
+        | .printed _ => false
+        | _ => true
+    let staticGrants :=
+      ((g.staticSpellKeywordGrantsWithTs prop.caster spell).foldl
+        (fun (acc, srcCounts) (srcId, kw, _) =>
+          match kw with
+          | .offspring cs =>
+            let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0
+            let srcCounts' :=
+              if srcCounts.any (·.1 == srcId) then
+                srcCounts.map fun (id, c) => if id == srcId then (id, c + 1) else (id, c)
+              else srcCounts.push (srcId, 1)
+            (acc.push (.staticSpellGrant srcId idx, cs), srcCounts')
+          | _ => (acc, srcCounts))
+        ((#[] : Array (OffspringOrigin × CostSpec)), (#[] : Array (ObjectId × Nat)))).1
+    let nextGrants :=
+      (g.nextSpellKeywordGrants prop.caster).filterMap fun (eid, pred, kw) =>
+        match kw with
+        | .offspring cs =>
+          if g.evalStaticPredFull spell prop.caster spell pred then
+            some (.effectGrant eid 0, cs)
+          else none
+        | _ => none
+    stackOff ++ preExtraOff ++ staticGrants ++ nextGrants
+
 /-- Every Entwine `CostSpec` instance currently on proposed spell `spell` (including printed
 and Layer-6 / origin-zone / static spell-keyword grants, preserving multiplicity per
 CR 702.42a / 113.2c / 601.2b). -/

@@ -853,8 +853,8 @@ inductive OptionChoiceKind where
   | spliceCards (candidates : Array (ObjectId × CostSpec)) (chosen : Array ObjectId)
   /-- CR 310.12a / 704.5x–y Siege Battle: choose an opponent to protect `battleId`. -/
   | siegeProtector (battleId : ObjectId) (opponents : Array PlayerId) (cause : EventCause)
-  /-- CR 702.175a–b Offspring: announce whether to pay offspring instance `instIdx`'s cost. -/
-  | offspring (instIdx : Nat) (cost : CostSpec)
+  /-- CR 702.175a–b Offspring: announce whether to pay offspring instance `instIdx` (`origin`)'s cost. -/
+  | offspring (instIdx : Nat) (origin : OffspringOrigin) (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

@@ -990,6 +990,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_trainingCount (trackKw isOnBf 
            | .entwine c1, .entwine c2 => c1.items.isEmpty || c1 == c2
            | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
            | .surge c1, .surge c2 => c1.items.isEmpty || c1 == c2
+           | .offspring c1, .offspring c2 => c1.items.isEmpty || c1 == c2
            | a, b => a == b) = true := by
         cases h : ks.toList.any _ with
         | false => exact absurd h hfalse
@@ -1004,7 +1005,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_trainingCount (trackKw isOnBf 
         exact hnot hr'
       | hexproof q? => cases q? <;> exact Bool.noConfusion hmatch
       | ward _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _
-      | entwine _ | freerunning _ | surge _ =>
+      | entwine _ | freerunning _ | surge _ | offspring _ =>
         exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch
   · rfl

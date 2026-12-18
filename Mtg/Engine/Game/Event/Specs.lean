@@ -566,6 +566,11 @@ structure AbilitySet where
   staticGrantSource? : Option (ObjectId × PlayerId) := none
   /-- Explicit CR 613.7 timestamp carried across CR 400.7a–b stack-to-battlefield effect transfers. -/
   timestampOverride? : Option (Nat × Nat) := none
+  /-- Original `EffectId` carried across CR 400.7a stack-to-battlefield effect transfers
+  (including materialized `nextSpellHasKeyword` grants) for CR 702.175b Offspring identity. -/
+  sourceEffectId? : Option EffectId := none
+  /-- Per-source Offspring occurrence index for a CR 400.7b static spell-keyword grant (CR 702.175b). -/
+  staticGrantIdx : Nat := 0
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
@@ -1045,65 +1050,12 @@ inductive CastWay where
   | alternative (name : String)          -- flashback, sneak, impending, prepare, miracle, cascade, free copy, etc.
 deriving DecidableEq, Inhabited, BEq
 
-private def offspringValKey : ValueExpr → String
-  | .const n => toString n
-  | .chosenX => "X"
-  | _ => "dyn"
-
-private def offspringCountKey : CostCountSpec → String
-  | .count v => offspringValKey v
-  | .anyNumber => "any"
-  | .oneOrMore => "1+"
-  | .totalPowerAtLeast v => s!"p>={offspringValKey v}"
-  | .totalManaValueAtLeast v => s!"mv>={offspringValKey v}"
-  | .totalManaSymbolsAtLeast c? v =>
-    s!"ms:{c?.map (fun c => (ManaSymbol.colored c).toNotation) |>.getD "*"}={offspringValKey v}"
-
-/-- Canonical `DecidableEq` identity key for an Offspring `CostSpec` used to pair
-each announced payment with a distinct surviving `.offspring` keyword (CR 702.175b). -/
-def offspringCostKey (cs : CostSpec) : String :=
-  let parts := cs.items.map fun
-    | .mana mc => s!"m:{mc.toNotation}"
-    | .payGenericValue v => s!"gv:{offspringValKey v}"
-    | .payLife v => s!"l:{offspringValKey v}"
-    | .payAnyLife => "l:any"
-    | .tapSelf => "T"
-    | .tapGrantor => "TG"
-    | .untapSelf => "Q"
-    | .exertSelf => "exert"
-    | .forage => "forage"
-    | .sacrifice c _ => s!"sac:{offspringCountKey c}"
-    | .discard c _ => s!"disc:{offspringCountKey c}"
-    | .exile c _ _ ce => s!"{if ce then "ce" else "ex"}:{offspringCountKey c}"
-    | .removeCounters c k? _ =>
-      s!"rmc:{offspringCountKey c}:{k?.map CounterKind.oracleName |>.getD "*"}"
-    | .payPlayerCounters c k => s!"ppc:{offspringCountKey c}:{k.oracleName}"
-    | .putCounters v k _ => s!"putc:{offspringValKey v}:{k.oracleName}"
-    | .returnToHand c _ => s!"rth:{offspringCountKey c}"
-    | .putOnLibrary c _ _ _ => s!"pol:{offspringCountKey c}"
-    | .behold _ n _ => s!"beh:{n}"
-    | .blight v => s!"blight:{offspringValKey v}"
-    | .reveal c _ => s!"rev:{offspringCountKey c}"
-    | .waterbend v => s!"wb:{offspringValKey v}"
-    | .mill v => s!"mill:{offspringValKey v}"
-    | .tapObjects c _ => s!"tap:{offspringCountKey c}"
-    | .loyalty _ => "loy"
-    | .payAnyMana c => s!"pam:{(ManaSymbol.colored c).toNotation}"
-    | .chooseTypeAndBehold n _ => s!"ctb:{n}"
-    | .havePlayerDraw _ v => s!"hpd:{offspringValKey v}"
-    | .haveSourceDealDamage v => s!"hsd:{offspringValKey v}"
-    | .havePlayerGainLife _ v => s!"hpg:{offspringValKey v}"
-    | .unattach c _ _ => s!"unatt:{offspringCountKey c}"
-    | .chooseObject c _ => s!"cho:{offspringCountKey c}"
-    | .or _ => "or"
-  String.intercalate "," parts.toList
-
 /-- An additional or alternative cost choice recorded during announcement (CR 601.2b). -/
 inductive AdditionalCostChoice where
   | kicker
   | multikicker (times : Nat)
   | squad (times : Nat)
-  | offspring (times : Nat) (costKey? : Option String := none)
+  | offspring (times : Nat) (origin : OffspringOrigin)
   | replicate (times : Nat)
   | casualty (times : Nat)
   | conspire (times : Nat)

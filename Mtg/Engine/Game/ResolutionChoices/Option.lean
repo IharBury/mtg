@@ -1991,7 +1991,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             .ok (g.afterModesChosen p)
           else
             .ok (g.advanceProposalWindow .afterX)
-  | .offspring instIdx offCost =>
+  | .offspring instIdx offOrigin offCost =>
     let chosenYes? : Option Bool :=
       match answer with
       | .accept | .mode 0 => some true
@@ -2006,14 +2006,13 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         match g.findObject? prop.spellId with
         | none => .error "The spell left the stack"
         | some spell =>
-          let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-          let offCosts := kwFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
+          let offInsts := g.proposedSpellOffspringInstances prop spell
           let nextIdx := instIdx + 1
-          let doneAll := nextIdx >= offCosts.size
+          let doneAll := nextIdx >= offInsts.size
           let newTimes := prop.timesOffspring + 1
           let newSpecs := prop.offspringPaidSpecs.push offCost
           let g := g.record (GameEvent.announced g.turnNumber spell.id
-            (costs := #[.offspring 1 (some (offspringCostKey offCost))]))
+            (costs := #[.offspring 1 offOrigin]))
           let prop' : ProposedSpell :=
             { prop with
               timesOffspring := newTimes
@@ -2037,10 +2036,9 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         match g.findObject? prop.spellId with
         | none => .ok (g.change (.pending .none))
         | some spell =>
-          let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-          let offCosts := kwFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
+          let offInsts := g.proposedSpellOffspringInstances prop spell
           let nextIdx := instIdx + 1
-          let doneAll := nextIdx >= offCosts.size
+          let doneAll := nextIdx >= offInsts.size
           let g := g.changes #[
             .pending .none,
             .proposal (.offspringPendingIdx nextIdx),

@@ -923,7 +923,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let aName := ((g.findObject? auraId).map g.name).getD "the Aura"
     let names := renderIndexed opponents g.playerName
     s!"choose a player to attach {aName} to: {String.intercalate ", " names}"
-  | .offspring _ cost =>
+  | .offspring _ _ cost =>
     s!"pay offspring cost {ToOracle.toOracle {} cost}? (mode 0 = yes, mode 1 / decline = no)"
   | .flashbackCost options =>
     let opts := renderIndexed options CostSpec.toNotation

@@ -70,7 +70,19 @@ structure Layer6State where
   enchantRestrictionOverride? : Option TargetSlot := none
   /-- Source Aura IDs whose granted protection keywords do not detach those Auras (Flickering Ward, CR 702.16c). -/
   keepProtectionSourceAuras : Array (ObjectId × Array KeywordAbility) := #[]
+  /-- Surviving `(OffspringOrigin, CostSpec)` pairs for `.offspring` keywords on this object in Layer 6,
+  tracked through timestamp-ordered `loseKeywords`, `loseAllAbilities`, and `cantHaveKeywords` so
+  CR 702.175b pairs each cast-time payment only with the exact surviving instance that was paid. -/
+  offspringInstances : Array (OffspringOrigin × CostSpec) := #[]
 deriving Inhabited
+
+/-- Extract `(OffspringOrigin, CostSpec)` pairs for all `.offspring` keywords in `kws`. -/
+def extractOffspringInstances (mkOrigin : Nat → OffspringOrigin) (kws : Array KeywordAbility) :
+    Array (OffspringOrigin × CostSpec) :=
+  (kws.foldl (fun (acc, idx) k =>
+    match k with
+    | .offspring cs => (acc.push (mkOrigin idx, cs), idx + 1)
+    | _ => (acc, idx)) (#[], 0)).1
 
 def layer6KwFieldsHasExtraKeyword (g : Game) (x : GameObject)
     (kw : Array KeywordAbility) (retainsBase : Bool)
@@ -150,6 +162,7 @@ structure Layer6Delta where
   enchantRestrictionOverride? : Option TargetSlot := none
   keepProtSrc? : Option (ObjectId × Array KeywordAbility) := none
   grantorId? : Option ObjectId := none
+  staticAbIdx : Nat := 0
 deriving Inhabited
 
 def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
@@ -708,6 +721,7 @@ structure Layer6UnifiedEntry where
   enchantRestrictionOverride? : Option TargetSlot := none
   keepProtSrc? : Option (ObjectId × Array KeywordAbility) := none
   grantorId? : Option ObjectId := none
+  addOffspringInstances : Array (OffspringOrigin × CostSpec) := #[]
 deriving Inhabited
 
 end Game

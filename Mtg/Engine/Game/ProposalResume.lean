@@ -2081,12 +2081,13 @@ private def ProposalStage.rank : ProposalStage → Nat
         liveZone? := some .battlefield
         requireUntapped := true }))
       s!"{pName} may tap two untapped creatures that share a color with {face.name} for conspire (CR 702.78a)"
-  else if let some (offIdx, offCost) :=
+  else if let some (offIdx, offOrigin, offCost) :=
       (if prop.offspringAnnounced then none
        else
-         let offCosts := kwFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
-         offCosts[prop.offspringPendingIdx]?.map (prop.offspringPendingIdx, ·)) then
-    openP (.resolutionChoice p (.chooseOption (.offspring offIdx offCost)))
+         let offInsts := g.proposedSpellOffspringInstances prop spell
+         offInsts[prop.offspringPendingIdx]?.map fun (orig, cs) =>
+           (prop.offspringPendingIdx, orig, cs)) then
+    openP (.resolutionChoice p (.chooseOption (.offspring offIdx offOrigin offCost)))
       s!"{pName} may pay offspring ({offCost.toNotation}) for {face.name} (CR 702.175a)"
   else if kwFace.hasGift && !prop.giftAnnounced then
     openP (.chooseGift p)
