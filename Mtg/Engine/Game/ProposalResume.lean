@@ -780,6 +780,50 @@ partial def finishProliferateLoop (g : Game) (p : PlayerId)
 
 end
 
+/-- Apply remaining time-counter additions and removals for one CR 701.56a time travel
+inside the caller's simultaneous batch, pausing and chaining `.finishTimeTravelLoop`
+if a counter-placement replacement triggers CR 616.1e `Pending.chooseReplacement`. -/
+def finishTimeTravelLoop (g : Game) (p : PlayerId)
+    (remainingAdd remainingRemove addedIds removedIds : Array ObjectId)
+    (chosenEmpty : Bool) (cause : Option EventCause) : Game :=
+  let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+  if h : 0 < remainingAdd.size then
+    let id := remainingAdd[0]
+    let restAdd := remainingAdd.extract 1 remainingAdd.size
+    match g.findObject? id with
+    | some o =>
+      if g.canTimeTravelAdd p o then
+        let g := g.putCountersDeferredLog id .time 1 (some p) (.playerPutsOn p) (cause := some effCause)
+        if let .chooseReplacement .. := g.pending then
+          g.chainWork (.finishTimeTravelLoop p restAdd remainingRemove (addedIds.push id)
+            removedIds chosenEmpty cause)
+        else
+          g.finishTimeTravelLoop p restAdd remainingRemove (addedIds.push id)
+            removedIds chosenEmpty cause
+      else
+        g.finishTimeTravelLoop p restAdd remainingRemove addedIds removedIds chosenEmpty cause
+    | none =>
+      g.finishTimeTravelLoop p restAdd remainingRemove addedIds removedIds chosenEmpty cause
+  else
+    let (g, finalRemoved) :=
+      remainingRemove.foldl (fun (acc, remAcc) id =>
+        match acc.findObject? id with
+        | some o =>
+          if acc.canTimeTravelRemove p o then
+            let oName := acc.name o
+            let acc := acc.recordRemoveCounters id .time 1 (byPlayer := some p) (cause := some effCause)
+            let acc := acc.logMsg s!"{acc.playerName p} removes a time counter from {oName}"
+            (acc, remAcc.push id)
+          else (acc, remAcc)
+        | none => (acc, remAcc)) (g, removedIds)
+    let g := g.record (GameEvent.timeTraveled g.turnNumber p
+      (added := addedIds) (removed := finalRemoved) (cause := some effCause))
+    if chosenEmpty then
+      g.logMsg s!"{g.playerName p} time travels, choosing nothing"
+    else g
+termination_by remainingAdd.size
+decreasing_by all_goals (simp; omega)
+
 /-- Finish the post-discard steps of `.chooseDiscardCard`. -/
 def finishChooseDiscardCard (g : Game) (p : PlayerId) (card : GameObject)
     (remaining : Array PlayerId) : Game :=

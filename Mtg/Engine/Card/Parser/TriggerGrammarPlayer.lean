@@ -356,6 +356,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       .perOccurrence, .unlimited, #[.battlefield])
   | "proliferate" | "proliferates" =>
     some (.playerAction who .proliferate, .perOccurrence, .unlimited, #[.battlefield])
+  | "time travel" | "time travels" =>
+    some (.playerAction who .timeTravel, .perOccurrence, .unlimited, #[.battlefield])
   | "face a dilemma" | "faces a dilemma" =>
     some (.playerAction who .faceDilemma, .perOccurrence, .unlimited, #[.battlefield])
   | "lose the game" | "loses the game" =>

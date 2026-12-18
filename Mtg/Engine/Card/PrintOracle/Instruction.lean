@@ -1554,6 +1554,24 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .proliferate _ amt tgt? =>
     let tgtS := match tgt? with | some o => s!" on {printObjRef ctx targets o anaphor0}" | none => ""
     applyCap ctx s!"proliferate {printVal ctx amt} times{tgtS}"
+  | .timeTravel who amt =>
+    let timesSuffix : String :=
+      match printCountInt amt with
+      | some 1 => ""
+      | some 2 => " twice"
+      | some n => s!" {n} times"
+      | none =>
+        match amt with
+        | .chosenX => " X times"
+        | .eventAmount | .stepMetric .. => s!" {printVal ctx amt} times"
+        | _ => s!" X times, where X is {printVal ctx amt}"
+    let base :=
+      match who with
+      | .you => s!"time travel{timesSuffix}"
+      | .opponents => s!"each opponent time travels{timesSuffix}"
+      | .eachPlayer => s!"each player time travels{timesSuffix}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} time travels{timesSuffix}"
+    applyCap ctx base
   | .temptWithRing _ =>
     applyCap ctx "the Ring tempts you"
   | .explore objs =>

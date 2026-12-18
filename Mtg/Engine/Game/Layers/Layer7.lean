@@ -1314,6 +1314,45 @@ def cantRemoveCounterFrom (g : Game) (target : GameObject) (kind : CounterKind) 
           g.ruleScopeMatches src srcCtrl target outerScope? (.matching sc)
       | _ => false
 
+/-- Whether `o` is a suspended card in exile (CR 702.62b): a face-up card in the exile
+zone that has suspend (printed or granted in Layer 6) and at least one time counter on it. -/
+def isSuspendedCard (g : Game) (o : GameObject) : Bool :=
+  o.zone == .exile && !o.status.faceDown && !o.printed.isToken && !o.isCopy &&
+    o.abilityEffect.isNone && o.triggeredAbility.isNone &&
+    o.status.time > 0 &&
+    (g.evalLayer6Fast o).kw.any (fun | .suspend _ _ => true | _ => false)
+
+/-- Whether `o` is eligible for `p` to choose while time traveling (CR 701.56a): either a
+phased-in permanent `p` controls with one or more time counters on it, or a suspended card
+`p` owns in exile with one or more time counters on it (CR 702.62b). -/
+def isTimeTravelEligible (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  (o.isOnBattlefield && g.controlledBy o p && o.status.time > 0) ||
+    (o.owner == p && g.isSuspendedCard o)
+
+/-- Whether `p` may choose to put a time counter on `o` while time traveling
+(CR 701.56a / 101.2 / 608.2d). -/
+def canTimeTravelAdd (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  g.isTimeTravelEligible p o && !g.cantHaveCountersPutOn o .time
+
+/-- Whether `p` may choose to remove a time counter from `o` while time traveling
+(CR 701.56a / 101.2 / 608.2d). -/
+def canTimeTravelRemove (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  g.isTimeTravelEligible p o && !g.cantRemoveCounterFrom o .time
+
+/-- All objects eligible for `p` to choose while time traveling (CR 701.56a): phased-in
+permanents `p` controls with time counters, followed by suspended cards `p` owns in exile. -/
+def timeTravelEligibleIds (g : Game) (p : PlayerId) : Array ObjectId :=
+  let perms := (g.permanentsOf p).filter (fun o => o.status.time > 0) |>.map (·.id)
+  let suspended := (g.zoneObjects .exile).filter (fun o => o.owner == p && g.isSuspendedCard o)
+    |>.map (·.id)
+  perms ++ suspended
+
+/-- Eligible time-travel objects for `p` that have at least one legal choice (put or remove a
+time counter, CR 701.56a / 101.2 / 608.2d). -/
+def timeTravelActionableIds (g : Game) (p : PlayerId) : Array ObjectId :=
+  (g.timeTravelEligibleIds p).filter fun id =>
+    (g.findObject? id).any fun o => g.canTimeTravelAdd p o || g.canTimeTravelRemove p o
+
 /-- Whether `o` may attack any target as though it didn't have defender (CR 702.3b;
 Surveillance Phantasm; Ghalta the Immovable; High Alert). -/
 def mayAttackDespiteDefenderUnconditionally (g : Game) (o : GameObject) : Bool :=

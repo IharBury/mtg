@@ -1907,6 +1907,17 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
           g.chainWork .finishLibraryLook
         (g, .none)
       else (g, pending)
+    | .chooseTimeTravel q remaining =>
+      if q == p || !g.stillInGame q then
+        let g := clearPendingAndLocal g clearProp
+        let g := g.deliverInterpDecline (some p)
+        (g, .none)
+      else if (g.timeTravelActionableIds q).isEmpty then
+        let g := clearPendingAndLocal g clearProp
+        let g := g.withFreshScope fun g =>
+          g.chainWork (.continueTimeTravel q remaining none)
+        (g, .none)
+      else (g, pending)
     | _ => (g, pending)
 
 end Game

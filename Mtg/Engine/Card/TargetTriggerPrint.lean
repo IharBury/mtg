@@ -1094,6 +1094,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .scry => s!"{w} {pluralVerb who "scries" "scry"}"
     | .surveil => s!"{w} {pluralVerb who "surveils" "surveil"}"
     | .proliferate => s!"{w} {pluralVerb who "proliferates" "proliferate"}"
+    | .timeTravel => s!"{w} {pluralVerb who "time travels" "time travel"}"
     | .ringTempts => "the Ring tempts you"
     | .chooseRingBearer => s!"{w} {pluralVerb who "chooses" "choose"} a creature as your Ring-bearer"
     | .manaAdded => s!"{w} {pluralVerb who "adds" "add"} mana"

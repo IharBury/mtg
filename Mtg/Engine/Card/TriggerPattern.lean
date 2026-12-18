@@ -167,6 +167,8 @@ inductive PlayerActionTrigger where
   | scry
   | surveil
   | proliferate
+  /-- CR 701.56a: Player time travels. -/
+  | timeTravel
   | ringTempts
   | chooseRingBearer
   | manaAdded
@@ -589,6 +591,7 @@ def label : TriggerPattern → String
   | .playerAction _ .scry => "scry trigger"
   | .playerAction _ .surveil => "surveil trigger"
   | .playerAction _ .proliferate => "proliferate trigger"
+  | .playerAction _ .timeTravel => "time-travel trigger"
   | .playerAction _ .ringTempts => "Ring-tempts trigger"
   | .playerAction _ .chooseRingBearer => "Ring-bearer trigger"
   | .playerAction _ .manaAdded => "mana trigger"

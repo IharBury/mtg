@@ -1086,8 +1086,7 @@ theorem applyMarkedDamage_creature_no_toxic_poison (g : Game) (o : GameObject)
   cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
       (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).record
       (GameEvent.damageMarked (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt
-        combat (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).turnNumber
-        o.id amt (cause := dmgCause))).findObject? o.id with
+        combat (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).turnNumber o.id amt (cause := dmgCause))).findObject? o.id with
   | none => rfl
   | some cur =>
     have hpw := hnotPw cur hf2

@@ -218,6 +218,8 @@ open Mtg.Engine.OracleNorm
     if let some res := hooks.parseAtomic ctx ("scry " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you fateseal " then
     if let some res := hooks.parseAtomic ctx ("fateseal " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you time travel " then
+    if let some res := hooks.parseAtomic ctx ("time travel " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you bolster " then
     if let some res := hooks.parseAtomic ctx ("bolster " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you copy " then

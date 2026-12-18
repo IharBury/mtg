@@ -403,6 +403,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .cast _ => m
   | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
+  | .player (.timeTraveled ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)

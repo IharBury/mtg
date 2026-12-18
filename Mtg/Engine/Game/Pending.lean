@@ -1070,6 +1070,10 @@ inductive Pending where
   /-- Choose any number of permanents and players with counters to
   proliferate, `remaining` more times (CR 701.34). -/
   | chooseProliferate (player : PlayerId) (remaining : Nat)
+  /-- Choose any number of permanents you control with one or more time counters
+  and/or suspended cards you own in exile with one or more time counters, and for
+  each put or remove a time counter, `remaining` more times (CR 701.56a). -/
+  | chooseTimeTravel (player : PlayerId) (remaining : Nat)
   /-- An interactive choice made while an effect resolves or a proposal pays a non-mana cost. -/
   | resolutionChoice (player : PlayerId) (choice : ResolutionChoice)
   /-- Choose which applicable replacement or prevention effect to apply next
@@ -1104,6 +1108,7 @@ def Pending.promptPlayer? : Pending → Option PlayerId
   | .chooseGift q
   | .chooseTeamwork q
   | .chooseProliferate q _
+  | .chooseTimeTravel q _
   | .resolutionChoice q _
   | .chooseReplacement q _ => some q
   | .resolveRandom (.shuffleLibrary q) => some q

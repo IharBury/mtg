@@ -237,7 +237,7 @@ private def maskAddPermanentSpecAf (m : BatchEventMask) : PermanentEvent → Bat
 
 private def maskAddPlayerSpecAf (m : BatchEventMask) : PlayerEvent → BatchEventMask
   | .lost _ _ => { m with hasPlayerLost := true, hasPlayerAction := true }
-  | .scried .. | .surveilled .. | .proliferated ..
+  | .scried .. | .surveilled .. | .proliferated .. | .timeTraveled ..
   | .ringTempted .. | .manaAdded .. | .facedDilemma ..
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..

@@ -254,6 +254,19 @@ def execProliferateLoopStep (g : Game) (remainingPids : Array PlayerId) (times :
             return (g, #[.afterProliferateLoop rem times])
   return (g, #[])
 
+/-- Pause-safe multi-player APNAP CR 701.56a Time Travel loop. -/
+def execTimeTravelLoopStep (g : Game) (remainingPids : Array PlayerId) (times : Nat)
+    (cause : Option EventCause := none) : Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    if let some p := remainingPids[i]? then
+      let rem := remainingPids.extract (i + 1) remainingPids.size
+      if g.stillInGame p && times > 0 then
+        g := g.continueTimeTravel p times cause
+        if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+          return (g, #[.afterTimeTravelLoop rem times])
+  return (g, #[])
+
 /-- Pause-safe multi-player `.addMana` loop prompting interactively whenever
 `.oneOf`, `.combination`, or `.colorAmong` offers multiple producible mana types,
 preserving restrictions, spell riders, `dontLoseUntilEot`, and `damageYou`. -/
@@ -2999,6 +3012,13 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
         let (g', cs) := execProliferateLoopStep g pids times
         (g', none, cs)
+  | .timeTravel whoExpr timesExpr =>
+    let times := (EvalExpr.evalValue g env timesExpr).toNat
+    if times == 0 then (g, none, #[])
+    else
+      let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+      let (g', cs) := execTimeTravelLoopStep g pids times (some cause)
+      (g', none, cs)
   | .temptWithRing whoExpr =>
     ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.temptWithTheRing p) g, none, #[])
   | .explore objsExpr =>

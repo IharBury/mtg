@@ -583,6 +583,14 @@ def proliferated (turn : Nat) (player : PlayerId)
   rules turn (.player (.proliferated player permanents players))
     (cause.getD (.oneShotEffect id none (some player)))
 
+/-- `player` time traveled (CR 701.56a / 610.1). -/
+def timeTraveled (turn : Nat) (player : PlayerId)
+    (id : Option EffectId := none)
+    (added : Array ObjectId := #[]) (removed : Array ObjectId := #[])
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.timeTraveled player added removed))
+    (cause.getD (.oneShotEffect id none (some player)))
+
 /-- The Ring tempted `player` at `stage` with `bearer` (CR 701.54). -/
 def ringTempted (turn : Nat) (player : PlayerId) (bearer : Option ObjectId)
     (stage : Nat) (id : Option EffectId := none)
