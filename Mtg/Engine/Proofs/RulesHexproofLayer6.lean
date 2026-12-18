@@ -1623,7 +1623,9 @@ theorem mkLayer6InitState_masked_hasHexproof (mode : Layer6Mode) (trackKw : Bool
     KeywordAbility.hasHexproof
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         true initBaseTs).kw = false := by
-  simp [mkLayer6InitState, KeywordAbility.hasHexproof]
+  unfold mkLayer6InitState
+  simp only [↓reduceIte]
+  split <;> simp [KeywordAbility.hasHexproof]
 
 /-- CR 613.1a,c,f: For any unmasked, unstripped object, `mkLayer6InitState` preserves
 `KeywordAbility.hasHexproof bc.keywords` when tracking keywords (`trackKw = true`),
@@ -1657,7 +1659,8 @@ theorem mkLayer6InitState_countHexproof_le (mode : Layer6Mode) (trackKw : Bool)
   unfold mkLayer6InitState
   dsimp only
   split
-  · exact Nat.zero_le _
+  · dsimp only
+    split <;> (simp only [KeywordAbility.countHexproof]; exact Nat.zero_le _)
   · split
     · exact Nat.zero_le _
     · dsimp only

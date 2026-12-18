@@ -136,7 +136,7 @@ def nonBfChosenCreatureTypesGrants (g : Game) (o : GameObject) (isCreature : Boo
               srcBc.staticAbilities.any (fun
                 | .continuous none sc mod =>
                   sc.zones.zones.contains o.zone.kind &&
-                    mod.flatten.any (fun | .addChosenCreatureType => true | _ => false)
+                    mod.flatten.any (fun | .addChosenCreatureType | .setChosenCreatureType => true | _ => false)
                 | _ => false) then
             if acc.contains chosenSub then acc else acc.push chosenSub
           else acc) #[]
@@ -1191,13 +1191,13 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
                 mod.flatten.any (fun | .modifyTypes tm => !tm.subtypes.isEmpty | _ => false)
             | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling && !hasSubCda &&
-          !g.hasNonBfAllCreatureTypesGrant o (bc.types.contains .creature) &&
-          (g.nonBfChosenCreatureTypesGrants o (bc.types.contains .creature)).isEmpty then false
+          !(bc.types.contains .creature && !(g.nonBfPeerCreatureSubtypeEntries o).isEmpty) then false
       else (g.subtypes o).contains s
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=
         mod.flatten.any fun
-          | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes
+          | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType
+          | .setChosenBasicLandType | .loseAllLandTypes
           | .copyLinkedCreatureStatsAndTypes _ => true
           | .modifyTypes tm =>
             !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty || tm.removeAllCreatureTypes || tm.removeAllLandTypes

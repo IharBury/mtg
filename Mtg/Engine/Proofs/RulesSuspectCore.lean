@@ -2230,7 +2230,10 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
     unfold mkLayer6InitState
     cases hfd : isFaceDownMasked o with
     | true =>
-      simp [KeywordAbility.hasSimple]
+      simp only [↓reduceIte]
+      split
+      · simp [KeywordAbility.hasSimple]; rfl
+      · simp [KeywordAbility.hasSimple]
     | false =>
       have hprintedNo : KeywordAbility.hasMenace o.printed.keywords = false := by
         rcases hnoMen with h1 | h2

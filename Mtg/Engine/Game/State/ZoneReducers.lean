@@ -483,8 +483,10 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
     let origObj? := (g.findObject? original).filter (·.zone == .stack)
     let origEntry? := g.stack.find? (·.objectId == original)
     let isFaceDown := copy.faceDown || origObj?.any (·.status.faceDown)
+    let isFaceDownWard := isFaceDown && (copy.faceDownWard || origObj?.any (·.status.faceDownWard))
     let faceDownCard : CardDef :=
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
+        keywords := if isFaceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
     let printed :=
       if isFaceDown then
         copy.copiable.getD faceDownCard
@@ -498,7 +500,7 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
     let timeCounters :=
       let c := copy.counters.count .time
       if c > 0 then c else origObj?.map (·.status.time) |>.getD 0
-    let baseStatus : Status := { faceDown := isFaceDown }
+    let baseStatus : Status := { faceDown := isFaceDown, faceDownWard := isFaceDownWard }
     let copyStatus : Status :=
       if timeCounters > 0 then { baseStatus with counters := baseStatus.counters.set .time timeCounters }
       else baseStatus

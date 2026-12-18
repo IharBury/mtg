@@ -625,7 +625,7 @@ def displayOrder : KeywordAbility → Nat
   | .flashback _ => 88
   | .morph _ => 89
   | .megamorph _ => 173
-  | .disguise _ => 174
+  | .disguise _ => 176
   | .impending _ _ => 90
   | .sneak _ => 91
   | .crew _ => 92

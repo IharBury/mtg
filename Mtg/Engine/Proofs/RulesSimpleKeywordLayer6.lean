@@ -1597,7 +1597,11 @@ theorem mkLayer6InitState_masked_hasSimple (sk : SimpleKeyword) (mode : Layer6Mo
     KeywordAbility.hasSimple
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         true initBaseTs).kw sk = false := by
-  simp [mkLayer6InitState, KeywordAbility.hasSimple]
+  unfold mkLayer6InitState
+  simp only [↓reduceIte]
+  split
+  · simp [KeywordAbility.hasSimple]; rfl
+  · simp [KeywordAbility.hasSimple]
 
 theorem mkLayer6InitState_faceUp_hasSimple (sk : SimpleKeyword) (mode : Layer6Mode)
     (trackKw : Bool) (hnotStat : ¬(mode = .statics ∧ trackKw = false))
@@ -1628,7 +1632,12 @@ theorem mkLayer6InitState_countSimple_le (sk : SimpleKeyword) (mode : Layer6Mode
   unfold mkLayer6InitState
   dsimp only
   split
-  · exact Nat.zero_le _
+  · dsimp only
+    split
+    · change (if (KeywordAbility.ward (CostSpec.ofMana (ManaCost.ofGeneric 2)) == KeywordAbility.simple sk) = true then 1 else 0) ≤ _
+      have hne : (KeywordAbility.ward (CostSpec.ofMana (ManaCost.ofGeneric 2)) == KeywordAbility.simple sk) = false := rfl
+      rw [hne]; exact Nat.zero_le _
+    · exact Nat.zero_le _
   · split
     · exact Nat.zero_le _
     · dsimp only

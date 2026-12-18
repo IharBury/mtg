@@ -1032,7 +1032,8 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
   | some o =>
     let unmasked := g.unmaskedCopiableValues o
     if unmasked.isInstantOrSorcery then
-      g.logMsg s!"{g.playerName actor} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, CR 701.40g)"
+      let crRef := if o.status.faceDownWard then "CR 701.58g" else "CR 701.40g"
+      g.logMsg s!"{g.playerName actor} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, {crRef})"
     else if g.cantBeTurnedFaceUp o then
       g.logMsg s!"{g.name o} can't be turned face up"
     else

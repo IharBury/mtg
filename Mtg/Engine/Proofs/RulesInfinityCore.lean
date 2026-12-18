@@ -1664,7 +1664,7 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
     simp only [hfd, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
       hprepMasked]
     unfold finalizeLayer6State mkLayer6InitState
-    simp only [array_nil_isEmpty, Bool.and_false, Bool.false_and, Bool.not_true,
+    simp only [hnoWard, array_nil_isEmpty, Bool.and_false, Bool.false_and, Bool.not_true,
       Bool.false_eq_true, ↓reduceIte]
     cases mode <;> simp
     split <;> exact ⟨rfl, rfl⟩

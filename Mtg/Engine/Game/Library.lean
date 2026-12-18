@@ -613,7 +613,10 @@ def moveIdsInOrder (g : Game) (ids : Array ObjectId) (dest : Zone)
     g.moveIdsInOrderLoop ids dest log defaultCause
 
 /-- Put `ids` onto the battlefield cloaked (and optionally tapped) under `ctrl`'s control
-in the given order as a single simultaneous batch (CR 701.58, e.g. Become Anonymous). -/
+in the given order (CR 701.58). When cloaking multiple cards directly from a library
+(CR 701.58e), each card is cloaked one at a time in its own batch; when cloaking an
+already-exiled face-down pile (e.g. *Become Anonymous*), the exiled cards enter together
+in a single simultaneous batch. -/
 def cloakIdsInOrder (g : Game) (ctrl : PlayerId) (ids : Array ObjectId)
     (enterTapped : Bool) (cause : Option EventCause := none) : Game :=
   if ids.isEmpty || !g.stillInGame ctrl then g
@@ -622,19 +625,37 @@ def cloakIdsInOrder (g : Game) (ctrl : PlayerId) (ids : Array ObjectId)
       match cause with
       | some c => (g, some c)
       | none => (g, some (g.resolvingOrRuleCause ctrl))
-    g.withBatch effCause fun g => Id.run do
-      let mut g := g
-      let mut count := 0
-      for id in ids do
-        if (g.findObject? id).isSome then
-          let (g', _) := g.move id .battlefield (some ctrl) (tapped := enterTapped)
-            (enterMods := #[.cloak]) (verb := some .put) (actor := some ctrl) (cause := effCause)
-          g := g'
-          count := count + 1
-      if count > 0 then
-        let tapS := if enterTapped then " tapped" else ""
-        g := g.logMsg s!"{g.playerName ctrl} cloaks {count} card(s){tapS}"
-      return g
+    let fromLibrary : Bool :=
+      ids.any fun id => (g.findObject? id).any fun o =>
+        match o.zone with | .library _ => true | _ => false
+    let tapS := if enterTapped then " tapped" else ""
+    if fromLibrary then
+      -- CR 701.58e: Cloaking multiple cards from a library cloaks them one at a time.
+      Id.run do
+        let mut g := g
+        let mut count := 0
+        for id in ids do
+          if (g.findObject? id).isSome then
+            g := g.withBatch effCause fun g =>
+              (g.move id .battlefield (some ctrl) (tapped := enterTapped)
+                (enterMods := #[.cloak]) (verb := some .put) (actor := some ctrl) (cause := effCause)).1
+            count := count + 1
+        if count > 0 then
+          g := g.logMsg s!"{g.playerName ctrl} cloaks {count} card(s){tapS}"
+        return g
+    else
+      g.withBatch effCause fun g => Id.run do
+        let mut g := g
+        let mut count := 0
+        for id in ids do
+          if (g.findObject? id).isSome then
+            let (g', _) := g.move id .battlefield (some ctrl) (tapped := enterTapped)
+              (enterMods := #[.cloak]) (verb := some .put) (actor := some ctrl) (cause := effCause)
+            g := g'
+            count := count + 1
+        if count > 0 then
+          g := g.logMsg s!"{g.playerName ctrl} cloaks {count} card(s){tapS}"
+        return g
 
 /-- Put `ids` on top of `p`'s library, last listed on top. Cards that are no
 longer in that library are skipped (CR 401.4). -/

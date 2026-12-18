@@ -317,12 +317,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     throw "Nameless spells can't be cast"
   if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original morphSpellFace then
     throw err
-  if prop.original.zone == .graveyard prop.original.owner then
-    throw "Morph/disguise can't be used when casting from a graveyard (CR 702.37a / 702.168a)"
   if !g.canPlayFaceDownFromOrigin prop.caster prop.original then
-    throw "That card can't be cast face down from its current zone (CR 601.3 / 702.168a)"
+    throw "That card can't be cast face down from its current zone (CR 601.3 / 702.37b / 702.168b)"
   let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
-    | checkCleanAltPermError g prop spell "Morph/disguise can be cast face down only when you could cast a creature spell (CR 702.37a / 702.168a)"
+    | checkCleanAltPermError g prop spell "Morph/disguise can be cast face down only when you could cast a creature spell (CR 702.37a–b / 702.168a–b)"
       return g
   let isDisguise := kwFace.disguiseCost?.isSome
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := if isDisguise then #[.morph, .disguise] else #[.morph]))

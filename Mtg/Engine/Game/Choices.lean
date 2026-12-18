@@ -467,7 +467,8 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
         let strippedAll := (g.evalLayer6Fast src).strippedAllAbilities
         src.isOnBattlefield && g.controlledBy src prop.caster && src.status.faceDown &&
           ((!strippedAll && unmasked.morphCost?.isSome) ||
-            (src.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty))
+            (src.status.manifested && !src.printed.isToken && src.printed.types.contains .creature &&
+              !src.printed.manaCost.symbols.isEmpty))
       else if let .unlockDoor rightDoor := prop.kind then
         src.isOnBattlefield && g.controlledBy src prop.caster && !src.status.faceDown &&
           (g.copiableValues src).isRoomCard &&

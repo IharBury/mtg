@@ -264,7 +264,6 @@ def replaceDamage (g : Game) (n : Int)
   let mut initShieldRemoveCause : Option EventCause := none
   let mut initPutCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
   let mut initMillEachOpponentSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
-  let mut initDrawHalfSpecs : Array (PlayerId × PlayerId × Nat × Option ObjectId) := #[]
   let mut initRemoveCounters : Array CounterKind := #[]
   let mut initApplied := applied
   let mut initCause := cause
@@ -337,14 +336,6 @@ def replaceDamage (g : Game) (n : Int)
                       if !initApplied.contains mid then
                         initApplied := initApplied.push mid
                         initMillEachOpponentSpecs := initMillEachOpponentSpecs.push (bCtrl, n.toNat, some bObj.id)
-                | .preventCombatDamageToPlayerDrawHalf =>
-                  -- CR 615.12 (Sokrates, Athenian Teacher ruling 9720): even when combat damage
-                  -- can't be prevented, both players still draw half that many cards, rounded down.
-                  if combat && effSrc?.any (·.id == bObj.id) then
-                    let did : ReplacementId := { kind := .preventCombatDamageToPlayerDrawHalf, object := some bObj.id, player := some pid }
-                    if !initApplied.contains did then
-                      initApplied := initApplied.push did
-                      initDrawHalfSpecs := initDrawHalfSpecs.push (bCtrl, pid, n.toNat / 2, some bObj.id)
                 | _ => pure ()
           | _ => pure ()
   let init : DamageReplacementResult := {
@@ -353,7 +344,6 @@ def replaceDamage (g : Game) (n : Int)
     shieldRemoveCause := initShieldRemoveCause
     putCountersOnSource := initPutCountersOnSource
     millEachOpponentSpecs := initMillEachOpponentSpecs
-    drawHalfSpecs := initDrawHalfSpecs
     removeCounters := initRemoveCounters
     cause := initCause
   }
@@ -505,6 +495,7 @@ def replaceDamage (g : Game) (n : Int)
               let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
               let mut peerPrevPushed := false
               let mut playerPrevPushed := false
+              let mut drawHalfIdx : Nat := 0
               for ab in g.staticAbilities bObj do
                 match ab with
                 | .replacement cond? spec =>
@@ -595,11 +586,21 @@ def replaceDamage (g : Game) (n : Int)
                                   kind := .preventAllDamageToPlayer pid
                                 })
                       | .preventCombatDamageToPlayerDrawHalf =>
-                        if checkPeerPrev && !playerPrevPushed && combat && effSrc?.any (·.id == bObj.id) then
+                        -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): collect inside
+                        -- the replacement loop even when damage can't be prevented so CR 616.1 orders
+                        -- it with doublers/redirects; distinct `abilityIdx` distinguishes multiple
+                        -- draw-half abilities on the same creature.
+                        if combat && effSrc?.any (·.id == bObj.id) then
                           if let some pid := curPlayer? then
-                            playerPrevPushed := true
+                            let rid : ReplacementId := {
+                              kind := .preventCombatDamageToPlayerDrawHalf
+                              object := some bObj.id
+                              player := some pid
+                              abilityIdx := drawHalfIdx
+                            }
+                            drawHalfIdx := drawHalfIdx + 1
                             items := items.push (.prevention {
-                              id := { kind := .preventCombatDamageToPlayerDrawHalf, object := some bObj.id, player := some pid }
+                              id := rid
                               source := some bObj.id
                               controller := g.controllerOf bObj
                               affectedPlayer := pid
@@ -978,12 +979,20 @@ def replaceDamage (g : Game) (n : Int)
               let drawSpecs' :=
                 if prevAmt / 2 > 0 then st.drawHalfSpecs.push (srcCtrl, pid, prevAmt / 2, pspec.source)
                 else st.drawHalfSpecs
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                drawHalfSpecs := drawSpecs'
-                cause := curCause }
+              if unpreventable then
+                -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): damage can't be
+                -- prevented, so `amount` and `prevented` stay unchanged while both players draw
+                -- half of the current damage amount, rounded down.
+                { st with
+                  drawHalfSpecs := drawSpecs'
+                  cause := curCause }
+              else
+                { st with
+                  amount := 0
+                  prevented := true
+                  preventedAmount := st.preventedAmount + prevAmt
+                  drawHalfSpecs := drawSpecs'
+                  cause := curCause }
             | _ =>
               let preventedAmt :=
                 if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount

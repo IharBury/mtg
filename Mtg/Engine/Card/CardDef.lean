@@ -301,7 +301,7 @@ def hasAftermath (c : CardDef) : Bool :=
 def hasJumpStart (c : CardDef) : Bool :=
   KeywordAbility.hasJumpStart c.keywords
 
-/-- Printed Morph, Megamorph, or Disguise turn-face-up `CostSpec`, if any (CR 702.37b/e / 702.168e). -/
+/-- Printed Morph, Megamorph, or Disguise turn-face-up `CostSpec`, if any (CR 702.37b/e / 702.168d). -/
 def morphCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .morph cost | .megamorph cost | .disguise cost => some cost | _ => none
 
@@ -313,7 +313,7 @@ def megamorphCost? (c : CardDef) : Option CostSpec :=
 def disguiseCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .disguise cost => some cost | _ => none
 
-/-- Printed Morph, Megamorph, or Disguise turn-face-up mana cost, if any (CR 702.37b/e / 702.168e). -/
+/-- Printed Morph, Megamorph, or Disguise turn-face-up mana cost, if any (CR 702.37b/e / 702.168d). -/
 def morph (c : CardDef) : Option ManaCost :=
   c.morphCost?.map CostSpec.manaCost
 

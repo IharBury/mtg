@@ -1726,6 +1726,10 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       g.hasSelfStaticPlayFromZone p o bc .graveyard ||
       bc.rightSplitCardDef?.any (fun rf => g.hasSelfStaticPlayFromZone p o rf .graveyard) ||
       g.controlsStaticPlayFromZone p o .graveyard ||
+      (kwFace.morphCost?.isSome &&
+        g.controlsStaticPlayFromZone p
+          { o with id := noSourceSentinelId, printed := { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2), manaCost := ManaCost.ofGeneric 3 } }
+          .graveyard) ||
       (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome))
 
 /-- True when `p` controls a permanent or active effect that lets them look at the library top. -/
@@ -1786,7 +1790,11 @@ def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         g.controlsCastCreaturesFromTop p) ||
       (g.isLand o && g.controlsPlayLandsFromTop p) ||
       (g.libraryTopPlayPermissionsFor p o).any (fun pm => !g.isLand o || pm.landsAllowed) ||
-      g.controlsStaticPlayFromZone p o .library)
+      g.controlsStaticPlayFromZone p o .library ||
+      (({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
+        g.controlsStaticPlayFromZone p
+          { o with id := noSourceSentinelId, printed := { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2), manaCost := ManaCost.ofGeneric 3 } }
+          .library))
 
 /-- Whether `p` may play `o` as a land from exile under a non-cast-only permission (CR 305.9). -/
 def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=

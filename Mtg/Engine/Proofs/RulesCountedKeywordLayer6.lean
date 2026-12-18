@@ -1021,8 +1021,10 @@ theorem mkLayer6InitState_masked_no_counted (ck : CountedKeyword) (mode : Layer6
         true initBaseTs).kw = 0 ∧
     (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         true initBaseTs).retainsBase = false := by
-  simp [mkLayer6InitState, KeywordAbility.countedValues, KeywordAbility.hasCounted,
-    KeywordAbility.countedCount]
+  unfold mkLayer6InitState
+  simp only [↓reduceIte]
+  split <;> simp [KeywordAbility.countedValues, KeywordAbility.hasCounted,
+    KeywordAbility.countedCount, KeywordAbility.countedVal?]
 
 theorem mkLayer6InitState_faceUp_counted (ck : CountedKeyword) (mode : Layer6Mode)
     (trackKw : Bool) (hnotStat : ¬(mode = .statics ∧ trackKw = false))

@@ -634,7 +634,9 @@ theorem mkLayer6InitState_masked_undauntedCount (mode : Layer6Mode) (trackKw : B
     KeywordAbility.undauntedCount
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         true initBaseTs).kw = 0 := by
-  simp [mkLayer6InitState, KeywordAbility.undauntedCount, KeywordAbility.countSimple]
+  unfold mkLayer6InitState
+  simp only [↓reduceIte]
+  split <;> rfl
 
 /-- CR 613.1a,c,f / 702.125a: For any unmasked, unstripped object, `mkLayer6InitState`
 preserves `KeywordAbility.hasUndaunted bc.keywords` whenever tracking keywords, regardless of

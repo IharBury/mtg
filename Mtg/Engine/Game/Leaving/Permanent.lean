@@ -376,8 +376,7 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
               (match prop.kind with
                | .turnFaceUp =>
                  (gPreLoss.unmaskedCopiableValues src).morphCost?.isSome ||
-                   (src.status.manifested &&
-                     (gPreLoss.unmaskedCopiableValues src).types.contains .creature)
+                   (src.status.manifested && !src.printed.isToken && src.printed.types.contains .creature)
                | .unlockDoor rightDoor =>
                  !src.status.faceDown && (gPreLoss.copiableValues src).isRoomCard &&
                    !(if rightDoor then src.status.rightDoorUnlocked else src.status.leftDoorUnlocked)
@@ -390,8 +389,8 @@ def isProposalAbortedByLeave (g : Game) (p : PlayerId) : Bool :=
                   (match prop.kind with
                    | .turnFaceUp =>
                      !((gAfterLeave.unmaskedCopiableValues srcAfter).morphCost?.isSome ||
-                       (srcAfter.status.manifested &&
-                         (gAfterLeave.unmaskedCopiableValues srcAfter).types.contains .creature))
+                       (srcAfter.status.manifested && !srcAfter.printed.isToken &&
+                         srcAfter.printed.types.contains .creature))
                    | .unlockDoor rightDoor =>
                      srcAfter.status.faceDown || !(gAfterLeave.copiableValues srcAfter).isRoomCard ||
                        (if rightDoor then srcAfter.status.rightDoorUnlocked else srcAfter.status.leftDoorUnlocked)

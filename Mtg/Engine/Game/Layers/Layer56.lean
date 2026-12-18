@@ -408,7 +408,7 @@ def finishActivatedAbilities (g : Game) (o : GameObject)
       let faceUpAbs : Array ActivatedAbility :=
         if o.isOnBattlefield then
           let unmasked := g.unmaskedCopiableValues o
-          -- CR 702.37e / 702.168e: turning face up via morph/megamorph/disguise is suppressed
+          -- CR 702.37e / 702.168d: turning face up via morph/megamorph/disguise is suppressed
           -- if the face-down permanent has lost its abilities in Layer 6 (ACR ruling 9711).
           let morphAb :=
             if strippedAll then #[]
@@ -418,12 +418,14 @@ def finishActivatedAbilities (g : Game) (o : GameObject)
                 #[{ effect := { body := .permanent (.turnFaceUp .this) }
                     cost := cost }]
               | none => #[]
-          -- CR 701.40b / 701.58b: A manifested/cloaked creature card can still be turned face up
-          -- by paying its mana cost even if it lost its abilities (ACR ruling 9778).
+          -- CR 701.40b / 701.58b: A manifested/cloaked creature card can be turned face up by
+          -- paying its mana cost even if it lost its abilities (ACR ruling 9778). This checks
+          -- the underlying printed card face, ignoring Layer-1 copy effects (ACR ruling 9684).
           let manifestAb :=
-            if o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty then
+            if o.status.manifested && !o.printed.isToken && o.printed.types.contains .creature &&
+                !o.printed.manaCost.symbols.isEmpty then
               #[{ effect := { body := .permanent (.turnFaceUp .this) }
-                  cost := CostSpec.ofMana unmasked.manaCost }]
+                  cost := CostSpec.ofMana o.printed.manaCost }]
             else #[]
           morphAb ++ manifestAb
         else #[]
@@ -434,7 +436,7 @@ def finishActivatedAbilities (g : Game) (o : GameObject)
   else raw
 
 /-- Activated abilities of `o` evaluated in Layer 6 (plus special-action morph/disguise
-turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e / 702.168e). Includes CR 305.6
+turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e / 702.168d). Includes CR 305.6
 intrinsic basic-land mana abilities and Layer-6 granted mana abilities. -/
 def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
   let l6 := g.evalLayer6Fast o
@@ -450,7 +452,8 @@ def activatedAbilityGrantor? (g : Game) (o : GameObject) (idx : Nat) : Option Ob
       else
         let unmasked := g.unmaskedCopiableValues o
         (if !l6.strippedAllAbilities && unmasked.morphCost?.isSome then 1 else 0) +
-          (if o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty then 1 else 0)
+          (if o.status.manifested && !o.printed.isToken && o.printed.types.contains .creature &&
+              !o.printed.manaCost.symbols.isEmpty then 1 else 0)
     if idx < faceUpPrefix then none
     else (l6.activatedGrantors[idx - faceUpPrefix]?).join
 

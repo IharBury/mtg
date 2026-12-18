@@ -675,7 +675,15 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
   let isFull := mode == .full
   let isKwMode := mode == .keywords
   if isMaskedOrStripped then
-    { retainsLandMana := isFull && !intrinsicLandMana.isEmpty }
+    -- CR 702.168b / 708.2: A face-down Disguise spell on the stack has `ward {2}` among its
+    -- Layer-6 characteristics (and copiable values). On the battlefield, `evalLayer6SelfPending`
+    -- adds `ward {2}` at `.base` so later Layer-6 ability removal strips it cleanly.
+    let stackWard : Array KeywordAbility :=
+      if o.zone == .stack && isFaceDownMasked o && o.status.faceDownWard && trackKw then
+        #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))]
+      else #[]
+    { retainsLandMana := isFull && !intrinsicLandMana.isEmpty
+      kw := stackWard }
   else if mode == .statics && !trackKw then
     { retainsBase := true
       staticsWithTs :=

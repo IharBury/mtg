@@ -345,7 +345,7 @@ private def testArtifactRelicAcr (nm : String) : CardDef :=
     let wardTriggered := match g6.pending with | .payWard ⟨1⟩ .. => true | _ => false
     let g7 := Idle.settle (mustApply g6 ⟨1⟩ .decline) 40
     let stillAlive := (g7.findObject? fd.id).any (·.isOnBattlefield)
-    -- Turn Arno Dorian face up for {B}{R} via special action (CR 116.2b / 702.168e)
+    -- Turn Arno Dorian face up for {B}{R} via special action (CR 116.2b / 702.168d)
     let g8 := withBlackMana (withRedMana (g7.receivePriority ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1
     let g9 := mustApply (mustApply g8 ⟨0⟩ (.activate fd.id 0)) ⟨0⟩ .pay
     let arnoUp := g9.object! fd.id
@@ -837,5 +837,150 @@ private def testArtifactRelicAcr (nm : String) : CardDef :=
     | _ => g6
   let chapterTrigs := g6.stack.filter (fun se => (g6.findObject? se.objectId).any (fun o => o.sourceId == some saga.id))
   (g6.object! saga.id).status.counterCount .lore == 4 && chapterTrigs.size == 1 && stackBeforeBoast >= 1
+
+/-! ### PR Review Regression Guards (Conspiracy 9776, Disguise stack/copy/graveyard, Cloak 701.58b/e/g, Sokrates 616.1, Display Rank) -/
+
+#guard
+  -- 9776: Conspiracy grants chosen type to a typeless animated artifact (battlefield fast path)
+  -- AND to a typeless creature card in hand/graveyard (off-battlefield fast path).
+  let typelessCrAcr : CardDef :=
+    { name := "Nameless Automaton ACR", manaCost := ManaCost.ofGeneric 2,
+      types := #[.creature], subtypes := #[], power := some (.fixed 2), toughness := some (.fixed 2) }
+  let g0 := addPermanent (addPermanent acrMain (testArtifactRelicAcr "Relic A") ⟨0⟩ ⟨0⟩) conspiracy ⟨0⟩ ⟨0⟩
+  let g0 := addToHand g0 typelessCrAcr ⟨0⟩
+  let con := namedPermanent g0 "Conspiracy"
+  let rel := namedPermanent g0 "Relic A"
+  let handCr := handCardNamed g0 ⟨0⟩ "Nameless Automaton ACR"
+  let g1 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == con.id then { o with status := { o.status with chosenCreatureType := some .assassin } } else o }
+  -- Animate Relic A as a creature without adding any subtype
+  let g2 := g1.createEffect
+    (.layered (.objects #[rel.id]) (.types .add #[.creature] #[] #[] #[] #[] #[] false false) .untilEndOfTurn)
+  let relNow := g2.object! rel.id
+  let handNow := g2.object! handCr.id
+  g2.isCreature relNow && g2.hasSubtype relNow .assassin && g2.hasSubtype handNow .assassin
+
+#guard
+  -- CR 702.168b / 708.2 / 707.10: Face-down Disguise spell on the stack has `ward {2}` in
+  -- `currentKeywords`, `hasKeyword`, and `wardCostsOn`; copying it on the stack preserves
+  -- `faceDownWard` and `ward {2}` both on the stack and after resolving onto the battlefield.
+  let g0 := addToHand (acrMain.addMana ⟨0⟩ .colorless 3) arnoDorian ⟨0⟩
+  let arno := handCardNamed g0 ⟨0⟩ "Arno Dorian"
+  let g1 := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast arno.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  let stackSpell := g1.object! (g1.stack.back!).objectId
+  let ward2 : KeywordAbility := .ward (CostSpec.ofMana (ManaCost.ofGeneric 2))
+  let stackHasWard :=
+    (g1.currentKeywords stackSpell).contains ward2 &&
+    !(g1.wardCostsOn stackSpell).isEmpty
+  let (g2, copyId?) := g1.copyStackSpellWithId stackSpell ⟨0⟩
+  match copyId? with
+  | none => false
+  | some cid =>
+    let stackCopy := g2.object! cid
+    let copyStackWard :=
+      stackCopy.status.faceDown && stackCopy.status.faceDownWard &&
+      (g2.currentKeywords stackCopy).contains ward2 &&
+      !(g2.wardCostsOn stackCopy).isEmpty
+    let g3 := Idle.settle g2 40
+    let fdPerms := (g3.permanentsOf ⟨0⟩).filter (·.status.faceDown)
+    stackHasWard && copyStackWard && fdPerms.size == 2 &&
+      fdPerms.all (fun o => o.status.faceDownWard && !(g3.wardCostsOn o).isEmpty)
+
+#guard
+  -- CR 701.58e: Cloaking multiple cards directly from a library enters them one at a time
+  -- (distinct batch IDs), while Become Anonymous cloaks its already-exiled pile simultaneously.
+  let g0 := clearLibAcr acrMain ⟨0⟩
+  let g0 := pushLibTopAcr (pushLibTopAcr g0 ⟨0⟩ grizzlyBears) ⟨0⟩ hillGiant
+  let libIds := (g0.player ⟨0⟩).library.reverse
+  let evBefore := g0.events.size
+  let g1 := g0.cloakIdsInOrder ⟨0⟩ libIds false
+  let libMoveBatches := (g1.events.extract evBefore g1.events.size).filterMap fun ev =>
+    match ev.change with
+    | .rules (.zone (.moved _ _ _ .battlefield _ _ _)) => ev.batch
+    | _ => none
+  libMoveBatches.size == 2 && libMoveBatches[0]? != libMoveBatches[1]?
+
+#guard
+  -- CR 702.168b: A Disguise card in your graveyard can be cast face down via a clean graveyard
+  -- cast permission ("You may cast creature spells from your graveyard."), but NOT via Flashback.
+  let testGyCastPermAcr : CardDef :=
+    { name := "Crypt Conduit ACR", manaCost := ManaCost.ofGeneric 2, types := #[.enchantment],
+      staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.hasType .creature) false))] }
+  let g0 := addToGraveyardAcr (addPermanent acrMain testGyCastPermAcr ⟨0⟩ ⟨0⟩) ⟨0⟩ arnoDorian
+  let gyId := ((g0.player ⟨0⟩).graveyard[0]?).get!
+  let g1 := g0.addMana ⟨0⟩ .colorless 3
+  let canGyDisguise := g1.canCastMorphFaceDown ⟨0⟩ (g1.object! gyId)
+  let g2 := Idle.settle (mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast gyId)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let fdOpt := (g2.permanentsOf ⟨0⟩).find? (·.status.faceDown)
+  canGyDisguise && fdOpt.any (·.status.faceDownWard)
+
+#guard
+  -- CR 615.12 / 616.1 (Sokrates ruling 9720): Under Sunspine Lynx + Furnace-style damage doubler,
+  -- applying the doubler first doubles 6 -> 12 so Sokrates draws 6; applying Sokrates first draws
+  -- 3 before doubling to 12; and two Sokrates instances on the same creature BOTH draw (distinct abilityIdx).
+  let testDoublerAcr : CardDef :=
+    fromOracle ["Damage Furnace ACR", "{1}{R}{R}{R}", "Enchantment",
+      "If a source would deal damage to a permanent or player, it deals double that damage instead."]
+  let g0 := readyBfAcr (addPermanent (addPermanent (addPermanent (addPermanent acrMain
+    sokratesAthenianTeacher ⟨1⟩ ⟨1⟩) crawWurm ⟨0⟩ ⟨0⟩) sunspineLynx ⟨0⟩ ⟨0⟩) testDoublerAcr ⟨0⟩ ⟨0⟩)
+  let sok := namedPermanent g0 "Sokrates, Athenian Teacher"
+  let wurm := namedPermanent g0 "Craw Wurm"
+  let furn := namedPermanent g0 "Damage Furnace ACR"
+  let gAtk := skipToPending g0 .declareAttackers 40
+  let g1 := mustApply gAtk ⟨0⟩ (.declareAttackers #[wurm.id] (defender := some ⟨1⟩))
+  let g2 := mustApply g1 ⟨0⟩ .pass
+  let g3 := Idle.settle (mustApply (mustApply g2 ⟨1⟩ (.activate sok.id 0)) ⟨1⟩ (.target (.permanent wurm.id))) 40
+  let ridFurn : ReplacementId := { kind := .multiplyDamage, object := some furn.id }
+  let ridSok : ReplacementId := { kind := .preventCombatDamageToPlayerDrawHalf, object := some wurm.id, player := some ⟨1⟩, abilityIdx := 0 }
+  -- Doubler first: 6 -> 12, then Sokrates draws 12/2 = 6 each
+  let gDoubFirst := { g3 with replacementOrder := #[ridFurn, ridSok] }
+  let repDF := gDoubFirst.replaceDamage 6 (src? := some (gDoubFirst.object! wurm.id))
+    (recipientPlayer? := some ⟨1⟩) (combat := true)
+  -- Sokrates first: draws 6/2 = 3 each, then doubler doubles 6 -> 12
+  let gSokFirst := { g3 with replacementOrder := #[ridSok, ridFurn] }
+  let repSF := gSokFirst.replaceDamage 6 (src? := some (gSokFirst.object! wurm.id))
+    (recipientPlayer? := some ⟨1⟩) (combat := true)
+  -- Two Sokrates activations on Craw Wurm under Sunspine Lynx (no doubler) -> both instances draw 3+3!
+  let gTwo0 := readyBfAcr (addPermanent (addPermanent (addPermanent acrMain
+    sokratesAthenianTeacher ⟨1⟩ ⟨1⟩) crawWurm ⟨0⟩ ⟨0⟩) sunspineLynx ⟨0⟩ ⟨0⟩)
+  let sok2 := namedPermanent gTwo0 "Sokrates, Athenian Teacher"
+  let wurm2 := namedPermanent gTwo0 "Craw Wurm"
+  let gTwo1 := mustApply (skipToPending gTwo0 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[wurm2.id] (defender := some ⟨1⟩))
+  let gTwo2 := Idle.settle (mustApply (mustApply (mustApply gTwo1 ⟨0⟩ .pass) ⟨1⟩ (.activate sok2.id 0)) ⟨1⟩ (.target (.permanent wurm2.id))) 40
+  -- Untap Sokrates and activate a second time on the same Craw Wurm
+  let gTwo2u := { gTwo2 with objects := gTwo2.objects.map fun o =>
+    if o.id == sok2.id then { o with status := { o.status with tapped := false } } else o }
+  let gTwo3 := Idle.settle (mustApply (mustApply (mustApply gTwo2u ⟨0⟩ .pass) ⟨1⟩ (.activate sok2.id 0)) ⟨1⟩ (.target (.permanent wurm2.id))) 40
+  let gTwoPost := skipTo gTwo3 .postcombatMain 40
+  repDF.amount == 12 && repDF.drawHalfSpecs.map (fun (_, _, d, _) => d) == #[6] &&
+    repSF.amount == 12 && repSF.drawHalfSpecs.map (fun (_, _, d, _) => d) == #[3] &&
+    (gTwoPost.player ⟨0⟩).hand.size == 6 && (gTwoPost.player ⟨1⟩).hand.size == 6
+
+#guard
+  -- CR 701.58b / ruling 9684 & CR 701.58g: Cloak mana-cost turn-face-up checks the underlying
+  -- printed card face (ignoring Layer-1 copy effects), and `turnPermanentFaceUp` blocks turning a
+  -- cloaked instant/sorcery face up and cites CR 701.58g.
+  let g0 := addPermanent acrMain (testArtifactRelicAcr "Relic A") ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 shock ⟨0⟩ ⟨0⟩
+  let rel := namedPermanent g0 "Relic A"
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let shk := namedPermanent g0 "Shock"
+  let g1 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == rel.id || o.id == bear.id || o.id == shk.id then
+      { o with status := { o.status with faceDown := true, manifested := true, faceDownWard := true } }
+    else o }
+  -- Copy effect makes cloaked noncreature Relic A copy Grizzly Bears, and cloaked creature Grizzly Bears copy Relic A
+  let g2 := g1.createEffect (.layered (.objects #[rel.id]) (.copy grizzlyBears) .untilEndOfTurn)
+  let g2 := g2.createEffect (.layered (.objects #[bear.id]) (.copy (testArtifactRelicAcr "Relic A")) .untilEndOfTurn)
+  let relHasTurnUp := (g2.activatedAbilitiesOf (g2.object! rel.id)).any (·.isTurnFaceUp)
+  let bearHasTurnUp := (g2.activatedAbilitiesOf (g2.object! bear.id)).any (·.isTurnFaceUp)
+  let g3 := g2.turnPermanentFaceUp ⟨0⟩ shk.id
+  let shkStayedFd := (g3.object! shk.id).status.faceDown
+  let logged58g := g3.log.back?.any (·.contains "CR 701.58g")
+  let distinctRank :=
+    KeywordAbility.displayOrder (.disguise (CostSpec.ofMana (ManaCost.ofGeneric 2))) !=
+      KeywordAbility.displayOrder (.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2)))
+  !relHasTurnUp && bearHasTurnUp && shkStayedFd && logged58g && distinctRank
 
 end Mtg.Engine.AcrRulingTests.Part2
