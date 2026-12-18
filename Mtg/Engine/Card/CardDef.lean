@@ -223,6 +223,14 @@ def entwineCosts (c : CardDef) : Array CostSpec :=
 def hasEntwine (c : CardDef) : Bool :=
   KeywordAbility.hasEntwine c.keywords
 
+/-- All printed Escalate `CostSpec`s on `c`, preserving multiplicity (CR 113.2c / 702.120a). -/
+def escalateCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.escalateCosts c.keywords
+
+/-- True when `c` has any printed Escalate keyword ability (CR 702.120a). -/
+def hasEscalate (c : CardDef) : Bool :=
+  KeywordAbility.hasEscalate c.keywords
+
 /-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
 def freerunningCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.freerunningCosts c.keywords

@@ -457,6 +457,14 @@ structure ProposedSpell where
   splicedCostSpecs : Array CostSpec := #[]
   /-- Cards chosen in hand to discard for a non-mana Escalate cost (CR 702.120a, Collective Brutality). -/
   escalateDiscardIds : Array ObjectId := #[]
+  /-- Every repeated Escalate `CostSpec` locked in after modes are chosen (`extra = chosenModes - 1`
+  copies of every Escalate instance, preserving multiplicity per CR 113.2c / 702.120a / 601.2f). -/
+  escalateCostSpecs : Array CostSpec := #[]
+  /-- Remaining unpaid non-mana Escalate cost items still to execute at CR 601.2h. -/
+  escalatePendingCostSpec? : Option CostSpec := none
+  /-- Life payment committed by Escalate into `payLife` (preserved if an alternative cost
+  replaces base life payment, CR 118.9d / 702.120a). -/
+  escalatePayLife : Nat := 0
   /-- True when casting this spell for a Madness alternative cost (CR 702.35a). -/
   madnessCast : Bool := false
   /-- True when the current `.chooseX` prompt was opened from the late post-additional/alternative-cost
@@ -476,6 +484,22 @@ structure ProposedSpell where
   /-- Deferred forage additional cost announced at CR 601.2b and paid at CR 601.2h (e.g. Feed the Cycle). -/
   needsForage : Bool := false
 deriving Inhabited, BEq
+
+namespace ProposedSpell
+
+/-- Total life payment already committed by Entwine and Escalate additional costs
+(preserved when an alternative cost replaces base life payment, CR 118.9d / 702.42a / 702.120a). -/
+@[inline] def additionalPayLife (prop : ProposedSpell) : Nat :=
+  prop.entwinePayLife + prop.escalatePayLife
+
+/-- True when any already-announced additional cost on `prop` (mandatory additional costs,
+announced Entwine costs, or announced Escalate costs) contains `{X}` (CR 107.3a–b). -/
+def announcedAdditionalCostHasX (prop : ProposedSpell) (rawFace : CardDef) : Bool :=
+  rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX) ||
+    prop.entwineCostSpecs.any CostSpec.containsX ||
+    prop.escalateCostSpecs.any CostSpec.containsX
+
+end ProposedSpell
 
 /-- Exact instance identity for an Offspring ability (CR 702.175b).
 Distinguishes printed occurrences, own continuous static abilities, CR 400.7b static

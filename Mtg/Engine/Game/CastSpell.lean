@@ -624,20 +624,17 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
         if pawSpent0 + pawCostOf mode > budget then
           throw s!"Not enough pawprints left for mode {mode + 1} (CR 700.2i)"
       if !chosen.isEmpty then
-        if let some escCs := (g.proposedSpellKeywords prop spell).findSome? (fun | .escalate cs => some cs | _ => none) then
-          if let some tapPred := escCs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none) then
-            let env : EvalEnv := { controller := p, sourceId := some spell.id }
-            let untapped := (g.permanentsOf p).filter fun perm =>
-              !perm.status.tapped && EvalExpr.evalObjectPred g env (.live perm) tapPred
-            if untapped.size < chosen.size then
-              throw s!"Not enough untapped permanents to pay escalate for {chosen.size + 1} modes (CR 702.120a)"
-          if let some discPred? := escCs.items.findSome? (fun
-              | .discard _ .hand => some (none : Option ObjectPred)
-              | .discard _ (.matching pr) => some (some pr)
-              | _ => none) then
-            let handCands := g.discardableHandIdsMatching p discPred? (some spell.id)
-            if handCands.size < chosen.size then
-              throw s!"Not enough cards in hand to discard for escalate ({chosen.size + 1} modes, CR 702.120a)"
+        let escSpecs := g.proposalEscalateCosts prop spell
+        if let some tapPred := soleEscalateTapPred? escSpecs then
+          let env : EvalEnv := { controller := p, sourceId := some spell.id }
+          let untapped := (g.permanentsOf p).filter fun perm =>
+            !perm.status.tapped && EvalExpr.evalObjectPred g env (.live perm) tapPred
+          if untapped.size < chosen.size then
+            throw s!"Not enough untapped permanents to pay escalate for {chosen.size + 1} modes (CR 702.120a)"
+        else if let some discPred? := soleEscalateDiscardPred? escSpecs then
+          let handCands := g.discardableHandIdsMatching p discPred? (some spell.id)
+          if handCands.size < chosen.size then
+            throw s!"Not enough cards in hand to discard for escalate ({chosen.size + 1} modes, CR 702.120a)"
       let g := if chosen.isEmpty then g.setProposedMode mode else g.addProposedExtraMode mode
       -- CR 700.17: facing a dilemma occurs once per modal spell/ability when one or more modes are chosen.
       let g := if chosen.isEmpty then g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id)) else g
@@ -709,13 +706,18 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         prop.entwineCostSpecs.foldl (fun acc entCs =>
           acc + g.entwineLifeCost prop entCs (chosenX? := some x) (onlyX := true)) 0
       else 0
+    let escLifeX : Nat :=
+      if prop.kind == .spell && !prop.escalateCostSpecs.isEmpty then
+        prop.escalateCostSpecs.foldl (fun acc escCs =>
+          acc + g.entwineLifeCost prop escCs (chosenX? := some x) (onlyX := true)) 0
+      else 0
     let altLifeX : Nat :=
       if prop.kind == .spell then
         match prop.altCostSpec? with
         | some cs => g.entwineLifeCost prop cs (chosenX? := some x) (onlyX := true)
         | none => 0
       else 0
-    let totalXLife : Nat := (if hasPayXLife then x else 0) + entLifeX + altLifeX
+    let totalXLife : Nat := (if hasPayXLife then x else 0) + entLifeX + escLifeX + altLifeX
     if totalXLife > 0 && !g.canPayLife p (prop.payLife + totalXLife) then
       throw s!"You don't have enough life to pay {totalXLife} life (CR 119.4)"
     let hasBlightX : Bool :=
@@ -760,11 +762,16 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
             prop.entwineCostSpecs.foldl (fun acc entCs =>
               acc + g.entwineWaterbendCap prop entCs (chosenX? := some x) (onlyX := true)) 0
           else 0
+        let escWbX : Nat :=
+          if !prop.escalateCostSpecs.isEmpty then
+            prop.escalateCostSpecs.foldl (fun acc escCs =>
+              acc + g.entwineWaterbendCap prop escCs (chosenX? := some x) (onlyX := true)) 0
+          else 0
         let altWbX : Nat :=
           match prop.altCostSpec? with
           | some cs => g.entwineWaterbendCap prop cs (chosenX? := some x) (onlyX := true)
           | none => 0
-        let extraWbX : Nat := entWbX + altWbX
+        let extraWbX : Nat := entWbX + escWbX + altWbX
         match spellMandatoryWaterbendExpr? stackFace with
         | some wbExpr =>
           let permWbCap :=
@@ -782,12 +789,17 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
               prop.entwineCostSpecs.foldl (fun acc entCs =>
                 acc + g.entwineWaterbendCap prop entCs (chosenX? := none) (onlyX := false)) 0
             else 0
+          let escWbFixed : Nat :=
+            if !prop.escalateCostSpecs.isEmpty then
+              prop.escalateCostSpecs.foldl (fun acc escCs =>
+                acc + g.entwineWaterbendCap prop escCs (chosenX? := none) (onlyX := false)) 0
+            else 0
           let altWbFixed : Nat :=
             match prop.altCostSpec? with
             | some cs => g.entwineWaterbendCap prop cs (chosenX? := none) (onlyX := false)
             | none => 0
           let mandCap := (EvalExpr.evalValue g { controller := p, sourceId := some prop.spellId, chosenX := x } wbExpr).toNat
-          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap + entWbFixed + altWbFixed + extraWbX)]
+          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap + entWbFixed + escWbFixed + altWbFixed + extraWbX)]
         | none =>
           if extraWbX > 0 then
             #[.waterbendActive true, .waterbendGenericCap (prop.waterbendGenericCap + extraWbX)]
@@ -795,11 +807,13 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       | .turnFaceUp | .unlockDoor _ => #[]
     let extraChanges : Array ProposalChange :=
       (if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
-        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj) + prop.entwinePayLife + entLifeX + altLifeX)] ++
-          (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[])
+        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj) + prop.additionalPayLife + entLifeX + escLifeX + altLifeX)] ++
+          (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[]) ++
+          (if escLifeX > 0 then #[.escalatePayLife (prop.escalatePayLife + escLifeX)] else #[])
       else if totalXLife > 0 then
         #[.payLife (prop.payLife + totalXLife)] ++
-          (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[])
+          (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[]) ++
+          (if escLifeX > 0 then #[.escalatePayLife (prop.escalatePayLife + escLifeX)] else #[])
       else #[]) ++
       (if hasBlightX then #[.needsBlight x] else #[]) ++
       wbCapChanges

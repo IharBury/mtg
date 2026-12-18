@@ -451,7 +451,7 @@ def isCumulative : KeywordAbility → Bool
   | .counted k _ => k.isCumulative
   | .firebendingX _ | .mobilizeX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .offspring _
-  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ => true
+  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ | .escalate _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -1010,6 +1010,14 @@ def entwineCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasEntwine (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .entwine _ => true | _ => false
 
+/-- All escalate `CostSpec`s in `ks`, preserving multiplicity (CR 113.2c / 702.120a). -/
+def escalateCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .escalate c => some c | _ => none
+
+/-- True when `ks` contains any Escalate keyword ability (CR 702.120a). -/
+def hasEscalate (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .escalate _ => true | _ => false
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -1131,6 +1139,7 @@ def transmute (cost : CostSpec) : KeywordAbility := .transmute cost
 def scavenge (cost : CostSpec) : KeywordAbility := .scavenge cost
 def offspring (cost : CostSpec) : KeywordAbility := .offspring cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
+def escalate (cost : CostSpec) : KeywordAbility := .escalate cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost

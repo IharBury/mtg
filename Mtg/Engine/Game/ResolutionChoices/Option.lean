@@ -1242,7 +1242,7 @@ namespace Game
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
     let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
+      if !cs.mana.containsX && !prop.announcedAdditionalCostHasX rawFace && spell.chosenX.isSome then
         g.changeObject spell.id (.chosenX (some 0))
       else g
     let spell' := (g.findObject? prop.spellId).getD spell
@@ -1253,7 +1253,7 @@ namespace Game
         dashCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := cs.payLife + prop.additionalPayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1264,7 +1264,7 @@ namespace Game
       .proposal (.dashCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
+      .proposal (.payLife (cs.payLife + prop.additionalPayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1286,7 +1286,7 @@ namespace Game
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
     let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
+      if !cs.mana.containsX && !prop.announcedAdditionalCostHasX rawFace && spell.chosenX.isSome then
         g.changeObject spell.id (.chosenX (some 0))
       else g
     let spell' := (g.findObject? prop.spellId).getD spell
@@ -1297,7 +1297,7 @@ namespace Game
         spectacleCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := cs.payLife + prop.additionalPayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1308,7 +1308,7 @@ namespace Game
       .proposal (.spectacleCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
+      .proposal (.payLife (cs.payLife + prop.additionalPayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1324,7 +1324,7 @@ namespace Game
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
     let rawFace := g.baseCard spell
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.announcedAdditionalCostHasX rawFace
     let nextChosenX? :=
       if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
@@ -1340,7 +1340,7 @@ namespace Game
     let spell' := (g.findObject? prop.spellId).getD spell
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
+    let newPayLife := altLife + prop.additionalPayLife
     let newWbCap := prop.waterbendGenericCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1382,7 +1382,7 @@ namespace Game
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
     let rawFace := g.baseCard spell
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.announcedAdditionalCostHasX rawFace
     let nextChosenX? :=
       if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
@@ -1398,7 +1398,7 @@ namespace Game
     let spell' := (g.findObject? prop.spellId).getD spell
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
+    let newPayLife := altLife + prop.additionalPayLife
     let newWbCap := prop.waterbendGenericCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1440,7 +1440,7 @@ namespace Game
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
     let rawFace := g.baseCard spell
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.announcedAdditionalCostHasX rawFace
     let nextChosenX? :=
       if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
@@ -1456,7 +1456,7 @@ namespace Game
     let spell' := (g.findObject? prop.spellId).getD spell
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
+    let newPayLife := altLife + prop.additionalPayLife
     let newWbCap := prop.waterbendGenericCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1499,7 +1499,7 @@ namespace Game
     let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
     let cs := opt.cost
     let rawFace := g.baseCard spell
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.announcedAdditionalCostHasX rawFace
     let nextChosenX? :=
       if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
@@ -1515,7 +1515,7 @@ namespace Game
     let spell' := (g.findObject? prop.spellId).getD spell
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
+    let newPayLife := altLife + prop.additionalPayLife
     let newWbCap := prop.waterbendGenericCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1566,7 +1566,7 @@ namespace Game
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
     let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
+      if !cs.mana.containsX && !prop.announcedAdditionalCostHasX rawFace && spell.chosenX.isSome then
         g.changeObject spell.id (.chosenX (some 0))
       else g
     let spell' := (g.findObject? prop.spellId).getD spell
@@ -1578,7 +1578,7 @@ namespace Game
         blitzCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := cs.payLife + prop.additionalPayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1590,7 +1590,7 @@ namespace Game
       .proposal (.blitzCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
+      .proposal (.payLife (cs.payLife + prop.additionalPayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1612,7 +1612,7 @@ namespace Game
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
     let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
+      if !cs.mana.containsX && !prop.announcedAdditionalCostHasX rawFace && spell.chosenX.isSome then
         g.changeObject spell.id (.chosenX (some 0))
       else g
     let spell' := (g.findObject? prop.spellId).getD spell
@@ -1624,7 +1624,7 @@ namespace Game
         warpCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := cs.payLife + prop.additionalPayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1636,7 +1636,7 @@ namespace Game
       .proposal (.warpCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
+      .proposal (.payLife (cs.payLife + prop.additionalPayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1681,7 +1681,7 @@ namespace Game
             altCostSpec? := some cs
             disturbCost? := some cs
             castingDisturb := true
-            payLife := cs.payLife + prop.entwinePayLife
+            payLife := cs.payLife + prop.additionalPayLife
             alternativeCost := true }
         let (_, cost) := prop'.effectiveFaceAndCost g spell'
         let g := g.changes #[
@@ -1693,7 +1693,7 @@ namespace Game
           .proposal (.disturbCost (some cs)),
           .proposal (.castingDisturb true),
           .proposal (.cost cost),
-          .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
+          .proposal (.payLife (cs.payLife + prop.additionalPayLife)),
           .proposal (.alternativeCost true)]
         let g := g.logMsg s!"{g.playerName p} casts {backFace.name} transformed via disturb ({cs.toNotation}) (CR 702.146a)"
         return g.advanceProposalWindow .afterMorph

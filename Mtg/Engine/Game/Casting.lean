@@ -203,6 +203,63 @@ instance is an independent optional additional cost (CR 702.42a / 113.2c / 601.2
 def spellEntwineCosts (kwFace : CardDef) : Array CostSpec :=
   KeywordAbility.entwineCosts kwFace.keywords
 
+/-- Every Escalate `CostSpec` instance on `kwFace` in order, preserving multiplicity because each
+instance is an independent static additional cost per mode chosen beyond the first
+(CR 113.2c / 702.120a / 601.2f–h). -/
+def spellEscalateCosts (kwFace : CardDef) : Array CostSpec :=
+  KeywordAbility.escalateCosts kwFace.keywords
+
+/-- Number of modes chosen beyond the first for Escalate (CR 702.120a: `0` when `0` or `1` mode
+is chosen, `k` when `k + 1` modes are chosen). -/
+@[inline] def escalateExtraModes (chosenModeCount : Nat) : Nat :=
+  chosenModeCount - 1
+
+/-- Repeat every Escalate `CostSpec` instance in `escSpecs` `extra` times (`extra = chosenModes - 1`),
+preserving multiplicity across all Escalate instances (CR 113.2c / 702.120a). -/
+def escalateRepeatedCostSpecs (escSpecs : Array CostSpec) (extra : Nat) : Array CostSpec :=
+  if extra == 0 || escSpecs.isEmpty then #[]
+  else
+    (List.range extra).foldl (fun acc _ => acc ++ escSpecs) #[]
+
+/-- Extract the CR 601.2h non-mana execution items from `specs` (stripping `.mana`,
+`.payGenericValue`, `.payLife`, and `.waterbend`, which are accounted for in `prop.cost`,
+`prop.payLife`, and `prop.waterbendGenericCap`). Returns `none` when no non-mana items remain. -/
+def pendingNonManaCostSpec? (specs : Array CostSpec) : Option CostSpec :=
+  let items := specs.foldl (fun acc cs =>
+    acc ++ cs.items.filter fun
+      | .mana _ | .payGenericValue _ | .payLife _ | .waterbend _ => false
+      | _ => true) #[]
+  if items.isEmpty then none else some { items }
+
+/-- Match the sole single-item tap-1 Escalate cost shape (`Escalate—Tap an untapped <pred>`)
+handled via the pre-target `.chooseEscalateTap` prompt (`Collective Effort`). Returns `none`
+for multi-count, mixed, non-tap, or multi-instance Escalate costs, which flow through the
+general CR 601.2h pipeline. -/
+def soleEscalateTapPred? (escSpecs : Array CostSpec) : Option ObjectPred :=
+  if escSpecs.size == 1 then
+    match escSpecs[0]? with
+    | some cs =>
+      match cs.items.toList with
+      | [.tapObjects (.count (.const 1)) pred] => some pred
+      | _ => none
+    | none => none
+  else none
+
+/-- Match the sole single-item discard-1 Escalate cost shape (`Escalate—Discard a [pred] card`)
+handled via the pre-target `.chooseEscalateDiscard` prompt (`Collective Brutality`). Returns
+`none` for multi-count, mixed, entire-hand, non-discard, or multi-instance Escalate costs, which
+flow through the general CR 601.2h pipeline. -/
+def soleEscalateDiscardPred? (escSpecs : Array CostSpec) : Option (Option ObjectPred) :=
+  if escSpecs.size == 1 then
+    match escSpecs[0]? with
+    | some cs =>
+      match cs.items.toList with
+      | [.discard (.count (.const 1)) .hand] => some none
+      | [.discard (.count (.const 1)) (.matching pr)] => some (some pr)
+      | _ => none
+    | none => none
+  else none
+
 /-- Life payment contributed by Entwine `CostSpec` `cs` (CR 702.42a / 119.4).
 When `chosenX? = none`, X-dependent `.payLife` items return `0` (deferred to `announceX`);
 when `onlyX = true`, only X-dependent `.payLife` items are summed (preventing double-counting). -/
@@ -1198,7 +1255,21 @@ def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject)
       let raw := (g.baseCard preSpell).keywords
       let tcs := g.evalLayer3 preSpell
       if tcs.isEmpty then raw else raw.map (HasTextChange.applyTextChanges tcs)
-    let preExtra := preBaseKws.foldl (fun acc k =>
+    -- Exclude self-static non-battlefield grants (e.g. `Max speed — Escalate {2}`, CR 702.178b)
+    -- that already apply to `spell` on the stack so cumulative keywords are not doubled.
+    let preOwnSelfKws : Array KeywordAbility :=
+      if preSpell.status.faceDown then #[]
+      else
+        let rawStatics := (g.baseCard preSpell).staticAbilities
+        let tcs := g.evalLayer3 preSpell
+        let mappedStatics :=
+          if tcs.isEmpty then rawStatics
+          else rawStatics.map (HasTextChange.applyTextChanges tcs)
+        mappedStatics.foldl (fun acc ab =>
+          match g.extractNonBattlefieldSelfL6 preSpell prop.caster ab .keywords true with
+          | some d => acc ++ d.addKw.filter (keywordFunctionsInZone spell.zone.kind)
+          | none => acc) #[]
+    let preExtra := (preBaseKws ++ preOwnSelfKws).foldl (fun acc k =>
       match acc.findIdx? (· == k) with
       | some i => acc.eraseIdxIfInBounds i
       | none => acc) preKws
@@ -1254,6 +1325,13 @@ CR 702.42a / 113.2c / 601.2b). -/
 def proposalEntwineCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) : Array CostSpec :=
   let rawFace := g.baseCard spell
   spellEntwineCosts { rawFace with keywords := g.proposedSpellKeywords prop spell }
+
+/-- Every Escalate `CostSpec` instance currently on proposed spell `spell` (including printed
+and Layer-6 / origin-zone / static spell-keyword grants, preserving multiplicity per
+CR 702.120a / 113.2c / 601.2f–h). -/
+def proposalEscalateCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) : Array CostSpec :=
+  let rawFace := g.baseCard spell
+  spellEscalateCosts { rawFace with keywords := g.proposedSpellKeywords prop spell }
 
 /-- Next unannounced repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) on `kwFace` / `prop` (CR 601.2b). -/
@@ -1671,12 +1749,11 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
   let chosenModeCount := chosenModes.size
   let escalateExtra : ManaCost :=
     if chosenModeCount > 1 then
-      match kwFace.keywords.findSome? fun | .escalate cs => some cs | _ => none with
-      | some escCs =>
-        if escCs.mana.includesManaPayment then
-          (List.range (chosenModeCount - 1)).foldl (fun acc _ => acc.addCost escCs.mana) ManaCost.empty
-        else ManaCost.empty
-      | none => ManaCost.empty
+      let escSpecs :=
+        if !prop.escalateCostSpecs.isEmpty then prop.escalateCostSpecs
+        else escalateRepeatedCostSpecs (spellEscalateCosts kwFace) (escalateExtraModes chosenModeCount)
+      escSpecs.foldl (fun acc escCs =>
+        acc.addCost (g.entwineExtraMana prop escCs (chosenX? := chosenX? <|> spell.chosenX))) ManaCost.empty
     else ManaCost.empty
   let spreeExtra : ManaCost :=
     match rawFace.modalSpec? with
