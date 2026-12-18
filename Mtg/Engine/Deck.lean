@@ -151,7 +151,7 @@ def keywordColors : KeywordAbility → ColorSet
   | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c | .harmonize c
   | .morph c | .megamorph c | .disguise c | .impending _ c | .sneak c | .beamMeUp c | .squad c
   | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c
-  | .foretell c | .bestow c | .overload c | .entwine c | .escalate c
+  | .foretell c | .bestow c | .overload c | .entwine c | .escalate c | .buyback c
   | .unearth c | .encore c | .eternalize c | .embalm c | .mayhem c | .miracle c | .webSlinging c
   | .echo c | .transmute c | .scavenge c | .offspring c | .madness c | .emerge c _ | .disturb c | .splice _ c
   | .freerunning c | .surge c | .prowl c => costSpecColors c

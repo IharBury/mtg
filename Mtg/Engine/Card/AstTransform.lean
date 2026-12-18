@@ -221,6 +221,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .miracle c => .miracle (tr.mapCostSpec c)
   | .escalate c => .escalate (tr.mapCostSpec c)
   | .entwine c => .entwine (tr.mapCostSpec c)
+  | .buyback c => .buyback (tr.mapCostSpec c)
   | .echo c => .echo (tr.mapCostSpec c)
   | .encore c => .encore (tr.mapCostSpec c)
   | .bestow c => .bestow (tr.mapCostSpec c)

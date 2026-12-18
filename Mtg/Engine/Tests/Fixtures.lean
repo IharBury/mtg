@@ -39,6 +39,7 @@ import Mtg.Engine.Tests.Prowl
 import Mtg.Engine.Tests.Emerge
 import Mtg.Engine.Tests.Escalate
 import Mtg.Engine.Tests.Amplify
+import Mtg.Engine.Tests.Buyback
 
 /-!
 # Engine Test Fixtures

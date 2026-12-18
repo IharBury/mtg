@@ -331,6 +331,12 @@ namespace ProposedSpell
   | .offspringPaidSpecs specs => { p with offspringPaidSpecs := specs }
   | .additionalChoiceMana mc => { p with additionalChoiceMana := mc }
   | .needsForage v => { p with needsForage := v }
+  | .buybackAnnounced v => { p with buybackAnnounced := v }
+  | .buybackPaid v => { p with buybackPaid := v }
+  | .buybackNextIdx n => { p with buybackNextIdx := n }
+  | .buybackCostSpecs v => { p with buybackCostSpecs := v }
+  | .buybackPendingCostSpec v => { p with buybackPendingCostSpec? := v }
+  | .buybackPayLife n => { p with buybackPayLife := n }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -416,7 +422,9 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .escalateCostSpecs _ | .escalatePendingCostSpec _ | .escalatePayLife _ | .madnessCast _
   | .lateChooseX _ | .timesOffspring _ | .offspringAnnounced _
   | .offspringPendingIdx _ | .offspringPaidSpecs _
-  | .additionalChoiceMana _ | .needsForage _ =>
+  | .additionalChoiceMana _ | .needsForage _
+  | .buybackAnnounced _ | .buybackPaid _ | .buybackNextIdx _
+  | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

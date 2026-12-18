@@ -247,7 +247,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
     | reinforce _ _ | transfigure _ | transmute _ | harmonize _ | eternalize _
     | embalm _ | firebendingX _ | mobilizeX _ | madness _ | emerge _ _ | disturb _
-    | splice _ _ | freerunning _ | surge _ | prowl _ | levelUp _ | scavenge _ | playtest _ =>
+    | splice _ _ | freerunning _ | surge _ | prowl _ | levelUp _ | scavenge _ | buyback _ | playtest _ =>
       change KeywordAbility.countedVal? ck (if tcs.isEmpty then _ else _) = none
       simp only [hemp, Bool.false_eq_true, ↓reduceIte]
       rfl

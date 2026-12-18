@@ -1249,9 +1249,9 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that dash cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
-    let newPayLife := cs.payLife + entLife + escLife
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .dash
@@ -1262,6 +1262,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
@@ -1294,9 +1295,9 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that spectacle cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
-    let newPayLife := cs.payLife + entLife + escLife
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .spectacle
@@ -1307,6 +1308,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
@@ -1343,11 +1345,11 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that freerunning cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + entLife + escLife
+    let newPayLife := altLife + entLife + escLife + bbLife
     let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1359,6 +1361,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -1400,11 +1403,11 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that surge cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + entLife + escLife
+    let newPayLife := altLife + entLife + escLife + bbLife
     let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1416,6 +1419,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -1457,11 +1461,11 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that prowl cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + entLife + escLife
+    let newPayLife := altLife + entLife + escLife + bbLife
     let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1473,6 +1477,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -1515,11 +1520,11 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that emerge cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + entLife + escLife
+    let newPayLife := altLife + entLife + escLife + bbLife
     let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
@@ -1532,6 +1537,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -1571,9 +1577,9 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that blitz cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
-    let newPayLife := cs.payLife + entLife + escLife
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .blitz
@@ -1585,6 +1591,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
@@ -1618,9 +1625,9 @@ namespace Game
       | throw s!"{rawFace.name} can't be cast for that warp cost"
     if !g.canPayStaticAltCostNonMana p prop.spellId cs then
       throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
       g.applyAltCostZeroXReset prop spell rawFace cs.containsX
-    let newPayLife := cs.payLife + entLife + escLife
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .warp
@@ -1632,6 +1639,7 @@ namespace Game
         payLife := newPayLife
         entwinePayLife := entLife
         escalatePayLife := escLife
+        buybackPayLife := bbLife
         waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
@@ -2173,6 +2181,79 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             .pending .none,
             .proposal (.offspringPendingIdx nextIdx),
             .proposal (.offspringAnnounced doneAll)]
+          .ok (g.advanceProposalWindow .afterAdditionalCost)
+  | .buyback bbCost =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error "Choose whether to pay buyback (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      match g.proposedSpell with
+      | none => .error "No spell is waiting for buyback (CR 702.27a)"
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .error "The spell left the stack"
+        | some spell =>
+          let bbOpts := g.proposalBuybackCosts prop spell
+          let bbCost := bbOpts[prop.buybackNextIdx]?.getD bbCost
+          let nextIdx := prop.buybackNextIdx + 1
+          let hasMore := nextIdx < bbOpts.size
+          let newSpecs := prop.buybackCostSpecs.push bbCost
+          let newPending? := pendingNonManaCostSpec? newSpecs
+          let chosenX? := g.chosenXOf? prop.spellId
+          let bbLife := g.entwineLifeCost prop bbCost (chosenX? := chosenX?)
+          let bbWbCap := g.entwineWaterbendCap prop bbCost (chosenX? := chosenX?)
+          let hasBbWb := bbWbCap > 0 || bbCost.waterbendExpr?.isSome
+          let prop' : ProposedSpell :=
+            { prop with
+              buybackNextIdx := nextIdx
+              buybackPaid := true
+              buybackAnnounced := !hasMore
+              buybackCostSpecs := newSpecs
+              buybackPendingCostSpec? := newPending?
+              payLife := prop.payLife + bbLife
+              buybackPayLife := prop.buybackPayLife + bbLife
+              waterbendActive := prop.waterbendActive || hasBbWb
+              waterbendGenericCap := prop.waterbendGenericCap + bbWbCap }
+          let (_, newCost) := prop'.effectiveFaceAndCost g spell
+          let chgs : Array EngineChange :=
+            #[.pending .none,
+              .proposal (.buybackNextIdx nextIdx),
+              .proposal (.buybackPaid true),
+              .proposal (.buybackCostSpecs newSpecs),
+              .proposal (.buybackPendingCostSpec newPending?),
+              .proposal (.cost newCost)] ++
+            (if hasMore then #[] else #[.proposal (.buybackAnnounced true)]) ++
+            (if bbLife > 0 then
+              #[.proposal (.payLife (prop.payLife + bbLife)),
+                .proposal (.buybackPayLife (prop.buybackPayLife + bbLife))]
+             else #[]) ++
+            (if hasBbWb then
+              #[.proposal (.waterbendActive true),
+                .proposal (.waterbendGenericCap (prop.waterbendGenericCap + bbWbCap))]
+             else #[])
+          let g := g.changes chgs
+          let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.buyback]))
+          let g := g.logMsg s!"{g.playerName p} chooses to pay buyback ({bbCost.toNotation}) for {g.name spell} (CR 702.27a)"
+          .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | some false =>
+      match g.proposedSpell with
+      | none => .ok (g.change (.pending .none))
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .ok (g.change (.pending .none))
+        | some spell =>
+          let bbOpts := g.proposalBuybackCosts prop spell
+          let nextIdx := prop.buybackNextIdx + 1
+          let hasMore := nextIdx < bbOpts.size
+          let chgs : Array EngineChange :=
+            #[.pending .none,
+              .proposal (.buybackNextIdx nextIdx)] ++
+            (if hasMore then #[] else #[.proposal (.buybackAnnounced true)])
+          let g := g.changes chgs
           .ok (g.advanceProposalWindow .afterAdditionalCost)
   | .miracleReveal cardId cost =>
     let chosenYes? : Option Bool :=

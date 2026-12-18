@@ -2251,5 +2251,11 @@ def freeCloudAfterDeath : Game :=
     { kind := .amplifyDone 0, object := some ⟨99⟩, player := some ⟨0⟩ }]))
   mentions (header gAmplify) "reveal a matching card from hand for amplify (choose <id>), or decline to finish (Chandra)"
 
+-- CR 702.27a: Buyback prompt renders cost and accept/decline instructions.
+#guard
+  let gBuyback : Game := afterDraw.change (.pending (.resolutionChoice ⟨0⟩
+    (.chooseOption (.buyback (CostSpec.ofGeneric 3)))))
+  mentions (header gBuyback) "pay buyback {3} to return this spell to its owner's hand as it resolves (CR 702.27a, accept/mode 0, or decline/mode 1)"
+
 end Mtg.Demo.RenderTestsB
 end

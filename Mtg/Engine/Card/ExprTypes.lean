@@ -1047,6 +1047,7 @@ inductive ParamKeywordTag where
   | miracle
   | escalate
   | entwine
+  | buyback
   | echo
   | encore
   | bestow
@@ -1123,6 +1124,7 @@ def oracleName : ParamKeywordTag → String
   | .miracle => "miracle"
   | .escalate => "escalate"
   | .entwine => "entwine"
+  | .buyback => "buyback"
   | .echo => "echo"
   | .encore => "encore"
   | .bestow => "bestow"
@@ -1198,6 +1200,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "miracle" => some .miracle
   | "escalate" => some .escalate
   | "entwine" => some .entwine
+  | "buyback" => some .buyback
   | "echo" => some .echo
   | "encore" => some .encore
   | "bestow" => some .bestow

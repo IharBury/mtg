@@ -767,6 +767,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .miracle cost => formatCostKeyword "miracle" cost
     | .escalate cost => formatCostKeyword "escalate" cost
     | .entwine cost => formatCostKeyword "entwine" cost
+    | .buyback cost => formatCostKeyword "buyback" cost
     | .echo cost => formatCostKeyword "echo" cost
     | .cumulativeUpkeep cost => formatCostKeyword "cumulative upkeep" cost
     | .outlast cost => formatCostKeyword "outlast" cost

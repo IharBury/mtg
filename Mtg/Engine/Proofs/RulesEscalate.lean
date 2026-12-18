@@ -236,7 +236,7 @@ theorem pendingNonManaCostSpec?_mixed_strips_mana_and_life (mc : ManaCost) (v : 
 /-! ### CR 118.9d & CR 107.3a–b `ProposedSpell` Invariants -/
 
 theorem additionalPayLife_eq (prop : ProposedSpell) :
-    prop.additionalPayLife = prop.entwinePayLife + prop.escalatePayLife := rfl
+    prop.additionalPayLife = prop.entwinePayLife + prop.escalatePayLife + prop.buybackPayLife := rfl
 
 /-- CR 107.3b: When the spell's printed mana cost contains `{X}`, additional costs containing
 `{X}` (mandatory, Entwine, or Escalate) never exempt the spell from forcing `X = 0` under an

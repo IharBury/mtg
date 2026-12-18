@@ -537,6 +537,18 @@ def wasEntwined (events : Array GameEvent) (spell : ObjectId) : Bool :=
         costs.any (fun | .entwine => true | _ => false)
     | _ => false
 
+/-- `spell` was cast with a Buyback cost paid (or copied from a bought-back spell,
+CR 702.27a / 707.10 / 400.7d). -/
+def wasBuybackPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any (fun | .buyback => true | _ => false)
+    | _ => false
+
 /-- Recipient promised a gift as `spell` was cast (or copied, CR 707.10 / 400.7d). -/
 def giftPromisedTo? (events : Array GameEvent) (spell : ObjectId) : Option PlayerId :=
   let sid := stackSpellIdOf events spell
