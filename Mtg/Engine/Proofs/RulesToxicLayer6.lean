@@ -31,14 +31,15 @@ Rules, completely off `Mtg.Engine.Game`, `Mtg.Engine.OracleParser`, and `Mtg.Eng
   `evalLayer6Fast` vs. `evalLayer6` agreement, and `Game.snapshot` `.toxic` field consistency).
 
 Re-exported by `Mtg.Engine.Proofs.RulesToxic`, which adds CR 702.164a canonical Oracle rendering
-(`KeywordAbility.toOracleStr`), CR 702.164c / 120.3g / 108.4a / 120.8 / 122.1f / 614.1a,16 / 615.1
-combat player damage poison-counter assignment (`Game.dealCombatStepToPlayerDealt`,
-`Game.dealCombatStepToPlayerPrevented`, `Game.dealCombatStepToPlayerOrPw`,
-`Game.modifyPlayerCountersToPut`), strict exclusions for noncombat damage
-(`Game.dealDamageToPlayer`) and non-player combat damage (`Game.dealCombatStepToCreature`,
-`Game.applyMarkedDamage`, planeswalkers, battles, and permanent redirection), simultaneous combat
-life-loss + poison-counter state reducers, multi-hit accumulation, and CR 104.3d / 704.5c /
-704.6b / 810.8a,d / 810.10 solo/FFA and Two-Headed Giant poison-loss SBAs.
+(`KeywordAbility.toOracleStr`), CR 702.164c / 120.3g / 108.4a / 120.8 / 122.1f / 122.6 / 510.2 /
+609.1 / 614.1a / 615.1 combat player damage poison-counter assignment
+(`Game.dealCombatStepToPlayerDealt`, `Game.dealCombatStepToPlayerPrevented`,
+`Game.dealCombatStepToPlayerOrPw`, `Game.modifyPlayerCountersToPut`), strict exclusions for
+noncombat damage (`Game.dealDamageToPlayer`) and non-player combat damage
+(`Game.dealCombatStepToCreature`, `Game.applyMarkedDamage` per CR 120.3e, planeswalkers per
+CR 120.3c / 506.2, battles per CR 120.3h / 310.6 / 506.2, and permanent redirection per CR 614.9),
+simultaneous combat life-loss + poison-counter state reducers, multi-hit accumulation, and
+CR 104.3d / 704.5c / 704.6b / 810.8a,d / 810.10 solo/FFA and Two-Headed Giant poison-loss SBAs.
 -/
 
 namespace Mtg.Engine

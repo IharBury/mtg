@@ -23,25 +23,26 @@ semantics (`Card/CostManaPrint.lean`, `Game/Layers/Layer7.lean`, `Game/Combat.le
 - **CR 702.164a (Canonical Oracle rendering)**:
   - `KeywordAbility.toOracleStr` renders `.toxic n` as `"toxic N"` (lowercase) and `"Toxic N"`
     (capitalized) for every `n : Nat`.
-- **CR 702.164b–c / CR 120.3g / CR 122.1 / CR 614.1a,16 (`Game.modifyPlayerCountersToPut`)**:
+- **CR 702.164b–c / CR 120.3g / CR 122.6 / CR 510.2 / CR 609.1 / CR 614.1a (`Game.modifyPlayerCountersToPut`)**:
   - `count = 0` yields `0`; when no battlefield static or active replacement modifies player poison
-    counters, `modifyPlayerCountersToPut` preserves `count` verbatim; and turn-based combat damage
-    (`.turnBased (.dealCombatDamage fs)`) is not an effect (`isEffectPut = false`), so effect-only
-    (`effOnly = true`) replacements ignore it while non-effect-only (`effOnly = false`) replacements
-    modify it cleanly.
+    counters, `modifyPlayerCountersToPut` preserves `count` verbatim; and because dealing combat
+    damage is a turn-based action (CR 510.2) rather than an effect (CR 609.1, so `isEffectPut = false`
+    on `.turnBased (.dealCombatDamage fs)`), effect-only (`effOnly = true`) replacements ignore it
+    while non-effect-only (`effOnly = false`) replacements modify it cleanly (CR 122.6 / 614.1a).
 - **CR 702.164c / CR 101.2 / CR 108.4a / CR 119.8 / CR 120.3a,b,g / CR 120.4c / CR 120.8 /
-  CR 122.1f / CR 614.1a / CR 615.1 (Combat damage to a player — poison counters in addition to
-  damage's other results)**:
+  CR 122.1f / CR 122.6 / CR 614.1a / CR 615.1 (Combat damage to a player — poison counters in
+  addition to damage's other results)**:
   - Positive unprevented combat damage (`Game.dealCombatStepToPlayerDealt`, `rep.amount > 0`,
     `srcEvent.toxic > 0`, non-Infect) records `GameEvent.damagedPlayer ... true`, STILL applies
-    normal combat damage life loss (`GameEvent.life`, CR 120.3a), AND additionally records
-    `GameEvent.poisoned` for `toxicAmt := modifyPlayerCountersToPut defn .poison srcEvent.toxic
-    putter dealtCause` (attributed to `srcEvent.controller`, or `srcEvent.owner` when controllerless
-    per CR 108.4a) whenever `toxicAmt > 0`—strictly independent of the combat damage amount
-    `rep.amount`.
+    normal combat damage life loss (`GameEvent.life` via `replaceLifeLossAmount`, CR 120.3a), AND
+    additionally records `GameEvent.poisoned` for `toxicAmt := modifyPlayerCountersToPut defn
+    .poison srcEvent.toxic putter dealtCause` (attributed to `srcEvent.controller`, or
+    `srcEvent.owner` when controllerless per CR 108.4a) whenever `toxicAmt > 0`—strictly independent
+    of the combat damage amount `rep.amount`.
   - Partial prevention (`rep.preventedAmount > 0`, `rep.amount > 0`) records
-    `GameEvent.damagePrevented`, still deals `rep.amount` combat damage + life loss, and still gives
-    the full total toxic value (`srcEvent.toxic`, via `modifyPlayerCountersToPut`) of poison counters.
+    `GameEvent.damagePrevented`, still deals `rep.amount` combat damage with life loss via
+    `replaceLifeLossAmount`, and still gives the full total toxic value (`srcEvent.toxic`, via
+    `modifyPlayerCountersToPut`) of poison counters.
   - `playerLifeTotalCantChange` (CR 101.2), `playerCantLoseLife` (CR 101.2 / 119.8), and
     `damageReducesLifeToAtLeastOne` (CR 120.4c / 614.1a) suppress or defer life loss while still
     recording `GameEvent.damagedPlayer` and Toxic `GameEvent.poisoned`.
@@ -56,7 +57,7 @@ semantics (`Card/CostManaPrint.lean`, `Game/Layers/Layer7.lean`, `Game/Combat.le
     by `snapshot_toxic_eq_evalLayer6`) directly to `dealCombatStepToPlayerDealt` (unprevented) or
     `dealCombatStepToPlayerPrevented` (prevented).
 - **CR 702.164c / CR 120.3g (Strict exclusions — non-player combat damage & noncombat damage)**:
-  - Combat damage to a creature (`Game.dealCombatStepToCreature`), to a planeswalker
+  - Combat damage to a creature (`Game.dealCombatStepToCreature`, CR 120.3e), to a planeswalker
     (`dealCombatStepToPlayerOrPw` with `attackingTarget = some (.planeswalker _)`, CR 506.2 / 120.3c),
     to a battle (`dealCombatStepToPlayerOrPw` with `attackingTarget = some (.battle _)`, CR 506.2 /
     310.6 / 120.3h), or redirected to a permanent (`dealCombatStepToPlayerOrPw` with
@@ -111,17 +112,17 @@ end KeywordAbility
 
 namespace Game
 
-/-! ### 6. CR 702.164b–c / CR 120.3g / CR 122.1 / CR 614.1a,16 — `Game.modifyPlayerCountersToPut` -/
+/-! ### 6. CR 702.164b–c / CR 120.3g / CR 122.6 / CR 510.2 / CR 609.1 / CR 614.1a — `Game.modifyPlayerCountersToPut` -/
 
-/-- CR 702.164c / 122.1: Zero counters to put (`count = 0`) always stays `0` under
+/-- CR 702.164c / 122.6 / 614.1a: Zero counters to put (`count = 0`) always stays `0` under
 `Game.modifyPlayerCountersToPut`. -/
 theorem modifyPlayerCountersToPut_zero (g : Game) (targetPlayer : PlayerId) (kind : CounterKind)
     (who : Option PlayerId) (cause : EventCause) :
     g.modifyPlayerCountersToPut targetPlayer kind 0 who cause = 0 := rfl
 
-/-- CR 702.164b–c / 120.3g / 122.1: When no battlefield permanents or active effects modify player
-counters (`g.battlefield = #[]`, `g.activeEffects = #[]`), `Game.modifyPlayerCountersToPut` returns
-the exact input `count` unmodified. -/
+/-- CR 702.164b–c / 120.3g / 122.6 / 614.1a: When no battlefield permanents or active effects
+modify player counters (`g.battlefield = #[]`, `g.activeEffects = #[]`),
+`Game.modifyPlayerCountersToPut` returns the exact input `count` unmodified. -/
 theorem modifyPlayerCountersToPut_unmodified (g : Game) (targetPlayer : PlayerId)
     (kind : CounterKind) (count : Nat) (who : Option PlayerId) (cause : EventCause)
     (hbf : g.battlefield = #[]) (heff : g.activeEffects = #[]) :
@@ -134,7 +135,7 @@ theorem modifyPlayerCountersToPut_unmodified (g : Game) (targetPlayer : PlayerId
     simp [hne, hbf, heff, Id.run, pure]
     rfl
 
-/-- CR 120.3g / 614.1a,16 / 702.164c: A single active non-effect-only (`effOnly = false`)
+/-- CR 120.3g / 122.6 / 614.1a / 702.164c: A single active non-effect-only (`effOnly = false`)
 player-counter replacement with `includePlayers = true`, matching kind `some .poison` (or `none`),
 unrestricted putter `byPl? = none`, and `add > 0 ∨ mult > 1` transforms positive Toxic poison count
 `count` to `count * mult + add` under combat-damage cause `.turnBased (.dealCombatDamage fs)`. -/
@@ -164,9 +165,10 @@ theorem modifyPlayerCountersToPut_active_nonEffOnly_combat (g : Game) (targetPla
     simp [hne, hbf, heff, hdur, hkind, hmatch', hmod', Id.run, pure]
     rfl
 
-/-- CR 120.3g / 614.16 / 702.164c: Because combat damage is a turn-based action
-(`.turnBased (.dealCombatDamage fs)`), an active effect-only (`effOnly = true`) player-counter
-replacement leaves positive Toxic poison count `count` strictly unchanged. -/
+/-- CR 120.3g / 510.2 / 609.1 / 614.1a / 702.164c: Because dealing combat damage is a turn-based
+action (CR 510.2, `.turnBased (.dealCombatDamage fs)`) rather than an effect (CR 609.1, so
+`isEffectPut = false`), an active effect-only (`effOnly = true`) player-counter replacement leaves
+positive Toxic poison count `count` strictly unchanged. -/
 theorem modifyPlayerCountersToPut_active_effOnly_combat_unchanged (g : Game)
     (targetPlayer : PlayerId) (count : Nat) (who : Option PlayerId) (fs : Bool)
     (eid : EffectId) (spec : ReplacementSpec) (d : EffectDuration)
@@ -185,14 +187,15 @@ theorem modifyPlayerCountersToPut_active_effOnly_combat_unchanged (g : Game)
     simp [hne, hbf, heff, hkind, Id.run, pure]
     rfl
 
-/-! ### 7. CR 702.164c / CR 101.2 / CR 108.4a / CR 119.8 / CR 120.3a,b,g / CR 120.4c / CR 120.8 / CR 122.1f / CR 614.1a / CR 615.1 — Combat Damage to a Player -/
+/-! ### 7. CR 702.164c / CR 101.2 / CR 108.4a / CR 119.8 / CR 120.3a,b,g / CR 120.4c / CR 120.8 / CR 122.1f / CR 122.6 / CR 614.1a / CR 615.1 — Combat Damage to a Player -/
 
-/-- CR 702.164c / 108.4a / 120.3a,g / 122.1f / 614.1a: Positive unprevented combat damage
+/-- CR 702.164c / 108.4a / 120.3a,g / 122.1f / 122.6 / 614.1a: Positive unprevented combat damage
 (`rep.preventedAmount = 0`, `rep.amount > 0`) dealt to a player by a non-Infect creature with
 positive total toxic value (`srcEvent.toxic > 0`) under normal life rules records:
 1. `GameEvent.damagedPlayer ... rep.amount.toNat true` (CR 120.3),
-2. normal combat-damage life loss `GameEvent.life ... lossAmt0 false true true` via
-   `replaceLifeLossAmount` (CR 120.3a — `"in addition to the damage's other results"`), AND
+2. normal combat-damage life loss `GameEvent.life ... lossRes.1 false true true` for the result of
+   `replaceLifeLossAmount defn rep.amount.toNat dealtCause` whenever `lossRes.1 > 0`
+   (CR 120.3a — `"in addition to the damage's other results"`), AND
 3. `GameEvent.poisoned ... toxicAmt` for
    `toxicAmt := modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause`
    attributed to `srcEvent.controller` (or `srcEvent.owner` when controllerless per CR 108.4a)
@@ -287,14 +290,16 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
       simp only [pure]
       split <;> split <;> rfl
 
-/-- CR 702.164c / 108.4a / 120.3a,g / 615.1: Partial prevention (`rep.preventedAmount > 0` with
-remaining `rep.amount > 0`) dealt to a player by a non-Infect creature with Toxic
-(`srcEvent.toxic > 0`) under normal life rules records:
+/-- CR 702.164c / 108.4a / 120.3a,g / 122.6 / 614.1a / 615.1: Partial prevention
+(`rep.preventedAmount > 0` with remaining `rep.amount > 0`) dealt to a player by a non-Infect
+creature with Toxic (`srcEvent.toxic > 0`) under normal life rules records:
 1. `GameEvent.damagePrevented ... rep.preventedAmount prevCause` (CR 615.1),
 2. `GameEvent.damagedPlayer ... rep.amount.toNat true` for the remaining unprevented damage,
-3. normal life loss `GameEvent.life ... lossAmt0 false true true` for `rep.amount.toNat`, AND
+3. combat-damage life loss `GameEvent.life ... lossRes.1 false true true` for the result of
+   `replaceLifeLossAmount defn rep.amount.toNat dealtCause` whenever `lossRes.1 > 0`, AND
 4. Toxic `GameEvent.poisoned ... toxicAmt` for the FULL `srcEvent.toxic` (via
-   `modifyPlayerCountersToPut`), completely undiminished by `rep.preventedAmount`. -/
+   `modifyPlayerCountersToPut`, whenever `toxicAmt > 0`), completely undiminished by
+   `rep.preventedAmount`. -/
 theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (fs : Bool) (evBefore : Nat) (src : GameObject) (srcEvent : EventObject)
@@ -982,9 +987,9 @@ theorem dealCombatStepToPlayerOrPw_redirected_to_permanent_no_toxic (g : Game)
     | planeswalker pid => exact absurd ht (hnotPw pid)
     | battle bid => exact absurd ht (hnotBat bid)
 
-/-- CR 702.164c / 510.2: Combat damage dealt to a creature (`Game.dealCombatStepToCreature`) routes
-strictly to `Game.markDamageOn t`—never to `dealCombatStepToPlayerDealt`, giving ZERO Toxic poison
-counters. -/
+/-- CR 120.3e (contrast with CR 702.164c / 120.3g): Single-source combat damage dealt to a
+creature (`Game.dealCombatStepToCreature`) routes strictly to `Game.markDamageOn t`—never to
+`dealCombatStepToPlayerDealt`, giving ZERO Toxic poison counters. -/
 theorem dealCombatStepToCreature_routes_to_markDamageOn_toxic (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (combatCause : Option EventCause) (k evBefore : Nat)
@@ -1031,7 +1036,7 @@ private theorem anyReplacement_eq_false_of_no_heal_tox (ab : StaticAbility)
     · exact hp cond? sp heq
   | _ => rfl
 
-/-- CR 702.164c / 120.3e: `Game.applyMarkedDamage` on a pure creature (with `infect = false`,
+/-- CR 120.3e (contrast with CR 702.164c / 120.3g): `Game.applyMarkedDamage` on a pure creature (with `infect = false`,
 no heal-other replacement, not a planeswalker or battle) records ONLY `GameEvent.damaged` and
 `GameEvent.damageMarked`—never `GameEvent.poisoned`, regardless of `srcEvent.toxic`. -/
 theorem applyMarkedDamage_creature_no_toxic_poison (g : Game) (o : GameObject)
