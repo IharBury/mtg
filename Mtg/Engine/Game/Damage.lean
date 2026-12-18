@@ -1070,7 +1070,7 @@ def recordDamagePrevented (g : Game) (srcEvent : EventObject)
 
 /-- Controller who gains life from lifelink on damage dealt by `(srcId?, srcEvent?)`
 (CR 702.15b / 113.7a: live battlefield object wins; otherwise LKI snapshot). -/
-private def lifelinkControllerOf (g : Game) (srcId? : Option ObjectId)
+def lifelinkControllerOf (g : Game) (srcId? : Option ObjectId)
     (srcEvent? : Option EventObject) : Option PlayerId :=
   match srcId?.orElse (fun _ => srcEvent?.bind (·.id)) |>.bind g.findObject? |>.filter (·.isOnBattlefield) with
   | some liveSrc =>
@@ -1078,9 +1078,11 @@ private def lifelinkControllerOf (g : Game) (srcId? : Option ObjectId)
   | none =>
     srcEvent?.bind fun src => if src.hasLifelink then src.controller else none
 
-/-- Whether damage source `(src?, srcEvent)` currently has Infect (CR 702.90). -/
+/-- Whether damage source `(src?, srcEvent)` currently has Infect (CR 702.90).
+Checks both battlefield permanents and spells on the stack (CR 702.90e), as well
+as non-battlefield/non-stack objects and LKI snapshots (CR 702.90d–e). -/
 def damageSourceHasInfect (g : Game) (src? : Option GameObject) (srcEvent : EventObject) : Bool :=
-  match src?.bind (fun s => (g.findObject? s.id).filter (·.isOnBattlefield)) with
+  match src?.bind (fun s => (g.findObject? s.id).filter fun o => o.isOnBattlefield || o.zone == .stack) with
   | some liveSrc => g.hasInfect liveSrc
   | none => src?.any g.hasInfect || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .infect)
 
@@ -1105,7 +1107,7 @@ def damageSourceHasWither (g : Game) (src? : Option GameObject) (srcEvent : Even
     | some liveSrc => g.hasWither liveSrc
     | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
 
-/-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90b): clear prior
+/-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90c): clear prior
 marked damage if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if
 wither/infect, attributed to the source's controller or owner when controllerless per CR 108.4a) or
 mark creature damage, remove planeswalker loyalty / battle defense counters, and emit `msg`. -/
@@ -1882,9 +1884,16 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       else g
     let g :=
       if hasInf && n > 0 then
-        (g.record (GameEvent.poisoned g.turnNumber pid n.toNat
-          (byPlayer := srcEvent.controller) (cause := dmgCause))).logMsg
-          s!"{pl.name} gets {n} poison counter(s) (infect)"
+        let counterPutter? :=
+          srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+        let poisonAmt :=
+          g.modifyPlayerCountersToPut pid .poison n.toNat counterPutter? dmgCause
+        let g :=
+          if poisonAmt > 0 then
+            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := counterPutter?) (cause := dmgCause))
+          else g
+        g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)"
       else if g.playerLifeTotalCantChange pid && n != 0 then
         g.logMsg s!"{pl.name}'s life total can't change"
       else if g.playerCantLoseLife pid && n > 0 then
