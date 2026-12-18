@@ -1968,7 +1968,9 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
     (hkeepNone : d.keepProtSrc? = none)
     (hnoOff : ∀ trackKw,
       (if !trackKw || d.addKw.isEmpty then (#[] : Array (OffspringOrigin × CostSpec))
-       else extractOffspringInstances (.selfStatic 0) d.addKw) = #[]) :
+       else extractOffspringInstances (.selfStatic 0) d.addKw) = #[])
+    (hnoPreL6 : staticAbilityStartsBeforeLayer6 (infinityStatic mod) = false := by
+      simp [staticAbilityStartsBeforeLayer6, infinityStatic, ContinuousModification.flatten]) :
     let prep := evalLayer6Prepare g mode evalPeer? o o.printed
     prep.pending = #[(.base, infinityL6Entry 0 o.id (mode == .keywords) d)] ∧
     prep.isMaskedOrStripped = false ∧ prep.oTcs = #[] ∧
@@ -1999,7 +2001,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
   simp only [hbf, hcmd, hls, hnotStack, hbfOn, hbas, hfdm, hostat, evalLayer3,
     array_nil_isEmpty, array_singleton_isEmpty, Bool.not_false, Bool.or_true,
     Bool.false_eq_true, Bool.and_false, Bool.false_and, Bool.false_or, Bool.or_false,
-    ↓reduceIte, array_foldl_singleton, array_push_nil, hrel, hext]
+    ↓reduceIte, array_foldl_singleton, array_push_nil, hrel, hext, hnoPreL6]
   refine ⟨?_, trivial, trivial, trivial⟩
   have hpush : ∀ (peerKwOf : GameObject → Array KeywordAbility)
                  (peerHasKwExtra : GameObject → KeywordTag → Bool),
