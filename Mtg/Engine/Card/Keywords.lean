@@ -502,7 +502,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
     | .hasSubtype (.literal s) => s == sub
     | .all ps => ps.contains (.hasSubtype (.literal sub))
     | _ => false
-  | .toxic n, .param .toxic => n > 0
+  | .toxic _, .param .toxic => true
   | .affinity _, .param .affinity => true
   | .equip _ _, .param .equip => true
   | .cycling _ _, .param .cycling => true
