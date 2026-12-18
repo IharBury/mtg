@@ -1706,6 +1706,45 @@ theorem grantedKeyword?_ne_escalate (k : CounterKind) (c : CostSpec) :
     k.grantedKeyword? ≠ some (Keyword.escalate c) :=
   CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.escalate c) rfl
 
+/-! ### CR 702.38 (Amplify) AST, Expansion & Helper Contracts -/
+
+/-- CR 702.38a–b / 113.2c: Each `Amplify N` instance is cumulative under `KeywordAbility.merge`
+and transfers across the CR 400.7a–b stack-to-battlefield boundary. -/
+theorem amplify_isCumulative (n m : Nat) :
+    (Keyword.amplify n).isCumulative = true ∧
+    KeywordAbility.merge #[Keyword.amplify n] #[Keyword.amplify m] =
+      #[Keyword.amplify n, Keyword.amplify m] ∧
+    KeywordAbility.isStackTransferableEtbKeyword (Keyword.amplify n) = true :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- CR 702.38a: `KeywordAbility.expand (Keyword.amplify n)` lowers to `ExpandedKeyword.empty`
+(Amplify is a static ETB replacement ability evaluated in `EtbReplacements.lean`). -/
+theorem expand_amplify_empty (n : Nat) :
+    KeywordAbility.expand (Keyword.amplify n) = ExpandedKeyword.empty := rfl
+
+/-- CR 702.38a–b: `amplifyValues` and `hasAmplify` extract every `.counted .amplify n` value
+(including `0`), preserving order and multiplicity. -/
+theorem amplifyValues_and_hasAmplify (n m : Nat) :
+    KeywordAbility.amplifyValues #[] = #[] ∧
+    KeywordAbility.hasAmplify #[] = false ∧
+    KeywordAbility.amplifyValues #[Keyword.amplify n] = #[n] ∧
+    KeywordAbility.hasAmplify #[Keyword.amplify n] = true ∧
+    KeywordAbility.amplifyValues #[Keyword.amplify n, Keyword.amplify m] = #[n, m] :=
+  ⟨rfl, by simp [KeywordAbility.hasAmplify], rfl,
+    by simp [KeywordAbility.hasAmplify, KeywordAbility.isAmplify, Keyword.amplify], rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Amplify`
+(`"with amplify"` / `"without amplify"` / `loseKeywords`). -/
+theorem matchesTag_amplify (n : Nat) :
+    (Keyword.amplify n).matchesTag (.param (.counted .amplify)) = true ∧
+    CountedKeyword.amplify.oracleName = "amplify" :=
+  ⟨rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Amplify N`. -/
+theorem grantedKeyword?_ne_amplify (k : CounterKind) (n : Nat) :
+    k.grantedKeyword? ≠ some (Keyword.amplify n) :=
+  CounterKind.grantedKeyword?_ne_counted k .amplify n
+
 end KeywordAbility
 
 namespace CountedKeyword

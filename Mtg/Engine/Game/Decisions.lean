@@ -1150,6 +1150,13 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     let revName := (g.findObject? revId).map g.name |>.getD "a card"
     let g := g.record (GameEvent.revealed g.turnNumber chooser #[revId] (cause := some cause))
     pure (g.logMsg s!"{g.playerName chooser} reveals {revName} from their hand")
+  | .amplifyReveal _ revId =>
+    let okHand :=
+      (g.findPlayer? chooser).any (·.hand.contains revId) &&
+        (g.findObject? revId).any isDiscardableCard
+    if !okHand then
+      throw s!"{g.playerName chooser} cannot reveal that card for amplify"
+    pure g
   | _ => pure g
 
 @[noinline] private def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)

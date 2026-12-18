@@ -278,6 +278,7 @@ inductive WorkStep where
       (cause : Option EventCause)
       (lkiController? : Option PlayerId := none)
       (skipUnattachIds : Array ObjectId := #[])
+      (coEnteringIds : Array ObjectId := #[])
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)

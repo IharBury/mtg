@@ -594,6 +594,7 @@ inductive ReplCommClass where
   | artifactTokensBecome
   | replaceTokensWithSet (isClueFoodTreasure : Bool)
   | unleashChoice
+  | amplifyChoice
   | other
 
 def classifyReplKind : ReplacementKind → ReplCommClass
@@ -627,6 +628,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
         reps.map (·.name) == #["Clue", "Food", "Treasure"]
     .replaceTokensWithSet isCft
   | .unleashPlusOneCounter .. | .unleashDecline .. => .unleashChoice
+  | .amplifyReveal .. | .amplifyDone .. => .amplifyChoice
   | _ => .other
 
 def replClassCommutes : ReplCommClass → ReplCommClass → Bool
@@ -647,7 +649,12 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .unleashChoice, .entersTappedOther | .entersTappedOther, .unleashChoice
   | .unleashChoice, .choose616e | .choose616e, .unleashChoice
   | .unleashChoice, .entersWithCountersSelf _ | .entersWithCountersSelf _, .unleashChoice
-  | .unleashChoice, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .unleashChoice => true
+  | .unleashChoice, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .unleashChoice
+  | .amplifyChoice, .entersTappedSelf | .entersTappedSelf, .amplifyChoice
+  | .amplifyChoice, .entersTappedOther | .entersTappedOther, .amplifyChoice
+  | .amplifyChoice, .entersWithCountersSelf _ | .entersWithCountersSelf _, .amplifyChoice
+  | .amplifyChoice, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .amplifyChoice
+  | .amplifyChoice, .unleashChoice | .unleashChoice, .amplifyChoice => true
   | .entersWithCountersSelf ka, .entersWithCountersSelf kb => ka != kb
   | .entersWithExtraCounters ka na, .entersWithExtraCounters kb nb => ka != kb || na == nb
   | .modifyCountersPut ka addA multA, .modifyCountersPut kb addB multB =>

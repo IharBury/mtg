@@ -2244,5 +2244,12 @@ def freeCloudAfterDeath : Game :=
     { kind := .entersWithSagaLoreChoice 3, object := some ⟨99⟩ }]))
   mentions (header gReadAhead) "read ahead: choose starting chapter: chapter 1 (0), chapter 2 (1), chapter 3 (2)"
 
+-- CR 702.38a: Amplify prompt header shows reveal-from-hand instructions.
+#guard
+  let gAmplify : Game := afterDraw.change (.pending (.chooseReplacement ⟨0⟩ #[
+    { kind := .amplifyReveal 0 ⟨42⟩, object := some ⟨99⟩, player := some ⟨0⟩ },
+    { kind := .amplifyDone 0, object := some ⟨99⟩, player := some ⟨0⟩ }]))
+  mentions (header gAmplify) "reveal a matching card from hand for amplify (choose <id>), or decline to finish (Chandra)"
+
 end Mtg.Demo.RenderTestsB
 end

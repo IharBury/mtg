@@ -39,6 +39,7 @@ def replacementChoiceValid (g : Game) (q : PlayerId) (choices : Array Replacemen
         match c.kind with
         | .entersUntappedBehold boId _ => (g.findObject? boId).isSome
         | .entersUntappedRevealHand revId => (g.findObject? revId).isSome
+        | .amplifyReveal _ cid => (g.findObject? cid).isSome
         | .entersTappedAndAttacking (some tgt) => (g.legalEnteringAttackTargets q).contains tgt
         | .entersAsCopyCreatureUntilEot cid => (g.findObject? cid).isSome
         | .asEntersAttachAura hid => (g.findObject? hid).any (·.isOnBattlefield)

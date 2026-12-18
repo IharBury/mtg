@@ -45,6 +45,9 @@ structure EtbReplacementResult where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   /-- Creature type chosen as this permanent enters for MB2 playtest Buddy list (CR 614.1c / 616.1e). -/
   buddyListSub? : Option CardSubtype := none
+  /-- Per-instance `(controller, revealedCardIds)` batches committed by Amplify (CR 702.38a–b)
+  once the entering permanent finishes ETB replacements and arrives on the battlefield. -/
+  amplifyRevealed : Array (PlayerId × Array ObjectId) := #[]
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -68,6 +71,8 @@ private structure EtbLoopState where
   rawCounters : CounterBag := #[]
   rawWeaverBonus : Nat := 0
   devourCounts : Array (Nat × Nat) := #[]
+  amplifyPicked : Array (Nat × Array ObjectId) := #[]
+  amplifyRevealed : Array (PlayerId × Array ObjectId) := #[]
   curCause : Option EventCause := none
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
@@ -166,7 +171,8 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
 @[noinline] private def collectEtbSelfInteractive (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (flatSelfReps : Array StaticReplacementSpec)
     (curApplied curOrder : Array ReplacementId) (preBfOk : GameObject → Bool)
-    (originStackId? : Option ObjectId) (specs : Array ReplacementSpec) :
+    (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
+    (specs : Array ReplacementSpec) :
     Array ReplacementSpec := Id.run do
   let mut specs := specs
   let mut pushedInteractive616e : Bool := false
@@ -302,7 +308,7 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
             pushedInteractive616e := true
             let handMatches :=
               (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap (fun hid =>
-                if hid == cur.id || originStackId? == some hid then none
+                if hid == cur.id || originStackId? == some hid || coEnteringIds.contains hid then none
                 else
                   match g.findObject? hid with
                   | some ho =>
@@ -716,6 +722,59 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
             affectedPlayer := ctrl
             kind := .asEntersBuddyList cur.id sub
           }
+  -- 616.1e / CR 702.38a–b / 113.2c / 614.12 / 400.7a–b: Each Amplify N instance is an
+  -- independent static ETB replacement effect allowing the entering permanent's controller
+  -- to reveal any number of cards from their hand that share a creature type with it
+  -- (excluding this card and any other cards entering the battlefield at the same time),
+  -- entering with N +1/+1 counters per revealed card. Evaluated outside `!cur.status.faceDown`
+  -- because Layer 6 (`currentKeywords`) masks printed keywords on face-down permanents per
+  -- CR 708.2a while honoring Layer-6 grants (including CR 400.7a–b stack spell grants).
+  -- Placed after `asEntersChoose*` so any chosen creature type is already visible in Layer 4.
+  if !pushedInteractive616e then
+    let amplifyBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isAmplify
+    let ampVals := amplifyBoard.amplifyValues curBf
+    let mut instIdx := 0
+    for amplifyN in ampVals do
+      if !pushedInteractive616e then
+        let idDone : ReplacementId :=
+          { kind := .amplifyDone instIdx, object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let pickedForThisInst : Array ObjectId :=
+            curApplied.filterMap fun rid =>
+              if rid.object == some cur.id then
+                match rid.kind with
+                | .amplifyReveal i cid => if i == instIdx then some cid else none
+                | _ => none
+              else none
+          let eligibleCards : Array GameObject :=
+            (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap fun hid =>
+              if hid == cur.id || originStackId? == some hid ||
+                  coEnteringIds.contains hid || pickedForThisInst.contains hid then
+                none
+              else
+                match g.findObject? hid with
+                | some ho =>
+                  if isDiscardableCard ho && board.sharesCreatureType curBf ho then some ho
+                  else none
+                | none => none
+          if !eligibleCards.isEmpty || !pickedForThisInst.isEmpty then
+            pushedInteractive616e := true
+            for ho in eligibleCards do
+              specs := specs.push {
+                id := { kind := .amplifyReveal instIdx ho.id, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .amplifyReveal cur.id instIdx ho.id
+              }
+            specs := specs.push {
+              id := idDone
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .amplifyDone cur.id instIdx amplifyN
+            }
+      instIdx := instIdx + 1
   return specs
 
 /-- Collect CR 616.1e printed enters-with-counters (loyalty, printed counters,
@@ -1424,6 +1483,23 @@ and non-cast Aura host selection (CR 303.4f–g). -/
      #[{ kind := .unleashDecline instIdx, object := some cur.id, player := some ctrl }], false)
   | .unleashDecline _ instIdx =>
     (st, #[{ kind := .unleashPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
+  | .amplifyReveal _ instIdx cardId =>
+    let updated :=
+      if st.amplifyPicked.any (fun (i, _) => i == instIdx) then
+        st.amplifyPicked.map fun (i, ids) =>
+          if i == instIdx then (i, if ids.contains cardId then ids else ids.push cardId) else (i, ids)
+      else
+        st.amplifyPicked.push (instIdx, #[cardId])
+    ({ st with amplifyPicked := updated }, #[], false)
+  | .amplifyDone _ instIdx amplifyN =>
+    let picked := (st.amplifyPicked.find? (fun (i, _) => i == instIdx)).map Prod.snd |>.getD #[]
+    let st1 :=
+      if picked.isEmpty then st
+      else { st with amplifyRevealed := st.amplifyRevealed.push (ctrl, picked) }
+    let total := picked.size * amplifyN
+    if total > 0 then
+      ({ st1 with rawCounters := st1.rawCounters.add .plusOnePlusOne total }, #[], false)
+    else (st1, #[], false)
   | .entersRemovingAllCounters _ _ addKind mult chosen =>
     if chosen.isEmpty then
       let total := st.removeAllCountersCount * mult
@@ -1483,7 +1559,8 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     (order : Array ReplacementId := g.replacementOrder)
     (nonCastBattlefield : Bool := false)
     (preBattlefield : Option (Array GameObject) := none)
-    (originStackId? : Option ObjectId := none) : EtbReplacementResult := Id.run do
+    (originStackId? : Option ObjectId := none)
+    (coEnteringIds : Array ObjectId := #[]) : EtbReplacementResult := Id.run do
   let _ := asOf
   let preBfOk (c : GameObject) : Bool :=
     c.isOnBattlefield && c.id != candidate.id &&
@@ -1509,7 +1586,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
       (init := initSt)
       (applied := applied)
       (order := order)
-      (maxSteps := 32)
+      (maxSteps := 128)
       (collectCandidates := fun st curApplied curOrder =>
         let cur := st.cur
         let ctrl := cur.controller.getD cur.owner
@@ -1545,7 +1622,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
             }]
           else #[]
         let specs1 := collectEtbSelfInteractive g board cur curBf ctrl flatSelfReps
-          curApplied curOrder preBfOk originStackId? specs0
+          curApplied curOrder preBfOk originStackId? coEnteringIds specs0
         let specs2 := collectEtbSelfCountersAndCopy g board cur curBf ctrl bc flatSelfReps
           curApplied preBfOk originStackId? specs1
         let (st', specs) := collectEtbOtherReplacements g board cur curBf ctrl bc
@@ -1618,6 +1695,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     removeAllCountersTargets := loop.state.removeAllCountersTargets
     exileCardsOnEnter := loop.state.exileCardsOnEnter
     buddyListSub? := loop.state.buddyListSub?
+    amplifyRevealed := loop.state.amplifyRevealed
   }
 
 end Game

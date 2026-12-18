@@ -625,6 +625,21 @@ private structure MoveArrivalResult where
   removeAllCountersTargets : Array ObjectId := #[]
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   buddyListSub? : Option CardSubtype := none
+  amplifyRevealed : Array (PlayerId × Array ObjectId) := #[]
+
+/-- Record CR 702.38a–b `GameEvent.revealed` events and log lines for each
+non-empty Amplify reveal batch once the entering permanent commits to the
+battlefield. -/
+def commitAmplifyReveals (g : Game) (reveals : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) : Game :=
+  reveals.foldl (fun g (revCtrl, revIds) =>
+    let liveIds := revIds.filter (fun cid => (g.findObject? cid).isSome)
+    if liveIds.isEmpty then g
+    else
+      let names := String.intercalate ", " (liveIds.toList.map fun cid =>
+        (g.findObject? cid).map g.name |>.getD "a card")
+      let g := g.record (GameEvent.revealed g.turnNumber revCtrl liveIds (cause := some cause))
+      g.logMsg s!"{g.playerName revCtrl} reveals {names} from their hand for amplify") g
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -637,7 +652,8 @@ private structure MoveArrivalResult where
     (enterMods : Array EnterMod) (quietMove : Bool)
     (applied : Array ReplacementId) (curCause : Option EventCause)
     (attachedToPlayer : Option PlayerId := none)
-    (verb : Option ZoneVerb := none) : MoveArrivalResult :=
+    (verb : Option ZoneVerb := none)
+    (coEnteringIds : Array ObjectId := #[]) : MoveArrivalResult :=
   let newId : ObjectId := ⟨g.nextObjectId⟩
   let ts := g.timestamp + 1
   let leavingPlay :=
@@ -778,6 +794,7 @@ private structure MoveArrivalResult where
         (nonCastBattlefield := old.zone != .stack || attachedTo.isNone)
         (preBattlefield := preBattlefield)
         (originStackId? := if old.zone == .stack && verb != some .counter then some old.id else none)
+        (coEnteringIds := if coEnteringIds.contains old.id then coEnteringIds else coEnteringIds.push old.id)
     let postImpendingNotCreature :=
       preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
     { fresh := etb.candidate
@@ -795,7 +812,8 @@ private structure MoveArrivalResult where
       exileCopiedTarget := etb.exileCopiedTarget
       removeAllCountersTargets := etb.removeAllCountersTargets
       exileCardsOnEnter := etb.exileCardsOnEnter
-      buddyListSub? := etb.buddyListSub? }
+      buddyListSub? := etb.buddyListSub?
+      amplifyRevealed := etb.amplifyRevealed }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -1094,7 +1112,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (suppressInteractive : Bool := false)
     (lkiController? : Option PlayerId := none)
     (skipUnattachIds : Array ObjectId := #[])
-    (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
+    (attachedToPlayer : Option PlayerId := none)
+    (coEnteringIds : Array ObjectId := #[]) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
@@ -1112,7 +1131,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-        lkiController? skipUnattachIds),
+        lkiController? skipUnattachIds coEnteringIds),
      id)
   else
   match g.findObject? id with
@@ -1152,6 +1171,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
           preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
           quietMove applied curCause (attachedToPlayer := attachedToPlayer) (verb := verb)
+          (coEnteringIds := coEnteringIds)
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -1176,7 +1196,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds),
+            lkiController? skipUnattachIds coEnteringIds),
          (id, none, false))
       | none =>
       if preCheckStayInstantSorceryDfc then
@@ -1427,6 +1447,11 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             (g.changePlayer enterCtrl (.addBuddyListType sub)).logMsg
               s!"{g.playerName enterCtrl} writes {sub.englishName} on their buddy list"
           | _, _ => g
+        else g
+      -- CR 702.38a–b (Amplify): record revealed hand card batches once the permanent commits entry.
+      let g :=
+        if dest == .battlefield && !quietMove && !arr.amplifyRevealed.isEmpty then
+          g.commitAmplifyReveals arr.amplifyRevealed resolvedFinalCause
         else g
       -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
       let g :=
@@ -1979,7 +2004,8 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
     (preBattlefield : Option (Array GameObject) := none)
     (verb : Option ZoneVerb := none) (actor : Option PlayerId := none)
     (cause : Option EventCause := none)
-    (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
+    (attachedToPlayer : Option PlayerId := none)
+    (coEnteringIds : Array ObjectId := #[]) : Game × ObjectId :=
   if !g.stillInGame controller then
     match g.findObject? id with
     | some o => (g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)", id)
@@ -1997,6 +2023,7 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
       (preBattlefield := preBattlefield)
       (verb := verb) (actor := actor) (cause := cause)
       (attachedToPlayer := attachedToPlayer)
+      (coEnteringIds := coEnteringIds)
 
 /-- Complete the post-move permission and log step of `counterStackSpell` once
 any CR 616.1 replacement choice on the stack-leave move has resolved. -/

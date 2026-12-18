@@ -207,6 +207,25 @@ def hasRenown (g : Game) (o : GameObject) : Bool :=
 def renownValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.renownValues (g.currentKeywords o)
 
+/-- True when `o` currently has any `Amplify N` keyword ability in Layer 6 (CR 702.38a). -/
+def hasAmplify (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasAmplify (g.currentKeywords o)
+
+/-- Individual Amplify values for each `.counted .amplify n` instance currently on `o` in Layer 6
+(CR 702.38a–b: each instance works separately). -/
+def amplifyValues (g : Game) (o : GameObject) : Array Nat :=
+  KeywordAbility.amplifyValues (g.currentKeywords o)
+
+/-- Whether `a` and `b` share at least one creature type after Layer 4 evaluation
+(CR 205.3m / 613.1d / 702.38a / 702.73a). Objects with zero creature types share a creature
+type with nothing (not even an object with changeling). -/
+def sharesCreatureType (g : Game) (a b : GameObject) : Bool :=
+  let aSubs := (g.evalLayer4Full a).subtypes.filter CardSubtype.isCreatureType
+  if aSubs.isEmpty then false
+  else
+    let bSubs := (g.evalLayer4Full b).subtypes.filter CardSubtype.isCreatureType
+    aSubs.any (fun s => bSubs.contains s)
+
 /-- True when `o` currently has any `Reinforce N—[cost]` keyword ability in Layer 6 (CR 702.77a–b). -/
 def hasReinforce (g : Game) (o : GameObject) : Bool :=
   KeywordAbility.hasReinforce (g.currentKeywords o)

@@ -511,7 +511,8 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
 
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
-    (discardChooser? : Option PlayerId := none) :
+    (discardChooser? : Option PlayerId := none)
+    (coEnteringIds : Array ObjectId := #[]) :
     Game × Option InterpCont :=
   let oName := g.name o
   match dest, verb with
@@ -697,6 +698,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
           (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
           (nightBack := mods.enterTransformed)
           (enterMods := enterMods.filter (· != .attacking)) (cause := some cause)
+          (coEnteringIds := coEnteringIds)
         if g.sbaPaused then
           (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
         else
@@ -731,6 +733,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (nightBack := mods.enterTransformed)
         (enterMods := enterMods) (cause := some cause)
+        (coEnteringIds := coEnteringIds)
       if g.sbaPaused then
         (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
       else
@@ -766,6 +769,7 @@ def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | none => pure ()
       | some cur =>
         let (g1, cont?) := moveOneObject g env ctx cur dest verb mods cause discardChooser?
+          (coEnteringIds := ids.extract i ids.size)
         g := g1
         let rem := ids.extract (i + 1) ids.size
         if g.sbaPaused then

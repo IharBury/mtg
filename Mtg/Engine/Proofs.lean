@@ -47,6 +47,7 @@ import Mtg.Engine.Proofs.RulesAffinityLayer6
 import Mtg.Engine.Proofs.RulesAffinity
 import Mtg.Engine.Proofs.RulesAfflictLayer6
 import Mtg.Engine.Proofs.RulesAfflict
+import Mtg.Engine.Proofs.RulesAmplify
 import Mtg.Engine.Proofs.RulesBattleCryLayer6
 import Mtg.Engine.Proofs.RulesBattleCry
 import Mtg.Engine.Proofs.RulesBolster
