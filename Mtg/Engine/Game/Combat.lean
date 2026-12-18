@@ -726,7 +726,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
                 acc := acc.insert sid (prevAmt + pkt.amount, prevSnap?.orElse (fun _ => some pkt.source))
   return acc
 
-@[noinline] private def dealCombatStepToCreature (g : Game)
+@[noinline] def dealCombatStepToCreature (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (combatCause : Option EventCause) (k evBefore : Nat)
     (srcId tid : ObjectId) (amt : Int) :
@@ -788,7 +788,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
   else
     return g.logMsg s!"combat damage from {g.name src} is prevented"
 
-@[noinline] private def dealCombatStepToPlayerDealt (g : Game)
+@[noinline] def dealCombatStepToPlayerDealt (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (fs : Bool) (evBefore : Nat) (src : GameObject) (srcEvent : EventObject)
     (defn : PlayerId) (defnName : String) (rep : DamageReplacementResult) :
