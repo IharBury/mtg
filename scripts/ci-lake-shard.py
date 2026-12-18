@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage disjoint `.lake/build` cache shards for parallel Ubuntu CI jobs.
+"""Manage disjoint `.lake/build` cache shards for parallel CI jobs (Ubuntu and Windows).
 
 Subcommands:
   core-targets  Print the `lake build` target list for the shared core job,
@@ -63,7 +63,7 @@ def _scan_build_dir(build_dir: Path) -> dict[str, list[int]]:
 def _emit_github_output(gh_output: str | None, pairs: dict[str, str]) -> None:
     if not gh_output:
         return
-    with open(gh_output, "a", encoding="utf-8") as fh:
+    with open(gh_output, "a", encoding="utf-8", newline="\n") as fh:
         for k, v in pairs.items():
             fh.write(f"{k}={v}\n")
 
@@ -170,7 +170,12 @@ def cmd_overlay(args: argparse.Namespace) -> int:
                         src.unlink()
                         continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(src), str(dst))
+                try:
+                    os.replace(src, dst)
+                except OSError:
+                    if dst.exists():
+                        dst.unlink()
+                    shutil.move(str(src), str(dst))
                 moved += 1
         shutil.rmtree(shard_root, ignore_errors=True)
 
@@ -243,12 +248,15 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(newline="\n")
+
     parser = argparse.ArgumentParser(
         description="Manage disjoint .lake/build cache shards for parallel CI."
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_core = sub.add_parser("core-targets", help="Print ubuntu-core lake build targets.")
+    p_core = sub.add_parser("core-targets", help="Print shared core lake build targets.")
     p_core.add_argument("--lakefile", default="lakefile.toml")
     p_core.add_argument("--newline", action="store_true")
     p_core.set_defaults(func=cmd_core_targets)
