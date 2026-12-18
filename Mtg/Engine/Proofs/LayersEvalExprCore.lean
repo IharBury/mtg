@@ -1549,5 +1549,106 @@ theorem evalObjectsWith_battleCry_affected_sourceId (ops : CharacteristicOps) (g
     simp only [Array.contains, ← Array.any_toList, List.any_cons, List.any_nil, Bool.or_false, bne]
   rw [hmem]
 
+private theorem forIn_list_foldl_id_topLib {α β : Type} (l : List α) (init : β) (f : β → α → β) :
+    (forIn l init (fun x acc => pure (ForInStep.yield (f acc x))) : Id β) =
+      pure (l.foldl f init) := by
+  induction l generalizing init with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [List.forIn_cons, List.foldl_cons, bind, pure]
+    exact ih (f init x)
+
+private theorem forIn'_range_zero_id {β : Type} (stop : Nat) (init : β)
+    (f : (a : Nat) → a ∈ [0:stop] → β → Id (ForInStep β)) (h0 : stop = 0) :
+    forIn' [0:stop] init f = pure init := by
+  subst h0
+  rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+  rfl
+
+private theorem forIn'_range_one_id {β : Type} (stop : Nat) (init : β)
+    (f : (a : Nat) → a ∈ [0:stop] → β → Id (ForInStep β)) (h1 : stop = 1) :
+    forIn' [0:stop] init f =
+      (match (f 0 (by subst h1; exact ⟨Nat.le_refl 0, Nat.zero_lt_one, Nat.mod_one 0⟩) init).run with
+       | .done r => pure r
+       | .yield r => pure r) := by
+  subst h1
+  rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+  change (match f 0 ⟨Nat.le_refl 0, Nat.zero_lt_one, Nat.mod_one 0⟩ init with
+    | .done r => pure r
+    | .yield r => pure r) = _
+  cases f 0 ⟨Nat.le_refl 0, Nat.zero_lt_one, Nat.mod_one 0⟩ init <;> rfl
+
+private theorem collectTopOfLibrary_one (st : Game) (owners : Array PlayerId) :
+    collectTopOfLibrary st owners 1 =
+      owners.foldl (fun acc p =>
+        match st.findPlayer? p with
+        | some pl =>
+          match pl.library.back? with
+          | some topId =>
+            match st.findObject? topId with
+            | some o => acc.push (.live o)
+            | none => acc
+          | none => acc
+        | none => acc) #[] := by
+  unfold collectTopOfLibrary
+  rw [← Array.foldl_toList]
+  change (forIn (m := Id) owners (#[] : Array ObjectView) _).run = _
+  rw [← Array.forIn_toList]
+  refine (congrArg Id.run ?_).trans (congrArg Id.run (forIn_list_foldl_id_topLib owners.toList #[] _))
+  congr 1
+  funext p acc
+  dsimp only
+  cases hpl : st.findPlayer? p with
+  | none => rfl
+  | some pl =>
+    dsimp only
+    by_cases hemp : pl.library.size = 0
+    · have hmin : min 1 pl.library.size = 0 := by rw [hemp]; rfl
+      have hback : pl.library.back? = none := by simp [Array.back?, hemp]
+      rw [hback, forIn'_range_zero_id _ _ _ hmin]
+      rfl
+    · have hmin : min 1 pl.library.size = 1 := by omega
+      have hlt : pl.library.size - 1 < pl.library.size := by omega
+      have hback : pl.library.back? = some (pl.library[pl.library.size - 1]'hlt) := by
+        simp [Array.back?, hlt]
+      rw [hback, forIn'_range_one_id _ _ _ hmin]
+      dsimp only
+      have hidx : pl.library.size - 1 - 0 = pl.library.size - 1 := by omega
+      simp only [hidx]
+      cases st.findObject? (pl.library[pl.library.size - 1]'hlt) <;> rfl
+
+/-- CR 702.115a: Evaluating `ObjectExpr.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)`
+returns at most the single top card (`pl.library.back?`) of each recorded damaged player's library
+on `boardState g env` (returning `#[]` when that player is missing or has an empty library). -/
+theorem evalObjectsWith_topOfLibrary_damagedPlayer_one (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) :
+    evalObjectsWith ops g env (.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)) =
+      let st := boardState g env
+      (evalPlayerWith ops g env (.triggerPlayer .damagedPlayer)).foldl (fun acc p =>
+        match st.findPlayer? p with
+        | some pl =>
+          match pl.library.back? with
+          | some topId =>
+            match st.findObject? topId with
+            | some o => acc.push (.live o)
+            | none => acc
+          | none => acc
+        | none => acc) #[] := by
+  have hval : evalValueFuel ops g env (.const 1) 4095 = 1 := by
+    rw [evalValueFuel.eq_def]
+    rfl
+  have hpl : evalPlayerFuel ops g env (.triggerPlayer .damagedPlayer) 4095 =
+      evalPlayerWith ops g env (.triggerPlayer .damagedPlayer) := by
+    unfold evalPlayerWith defaultEvalFuel
+    rw [evalPlayerFuel.eq_def, evalPlayerFuel.eq_def]
+  unfold evalObjectsWith defaultEvalFuel
+  rw [evalObjectsFuel.eq_def]
+  change (let n := (evalValueFuel ops g env (.const 1) 4095).toNat
+    if n == 0 then #[]
+    else collectTopOfLibrary (boardState g env)
+      (evalPlayerFuel ops g env (.triggerPlayer .damagedPlayer) 4095) n) = _
+  rw [hval, hpl]
+  exact collectTopOfLibrary_one (boardState g env) _
+
 end EvalExpr
 end Mtg.Engine
