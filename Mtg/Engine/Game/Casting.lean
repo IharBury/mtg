@@ -1103,7 +1103,7 @@ def canCastBackFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     g.canCastFrontFace p backObj
 
 /-- Back-face land `CardDef` (with front face linked as `otherFace`) when `o` is a
-modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.9 / 712.11–12). -/
+modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.3 / 712.9). -/
 def modalLandBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
   let bc := g.baseCard o
   if !bc.isModalDfc then none
@@ -1118,7 +1118,7 @@ def modalLandBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
       else none
     | none => none
 
-/-- Whether `p` may play the back-face land of modal double-faced card `o` (CR 712.9 / 712.11–12). -/
+/-- Whether `p` may play the back-face land of modal double-faced card `o` (CR 712.3 / 712.9). -/
 def canPlayBackFaceLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   match g.modalLandBackFaceCardDef? o with
   | none => false

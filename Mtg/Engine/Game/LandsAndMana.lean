@@ -20,7 +20,7 @@ def recordLandPlayed (g : Game) (p : PlayerId) : Game :=
     (cause := .specialAction .playLand p))
 
 /-- Back-face land `CardDef` (with front face linked as `otherFace`) when `o` is a
-modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.9 / 712.11–12). -/
+modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.3 / 712.9). -/
 private def modalLandBackFaceOf? (g : Game) (o : GameObject) : Option CardDef :=
   let bc := g.baseCard o
   if !bc.isModalDfc then none

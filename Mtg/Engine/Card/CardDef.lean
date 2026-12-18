@@ -128,8 +128,9 @@ structure CardDef where
   staticAbilities : Array StaticAbility := #[]
   /-- Back face of a double-faced card (CR 712). -/
   otherFace : Option CardDef := none
-  /-- True when this double-faced card is a modal double-faced card (CR 712.1b / 712.8 / 712.9,
-  serialized with `//MDFC//`), allowing its back face to be played as a land or cast as a spell. -/
+  /-- True when this double-faced card is a modal double-faced card (CR 712.3; stack/battlefield
+  characteristics CR 712.6e; casting or playing the back face CR 712.8b / 712.9; serialized with
+  `//MDFC//`). -/
   isModalDfc : Bool := false
   /-- Secondary sub-faces such as Adventure (CR 716) and prepare spells (CR 723). -/
   subFaces : Array SubFace := #[]
@@ -400,7 +401,7 @@ abilities. -/
 def prototypedCardDef (c : CardDef) (mc : ManaCost) (p t : Int) : CardDef :=
   { c with manaCost := mc, colorIndicator := none, power := some (.fixed p), toughness := some (.fixed t) }
 
-/-- True when `c` is a modal double-faced card whose back face is a land (CR 712.1b / 712.9). -/
+/-- True when `c` is a modal double-faced card whose back face is a land (CR 712.3 / 712.9). -/
 def hasModalLandBackFace (c : CardDef) : Bool :=
   c.isModalDfc && c.otherFace.any (·.types.contains .land)
 

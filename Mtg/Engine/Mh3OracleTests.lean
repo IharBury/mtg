@@ -553,6 +553,27 @@ private def testTransformSpellMh3 : CardDef :=
     "Transform target permanent."
   ]
 
+private def testFlickerTransformedMh3 : CardDef :=
+  fromOracle [
+    "Flicker Back MH3 Test",
+    "{1}{W}",
+    "Instant",
+    "Exile target permanent you control, then return it to the battlefield transformed under its owner's control."
+  ]
+
+private def testModalSorceryBackMh3 : CardDef :=
+  fromOracle [
+    "Modal Creature Front MH3 Test",
+    "{1}{U}",
+    "Creature — Wizard",
+    "2/2",
+    "//MDFC//",
+    "Modal Sorcery Back MH3 Test",
+    "{2}{U}",
+    "Sorcery",
+    "Draw a card."
+  ]
+
 private def testGainThreeLifeMh3 : CardDef :=
   fromOracle [
     "Salve MH3 Test",
@@ -603,22 +624,23 @@ private def testTargetPumpMh3 : CardDef :=
     feGy.printed.power == some (.fixed 4) && feGy.printed.toughness == some (.fixed 4)
   handOk && shortReverses && stackOk && bfOk && gyOk
 
-/-! ### 2. Modal Double-Faced Lands (CR 712.8–712.9: 6105, 10084, 10187, 10387, 10394, 10408) -/
+/-! ### 2. Modal Double-Faced Lands (CR 712.3 / 712.6e / 712.8–712.9 / 701.27e / 712.11a–b: 6105, 10084, 10187, 10387, 10394, 10408) -/
 
 #guard
-  -- 10084, 10387, 10408: Playing Sink into Stupor as its land back face Soporific Springs:
-  -- paying 3 life enters untapped with MV 0 and taps for {U}; declining enters tapped with no
-  -- life loss; and an instruction to transform Soporific Springs is ignored (10084)!
+  -- 10387, 10408 / CR 712.6e, 712.9, 701.27e: Playing Sink into Stupor as its land back face
+  -- Soporific Springs: paying 3 life enters untapped with MV 0 (CR 712.6e / 202.3a) and taps
+  -- for {U}; declining enters tapped with no life loss; and an instruction to transform
+  -- Soporific Springs into its Instant front face Sink into Stupor does nothing under CR 701.27e!
   let g0 := addToHand mh3Main sinkIntoStupor ⟨0⟩
   let sis := handCardNamed g0 ⟨0⟩ "Sink into Stupor"
   let life0 := (g0.player ⟨0⟩).life
-  -- Branch A: accept pay 3 life -> untapped Soporific Springs (MV 0, taps for {U})
+  -- Branch A: accept pay 3 life -> untapped Soporific Springs (MV 0 per CR 712.6e, taps for {U})
   let gA1 := mustApply g0 ⟨0⟩ (.playBackFaceLand sis.id)
   let gA2 := Idle.settle (mustApply gA1 ⟨0⟩ .accept) 40
   let spA := namedPermanent gA2 "Soporific Springs"
   let untappedOk := !spA.status.tapped && (gA2.player ⟨0⟩).life == life0 - 3 &&
     gA2.objectManaValue spA == 0 && gA2.isLand spA && !gA2.isInstant spA
-  -- Attempt to transform Soporific Springs (10084) -> ignored, remains Soporific Springs!
+  -- Attempt to transform Soporific Springs into Instant face Sink into Stupor -> no-op (CR 701.27e)!
   let gX0 := withGreenMana (addToHand (gA2.addMana ⟨0⟩ .colorless 1) testTransformSpellMh3 ⟨0⟩) ⟨0⟩ 1
   let xm := handCardNamed gX0 ⟨0⟩ "Moonmist MH3 Test"
   let gX1 := Idle.settle (mustApply (mustApply (mustApply gX0 ⟨0⟩ (.cast xm.id)) ⟨0⟩ (.target (.permanent spA.id))) ⟨0⟩ .pay) 40
@@ -629,6 +651,62 @@ private def testTargetPumpMh3 : CardDef :=
   let spB := namedPermanent gB2 "Soporific Springs"
   let tappedOk := spB.status.tapped && (gB2.player ⟨0⟩).life == life0
   untappedOk && cantTransformOk && tappedOk
+
+#guard
+  -- CR 712.3 / 701.27a / 712.6e / 712.11a–b (6 Nov 2026 CR):
+  -- 1. Witch Enchanter // Witch-Blessed Meadow has permanent faces on both sides, so transforming it
+  --    turns it into Witch-Blessed Meadow (land, MV 0 per CR 712.6e) and transforming again turns
+  --    it back into Witch Enchanter (creature, MV 4).
+  -- 2. Exiling Witch Enchanter and returning it transformed puts Witch-Blessed Meadow onto the
+  --    battlefield (CR 712.11a); likewise flickering Soporific Springs back transformed returns it
+  --    as Soporific Springs (land, MV 0, CR 712.11a).
+  -- 3. Exiling an MDFC whose back face is a sorcery and trying to return it transformed keeps it
+  --    in exile (CR 712.11b / 701.27j).
+  let gW0 := addPermanent mh3Main witchEnchanter ⟨0⟩ ⟨0⟩
+  let we0 := namedPermanent gW0 "Witch Enchanter"
+  let gW1 := withGreenMana (addToHand (gW0.addMana ⟨0⟩ .colorless 1) testTransformSpellMh3 ⟨0⟩) ⟨0⟩ 1
+  let xm1 := handCardNamed gW1 ⟨0⟩ "Moonmist MH3 Test"
+  let gW2 := Idle.settle (mustApply (mustApply (mustApply gW1 ⟨0⟩ (.cast xm1.id)) ⟨0⟩ (.target (.permanent we0.id))) ⟨0⟩ .pay) 40
+  let wbm := namedPermanent gW2 "Witch-Blessed Meadow"
+  let fwdTransformOk := gW2.isLand wbm && !gW2.isCreature wbm && gW2.objectManaValue wbm == 0
+  let gW3 := withGreenMana (addToHand (gW2.addMana ⟨0⟩ .colorless 1) testTransformSpellMh3 ⟨0⟩) ⟨0⟩ 1
+  let xm2 := handCardNamed gW3 ⟨0⟩ "Moonmist MH3 Test"
+  let gW4 := Idle.settle (mustApply (mustApply (mustApply gW3 ⟨0⟩ (.cast xm2.id)) ⟨0⟩ (.target (.permanent wbm.id))) ⟨0⟩ .pay) 40
+  let weBack := namedPermanent gW4 "Witch Enchanter"
+  let backTransformOk := gW4.isCreature weBack && !gW4.isLand weBack && gW4.objectManaValue weBack == 4
+  -- Flicker Witch Enchanter back transformed -> enters as Witch-Blessed Meadow (decline 3 life -> tapped)!
+  let gF0 := withWhiteMana (addToHand (gW0.addMana ⟨0⟩ .colorless 1) testFlickerTransformedMh3 ⟨0⟩) ⟨0⟩ 1
+  let fl0 := handCardNamed gF0 ⟨0⟩ "Flicker Back MH3 Test"
+  let gF1 := passBoth (mustApply (mustApply (mustApply gF0 ⟨0⟩ (.cast fl0.id)) ⟨0⟩ (.target (.permanent we0.id))) ⟨0⟩ .pay)
+  let gF2 := Idle.settle (match gF1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gF1 ⟨0⟩ .decline
+    | _ => gF1) 40
+  let wbmFlick := namedPermanent gF2 "Witch-Blessed Meadow"
+  let flickerWitchOk := gF2.isLand wbmFlick && gF2.objectManaValue wbmFlick == 0
+  -- Flicker Soporific Springs (back face of Sink into Stupor) back transformed -> returns as Soporific Springs!
+  let gS0 := addToHand mh3Main sinkIntoStupor ⟨0⟩
+  let sis0 := handCardNamed gS0 ⟨0⟩ "Sink into Stupor"
+  let gS1 := Idle.settle (mustApply (mustApply gS0 ⟨0⟩ (.playBackFaceLand sis0.id)) ⟨0⟩ .decline) 40
+  let sp0 := namedPermanent gS1 "Soporific Springs"
+  let gS2 := withWhiteMana (addToHand (gS1.addMana ⟨0⟩ .colorless 1) testFlickerTransformedMh3 ⟨0⟩) ⟨0⟩ 1
+  let fl1 := handCardNamed gS2 ⟨0⟩ "Flicker Back MH3 Test"
+  let gS3 := passBoth (mustApply (mustApply (mustApply gS2 ⟨0⟩ (.cast fl1.id)) ⟨0⟩ (.target (.permanent sp0.id))) ⟨0⟩ .pay)
+  let gS4 := Idle.settle (match gS3.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseBool ..) => mustApply gS3 ⟨0⟩ .decline
+    | _ => gS3) 40
+  let spFlick := namedPermanent gS4 "Soporific Springs"
+  let flickerSpringsOk := gS4.isLand spFlick && gS4.objectManaValue spFlick == 0
+  -- Flicker MDFC with Sorcery back face back transformed -> stays in exile (CR 712.11b / 701.27j)!
+  let gM0 := addPermanent mh3Main testModalSorceryBackMh3 ⟨0⟩ ⟨0⟩
+  let mc0 := namedPermanent gM0 "Modal Creature Front MH3 Test"
+  let gM1 := withWhiteMana (addToHand (gM0.addMana ⟨0⟩ .colorless 1) testFlickerTransformedMh3 ⟨0⟩) ⟨0⟩ 1
+  let fl2 := handCardNamed gM1 ⟨0⟩ "Flicker Back MH3 Test"
+  let gM2 := Idle.settle (mustApply (mustApply (mustApply gM1 ⟨0⟩ (.cast fl2.id)) ⟨0⟩ (.target (.permanent mc0.id))) ⟨0⟩ .pay) 40
+  let sorceryBackStaysExileOk :=
+    !hasPermanentMh3 gM2 ⟨0⟩ "Modal Creature Front MH3 Test" &&
+    !hasPermanentMh3 gM2 ⟨0⟩ "Modal Sorcery Back MH3 Test" &&
+    gM2.objects.any (fun o => o.zone == .exile && gM2.name o == "Modal Creature Front MH3 Test")
+  fwdTransformOk && backTransformOk && flickerWitchOk && flickerSpringsOk && sorceryBackStaysExileOk
 
 #guard
   -- 10187, 10394: Hydroelectric Specimen's ETB trigger retargets a single-target Shock aimed at
