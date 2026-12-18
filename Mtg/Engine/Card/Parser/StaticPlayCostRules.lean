@@ -80,6 +80,11 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
               else .binary .mul (.const (Int.ofNat k2)) vOther
             return some (some #[.costModifier none .thisSpell (.reduceGeneric (.binary .add term1 term2))])
     if let some (_, eachStr) := splitFirstCI? cleaned " less to cast for each " then
+      if lower (cleanClause eachStr) == "permanent sacrificed this way" ||
+          lower (cleanClause eachStr) == "creature sacrificed this way" then
+        let cnt := ValueExpr.aggregate .count .one .costPaidObjects
+        let amt := if k == 1 then cnt else ValueExpr.binary .mul (.const (Int.ofNat k)) cnt
+        return some (some #[.costModifier none .thisSpell (.reduceGeneric amt)])
       if let some v := parseValueExpr ("for each " ++ eachStr) then
         let amt := if k == 1 then v else ValueExpr.binary .mul (.const (Int.ofNat k)) v
         return some (some #[.costModifier none .thisSpell (.reduceGeneric amt)])
@@ -91,6 +96,9 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
     let isPlainGeneric : Bool := match cm with | .reduceGeneric _ => true | _ => false
     if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "dealt damage this turn" then
       return some (some #[StaticAbility.costReductionIfTargetDamaged k])
+    if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "attacking or tapped creature" then
+      return some (some #[.costModifier (some (.exists (.filter (.target 0)
+        (.all #[.hasType .creature, .any #[.combatRole .attacking, .tapped true]])))) .thisSpell cm])
     if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "tapped creature" then
       return some (some #[StaticAbility.costReductionIfTargetTapped k])
     if isPlainGeneric && selfLow.contains "targets" && selfLow.contains "attacking nontoken" then
@@ -206,18 +214,35 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
   for (ordPfx, nth) in #[("the first ", 1), ("the second ", 2), ("the third ", 3)] do
     if let some ordRest := sl.dropPrefixLow? ordPfx then
       if let some (spellTurnPart, costTail) := splitFirstCI? ordRest " costs " then
-        if (lower costTail).contains " less to cast" then
-          if let some k := firstGenericBraceNat? costTail then
-            let stSl := LowerSlice.of spellTurnPart
-            let (spellPart?, yourTurn) : Option String × Bool :=
-              if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
-              else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
-              else (none, false)
-            if let some spellPart := spellPart? then
-              let spellPartNorm :=
-                if let some pre := dropSuffixCI? spellPart " spell" then
-                  if (lower pre).contains " with " then pre else spellPart
-                else spellPart
+        let stSl := LowerSlice.of spellTurnPart
+        let (spellPart?, yourTurn) : Option String × Bool :=
+          if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
+          else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
+          else (none, false)
+        if let some spellPart := spellPart? then
+          let spellPartNorm :=
+            if let some pre := dropSuffixCI? spellPart " spell" then
+              if (lower pre).contains " with " then pre else spellPart
+            else spellPart
+          if let some (amtPart, eachPart) := splitFirstCI? costTail " less to cast for each " then
+            let amtLow := lower (cleanClause amtPart)
+            let col? : Option Color :=
+              match amtLow with
+              | "{w}" | "{w} (or {1})" => some .white
+              | "{u}" | "{u} (or {1})" => some .blue
+              | "{b}" | "{b} (or {1})" => some .black
+              | "{r}" | "{r} (or {1})" => some .red
+              | "{g}" | "{g} (or {1})" => some .green
+              | _ => none
+            let val? := (parseValueExpr ("for each " ++ eachPart)).orElse fun _ => parseValueExpr ("the number of " ++ eachPart)
+            if let (some col, some v, some np) := (col?, val?, parseNounPhrase spellPartNorm) then
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              return some (some #[.costModifier none (.spells .you sp (nthEachTurn? := some nth) (duringYourTurnOnly := yourTurn)) (.reduceColorOrGeneric col v)])
+          if (lower costTail).contains " less to cast" then
+            if let some k := firstGenericBraceNat? costTail then
               if let some np := parseNounPhrase spellPartNorm then
                 let sp := match np.filter.pred with
                   | .isKind .spell => .anyObject

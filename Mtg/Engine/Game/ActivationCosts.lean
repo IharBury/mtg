@@ -136,6 +136,21 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
               g := (g.move id (.library o.owner) none (cause := some (.costPayment .putOnLibrary p forObj))
                 (libraryPosition := pos)).1
               g := g.logMsg s!"{name} puts {oName} on the library to pay a cost"
+            | .custom .forage =>
+              if o.isOnBattlefield then
+                let oName := g.name o
+                g := g.sacrificeToGraveyard o s!"{name} sacrifices {oName} to forage"
+                  (cause := some (.costPayment .forage p forObj))
+              else
+                let msg := s!"{name} exiles {g.name o} from their graveyard to forage"
+                g := (g.move id .exile none (cause := some (.costPayment .forage p forObj))).1
+                if g.sbaPaused then
+                  g := g.chainWork (.finishPostStep (.logExiledIfInExile id msg))
+                else if (g.followMovedToZone? id (· == .exile)).isSome then
+                  g := g.logMsg msg
+              if i + 1 == ids.size then
+                g := g.record (GameEvent.foraged g.turnNumber p
+                  (cause := some (.costPayment .forage p forObj)))
             | .custom (.exile ..) =>
               let msg :=
                 if o.zone == .graveyard o.owner then s!"{name} exiles {g.name o} from their graveyard"

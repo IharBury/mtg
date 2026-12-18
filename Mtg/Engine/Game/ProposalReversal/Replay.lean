@@ -708,6 +708,10 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .discard id => .discard (ro id)
       | .sneak ret atk => .sneak (ro ret) (atk.map (remapProposalAttackTarget ro))
       | .beamMeUp id => .beamMeUp (ro id)
+      | .offspring n (.staticSpellGrant srcId idx) =>
+        .offspring n (.staticSpellGrant (ro srcId) idx)
+      | .offspring n (.staticContinuousGrant srcId abIdx idx) =>
+        .offspring n (.staticContinuousGrant (ro srcId) abIdx idx)
       | c => c
     (gCur.record (.rules t (.cast (.announced (ro obj) modes x costs')) cause' batch), liveMap, effRev1, matIds)
   | .targeted obj tgts div sk =>

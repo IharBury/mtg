@@ -303,6 +303,12 @@ private def selfCostModStepAf (g : Game) (selfEnv : EvalEnv)
         if !amt.mentionsTarget then (acc.1, acc.2.1 + (EvalExpr.evalValue g selfEnv amt).toNat, acc.2.2)
         else acc
       | .reduceMana mc => (acc.1, acc.2.1, acc.2.2.push mc)
+      | .reduceColorOrGeneric col amt =>
+        if !amt.mentionsTarget then
+          let n := (EvalExpr.evalValue g selfEnv amt).toNat
+          if n > 0 then (acc.1, acc.2.1, acc.2.2.push { symbols := Array.replicate n (.colored col) })
+          else acc
+        else acc
       | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => acc
     else acc
   | _ => acc
@@ -330,6 +336,11 @@ private theorem selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv)
           by_cases hm : (!amt.mentionsTarget) = true <;> simp [hm, Nat.add_assoc]
         | reduceMana mc =>
           simp only [Array.append_push]
+        | reduceColorOrGeneric col amt =>
+          by_cases hm : (!amt.mentionsTarget) = true
+          · simp only [hm, ↓reduceIte]
+            split <;> simp only [Array.append_push]
+          · simp only [hm, Bool.false_eq_true, ↓reduceIte]
         | alternativeFree | alternativeCost _ | increaseManaPerExtraTarget _ => rfl
       · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
     | _ => rfl
@@ -1188,7 +1199,7 @@ theorem evalSpellCostMods_faceDown_affinity_reduction_zero (g : Game) (card : Ga
     hbf hcmd heff
   rcases hfd with ⟨hkw, _, _, _, hstat⟩
   have hsg : g.staticSpellKeywordGrants caster (affinityEvalSpellObj card face caster) = #[] := by
-    simp [staticSpellKeywordGrants, hbf]
+    simp [staticSpellKeywordGrants, battlefieldAndEmblems, hbf, hcmd]
   have hng : g.matchingNextSpellKeywords caster (affinityEvalSpellObj card face caster) = #[] := by
     unfold matchingNextSpellKeywords nextSpellKeywordGrants
     rw [heff]

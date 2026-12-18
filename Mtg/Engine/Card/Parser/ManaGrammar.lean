@@ -290,6 +290,18 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
     if let some nStr := dropSuffixCI? tail " or greater" then
       if let some n := parseSmallCount nStr then
         return some (.onlyForSpells (.manaValueAtLeast n) riders)
+  if let some (tyStr, tail) := ccSl.splitFirstLow? " spells with mana value " false then
+    if let some ty := CardType.ofOracle? tyStr then
+      if let some (nStr, rhs) := splitFirstCI? tail " or greater or " then
+        if let some n := parseSmallCount nStr then
+          let rLow := lower rhs
+          if rLow == s!"{ty.oracleWord} spells with \{x} in their mana costs" ||
+              rLow == s!"a {ty.oracleWord} spell with \{x} in its mana cost" ||
+              rLow == "spells with {x} in their mana costs" then
+            return some (.onlyForSpells (.and (.hasType ty) (.or (.manaValueAtLeast n) .hasXInManaCost)) riders)
+      if let some nStr := dropSuffixCI? tail " or greater" then
+        if let some n := parseSmallCount nStr then
+          return some (.onlyForSpells (.and (.hasType ty) (.manaValueAtLeast n)) riders)
   if ccSl.low == "spells with {x} in their mana costs" || ccSl.low == "a spell with {x} in its mana cost" then
     return some (.onlyForSpells .hasXInManaCost riders)
 

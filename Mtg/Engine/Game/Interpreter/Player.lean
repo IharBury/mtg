@@ -1418,7 +1418,12 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         (g.finishInspectLibraryRest p rest pRest effCause, none, #[])
     | _ =>
       (g, none, restContsFor hits ++ moveCs)
-  | .takeMatching filter cnt dest mods revealTaken _ secondTake? splitDest? groupConstraint? attachEqPred? =>
+  | .takeMatching filter cnt dest mods revealTaken _ secondTake? splitDest? groupConstraint? attachEqPred? altDestIf? =>
+    let (dest, mods) :=
+      match altDestIf? with
+      | some (cond, altDest, altMods) =>
+        if EvalExpr.evalCondition g env cond then (altDest, altMods) else (dest, mods)
+      | none => (dest, mods)
     let (lo, hi) := evalInterpCountRange g env cnt
     let eligible := allHits.filter fun id =>
       (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
@@ -1876,7 +1881,12 @@ any leftover cards via `rest`. -/
           (g, none, #[.afterRevealUntil p rest (spec.rest == .shuffleIntoLibrary) #[] cause (some spec.rest)] ++ moveCs)
         else
           (g.finishInspectLibraryRest p spec.rest rest cause, none, #[])
-      | .takeMatching filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? =>
+      | .takeMatching filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? altDestIf? =>
+        let (dest, mods) :=
+          match altDestIf? with
+          | some (cond, altDest, altMods) =>
+            if EvalExpr.evalCondition g env cond then (altDest, altMods) else (dest, mods)
+          | none => (dest, mods)
         execInspectTopCardsTakeMatching g env chooser? p looked spec.rest
           filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? cause
       | .splitIntoPiles splitterExpr pileChooserExpr _ chosenDest otherDest _ =>
@@ -2006,7 +2016,7 @@ any leftover cards via `rest`. -/
     else
       let g :=
         match spec.action with
-        | .takeMatching filter cnt (.hand _) _ _ _ _ _ _ _ =>
+        | .takeMatching filter cnt (.hand _) _ _ _ _ _ _ _ _ =>
           let types : Array CardType :=
             match filter with
             | .hasType ty => #[ty]
@@ -2119,7 +2129,7 @@ any leftover cards via `rest`. -/
             let g := g.logMsg s!"{g.playerName p} reveals {cd.name} from their sideboard and exiles it"
             let g :=
               match spec.action with
-              | .takeMatching _ _ _ mods =>
+              | .takeMatching _ _ _ mods _ _ _ _ _ _ _ =>
                 match mods.grantPlayPerm? with
                 | some perm =>
                   g.change (.pending (.resolutionChoice p (.castDuringResolution {
@@ -2708,10 +2718,15 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     if n == 0 then (g, none, #[])
     else
       let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-      let g := ps.foldl (fun g p =>
-        (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n) (byPlayer := some ctx.controller) (cause := cause)))
-          |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase n}") g
-      (g, some { players := ps, countersChanged := Int.ofNat (n * ps.size), succeeded := !ps.isEmpty }, #[])
+      let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
+        let (g, tot) := acc
+        let effN := g.modifyPlayerCountersToPut p kind n (some ctx.controller) cause
+        if effN == 0 then (g, tot)
+        else
+          let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
+            |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
+          (g', tot + effN)) (g, 0)
+      (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
   | .removeCounters whoExpr kind? =>
     let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
     let (g1, totalRemoved) := ps.foldl (fun (acc : Game × Nat) p =>
@@ -2737,10 +2752,13 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         | none => #[]
       matching.foldl (fun (acc2 : Game × Nat) (k, cnt) =>
         let (g, tot) := acc2
-        let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put cnt)
-          (byPlayer := some ctx.controller) (cause := cause)))
-          |>.logMsg s!"{g.playerName p} gets {k.countersPhrase cnt}"
-        (g, tot + cnt)) (g, tot)) (g, 0)
+        let effCnt := g.modifyPlayerCountersToPut p k cnt (some ctx.controller) cause
+        if effCnt == 0 then (g, tot)
+        else
+          let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put effCnt)
+            (byPlayer := some ctx.controller) (cause := cause)))
+            |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effCnt}"
+          (g, tot + effCnt)) (g, tot)) (g, 0)
     (g1, some { players := ps, countersChanged := Int.ofNat totalAdded, succeeded := totalAdded > 0 }, #[])
   | .secretNumberBid biddersExpr trackAllExtremes =>
     let ordered := g.apnapOrder.filter fun q =>
@@ -3449,9 +3467,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
 
 /-- Tier-A contract for `execPlayer` on `.giveCounters whoExpr kind (.const (Int.ofNat n))`
 (e.g. CR 702.70a Poisonous): when `n = 0`, returns `(g, none, #[])` with zero events emitted;
-when `n > 0`, evaluates `whoExpr`, filters to living players (`stillInGame`), records
-`GameEvent.playerCounters g.turnNumber p kind (.put n)` for each such player, and returns
-the `StepOutcome` summary with no continuation frames. -/
+when `n > 0`, evaluates `whoExpr`, filters to living players (`stillInGame`), applies player-counter
+replacement effects (`modifyPlayerCountersToPut`, CR 614.1a / 122.6), records
+`GameEvent.playerCounters g.turnNumber p kind (.put effN)` for each player with `effN > 0`,
+and returns the `StepOutcome` summary with no continuation frames. -/
 theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
     (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat) :
     execPlayer g ctx (.giveCounters whoExpr kind (.const (Int.ofNat n))) =
@@ -3460,12 +3479,17 @@ theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
         let env := interpEnv g ctx
         let cause := interpCause g ctx
         let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-        let g' := ps.foldl (fun g p =>
-          (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n)
-            (byPlayer := some ctx.controller) (cause := cause)))
-            |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase n}") g
-        (g', some { players := ps, countersChanged := Int.ofNat (n * ps.size),
-                    succeeded := !ps.isEmpty }, #[]) := by
+        let (g', totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
+          let (g, tot) := acc
+          let effN := g.modifyPlayerCountersToPut p kind n (some ctx.controller) cause
+          if effN == 0 then (g, tot)
+          else
+            let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN)
+              (byPlayer := some ctx.controller) (cause := cause)))
+              |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
+            (g', tot + effN)) (g, 0)
+        (g', some { players := ps, countersChanged := Int.ofNat totalPut,
+                    succeeded := totalPut > 0 }, #[]) := by
   unfold execPlayer execPlayerCountersAndMisc
   rfl
 

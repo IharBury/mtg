@@ -190,6 +190,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if duringCombat then .whenCond p (.duringPhase .combat) else p
   let cSl := LowerSlice.of castBody
   let cLow := cSl.low
+  if cLow.contains " spell, " || cLow.contains " spells, " then
+    return none
   if cLow == "a spell using teamwork" then
     return some (wrapCombat (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster))
       (.castPred (.teamworkPaid .triggerSubject))), .perOccurrence, .unlimited, #[.battlefield])
@@ -313,6 +315,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "gain life during their turn" | "gains life during their turn" =>
     some (.whenCond (.gainLife who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
       .perOccurrence, .unlimited, #[.battlefield])
+  | "gain or lose life" | "gains or loses life" =>
+    some (.or (.gainLife who) (.loseLife who), .perOccurrence, .unlimited, #[.battlefield])
+  | "gain or lose life during your turn" | "gains or loses life during your turn" =>
+    some (.whenCond (.or (.gainLife who) (.loseLife who)) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
   | "lose life" | "loses life" =>
     some (.loseLife who, .perOccurrence, .unlimited, #[.battlefield])
   | "lose life during your turn" | "loses life during your turn" =>
@@ -405,6 +411,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.fullyUnlockRoom who, .perOccurrence, .unlimited, #[.battlefield])
   | "manifest dread" | "manifests dread" =>
     some (.playerAction who .manifestDread, .perOccurrence, .unlimited, #[.battlefield])
+  | "forage" | "forages" =>
+    some (.playerAction who .forage, .perOccurrence, .unlimited, #[.battlefield])
+  | "give a gift" | "gives a gift" =>
+    some (.playerAction who .giveGift, .perOccurrence, .unlimited, #[.battlefield])
   | _ => none
 
 @[noinline] private def parsePlayerLedDrawDiscardCopyPlayTrigger? (who : PlayerFilter)
@@ -462,6 +472,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 
 @[noinline] private def parsePlayerLedBoardManaTrigger? (who : PlayerFilter)
     (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some nStr := (rSl.dropPrefixLow? "expend ").orElse (fun _ => rSl.dropPrefixLow? "expends ") then
+    if let some n := parseNatWord? nStr then
+      return some (.playerAction who (.expend n), .perOccurrence, .unlimited, #[.battlefield])
   if let some turnRest := (rSl.dropPrefixLow? "turn ").orElse (fun _ => rSl.dropPrefixLow? "turns ") then
     if let some subjStr := dropSuffixCI? turnRest " face up" then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then

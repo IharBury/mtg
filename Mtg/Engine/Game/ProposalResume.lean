@@ -687,14 +687,20 @@ partial def finishProliferateLoop (g : Game) (p : PlayerId)
       | some pl =>
         let g :=
           if g.teamPoison pid > 0 && !playerIds.any (g.areTeammates pid ·) then
-            let g := g.record (GameEvent.poisoned g.turnNumber pid 1 (byPlayer := some p) (cause := effCause))
-            g.logMsg s!"{g.playerName p} gives {pl.name} another poison counter"
+            let nP := g.modifyPlayerCountersToPut pid .poison 1 (some p) effCause
+            if nP > 0 then
+              let g := g.record (GameEvent.poisoned g.turnNumber pid nP (byPlayer := some p) (cause := effCause))
+              g.logMsg s!"{g.playerName p} gives {pl.name} {if nP == 1 then "another poison counter" else s!"{nP} poison counters"}"
+            else g
           else g
         let g := pl.counters.foldl (fun acc (kind, cnt) =>
           if kind != .poison && cnt > 0 then
-            let acc := acc.record (GameEvent.playerCounters acc.turnNumber pid kind (.put 1)
-              (byPlayer := some p) (cause := effCause))
-            acc.logMsg s!"{acc.playerName p} gives {pl.name} another {kind.oracleName} counter"
+            let nK := acc.modifyPlayerCountersToPut pid kind 1 (some p) effCause
+            if nK > 0 then
+              let acc := acc.record (GameEvent.playerCounters acc.turnNumber pid kind (.put nK)
+                (byPlayer := some p) (cause := effCause))
+              acc.logMsg s!"{acc.playerName p} gives {pl.name} {if nK == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase nK}"
+            else acc
           else acc) g
         g.finishProliferateLoop p restTargets permIds (playerIds.push pid) chosenEmpty
           remainingRounds cause
@@ -1308,6 +1314,10 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         extraPicks := extraPicks ++ costPicksOfEntwineWithX entCs chosenX
       if let some permExtraCs := prop.origPerm.bind (·.extraCost?) then
         extraPicks := extraPicks ++ costPicksOfCostSpec permExtraCs
+      if prop.needsForage then
+        extraPicks := extraPicks.push (.custom .forage)
+      for offCs in prop.offspringPaidSpecs do
+        extraPicks := extraPicks ++ costPicksOfCostSpec offCs
       if !extraPicks.isEmpty then
         return (← g.continueCostPicksWith drain prop extraPicks false)
       g.finishEntwineLibraryMovesWith drain prop grantPriority (drainResCast := drainResCast)
@@ -2071,6 +2081,14 @@ private def ProposalStage.rank : ProposalStage → Nat
         liveZone? := some .battlefield
         requireUntapped := true }))
       s!"{pName} may tap two untapped creatures that share a color with {face.name} for conspire (CR 702.78a)"
+  else if let some (offIdx, offOrigin, offCost) :=
+      (if prop.offspringAnnounced then none
+       else
+         let offInsts := g.proposedSpellOffspringInstances prop spell
+         offInsts[prop.offspringPendingIdx]?.map fun (orig, cs) =>
+           (prop.offspringPendingIdx, orig, cs)) then
+    openP (.resolutionChoice p (.chooseOption (.offspring offIdx offOrigin offCost)))
+      s!"{pName} may pay offspring ({offCost.toNotation}) for {face.name} (CR 702.175a)"
   else if kwFace.hasGift && !prop.giftAnnounced then
     openP (.chooseGift p)
       s!"{pName} may promise a gift (CR 702.174)"
@@ -2913,7 +2931,7 @@ def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
       (pl.manaPool.units.filter (·.hasRider .cantBeCountered)).size)).getD 0
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
-      (forSource? := prop.sourceId)
+      (forSource? := prop.sourceId) (isSpellCast := prop.kind == .spell)
     let paid ← paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
     let spentCantBeCountered := countCantBeCountered paid < countCantBeCountered g0
     pure <|

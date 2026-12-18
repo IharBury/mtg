@@ -375,7 +375,7 @@ inductive EventPattern where
   | facedDilemma (minCount : Nat := 1)
   | exerted (pred : ObjectPred)
   | cardExiled (pred : ObjectPred := .isKind .card)
-  | cardLeftGraveyard (pred : ObjectPred := .isKind .card)
+  | cardLeftGraveyard (pred : ObjectPred := .isKind .card) (minCount : Nat := 1)
   | putCounter (pred : ObjectPred := .hasType .creature)
   | bent (kind : BendingKind)
   /-- A permanent matching `pred` was turned face up this turn (CR 708.8, e.g. Oblivious Bookworm). -/

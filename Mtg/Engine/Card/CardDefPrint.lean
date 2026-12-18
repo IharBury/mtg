@@ -103,7 +103,19 @@ def renderSpellEffectLines (e : Effect) : List String :=
   match e.modalSpec? with
   | some ms =>
     if !ms.chooseAtResolution then
-      if !ms.modeCosts.isEmpty && ms.modeCosts.size == ms.modes.size then
+      if let some budget := ms.pawprintBudget? then
+        if ms.modePawprints.size == ms.modes.size then
+          let budgetWord := englishNumber budget
+          let repeatSfx := if ms.allowRepeat then " You may choose the same mode more than once." else ""
+          let hdr := s!"Choose up to {budgetWord} \{P} worth of modes.{repeatSfx}"
+          let modeLines := (ms.modePawprints.toList.zip ms.modes.toList).map fun (pw, m) =>
+            let pSyms := String.join (List.replicate pw "{P}")
+            let s := m.toOracle { capitalize := true }
+            let s := if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
+            s!"{pSyms} — {s}"
+          hdr :: modeLines
+        else []
+      else if !ms.modeCosts.isEmpty && ms.modeCosts.size == ms.modes.size then
         let isTiered := ms.minModes == .const 1 && ms.maxModes == .const 1
         (ms.modeCosts.toList.zip ms.modes.toList).map fun (mc, m) =>
           let cStr := mc.toNotation

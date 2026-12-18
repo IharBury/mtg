@@ -736,7 +736,7 @@ def matchingNextSpellKeywords (g : Game) (p : PlayerId) (spell : GameObject) : A
 `StaticPlayRule.grantKeywordToSpells` abilities (e.g. Hugh, First of Many granting replicate). -/
 def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility := Id.run do
   let mut out : Array KeywordAbility := #[]
-  for src in g.battlefield do
+  for src in g.battlefieldAndEmblems do
     let srcCtrl := g.controllerOf src |>.getD src.owner
     for ab in g.staticAbilities src do
       match ab with
@@ -781,7 +781,7 @@ effects like *Dress Down*. -/
 def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject) :
     Array (ObjectId × KeywordAbility × (Nat × Nat)) := Id.run do
   let mut out : Array (ObjectId × KeywordAbility × (Nat × Nat)) := #[]
-  for src in g.battlefield do
+  for src in g.battlefieldAndEmblems do
     let srcCtrl := g.controllerOf src |>.getD src.owner
     for (ab, abTs) in (evalLayer6Aux g true .statics 2 src).staticsWithTs do
       match ab with

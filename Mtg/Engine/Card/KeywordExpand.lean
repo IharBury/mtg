@@ -515,6 +515,15 @@ def expand : KeywordAbility → ExpandedKeyword
         interveningIf? := some (.cmp .gt (.castCount .squad .this) (.const 0))
         effect := {
           body := .create (.tokens .you (.castCount .squad .this) (.copyOf .this #[]) {}) } }] }
+  -- CR 702.175a–b: Offspring [cost] (optional additional cost; ETB 1/1 token-copy trigger per paid instance)
+  | .offspring cost =>
+    { additionalCosts := #[AdditionalCostSpec.opt cost (some .offspring)]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        interveningIf? := some (.castPred (.offspringPaid .this))
+        effect := {
+          body := .create (.tokens .you (.const 1) (.copyOf .this #[.setBasePT 1 1]) {}) } }] }
   -- CR 702.56a: Replicate [cost] (repeatable additional cost + cast copy trigger)
   | .replicate cost =>
     { additionalCosts := #[AdditionalCostSpec.opt cost (some .replicate) (repeatable := true)]

@@ -892,9 +892,11 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
     let lhsRawToks := splitWords lhsRaw
     let (lhsIdx, quant0, hasExplicitQuant0, _, sawPluralLead0, isTarget0) := parseNounLeadingQuant lhsRawToks
     let lhsTail := String.intercalate " " (lhsRawToks.extract lhsIdx lhsRawToks.size).toList
+    let lhsTailLow := lower lhsTail
+    let isCombatModOnly := lhsTailLow == "attacking" || lhsTailLow == "blocking" || lhsTailLow == "attacking, blocking"
     let lhsParts := (lhsTail.splitOn ",").map cleanClause |>.filter (!·.isEmpty)
     let lhsPreds := lhsParts.filterMap fun p => (parseNounPhrase p).map (·.filter.pred)
-    if !lhsParts.isEmpty && lhsPreds.length == lhsParts.length then
+    if !isCombatModOnly && !lhsParts.isEmpty && lhsPreds.length == lhsParts.length then
       if let some rhsNp := parseNounPhrase ("tapped " ++ rhsTap) then
         let anyP := ObjectPred.any (lhsPreds.toArray.push rhsNp.filter.pred)
         let allPreds := rankObjectPreds (#[anyP] ++ ctrlPreds ++ extraPreds)

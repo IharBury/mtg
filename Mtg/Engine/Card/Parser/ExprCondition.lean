@@ -327,6 +327,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       l == "that opponent has more cards in hand than you" ||
       l == "they have more cards in hand than you" then
     return some (.cmp .gt (.playerMetric .handSize actorP) (.playerMetric .handSize .you))
+  if l == "they lost life this turn" || l == "that player lost life this turn" ||
+      l == "that opponent lost life this turn" then
+    return some (.cmp .ge (.playerMetric .lifeLostThisTurn actorP) (.const 1))
   return none
 
 @[noinline] private def parseInstrStepAndRoleCondB? (opts : CondParseOpts)
@@ -345,9 +348,11 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       if let some np := parseNounPhrase whatStr then
         let obj := match opts.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .costPaidObjects
         return some (.exists (.filter obj np.filter.pred))
-  if let some putRest := slI.dropPrefixLow? "you put " then
+  if let some putRest := (slI.dropPrefixLow? "you put ").orElse
+      (fun _ => (slI.dropPrefixLow? "you returned ").orElse (fun _ => slI.dropPrefixLow? "returned ")) then
     if let some whatStr := (dropSuffixCI? putRest " into your graveyard this way").orElse
-        (fun _ => dropSuffixCI? putRest " into your hand this way") then
+        (fun _ => (dropSuffixCI? putRest " into your hand this way").orElse
+          (fun _ => dropSuffixCI? putRest " to your hand this way")) then
       if let some np := parseNounPhrase whatStr then
         let pred := match np.filter.pred with
           | .isKind .card => .anyObject
@@ -427,6 +432,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       match opts.parseObj? oStr, parseNatWord? nStr with
       | some obj, some n => return some (.cmp .ge (.objectStat .manaValue obj) (.const (Int.ofNat n)))
       | _, _ => pure ()
+  if let some (oStr, tail) := slI.splitFirstLow? " had power " then
+    match opts.parseObj? oStr, parseCmpBound? tail with
+    | some obj, some (op, v) => return some (.cmp op (.objectStat .power obj) v)
+    | _, _ => pure ()
+  if let some (oStr, tail) := slI.splitFirstLow? " had toughness " then
+    match opts.parseObj? oStr, parseCmpBound? tail with
+    | some obj, some (op, v) => return some (.cmp op (.objectStat .toughness obj) v)
+    | _, _ => pure ()
   return none
 
 private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
@@ -470,11 +483,21 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
       match recCond a, recCond b with
       | some c1, some c2 => return some (.all #[c1, c2])
       | _, _ => pure ()
+  if let some (a, b) := slI.splitFirstLow? " or if " then
+    match recCond a, recCond b with
+    | some c1, some c2 => return some (.any #[c1, c2])
+    | _, _ => pure ()
   if let some (a, b) := slI.splitFirstLow? " or " then
-    if l != "you've scried or surveilled this turn" && l != "you have scried or surveilled this turn" then
+    if l != "you've scried or surveilled this turn" && l != "you have scried or surveilled this turn" &&
+        !l.startsWith "one or more of them " then
       match recCond a, recCond b with
       | some c1, some c2 => return some (.any #[c1, c2])
-      | _, _ => pure ()
+      | _, _ =>
+        for (a2, b2) in splitAllCI slI.orig " or " do
+          if a2 != a then
+            match recCond a2, recCond b2 with
+            | some c1, some c2 => return some (.any #[c1, c2])
+            | _, _ => pure ()
   if let some rest0 := slI.dropPrefixLow? "there is " then
     let rest := (dropPrefixCI? rest0 "an another ").map ("another " ++ ·) |>.getD rest0
     if let some obj := opts.parseObj? rest then
@@ -496,6 +519,10 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
   else if let some sm := opts.resolveStepMetric? vRaw then some sm
   else if vl == "target's mana value" then
     some (.objectStat .manaValue (.target 0))
+  else if vl == "target's power" then
+    some (.objectStat .power (.target 0))
+  else if vl == "target's toughness" then
+    some (.objectStat .toughness (.target 0))
   else if vl == "its mana value" || vl == "that card's mana value" then
     let o :=
       match vl == "its mana value", opts.lastSubject? with

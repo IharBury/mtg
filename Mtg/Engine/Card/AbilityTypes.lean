@@ -572,6 +572,9 @@ inductive CostModification where
   When `canReduceGeneric := true` (CR 118.7b/c, e.g. Aang, Master of Elements), excess colored
   reduction reduces generic mana as well. -/
   | reduceMana (cost : ManaCost)
+  /-- Reduce `color` mana (and generic mana with any excess, CR 118.7b–c) by `amount`
+  (e.g. Eluge, the Shoreless Sea: `"costs {U} (or {1}) less to cast for each ..."`). -/
+  | reduceColorOrGeneric (color : Color) (amount : ValueExpr)
   /-- Increase generic mana cost by `amount` (CR 601.2f). -/
   | increaseGeneric (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
@@ -879,6 +882,7 @@ inductive DelayedReturnSpec where
   entering tapped unconditionally (`tapped := true`) or when matching `tappedIfPred?`. -/
   | atNextEndStep (tapped : Bool := false) (under : DestOwnerSpec := .owner)
       (tappedIfPred? : Option ObjectPred := none)
+      (enterCounters : Array (CounterKind × ValueExpr) := #[])
   /-- At the beginning of the next end step, controller may pay `cost`; if they don't,
   return the exiled card to the battlefield under `under` (CR 603.7, e.g. Koya, Death from Above). -/
   | atNextEndStepUnlessPays (cost : CostSpec) (tapped : Bool := false) (under : DestOwnerSpec := .owner)
@@ -1242,6 +1246,9 @@ inductive InspectAction where
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
       (groupConstraint? : Option GroupTargetConstraint := none)
       (attachEquipmentTo? : Option ObjectPred := none)
+      -- Optional alternative destination offered when `cond` holds; if declined or `cond` is false,
+      -- the taken card goes to `dest` instead (e.g. Whiskervale Forerunner).
+      (altDestIf? : Option (Condition × DestZoneSpec × MoveMods) := none)
   /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
   (e.g. Expressive Iteration, Memories Returning). When `byChosenOpponent[i]? == some true`,
   an opponent chosen by the controller makes that pick. -/

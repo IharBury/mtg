@@ -155,6 +155,8 @@ inductive TurnEventCountKind where
   | createdTokens
   /-- Cards put into matching player's graveyard from their hand or library this turn (e.g. Welcome the Dead). -/
   | putIntoGraveyardFromHandOrLibrary
+  /-- Permanents exiled from the battlefield under matching player's control this turn (e.g. Vren, the Relentless). -/
+  | exiledFromBattlefield
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/
@@ -166,6 +168,7 @@ inductive CastCountKind where
   | storm
   | casualty
   | conspire
+  | offspring
 deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
@@ -1066,6 +1069,7 @@ inductive ParamKeywordTag where
   | surge
   | levelUp
   | scavenge
+  | offspring
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1139,6 +1143,7 @@ def oracleName : ParamKeywordTag → String
   | .surge => "surge"
   | .levelUp => "level up"
   | .scavenge => "scavenge"
+  | .offspring => "offspring"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1210,6 +1215,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "surge" => some .surge
   | "level up" => some .levelUp
   | "scavenge" => some .scavenge
+  | "offspring" => some .offspring
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1314,6 +1320,7 @@ inductive CastContextPred where
   | freerunningPaid (obj : ObjectRef := .this)
   | surgePaid (obj : ObjectRef := .this)
   | jumpStartPaid (obj : ObjectRef := .this)
+  | offspringPaid (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
   | cleaveBracketRemoved (idx : Nat) (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1347,6 +1354,7 @@ def objRef : CastContextPred → ObjectRef
   | .freerunningPaid obj => obj
   | .surgePaid obj => obj
   | .jumpStartPaid obj => obj
+  | .offspringPaid obj => obj
   | .cleaveBracketRemoved _ obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
@@ -1376,6 +1384,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .freerunningPaid obj => .freerunningPaid (f obj)
   | .surgePaid obj => .surgePaid (f obj)
   | .jumpStartPaid obj => .jumpStartPaid (f obj)
+  | .offspringPaid obj => .offspringPaid (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
 
 end CastContextPred

@@ -68,7 +68,8 @@ Mystery Booster 2 (MB2) live in `Mtg.Engine.Catalog.MysteryBooster2`. Cards from
 Mystery Booster 2: Convention Edition Eternal (EB2) live in
 `Mtg.Engine.Catalog.MysteryBooster2Eternal`. Cards from Duskmourn: House of
 Horror (DSK) live in `Mtg.Engine.Catalog.Duskmourn`. Cards from Duskmourn: House
-of Horror Commander (DSC) live in `Mtg.Engine.Catalog.DuskmournCommander`.
+of Horror Commander (DSC) live in `Mtg.Engine.Catalog.DuskmournCommander`. Cards
+from Bloomburrow (BLB) live in `Mtg.Engine.Catalog.Bloomburrow`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

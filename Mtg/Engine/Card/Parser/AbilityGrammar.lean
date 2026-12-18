@@ -69,6 +69,7 @@ private structure ActRestrictions where
   opponentsOnlyCanActivate : Bool := false
   xCantBeZero : Bool := false
   cantBeCopied : Bool := false
+  convokeCreatures : Bool := false
 
 private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
   match prev? with
@@ -118,7 +119,9 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
       fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] }),
     ("x can't be 0", fun r => { r with xCantBeZero := true }),
     ("this ability can't be copied", fun r => { r with cantBeCopied := true }),
-    ("this ability can't be copied and x can't be 0", fun r => { r with cantBeCopied := true, xCantBeZero := true })
+    ("this ability can't be copied and x can't be 0", fun r => { r with cantBeCopied := true, xCantBeZero := true }),
+    ("for each mana in this ability's activation cost, you may tap an untapped creature you control rather than pay that mana",
+      fun r => { r with convokeCreatures := true })
   ]
 
 /-- Peel trailing activation restriction sentences (`"Activate only as a sorcery."`,
@@ -145,13 +148,23 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
       else
         kept := kept.push s0
     else if let some condStr0 := sl.dropPrefixLow? "activate only if " then
-      let (condStr, asSorcery) :=
+      let (condStr1, asSorcery) :=
         match dropSuffixCI? condStr0 " and only as a sorcery" with
         | some pre => (pre, true)
         | none => (condStr0, false)
+      let (condStr2, onceTurn) :=
+        match dropSuffixCI? condStr1 " and only once each turn" with
+        | some pre => (pre, true)
+        | none => (condStr1, false)
+      let (condStr, onceEver) :=
+        match dropSuffixCI? condStr2 " and only once" with
+        | some pre => (pre, true)
+        | none => (condStr2, false)
       if let some c := parseStaticOrInstrCond? condStr cardName then
         r := { r with
           timing := if asSorcery then .sorcery else r.timing
+          turnLimit? := if onceTurn then some 1 else r.turnLimit?
+          lifetimeLimit? := if onceEver then some 1 else r.lifetimeLimit?
           condition? := conjoinCond? r.condition? c }
       else
         kept := kept.push s0
@@ -251,7 +264,10 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .stepBegins _ _ _ => true
   | .setSchemeInMotion true _ => true
   | .whenCond inner _ => isSelfTriggerPattern inner
-  | .or l r => isSelfTriggerPattern l && isSelfTriggerPattern r
+  | .or l r =>
+    let isPA (p : TriggerPattern) : Bool := match p with | .playerAction .. => true | _ => false
+    (isSelfTriggerPattern l && (isSelfTriggerPattern r || isPA r)) ||
+    (isSelfTriggerPattern r && isPA l)
   | _ => false
 
 private def isAttachedHostTriggerPattern : TriggerPattern → Bool
@@ -460,8 +476,13 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
   let effGyOrExile : Bool :=
     effLow.contains "from your graveyard or from exile"
   let effGyZone : Bool :=
-    effLow.contains "this card from your graveyard" || effLow.contains "this permanent from your graveyard" ||
-    (effLow.contains "this card and " && effLow.contains "from your graveyard")
+    !cost.items.contains .tapSelf && (
+      effLow.contains "this card from your graveyard" ||
+      effLow.contains "return this permanent from your graveyard" ||
+      effLow.contains "put this permanent from your graveyard" ||
+      effLow.contains "cast this permanent from your graveyard" ||
+      effLow.contains "exile this permanent from your graveyard" ||
+      (effLow.contains "this card and " && effLow.contains "from your graveyard"))
   let effHandZone : Bool :=
     effLow.contains "this card from your hand" ||
     effLow.contains "put this permanent from your hand" ||
@@ -505,6 +526,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
     opponentsOnlyCanActivate := restr.opponentsOnlyCanActivate
     xCantBeZero := restr.xCantBeZero
     cantBeCopied := restr.cantBeCopied
+    convokeCreatures := restr.convokeCreatures
   }
 
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),

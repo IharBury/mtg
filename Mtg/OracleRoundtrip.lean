@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 10395),
+    ("supportedCatalogCards", supportedCatalogCards.size, 10674),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -170,7 +170,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("mysteryBooster2Cards", mysteryBooster2Cards.size, 382),
     ("mysteryBooster2EternalCards", mysteryBooster2EternalCards.size, 3),
     ("duskmournCards", duskmournCards.size, 276),
-    ("duskmournCommanderCards", duskmournCommanderCards.size, 346)
+    ("duskmournCommanderCards", duskmournCommanderCards.size, 346),
+    ("bloomburrowCards", bloomburrowCards.size, 279)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -497,7 +498,15 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Rakdos, Lord of Riots", "Beanstalk Giant",
     "Cramped Vents", "Experimental Lab", "Polluted Cistern",
     "Secret Arcade", "Spiked Corridor",
-    "A Premonition of Your Demise", "I Am Duskmourn"
+    "A Premonition of Your Demise", "I Am Duskmourn",
+    "Alania, Divergent Storm", "Beza, the Bounding Spring", "Camellia, the Seedmiser",
+    "Coiling Rebirth", "Eluge, the Shoreless Sea", "Feed the Cycle",
+    "Glarb, Calamity's Augur", "Heartfire Hero", "Heirloom Epic",
+    "Innkeeper's Talent", "Into the Flood Maw", "Jolly Gerbils",
+    "Mabel, Heir to Cragflame", "Maha, Its Feathers Night", "Mockingbird",
+    "Osteomancer Adept", "Ral, Crackling Wit", "Rottenmouth Viper",
+    "Salvation Swan", "Season of Gathering", "Season of the Burrow",
+    "The Infamous Cruelclaw", "Vren, the Relentless", "Ygra, Eater of All"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -516,6 +525,9 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Secret Arcade // Dusty Parlor").isSome &&
       (supportedCard? "Cramped Vents // Access Maze").isSome &&
       (supportedCard? "Beanstalk Giant").isSome &&
+      (supportedCard? "Mabel, Heir to Cragflame").isSome &&
+      (supportedCard? "Season of Gathering").isSome &&
+      (supportedCard? "Ygra, Eater of All").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -572,7 +584,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("MB2", mysteryBooster2Cards),
     ("EB2", mysteryBooster2EternalCards),
     ("DSK", duskmournCards),
-    ("DSC", duskmournCommanderCards)
+    ("DSC", duskmournCommanderCards),
+    ("BLB", bloomburrowCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -656,7 +669,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "mb2", setLabel := "MB2", catalogLabel := "mysteryBooster2Cards", rulings := uniqueMb2OracleRulings, cards := mysteryBooster2Cards, expCards := 194, expAssocs := 669 },
     { setCode := "eb2", setLabel := "EB2", catalogLabel := "mysteryBooster2EternalCards", rulings := uniqueEb2OracleRulings, cards := mysteryBooster2EternalCards, expCards := 0, expAssocs := 0 },
     { setCode := "dsk", setLabel := "DSK", catalogLabel := "duskmournCards", rulings := uniqueDskOracleRulings, cards := duskmournCards, expCards := 165, expAssocs := 771 },
-    { setCode := "dsc", setLabel := "DSC", catalogLabel := "duskmournCommanderCards", rulings := uniqueDscOracleRulings, cards := duskmournCommanderCards, expCards := 230, expAssocs := 927, splitSlash := true }
+    { setCode := "dsc", setLabel := "DSC", catalogLabel := "duskmournCommanderCards", rulings := uniqueDscOracleRulings, cards := duskmournCommanderCards, expCards := 230, expAssocs := 927, splitSlash := true },
+    { setCode := "blb", setLabel := "BLB", catalogLabel := "bloomburrowCards", rulings := uniqueBlbOracleRulings, cards := bloomburrowCards, expCards := 197, expAssocs := 913 }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

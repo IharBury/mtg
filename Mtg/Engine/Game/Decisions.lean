@@ -399,7 +399,8 @@ def convoke (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Gam
     if p != q then
       throw s!"Only {g.playerName q} may pay"
     let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
-    let hasConvoke := prop.kind == .spell && KeywordAbility.hasConvoke (g.currentKeywords spell)
+    let hasAbConvoke := prop.kind == .activatedAbility && prop.activation.any (·.convokeCreatures)
+    let hasConvoke := (prop.kind == .spell && KeywordAbility.hasConvoke (g.currentKeywords spell)) || hasAbConvoke
     let hasImprovise := prop.kind == .spell && g.spellHasImprovise (g.baseCard spell) p (spellObj? := some spell)
     let hasWaterbend := prop.waterbendActive && prop.waterbendGenericCap > 0
     if !hasConvoke && !hasImprovise && !hasWaterbend then
@@ -420,7 +421,8 @@ def convoke (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Gam
           if prop.teamworkCreatures.contains id then
             throw s!"{g.name o} was already chosen for teamwork"
           if hasConvoke && g.isCreature o then
-            match convokePayOne cost (g.colors o) with
+            let cols := if hasAbConvoke then ColorSet.ofList Color.all else g.colors o
+            match convokePayOne cost cols with
             | none => throw s!"{g.name o} can't pay for any of the remaining cost"
             | some c => cost := c
             g := g.becomeTapped o (cause := some (.costPayment .convoke p (some prop.spellId)))

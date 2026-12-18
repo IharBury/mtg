@@ -1348,6 +1348,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_exaltedCount (trackKw isOnBf :
            | .entwine c1, .entwine c2 => c1.items.isEmpty || c1 == c2
            | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
            | .surge c1, .surge c2 => c1.items.isEmpty || c1 == c2
+           | .offspring c1, .offspring c2 => c1.items.isEmpty || c1 == c2
            | a, b => a == b) = true := by
         cases h : ks.toList.any _ with
         | false => exact absurd h hfalse
@@ -1361,7 +1362,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_exaltedCount (trackKw isOnBf :
         exact hnot hr'
       | hexproof q? => cases q? <;> exact Bool.noConfusion hmatch
       | ward _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _
-      | entwine _ | freerunning _ | surge _ =>
+      | entwine _ | freerunning _ | surge _ | offspring _ =>
         exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch
   · rfl
@@ -1424,7 +1425,7 @@ theorem finalizeLayer6State_full_exalted_triggers (g : Game) (o : GameObject) (b
   have hkw : KeywordAbility.exaltedTrigger ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_exalted_of_mem hmem
   simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl hkw)))
+  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
 
 /-- CR 113.2c / 613.1f / 702.83a: In `.full` mode, the number of `exaltedTrigger` entries in the
 finalized `triggers` array is always at least `KeywordAbility.exaltedCount fin.kw` (one separate

@@ -31,7 +31,7 @@ Runtime gameplay checks for MBC rulings live in `Mtg.Engine.MbcOracleTests2`,
 namespace Mtg.Engine.MbcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 9234
+#guard uniqueOracleRulingCount == 9497
 #guard uniqueMbcOracleRulingCount == 199
 #guard uniqueMbcOracleRulings.all (fun r => (mbcRuling r.id).id == r.id)
 #guard uniqueMbcOracleRulings.all (fun r => r.sets.any (· == "mbc"))
@@ -1808,7 +1808,7 @@ Runtime gameplay checks for TDC rulings and mechanics live in
 namespace Mtg.Engine.TdcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 9234
+#guard uniqueOracleRulingCount == 9497
 #guard uniqueTdcOracleRulingCount == 675
 #guard uniqueTdcOracleRulings.all (fun r => (tdcRuling r.id).id == r.id)
 #guard uniqueTdcOracleRulings.all (fun r => r.sets.any (· == "tdc"))
@@ -2956,7 +2956,7 @@ Runtime gameplay checks for SLZ rulings live in `Mtg.Engine.SlzOracleTests2`,
 namespace Mtg.Engine.SlzRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 9234
+#guard uniqueOracleRulingCount == 9497
 #guard uniqueSlzOracleRulingCount == 261
 #guard uniqueSlzOracleRulings.all (fun r => (slzRuling r.id).id == r.id)
 #guard uniqueSlzOracleRulings.all (fun r => r.sets.any (· == "slz"))

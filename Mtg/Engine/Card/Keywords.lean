@@ -356,6 +356,10 @@ inductive KeywordAbility where
   of +1/+1 counters equal to the power of the card you exiled on target creature. Activate only
   as a sorcery."` Functions only while the card is in a graveyard. -/
   | scavenge (cost : CostSpec)
+  /-- Offspring `[cost]` (CR 702.175a–b): `"You may pay an additional [cost] as you cast this spell"`
+  and `"When this permanent enters, if its offspring cost was paid, create a token that's a copy of
+  it, except it's 1/1."` Multiple instances are paid and trigger independently. -/
+  | offspring (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -420,7 +424,7 @@ def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .counted k _ => k.isCumulative
   | .firebendingX _ | .mobilizeX _ => true
-  | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _
+  | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .offspring _
   | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ => true
   | _ => false
 
@@ -527,6 +531,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .surge _, .param .surge => true
   | .levelUp _, .param .levelUp => true
   | .scavenge _, .param .scavenge => true
+  | .offspring _, .param .offspring => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -643,6 +648,7 @@ def displayOrder : KeywordAbility → Nat
   | .levelUp _ => 171
   | .scavenge _ => 172
   | .surge _ => 173
+  | .offspring _ => 174
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -786,11 +792,16 @@ to enter with `X` `+1/+1` counters and triggers independently to draw a card if 
   | .counted .bloodthirst _ | .simple (.mechanic .bloodthirstX) => true
   | _ => false
 
+/-- True when `kw` is an Offspring keyword (`Offspring [cost]`, CR 702.175a). -/
+@[inline] def isOffspring : KeywordAbility → Bool
+  | .offspring _ => true
+  | _ => false
+
 /-- True when `kw` is an ETB keyword whose stack-spell grants must transfer across the
 CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
-`Ravenous` CR 702.156a). -/
+`Ravenous` CR 702.156a, `Offspring` CR 702.175a). -/
 @[inline] def isStackTransferableEtbKeyword (kw : KeywordAbility) : Bool :=
-  isBloodthirst kw || isUnleash kw || isRavenous kw
+  isBloodthirst kw || isUnleash kw || isRavenous kw || isOffspring kw
 
 /-- True when `ks` contains any Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def hasBloodthirst (ks : Array KeywordAbility) : Bool := ks.any isBloodthirst
@@ -943,6 +954,14 @@ def scavengeCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasScavenge (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .scavenge _ => true | _ => false
 
+/-- All offspring `CostSpec`s in `ks`, preserving multiplicity (CR 702.175a–b). -/
+def offspringCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .offspring c => some c | _ => none
+
+/-- True when `ks` contains any Offspring keyword ability (CR 702.175a). -/
+def hasOffspring (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .offspring _ => true | _ => false
+
 /-- All entwine `CostSpec`s in `ks` (CR 702.42a). -/
 def entwineCosts (ks : Array KeywordAbility) : Array CostSpec :=
   ks.filterMap fun | .entwine c => some c | _ => none
@@ -1070,6 +1089,7 @@ def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost
 def transmute (cost : CostSpec) : KeywordAbility := .transmute cost
 def scavenge (cost : CostSpec) : KeywordAbility := .scavenge cost
+def offspring (cost : CostSpec) : KeywordAbility := .offspring cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost

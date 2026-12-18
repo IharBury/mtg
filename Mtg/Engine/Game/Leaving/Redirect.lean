@@ -1153,7 +1153,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
   | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
-  | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ =>
+  | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .endure _ _ _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
@@ -1340,7 +1340,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
-  | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
+  | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .miracleReveal ..
   | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..

@@ -433,6 +433,12 @@ private def selfCostModStep (g : Game) (selfEnv : EvalEnv)
         if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds)
         else (inc, red, mreds)
       | .reduceMana mc => (inc, red, mreds.push mc)
+      | .reduceColorOrGeneric col amt =>
+        if !amt.mentionsTarget then
+          let n := (EvalExpr.evalValue g selfEnv amt).toNat
+          if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) })
+          else (inc, red, mreds)
+        else (inc, red, mreds)
       | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
     else (inc, red, mreds)
   | _ => (inc, red, mreds)
@@ -459,6 +465,10 @@ private theorem selfCostModStep_shift (g : Game) (selfEnv : EvalEnv)
           dsimp only; split <;> simp [Nat.add_assoc]
         | reduceMana mc =>
           simp [Array.push_append]
+        | reduceColorOrGeneric col amt =>
+          dsimp only; split
+          · split <;> simp [Array.push_append]
+          · rfl
         | alternativeFree => rfl
         | alternativeCost _ => rfl
         | increaseManaPerExtraTarget _ => rfl
@@ -1014,7 +1024,7 @@ theorem evalSpellCostMods_faceDown_reduction_zero (g : Game) (card : GameObject)
     hbf hcmd heff
   rcases hfd with ⟨hkw, _, _, hstat⟩
   have hsg : g.staticSpellKeywordGrants caster (evalSpellCostModsObj card face caster) = #[] := by
-    simp [staticSpellKeywordGrants, hbf]
+    simp [staticSpellKeywordGrants, battlefieldAndEmblems, hbf, hcmd]
   have hng : g.matchingNextSpellKeywords caster (evalSpellCostModsObj card face caster) = #[] := by
     unfold matchingNextSpellKeywords nextSpellKeywordGrants
     rw [heff]

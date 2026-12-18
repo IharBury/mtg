@@ -54,12 +54,18 @@ open Mtg.Engine.OracleNorm
         else if let some pre := dropSuffixCI? gyStr "'s graveyard" then parsePlayerFilter? pre
         else none
       if let some pf := who? then
-        let cleanNp := (dropPrefixCI? npStr "one or more ").getD npStr
+        let (cleanNp, minCnt) : String × Nat :=
+          match splitFirstCI? npStr " or more " with
+          | some (cntStr, restNp) =>
+            match parseNatWord? cntStr with
+            | some n => (restNp, n)
+            | none => ((dropPrefixCI? npStr "one or more ").getD npStr, 1)
+          | none => ((dropPrefixCI? npStr "one or more ").getD npStr, 1)
         let cLow := lower cleanNp
         if cLow == "a card" || cLow == "card" || cLow == "cards" then
-          return some (wrap pf (.cardLeftGraveyard (.isKind .card)))
+          return some (wrap pf (.cardLeftGraveyard (.isKind .card) minCnt))
         if let some np := parseNounPhrase cleanNp then
-          return some (wrap pf (.cardLeftGraveyard np.filter.pred))
+          return some (wrap pf (.cardLeftGraveyard np.filter.pred minCnt))
   if let some (npStr, underStr) := bSl.splitFirstLow? " left the battlefield under " false then
     let whoStr := (dropSuffixCI? underStr "'s control").getD
       ((dropSuffixCI? underStr " control").getD underStr)

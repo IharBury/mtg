@@ -1005,7 +1005,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                     if cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) then
                       for sp in spec.flatten do
                         match sp with
-                        | .modifyCountersPut sc k? byPl? addCnt multFactor effOnly =>
+                        | .modifyCountersPut sc k? byPl? addCnt multFactor effOnly _divFactor _incPlayers =>
                           let kindOk := match k? with | none => true | some k => k == kind
                           let putterOk :=
                             match byPl? with
@@ -1036,7 +1036,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
               | .replacement spec d =>
                 if g.durationActive d then
                   match spec.kind with
-                  | .modifyCountersPut tid k? add mult scope? byPl? effOnly =>
+                  | .modifyCountersPut tid k? add mult scope? byPl? effOnly _incPlayers =>
                     let srcCtrl := spec.controller.getD affected
                     let srcObj :=
                       spec.source.bind g.findObject?
@@ -1065,6 +1065,60 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
           ((if nextVal > 0 then nextVal.toNat else 0), g.wrapReplacedCause chosen.id curCause who))
         (applied := applied) (order := order) (maxSteps := 32)
     (res.state.1, res.applied, res.state.2, res.choice?, res.remainingOrder)
+
+/-- Apply battlefield static and active replacement effects that modify counters put on
+a player (`includePlayers := true`, e.g. *Innkeeper's Talent* Level 3, CR 122.6 / 614.1a). -/
+def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : CounterKind)
+    (count : Nat) (who : Option PlayerId := none)
+    (cause : EventCause) : Nat :=
+  if count == 0 then 0
+  else Id.run do
+    let isEffectPut (c : EventCause) : Bool :=
+      match c with
+      | .costPayment .. | .turnBased .. => false
+      | _ => true
+    let mut cur : Nat := count
+    for o in g.battlefield do
+      if !o.status.faceDown then
+        let oCtrl := (g.controllerOf o).getD o.owner
+        for ab in g.staticAbilities o do
+          match ab with
+          | .replacement cond? spec =>
+            if cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) then
+              for sp in spec.flatten do
+                match sp with
+                | .modifyCountersPut _sc k? byPl? addCnt multFactor effOnly _divFactor true =>
+                  let kindOk := match k? with | none => true | some k => k == kind
+                  let putterOk :=
+                    match byPl? with
+                    | none => true
+                    | some pf => who.any (fun p => g.matchStaticPlayerFilterFull o oCtrl pf p)
+                  let effOk := !effOnly || isEffectPut cause
+                  if kindOk && putterOk && effOk && (addCnt > 0 || multFactor > 1) then
+                    cur := cur * multFactor + addCnt
+                | _ => pure ()
+          | _ => pure ()
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .replacement spec d =>
+        if g.durationActive d then
+          match spec.kind with
+          | .modifyCountersPut none k? add mult _scope? byPl? effOnly true =>
+            let srcCtrl := spec.controller.getD targetPlayer
+            let srcObj :=
+              spec.source.bind g.findObject?
+                |>.orElse (fun _ => spec.source.bind g.damageSourceById?)
+                |>.getD { (default : GameObject) with id := noSourceSentinelId, owner := srcCtrl, controller := some srcCtrl }
+            let putterOk :=
+              match byPl? with
+              | none => true
+              | some pf => who.any (fun p => g.matchStaticPlayerFilterFull srcObj srcCtrl pf p)
+            let effOk := !effOnly || isEffectPut cause
+            if (k?.isNone || k? == some kind) && putterOk && effOk && (add > 0 || mult > 1) then
+              cur := cur * mult + add
+          | _ => pure ()
+      | _ => pure ()
+    return cur
 
 /-- True when a static `StaticSubject` on `src` (controlled by `srcCtrl`), with optional
 enclosing `.continuous` scope `outerScope?`, applies to `target`.

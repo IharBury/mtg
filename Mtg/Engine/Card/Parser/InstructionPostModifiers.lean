@@ -352,7 +352,26 @@ open Mtg.Engine.OracleNorm
             .player (.chosenBy .you (.exact 1) .opponent)
           else .owner
         if frontEndStep || sLowNoThen.contains "at the beginning of the next end step" then
-          let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
+          let enterCounters : Array (CounterKind × ValueExpr) :=
+            match splitFirstCI? sLowNoThen " with " with
+            | some (_, afterWith) =>
+              match splitFirstCI? afterWith " on it" with
+              | some (ctrPhrase, _) =>
+                let ws := (splitWords ctrPhrase).toList
+                let (cnt, restWs) :=
+                  match ws with
+                  | "a" :: r | "an" :: r => (1, r)
+                  | w :: r =>
+                    match parseNatWord? w with
+                    | some n => (n, r)
+                    | none => (1, ws)
+                  | [] => (1, [])
+                match CounterKind.ofPrefix restWs with
+                | some (k, _) => #[(k, .const (Int.ofNat cnt))]
+                | none => #[]
+              | none => #[]
+            | none => #[]
+          let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none enterCounters
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
         else if sLowNoThen.contains "at the beginning of that player's next declare attackers step" ||
             sLowNoThen.contains "at the beginning of its owner's next declare attackers step" then
@@ -391,8 +410,8 @@ open Mtg.Engine.OracleNorm
         match prev with
         | .moveZone obj .exile .exile mods =>
           match mods.delayedReturn? with
-          | some (.atNextEndStep tap retOwner none) =>
-            let dr : DelayedReturnSpec := .atNextEndStep tap retOwner (some np.filter.pred)
+          | some (.atNextEndStep tap retOwner none enterCounters) =>
+            let dr : DelayedReturnSpec := .atNextEndStep tap retOwner (some np.filter.pred) enterCounters
             return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
           | _ => pure ()
         | _ => pure ()

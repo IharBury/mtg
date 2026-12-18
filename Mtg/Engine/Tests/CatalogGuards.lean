@@ -44,6 +44,7 @@ import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.MysteryBooster2Eternal
 import Mtg.Engine.Catalog.Duskmourn
 import Mtg.Engine.Catalog.DuskmournCommander
+import Mtg.Engine.Catalog.Bloomburrow
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1086,5 +1087,43 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := beanstalkGiant; c.name == "Beanstalk Giant" && c.adventure.any (fun a => a.name == "Fertile Footsteps") && c.modellingError?.isNone) &&
   (let c := deathmistRaptor; c.megamorph.isSome && c.morph.isSome && c.modellingError?.isNone) &&
   (let c := iAmDuskmourn; c.types == #[.scheme] && c.supertypes == #[.ongoing] && c.modellingError?.isNone)
+
+/-! ### Bloomburrow (BLB) spot checks -/
+
+#guard #[
+  (alaniaDivergentStorm, "Alania, Divergent Storm"),
+  (bezaTheBoundingSpring, "Beza, the Bounding Spring"),
+  (camelliaTheSeedmiser, "Camellia, the Seedmiser"),
+  (coilingRebirth, "Coiling Rebirth"),
+  (elugeTheShorelessSea, "Eluge, the Shoreless Sea"),
+  (feedTheCycle, "Feed the Cycle"),
+  (finneasAceArcher, "Finneas, Ace Archer"),
+  (glarbCalamitysAugur, "Glarb, Calamity's Augur"),
+  (heartfireHero, "Heartfire Hero"),
+  (heirloomEpic, "Heirloom Epic"),
+  (innkeepersTalent, "Innkeeper's Talent"),
+  (intoTheFloodMaw, "Into the Flood Maw"),
+  (jollyGerbils, "Jolly Gerbils"),
+  (mabelHeirToCragflame, "Mabel, Heir to Cragflame"),
+  (mahaItsFeathersNight, "Maha, Its Feathers Night"),
+  (mockingbird, "Mockingbird"),
+  (muerraTrashTactician, "Muerra, Trash Tactician"),
+  (osteomancerAdept, "Osteomancer Adept"),
+  (ralCracklingWit, "Ral, Crackling Wit"),
+  (rottenmouthViper, "Rottenmouth Viper"),
+  (salvationSwan, "Salvation Swan"),
+  (seasonOfGathering, "Season of Gathering"),
+  (seasonOfTheBurrow, "Season of the Burrow"),
+  (theInfamousCruelclaw, "The Infamous Cruelclaw"),
+  (threeTreeCity, "Three Tree City"),
+  (vrenTheRelentless, "Vren, the Relentless"),
+  (ygraEaterOfAll, "Ygra, Eater of All")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := flowerfootSwordmaster; c.keywords.any (fun | .offspring _ => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := seasonOfGathering; c.spellEffect.any (fun e => match e.body with | .chooseModes ms => ms.pawprintBudget? == some 5 && ms.modePawprints == #[1, 2, 3] | _ => false) && c.modellingError?.isNone) &&
+  (let c := heirloomEpic; c.activatedAbilities.any (·.convokeCreatures) && c.modellingError?.isNone) &&
+  (let c := innkeepersTalent; c.hasSubtype .class && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

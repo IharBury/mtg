@@ -971,9 +971,10 @@ private structure MoveArrivalResult where
                         | other => other
                       let origPos := (preMove.activeEffects.findIdx? (·.1 == oldEid)).getD 0
                       let origTs := ab.timestampOverride?.getD (preMove.effectTimestamp oldEid origPos)
+                      let origEffId := ab.sourceEffectId?.getD oldEid
                       let nextAb :=
                         if isStackTrig && !hasEtbKw then ab
-                        else { ab with timestampOverride? := some origTs }
+                        else { ab with timestampOverride? := some origTs, sourceEffectId? := some origEffId }
                       let nextIds := ids.map (fun id => if id == old.id then newId else id)
                       let g :=
                         if g.activeEffects.any (·.1 == oldEid) then
@@ -988,24 +989,37 @@ private structure MoveArrivalResult where
                   | _ => g) g
               else g
             -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst / Unleash /
-            -- Ravenous continue to apply to the permanent the spell becomes as it resolves only
-            -- while the source permanent remains on the battlefield with that static ability
-            -- matching `caster`, retaining the static source timestamp.
+            -- Ravenous / Offspring continue to apply to the permanent the spell becomes as it
+            -- resolves only while the source permanent remains on the battlefield with that
+            -- static ability matching `caster`, retaining the static source timestamp and
+            -- per-source Offspring occurrence index (CR 702.175b).
             if old.zone == .stack && verb != some .counter && (g.findObject? newId).any (·.isOnBattlefield) then
               let caster := old.controller.getD old.owner
               let staticEtbKws :=
                 (preMove.staticSpellKeywordGrantsWithTs caster old).filter
                   (fun (_, kw, _) => KeywordAbility.isStackTransferableEtbKeyword kw)
-              staticEtbKws.foldl (fun g (srcId, kw, ts) =>
-                g.createEffectWith localHooks
-                  (.layered (.objects #[newId])
-                    (.abilities {
-                      keywords := #[kw]
-                      staticGrantSource? := some (srcId, caster)
-                      timestampOverride? := some ts
-                    } .none)
-                    (.whileSourceOnBattlefield srcId))
-                  (cause := some baseHappenedCause)) g
+              (staticEtbKws.foldl (fun (g, srcCounts) (srcId, kw, ts) =>
+                let (offIdx, srcCounts') :=
+                  if KeywordAbility.isOffspring kw then
+                    let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0
+                    let sc' :=
+                      if srcCounts.any (·.1 == srcId) then
+                        srcCounts.map fun (id, c) => if id == srcId then (id, c + 1) else (id, c)
+                      else srcCounts.push (srcId, 1)
+                    (idx, sc')
+                  else (0, srcCounts)
+                let g' :=
+                  g.createEffectWith localHooks
+                    (.layered (.objects #[newId])
+                      (.abilities {
+                        keywords := #[kw]
+                        staticGrantSource? := some (srcId, caster)
+                        staticGrantIdx := offIdx
+                        timestampOverride? := some ts
+                      } .none)
+                      (.whileSourceOnBattlefield srcId))
+                    (cause := some baseHappenedCause)
+                (g', srcCounts')) (g, (#[] : Array (ObjectId × Nat)))).1
             else g)
       else g
     | none => g

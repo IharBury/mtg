@@ -507,7 +507,8 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
       ((spellOverloadCost? c).isSome ||
         (sourceId.bind g.findObject?).any (fun o =>
           (g.currentKeywords o).any fun | .overload _ => true | _ => false))
-  unkickedOk || g.kickedFaceHasLegalTarget p c tcs sourceId || overloadOk
+  unkickedOk || g.kickedFaceHasLegalTarget p c tcs sourceId ||
+    g.giftFaceHasLegalTarget p c tcs sourceId || overloadOk
 
 /-- Characteristics of a face-down Morph spell on the stack (CR 702.37a / 708.2a). -/
 def morphSpellFace : CardDef :=
@@ -980,6 +981,8 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
         | .discard _ (.matching pred) =>
           (g.discardableHandIds p).any (fun id =>
             id != o.id && (g.findObject? id).any (fun c => EvalExpr.evalObjectPred g env (.live c) pred))
+        | .forage =>
+          g.costPicksPayable p (some o.id) #[.custom .forage]
         | _ => true
 
 /-- Whether `p` can pay a mandatory additional cost of `o` from `available`
@@ -1123,6 +1126,49 @@ def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject)
       | none => acc) preKws
     let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
     KeywordAbility.merge (KeywordAbility.merge stackKws preExtra) granted
+
+/-- Every Offspring `(OffspringOrigin, CostSpec)` instance currently on proposed spell `spell`,
+preserving exact per-instance origin identity across printed occurrences, stack/origin-zone
+Layer 6 effects, CR 400.7b static spell-keyword grants, and one-shot `nextSpellHasKeyword`
+grants (CR 702.175a–b). -/
+def proposedSpellOffspringInstances (g : Game) (prop : ProposedSpell) (spell : GameObject) :
+    Array (OffspringOrigin × CostSpec) :=
+  if isFaceDownMasked spell then
+    g.currentOffspringInstances spell
+  else
+    let preSpell := { spell with
+      id := prop.original.id
+      zone := prop.original.zone
+      exiledBy := prop.original.exiledBy
+      controller := some prop.caster }
+    let stackOff := g.currentOffspringInstances spell
+    let preExtraOff :=
+      (g.currentOffspringInstances preSpell).filter fun (orig, _) =>
+        match orig with
+        | .printed _ => false
+        | _ => true
+    let staticGrants :=
+      ((g.staticSpellKeywordGrantsWithTs prop.caster spell).foldl
+        (fun (acc, srcCounts) (srcId, kw, _) =>
+          match kw with
+          | .offspring cs =>
+            let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0
+            let srcCounts' :=
+              if srcCounts.any (·.1 == srcId) then
+                srcCounts.map fun (id, c) => if id == srcId then (id, c + 1) else (id, c)
+              else srcCounts.push (srcId, 1)
+            (acc.push (.staticSpellGrant srcId idx, cs), srcCounts')
+          | _ => (acc, srcCounts))
+        ((#[] : Array (OffspringOrigin × CostSpec)), (#[] : Array (ObjectId × Nat)))).1
+    let nextGrants :=
+      (g.nextSpellKeywordGrants prop.caster).filterMap fun (eid, pred, kw) =>
+        match kw with
+        | .offspring cs =>
+          if g.evalStaticPredFull spell prop.caster spell pred then
+            some (.effectGrant eid 0, cs)
+          else none
+        | _ => none
+    stackOff ++ preExtraOff ++ staticGrants ++ nextGrants
 
 /-- Every Entwine `CostSpec` instance currently on proposed spell `spell` (including printed
 and Layer-6 / origin-zone / static spell-keyword grants, preserving multiplicity per
@@ -1484,7 +1530,9 @@ def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef)
       | some (.const n) => if n > 0 then ManaCost.ofGeneric n.toNat else ManaCost.empty
       | _ => ManaCost.empty
     else ManaCost.empty
-  ((((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra).addCost mandWbExtra).addCost optWbExtra
+  let offExtra : ManaCost :=
+    prop.offspringPaidSpecs.foldl (fun acc cs => acc.addCost cs.mana) ManaCost.empty
+  ((((((extraGen.addCost prop.additionalChoiceMana).addCost kExtra).addCost sqExtra).addCost repExtra).addCost offExtra).addCost mandWbExtra).addCost optWbExtra
 
 /-- Unified CR 601.2b / 601.2f effective `(costFace, totalManaCost)` for a
 proposed spell, consistently applying Morph, Impending, static `CostSpec`, Sneak, Beam Me Up,
@@ -1971,15 +2019,24 @@ def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {})
     (forObject : Option ObjectId := none)
     (forSource? : Option ObjectId := none)
-    (allowLifeSub : Bool := false) :
+    (allowLifeSub : Bool := false)
+    (isSpellCast : Bool := false) :
     Except String Game := do
+  let recordExpend (g0 : Game) (spentCount : Nat) : Game :=
+    if isSpellCast && spentCount > 0 then
+      let (lo, hi) := g0.turnEventRange g0.turnNumber
+      let prevSpent := GameEvent.spellManaSpentThisTurn g0.events g0.turnNumber p lo hi
+      g0.record (GameEvent.expended g0.turnNumber p prevSpent (prevSpent + spentCount)
+        (cause := some (.costPayment .mana p forObject)))
+    else g0
   let some pl := g.findPlayer? p | throw "no such player"
   let effSpend := g.withSpendAsAnyColor p spend (forSource? := forSource?)
   match pl.manaPool.payUnits? cost effSpend with
   | some (_, spentUnits) =>
-    return g.record
+    let g1 := g.record
       (GameEvent.manaSpent g.turnNumber p spentUnits forObject
         (cause := some (.costPayment .mana p forObject)))
+    return recordExpend g1 spentUnits.size
   | none =>
     if allowLifeSub && g.costHasLifePayableSymbol p cost then
       let maxLife := if g.canPayLife p 1 then pl.life.toNat else 0
@@ -1994,8 +2051,10 @@ def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
       | some (lifePaid, spentUnits) =>
         let g :=
           if spentUnits.isEmpty then g
-          else g.record (GameEvent.manaSpent g.turnNumber p spentUnits forObject
-            (cause := some (.costPayment .mana p forObject)))
+          else
+            let g1 := g.record (GameEvent.manaSpent g.turnNumber p spentUnits forObject
+              (cause := some (.costPayment .mana p forObject)))
+            recordExpend g1 spentUnits.size
         if lifePaid > 0 then
           g.payLifeCost p lifePaid (forObject := forObject)
         else pure g
@@ -2165,14 +2224,18 @@ def proposedNeedsTarget (g : Game) (prop : ProposedSpell) : Bool :=
     match prop.kind with
     | .spell =>
       match g.currentSpellEffect o with
-      | some e => e.requiresTarget
+      | some e =>
+        e.requiresTarget &&
+          !(g.pruneInactiveOnlyIfSpec prop.caster e.effectiveTargetSpec (some o.id) (some o.id)).isEmpty
       | none =>
         let bc := g.baseCard o
         if bc.isModal then false
         else bc.requiresTarget || g.isAura o
     | .activatedAbility =>
       match o.abilityEffect with
-      | some e => e.requiresTarget
+      | some e =>
+        e.requiresTarget &&
+          !(g.pruneInactiveOnlyIfSpec prop.caster e.effectiveTargetSpec prop.sourceId (some o.id)).isEmpty
       | none => false
     | .turnFaceUp | .unlockDoor _ => false
 

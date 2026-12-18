@@ -193,6 +193,7 @@ def isBfSacRemoval : CostPick → Bool
 def isNonBfRemoval : CostPick → Bool
   | .custom (.discard ..) => true
   | .custom (.exile _ zones _ _) => zones.zones.contains .hand || zones.zones.contains .graveyard
+  | .custom .forage => true
   | .custom (.putOnLibrary _ zones _ _) => zones.zones.contains .hand || zones.zones.contains .graveyard
   | .custom (.or choices) => choices.any fun cs =>
     cs.items.any fun
@@ -297,6 +298,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.returnToHand _ (.filter _))
   | item@(.unattach (.count _) _ _)
   | item@(.blight _)
+  | item@(.forage)
   | item@(.or _) =>
     some (.custom item)
   | _ => none
@@ -851,6 +853,8 @@ inductive OptionChoiceKind where
   | spliceCards (candidates : Array (ObjectId × CostSpec)) (chosen : Array ObjectId)
   /-- CR 310.12a / 704.5x–y Siege Battle: choose an opponent to protect `battleId`. -/
   | siegeProtector (battleId : ObjectId) (opponents : Array PlayerId) (cause : EventCause)
+  /-- CR 702.175a–b Offspring: announce whether to pay offspring instance `instIdx` (`origin`)'s cost. -/
+  | offspring (instIdx : Nat) (origin : OffspringOrigin) (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

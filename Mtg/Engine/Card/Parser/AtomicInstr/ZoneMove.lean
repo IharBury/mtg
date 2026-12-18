@@ -149,12 +149,21 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                 return some (.moveZone (.inZones zs pred) dest .put { mods with choice? := some ch }, true, ctx2)
         let poolAndCount? : Option (ObjectExpr × ExprCountRange × DiscourseCtx) :=
           let pLow := lower (cleanClause poolPart)
-          if pLow == "among them" || pLow == "among those cards" then
+          if pLow == "among them" || pLow == "among those cards" || pLow == "among those objects" ||
+              pLow == "among the cards milled this way" || pLow == "among the cards exiled this way" ||
+              pLow == "among the cards revealed this way" || pLow == "among the cards discarded this way" ||
+              pLow == "among the cards put into your graveyard this way" ||
+              pLow == "among the cards put into a graveyard this way" then
             match ctx0.lastActionVar? with
             | some v =>
               let (cntR, fStr0) : ExprCountRange × String :=
                 if let some r := dropPrefixCI? choicePart "any number of " then (.anyNumber, r)
-                else (parseExprCountRange? choicePart).getD (.exact (.const 1), choicePart)
+                else match parseExprCountRange? choicePart with
+                | some pair => pair
+                | none =>
+                  if let some r := (dropPrefixCI? choicePart "an ").orElse fun _ => dropPrefixCI? choicePart "a " then
+                    (.exact (.const 1), r)
+                  else (.exact (.const 1), choicePart)
               let fClean := ((dropSuffixCI? fStr0 " cards").orElse fun _ => dropSuffixCI? fStr0 " card") |>.getD fStr0
               let rawPred0 : ObjectPred :=
                 if fClean.isEmpty || lower fClean == "card" || lower fClean == "cards" then .anyObject
@@ -244,6 +253,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           (oSl.dropSuffixLow? " milled this way").orElse fun _ =>
           (oSl.dropSuffixLow? " exiled this way").orElse fun _ =>
           (oSl.dropSuffixLow? " put into a graveyard this way").orElse fun _ =>
+          (oSl.dropSuffixLow? " put into your graveyard this way").orElse fun _ =>
           oSl.dropSuffixLow? " revealed this way"
         if let some preWay := wayPre? then
           if let some eachRest := (dropPrefixCI? preWay "each ").orElse (fun _ => dropPrefixCI? preWay "all ") then
@@ -801,12 +811,15 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some (o, ch, c1) => some (o, some ch, c1)
         | none =>
           let putGyThisWay? : Option (ObjectExpr × Option MoveChoiceSpec × DiscourseCtx) :=
-            match ctx.lastActionVar?, dropSuffixCI? objPart " put into a graveyard this way" with
-            | some v, some preWay =>
+            let gyWay? : Option (String × Bool) :=
+              (dropSuffixCI? objPart " put into your graveyard this way").map (·, true)
+              |>.orElse fun _ => (dropSuffixCI? objPart " put into a graveyard this way").map (·, false)
+            match ctx.lastActionVar?, gyWay? with
+            | some v, some (preWay, onlyOwnedByYou) =>
               match parseExprCountRange? preWay with
               | some (cntR, fRaw0) =>
                 let fRaw := ((dropSuffixCI? fRaw0 " cards").orElse fun _ => dropSuffixCI? fRaw0 " card") |>.getD fRaw0
-                let pred : ObjectPred :=
+                let pred0 : ObjectPred :=
                   if fRaw.isEmpty then .anyObject
                   else
                     let rawP := (parseNounPhrase fRaw).map (·.filter.pred)
@@ -816,6 +829,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                     | .isKind .card => .anyObject
                     | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
                     | other => other
+                let pred : ObjectPred :=
+                  if !onlyOwnedByYou then pred0
+                  else if pred0 == .anyObject then .ownedBy .you
+                  else ObjectPred.andAll (rankObjectPreds #[pred0, .ownedBy .you])
                 let poolObj := if pred == .anyObject then .stepObjects v else .filter (.stepObjects v) pred
                 some (poolObj, some { chooser := .controller, count := cntR, atRandom := retAtRandom }, ctx)
               | none => none

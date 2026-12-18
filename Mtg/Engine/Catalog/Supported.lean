@@ -46,6 +46,7 @@ import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.MysteryBooster2Eternal
 import Mtg.Engine.Catalog.Duskmourn
 import Mtg.Engine.Catalog.DuskmournCommander
+import Mtg.Engine.Catalog.Bloomburrow
 
 /-!
 # Supported catalog
@@ -110,5 +111,6 @@ open Catalog
     ++ Catalog.mysteryBooster2EternalCards
     ++ Catalog.duskmournCards
     ++ Catalog.duskmournCommanderCards
+    ++ Catalog.bloomburrowCards
 
 end Mtg.Engine

@@ -547,6 +547,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         if !ab.isExhaust && !ab.isPowerUp then
           if n == 1 then clauses := clauses ++ ["Activate only once."]
           else clauses := clauses ++ [s!"Activate no more than {englishNumber n} times."]
+      if ab.convokeCreatures then
+        clauses := clauses ++ ["For each mana in this ability's activation cost, you may tap an untapped creature you control rather than pay that mana."]
       if ab.cantBeCopied && ab.xCantBeZero then
         clauses := clauses ++ ["This ability can't be copied and X can't be 0."]
       else if ab.cantBeCopied then

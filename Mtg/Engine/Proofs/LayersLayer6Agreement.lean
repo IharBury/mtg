@@ -43,9 +43,10 @@ structure Layer6State.EqUpToStaticTs (a b : Layer6State) : Prop where
   lanternGrant : a.lanternGrant = b.lanternGrant
   colorlessGrant : a.colorlessGrant = b.colorlessGrant
   enchantRestrictionOverride? : a.enchantRestrictionOverride? = b.enchantRestrictionOverride?
+  offspringInstances : a.offspringInstances = b.offspringInstances
 
 theorem Layer6State.EqUpToStaticTs.refl (s : Layer6State) : EqUpToStaticTs s s :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Two `Layer6UnifiedEntry` records agree on every field except `ts`. -/
 private def Layer6UnifiedEntry.EqUpToTs (e₁ e₂ : Layer6UnifiedEntry) : Prop :=
@@ -69,7 +70,7 @@ private theorem applyLayer6Removal_eqUpToStaticTs (trackKw isOnBf : Bool) (rem :
     · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, by rw [hs.kw],
         hs.statics, hs.triggers, hs.triggerEnvs, hs.activated, hs.wards, hs.prowessCount,
         hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
-        hs.enchantRestrictionOverride?⟩
+        hs.enchantRestrictionOverride?, hs.offspringInstances⟩
     · exact hs
   | loseKeywords ks =>
     unfold applyLayer6Removal
@@ -78,7 +79,7 @@ private theorem applyLayer6Removal_eqUpToStaticTs (trackKw isOnBf : Bool) (rem :
     · exact ⟨hs.retainsBase, hs.retainsLandMana, hs.activeGrantedIdx, by rw [hs.kw],
         hs.statics, hs.triggers, hs.triggerEnvs, hs.activated, hs.wards, hs.prowessCount,
         hs.ironFistCount, hs.manaGrants, hs.lanternGrant, hs.colorlessGrant,
-        hs.enchantRestrictionOverride?⟩
+        hs.enchantRestrictionOverride?, by rw [hs.offspringInstances]⟩
     · exact hs
   | all => exact Layer6State.EqUpToStaticTs.refl {}
 
@@ -112,10 +113,12 @@ theorem applyLayer6Entry_eqUpToStaticTs (mode : Layer6Mode) (trackKw isOnBf : Bo
   dsimp only
   split
   · exact ⟨hbase.retainsBase, rfl, by rw [hbase.activeGrantedIdx], by rw [hbase.kw], rfl,
-      rfl, rfl, by rw [hbase.activated], rfl, rfl, rfl, rfl, rfl, rfl, hench⟩
+      rfl, rfl, by rw [hbase.activated], rfl, rfl, rfl, rfl, rfl, rfl, hench,
+      by rw [hbase.offspringInstances]⟩
   · split
     · refine ⟨hbase.retainsBase, rfl, by rw [hbase.activeGrantedIdx], by rw [hbase.kw], ?_,
-        rfl, rfl, by rw [hbase.activated], rfl, rfl, rfl, rfl, rfl, rfl, hench⟩
+        rfl, rfl, by rw [hbase.activated], rfl, rfl, rfl, rfl, rfl, rfl, hench,
+        by rw [hbase.offspringInstances]⟩
       dsimp only
       rw [Array.map_append, Array.map_append, hbase.statics, haddStatics]
     · refine ⟨hbase.retainsBase, hbase.retainsLandMana, by rw [hbase.activeGrantedIdx],
@@ -124,7 +127,8 @@ theorem applyLayer6Entry_eqUpToStaticTs (mode : Layer6Mode) (trackKw isOnBf : Bo
         by rw [hbase.triggerEnvs, hbase.triggers],
         by rw [hbase.activated], rfl, rfl,
         by rw [hbase.ironFistCount], by rw [hbase.manaGrants],
-        by rw [hbase.lanternGrant], by rw [hbase.colorlessGrant], hench⟩
+        by rw [hbase.lanternGrant], by rw [hbase.colorlessGrant], hench,
+        by rw [hbase.offspringInstances]⟩
       dsimp only
       rw [Array.map_append, Array.map_append, hbase.statics, haddStatics]
 
@@ -137,8 +141,9 @@ theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (track
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₁)
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₂) := by
   unfold finalizeLayer6State
-  extract_lets _ st₁ kwEq₁ _ _ baseTrigs₁ impTrig₁ evTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
-    baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁ st₂ kwEq₂ baseTrigs₂ impTrig₂ evTrig₂ kwTrigs₂
+  extract_lets _ st₁ kwEq₁ _ _ baseTrigs₁ impTrig₁ evTrig₁ offTrig₁ kwTrigs₁
+    baseOwnAct₁ kwActRaw₁ kwAct₁ baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁
+    st₂ kwEq₂ baseTrigs₂ impTrig₂ evTrig₂ offTrig₂ kwTrigs₂
     baseOwnAct₂ kwActRaw₂ kwAct₂ baseLandMana₂ prefixTrigs₂ finalTrigEnvs₂
   have hst : Layer6State.EqUpToStaticTs st₁ st₂ := by
     dsimp only [st₁, st₂]
@@ -154,17 +159,18 @@ theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (track
     · refine ⟨hst.retainsBase, hst.retainsLandMana, hst.activeGrantedIdx, hst.kw, hst.statics,
         hst.triggers, hst.triggerEnvs, ?_, by rw [hst.kw],
         hst.prowessCount, hst.ironFistCount, hst.manaGrants, hst.lanternGrant, hst.colorlessGrant,
-        hst.enchantRestrictionOverride?⟩
+        hst.enchantRestrictionOverride?, hst.offspringInstances⟩
       simp only [kwEq₁, kwEq₂, hst.kw, hst.activated]
     · refine ⟨hst.retainsBase, hst.retainsLandMana, hst.activeGrantedIdx, hst.kw, hst.statics,
         ?_, ?_, ?_, by rw [hst.kw], by rw [hst.kw],
         hst.ironFistCount, hst.manaGrants, hst.lanternGrant, hst.colorlessGrant,
-        hst.enchantRestrictionOverride?⟩
+        hst.enchantRestrictionOverride?, hst.offspringInstances⟩
       · simp only [prefixTrigs₁, prefixTrigs₂, baseTrigs₁, baseTrigs₂, impTrig₁, impTrig₂,
-          evTrig₁, evTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw, hst.triggers]
+          evTrig₁, evTrig₂, offTrig₁, offTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase, hst.kw,
+          hst.offspringInstances, hst.triggers]
       · simp only [finalTrigEnvs₁, finalTrigEnvs₂, prefixTrigs₁, prefixTrigs₂, baseTrigs₁,
-          baseTrigs₂, impTrig₁, impTrig₂, evTrig₁, evTrig₂, kwTrigs₁, kwTrigs₂, hst.retainsBase,
-          hst.kw, hst.triggerEnvs]
+          baseTrigs₂, impTrig₁, impTrig₂, evTrig₁, evTrig₂, offTrig₁, offTrig₂, kwTrigs₁,
+          kwTrigs₂, hst.retainsBase, hst.kw, hst.offspringInstances, hst.triggerEnvs]
       · simp only [baseOwnAct₁, baseOwnAct₂, kwAct₁, kwAct₂, kwActRaw₁, kwActRaw₂,
           baseLandMana₁, baseLandMana₂, hst.retainsBase, hst.retainsLandMana, hst.kw,
           hst.activated]
@@ -307,7 +313,7 @@ theorem evalLayer6LkiSnapshot_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (o :
       (evalLayer6LkiSnapshot g false mode o)
       (evalLayer6LkiSnapshot g true mode o) := by
   unfold evalLayer6LkiSnapshot
-  refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   by_cases hm : (mode == .keywords) = true
   · simp [hm]
   · simp [hm, Array.map_map]
@@ -325,12 +331,12 @@ private theorem mkLayer6InitState_eqUpToStaticTs (mode : Layer6Mode) (trackKw : 
   split
   · exact Layer6State.EqUpToStaticTs.refl _
   · split
-    · refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       dsimp only
       split
       · rfl
       · simp [Array.map_map]
-    · refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       dsimp only
       split
       · rfl
@@ -493,6 +499,10 @@ theorem evalLayer6Fast_enchantRestrictionOverride? (g : Game) (o : GameObject) :
     (g.evalLayer6Fast o).enchantRestrictionOverride? =
       (g.evalLayer6 o).enchantRestrictionOverride? :=
   (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).enchantRestrictionOverride?
+
+theorem evalLayer6Fast_offspringInstances (g : Game) (o : GameObject) :
+    (g.evalLayer6Fast o).offspringInstances = (g.evalLayer6 o).offspringInstances :=
+  (g.evalLayer6Fast_eqUpToStaticTs_evalLayer6 o).offspringInstances
 
 theorem evalLayer6Fast_statics_fst (g : Game) (o : GameObject) :
     (g.evalLayer6Fast o).staticsWithTs.map Prod.fst =
