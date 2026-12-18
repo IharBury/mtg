@@ -20,13 +20,14 @@ Rules, completely off `Mtg.Engine.Game`, `Mtg.Engine.OracleParser`, and `Mtg.Eng
   and end-to-end Layer-6 `currentKeywords_wither_count_le_one` / `currentKeywords_wither_count`)
 - **CR 122.1b** (no keyword counter grants wither: `CounterKind.grantedKeyword?_ne_wither`,
   `keywordCounterAbilities_hasWither_false`, and `keywordCounterAbilities_wither_count_zero`)
-- **CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.80a–d / 702.178b / 708.2a**
-  (zone-scope characterization in `keywordFunctionsInZone` for off-battlefield `Max speed`
-  self-grants while preserving printed/copied wither across ALL zones in
-  `baseKeywordsWithCounters` and `mkLayer6InitState` per CR 702.80c, `resolveProtectionKeywords`,
-  `hasWither_lkiSnapshot`, `hasWither_lkiEventObjectAsGameObject`, `applyLayer6Removal` /
-  `applyLayer6Entry` / `finalizeLayer6State` / `evalLayer6Loop` / `runLayer6Entries` /
-  `evalLayer6Aux`, `evalLayer6Fast` vs. `evalLayer6` agreement, and `Game.snapshot` consistency).
+- **CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.80a–d / 708.2a**
+  (CR 113.6 default battlefield-only grant filtering in `keywordFunctionsInZone`—consulted by
+  `extractNonBattlefieldSelfL6` for off-battlefield `Max speed` self-grants under CR 702.178b—while
+  preserving printed/copied wither across ALL zones in `baseKeywordsWithCounters` and
+  `mkLayer6InitState` per CR 702.80c, `resolveProtectionKeywords`, `hasWither_lkiSnapshot`,
+  `hasWither_lkiEventObjectAsGameObject`, `applyLayer6Removal` / `applyLayer6Entry` /
+  `finalizeLayer6State` / `evalLayer6Loop` / `runLayer6Entries` / `evalLayer6Aux`,
+  `evalLayer6Fast` vs. `evalLayer6` agreement, and `Game.snapshot` consistency).
 
 Re-exported by `Mtg.Engine.Proofs.RulesWither`, which adds multi-zone & LKI damage-source
 resolution (`Game.allDamageAsWither`, `Game.damageSourceHasWither`), combat & noncombat
@@ -454,12 +455,14 @@ theorem keywordCounterAbilities_wither_count_zero (o : GameObject) :
   keywordCounterAbilities_countSimple_zero (.mechanic .wither)
     CounterKind.grantedKeyword?_ne_wither o
 
-/-! ### 5. CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.80a–d / 702.178b / 708.2a — Layer 6 -/
+/-! ### 5. CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.80a–d / 708.2a — Layer 6 -/
 
-/-- CR 702.178b / 113.6: `keywordFunctionsInZone` classifies `Keyword.wither` as battlefield-only
-for off-battlefield `Max speed —` self-grants (`extractNonBattlefieldSelfL6`). Printed/copied
-wither on non-battlefield objects (stack, graveyard, hand, exile, library, command, etc.) is
-preserved separately by `baseKeywordsWithCounters` and `mkLayer6InitState` (CR 702.80c). -/
+/-- CR 113.6: Because wither does not state which zones it functions in, `keywordFunctionsInZone`
+applies the CR 113.6 default and classifies `Keyword.wither` as battlefield-only (consulted by
+`extractNonBattlefieldSelfL6` for off-battlefield `Max speed —` self-grants under CR 702.178b /
+113.6c). Printed/copied wither on non-battlefield objects (stack, graveyard, hand, exile, library,
+command, etc.) is preserved separately by `baseKeywordsWithCounters` and `mkLayer6InitState` so
+the wither damage result applies from every zone per CR 702.80c. -/
 theorem keywordFunctionsInZone_wither (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.wither = (zk == .battlefield) := by
   cases zk <;> rfl

@@ -31,11 +31,12 @@ runtime CR 702.80a–d & CR 120.3d–e semantics (`Game/Damage.lean`, `Game/Comb
     - Live card in any other zone (graveyard, hand, exile, library, command, ante, outside) → `g.hasWither s` (CR 702.80c).
     - Departed / zone-changed or phased-out source (`damageSourceFromSnapshot` / `damageSourceById?` / `snapshotDamageSource` / `src? = none`) → exact LKI `KeywordAbility.hasWither eo.keywords` (CR 702.80b / 113.7a / 400.7 / 608.2h / 702.26b).
     - Redundancy of duplicate wither entries in LKI keywords (CR 702.80d).
-- **CR 702.80a / CR 120.3a,c–f,h / CR 120.8 / CR 101.2 / CR 122.1c / CR 615.1 / CR 616.1
-  (Damage dealing to creatures, planeswalkers, battles & players)**:
+- **CR 702.80a,c / CR 108.4a / CR 120.3a,c–e,h / CR 120.8 / CR 101.2 / CR 122.1c / CR 615.1 /
+  CR 616.1 (Damage dealing to creatures, planeswalkers, battles & players)**:
   - Zero damage (`amt = 0`, CR 120.8) is an exact no-op in `applyMarkedDamage`.
-  - Creature damage with wither (`infect = true`) records `GameEvent.damaged` (preserving damage-dealt
-    visibility for lifelink CR 120.3f / 702.15, deathtouch CR 702.2b, and damage triggers) and calls
+  - Creature damage with wither (`infect = true`) records `GameEvent.damaged` (the damage-dealt
+    event observed by downstream results such as lifelink CR 120.3f / 702.15, deathtouch CR 702.2b,
+    and damage triggers) and calls
     `recordPutCounters o.id .minusOneMinusOne amt` attributed to the source's controller (or its
     owner when the source has no controller in a non-battlefield, non-stack zone per CR 108.4a /
     702.80c) without ever emitting `GameEvent.damageMarked` (CR 702.80a / 120.3d), in contrast with
@@ -267,7 +268,7 @@ theorem damageSourceHasWither_redundant_lki (g : Game) (srcEvent : EventObject)
       g.damageSourceHasWither none srcEvent := by
   rw [KeywordAbility.add_wither_of_hasWither hhas]
 
-/-! ### 7. CR 702.80a / CR 120.3a,c–f,h / CR 120.8 / CR 101.2 / CR 122.1c / CR 615.1 / CR 616.1 — Damage Dealing & Counter Placement -/
+/-! ### 7. CR 702.80a,c / CR 108.4a / CR 120.3a,c–e,h / CR 120.8 / CR 101.2 / CR 122.1c / CR 615.1 / CR 616.1 — Damage Dealing & Counter Placement -/
 
 private theorem applyChange_damage_dealt (g : Game) (pkts : Array DamagePacket)
     (evIdx? : Option Nat) :
@@ -1346,10 +1347,11 @@ theorem applyDamageEvent_marked_preserves_minusOneMinusOne (g : Game) (oid : Obj
   next h' =>
     exact absurd (h'.symm.trans hfind) (by simp)
 
-/-- CR 702.80a / 120.3d,f / 702.2b: Recording `DamageEvent.dealt` inside an open batch leaves
-`objects` unchanged while appending the damage packet to `g.events`—so when a source has BOTH
-Wither and Deathtouch and deals `amt > 0` damage to permanent `o`, `deathtouchDealtSinceLastSba`
-still becomes `true` (enabling CR 704.5h destruction even though zero damage is marked). -/
+/-- CR 702.2b / 704.5h: Recording `GameEvent.damaged` (`DamageEvent.dealt`) with `amt > 0` and
+deathtouch on `srcEo` inside an open batch sets `deathtouchDealtSinceLastSba oid = true` (leaving
+`objects` unchanged; paired with `applyMarkedDamage_wither_creature_eq` under CR 702.80a / 120.3d,
+where wither creature damage records `GameEvent.damaged` and `-1 / -1` counters without
+`GameEvent.damageMarked`). -/
 theorem wither_and_deathtouch_sets_deathtouchDealtSinceLastSba (g : Game) (batchId : BatchId)
     (turn : Nat) (srcEo oSnap : EventObject) (oid : ObjectId) (amt : Nat) (combat : Bool)
     (dmgCause : EventCause)
@@ -1359,15 +1361,15 @@ theorem wither_and_deathtouch_sets_deathtouchDealtSinceLastSba (g : Game) (batch
     (_hwither : KeywordAbility.hasWither srcEo.keywords = true) :
     let g1 := (g.applySingleRulesEventInBatch batchId
       (GameEvent.damaged turn srcEo oSnap amt combat (cause := dmgCause))).1
-    g1.deathtouchDealtSinceLastSba oid = true := by
+    g1.deathtouchDealtSinceLastSba oid = true ∧ g1.objects = g.objects := by
   have hres := applySingleRulesEventInBatch_damaged_objects g batchId turn srcEo oSnap amt combat dmgCause
-  rcases hres with ⟨_, _, _, _, _, _, _, _, hevs, hch⟩
+  rcases hres with ⟨hobjs, _, _, _, _, _, _, _, hevs, hch⟩
   let res := g.applySingleRulesEventInBatch batchId
     (GameEvent.damaged turn srcEo oSnap amt combat (cause := dmgCause))
   let pkt : DamagePacket :=
     { source := srcEo, recipient := .permanent oSnap, amount := amt, combat := combat }
-  exact deathtouchDealtSinceLastSba_of_last_dealt_pos res.1 oid g.events res.2 #[pkt] pkt oSnap
-    hevs hch (by simp [pkt]) hpos hdt rfl hid
+  exact ⟨deathtouchDealtSinceLastSba_of_last_dealt_pos res.1 oid g.events res.2 #[pkt] pkt oSnap
+    hevs hch (by simp [pkt]) hpos hdt rfl hid, hobjs⟩
 
 /-- CR 702.80a / CR 122.1a / CR 613.4c–d: `-1 / -1` counters placed by Wither subtract
 `(o.status.minusOneMinusOne : Int)` from BOTH power and toughness in Layer 7c BEFORE any
