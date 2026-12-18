@@ -683,6 +683,8 @@ inductive InterpCont where
   | afterFatesealLoop (remainingPids : Array PlayerId) (n : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.34 Proliferate loop. -/
   | afterProliferateLoop (remainingPids : Array PlayerId) (times : Nat)
+  /-- Remaining players in a multi-player APNAP CR 701.56a Time Travel loop. -/
+  | afterTimeTravelLoop (remainingPids : Array PlayerId) (times : Nat)
   /-- Remaining players in a multi-player APNAP CR 701.57a Discover loop. -/
   | afterDiscoverPlayersLoop (remainingPids : Array PlayerId) (maxMv : Nat) (cause : EventCause)
   /-- Remaining players in a multi-player APNAP CR 705 coin-flip loop. -/

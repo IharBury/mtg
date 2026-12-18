@@ -107,6 +107,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
   | .scry top bottom => g.finishScry p top bottom
   | .surveil top graveyard => g.finishSurveil p top graveyard
   | .fateseal top bottom => g.finishFateseal p top bottom
+  | .timeTravel addIds removeIds => g.finishTimeTravel p addIds removeIds
   | .discard id =>
     match g.pending with
     | .resolutionChoice _ (.chooseObjects spec) =>
@@ -250,6 +251,7 @@ def rawActor (g : Game) : Option PlayerId :=
     | .chooseGift p
     | .chooseTeamwork p
     | .chooseProliferate p _
+    | .chooseTimeTravel p _
     | .resolutionChoice p _
     | .chooseReplacement p _ => who p
     | .resolveRandom req =>

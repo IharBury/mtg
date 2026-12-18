@@ -440,6 +440,14 @@ inductive WorkStep where
       (remainingTargets : Array Target) (permIds : Array ObjectId)
       (playerIds : Array PlayerId) (chosenEmpty : Bool)
       (remainingRounds : Nat) (cause : Option EventCause)
+  /-- Resume remaining counter additions/removals inside a CR 701.56a time travel batch
+  after a CR 616.1e counter-placement replacement prompt. -/
+  | finishTimeTravelLoop (p : PlayerId) (remainingAdd : Array ObjectId)
+      (remainingRemove : Array ObjectId) (addedIds : Array ObjectId)
+      (removedIds : Array ObjectId) (chosenEmpty : Bool) (cause : Option EventCause)
+  /-- Resume remaining time travel rounds for `p` after the current round's batch closes
+  (CR 701.56a). -/
+  | continueTimeTravel (p : PlayerId) (remaining : Nat) (cause : Option EventCause)
   | finishChooseDiscardCard (p : PlayerId) (card : GameObject)
       (remaining : Array PlayerId)
   | finishRecruitDiscard (p : PlayerId) (isLand : Bool)

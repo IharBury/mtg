@@ -1145,6 +1145,10 @@ namespace Game
     let (g1, cs) := execProliferateLoopStep g remainingPids times
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterTimeTravelLoop remainingPids times =>
+    let (g1, cs) := execTimeTravelLoopStep g remainingPids times
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | .afterDiscoverPlayersLoop remainingPids maxMv cause =>
     let (g1, ov?, cs) := execDiscoverPlayersLoopStep g remainingPids maxMv cause
     g := g1
@@ -2403,7 +2407,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .afterExploreLoop .. | .afterAddManaLoop .. | .afterConniveLoop ..
   | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
   | .afterFatesealLoop ..
-  | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
+  | .afterProliferateLoop .. | .afterTimeTravelLoop .. | .afterDiscoverPlayersLoop ..
   | .afterFlipCoinLoop .. | .afterRollDieLoop ..
   | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop ..
   | .afterCumulativeUpkeepAgeCounter .. | .afterDiscardHandBatch ..

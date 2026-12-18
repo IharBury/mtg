@@ -859,7 +859,8 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
   | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent | .player | .numberRange _ _ => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
-  | .drawCards w a _ | .scry w a | .surveil w a | .fateseal w a | .amass w _ a | .discover w a
+  | .drawCards w a _ | .scry w a | .surveil w a | .fateseal w a | .timeTravel w a
+  | .amass w _ a | .discover w a
   | .giveCounters w _ a | .rollDie w _ a | .flipCoin w a | .blight w a | .bolster w a =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc a

@@ -260,6 +260,14 @@ def fatesealedThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     | .rules (.player (.fatesealed q _ _ _ _ asked)) => q == p && asked > 0
     | _ => false) lo hi
 
+/-- `p` time traveled on `turn` (CR 701.56a). -/
+def timeTraveledThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.timeTraveled q _ _)) => q == p
+    | _ => false) lo hi
+
 /-- An artifact entered under `p`'s control on `turn`. -/
 def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=

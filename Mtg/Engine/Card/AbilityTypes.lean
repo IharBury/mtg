@@ -1400,6 +1400,11 @@ inductive PlayerOp where
   | emptyManaPool (who : PlayerExpr)
   | proliferate (who : PlayerExpr) (times : ValueExpr := .const 1)
       (targetOnly? : Option ObjectExpr := none)
+  /-- CR 701.56a: `who` time travels `times` time(s) — choosing any number of permanents they
+  control with one or more time counters on them and/or suspended cards they own in exile with
+  one or more time counters on them and, for each of those objects, putting a time counter on
+  it or removing a time counter from it. -/
+  | timeTravel (who : PlayerExpr) (times : ValueExpr := .const 1)
   | temptWithRing (who : PlayerExpr)
   | explore (objs : ObjectExpr)
   | amass (who : PlayerExpr) (subtype : CardSubtype) (amount : ValueExpr)

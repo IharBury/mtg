@@ -234,6 +234,9 @@ inductive Action where
   library in that order; `bottom` (first = new bottom) go to the bottom of that
   opponent's library in that order (CR 701.29a). -/
   | fateseal (top : Array ObjectId) (bottom : Array ObjectId)
+  /-- Finish one time travel (CR 701.56a): put a time counter on each object in
+  `addIds` and remove a time counter from each object in `removeIds` simultaneously. -/
+  | timeTravel (addIds : Array ObjectId) (removeIds : Array ObjectId)
   /-- Discard this card from hand; if a pending “may discard, then draw” is
   waiting, draw afterward (CR 701.9). -/
   | discard (id : ObjectId)

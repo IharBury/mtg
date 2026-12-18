@@ -377,6 +377,7 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "surveil" => applySurveil g p args
   | "fateseal" => applyFateseal g p args
   | "proliferate" => applyProliferate g p args
+  | "timetravel" => applyTimeTravel g p args
   | "convoke" => applyConvoke g p args
   | "improvise" => applyConvoke g p args
   | "discard" => applyDiscard g p args

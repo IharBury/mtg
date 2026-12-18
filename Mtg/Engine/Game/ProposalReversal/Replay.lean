@@ -601,6 +601,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .fatesealed p opp top bottom l a => .fatesealed p opp (top.map ro) (bottom.map ro) l a
       | .searched p lo found => .searched p lo (found.map ro)
       | .proliferated p perms pls => .proliferated p (perms.map ro) pls
+      | .timeTraveled p added removed => .timeTraveled p (added.map ro) (removed.map ro)
       | .ringTempted p bearer stage => .ringTempted p (bearer.map ro) stage
       | .optionalOnceActed p src => .optionalOnceActed p (ro src)
       | .manifestedDread p mId gId => .manifestedDread p (mId.map ro) (gId.map ro)

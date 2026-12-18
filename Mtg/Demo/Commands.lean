@@ -672,6 +672,50 @@ def applyProliferate (g : Game) (p : PlayerId) (tokens : List String) : Except S
     pure (acc.push t)) #[]
   g.apply p (.targets ts)
 
+def timeTravelUsage : String := "usage: timetravel [add <id> ...] [remove <id> ...]"
+
+/-- Time travel once (CR 701.56a): `timetravel` chooses nothing;
+`timetravel [add <id> ...] [remove <id> ...]` (or `remove ... add ...`) puts a time
+counter on each `add` object and removes a time counter from each `remove` object. -/
+def applyTimeTravel (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
+  match g.pending with
+  | .chooseTimeTravel q _ =>
+    if !g.decidesFor p q then
+      match g.controllingPlayerOf? q with
+      | some ctrl =>
+        throw s!"{g.playerName ctrl} controls {g.playerName q} and makes their choices (CR 724.5)"
+      | none =>
+        throw s!"Only {g.playerName q} may time travel"
+  | _ => throw "Not time to time travel (CR 701.56)"
+  match commandTokens tokens with
+  | [] => g.apply p (.timeTravel #[] #[])
+  | kw :: rest =>
+    if kw == "add" then
+      let (addToks, remRest) := splitAtKeyword "remove" rest
+      let addIds ← parseObjectIds addToks timeTravelUsage
+      requireObjects g addIds
+      let remIds ←
+        match remRest with
+        | none => pure #[]
+        | some ts =>
+          let ids ← parseObjectIds ts timeTravelUsage
+          requireObjects g ids
+          pure ids
+      g.apply p (.timeTravel addIds remIds)
+    else if kw == "remove" then
+      let (remToks, addRest) := splitAtKeyword "add" rest
+      let remIds ← parseObjectIds remToks timeTravelUsage
+      requireObjects g remIds
+      let addIds ←
+        match addRest with
+        | none => pure #[]
+        | some ts =>
+          let ids ← parseObjectIds ts timeTravelUsage
+          requireObjects g ids
+          pure ids
+      g.apply p (.timeTravel addIds remIds)
+    else throw timeTravelUsage
+
 def scryUsage : String := "usage: scry [top <id> ...] [bottom <id> ...]"
 def surveilUsage : String := "usage: surveil [top <id> ...] [graveyard <id> ...]"
 def fatesealUsage : String := "usage: fateseal [top <id> ...] [bottom <id> ...]"

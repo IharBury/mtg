@@ -495,6 +495,68 @@ def finishProliferate (g : Game) (p : PlayerId) (chosen : Array Target) :
     else return g.finishResolutionChoice
   | _ => throw "Not time to proliferate (CR 701.34)"
 
+/-- Validate each object in `addIds` for adding a time counter during CR 701.56a time travel. -/
+def checkTimeTravelAddIds (g : Game) (p : PlayerId) : List ObjectId → Except String Unit
+  | [] => pure ()
+  | id :: rest => do
+    let some o := g.findObject? id | throw "no such object"
+    if !g.isTimeTravelEligible p o then
+      throw s!"{g.name o} is not a permanent you control or suspended card you own with a time counter (CR 701.56a)"
+    if g.cantHaveCountersPutOn o .time then
+      throw s!"{g.name o} can't have time counters put on it (CR 101.2 / 608.2d)"
+    g.checkTimeTravelAddIds p rest
+
+/-- Validate each object in `removeIds` for removing a time counter during CR 701.56a time travel. -/
+def checkTimeTravelRemoveIds (g : Game) (p : PlayerId) : List ObjectId → Except String Unit
+  | [] => pure ()
+  | id :: rest => do
+    let some o := g.findObject? id | throw "no such object"
+    if !g.isTimeTravelEligible p o then
+      throw s!"{g.name o} is not a permanent you control or suspended card you own with a time counter (CR 701.56a)"
+    if g.cantRemoveCounterFrom o .time then
+      throw s!"Time counters can't be removed from {g.name o} (CR 101.2 / 608.2d)"
+    g.checkTimeTravelRemoveIds p rest
+
+/-- Validate a CR 701.56a time travel selection (`addIds`, `removeIds`) for `p`
+against pending actor `q`. Every chosen object must appear at most once across
+both arrays, be either a phased-in permanent `p` controls with ≥ 1 time counter
+or a suspended card `p` owns in exile with ≥ 1 time counter (CR 702.62b), and
+obey CR 101.2 / 608.2d counter-placement and counter-removal prohibitions. -/
+def checkTimeTravelSelection (g : Game) (p q : PlayerId)
+    (addIds removeIds : Array ObjectId) : Except String Unit := do
+  if p != q then
+    throw s!"Only {g.playerName q} may time travel"
+  if !uniqueObjectIds addIds || !uniqueObjectIds removeIds then
+    throw "Choose each permanent or suspended card at most once (CR 701.56a)"
+  if addIds.any (removeIds.contains ·) then
+    throw "Choose either to put or to remove a time counter on each object, not both (CR 701.56a)"
+  g.checkTimeTravelAddIds p addIds.toList
+  g.checkTimeTravelRemoveIds p removeIds.toList
+
+/-- Finish one CR 701.56a time travel iteration: simultaneously put a time counter on
+each object in `addIds` and remove a time counter from each object in `removeIds`,
+then advance any remaining iterations. -/
+def finishTimeTravel (g : Game) (p : PlayerId)
+    (addIds removeIds : Array ObjectId) : Except String Game := do
+  match g.pending with
+  | .chooseTimeTravel q remaining =>
+    g.checkTimeTravelSelection p q addIds removeIds
+    let (g, _) := g.withFreshTaskScope fun g =>
+      let cause := some (g.resolvingOrRuleCause p)
+      let g := (g.change (.pending .none)).withBatch cause fun g =>
+        g.finishTimeTravelLoop p addIds removeIds #[] #[]
+          (addIds.isEmpty && removeIds.isEmpty) cause
+      let g :=
+        if remaining > 1 then
+          if g.pending != .none || g.sbaPaused then
+            g.chainWork (.continueTimeTravel p (remaining - 1) cause)
+          else
+            g.continueTimeTravel p (remaining - 1) cause
+        else g
+      (g, ())
+    return g.finishResolutionChoice
+  | _ => throw "Not time to time travel (CR 701.56)"
+
 /-- Shared pending-discard core (CR 701.9). -/
 def discardPendingCard (g : Game) (p q : PlayerId) (id : ObjectId)
     (logSuffix : String := "") (cause : Option EventCause := none) :

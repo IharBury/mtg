@@ -259,6 +259,7 @@ structure BatchEventMask where
   | .cast _ => m
   | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
+  | .player (.timeTraveled ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
@@ -1825,6 +1826,9 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
       if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .playerAction who .proliferate, .rules (.player (.proliferated p _ _)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .timeTravel, .rules (.player (.timeTraveled p _ _)) =>
       if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .playerAction who .ringTempts, .rules (.player (.ringTempted p _ _)) =>

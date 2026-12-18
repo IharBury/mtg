@@ -38,6 +38,10 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("you manifest dread", (.player (.manifestDread .you (.const 1)), true)),
     ("proliferate", (.player (.proliferate .you), false)),
     ("proliferate twice", (.player (.proliferate .you (.const 2)), false)),
+    ("time travel", (.player (.timeTravel .you (.const 1)), false)),
+    ("you time travel", (.player (.timeTravel .you (.const 1)), false)),
+    ("time travel twice", (.player (.timeTravel .you (.const 2)), false)),
+    ("you time travel twice", (.player (.timeTravel .you (.const 2)), false)),
     ("populate", (.create (.populate .you), true)),
     ("you populate", (.create (.populate .you), true)),
     ("the ring tempts you", (.player (.temptWithRing .you), false)),
@@ -717,6 +721,17 @@ private def rebindManaTriggerTr : AstTransform := {
           | some ts =>
             if let some (obj, ctx1) := parseObjWithCtx ctx ts then
               return some (.player (.proliferate .you v (some obj)), false, ctx1)
+    return none
+  | "time" =>
+    if let some rest := sl.dropPrefixLow? "time travel " then
+      let restLow := lower rest
+      if restLow == "once" || restLow == "1 time" || restLow == "one time" then
+        return some (.player (.timeTravel .you (.const 1)), false, ctx)
+      if restLow == "twice" then
+        return some (.player (.timeTravel .you (.const 2)), false, ctx)
+      if let some cntStr := dropSuffixCI? rest " times" then
+        if let some v := parseValueWithCtx ctx cntStr then
+          return some (.player (.timeTravel .you v), false, ctx)
     return none
   | "amass" =>
     if let some rest := sl.dropPrefixLow? "amass " then
@@ -1522,6 +1537,17 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.fateseal who v), false, { ctx1 with lastPlayer? := some who })
+  if let some whoStr := (sl.dropSuffixLow? " time travels").orElse (fun _ => sl.dropSuffixLow? " time travel") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.timeTravel who (.const 1)), false, { ctx1 with lastPlayer? := some who })
+  if let some whoStr := (sl.dropSuffixLow? " time travels twice").orElse (fun _ => sl.dropSuffixLow? " time travel twice") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.timeTravel who (.const 2)), false, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, tail) := (sl.splitFirstLow? " time travels ").orElse (fun _ => sl.splitFirstLow? " time travel ") then
+    if let some cntStr := dropSuffixCI? tail " times" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some v := parseValueWithCtx ctx1 cntStr then
+          return some (.player (.timeTravel who v), false, { ctx1 with lastPlayer? := some who })
   if let some whoStr := (sl.dropSuffixLow? " manifests dread").orElse (fun _ => sl.dropSuffixLow? " manifest dread") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.manifestDread who (.const 1)), true, { ctx1 with lastPlayer? := some who })

@@ -141,6 +141,31 @@ def beginFateseal (g : Game) (p : PlayerId) (n : Nat) : Game :=
         (g.change (.pending (.resolutionChoice p (.chooseOption (.fatesealOpponent p opps n))))).logMsg
           s!"{g.playerName p} chooses an opponent to fateseal {n}"
 
+/-- Begin or resume `remaining` CR 701.56a time travel iteration(s) for `p`.
+When `p` has at least one actionable eligible permanent or suspended card, pauses
+on `Pending.chooseTimeTravel p remaining`. When no actionable eligible objects exist,
+records `PlayerEvent.timeTraveled` (inside a batch when none is open) for each
+empty iteration without pausing on a trivial prompt. -/
+def continueTimeTravel (g : Game) (p : PlayerId) :
+    Nat → Option EventCause → Game
+  | 0, _ => g
+  | remaining + 1, cause =>
+    if g.over || !g.stillInGame p then g
+    else if (g.timeTravelActionableIds p).isEmpty then
+      let effCause := some (g.resolveOptionalCause cause (fallbackCtrl := some p))
+      let g :=
+        if g.currentBatch.isNone then
+          g.withBatch effCause fun g =>
+            (g.record (GameEvent.timeTraveled g.turnNumber p (cause := effCause))).logMsg
+              s!"{g.playerName p} time travels (no eligible permanents or suspended cards)"
+        else
+          (g.record (GameEvent.timeTraveled g.turnNumber p (cause := effCause))).logMsg
+            s!"{g.playerName p} time travels (no eligible permanents or suspended cards)"
+      continueTimeTravel g p remaining cause
+    else
+      (g.change (.pending (.chooseTimeTravel p (remaining + 1)))).logMsg
+        s!"{g.playerName p} time travels"
+
 /-- Mill each card in `remainingIds` (or `freshCount` top cards when resuming a
 deferred player mill) sequentially inside an open or standalone batch, pausing
 on `Pending.chooseReplacement` (CR 701.17 / 616.1). -/
