@@ -265,6 +265,8 @@ inductive KeywordAbility where
   | escalate (cost : CostSpec)
   /-- Entwine `[cost]` (CR 702.42): choose all modes if you pay `[cost]` as an additional cost. -/
   | entwine (cost : CostSpec)
+  /-- Buyback `[cost]` (CR 702.27): optional additional `[cost]` to return this spell to its owner's hand instead of graveyard as it resolves. -/
+  | buyback (cost : CostSpec)
   /-- Echo `[cost]` (CR 702.30): at the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay `[cost]`. -/
   | echo (cost : CostSpec)
   /-- Encore `[cost]` (CR 702.141): exile this card from your graveyard as a sorcery for `[cost]` to create attacking token copies for each opponent. -/
@@ -459,7 +461,7 @@ def isCumulative : KeywordAbility → Bool
   | .counted k _ => k.isCumulative
   | .firebendingX _ | .mobilizeX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .offspring _
-  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ | .escalate _ => true
+  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ | .escalate _ | .buyback _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -537,6 +539,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .miracle _, .param .miracle => true
   | .escalate _, .param .escalate => true
   | .entwine _, .param .entwine => true
+  | .buyback _, .param .buyback => true
   | .echo _, .param .echo => true
   | .encore _, .param .encore => true
   | .bestow _, .param .bestow => true
@@ -688,6 +691,7 @@ def displayOrder : KeywordAbility → Nat
   | .surge _ => 173
   | .offspring _ => 174
   | .prowl _ => 175
+  | .buyback _ => 176
   | .reconfigure _ => 177
   | .playtest p => 250 + p.displayOffset
 
@@ -1046,6 +1050,19 @@ def escalateCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasEscalate (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .escalate _ => true | _ => false
 
+/-- True when `k` is a Buyback keyword ability (CR 702.27a). -/
+def isBuyback : KeywordAbility → Bool
+  | .buyback _ => true
+  | _ => false
+
+/-- All buyback `CostSpec`s in `ks`, preserving multiplicity (CR 113.2c / 702.27a). -/
+def buybackCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .buyback c => some c | _ => none
+
+/-- True when `ks` contains any Buyback keyword ability (CR 702.27a). -/
+def hasBuyback (ks : Array KeywordAbility) : Bool :=
+  ks.any isBuyback
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -1169,6 +1186,7 @@ def scavenge (cost : CostSpec) : KeywordAbility := .scavenge cost
 def offspring (cost : CostSpec) : KeywordAbility := .offspring cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def escalate (cost : CostSpec) : KeywordAbility := .escalate cost
+def buyback (cost : CostSpec) : KeywordAbility := .buyback cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost

@@ -303,6 +303,15 @@ def hasEscalate (g : Game) (o : GameObject) : Bool :=
 def escalateCosts (g : Game) (o : GameObject) : Array CostSpec :=
   KeywordAbility.escalateCosts (g.currentKeywords o)
 
+/-- True when `o` currently has any Buyback keyword ability in Layer 6 (CR 702.27a). -/
+def hasBuyback (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasBuyback (g.currentKeywords o)
+
+/-- All `Buyback [cost]` entries currently on `o` in Layer 6, preserving multiplicity
+(CR 113.2c / 702.27a). -/
+def buybackCosts (g : Game) (o : GameObject) : Array CostSpec :=
+  KeywordAbility.buybackCosts (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and

@@ -51,6 +51,10 @@ structure ZoneMoveReplacementResult where
   libraryPosition? : Option LibraryPosition := none
   declinedLengSources : Array ObjectId := #[]
   reboundController? : Option PlayerId := none
+  /-- True when CR 702.27a Buyback replaced a resolving spell's graveyard move with owner's hand. -/
+  buybackReturned : Bool := false
+  /-- Controller when CR 716.3d Adventure replaced a resolving Adventure spell's graveyard move with exile. -/
+  adventureController? : Option PlayerId := none
   /-- `(owner, madnessCosts)` when CR 702.35a Madness replaced a discard-to-graveyard with exile. -/
   madnessDiscard : Option (PlayerId × Array CostSpec) := none
   /-- Counters to put on the card in exile when a replacement exiles it with counters (Dauthi Voidwalker). -/
@@ -144,6 +148,16 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     | _ => pure ()
   return g'
 
+/-- CR 108.2b / 111.1 / 111.6 / 111.13 / 707.10a: True when `o` matches a graveyard
+replacement's `"a card"` (`includeTokens = false`) or `"a card or token"`
+(`includeTokens = true`) subject. A non-token copy of a spell on the stack is
+neither a card nor a token. -/
+private def matchesGraveyardCardOrToken (o : GameObject) (includeTokens : Bool) : Bool :=
+  if o.printed.isToken then includeTokens
+  else
+    !o.isCopy && o.abilityEffect.isNone && o.triggeredAbility.isNone &&
+      (o.zone != .command || !o.printed.types.isEmpty)
+
 /-- Run the CR 616.1 replacement loop for `old` moving from `old.zone` to
 `initialDest` (CR 614.1a / 614.5 / 614.6 / 616.1). -/
 def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
@@ -233,6 +247,40 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               controller := some rbCtrl
               affectedPlayer := affected
               kind := .reboundExile old.id rbCtrl }, none, false)
+        -- CR 702.27a / 707.10: buyback puts a resolving spell (including a copy whose
+        -- copied buyback cost was paid) into its owner's hand instead of into that player's
+        -- graveyard as it resolves (CR 616.1); CR 704.5e / 707.10a then ceases any copy in
+        -- hand to exist on the next SBA pass.
+        if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
+            g.hasBuyback old && GameEvent.wasBuybackPaid g.events old.id then
+          specs := specs.push (
+            { id := { kind := .buybackReturnToHand, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .buybackReturnToHand old.id }, none, false)
+        -- CR 716.3d: Adventure exiles a resolving Adventure spell instead of putting it into
+        -- its owner's graveyard (participates in CR 616.1 alongside Buyback / other replacements).
+        if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
+            old.isAdventureSpell && !old.isCopy then
+          let advCtrl := oldCtrl.getD old.owner
+          specs := specs.push (
+            { id := { kind := .adventureExile, object := some old.id }
+              source := some old.id
+              controller := some advCtrl
+              affectedPlayer := affected
+              kind := .adventureExile old.id advCtrl }, none, false)
+        -- CR 721.3c–d: Omen shuffles a resolving Omen spell (including a copy of an Omen spell)
+        -- into its owner's library instead of putting it into its owner's graveyard
+        -- (participates in CR 616.1 alongside Buyback).
+        if verb == some .resolve && proposed.watches .wouldEnterGraveyardFromStack &&
+            old.isOmenSpell then
+          specs := specs.push (
+            { id := { kind := .omenShuffle, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .omenShuffle old.id }, none, false)
         -- Bilbo, Thief in the Night: instant/sorcery cast this way is exiled instead of going to graveyard.
         if proposed.watches .wouldEnterGraveyardFromStack && g.exileInstantSorceryInstead old &&
             g.isInstantOrSorcery old && !old.isCopy then
@@ -341,7 +389,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                           !notControlledByYou ||
                             !((old.zone == .battlefield || old.zone == .stack) &&
                                 board.controllerOf old == some srcCtrl)
-                        if (includeTokens || !old.printed.isToken) && notCtrlOk &&
+                        if matchesGraveyardCardOrToken old includeTokens && notCtrlOk &&
                             EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner &&
                             (cardPred == .anyObject || EvalExpr.evalObjectPred board env (.live old) cardPred) then
                           some withCtr?
@@ -483,7 +531,8 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                 if spec.id.kind != .exileInstantSorceryInstead &&
                     spec.id.kind != .untilEotExileIfDies &&
                     (tid.isNone || tid == some old.id) &&
-                    (includeTokens || !old.printed.isToken) &&
+                    (if tid.isSome then (includeTokens || !old.printed.isToken)
+                     else matchesGraveyardCardOrToken old includeTokens) &&
                     (match curDest with
                      | .graveyard gyOwner => ownerOnly?.all (· == gyOwner)
                      | _ => false) && curDest != .exile then
@@ -550,6 +599,10 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
           { st with
             dest := .exile
             exileInstead := true
+            buybackReturned := false
+            shuffleIntoLibrary := false
+            reboundController? := none
+            adventureController? := none
             finalityExile := st.finalityExile || isFinality
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
@@ -568,6 +621,22 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             dest := .exile
             exileInstead := true
             reboundController? := some rbCtrl
+            cause := curCause }
+        | .buybackReturnToHand _ =>
+          { st with
+            dest := .hand old.owner
+            buybackReturned := true
+            cause := curCause }
+        | .adventureExile _ advCtrl =>
+          { st with
+            dest := .exile
+            exileInstead := true
+            adventureController? := some advCtrl
+            cause := curCause }
+        | .omenShuffle _ =>
+          { st with
+            dest := .library old.owner
+            shuffleIntoLibrary := true
             cause := curCause }
         | .shuffleIntoLibraryInsteadOfGraveyard _ reveal =>
           { st with
@@ -1152,6 +1221,25 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
       else g
     | none => g
   let g :=
+    match moveRep.adventureController? with
+    | some advCtrl =>
+      if dest == .exile then
+        match g.findObject? newId with
+        | some o =>
+          if !g.stillInGame advCtrl then
+            g.logMsg s!"{g.name o} is exiled"
+          else
+            let g := g.createEffectWith localHooks (.playPermission o.id {
+                player := advCtrl
+                fromAdventure := true
+                landsAllowed := true })
+              (cause := some baseHappenedCause)
+            g.logMsg
+              s!"{g.name o} is exiled. {g.playerName advCtrl} may cast it for as long as it remains exiled (CR 716.3d)"
+        | none => g
+      else g
+    | none => g
+  let g :=
     if arr.weaverBonus > 0 then
       match g.findObject? newId with
       | some newObj =>
@@ -1407,6 +1495,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           g.logMsg s!"{oldName} is discarded onto the top of {g.playerName old.owner}'s library"
         else if origDest != .battlefield && dest == .battlefield && verb == some .discard then
           g.logMsg s!"{oldName} is put onto the battlefield instead of into {g.playerName old.owner}'s graveyard"
+        else if moveRep.buybackReturned && dest == .hand old.owner then
+          g.logMsg s!"{oldName} is put into {g.playerName old.owner}'s hand (buyback, CR 702.27a)"
         else g
       let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
       let effMoveCtrl :=

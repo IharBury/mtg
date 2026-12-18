@@ -1671,6 +1671,53 @@ theorem grantedKeyword?_ne_escalate (k : CounterKind) (c : CostSpec) :
     k.grantedKeyword? ≠ some (Keyword.escalate c) :=
   CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.escalate c) rfl
 
+/-! ### CR 702.27 (Buyback) AST, Expansion & Cost-Helper Contracts -/
+
+/-- CR 702.27a / 113.2c / 601.2b: Each `Buyback [cost]` instance is an independent optional
+additional cost, so multiple instances (including identical ones) are cumulative under
+`KeywordAbility.merge`. -/
+theorem buyback_isCumulative (c : CostSpec) :
+    (Keyword.buyback c).isCumulative = true ∧
+    KeywordAbility.merge #[Keyword.buyback c] #[Keyword.buyback c] =
+      #[Keyword.buyback c, Keyword.buyback c] :=
+  ⟨rfl, rfl⟩
+
+/-- CR 702.27a: `KeywordAbility.expand (.buyback c)` lowers exclusively to an optional
+additional cost tagged `.buyback`, with no static, triggered, activated, special-action,
+alternative-cost, or spell-instruction components. -/
+theorem expand_buyback (c : CostSpec) :
+    (KeywordAbility.expand (.buyback c)).additionalCosts =
+      #[AdditionalCostSpec.opt c (some .buyback)] ∧
+    (KeywordAbility.expand (.buyback c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.buyback c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.buyback c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.buyback c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.buyback c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.buyback c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.27a / 113.2c: `buybackCosts` and `hasBuyback` extract every `.buyback` cost from
+a keyword array in order, preserving multiplicity. -/
+theorem buybackCosts_and_hasBuyback (c1 c2 : CostSpec) :
+    KeywordAbility.buybackCosts #[] = #[] ∧
+    KeywordAbility.hasBuyback #[] = false ∧
+    KeywordAbility.buybackCosts #[.buyback c1] = #[c1] ∧
+    KeywordAbility.hasBuyback #[.buyback c1] = true ∧
+    KeywordAbility.buybackCosts #[.buyback c1, .buyback c2] = #[c1, c2] :=
+  ⟨rfl, by simp [KeywordAbility.hasBuyback], rfl, by simp [KeywordAbility.hasBuyback, KeywordAbility.isBuyback], rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Buyback`
+(`"with buyback"` / `"without buyback"` / `loseKeywords`). -/
+theorem matchesTag_buyback (c : CostSpec) :
+    (Keyword.buyback c).matchesTag (.param .buyback) = true ∧
+    ParamKeywordTag.buyback.oracleName = "buyback" :=
+  ⟨rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Buyback`. -/
+theorem grantedKeyword?_ne_buyback (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (Keyword.buyback c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.buyback c) rfl
+
 /-! ### CR 702.38 (Amplify) AST, Expansion & Helper Contracts -/
 
 /-- CR 702.38a–b / 113.2c: Each `Amplify N` instance is cumulative under `KeywordAbility.merge`

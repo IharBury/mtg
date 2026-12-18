@@ -209,6 +209,11 @@ instance is an independent static additional cost per mode chosen beyond the fir
 def spellEscalateCosts (kwFace : CardDef) : Array CostSpec :=
   KeywordAbility.escalateCosts kwFace.keywords
 
+/-- Every Buyback `CostSpec` instance on `kwFace` in order, preserving multiplicity because each
+instance is an independent optional additional cost (CR 113.2c / 702.27a / 601.2b). -/
+def spellBuybackCosts (kwFace : CardDef) : Array CostSpec :=
+  KeywordAbility.buybackCosts kwFace.keywords
+
 /-- Number of modes chosen beyond the first for Escalate (CR 702.120a: `0` when `0` or `1` mode
 is chosen, `k` when `k + 1` modes are chosen). -/
 @[inline] def escalateExtraModes (chosenModeCount : Nat) : Nat :=
@@ -314,11 +319,11 @@ def entwineExtraMana (g : Game) (prop : ProposedSpell) (cs : CostSpec)
 /-- Apply CR 107.3b when committing to an alternative cost (`altHasX`) on `prop`:
 if `!altHasX && !prop.additionalCostPreservesX rawFace` and either `spell.chosenX.isSome` or
 `rawFace.manaCost.containsX`, forces `spell.chosenX := some 0` and recomputes any X-dependent
-Entwine / Escalate life and waterbend commitments at `X = 0`.
-Returns `(g', spell', entLife, escLife, wbCap, extraProposalChanges)`. -/
+Entwine / Escalate / Buyback life and waterbend commitments at `X = 0`.
+Returns `(g', spell', entLife, escLife, bbLife, wbCap, extraProposalChanges)`. -/
 def applyAltCostZeroXReset (g : Game) (prop : ProposedSpell) (spell : GameObject)
     (rawFace : CardDef) (altHasX : Bool) :
-    Game × GameObject × Nat × Nat × Nat × Array ProposalChange :=
+    Game × GameObject × Nat × Nat × Nat × Nat × Array ProposalChange :=
   if !altHasX && !prop.additionalCostPreservesX rawFace &&
       (spell.chosenX.isSome || rawFace.manaCost.containsX) then
     let g' := g.changeObject spell.id (.chosenX (some 0))
@@ -327,24 +332,31 @@ def applyAltCostZeroXReset (g : Game) (prop : ProposedSpell) (spell : GameObject
       acc + g'.entwineLifeCost prop cs (chosenX? := some 0)) 0
     let escLife0 := prop.escalateCostSpecs.foldl (fun acc cs =>
       acc + g'.entwineLifeCost prop cs (chosenX? := some 0)) 0
+    let bbLife0 := prop.buybackCostSpecs.foldl (fun acc cs =>
+      acc + g'.entwineLifeCost prop cs (chosenX? := some 0)) 0
     let oldAddWb :=
       prop.entwineCostSpecs.foldl (fun acc cs =>
         acc + g.entwineWaterbendCap prop cs (chosenX? := spell.chosenX)) 0 +
       prop.escalateCostSpecs.foldl (fun acc cs =>
+        acc + g.entwineWaterbendCap prop cs (chosenX? := spell.chosenX)) 0 +
+      prop.buybackCostSpecs.foldl (fun acc cs =>
         acc + g.entwineWaterbendCap prop cs (chosenX? := spell.chosenX)) 0
     let newAddWb :=
       prop.entwineCostSpecs.foldl (fun acc cs =>
         acc + g'.entwineWaterbendCap prop cs (chosenX? := some 0)) 0 +
       prop.escalateCostSpecs.foldl (fun acc cs =>
+        acc + g'.entwineWaterbendCap prop cs (chosenX? := some 0)) 0 +
+      prop.buybackCostSpecs.foldl (fun acc cs =>
         acc + g'.entwineWaterbendCap prop cs (chosenX? := some 0)) 0
     let wbCap0 := prop.waterbendGenericCap - oldAddWb + newAddWb
     let chgs : Array ProposalChange :=
       (if entLife0 != prop.entwinePayLife then #[.entwinePayLife entLife0] else #[]) ++
       (if escLife0 != prop.escalatePayLife then #[.escalatePayLife escLife0] else #[]) ++
+      (if bbLife0 != prop.buybackPayLife then #[.buybackPayLife bbLife0] else #[]) ++
       (if wbCap0 != prop.waterbendGenericCap then #[.waterbendGenericCap wbCap0] else #[])
-    (g', spell', entLife0, escLife0, wbCap0, chgs)
+    (g', spell', entLife0, escLife0, bbLife0, wbCap0, chgs)
   else
-    (g, spell, prop.entwinePayLife, prop.escalatePayLife, prop.waterbendGenericCap, #[])
+    (g, spell, prop.entwinePayLife, prop.escalatePayLife, prop.buybackPayLife, prop.waterbendGenericCap, #[])
 
 /-- Whether an opponent of `p` lost life this turn (including one who later left the game,
 CR 702.137a / 800.4i). -/
@@ -1415,6 +1427,13 @@ def proposalEscalateCosts (g : Game) (prop : ProposedSpell) (spell : GameObject)
   let rawFace := g.baseCard spell
   spellEscalateCosts { rawFace with keywords := g.proposedSpellKeywords prop spell }
 
+/-- Every Buyback `CostSpec` instance currently on proposed spell `spell` (including printed
+and Layer-6 / origin-zone / static spell-keyword grants, preserving multiplicity per
+CR 702.27a / 113.2c / 601.2b). -/
+def proposalBuybackCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) : Array CostSpec :=
+  let rawFace := g.baseCard spell
+  spellBuybackCosts { rawFace with keywords := g.proposedSpellKeywords prop spell }
+
 /-- Next unannounced repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) on `kwFace` / `prop` (CR 601.2b). -/
 def nextRepeatableCostTag? (kwFace : CardDef) (prop : ProposedSpell) : Option ParamKeywordTag :=
@@ -1857,10 +1876,15 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
       entSpecs.foldl (fun acc entCs =>
         acc.addCost (g.entwineExtraMana prop entCs (chosenX? := chosenX? <|> spell.chosenX))) ManaCost.empty
     else ManaCost.empty
+  let buybackExtra : ManaCost :=
+    if prop.buybackPaid then
+      prop.buybackCostSpecs.foldl (fun acc bbCs =>
+        acc.addCost (g.entwineExtraMana prop bbCs (chosenX? := chosenX? <|> spell.chosenX))) ManaCost.empty
+    else ManaCost.empty
   let spliceExtra : ManaCost :=
     prop.splicedCostSpecs.foldl (fun acc cs => acc.addCost cs.mana) ManaCost.empty
   let totalExtra :=
-    (((((announcedExtraManaCost prop kwFace (chosenX? := chosenX? <|> spell.chosenX)).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra).addCost spliceExtra
+    ((((((announcedExtraManaCost prop kwFace (chosenX? := chosenX? <|> spell.chosenX)).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra).addCost buybackExtra).addCost spliceExtra
   match prop.chosenAltCast with
   | some .morph =>
     let morphObj : GameObject :=

@@ -814,6 +814,9 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.42a: Entwine [cost] (optional additional cost to choose all modes)
   | .entwine cost =>
     { additionalCosts := #[AdditionalCostSpec.opt cost (some .entwine)] }
+  -- CR 702.27a: Buyback [cost] (optional additional cost + resolve-to-hand replacement)
+  | .buyback cost =>
+    { additionalCosts := #[AdditionalCostSpec.opt cost (some .buyback)] }
   -- CR 702.194a: Teamwork N (optional additional cost)
   | .teamwork count =>
     { additionalCosts := #[AdditionalCostSpec.opt (CostSpec.teamworkCost count) (some .teamwork)] }

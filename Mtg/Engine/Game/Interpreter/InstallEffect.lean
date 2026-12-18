@@ -1025,15 +1025,22 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     (cause : EventCause) (dur : EffectDuration) (sp : StaticReplacementSpec) : Game :=
   match sp with
   | .exileOnLeaveStack =>
-    match g.resolvingSpell with
-    | some _ => g.teferiExileSpell
-    | none =>
-      match ctx.sourceId.bind g.findObject? with
-      | some spell =>
-        if spell.zone == .stack then
-          (g.move spell.id .exile none (cause := some cause)).1
-        else g.teferiExileSpell
-      | none => g.teferiExileSpell
+    -- CR 608.2c: A spell exiling itself as part of its resolution (e.g. Teferi's Protection,
+    -- Time Stretch) is a one-shot effect that moves it directly from the stack to exile before
+    -- CR 608.2n, so graveyard-replacement effects like Buyback (CR 702.27a) and Rebound
+    -- (CR 702.88a) never apply.
+    match g.resolvingSpell.bind g.findObject? <|> ctx.sourceId.bind g.findObject? with
+    | some spell =>
+      if spell.zone == .stack then
+        if spell.isCopy then
+          (g.ceaseToExist spell.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
+            s!"The copy of {g.name spell} ceases to exist (CR 704.5e)"
+        else
+          (g.move spell.id .exile none (verb := some .exile) (actor := some ctx.controller)
+            (cause := some cause)).1
+            |>.logMsg s!"{g.name spell} is exiled"
+      else g.teferiExileSpell
+    | none => g.teferiExileSpell
   | .exileInsteadOfDying scope .. =>
     let live := (resolveLiveObjects g env scope.toExpr).filter (·.isOnBattlefield)
     live.foldl (fun g o =>

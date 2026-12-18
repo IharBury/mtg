@@ -275,6 +275,10 @@ def isPreparedSpell (g : Game) (id : ObjectId) : Bool :=
 def wasKicked (g : Game) (id : ObjectId) : Bool :=
   GameEvent.wasKicked g.events id
 
+/-- Whether `id` was cast with Buyback paid (or copied from a bought-back spell, CR 702.27a / 707.10 / 400.7d). -/
+def wasBuybackPaid (g : Game) (id : ObjectId) : Bool :=
+  GameEvent.wasBuybackPaid g.events id
+
 /-- Opponent promised a gift when `id` was cast (or copied, CR 707.10 / 400.7d). -/
 def giftPromisedTo? (g : Game) (id : ObjectId) : Option PlayerId :=
   GameEvent.giftPromisedTo? g.events id
