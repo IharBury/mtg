@@ -1036,6 +1036,13 @@ private theorem anyReplacement_eq_false_of_no_heal_tox (ab : StaticAbility)
     · exact hp cond? sp heq
   | _ => rfl
 
+private def damageExcessTox (g : Game) (o : GameObject) (srcEvent : EventObject)
+    (amt : Nat) (deathtouch : Bool := false) : Nat :=
+  g.computeDamageExcess o srcEvent amt deathtouch
+
+private theorem damageExcessTox_eq (g : Game) (o : GameObject) (srcEvent : EventObject) (amt : Nat) :
+    g.computeDamageExcess o srcEvent amt false = damageExcessTox g o srcEvent amt := rfl
+
 /-- CR 120.3e (contrast with CR 702.164c / 120.3g): `Game.applyMarkedDamage` on a pure creature (with `infect = false`,
 no heal-other replacement, not a planeswalker or battle) records ONLY `GameEvent.damaged` and
 `GameEvent.damageMarked`—never `GameEvent.poisoned`, regardless of `srcEvent.toxic`. -/
@@ -1047,19 +1054,19 @@ theorem applyMarkedDamage_creature_no_toxic_poison (g : Game) (o : GameObject)
         StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hisCrea : (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
-      (cause := dmgCause))).isCreature o = true)
+      (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).isCreature o = true)
     (hnotPw :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
-        (cause := dmgCause))
+        (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))
       let g2 := g1.record (GameEvent.damageMarked g1.turnNumber o.id amt (cause := dmgCause))
       ∀ cur, g2.findObject? o.id = some cur → (cur.isOnBattlefield && g2.isPlaneswalker cur) = false)
     (hnotBat :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
-        (cause := dmgCause))
+        (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))
       let g2 := g1.record (GameEvent.damageMarked g1.turnNumber o.id amt (cause := dmgCause))
       ∀ cur, g2.findObject? o.id = some cur → (cur.isOnBattlefield && g2.isBattle cur) = false) :
     let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
-      (cause := dmgCause))
+      (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))
     let g2 := g1.record (GameEvent.damageMarked g1.turnNumber o.id amt (cause := dmgCause))
     g.applyMarkedDamage o srcEvent amt combat dmgCause msg (infect := false) =
       if !msg.isEmpty then g2.logMsg msg else g2 := by
@@ -1073,11 +1080,14 @@ theorem applyMarkedDamage_creature_no_toxic_poison (g : Game) (o : GameObject)
         | healOtherDamageWhenDealt sc => cases sc with | self => exact absurd rfl hne | _ => rfl
         | _ => rfl)
       (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some, hisCrea]
+  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  rw [damageExcessTox_eq]
+  simp only [hisCrea, ↓reduceIte]
   cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
-      (cause := dmgCause))).record
+      (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).record
       (GameEvent.damageMarked (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt
-        combat (cause := dmgCause))).turnNumber o.id amt (cause := dmgCause))).findObject? o.id with
+        combat (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).turnNumber
+        o.id amt (cause := dmgCause))).findObject? o.id with
   | none => rfl
   | some cur =>
     have hpw := hnotPw cur hf2
