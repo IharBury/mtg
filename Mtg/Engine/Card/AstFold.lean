@@ -179,8 +179,11 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c | .surge c | .prowl c
     | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c
-    | .madness c | .emerge c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c =>
+    | .madness c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c =>
       f.foldCostSpec acc c
+    | .emerge c q? =>
+      let acc := f.foldOption f.expr.foldObjectPred acc q?
+      if f.sc acc then acc else f.foldCostSpec acc c
     | .playtest kw => f.foldPlaytestParamKeyword acc kw
     | .protection q => f.foldProtectionQuality acc q
     | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
@@ -432,6 +435,11 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
   | .grantFlashback w p cs? | .grantMayhem w p cs? | .grantMadness w p cs? =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
+    if f.sc acc then acc else f.foldOption f.foldCostSpec acc cs?
+  | .grantEmerge w p q? cs? =>
+    let acc := f.expr.foldPlayerFilter acc w
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
+    let acc := if f.sc acc then acc else f.foldOption f.expr.foldObjectPred acc q?
     if f.sc acc then acc else f.foldOption f.foldCostSpec acc cs?
   | .castRestriction c => f.expr.foldCondition acc c
   | .maxXValue lim => f.expr.foldValueExpr acc lim

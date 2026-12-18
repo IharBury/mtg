@@ -594,9 +594,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       { choice? := some { chooser := .controller, count := .exact (.const 1) },
         exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown,
         linkToSource := true, enterCounters := exCounters }, true, ctx)
-  -- `"exile all the cards from your hand"` (`Hex Magic`)
-  if oSl.low == "all the cards from your hand" || oSl.low == "all cards from your hand" ||
-      oSl.low == "card in your hand" then
+  -- `"exile all the cards from your hand"` / `"exile your hand"` (`Hex Magic`, `Herigast, Erupting Nullkite`)
+  if oSl.low == "your hand" || oSl.low == "all the cards from your hand" ||
+      oSl.low == "all cards from your hand" || oSl.low == "all the cards in your hand" ||
+      oSl.low == "all cards in your hand" || oSl.low == "card in your hand" then
     return some (.moveZone (.inZones .yourHand .anyObject) .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
   -- `"exile this spell and four cards named <Name> from your graveyard"` (`Sphinx's Approach`)
   if let some (selfPart, restEx) := oSl.splitFirstLow? " and " then

@@ -1054,7 +1054,9 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             let g := g.changeProposal (.emergeSacrificeId none)
             let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
               (actor := some prop.caster) (cause := sacCause)
-            let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for emerge (CR 702.119a)"
+            let emergeCite :=
+              if prop.emergeCost?.any (·.fromQuality?.isSome) then "CR 702.119b" else "CR 702.119a"
+            let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for emerge ({emergeCite})"
             if let .chooseReplacement .. := g.pending then
               return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
             else
@@ -1780,31 +1782,32 @@ private def ProposalStage.rank : ProposalStage → Nat
       s!"{pName} must choose which prowl cost to pay (CR 702.76a / 601.2b)"
   else if g.proposalCanChooseEmerge prop then
     openP (.chooseAlternativeCast p .emerge)
-      s!"{pName} may cast the spell for its emerge cost (CR 702.119a / 601.2b)"
-  else if prop.chosenAltCast == some .emerge && prop.emergeCost?.isNone then
-    let emOpts := g.proposalEmergeCosts prop spell face
-    openP (.resolutionChoice p (.chooseOption (.emergeCost emOpts)))
-      s!"{pName} must choose which emerge cost to pay (CR 702.119a / 601.2b)"
+      s!"{pName} may cast the spell for its emerge cost (CR 702.119 / 601.2b)"
+  else if prop.chosenAltCast == some .emerge && prop.emergeCost?.isNone && !prop.emergeCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.emergeCost prop.emergeCostOptions)))
+      s!"{pName} must choose which emerge cost to pay (CR 702.119 / 601.2b)"
   else if prop.chosenAltCast == some .emerge && prop.emergeSacrificeId?.isNone then
-    let emCost := prop.emergeCost?.orElse (fun _ => prop.altCostSpec?) |>.getD default
-    let cands :=
-      ((g.creaturesControlledBy p).filter fun perm =>
-        perm.id != prop.spellId && !g.cantSacrificeObject p perm).map (·.id)
+    let emOpt : EmergeOption :=
+      prop.emergeCost?.getD { cost := prop.altCostSpec?.getD default, fromQuality? := none }
+    let cands := (g.eligibleEmergeSacrifices p prop.spellId emOpt.fromQuality?).map (·.id)
+    let isQuality := emOpt.fromQuality?.isSome
+    let noun := if isQuality then "permanent" else "creature"
+    let cite := if isQuality then "CR 702.119b" else "CR 702.119a"
     if cands.isEmpty then
       (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
-        (extraLog := some s!"{pName} controls no creature to sacrifice for emerge (CR 702.119a)")
+        (extraLog := some s!"{pName} controls no eligible {noun} to sacrifice for emerge ({cite})")
     else
       openP
         (.resolutionChoice p (.chooseObjects {
           candidates := cands
-          prompt := "choose a creature you control to sacrifice for emerge"
+          prompt := s!"choose a {noun} you control to sacrifice for emerge"
           policy := .range 1 1 false
           defaultPick := .first 1
-          action := .chooseEmergeSacrifice prop.spellId emCost
+          action := .chooseEmergeSacrifice prop.spellId emOpt
           acceptSacrificeAlias := true
           liveZone? := some .battlefield
           autoResolveOnSingle := false }))
-        s!"{pName} must choose a creature to sacrifice for emerge (CR 702.119a)"
+        s!"{pName} must choose a {noun} to sacrifice for emerge ({cite})"
   else
   let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)

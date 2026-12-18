@@ -786,6 +786,15 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
                     prevCnt + 1 == n
                 if nthOk then
                   out := out.push kw
+            | .play (.grantEmerge who spellPred fromQuality? fixedCost?) =>
+              if g.matchStaticPlayerFilterFull src srcCtrl who p &&
+                  g.evalStaticPredFull src srcCtrl spell spellPred then
+                match fixedCost? with
+                | some cs => out := out.push (.emerge cs fromQuality?)
+                | none =>
+                  let rawMc := (g.baseCard spell).manaCost
+                  if !rawMc.symbols.isEmpty then
+                    out := out.push (.emerge (CostSpec.ofMana rawMc) fromQuality?)
             | _ => pure ()
       | _ => pure ()
   return out

@@ -1048,8 +1048,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let nm := ((g.findObject? targetId).map g.name).getD "permanent"
     s!"endure {amt} (CR 701.63a): put {amt} +1/+1 counter(s) on {nm} (mode 0 / accept) or create a {amt}/{amt} white Spirit token (mode 1 / decline)"
   | .emergeCost options =>
-    let opts := renderIndexed options CostSpec.toNotation
-    s!"choose an emerge cost (CR 702.119a): {String.intercalate ", " opts}"
+    let opts := renderIndexed options fun opt => KeywordAbility.toOracleStr {} opt.toKeywordAbility
+    s!"choose an emerge cost (CR 702.119): {String.intercalate ", " opts}"
   | .madnessCost cardId options _ _ =>
     let nm := ((g.findObject? cardId).map g.name).getD "exiled card"
     let opts := renderIndexed options CostSpec.toNotation

@@ -186,6 +186,8 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         | .surge c1, .surge c2 => c1.items.isEmpty || c1 == c2
         | .offspring c1, .offspring c2 => c1.items.isEmpty || c1 == c2
         | .prowl c1, .prowl c2 => c1.items.isEmpty || c1 == c2
+        | .emerge c1 q1?, .emerge c2 q2? =>
+          (c1.items.isEmpty && q1?.isNone) || (q1? == q2? && (c1.items.isEmpty || c1 == c2))
         | a, b => a == b
       { cur with
         kw := cur.kw.filter (fun k => !ks.any (fun r => kwMatchesRemoved r k))

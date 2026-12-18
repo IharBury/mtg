@@ -1324,6 +1324,7 @@ inductive CastContextPred where
   | freerunningPaid (obj : ObjectRef := .this)
   | surgePaid (obj : ObjectRef := .this)
   | prowlPaid (obj : ObjectRef := .this)
+  | emergePaid (obj : ObjectRef := .this)
   | jumpStartPaid (obj : ObjectRef := .this)
   | offspringPaid (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
@@ -1359,6 +1360,7 @@ def objRef : CastContextPred → ObjectRef
   | .freerunningPaid obj => obj
   | .surgePaid obj => obj
   | .prowlPaid obj => obj
+  | .emergePaid obj => obj
   | .jumpStartPaid obj => obj
   | .offspringPaid obj => obj
   | .cleaveBracketRemoved _ obj => obj
@@ -1390,6 +1392,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .freerunningPaid obj => .freerunningPaid (f obj)
   | .surgePaid obj => .surgePaid (f obj)
   | .prowlPaid obj => .prowlPaid (f obj)
+  | .emergePaid obj => .emergePaid (f obj)
   | .jumpStartPaid obj => .jumpStartPaid (f obj)
   | .offspringPaid obj => .offspringPaid (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)

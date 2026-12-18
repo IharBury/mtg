@@ -168,7 +168,64 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       return some (.gift kind)
   return none
 
+/-- Parse the `[quality]` phrase in `Emerge from [quality] [cost]` (CR 702.119b). -/
+def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
+  let q := stripTrailingPeriod (cleanClause raw)
+  if q.isEmpty then return none
+  let ql := lower q
+  let ws := splitWords ql
+  if h0 : 0 < ws.size then
+    let w0 := ws[0]
+    if w0 == "a" || w0 == "an" || w0 == "the" || w0 == "each" || w0 == "all" ||
+        w0 == "target" || w0 == "any" || w0 == "your" || w0 == "their" || w0 == "its" ||
+        w0.startsWith "{" then
+      return none
+  if ql == "permanent" then return some .anyObject
+  if let some ct := CardType.ofOracle? ql then
+    if ql == lower ct.englishName || ql == "tribal" then return some (.hasType ct)
+    else return none
+  if let some sub := CardSubtype.ofOracle? q then
+    if ql == lower sub.englishName then return some (.hasSubtype (.literal sub))
+    else return none
+  if let some sup := Supertype.ofOracle? ql then
+    if ql == lower sup.englishName then return some (.hasSupertype sup)
+    else return none
+  if let some col := parseColorWord? ql then return some (.hasColor (.literal col))
+  if let some np := parseNounPhrase q then
+    if !np.isTarget && np.quantifier == .singular then
+      return some np.filter.pred
+  if let some np := parseNounPhrase (q ++ " permanent") then
+    if !np.isTarget && np.quantifier == .singular then
+      return some np.filter.pred
+  return none
+
 @[noinline] private def parseCostCyclingEquipKeyword? (sl : LowerSlice) : Option KeywordAbility := Id.run do
+  -- `Emerge from [quality] [cost]` / `Emerge from [quality]—[cost]` (CR 702.119b).
+  if let some rest := sl.dropPrefixLow? "emerge from " then
+    let qualAndCost? : Option (String × String) :=
+      match (splitFirstCI? rest "—").orElse (fun _ => splitFirstCI? rest " - ") with
+      | some (q, c) => some (q, c)
+      | none =>
+        let ws := splitWords rest
+        if ws.size ≥ 2 then Id.run do
+          let mut splitAt? : Option Nat := none
+          for i in [1 : ws.size] do
+            if hi : i < ws.size then
+              if ws[i].startsWith "{" then
+                splitAt? := some i
+                break
+          match splitAt? with
+          | some idx =>
+            let q := String.intercalate " " (ws.extract 0 idx).toList
+            let c := String.intercalate " " (ws.extract idx ws.size).toList
+            return some (q, c)
+          | none => return none
+        else none
+    if let some (qualStr, costStr) := qualAndCost? then
+      if let some qual := parseEmergeQuality? qualStr then
+        if let some cost := parseCostSpec costStr then
+          return some (.emerge cost (some qual))
+
   -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`, `overload`, `web-slinging`).
   for (kwName, ctor) in #[
       ("kicker", KeywordAbility.kicker),
@@ -213,7 +270,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("transmute", KeywordAbility.transmute),
       ("scavenge", KeywordAbility.scavenge),
       ("madness", KeywordAbility.madness),
-      ("emerge", KeywordAbility.emerge),
+      ("emerge", fun c => KeywordAbility.emerge c none),
       ("disturb", KeywordAbility.disturb),
       ("level up", KeywordAbility.levelUp),
       ("equipment swap", fun c => KeywordAbility.playtest (.equipmentSwap c)),

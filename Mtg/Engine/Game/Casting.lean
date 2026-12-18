@@ -183,6 +183,21 @@ def spellProwlCosts (kwFace : CardDef) : Array CostSpec :=
 def spellProwlCost? (kwFace : CardDef) : Option CostSpec :=
   (spellProwlCosts kwFace)[0]?
 
+/-- All distinct printed or granted Emerge `(cost, fromQuality?)` options on `kwFace`
+(CR 702.119a–b / 601.2b). Identical `(cost, fromQuality?)` pairs deduplicate while
+distinct costs or distinct sacrifice qualities remain separate options. -/
+def spellEmergeOptions (kwFace : CardDef) : Array EmergeOption :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .emerge cs q? =>
+      let opt : EmergeOption := { cost := cs, fromQuality? := q? }
+      if acc.contains opt then acc else acc.push opt
+    | _ => acc) #[]
+
+/-- First printed or granted Emerge option on `kwFace`, if any (CR 702.119a–b). -/
+def spellEmergeOption? (kwFace : CardDef) : Option EmergeOption :=
+  (spellEmergeOptions kwFace)[0]?
+
 /-- Every Entwine `CostSpec` instance on `kwFace` in order, preserving multiplicity because each
 instance is an independent optional additional cost (CR 702.42a / 113.2c / 601.2b). -/
 def spellEntwineCosts (kwFace : CardDef) : Array CostSpec :=
@@ -772,6 +787,22 @@ def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face
     (origZoneKind : ZoneKind := spell.zone.kind) : Option CostSpec :=
   (g.spellStaticAltCostWithSource? p spell face origZoneKind).map Prod.fst
 
+/-- Phased-in battlefield permanents controlled by `caster` that may be sacrificed to pay
+an Emerge option with `fromQuality?` (CR 702.119a–c): creatures when `fromQuality? = none`,
+or `[quality]` permanents when `fromQuality? = some pred`, excluding `spellId` and permanents
+that can't be sacrificed. -/
+def eligibleEmergeSacrifices (g : Game) (caster : PlayerId) (spellId : ObjectId)
+    (fromQuality? : Option ObjectPred := none) : Array GameObject :=
+  match fromQuality? with
+  | none =>
+    (g.creaturesControlledBy caster).filter fun perm =>
+      perm.id != spellId && !g.cantSacrificeObject caster perm
+  | some pred =>
+    let env : EvalEnv := { controller := caster, sourceId := some spellId }
+    (g.permanentsOf caster).filter fun perm =>
+      perm.id != spellId && !g.cantSacrificeObject caster perm &&
+        EvalExpr.evalObjectPred g env (.live perm) pred
+
 /-- Whether `p` has an available alternative cost to cast a no-mana-cost Suspend card
 `o` (`face`) (CR 118.6a). -/
 def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
@@ -814,7 +845,19 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
      let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
      let prCosts := spellProwlCosts { face with keywords := KeywordAbility.merge kws granted }
      !prCosts.isEmpty && g.prowlConditionMet p spellObj &&
-       prCosts.any (g.canPayStaticAltCostNonMana p checkId))
+       prCosts.any (g.canPayStaticAltCostNonMana p checkId)) ||
+    (let spellObj : GameObject :=
+       { o with
+         zone := .stack
+         controller := some p
+         printed := face
+         status := { o.status with faceDown := (face.name == "") } }
+     let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords o)
+     let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
+     let emOpts := spellEmergeOptions { face with keywords := KeywordAbility.merge kws granted }
+     emOpts.any fun opt =>
+       !(g.eligibleEmergeSacrifices p checkId opt.fromQuality?).isEmpty &&
+         g.canPayStaticAltCostNonMana p checkId opt.cost)
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
@@ -1368,21 +1411,23 @@ def proposalSpectacleCosts (g : Game) (prop : ProposedSpell) (spell : GameObject
       (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
         g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
 
-/-- Payable Emerge costs for `prop` (CR 702.119a). -/
+/-- Legal distinct Emerge `(cost, fromQuality?)` options available for `prop` at CR 601.2b
+(CR 702.119a–b / 118.9a). -/
+def proposalEmergeOptions (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array EmergeOption :=
+  let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+  (spellEmergeOptions kwFace).filter fun opt =>
+    !(g.eligibleEmergeSacrifices prop.caster prop.spellId opt.fromQuality?).isEmpty &&
+      let altMana := g.entwineExtraMana prop opt.cost (chosenX? := spell.chosenX)
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := altMana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId opt.cost
+
+/-- Payable Emerge `CostSpec`s for `prop` (CR 702.119a–b). -/
 def proposalEmergeCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
     Array CostSpec :=
-  if spell.isAdventureSpell || spell.isOmenSpell then #[]
-  else
-    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
-    let hasSacCreature := (g.creaturesControlledBy prop.caster).any fun c =>
-      c.id != prop.spellId && !g.cantSacrificeObject prop.caster c
-    if !hasSacCreature then #[]
-    else
-      kwFace.emergeCosts.filter fun cs =>
-        (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
-          g.canPayLife prop.caster cs.payLife
+  (g.proposalEmergeOptions prop spell rawFace).map (·.cost)
 
-/-- Whether `prop` may legally offer choosing Emerge at CR 601.2b (CR 702.119a / 118.9a). -/
+/-- Whether `prop` may legally offer choosing Emerge at CR 601.2b (CR 702.119a–b / 118.9a). -/
 def proposalCanChooseEmerge (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.emergeAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
@@ -1392,7 +1437,7 @@ def proposalCanChooseEmerge (g : Game) (prop : ProposedSpell) : Bool :=
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
-    | some spell => !(g.proposalEmergeCosts prop spell (g.baseCard spell)).isEmpty
+    | some spell => !(g.proposalEmergeOptions prop spell (g.baseCard spell)).isEmpty
 
 /-- Whether `prop` may legally offer choosing Spectacle at CR 601.2b (CR 702.137a / 118.9a). -/
 def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
@@ -1699,7 +1744,9 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .emerge =>
-    let altMana := ((prop.emergeCost?.orElse (fun _ => prop.altCostSpec?)).map (·.mana)).getD ManaCost.empty
+    let emCs? := (prop.emergeCost?.map (·.cost)).orElse (fun _ => prop.altCostSpec?)
+    let altMana :=
+      (emCs?.map (g.entwineExtraMana prop · (chosenX? := chosenX? <|> spell.chosenX))).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let sacMv := (prop.emergeSacrificeId?.bind g.findObject?).map g.objectManaValue |>.getD 0
     let cost :=

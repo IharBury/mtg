@@ -1447,9 +1447,9 @@ def expand : KeywordAbility → ExpandedKeyword
   -- destruction does not also happen per CR 614.6)
   | .simple (.mechanic .umbraArmor) =>
     { staticAbilities := #[.replacement none .umbraArmor] }
-  -- CR 702.119a: Emerge [cost] (alternative casting cost sacrificing a creature and reducing
-  -- generic mana by that creature's mana value)
-  | .emerge cost =>
+  -- CR 702.119a–b: Emerge [cost] / Emerge from [quality] [cost] (alternative casting cost
+  -- sacrificing a creature or [quality] permanent and reducing generic mana by its mana value)
+  | .emerge cost _ =>
     { alternativeCosts := #[{
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]

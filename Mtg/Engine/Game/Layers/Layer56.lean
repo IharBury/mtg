@@ -263,6 +263,18 @@ def hasProwl (g : Game) (o : GameObject) : Bool :=
 def prowlCosts (g : Game) (o : GameObject) : Array CostSpec :=
   KeywordAbility.prowlCosts (g.currentKeywords o)
 
+/-- True when `o` currently has any Emerge keyword ability in Layer 6 (CR 702.119a–b). -/
+def hasEmerge (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasEmerge (g.currentKeywords o)
+
+/-- All `Emerge [cost]` / `Emerge from [quality] [cost]` options currently on `o` in Layer 6 (CR 702.119a–b). -/
+def emergeOptions (g : Game) (o : GameObject) : Array EmergeOption :=
+  KeywordAbility.emergeOptions (g.currentKeywords o)
+
+/-- All `Emerge` `CostSpec` entries currently on `o` in Layer 6 (CR 702.119a–b). -/
+def emergeCosts (g : Game) (o : GameObject) : Array CostSpec :=
+  KeywordAbility.emergeCosts (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and

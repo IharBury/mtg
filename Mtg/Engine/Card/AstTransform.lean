@@ -244,7 +244,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .eternalize c => .eternalize (tr.mapCostSpec c)
   | .embalm c => .embalm (tr.mapCostSpec c)
   | .madness c => .madness (tr.mapCostSpec c)
-  | .emerge c => .emerge (tr.mapCostSpec c)
+  | .emerge c q? => .emerge (tr.mapCostSpec c) (q?.map tr.expr.mapObjectPred)
   | .disturb c => .disturb (tr.mapCostSpec c)
   | .splice sub c => .splice sub (tr.mapCostSpec c)
   | .levelUp c => .levelUp (tr.mapCostSpec c)
@@ -529,6 +529,9 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .grantMayhem (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .grantMadness w p cs? =>
     .grantMadness (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
+  | .grantEmerge w p q? cs? =>
+    .grantEmerge (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
+      (q?.map tr.expr.mapObjectPred) (cs?.map tr.mapCostSpec)
   | .grantMiracle w p cs red? =>
     .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs) red?
   | .grantSneak w p cs =>
