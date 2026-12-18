@@ -11,18 +11,19 @@ covering **CR 702.119** (all subrules **CR 702.119a**, **CR 702.119b**, and **CR
 
 1. **Parser, AST, `HasTextChange`, Commander Color Identity (CR 903.4), Negative Parse Guards,
    & Canonical `ToOracle` Round-Trips**:
-   - All 15 official Gatherer Emerge cards verified verbatim (both with and without reminder text):
+   - All 15 official Gatherer Emerge cards verified verbatim (including reminder-text
+     stripping and canonical `renderFullOracle` round-trips):
      *Abundant Maw*, *Adipose Offspring*, *Crabomination* (`Emerge from artifact {5}{B}{B}`),
      *Cresting Mosasaurus*, *Decimator of the Provinces*, *Distended Mindbender*,
      *Drownyard Behemoth*, *Elder Deep-Fiend*, *Herigast, Erupting Nullkite*,
      *It of the Horrid Swarm*, *Lashweed Lurker*, *Mockery of Nature*,
      *Twisted Riddlekeeper*, *Vexing Scuttler*, and *Wretched Gryff*
    - Synthetic `Emerge from [quality] [cost]` variants across card types, subtypes, supertypes,
-     colors, compound qualities, non-mana/mixed/`{0}`/`{X}`/hybrid/Phyrexian costs,
-     static spell grants (including `"Each creature spell you cast has emerge. The emerge cost
-     is equal to its mana cost."` and `"Each artifact spell you cast has emerge from artifact.
-     The emerge cost is equal to its mana cost."`), `CastContextPred.emergePaid` phrasings,
-     and `"with emerge"` / `"without emerge"` predicates
+     colors, compound qualities (including `nonland permanent`), non-mana/mixed/`{0}`/`{X}`/hybrid/
+     Phyrexian costs, static spell grants (including `"Each creature spell you cast has emerge.
+     The emerge cost is equal to its mana cost."` and `"Each artifact spell you cast has emerge
+     from artifact. The emerge cost is equal to its mana cost."`), `CastContextPred.emergePaid`
+     phrasings, and `"with emerge"` / `"without emerge"` predicates
    - `ParamKeywordTag.emerge`, `Keyword.emerge`, `Keyword.emergeFrom`,
      `KeywordAbility.emergeOptions` / `emergeCosts` / `hasEmerge`,
      `CardDef.emergeOptions` / `emergeCosts` / `hasEmerge`, `KeywordAbility.expand`,
@@ -32,47 +33,52 @@ covering **CR 702.119** (all subrules **CR 702.119a**, **CR 702.119b**, and **CR
    - Bare `Emerge [cost]` (702.119a): requires a controlled creature; generic-only reduction
      preserving colored mana (`{U}{U}`) and colorless `{C}` mana (*Twisted Riddlekeeper*);
      0-MV token creature yields 0 reduction; oversized MV reduces generic to `{0}` (CR 107.4d);
-     noncreature artifacts/lands/enchantments, `cantSacrificeObject`, phased-out, and opponent
-     permanents excluded; stack spell MV stays printed MV (CR 202.3)
+     noncreature artifact, `cantSacrificeObject`, phased-out, and opponent permanents excluded;
+     stack spell MV stays printed MV (CR 202.3)
    - `Emerge from [quality] [cost]` (702.119b): *Crabomination* (`Emerge from artifact {5}{B}{B}`)
-     accepting noncreature artifacts, artifact creatures, 0-MV Food/Treasure tokens, Layer-4
-     artifact grants, and rejecting non-artifact creatures and face-down Morphs of artifact
-     creatures (CR 708.2a); subtype quality `Emerge from Goblin {3}{R}` accepting Goblin
-     creatures, Changelings, and noncreature Kindred Goblin enchantments while rejecting
-     non-Goblins and face-down Morphs; Layer-3 text change (`Goblin → Elf`) rewriting the
-     eligible sacrifice pool; compound qualities (`green creature`, `noncreature artifact`,
-     `artifact or enchantment`, `nonland permanent`)
-3. **CR 702.119c Timing (CR 601.2b/c/f/g/h) & Official Gatherer Rulings**:
-   - Chosen permanent stays on the battlefield through CR 601.2f cost determination (static
-     cost modifiers like *Thalia* / reducer still apply alongside MV reduction; tax applied
-     before emerge reduction) and CR 601.2g mana abilities (tapping the chosen *Llanowar Elves*
-     or *Sol Ring* for mana before sacrificing it at CR 601.2h!)
-   - Sacrificing the chosen permanent to a mana ability during CR 601.2g triggers CR 734.1 reversal
-   - Sacrificed permanent leaves at CR 601.2h before CR 601.2i cast triggers fire (its own
-     `"Whenever you cast a spell"` trigger does NOT trigger)
-   - Sacrificed permanent MV edge cases: transforming DFC back face uses front-face MV
-     (CR 712.8e), `{X}` creature on battlefield has MV 0 (CR 202.3e), animated land has MV 0
-   - Iconic cards: *Crabomination*, *Herigast, Erupting Nullkite* (including sacrificing
-     Herigast itself to pay its own granted emerge cost per ruling 2024-06-07, `{0}` creature
-     grant, CR 118.6 no-mana-cost non-grant, and dual-emerge choice), *Adipose Offspring*
-     (emerged LKI toughness token count vs. normal cast, direct entry, *Clone*, and
-     bounce-recast-normally), *Elder Deep-Fiend* (Flash + cast trigger), *Abundant Maw*,
-     *Twisted Riddlekeeper*, and CR 707.10 stack-copy `emergePaid` inheritance
+     accepting noncreature artifacts, a 0-MV Food token, and Layer-4 artifact grants while
+     rejecting non-artifact creatures and face-down Morphs of artifact creatures (CR 708.2a);
+     subtype quality `Emerge from Goblin {4}{R}` (`emFromGoblin`) accepting Goblin creatures,
+     Changelings, and noncreature Kindred Goblin enchantments while rejecting non-Goblins and
+     face-down Morphs; Layer-3 text change (`Goblin → Elf`) rewriting both a card's printed
+     `Emerge from Goblin` options and a static grantor permanent's granted emerge pool;
+     compound quality eligibility (`green creature`, `noncreature artifact`, `artifact or enchantment`,
+     with artifact creature included in `artifact or enchantment` and excluded from `noncreature artifact`)
+3. **CR 702.119c Timing (CR 601.2b/f/g/h) & Official Gatherer Rulings**:
+   - Chosen permanent stays on the battlefield through CR 601.2f cost determination
+     (*Synthetic Cost Reducer* and *Synthetic Taxer* still apply alongside MV reduction, with tax
+     applied before emerge reduction) and CR 601.2g mana abilities (tapping the chosen
+     *Synthetic Mana Relic* `{T}: Add {B}{B}` for mana before sacrificing it at CR 601.2h)
+   - Sacrificing the chosen permanent (*Synthetic Prospector*) to a mana ability during CR 601.2g
+     triggers CR 734.1 reversal
+   - Sacrificed permanent (*Synthetic Cast Watcher*) leaves at CR 601.2h before CR 601.2i cast
+     triggers fire (its `"Whenever you cast a spell"` trigger does NOT trigger)
+   - Sacrificed permanent MV edge cases: `{X}` creature on the battlefield treats `X` as 0 so
+     `{X}{G}` has MV 1 (CR 202.3e, reducing `Emerge {5}{U}` to `{4}{U}`), transforming DFC back
+     face uses its front face's MV (CR 202.3b / CR 712.6d: `{U}` front face → MV 1), and animated
+     land has MV 0 (CR 202.3a: pays full `{5}{U}`)
+   - Iconic cards: *Crabomination*, *Herigast, Erupting Nullkite* (sacrificing Herigast itself to
+     pay its own granted emerge cost and accepting exile-hand with an empty hand to draw 3 per
+     ruling 2024-06-07, `{0}` creature grant, CR 118.6 no-mana-cost non-grant, and dual-emerge
+     choice), *Adipose Offspring* (2023-10-13 ruling: emerged sacrificing a `+0/+3`-pumped 1/4 Wall
+     uses battlefield LKI toughness 7 rather than graveyard toughness 4 to create 7 Alien tokens,
+     vs. normal cast creating 1, direct non-cast entry creating 1, and bounce + normal recast per
+     CR 400.7 creating 1), *Elder Deep-Fiend*, *Abundant Maw*, *Twisted Riddlekeeper*, and
+     CR 707.10 stack-copy `emergePaid` inheritance
 4. **CR 107.3b `{X}`, Non-Mana/Mixed Costs, Multi-Option Selection, & Non-Hand Zones**:
    - CR 107.3b printed-`{X}` reset when emerge cost omits `{X}`; late `chooseX` for
-     `Emerge {X}{U}{U}`, `Emerge from artifact {X}{B}{B}` (sacrificed MV reduces substituted X),
-     and `Emerge—{2}{B}, Pay X life`
-   - Non-mana/mixed emerge costs (`{0}`, hybrid, Phyrexian, life, discard, mill + CR 701.17b
-     short-library guard, extra sacrifice + CR 118.3 fail-closed guard)
+     `Emerge from artifact {X}{B}{B}` (sacrificed artifact MV reduces substituted X)
+   - Non-mana/mixed emerge costs (life + discard, mill + CR 701.17b short-library guard, extra
+     sacrifice + CR 118.3 fail-closed guard)
    - Multi-option `OptionChoiceKind.emergeCost` distinguishing `Emerge {5}{B}{B}` vs.
      `Emerge from artifact {5}{B}{B}` (and filtering to only eligible qualities), plus dedup
      of identical `(cost, quality?)` pairs
    - Non-hand zones: Command Zone + CR 903.8 `{2}` commander tax (tax applied before emerge
-     MV reduction), clean exile permission, clean graveyard permission, Adventure subface isolation
-   - CR 118.6a no-mana-cost Suspend card with `Emerge` / `Emerge from artifact` (cannot decline;
-     uncastable without eligible permanent)
-   - CR 118.9a exclusivity (forced free cast, Flashback, Escape) & CR 118.9d Kicker + Emerge
-5. **Layers 3 & 6, CR 734.1 Reversal, 2HG & 3-Player FFA, `Agent.choose`, & `replayEvents`**:
+     MV reduction), clean exile permission, and clean graveyard permission
+   - CR 118.6a no-mana-cost Suspend card with `Emerge from artifact {4}{B}` (uncastable without
+     an artifact; cannot decline Emerge when casting)
+   - CR 118.9a exclusivity (forced free cast, Flashback) & CR 118.9d Kicker + Emerge
+5. **Layer 6, CR 734.1 Reversal, 2HG & 3-Player FFA, `Agent.choose`, & `replayEvents`**:
    - Layer 6 wildcard, quality-scoped, and exact `loseKeywords`, `cantHaveKeywords`,
      `Max speed — Emerge` CR 702.178a–b off-battlefield zone scope, `"with"` / `"without emerge"`
    - CR 734.1 illegal-cast reversal
@@ -512,7 +518,8 @@ private def emCantSacCreature : CardDef :=
     fromOracle ["Syn ArtDisc Em", "{5}", "Creature — Horror", "3/3", "Emerge from artifact—{3}{B}, Discard a card."],
     fromOracle ["Syn Zero Em", "{5}", "Creature — Eldrazi", "3/3", "Emerge {0}"],
     fromOracle ["Syn X Em", "{5}", "Creature — Eldrazi", "3/3", "Emerge {X}{U}{U}"],
-    fromOracle ["Syn ArtX Em", "{5}", "Creature — Crab", "3/3", "Emerge from artifact {X}{B}{B}"]
+    fromOracle ["Syn ArtX Em", "{5}", "Creature — Crab", "3/3", "Emerge from artifact {X}{B}{B}"],
+    fromOracle ["Syn HybPhy Em", "{5}", "Creature — Horror", "3/3", "Emerge from artifact {2}{B/G}{U/P}"]
   ].all emRoundtripOk
   -- Negative parse guards
   let negGuards := #[
@@ -841,7 +848,7 @@ private def emCantSacCreature : CardDef :=
   let xSacMv1Ok :=
     onBattlefield gXSacDone "Wretched Gryff" &&
     (gXSacDone.player ⟨0⟩).manaPool.colorless == 0 && (gXSacDone.player ⟨0⟩).manaPool.blue == 0
-  -- (g) Back face of a transforming DFC uses its FRONT face's mana value (CR 712.8e: front MV 1)
+  -- (g) Back face of a transforming DFC uses its FRONT face's mana value (CR 202.3b / CR 712.6d: front MV 1)
   let emTransformingDfc : CardDef :=
     fromOracle [
       "Synthetic DFC Front", "{U}", "Creature — Human", "1/1",
@@ -859,8 +866,22 @@ private def emCantSacCreature : CardDef :=
   let dfcBackFaceMvOk :=
     onBattlefield gDfcDone "Wretched Gryff" &&
     (gDfcDone.player ⟨0⟩).manaPool.colorless == 0 && (gDfcDone.player ⟨0⟩).manaPool.blue == 0
+  -- (h) Animated land has MV 0 (CR 202.3a): pays full `{5}{U}` for *Wretched Gryff*
+  let gLand0 := addToHand (emAddPerm (emWithC (withMana emMain ⟨0⟩ .blue 1) ⟨0⟩ 5) forest ⟨0⟩ ⟨0⟩)
+    emWretchedGryff ⟨0⟩
+  let landId := (namedPermanent gLand0 "Forest").id
+  let gLand1 :=
+    (gLand0.createEffect (.layered (.objects #[landId]) (.types .add #[.creature] #[] #[]) .untilEndOfTurn)).createEffect
+      (.layered (.objects #[landId]) (.ptSet 2 2) .untilEndOfTurn)
+  let gLand2 := mustApply (mustApply (mustApply (mustApply gLand1 ⟨0⟩
+    (.cast (handCardNamed gLand1 ⟨0⟩ "Wretched Gryff").id)) ⟨0⟩
+    (.announceAlternativeCast true)) ⟨0⟩ (.choosePermanents #[landId])) ⟨0⟩ .pay
+  let gLandDone := Idle.settle (passBoth gLand2) 40
+  let animLandMv0Ok :=
+    onBattlefield gLandDone "Wretched Gryff" && emInGy gLandDone ⟨0⟩ "Forest" &&
+    (gLandDone.player ⟨0⟩).manaPool.colorless == 0 && (gLandDone.player ⟨0⟩).manaPool.blue == 0
   tapChosenForManaOk && selfSacReversalOk && chosenReducerOk && taxBeforeReductionOk &&
-    noCastTriggerFromSacOk && xSacMv1Ok && dfcBackFaceMvOk
+    noCastTriggerFromSacOk && xSacMv1Ok && dfcBackFaceMvOk && animLandMv0Ok
 
 #guard
   -- Iconic cards: *Herigast, Erupting Nullkite*, *Adipose Offspring*, and CR 707.10 stack-copy `emergePaid`
@@ -892,13 +913,18 @@ private def emCantSacCreature : CardDef :=
     match gHerDual1.pending with
     | .resolutionChoice q (.chooseOption (.emergeCost opts)) => q == ⟨0⟩ && opts.size == 2
     | _ => false
-  -- (c) *Adipose Offspring*: emerged sacrificing 1/4 Wall (MV 3) pays {2}{W} and creates 4 Alien tokens!
-  --     Normal cast creates 1 Alien token; direct non-cast entry creates 1 Alien token!
+  -- (c) *Adipose Offspring* (2023-10-13 ruling):
+  --     (i) Emerged sacrificing 1/4 Wall (MV 3) pumped +0/+3 to 1/7 on battlefield pays {2}{W} and
+  --         creates 7 Alien tokens (battlefield LKI toughness 7, NOT printed/graveyard toughness 4)!
+  --     (ii) Normal cast creates 1 Alien token.
+  --     (iii) Direct non-cast entry onto the battlefield (reanimation) creates 1 Alien token.
+  --     (iv) Bounced emerged Adipose Offspring recast normally (CR 400.7) creates only 1 new Alien token!
   let gAd0 := addToHand (emAddPerm (emWithC (withMana emMain ⟨0⟩ .white 1) ⟨0⟩ 2) em3MvCreature ⟨0⟩ ⟨0⟩)
     emAdiposeOffspring ⟨0⟩
   let wId := (namedPermanent gAd0 "Synthetic 3MV Wall").id
-  let gAd1 := mustApply (mustApply (mustApply (mustApply gAd0 ⟨0⟩
-    (.cast (handCardNamed gAd0 ⟨0⟩ "Adipose Offspring").id)) ⟨0⟩
+  let gAdPump := gAd0.createEffect (.pump wId 0 3)
+  let gAd1 := mustApply (mustApply (mustApply (mustApply gAdPump ⟨0⟩
+    (.cast (handCardNamed gAdPump ⟨0⟩ "Adipose Offspring").id)) ⟨0⟩
     (.announceAlternativeCast true)) ⟨0⟩ (.choosePermanents #[wId])) ⟨0⟩ .pay
   let gAdDone := Idle.settle (passBoth gAd1) 40
   let alienCountEmerged := (gAdDone.permanentsOf ⟨0⟩).filter (·.name == "Alien") |>.size
@@ -907,9 +933,31 @@ private def emCantSacCreature : CardDef :=
     (.cast (handCardNamed gAdNorm0 ⟨0⟩ "Adipose Offspring").id)) ⟨0⟩ .pay
   let gAdNormDone := Idle.settle (passBoth gAdNorm1) 40
   let alienCountNormal := (gAdNormDone.permanentsOf ⟨0⟩).filter (·.name == "Alien") |>.size
+  let reanimSpell : CardDef :=
+    fromOracle [
+      "Synthetic Reanimate", "{B}", "Sorcery",
+      "Return target creature card from your graveyard to the battlefield."
+    ]
+  let (gAdDir0, gyAdObj) := (addToHand (withMana emMain ⟨0⟩ .black 1) reanimSpell ⟨0⟩).allocObject
+    emAdiposeOffspring ⟨0⟩ (.graveyard ⟨0⟩) none
+  let gAdDir1 := mustApply (mustApply (mustApply gAdDir0 ⟨0⟩
+    (.cast (handCardNamed gAdDir0 ⟨0⟩ "Synthetic Reanimate").id)) ⟨0⟩
+    (.target (.card gyAdObj.id))) ⟨0⟩ .pay
+  let gAdDirDone := Idle.settle (passBoth gAdDir1) 40
+  let alienCountDirect := (gAdDirDone.permanentsOf ⟨0⟩).filter (·.name == "Alien") |>.size
+  let adBfId := (namedPermanent gAdDone "Adipose Offspring").id
+  let (gAdBounced0, _) := gAdDone.move adBfId (.hand ⟨0⟩) none
+  let gAdBounced := emWithC (withMana gAdBounced0 ⟨0⟩ .white 1) ⟨0⟩ 3
+  let gAdRecast1 := mustApply (mustApply (mustApply gAdBounced ⟨0⟩
+    (.cast (handCardNamed gAdBounced ⟨0⟩ "Adipose Offspring").id)) ⟨0⟩
+    (.announceAlternativeCast false)) ⟨0⟩ .pay
+  let gAdRecastDone := Idle.settle (passBoth gAdRecast1) 40
+  let alienCountAfterRecast := (gAdRecastDone.permanentsOf ⟨0⟩).filter (·.name == "Alien") |>.size
   let adiposeOk :=
-    onBattlefield gAdDone "Adipose Offspring" && alienCountEmerged == 4 &&
-    onBattlefield gAdNormDone "Adipose Offspring" && alienCountNormal == 1
+    onBattlefield gAdDone "Adipose Offspring" && alienCountEmerged == 7 &&
+    onBattlefield gAdNormDone "Adipose Offspring" && alienCountNormal == 1 &&
+    onBattlefield gAdDirDone "Adipose Offspring" && alienCountDirect == 1 &&
+    onBattlefield gAdRecastDone "Adipose Offspring" && alienCountAfterRecast == alienCountEmerged + 1
   -- (c2) *Herigast* official ruling 2024-06-07: you may exile your hand even when empty, and draw 3 cards!
   let gHerEmpty0 := addToHand (emAddPerm (withMana emMain ⟨0⟩ .red 2) em6MvCreature ⟨0⟩ ⟨0⟩) emHerigast ⟨0⟩
   let heBeastId := (namedPermanent gHerEmpty0 "Synthetic 6MV Beast").id
@@ -1229,6 +1277,14 @@ private def emCantSacCreature : CardDef :=
     (gSel0.emergeOptions (namedPermanent gSel0 "Synthetic Dual L6 Crab")).size == 2 &&
     (gSel1.emergeOptions (namedPermanent gSel1 "Synthetic Dual L6 Crab")).size == 1 &&
     (gSel1.emergeOptions (namedPermanent gSel1 "Synthetic Dual L6 Crab"))[0]!.fromQuality?.isNone
+  let exactCost : CostSpec := CostSpec.ofMana { symbols := #[.generic 5, .colored .black, .colored .black] }
+  let gExactLose := gSel0.createEffect
+    (.layered (.objects #[dId])
+      (.abilities {} (.loseKeywords #[Keyword.emerge exactCost])) .untilEndOfTurn)
+  let exactLoseOk :=
+    (gExactLose.emergeOptions (namedPermanent gExactLose "Synthetic Dual L6 Crab")).size == 1 &&
+    (gExactLose.emergeOptions (namedPermanent gExactLose "Synthetic Dual L6 Crab"))[0]!.fromQuality? ==
+      some (.hasType .artifact)
   let gCant := gL6.createEffect
     (.gameRule (.cantHaveKeywords ⟨1⟩ { zones := .battlefield, pred := .anyObject } #[Keyword.emerge {}]) .untilEndOfTurn)
   let cantHaveOk := !gCant.hasEmerge (namedPermanent gCant "Crabomination")
@@ -1300,6 +1356,10 @@ private def emCantSacCreature : CardDef :=
     | some (.choosePermanents ids) => ids == #[(namedPermanent gAg2 "Synthetic 3MV Relic").id]
     | some (.sacrifice sid) => sid == (namedPermanent gAg2 "Synthetic 3MV Relic").id
     | _ => false
+  let agentOptOk :=
+    match Agent.choose g3pOpt p0 with
+    | some (.chooseMode i) => i < 2
+    | _ => false
   -- (f) `Game.replayEvents` determinism across *Crabomination* (`Emerge from artifact`) cast & resolution!
   let gRepStart := addToHand (emAddPerm (emWithC (withMana emMain ⟨0⟩ .black 2) ⟨0⟩ 2)
     em3MvArtifact ⟨0⟩ ⟨0⟩) emCrabomination ⟨0⟩
@@ -1314,7 +1374,7 @@ private def emCantSacCreature : CardDef :=
     emInGy replayed ⟨0⟩ "Synthetic 3MV Relic" &&
     GameEvent.castForEmerge replayed.events (namedPermanent replayed "Crabomination").id &&
     replayed.events.size == gRepDone.events.size
-  withEm && withoutEm && wildLoseOk && selQualityLoseOk && cantHaveOk && maxSpeedOk &&
-    reversalOk && twoHgOk && ffaLeaveOk && agentAltOk && agentSacOk && replayOk
+  withEm && withoutEm && wildLoseOk && selQualityLoseOk && exactLoseOk && cantHaveOk && maxSpeedOk &&
+    reversalOk && twoHgOk && ffaLeaveOk && agentAltOk && agentSacOk && agentOptOk && replayOk
 
 end Mtg.Engine.Tests.Emerge
