@@ -522,12 +522,28 @@ inductive InterpContExt where
       (mods : MoveMods) (cause : EventCause) (answer? : Option Bool := none)
   /-- Pause-safe draw loop for Tempt with Bunnies (`drawCards > 0` on `temptingOfferTokens`). -/
   | temptingOfferDrawLoop (remaining : Array (PlayerId × Nat)) (cause : EventCause)
-  /-- Tempt with Discovery: phase 0 asks each opponent in turn order whether to search,
-  phase 1 runs controller's bonus searches (`acceptedCount` times), phase 2 shuffles `searchers`. -/
+  /-- Pause-safe simultaneous opponent token-creation batch for `temptingOfferTokens`
+  when `drawCards > 0` (BLC ruling 9503). -/
+  | temptingOfferOppTokensBatch (pids : Array PlayerId) (count : Nat) (spec : TokenSpec)
+      (mods : EnterMods) (extraCounters : CounterBag) (copyEnv : StoredEvalEnv)
+      (cause : EventCause)
+  /-- Tempt with Discovery (BLC rulings 9503 / 9667):
+  - `phase == 0`: ask each opponent in `opps` in turn order whether to search, recording
+    acceptances in `accepted` before any opponent searches.
+  - `phase == 1`: each living opponent in `accepted` searches their library (picking up to
+    1 matching card into `pickedCards`), then all `pickedCards` enter simultaneously in one batch.
+  - `phase == 2`: controller performs `ctrlRemaining` bonus searches, then all `searchers` shuffle. -/
   | temptingOfferSearchStep (filter : ObjectPred) (dest : DestZoneSpec) (mods : MoveMods)
-      (opps : Array PlayerId) (idx : Nat) (acceptedCount : Nat)
+      (opps : Array PlayerId) (idx : Nat) (accepted : Array PlayerId)
       (searchers : Array PlayerId) (phase : Nat) (cause : EventCause)
       (answer? : Option Bool := none)
+      (pickedCards : Array (PlayerId × ObjectId) := #[])
+      (chosenIds? : Option (Array ObjectId) := none)
+      (ctrlRemaining : Nat := 0)
+  /-- Remaining `(owner, cardId)` pairs in Tempt with Discovery's simultaneous opponent
+  land-entry batch after an ETB replacement pause (BLC ruling 9503). -/
+  | temptingOfferSearchMoveBatch (remaining : Array (PlayerId × ObjectId))
+      (oppDest : DestZoneSpec) (mods : MoveMods) (cause : EventCause)
   /-- Kwain, Itinerant Meddler: phase 0 asks `players[idx]` whether to draw `drawCount` cards;
   phase 1 records whether `players[idx]` actually drew (`drawsBefore < drawsAfter`) and advances;
   once all players finish, each player in `drawers` gains `lifePerDrawer` life. -/

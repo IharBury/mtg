@@ -3505,7 +3505,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       shuffle := false
     }
     let g1 := if g.stillInGame ctx.controller then execSearchLibrary g env ctx spec0 else g
-    (g1, none, #[.ext (.temptingOfferSearchStep filter dest mods opps 0 0 searchers0 0 cause none)])
+    (g1, none, #[.ext (.temptingOfferSearchStep filter dest mods opps 0 #[] searchers0 0 cause none #[] none 0)])
   | .eachPlayerMayDrawThenGainLife drawCount lifePerDrawer =>
     let players := g.apnapOrder.filter g.stillInGame
     if players.isEmpty || drawCount == 0 then

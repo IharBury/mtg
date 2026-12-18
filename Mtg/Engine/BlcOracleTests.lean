@@ -392,6 +392,45 @@ private def testTapPingBlc : CardDef :=
     "{T}: Tap Pinger BLC deals 1 damage to any target."
   ]
 
+private def testBatchDrawPlusOneBlc : CardDef :=
+  fromOracle [
+    "Batch Draw Plus One BLC",
+    "{U}",
+    "Enchantment",
+    "If you would draw one or more cards, you draw that many cards plus one instead."
+  ]
+
+private def testOneOrMoreCreaturesWatcherBlc : CardDef :=
+  fromOracle [
+    "One Or More Creatures Watcher BLC",
+    "{W}",
+    "Enchantment",
+    "Whenever one or more creatures enter, you gain 1 life."
+  ]
+
+private def testOneOrMoreLandsWatcherBlc : CardDef :=
+  fromOracle [
+    "One Or More Lands Watcher BLC",
+    "{G}",
+    "Enchantment",
+    "Whenever one or more lands enter, you gain 1 life."
+  ]
+
+private def blcMain3 : Game :=
+  let g0 := match Start.start {
+    seats := #[
+      { name := "Chandra", deck := testRedDeck },
+      { name := "Nissa", deck := testGreenDeck },
+      { name := "Liliana", deck := testRedDeck }
+    ]
+    startingPlayer := some 0
+    seed := 7
+  } with
+  | .ok g => g
+  | .error e => panic! e
+  let g1 := skipTo g0 .precombatMain 60
+  emptyHand (emptyHand (emptyHand g1 ⟨0⟩) ⟨1⟩) ⟨2⟩
+
 /-! ### Bello, Bard of the Brambles (9507, 9547, 9548 — incl. CR 613.6) -/
 
 #guard
@@ -767,6 +806,79 @@ private def testTapPingBlc : CardDef :=
   let p0Lands := ((g5.permanentsOf ⟨0⟩).filter g5.isLand).size
   let p1Lands := ((g5.permanentsOf ⟨1⟩).filter g5.isLand).size
   p0Lands == 2 && p1Lands == 1
+
+#guard
+  -- 9503 (3-player Tempt with Bunnies): both accepting opponents create Rabbits in ONE simultaneous
+  -- batch, and the controller's two bonus repetitions run as TWO separate (draw 1, create 1) steps
+  -- so a batch draw-plus-one replacement fires 3 times total (2 + 2 + 2 = 6 cards, not 5)!
+  let g0 := addPermanent (addPermanent blcMain3 testBatchDrawPlusOneBlc ⟨0⟩ ⟨0⟩) testOneOrMoreCreaturesWatcherBlc ⟨0⟩ ⟨0⟩
+  let g0 := withWhiteMana (addToHand g0 temptWithBunnies ⟨0⟩) ⟨0⟩ 3
+  let twb := handCardNamed g0 ⟨0⟩ "Tempt with Bunnies"
+  let life0 := (g0.player ⟨0⟩).life
+  let g1 := applyIdle (passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast twb.id)) ⟨0⟩ .pay))
+  -- Opponent 1 accepts, then Opponent 2 accepts!
+  let g2 := mustApply g1 ⟨1⟩ .accept
+  let g3 := Idle.settle (mustApply g2 ⟨2⟩ .accept) 60
+  let p0R := ((g3.permanentsOf ⟨0⟩).filter fun o => g3.hasSubtype o .rabbit).size
+  let p1R := ((g3.permanentsOf ⟨1⟩).filter fun o => g3.hasSubtype o .rabbit).size
+  let p2R := ((g3.permanentsOf ⟨2⟩).filter fun o => g3.hasSubtype o .rabbit).size
+  -- 6 cards drawn (2 initial + 2 bonus #1 + 2 bonus #2), 4 batched creature-entry triggers
+  -- (1 ctrl initial + 1 combined opp1/opp2 batch + 1 ctrl bonus #1 + 1 ctrl bonus #2)!
+  p0R == 3 && p1R == 1 && p2R == 1 &&
+    (g3.player ⟨0⟩).hand.size == 6 &&
+    (g3.player ⟨1⟩).hand.size == 1 &&
+    (g3.player ⟨2⟩).hand.size == 1 &&
+    (g3.player ⟨0⟩).life == life0 + 4
+
+#guard
+  -- 9503, 9667 (3-player Tempt with Discovery): Opponent 2 decides BEFORE Opponent 1 searches or puts
+  -- any land onto the battlefield; both accepting opponents' lands then enter simultaneously in ONE
+  -- batch before the controller performs 2 bonus searches!
+  let g0 := addPermanent blcMain3 testOneOrMoreLandsWatcherBlc ⟨0⟩ ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (clearLibBlc g0 ⟨0⟩) forest ⟨0⟩) plains ⟨0⟩) mountain ⟨0⟩
+  let g0 := addToLibraryTop (clearLibBlc g0 ⟨1⟩) island ⟨1⟩
+  let g0 := addToLibraryTop (clearLibBlc g0 ⟨2⟩) swamp ⟨2⟩
+  let g0 := withGreenMana (addToHand g0 temptWithDiscovery ⟨0⟩) ⟨0⟩ 4
+  let twd := handCardNamed g0 ⟨0⟩ "Tempt with Discovery"
+  let life0 := (g0.player ⟨0⟩).life
+  let g1 := applyIdle (passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast twd.id)) ⟨0⟩ .pay))
+  -- Controller's initial search
+  let g2 := match g1.pending with
+    | .resolutionChoice _ (.chooseObjects spec) =>
+      mustApply g1 ⟨0⟩ (.choosePermanents (spec.candidates.extract 0 1))
+    | _ => g1
+  -- Opponent 1 accepts -> Opponent 2 MUST be prompted for accept/decline BEFORE Opponent 1 searches!
+  let g3 := match g2.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseBool ..) => mustApply g2 ⟨1⟩ .accept
+    | _ => g2
+  let opp2DecidesBeforeOpp1Enters :=
+    (match g3.pending with | .resolutionChoice ⟨2⟩ (.chooseBool ..) => true | _ => false) &&
+      ((g3.permanentsOf ⟨1⟩).filter g3.isLand).size == 0
+  -- Opponent 2 accepts -> Opponent 1 picks Island, Opponent 2 picks Swamp -> simultaneous entry!
+  let g4 := mustApply g3 ⟨2⟩ .accept
+  let g5 := match g4.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseObjects spec) =>
+      mustApply g4 ⟨1⟩ (.choosePermanents (spec.candidates.extract 0 1))
+    | _ => g4
+  let g6 := match g5.pending with
+    | .resolutionChoice ⟨2⟩ (.chooseObjects spec) =>
+      mustApply g5 ⟨2⟩ (.choosePermanents (spec.candidates.extract 0 1))
+    | _ => g5
+  -- Controller's 2 bonus searches
+  let g7 := match g6.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      mustApply g6 ⟨0⟩ (.choosePermanents (spec.candidates.extract 0 1))
+    | _ => g6
+  let g8 := match g7.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      Idle.settle (mustApply g7 ⟨0⟩ (.choosePermanents (spec.candidates.extract 0 1))) 60
+    | _ => Idle.settle g7 60
+  let p0L := ((g8.permanentsOf ⟨0⟩).filter g8.isLand).size
+  let p1L := ((g8.permanentsOf ⟨1⟩).filter g8.isLand).size
+  let p2L := ((g8.permanentsOf ⟨2⟩).filter g8.isLand).size
+  -- 4 batched land-entry triggers: 1 ctrl initial + 1 combined opp1/opp2 batch + 1 ctrl bonus #1 + 1 ctrl bonus #2!
+  opp2DecidesBeforeOpp1Enters && p0L == 3 && p1L == 1 && p2L == 1 &&
+    (g8.player ⟨0⟩).life == life0 + 4
 
 /-! ### Selvala, Explorer Returned (9525 & Nov 6, 2026 CR 605.1a) & Kwain, Itinerant Meddler -/
 

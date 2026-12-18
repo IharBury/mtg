@@ -1049,17 +1049,19 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     })
   else pending
 
-/-- CR 613.6: Whether a static ability begins applying in Layers 1–5 (copy, control,
-type, or color change), so its Layer 6 / Layer 7 parts continue to apply even if the
-source permanent loses its abilities in Layer 6 (e.g. Bello, Bard of the Brambles +
+/-- CR 613.6: Whether a `.continuous` static ability begins applying in Layers 1–5 (copy,
+control, name, type, or color change), so its Layer 6 / Layer 7 parts continue to apply even
+if the source permanent loses its abilities in Layer 6 (e.g. Bello, Bard of the Brambles +
 Kenrith's Transformation / Dress Down, BLC ruling 9548). -/
 def staticAbilityStartsBeforeLayer6 : StaticAbility → Bool
   | .continuous _ _ mod =>
     mod.flatten.any fun
+      | .becomeCopyOf _ _ | .copyLinkedCreatureStatsAndTypes _
+      | .gainControl _ | .exchangeControl _
+      | .setName _
       | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType
-      | .setChosenBasicLandType | .loseAllLandTypes
-      | .modifyColors _ | .gainControl _
-      | .becomeCopyOf _ _ | .copyLinkedCreatureStatsAndTypes _ => true
+      | .setCreatureTypeFromStep _ | .setChosenBasicLandType | .loseAllLandTypes
+      | .modifyColors _ => true
       | _ => false
   | _ => false
 

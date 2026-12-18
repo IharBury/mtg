@@ -137,8 +137,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.revealAndMayTurnFaceUp oid cause (some ans)))
     | .ext (.mayEnterFaceDown oid dstP fge mods cause _) =>
       some (.ext (.mayEnterFaceDown oid dstP fge mods cause (some ans)))
-    | .ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause _) =>
-      some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause (some ans)))
+    | .ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause _ picked chosen ctrlRem) =>
+      some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause (some ans) picked chosen ctrlRem))
     | .ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause _) =>
       some (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause (some ans)))
     | _ => none
@@ -153,6 +153,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.desecrationDemonStep pred opps idx anySac cause (some ids))
     | .ext (.eachMayDiscardOrSacrificeStep cp pp opps idx da cause sc dc _) =>
       some (.ext (.eachMayDiscardOrSacrificeStep cp pp opps idx da cause sc dc (some ids)))
+    | .ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked _ ctrlRem) =>
+      some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked (some ids) ctrlRem))
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -347,7 +349,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.payManaXStep _ _ _ onNo _ _) => onNo != .noop
       | some (.repeatPayLifeTokensRound ..) => true
       | some (.temptingOfferTokensStep ..)
+      | some (.ext (.temptingOfferOppTokensBatch ..))
       | some (.ext (.temptingOfferSearchStep ..))
+      | some (.ext (.temptingOfferSearchMoveBatch ..))
       | some (.ext (.eachPlayerMayDrawStep ..))
       | some (.ext (.temptingOfferDrawLoop ..)) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
@@ -405,9 +409,13 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause _ drawCards) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause (some false) drawCards) }
-      | some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause _)) =>
-        g.updateTopInterp { st with
-          stack := st.stack.pop.push (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause (some false))) }
+      | some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked _ ctrlRem)) =>
+        let nextFrame :=
+          if ph == 0 then
+            .ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause (some false) picked none ctrlRem)
+          else
+            .ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked (some #[]) ctrlRem)
+        g.updateTopInterp { st with stack := st.stack.pop.push nextFrame }
       | some (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause (some false))) }

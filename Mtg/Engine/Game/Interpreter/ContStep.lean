@@ -1450,24 +1450,32 @@ namespace Game
           (g, { ctx, queue, pc, stack })
         else
           let env := interpEnv g ctx
-          let bonusTokConts : Array InterpCont :=
-            if n > 0 && g.stillInGame ctx.controller then
-              Array.replicate liveAccepted.size
-                (.afterCreateTokensLoop #[ctx.controller] n spec mods extraCounters copyEnv cause)
-            else #[]
-          let bonusDrawConts : Array InterpCont :=
-            if drawCards > 0 && g.stillInGame ctx.controller then
-              #[.ext (.temptingOfferDrawLoop #[(ctx.controller, drawCards * liveAccepted.size)] cause)]
-            else #[]
           if drawCards > 0 then
+            -- BLC ruling 9503: each accepting opponent draws & creates simultaneously (tokens in
+            -- one batch), then the controller repeats the ENTIRE "(draw, create)" effect once per
+            -- accepting opponent as separate draw + create steps (never coalescing into one multi-card draw).
+            let bonusConts : Array InterpCont :=
+              if !g.stillInGame ctx.controller then #[]
+              else Id.run do
+                let mut cs : Array InterpCont := #[]
+                for _ in [0:liveAccepted.size] do
+                  if n > 0 then
+                    cs := cs.push (.afterCreateTokensLoop #[ctx.controller] n spec mods extraCounters copyEnv cause)
+                  cs := cs.push (.ext (.temptingOfferDrawLoop #[(ctx.controller, drawCards)] cause))
+                return cs
             let oppTokConts : Array InterpCont :=
               if n > 0 then
-                #[.afterCreateTokensLoop liveAccepted n spec mods extraCounters copyEnv cause]
+                #[.ext (.temptingOfferOppTokensBatch liveAccepted n spec mods extraCounters copyEnv cause)]
               else #[]
             let oppDrawConts : Array InterpCont :=
               #[.ext (.temptingOfferDrawLoop (liveAccepted.map (·, drawCards)) cause)]
-            (g, { ctx, queue, pc, stack := stack ++ bonusTokConts ++ bonusDrawConts ++ oppTokConts ++ oppDrawConts })
+            (g, { ctx, queue, pc, stack := stack ++ bonusConts ++ oppTokConts ++ oppDrawConts })
           else
+            let bonusTokConts : Array InterpCont :=
+              if n > 0 && g.stillInGame ctx.controller then
+                Array.replicate liveAccepted.size
+                  (.afterCreateTokensLoop #[ctx.controller] n spec mods extraCounters copyEnv cause)
+              else #[]
             let (g1, oppConts) := g.withBatchReturn (some cause) fun gB =>
               execCreateTokensLoop gB env ctx liveAccepted n spec mods extraCounters copyEnv cause
             (g1, { ctx, queue, pc, stack := stack ++ bonusTokConts ++ oppConts })
@@ -2165,64 +2173,151 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       let stack' := if rem.isEmpty then stack else stack.push (.ext (.temptingOfferDrawLoop rem cause))
       let g1 := g.draw p k (cause := some cause)
       (g1, { ctx, queue, pc, stack := stack' })
-  | .temptingOfferSearchStep filter dest mods opps idx acceptedCount searchers phase cause answer? =>
+  | .temptingOfferOppTokensBatch pids count spec mods extraCounters copyEnv cause =>
+    let livePids := pids.filter g.stillInGame
+    if livePids.isEmpty || count == 0 then
+      (g, { ctx, queue, pc, stack })
+    else
+      let env := interpEnv g ctx
+      let (g1, oppConts) := g.withBatchReturn (some cause) fun gB =>
+        execCreateTokensLoop gB env ctx livePids count spec mods extraCounters copyEnv cause
+      (g1, { ctx, queue, pc, stack := stack ++ oppConts })
+  | .temptingOfferSearchMoveBatch entries oppDest mods cause =>
+    let runBatch (g0 : Game) : Game × Array InterpCont := Id.run do
+      let mut g := g0
+      for i in [0:entries.size] do
+        if let some (opp, cid) := entries[i]? then
+          if g.stillInGame opp then
+            if let some cur := g.findObject? cid then
+              let oppCtx := { ctx with controller := opp }
+              let (g1, cont?) := moveOneObject g (interpEnv g oppCtx) oppCtx cur oppDest .put mods cause
+              g := g1
+              let rem := entries.extract (i + 1) entries.size
+              if g.sbaPaused || g.pending != .none then
+                let mut cs : Array InterpCont := #[]
+                if !rem.isEmpty then
+                  cs := cs.push (.ext (.temptingOfferSearchMoveBatch rem oppDest mods cause))
+                if let some cont := cont? then
+                  cs := cs.push cont
+                return (g, cs)
+      return (g, #[])
+    let (g1, cs) :=
+      if g.currentBatch.isSome then runBatch g
+      else g.withBatchReturn (some cause) runBatch
+    (g1, { ctx, queue, pc, stack := stack ++ cs })
+  | .temptingOfferSearchStep filter dest mods opps idx accepted searchers phase cause answer? pickedCards chosenIds? ctrlRemaining =>
     let oppDest :=
       match dest with
       | .battlefield _ => DestZoneSpec.battlefield .controller
       | .hand _ => DestZoneSpec.hand .controller
       | other => other
     if phase == 0 then
+      -- Phase 0 (BLC rulings 9503 / 9667): collect every opponent's accept/decline decision
+      -- in turn order BEFORE any opponent searches or puts a land onto the battlefield.
       match answer? with
       | some ans =>
-        match opps[idx]? with
-        | some opp =>
-          if ans && g.stillInGame opp then
-            let g0 := g.logMsg s!"{g.playerName opp} accepts the tempting offer to search"
-            let oppCtx := { ctx with controller := opp }
-            let spec : SearchLibrarySpec := {
-              searcher := .you
-              zones := .yourLibrary
-              filter
-              count := .upTo (.const 1)
-              dest := oppDest
-              mods
-              reveal := false
-              shuffle := false
-            }
-            let searchers' := if searchers.contains opp then searchers else searchers.push opp
-            let g1 := execSearchLibrary g0 (interpEnv g0 oppCtx) oppCtx spec (searcherOverride? := some opp)
-            let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) (acceptedCount + 1) searchers' 0 cause none))
-            (g1, { ctx, queue, pc, stack := stack' })
-          else
-            let g0 := if g.stillInGame opp then g.logMsg s!"{g.playerName opp} declines the tempting offer" else g
-            let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) acceptedCount searchers 0 cause none))
-            (g0, { ctx, queue, pc, stack := stack' })
-        | none =>
-          let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) acceptedCount searchers 0 cause none))
-          (g, { ctx, queue, pc, stack := stack' })
+        let (gNext, accepted') : Game × Array PlayerId :=
+          match opps[idx]? with
+          | some opp =>
+            if g.stillInGame opp then
+              if ans then
+                (g.logMsg s!"{g.playerName opp} accepts the tempting offer to search", accepted.push opp)
+              else
+                (g.logMsg s!"{g.playerName opp} declines the tempting offer", accepted)
+            else (g, accepted)
+          | none => (g, accepted)
+        let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted' searchers 0 cause none #[] none 0))
+        (gNext, { ctx, queue, pc, stack := stack' })
       | none =>
         if idx ≥ opps.size then
-          let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps idx acceptedCount searchers 1 cause none))
+          let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps 0 accepted searchers 1 cause none #[] none 0))
           (g, { ctx, queue, pc, stack := stack' })
         else
           match opps[idx]? with
           | none =>
-            let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) acceptedCount searchers 0 cause none))
+            let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers 0 cause none #[] none 0))
             (g, { ctx, queue, pc, stack := stack' })
           | some opp =>
             if !g.stillInGame opp then
-              let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) acceptedCount searchers 0 cause none))
+              let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers 0 cause none #[] none 0))
               (g, { ctx, queue, pc, stack := stack' })
             else
               let g1 := g.beginResolutionChoice opp
                 (.chooseBool "may accept the tempting offer to search their library, or decline"
                   (defaultAns := .decline) (kind := .interp))
                 s!"{g.playerName opp} may accept the tempting offer"
-              let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps idx acceptedCount searchers 0 cause none))
+              let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps idx accepted searchers 0 cause none #[] none 0))
               (g1, { ctx, queue, pc, stack := stack' })
+    else if phase == 1 then
+      -- Phase 1 (BLC ruling 9503): each living opponent who accepted searches their library
+      -- for up to 1 matching card; once all accepting opponents finish choosing, move all
+      -- chosen cards onto the battlefield (or `oppDest`) simultaneously in a single batch.
+      match chosenIds? with
+      | some ids =>
+        match accepted[idx]? with
+        | some opp =>
+          let found := ids.extract 0 1
+          let g1 := g.record (GameEvent.searched g.turnNumber opp opp found (cause := some cause))
+          let (g2, picked') :=
+            match found[0]? with
+            | some cid => (g1, pickedCards.push (opp, cid))
+            | none => (g1.logMsg s!"{g1.playerName opp} finds no matching card", pickedCards)
+          let searchers' := if searchers.contains opp then searchers else searchers.push opp
+          let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers' 1 cause none picked' none (ctrlRemaining + 1)))
+          (g2, { ctx, queue, pc, stack := stack' })
+        | none =>
+          let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers 1 cause none pickedCards none ctrlRemaining))
+          (g, { ctx, queue, pc, stack := stack' })
+      | none =>
+        if idx ≥ accepted.size then
+          let phase2Frame := InterpCont.ext (.temptingOfferSearchStep filter dest mods opps idx accepted searchers 2 cause none #[] none ctrlRemaining)
+          let stack1 := stack.push phase2Frame
+          if pickedCards.isEmpty then
+            (g, { ctx, queue, pc, stack := stack1 })
+          else
+            let moveBatchFrame := InterpCont.ext (.temptingOfferSearchMoveBatch pickedCards oppDest mods cause)
+            (g, { ctx, queue, pc, stack := stack1.push moveBatchFrame })
+        else
+          match accepted[idx]? with
+          | none =>
+            let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers 1 cause none pickedCards none ctrlRemaining))
+            (g, { ctx, queue, pc, stack := stack' })
+          | some opp =>
+            if !g.stillInGame opp then
+              let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers 1 cause none pickedCards none ctrlRemaining))
+              (g, { ctx, queue, pc, stack := stack' })
+            else
+              let oppCtx := { ctx with controller := opp }
+              let oppEnv := interpEnv g oppCtx
+              let eligible : Array ObjectId :=
+                match g.findPlayer? opp with
+                | none => #[]
+                | some pl =>
+                  pl.library.filter fun id =>
+                    (g.findObject? id).any fun o => isDiscardableCard o && EvalExpr.evalObjectPred g oppEnv (.live o) filter
+              if eligible.isEmpty then
+                let g1 := g.record (GameEvent.searched g.turnNumber opp opp #[] (cause := some cause))
+                let g2 := g1.logMsg s!"{g1.playerName opp} searches their library and finds no matching card"
+                let searchers' := if searchers.contains opp then searchers else searchers.push opp
+                let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps (idx + 1) accepted searchers' 1 cause none pickedCards none (ctrlRemaining + 1)))
+                (g2, { ctx, queue, pc, stack := stack' })
+              else
+                let chooser := (g.searchControllerOverride? opp).getD opp
+                let g1 := g.beginResolutionChoice chooser
+                  (.chooseObjects {
+                    candidates := eligible
+                    prompt := "search library for up to 1 matching card (or decline)"
+                    policy := .range 0 1 true
+                    defaultPick := .first 1
+                    action := .resumeInterp
+                    searchDisplay? := some { kind := "matching card", zones := #[.library], shufflesLibrary := false }
+                  })
+                  s!"{g.playerName chooser} searches {g.playerName opp}'s library"
+                let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps idx accepted searchers 1 cause none pickedCards none ctrlRemaining))
+                (g1, { ctx, queue, pc, stack := stack' })
     else
-      -- Phase 1: controller performs `acceptedCount` additional searches, then all searchers shuffle.
-      if acceptedCount > 0 && g.stillInGame ctx.controller then
+      -- Phase 2: controller performs `ctrlRemaining` additional searches, then all searchers shuffle.
+      if ctrlRemaining > 0 && g.stillInGame ctx.controller then
         let spec : SearchLibrarySpec := {
           searcher := .you
           zones := .yourLibrary
@@ -2234,7 +2329,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           shuffle := false
         }
         let g1 := execSearchLibrary g (interpEnv g ctx) ctx spec
-        let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps idx (acceptedCount - 1) searchers 1 cause none))
+        let stack' := stack.push (.ext (.temptingOfferSearchStep filter dest mods opps idx accepted searchers 2 cause none #[] none (ctrlRemaining - 1)))
         (g1, { ctx, queue, pc, stack := stack' })
       else
         let orderedSearchers := g.apnapOrder.filter fun p => searchers.contains p && g.stillInGame p
