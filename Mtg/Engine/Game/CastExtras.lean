@@ -347,17 +347,23 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     | checkCleanAltPermError g prop spell s!"{rawFace.name} has sorcery speed"
       return g
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.impending n]))
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace alt.containsX
+  let addLife := entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .impending
       impendingAnnounced := true
-      payLife := prop.entwinePayLife
+      payLife := addLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := impPerm }
-  let (_, cost) := prop'.effectiveFaceAndCost g spell
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife prop.entwinePayLife,
-      .alternativeCost true, .origPerm impPerm]
+    (#[.chosenAltCast (some .impending), .impendingAnnounced true, .cost cost, .payLife addLife,
+      .alternativeCost true, .origPerm impPerm] ++ xResetChgs)
 
 @[noinline] private def applyCostSpecToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
@@ -374,23 +380,24 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     match onceSrc? with
     | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
     | none => g
-  let g :=
-    if !cs.mana.containsX && spell.chosenX.isSome then
-      g.changeObject spell.id (.chosenX (some 0))
-    else g
-  let spell' := (g.findObject? prop.spellId).getD spell
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .costSpec
       altCostAnnounced := true
       altCostSpec? := some cs
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
-      .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyWarpToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
@@ -406,11 +413,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.warp]))
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .warp
@@ -419,14 +424,17 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         warpCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
     let (_, cost) := prop'.effectiveFaceAndCost g spell'
     return g.changeProposals
-      #[.chosenAltCast (some .warp), .warpAnnounced true, .warpCost (some cs), .warpCostOptions #[],
-        .altCostAnnounced true, .altCostSpec (some cs), .cost cost, .payLife (cs.payLife + prop.entwinePayLife),
-        .alternativeCost true, .origPerm altPerm]
+      (#[.chosenAltCast (some .warp), .warpAnnounced true, .warpCost (some cs), .warpCostOptions #[],
+        .altCostAnnounced true, .altCostSpec (some cs), .cost cost, .payLife newPayLife,
+        .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.warp]))
     return g.changeProposals
@@ -447,11 +455,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.blitz]))
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .blitz
@@ -460,14 +466,17 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         blitzCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
     let (_, cost) := prop'.effectiveFaceAndCost g spell'
     return g.changeProposals
-      #[.chosenAltCast (some .blitz), .blitzAnnounced true, .blitzCost (some cs), .blitzCostOptions #[],
-        .altCostAnnounced true, .altCostSpec (some cs), .cost cost, .payLife (cs.payLife + prop.entwinePayLife),
-        .alternativeCost true, .origPerm altPerm]
+      (#[.chosenAltCast (some .blitz), .blitzAnnounced true, .blitzCost (some cs), .blitzCostOptions #[],
+        .altCostAnnounced true, .altCostSpec (some cs), .cost cost, .payLife newPayLife,
+        .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.blitz]))
     return g.changeProposals
@@ -485,23 +494,24 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
     throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.evoke]))
-  let g :=
-    if !cs.mana.containsX && spell.chosenX.isSome then
-      g.changeObject spell.id (.chosenX (some 0))
-    else g
-  let spell' := (g.findObject? prop.spellId).getD spell
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .evoke
       altCostAnnounced := true
       altCostSpec? := some cs
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .evoke), .altCostAnnounced true, .altCostSpec (some cs),
-      .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .evoke), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyDashToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
@@ -521,11 +531,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.dash]))
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .dash
@@ -533,14 +541,17 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         dashCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
     let (_, cost) := prop'.effectiveFaceAndCost g spell'
     return g.changeProposals
-      #[.chosenAltCast (some .dash), .dashAnnounced true, .dashCostOptions #[],
+      (#[.chosenAltCast (some .dash), .dashAnnounced true, .dashCostOptions #[],
         .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.dash]))
     return g.changeProposals
@@ -567,11 +578,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.spectacle]))
-    let g :=
-      if !cs.mana.containsX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .spectacle
@@ -579,14 +588,17 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         spectacleCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife + prop.entwinePayLife
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        waterbendGenericCap := baseWbCap
         alternativeCost := true
         origPerm := altPerm }
     let (_, cost) := prop'.effectiveFaceAndCost g spell'
     return g.changeProposals
-      #[.chosenAltCast (some .spectacle), .spectacleAnnounced true, .spectacleCostOptions #[],
+      (#[.chosenAltCast (some .spectacle), .spectacleAnnounced true, .spectacleCostOptions #[],
         .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.spectacle]))
     return g.changeProposals
@@ -606,9 +618,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       return g
   if freerunningCosts.size == 1 then
     let some cs := freerunningCosts[0]? | throw "That spell has no freerunning cost"
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.additionalCostPreservesX rawFace
     let nextChosenX? :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+      if !cs.containsX && !extraHasX && (spell.chosenX.isSome || rawFace.manaCost.containsX) then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let some altPerm := g.proposalAltCleanPerm? prop altFace
@@ -617,15 +629,12 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.freerunning]))
-    let g :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
-    let newWbCap := prop.waterbendGenericCap + altWb
+    let newPayLife := altLife + entLife + escLife
+    let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .freerunning
@@ -634,6 +643,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         altCostAnnounced := true
         altCostSpec? := some cs
         payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -644,7 +655,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals
       (#[.chosenAltCast (some .freerunning), .freerunningAnnounced true, .freerunningCostOptions #[],
         .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs ++ wbChanges)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.freerunning]))
     return g.changeProposals
@@ -664,9 +675,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       return g
   if surgeCosts.size == 1 then
     let some cs := surgeCosts[0]? | throw "That spell has no surge cost"
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.additionalCostPreservesX rawFace
     let nextChosenX? :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+      if !cs.containsX && !extraHasX && (spell.chosenX.isSome || rawFace.manaCost.containsX) then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let some altPerm := g.proposalAltCleanPerm? prop altFace
@@ -675,15 +686,12 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.surge]))
-    let g :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
-    let newWbCap := prop.waterbendGenericCap + altWb
+    let newPayLife := altLife + entLife + escLife
+    let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .surge
@@ -692,6 +700,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         altCostAnnounced := true
         altCostSpec? := some cs
         payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -702,7 +712,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals
       (#[.chosenAltCast (some .surge), .surgeAnnounced true, .surgeCostOptions #[],
         .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs ++ wbChanges)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.surge]))
     return g.changeProposals
@@ -722,9 +732,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       return g
   if prowlCosts.size == 1 then
     let some cs := prowlCosts[0]? | throw "That spell has no prowl cost"
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.additionalCostPreservesX rawFace
     let nextChosenX? :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+      if !cs.containsX && !extraHasX && (spell.chosenX.isSome || rawFace.manaCost.containsX) then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let some altPerm := g.proposalAltCleanPerm? prop altFace
@@ -733,15 +743,12 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.prowl]))
-    let g :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
-    let newWbCap := prop.waterbendGenericCap + altWb
+    let newPayLife := altLife + entLife + escLife
+    let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .prowl
@@ -750,6 +757,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         altCostAnnounced := true
         altCostSpec? := some cs
         payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -760,7 +769,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals
       (#[.chosenAltCast (some .prowl), .prowlAnnounced true, .prowlCostOptions #[],
         .altCostAnnounced true, .altCostSpec (some cs),
-        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs ++ wbChanges)
   else
     let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.prowl]))
     return g.changeProposals
@@ -779,24 +788,21 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   if h1 : opts.size = 1 then
     let opt := opts[0]'(by omega)
     let cs := opt.cost
-    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let extraHasX := prop.additionalCostPreservesX rawFace
     let nextChosenX? :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+      if !cs.containsX && !extraHasX && (spell.chosenX.isSome || rawFace.manaCost.containsX) then some 0 else spell.chosenX
     let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
     let some altPerm := g.proposalAltCleanPerm? prop { rawFace with manaCost := altMana }
       | checkCleanAltPermError g prop spell "That spell cannot be cast for its emerge cost right now (CR 702.119)"
         return g
     if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
       throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
-    let g :=
-      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
-        g.changeObject spell.id (.chosenX (some 0))
-      else g
-    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
     let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
     let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
-    let newPayLife := altLife + prop.entwinePayLife
-    let newWbCap := prop.waterbendGenericCap + altWb
+    let newPayLife := altLife + entLife + escLife
+    let newWbCap := baseWbCap + altWb
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .emerge
@@ -806,6 +812,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         altCostAnnounced := true
         altCostSpec? := some cs
         payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
         waterbendActive := prop.waterbendActive || altWb > 0
         waterbendGenericCap := newWbCap
         alternativeCost := true
@@ -816,7 +824,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals
       (#[.chosenAltCast (some .emerge), .emergeAnnounced true, .emergeCost (some opt),
         .emergeCostOptions #[], .altCostAnnounced true, .altCostSpec (some cs), .cost cost,
-        .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+        .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs ++ wbChanges)
   else
     return g.changeProposals
       #[.chosenAltCast (some .emerge), .emergeAnnounced true, .emergeCostOptions opts,
@@ -832,19 +840,24 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its escape cost"
       return g
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.escape]))
-  let spell' := (g.findObject? prop.spellId).getD spell
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .escape
       altCostAnnounced := true
       altCostSpec? := some cs
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
-      .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .escape), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyMayhemToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
@@ -855,19 +868,25 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   let some altPerm := g.proposalAltCleanPerm? prop altFace
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its mayhem cost"
       return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.mayhem]))
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .mayhem
       altCostAnnounced := true
       altCostSpec? := some cs
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
-  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.mayhem]))
-  let (_, cost) := prop'.effectiveFaceAndCost g spell
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .mayhem), .altCostAnnounced true, .altCostSpec (some cs),
-      .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .mayhem), .altCostAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyOverloadToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
@@ -878,25 +897,26 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its overload cost"
       return g
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.overload]))
-  let g :=
-    if !cs.mana.containsX && spell.chosenX.isSome then
-      g.changeObject spell.id (.chosenX (some 0))
-    else g
-  let spell' := (g.findObject? prop.spellId).getD spell
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .overload
       overloadAnnounced := true
       overloaded := true
       altCostSpec? := some cs
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .overload), .overloadAnnounced true, .overloaded true,
-      .altCostSpec (some cs), .cost cost, .payLife (cs.payLife + prop.entwinePayLife),
-      .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .overload), .overloadAnnounced true, .overloaded true,
+      .altCostSpec (some cs), .cost cost, .payLife newPayLife,
+      .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyFreeColorlessToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
@@ -911,25 +931,26 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     match onceSrc? with
     | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
     | none => g
-  let g :=
-    if !cs.mana.containsX && spell.chosenX.isSome then
-      g.changeObject spell.id (.chosenX (some 0))
-    else g
-  let spell' := (g.findObject? prop.spellId).getD spell
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .freeColorless
       freeColorlessAnnounced := true
       altCostSpec? := some cs
       altCostSourceId? := onceSrc?
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .freeColorless), .freeColorlessAnnounced true,
+    (#[.chosenAltCast (some .freeColorless), .freeColorlessAnnounced true,
       .altCostSpec (some cs), .altCostSourceId onceSrc?, .cost cost,
-      .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+      .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyWebSlingingToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
@@ -943,24 +964,25 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       return g
   let fullCs := CostSpec.webSlingingFullCost cs
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.webSlinging]))
-  let g :=
-    if !fullCs.mana.containsX && spell.chosenX.isSome then
-      g.changeObject spell.id (.chosenX (some 0))
-    else g
-  let spell' := (g.findObject? prop.spellId).getD spell
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace fullCs.containsX
+  let newPayLife := fullCs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .webSlinging
       webSlingingAnnounced := true
       altCostSpec? := some fullCs
-      payLife := fullCs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .webSlinging), .webSlingingAnnounced true,
-      .altCostSpec (some fullCs), .cost cost, .payLife (fullCs.payLife + prop.entwinePayLife),
-      .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .webSlinging), .webSlingingAnnounced true,
+      .altCostSpec (some fullCs), .cost cost, .payLife newPayLife,
+      .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 @[noinline] private def applyBestowToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
@@ -977,23 +999,25 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.bestow]))
   let g := g.changeObject spell.id (.bestowed true)
-  let g :=
-    if !cs.mana.containsX && spell.chosenX.isSome then
-      g.changeObject spell.id (.chosenX (some 0))
-    else g
-  let spell' := (g.findObject? prop.spellId).getD bestowProbe
+  let spellB := (g.findObject? prop.spellId).getD bestowProbe
+  let (g, spell', entLife, escLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spellB rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .bestow
       bestowAnnounced := true
       altCostSpec? := some cs
-      payLife := cs.payLife + prop.entwinePayLife
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      waterbendGenericCap := baseWbCap
       alternativeCost := true
       origPerm := altPerm }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .bestow), .bestowAnnounced true, .altCostSpec (some cs),
-      .cost cost, .payLife (cs.payLife + prop.entwinePayLife), .alternativeCost true, .origPerm altPerm]
+    (#[.chosenAltCast (some .bestow), .bestowAnnounced true, .altCostSpec (some cs),
+      .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
 /-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
 Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/

@@ -457,6 +457,14 @@ structure ProposedSpell where
   splicedCostSpecs : Array CostSpec := #[]
   /-- Cards chosen in hand to discard for a non-mana Escalate cost (CR 702.120a, Collective Brutality). -/
   escalateDiscardIds : Array ObjectId := #[]
+  /-- Every repeated Escalate `CostSpec` locked in after modes are chosen (`extra = chosenModes - 1`
+  copies of every Escalate instance, preserving multiplicity per CR 113.2c / 702.120a / 601.2f). -/
+  escalateCostSpecs : Array CostSpec := #[]
+  /-- Remaining unpaid non-mana Escalate cost items still to execute at CR 601.2h. -/
+  escalatePendingCostSpec? : Option CostSpec := none
+  /-- Life payment committed by Escalate into `payLife` (preserved if an alternative cost
+  replaces base life payment, CR 118.9d / 702.120a). -/
+  escalatePayLife : Nat := 0
   /-- True when casting this spell for a Madness alternative cost (CR 702.35a). -/
   madnessCast : Bool := false
   /-- True when the current `.chooseX` prompt was opened from the late post-additional/alternative-cost
@@ -476,6 +484,53 @@ structure ProposedSpell where
   /-- Deferred forage additional cost announced at CR 601.2b and paid at CR 601.2h (e.g. Feed the Cycle). -/
   needsForage : Bool := false
 deriving Inhabited, BEq
+
+namespace ProposedSpell
+
+/-- Total life payment already committed by Entwine and Escalate additional costs
+(preserved when an alternative cost replaces base life payment, CR 118.9d / 702.42a / 702.120a). -/
+@[inline] def additionalPayLife (prop : ProposedSpell) : Nat :=
+  prop.entwinePayLife + prop.escalatePayLife
+
+/-- True when an already-announced additional cost on `prop` (mandatory additional costs,
+announced Entwine costs, or announced Escalate costs) contains `{X}` AND the spell's printed
+mana cost has no `{X}`, so an alternative cost without `{X}` keeps the CR 107.3a announced
+value of `X` rather than forcing `X = 0` under CR 107.3b.
+When `rawFace.manaCost.containsX` is true, CR 107.3b forces `X = 0` whenever neither the printed
+mana cost nor an alternative cost containing `{X}` is paid (with no additional-cost exception). -/
+def additionalCostPreservesX (prop : ProposedSpell) (rawFace : CardDef) : Bool :=
+  !rawFace.manaCost.containsX &&
+    (rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX) ||
+      prop.entwineCostSpecs.any CostSpec.containsX ||
+      prop.escalateCostSpecs.any CostSpec.containsX)
+
+/-- True when the alternative cost currently active on `prop` includes `{X}` (CR 107.3b). -/
+def activeAltCostHasX (prop : ProposedSpell) (kwFace : CardDef) : Bool :=
+  prop.altCostSpec?.any CostSpec.containsX ||
+    prop.flashbackCostSpec?.any CostSpec.containsX ||
+    prop.harmonizeCostSpec?.any CostSpec.containsX ||
+    prop.emergeCost?.any (fun o => o.cost.containsX) ||
+    prop.warpCost?.any CostSpec.containsX ||
+    prop.blitzCost?.any CostSpec.containsX ||
+    prop.disturbCost?.any CostSpec.containsX ||
+    prop.sneakCost?.any ManaCost.containsX ||
+    (prop.beamMeUpCreature.isSome &&
+      kwFace.keywords.any (fun | .beamMeUp cs => cs.containsX | _ => false)) ||
+    (prop.madnessCast &&
+      kwFace.keywords.any (fun | .madness cs => cs.containsX | _ => false)) ||
+    (prop.chosenAltCast == some .impending &&
+      kwFace.impending.any (fun (_, mc) => mc.containsX)) ||
+    prop.origPerm.any (fun pm =>
+      pm.foretellCost?.any CostSpec.containsX || pm.altCost?.any CostSpec.containsX)
+
+/-- CR 107.3b: True when a spell's printed mana cost contains `{X}` and it is being cast
+while paying neither its mana cost nor an alternative cost that includes `{X}`, so the only
+legal choice for `X` is `0` (with no additional-cost exception). -/
+def forcesZeroX (prop : ProposedSpell) (rawFace kwFace : CardDef) : Bool :=
+  prop.kind == .spell && rawFace.manaCost.containsX && prop.alternativeCost &&
+    !prop.activeAltCostHasX kwFace
+
+end ProposedSpell
 
 /-- Exact instance identity for an Offspring ability (CR 702.175b).
 Distinguishes printed occurrences, own continuous static abilities, CR 400.7b static

@@ -781,6 +781,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_prowessCount (trackKw isOnBf :
            | .transmute c1, .transmute c2 => c1.items.isEmpty || c1 == c2
            | .scavenge c1, .scavenge c2 => c1.items.isEmpty || c1 == c2
            | .entwine c1, .entwine c2 => c1.items.isEmpty || c1 == c2
+           | .escalate c1, .escalate c2 => c1.items.isEmpty || c1 == c2
            | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
            | .surge c1, .surge c2 => c1.items.isEmpty || c1 == c2
            | .offspring c1, .offspring c2 => c1.items.isEmpty || c1 == c2
