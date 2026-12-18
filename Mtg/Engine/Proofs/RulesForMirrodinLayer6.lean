@@ -23,7 +23,7 @@ aspects of **CR 702.163 (For Mirrodin!)** (sole subrule **CR 702.163a**; `Game/L
   creature token specification per CR 105.1 / 105.2a / 111.3, Layer-3 text-change invariance across
   `Keyword.forMirrodin`, `hasForMirrodin`, and `forMirrodinCount` — including immunity to
   color-word and creature-type text changes — plus empty text-change invariance on
-  `forMirrodinTrigger` per CR 612.2 / 612.3 / 613.1c, and `EventObject` / `staticLkiHasKeyword` /
+  `forMirrodinTrigger` per CR 612.2 / 613.1c, and `EventObject` / `staticLkiHasKeyword` /
   `viewHasKeywordWith` LKI consistency per CR 113.7a)
 - **CR 113.2c** (cumulative multiplicity of multiple For Mirrodin! instances: `isCumulative = true`,
   `KeywordAbility.add`/`merge`/`mergeAll` retaining every `Keyword.forMirrodin` instance additively
@@ -315,14 +315,14 @@ end SimpleKeyword
 
 namespace HasTextChange
 
-/-- CR 612.2 / CR 612.3 / CR 613.1c / CR 702.163a: Layer-3 text-changing effects (including
+/-- CR 612.2 / CR 613.1c / CR 702.163a: Layer-3 text-changing effects (including
 color-word changes like red → blue and creature-type changes like Rebel → Elf) leave
 `Keyword.forMirrodin` completely unchanged. -/
 theorem applyTextChanges_forMirrodin (tcs : Array TextChange) :
     HasTextChange.applyTextChanges tcs Keyword.forMirrodin = Keyword.forMirrodin :=
   applyTextChanges_simple (.mechanic .forMirrodin) tcs
 
-/-- CR 612.2 / CR 612.3 / CR 702.163a: Concrete color-word and creature-type text-change immunity
+/-- CR 612.2 / CR 613.1c / CR 702.163a: Concrete color-word and creature-type text-change immunity
 on `Keyword.forMirrodin`. -/
 theorem applyTextChanges_forMirrodin_colorAndSubtype (c1 c2 : Color) (s1 s2 : CardSubtype) :
     HasTextChange.applyTextChanges #[.replaceColorWord c1 c2] Keyword.forMirrodin = Keyword.forMirrodin ∧
