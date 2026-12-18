@@ -250,6 +250,7 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       ("miracle", KeywordAbility.miracle),
       ("escalate", KeywordAbility.escalate),
       ("entwine", KeywordAbility.entwine),
+      ("buyback", KeywordAbility.buyback),
       ("echo", KeywordAbility.echo),
       ("cumulative upkeep", KeywordAbility.cumulativeUpkeep),
       ("encore", KeywordAbility.encore),

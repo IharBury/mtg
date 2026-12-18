@@ -125,6 +125,9 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .modifyCountersPut oid k a m sc? bp? eo ip => .modifyCountersPut (oid.map ro) k a m sc? bp? eo ip
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
   | .reboundExile oid p => .reboundExile (ro oid) p
+  | .buybackReturnToHand oid => .buybackReturnToHand (ro oid)
+  | .adventureExile oid p => .adventureExile (ro oid) p
+  | .omenShuffle oid => .omenShuffle (ro oid)
   | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
     .exileInsteadOfGraveyard (oid.map ro) w wc? ownerOnly includeTokens
   | .exileSpellOnResolve oid wc? => .exileSpellOnResolve (ro oid) wc?

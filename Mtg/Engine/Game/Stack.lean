@@ -489,17 +489,30 @@ structure ProposedSpell where
   additionalChoiceMana : ManaCost := ManaCost.empty
   /-- Deferred forage additional cost announced at CR 601.2b and paid at CR 601.2h (e.g. Feed the Cycle). -/
   needsForage : Bool := false
+  /-- All Buyback instances on this spell have been announced (CR 702.27a / 113.2c). -/
+  buybackAnnounced : Bool := false
+  /-- True when at least one Buyback optional additional cost was announced (CR 702.27a). -/
+  buybackPaid : Bool := false
+  /-- Next Buyback instance index being announced (CR 702.27a / 113.2c). -/
+  buybackNextIdx : Nat := 0
+  /-- Every Buyback `CostSpec` announced for this spell (preserving multiplicity per CR 113.2c / 702.27a). -/
+  buybackCostSpecs : Array CostSpec := #[]
+  /-- Remaining unpaid non-mana Buyback cost items still to execute at CR 601.2h. -/
+  buybackPendingCostSpec? : Option CostSpec := none
+  /-- Life payment committed by Buyback into `payLife` (preserved if an alternative cost
+  replaces base life payment, CR 118.9d / 702.27a). -/
+  buybackPayLife : Nat := 0
 deriving Inhabited, BEq
 
 namespace ProposedSpell
 
-/-- Total life payment already committed by Entwine and Escalate additional costs
-(preserved when an alternative cost replaces base life payment, CR 118.9d / 702.42a / 702.120a). -/
+/-- Total life payment already committed by Entwine, Escalate, and Buyback additional costs
+(preserved when an alternative cost replaces base life payment, CR 118.9d / 702.42a / 702.120a / 702.27a). -/
 @[inline] def additionalPayLife (prop : ProposedSpell) : Nat :=
-  prop.entwinePayLife + prop.escalatePayLife
+  prop.entwinePayLife + prop.escalatePayLife + prop.buybackPayLife
 
 /-- True when an already-announced additional cost on `prop` (mandatory additional costs,
-announced Entwine costs, or announced Escalate costs) contains `{X}` AND the spell's printed
+announced Entwine costs, announced Escalate costs, or announced Buyback costs) contains `{X}` AND the spell's printed
 mana cost has no `{X}`, so an alternative cost without `{X}` keeps the CR 107.3a announced
 value of `X` rather than forcing `X = 0` under CR 107.3b.
 When `rawFace.manaCost.containsX` is true, CR 107.3b forces `X = 0` whenever neither the printed
@@ -508,7 +521,8 @@ def additionalCostPreservesX (prop : ProposedSpell) (rawFace : CardDef) : Bool :
   !rawFace.manaCost.containsX &&
     (rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX) ||
       prop.entwineCostSpecs.any CostSpec.containsX ||
-      prop.escalateCostSpecs.any CostSpec.containsX)
+      prop.escalateCostSpecs.any CostSpec.containsX ||
+      prop.buybackCostSpecs.any CostSpec.containsX)
 
 /-- True when the alternative cost currently active on `prop` includes `{X}` (CR 107.3b). -/
 def activeAltCostHasX (prop : ProposedSpell) (kwFace : CardDef) : Bool :=

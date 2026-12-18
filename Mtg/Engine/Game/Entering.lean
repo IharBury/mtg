@@ -52,11 +52,11 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
     (g.nextSpellKeywordGrants caster).foldl (fun g (eid, pred, kw) =>
       let env : EvalEnv := { controller := caster, sourceId := some spell.id }
       if EvalExpr.evalObjectPred g env (.live spell) pred then
-        -- CR 400.7a / 611.2a / 613.7b / 702.54 / 702.98 / 702.156: materialize next-spell ETB
-        -- keyword grants (Bloodthirst, Unleash, Ravenous) onto the stack spell before expiring
-        -- the one-shot grant, preserving both the original creation timestamp and the installed duration.
+        -- CR 400.7a / 611.2a / 613.7b / 702.27a / 702.54 / 702.98 / 702.156: materialize next-spell
+        -- ETB keyword grants (Bloodthirst, Unleash, Ravenous, Amplify) and Buyback grants onto the
+        -- stack spell before expiring the one-shot grant, preserving the original creation timestamp.
         let g :=
-          if KeywordAbility.isStackTransferableEtbKeyword kw then
+          if KeywordAbility.isStackTransferableEtbKeyword kw || KeywordAbility.isBuyback kw then
             let (pos, effDur) :=
               match g.activeEffects.findIdx? (·.1 == eid) with
               | some idx =>
@@ -67,6 +67,8 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
                 (idx, dur)
               | none => (0, .untilEndOfTurn)
             let origTs := g.effectTimestamp eid pos
+            let targetDur :=
+              if KeywordAbility.isBuyback kw then .whileInZone spell.id .stack else effDur
             g.createEffect
               (.layered (.objects #[spell.id])
                 (.abilities {
@@ -74,20 +76,23 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
                   timestampOverride? := some origTs
                   sourceEffectId? := some eid
                 } .none)
-                effDur)
+                targetDur)
               (cause := some (.gameRule .spellCast))
           else g
         g.expireEffectById eid (cause := some (.gameRule .spellCast))
       else g) g
-  -- CR 400.7b / BLC ruling 9668 (Zinnia, Valley's Voice): static spell-keyword grants
-  -- worded "spells you cast gain <kw> as you cast them" (`gainAsYouCast := true`) lock
-  -- onto the spell as it is cast and persist on the stack and entering permanent even if
-  -- the granting permanent leaves the battlefield before the spell resolves.
+  -- CR 400.7b / BLC ruling 9668 (Zinnia, Valley's Voice) / CR 702.27a: static spell-keyword grants
+  -- worded "spells you cast gain <kw> as you cast them" (`gainAsYouCast := true`) lock onto the
+  -- spell and persist even if the granting permanent leaves the battlefield; Buyback grants with
+  -- `gainAsYouCast := false` also materialize onto the stack with `staticGrantPersist := false` so
+  -- Layer-6 resolution checks see them while the grantor remains active and drop them if it leaves.
   let g :=
     let castGrants :=
       (g.staticSpellKeywordGrantsWithTs caster spell).filter
-        (fun (_, kw, _, gainAsYouCast) => gainAsYouCast && KeywordAbility.isStackTransferableEtbKeyword kw)
-    (castGrants.foldl (fun (g, srcCounts) (srcId, kw, ts, _) =>
+        (fun (_, kw, _, gainAsYouCast) =>
+          (gainAsYouCast && KeywordAbility.isStackTransferableEtbKeyword kw) ||
+            KeywordAbility.isBuyback kw)
+    (castGrants.foldl (fun (g, srcCounts) (srcId, kw, ts, gainAsYouCast) =>
       let (offIdx, srcCounts') :=
         if KeywordAbility.isOffspring kw then
           let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0
@@ -104,7 +109,7 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
               keywords := #[kw]
               staticGrantSource? := some (srcId, caster)
               staticGrantIdx := offIdx
-              staticGrantPersist := true
+              staticGrantPersist := gainAsYouCast
               timestampOverride? := some ts
             } .none)
             (.whileInZone spell.id .stack))
@@ -555,10 +560,11 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
               }).logMsg s!"{cardName} establishes a paradigm for {g.playerName entry.controller} (CR 702.192a)"
             else g
           else g
+        let hasActiveBuyback := !obj.isCopy && g.hasBuyback obj && GameEvent.wasBuybackPaid g.events obj.id
         let g :=
-          if obj.isAdventureSpell then
+          if obj.isAdventureSpell && !hasActiveBuyback then
             g.resolveAdventureSpell entry obj
-          else if obj.isOmenSpell then
+          else if obj.isOmenSpell && !hasActiveBuyback then
             g.resolveOmenSpell entry obj
           else if g.isAura obj then
             g.resolveAuraSpell entry obj

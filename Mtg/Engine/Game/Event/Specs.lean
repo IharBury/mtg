@@ -210,6 +210,12 @@ inductive ProposalChange where
   | offspringPaidSpecs (specs : Array CostSpec)
   | additionalChoiceMana (mc : ManaCost)
   | needsForage (v : Bool)
+  | buybackAnnounced (v : Bool)
+  | buybackPaid (v : Bool)
+  | buybackNextIdx (n : Nat)
+  | buybackCostSpecs (v : Array CostSpec)
+  | buybackPendingCostSpec (v : Option CostSpec)
+  | buybackPayLife (n : Nat)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -274,6 +280,12 @@ inductive ReplacementKind where
   | exileInsteadOfStackLeave (object : Option ObjectId)
   /-- CR 616.1e / 702.88a: Rebound exiles `object` as it resolves from stack and creates a next-upkeep cast delayed trigger for `controller`. -/
   | reboundExile (object : ObjectId) (controller : PlayerId)
+  /-- CR 616.1e / 702.27a: Buyback puts `object` into its owner's hand instead of into that player's graveyard as it resolves. -/
+  | buybackReturnToHand (object : ObjectId)
+  /-- CR 616.1e / 716.3d: Adventure exiles `object` instead of putting it into its owner's graveyard as it resolves and grants a cast-from-exile permission to `controller`. -/
+  | adventureExile (object : ObjectId) (controller : PlayerId)
+  /-- CR 616.1e / 721.3d: Omen shuffles `object` into its owner's library instead of putting it into its owner's graveyard as it resolves. -/
+  | omenShuffle (object : ObjectId)
   /-- CR 616.1e / 614.1a: Exiles `object` instead of putting it into a graveyard (optionally queueing a reflexive Wolf trigger, putting a `withCounter?` counter on the exiled card, or restricting to `ownerOnly` / non-tokens). -/
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
       (withCounter? : Option CounterKind := none)
@@ -1120,6 +1132,7 @@ inductive AdditionalCostChoice where
   | splice (splicedCards : Array ObjectId)
   | jumpStart
   | disguise
+  | buyback
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

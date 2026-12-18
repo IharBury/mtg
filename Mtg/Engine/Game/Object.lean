@@ -486,6 +486,9 @@ inductive ReplacementEffectKind where
   | aftermathExile                       -- 616.1e / 702.127a
   | jumpStartExile                       -- 616.1e / 702.133a
   | reboundExile                         -- 616.1e / 702.88a
+  | buybackReturnToHand                  -- 616.1e / 702.27a
+  | adventureExile                       -- 616.1e / 716.3d
+  | omenShuffle                          -- 616.1e / 721.3d
   | exileInstantSorceryInstead           -- 614.1a (Bilbo, Thief in the Night)
   | exileSpellOnResolve                  -- 614.1a (Goliath Daydreamer)
   | untilEotExileIfDies                  -- 614.1a (Smite, etc.)

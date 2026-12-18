@@ -728,13 +728,18 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         prop.escalateCostSpecs.foldl (fun acc escCs =>
           acc + g.entwineLifeCost prop escCs (chosenX? := some x) (onlyX := true)) 0
       else 0
+    let bbLifeX : Nat :=
+      if prop.kind == .spell && prop.buybackPaid then
+        prop.buybackCostSpecs.foldl (fun acc bbCs =>
+          acc + g.entwineLifeCost prop bbCs (chosenX? := some x) (onlyX := true)) 0
+      else 0
     let altLifeX : Nat :=
       if prop.kind == .spell then
         match prop.altCostSpec? with
         | some cs => g.entwineLifeCost prop cs (chosenX? := some x) (onlyX := true)
         | none => 0
       else 0
-    let totalXLife : Nat := (if hasPayXLife then x else 0) + entLifeX + escLifeX + altLifeX
+    let totalXLife : Nat := (if hasPayXLife then x else 0) + entLifeX + escLifeX + bbLifeX + altLifeX
     if totalXLife > 0 && !g.canPayLife p (prop.payLife + totalXLife) then
       throw s!"You don't have enough life to pay {totalXLife} life (CR 119.4)"
     let hasBlightX : Bool :=
@@ -784,11 +789,16 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
             prop.escalateCostSpecs.foldl (fun acc escCs =>
               acc + g.entwineWaterbendCap prop escCs (chosenX? := some x) (onlyX := true)) 0
           else 0
+        let bbWbX : Nat :=
+          if prop.buybackPaid then
+            prop.buybackCostSpecs.foldl (fun acc bbCs =>
+              acc + g.entwineWaterbendCap prop bbCs (chosenX? := some x) (onlyX := true)) 0
+          else 0
         let altWbX : Nat :=
           match prop.altCostSpec? with
           | some cs => g.entwineWaterbendCap prop cs (chosenX? := some x) (onlyX := true)
           | none => 0
-        let extraWbX : Nat := entWbX + escWbX + altWbX
+        let extraWbX : Nat := entWbX + escWbX + bbWbX + altWbX
         match spellMandatoryWaterbendExpr? stackFace with
         | some wbExpr =>
           let permWbCap :=
@@ -811,12 +821,17 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
               prop.escalateCostSpecs.foldl (fun acc escCs =>
                 acc + g.entwineWaterbendCap prop escCs (chosenX? := none) (onlyX := false)) 0
             else 0
+          let bbWbFixed : Nat :=
+            if prop.buybackPaid then
+              prop.buybackCostSpecs.foldl (fun acc bbCs =>
+                acc + g.entwineWaterbendCap prop bbCs (chosenX? := none) (onlyX := false)) 0
+            else 0
           let altWbFixed : Nat :=
             match prop.altCostSpec? with
             | some cs => g.entwineWaterbendCap prop cs (chosenX? := none) (onlyX := false)
             | none => 0
           let mandCap := (EvalExpr.evalValue g { controller := p, sourceId := some prop.spellId, chosenX := x } wbExpr).toNat
-          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap + entWbFixed + escWbFixed + altWbFixed + extraWbX)]
+          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap + entWbFixed + escWbFixed + bbWbFixed + altWbFixed + extraWbX)]
         | none =>
           if extraWbX > 0 then
             #[.waterbendActive true, .waterbendGenericCap (prop.waterbendGenericCap + extraWbX)]
@@ -824,13 +839,15 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       | .turnFaceUp | .unlockDoor _ => #[]
     let extraChanges : Array ProposalChange :=
       (if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
-        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj) + prop.additionalPayLife + entLifeX + escLifeX + altLifeX)] ++
+        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj) + prop.additionalPayLife + entLifeX + escLifeX + bbLifeX + altLifeX)] ++
           (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[]) ++
-          (if escLifeX > 0 then #[.escalatePayLife (prop.escalatePayLife + escLifeX)] else #[])
+          (if escLifeX > 0 then #[.escalatePayLife (prop.escalatePayLife + escLifeX)] else #[]) ++
+          (if bbLifeX > 0 then #[.buybackPayLife (prop.buybackPayLife + bbLifeX)] else #[])
       else if totalXLife > 0 then
         #[.payLife (prop.payLife + totalXLife)] ++
           (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[]) ++
-          (if escLifeX > 0 then #[.escalatePayLife (prop.escalatePayLife + escLifeX)] else #[])
+          (if escLifeX > 0 then #[.escalatePayLife (prop.escalatePayLife + escLifeX)] else #[]) ++
+          (if bbLifeX > 0 then #[.buybackPayLife (prop.buybackPayLife + bbLifeX)] else #[])
       else #[]) ++
       (if hasBlightX then #[.needsBlight x] else #[]) ++
       wbCapChanges

@@ -231,6 +231,14 @@ def escalateCosts (c : CardDef) : Array CostSpec :=
 def hasEscalate (c : CardDef) : Bool :=
   KeywordAbility.hasEscalate c.keywords
 
+/-- All printed Buyback `CostSpec`s on `c`, preserving multiplicity (CR 113.2c / 702.27a). -/
+def buybackCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.buybackCosts c.keywords
+
+/-- True when `c` has any printed Buyback keyword ability (CR 702.27a). -/
+def hasBuyback (c : CardDef) : Bool :=
+  KeywordAbility.hasBuyback c.keywords
+
 /-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
 def freerunningCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.freerunningCosts c.keywords
