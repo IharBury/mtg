@@ -107,17 +107,19 @@ proves the complete CR 702.189a–b runtime semantics (`Game/TriggerMatch/Patter
       firebending mana (`keepUntilEndOfTurn = false`) is recorded in `.manaEmptied` and emptied
       completely (`units = #[]`, `red = 0`).
 - **CR 702.189b / CR 102.2–102.3 / CR 109.5 / CR 603.2 / CR 603.2c / CR 603.10 / CR 810.5
-  (`"Whenever a player firebends"` watcher triggers & turn-history queries)**:
+  (`"Whenever you firebend"` watcher triggers & turn-history queries)**:
   - `applyPlayerEvent` / `applyChange` on `.bent p .firebend` is a pure history/trigger no-op
     preserving all players, mana pools, objects, and continuous effects.
   - `TriggerPattern.bend who kinds` has `usesLookBack = false`, `isAttackTrigger = false`,
     `outerWhenConds = #[]`, and `patternCouldMatchMask = m.hasPlayerAction`; a singleton
     `GameEvent.bent turn p .firebend cause` sets `hasPlayerAction = true` and matches
     `matchAtomicPattern` iff `kinds.contains .firebend` and `matchTriggerPlayerFilter` accepts `p`
-    (firing for `"whenever you firebend"` and `"whenever you bend"` iff `p == srcCtrl` per
-    CR 109.5 and `post.stillInGame p = true`, while rejecting other bending kinds, opponents per
-    CR 102.2, Two-Headed Giant teammates per CR 102.3 / CR 810.5, departed players, and non-bend
-    events).
+    (`matchAtomicPattern_bend_singleton` for arbitrary `who`, instantiating both
+    `"whenever a player firebends"` `.bend .any #[.firebend]` firing for any living player `p`
+    including opponents under CR 702.189b, and `"whenever you firebend"` `.bend .you #[.firebend]`
+    / `"whenever you bend"` firing iff `p == srcCtrl` per CR 109.5 and `post.stillInGame p = true`
+    while rejecting opponents per CR 102.2, Two-Headed Giant teammates per CR 102.3 / CR 810.5,
+    departed players, other bending kinds, and non-bend events).
   - `EvalExpr.evalEventPatternOnTurnWith` on `.bent .firebend` evaluates to `true` after
     `GameEvent.bent g.turnNumber p .firebend cause` is recorded for `p` on the current turn.
 -/
@@ -2456,7 +2458,7 @@ theorem emptyManaPools_endingCombat_clears_firebending (g : Game) (pl : Player)
       rw [hnoEot u (Array.mem_toList_iff.mp hu)]; simp)
   simp only [hfilt, hfbNe, Bool.false_eq_true, ↓reduceIte]
 
-/-! ### 9. CR 702.189b / CR 102.2–102.3 / CR 109.5 / CR 603.2 / CR 603.2c / CR 603.10 / CR 810.5 — `"Whenever a Player Firebends"` Watcher Triggers & Turn History -/
+/-! ### 9. CR 702.189b / CR 102.2–102.3 / CR 109.5 / CR 603.2 / CR 603.2c / CR 603.10 / CR 810.5 — `"Whenever You Firebend"` Watcher Triggers & Turn History -/
 
 /-- CR 702.189b: `applyPlayerEvent` on `.bent p k` is a pure history/trigger event leaving `g`
 identically unchanged (preserving all players, mana pools, objects, and continuous effects). -/
@@ -2559,6 +2561,58 @@ private theorem matchTriggerPlayerFilter_you_fb (g : Game) (src : GameObject)
     exact matchesPlayerFilterWith_you_fb _ g _ p rfl
   | some mc =>
     exact matchesPlayerFilterWith_you_fb _ g _ p rfl
+
+private theorem matchesPlayerFilterWith_any_fb (ops : EvalExpr.CharacteristicOps)
+    (g : Game) (env : EvalEnv) (p : PlayerId)
+    (hlb : env.lookBackState? = none) :
+    EvalExpr.matchesPlayerFilterWith ops g env .any p = g.stillInGame p := by
+  unfold EvalExpr.matchesPlayerFilterWith EvalExpr.defaultEvalFuel
+  rw [EvalExpr.matchesPlayerFilterFuel.eq_def]
+  change ((false || (EvalExpr.boardState g env).stillInGame p) &&
+    EvalExpr.matchesPlayerRelation (EvalExpr.boardState g env) env .anyPlayer p false &&
+    EvalExpr.evalPlayerPredFuel ops g env p .any false 4095) = g.stillInGame p
+  have hst : EvalExpr.boardState g env = g := by simp [EvalExpr.boardState, hlb]
+  have hpred : EvalExpr.evalPlayerPredFuel ops g env p .any false 4095 = g.stillInGame p := by
+    rw [EvalExpr.evalPlayerPredFuel.eq_def]
+    change (if (!false && !(EvalExpr.boardState g env).stillInGame p) = true then false
+      else true) = g.stillInGame p
+    rw [hst]
+    cases g.stillInGame p <;> rfl
+  rw [hst, hpred]
+  unfold EvalExpr.matchesPlayerRelation
+  cases hliv : g.stillInGame p <;> simp
+
+private theorem matchTriggerPlayerFilter_any_fb (g : Game) (src : GameObject)
+    (srcCtrl : PlayerId) (p : PlayerId) (matchCtx? : Option TriggerMatchCtx) :
+    g.matchTriggerPlayerFilter src srcCtrl .any p (matchCtx? := matchCtx?) = g.stillInGame p := by
+  unfold matchTriggerPlayerFilter
+  cases matchCtx? with
+  | none =>
+    unfold matchStaticPlayerFilterL5 matchStaticPlayerFilterCore
+    exact matchesPlayerFilterWith_any_fb _ g _ p rfl
+  | some mc =>
+    exact matchesPlayerFilterWith_any_fb _ g _ p rfl
+
+/-- CR 702.189b: Exact characterization of `"Whenever a player firebends"`
+(`.bend .any #[.firebend]`) on a singleton `GameEvent.bent turn p .firebend cause`:
+triggers iff `post.stillInGame p = true` (matching any living player `p` whose firebending ability
+resolves, including the source's controller, Two-Headed Giant teammates, and opponents). -/
+theorem matchAtomicPattern_bend_any_firebend (pre : GameSnapshot) (post : Game) (board : Game)
+    (turn : Nat) (p : PlayerId) (cause : EventCause)
+    (src : GameObject) (srcCtrl : PlayerId) (ab : TriggeredAbility)
+    (controlLostList : Array (GameObject × PlayerId))
+    (matchCtx? : Option TriggerMatchCtx := none)
+    (hgrp : ab.grouping = .perOccurrence) :
+    matchAtomicPattern pre post #[GameEvent.bent turn p .firebend cause] board src srcCtrl ab
+        (.bend .any #[.firebend]) controlLostList matchCtx? =
+      if post.stillInGame p then
+        #[{ eventIdx := 0, causeController := some p, groupPlayer? := some p }]
+      else #[] := by
+  rw [matchAtomicPattern_bend_singleton pre post board turn p .firebend cause src srcCtrl ab
+    .any #[.firebend] controlLostList matchCtx? hgrp]
+  have hcont : (#[BendingKind.firebend]).contains .firebend = true := by
+    rw [Array.contains, ← Array.any_toList]; decide
+  rw [hcont, Bool.true_and, matchTriggerPlayerFilter_any_fb]
 
 /-- CR 702.189b / CR 109.5 / CR 102.2 / CR 102.3 / CR 810.5: Exact characterization of `"Whenever you
 firebend"` (`.bend .you #[.firebend]`) on a singleton `GameEvent.bent turn p .firebend cause`:
