@@ -1073,4 +1073,62 @@ private def testArtifactRelicAcr (nm : String) : CardDef :=
     (gPost.player ⟨0⟩).hand.size == 3 &&
     (gPost.player ⟨1⟩).hand.size == 3
 
+#guard
+  -- CR 118.8 / 118.9a / 601.2f / 702.168b: Casting a Disguise card face down from a graveyard via
+  -- a static extra-cost permission (Kotis, Sibsig Champion; Osteomancer Adept) preserves the
+  -- permission's additional cost and entry counter (and clears the finality counter when an
+  -- unrestricted permission applies instead).
+  let gK0 := addToGraveyardAcr (addToGraveyardAcr (addToGraveyardAcr
+    (addPermanent acrMain kotisSibsigChampion ⟨0⟩ ⟨0⟩) ⟨0⟩ arnoDorian) ⟨0⟩ grizzlyBears) ⟨0⟩ grizzlyBears
+  let kArnoId := ((gK0.player ⟨0⟩).graveyard[0]?).get!
+  -- Only 2 other cards in graveyard: Kotis's "exile three other cards" cannot be paid.
+  let kotisCantWith2 := !gK0.canCastMorphFaceDown ⟨0⟩ (gK0.object! kArnoId)
+  -- With 3 other cards in graveyard: Kotis requires exiling 3 cards in addition to paying {3}.
+  let gK1 := (addToGraveyardAcr gK0 ⟨0⟩ grizzlyBears).addMana ⟨0⟩ .colorless 3
+  let kOtherIds := (gK1.player ⟨0⟩).graveyard.filter (· != kArnoId)
+  let kotisCanWith3 := gK1.canCastMorphFaceDown ⟨0⟩ (gK1.object! kArnoId)
+  let gKPayMana := mustApply (mustApply (mustApply gK1 ⟨0⟩ (.cast kArnoId)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  let kotisPromptsExile :=
+    match gKPayMana.pending with
+    | .resolutionChoice ⟨0⟩ (.payProposalCost _ (.costPicks _ _)) => true
+    | _ => false
+  let gKDeclined := mustApply gKPayMana ⟨0⟩ .decline
+  let kotisDeclineReverses := (gKDeclined.permanentsOf ⟨0⟩).all (!·.status.faceDown)
+  let gKDone := Idle.settle (mustApply gKPayMana ⟨0⟩ (.choosePermanents kOtherIds)) 40
+  let kotisFdWard := (gKDone.permanentsOf ⟨0⟩).any (fun o => o.status.faceDown && o.status.faceDownWard)
+  let kotisExiled3 :=
+    (gKDone.objects.filter (·.zone == .exile)).size == 3 && (gKDone.player ⟨0⟩).graveyard.isEmpty
+  -- Osteomancer Adept: forage additional cost + finality counter; also test switching from an
+  -- unrestricted MV >= 3 permission (matching face-up Arno Dorian MV 4) to Osteomancer Adept on
+  -- face-down Disguise (MV 0).
+  let testGyMvGe3Acr : CardDef :=
+    { name := "High MV Conduit ACR 2", manaCost := ManaCost.ofGeneric 2, types := #[.enchantment],
+      staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard
+        (.stat .manaValue .ge (.const 3)) false))] }
+  let gO0 := readyBfAcr (addPermanent (addPermanent acrMain osteomancerAdept ⟨0⟩ ⟨0⟩) testGyMvGe3Acr ⟨0⟩ ⟨0⟩)
+  let gO0 := addToGraveyardAcr (addToGraveyardAcr (addToGraveyardAcr (addToGraveyardAcr gO0
+    ⟨0⟩ arnoDorian) ⟨0⟩ grizzlyBears) ⟨0⟩ grizzlyBears) ⟨0⟩ grizzlyBears
+  let osteo := namedPermanent gO0 "Osteomancer Adept"
+  let oArnoId := ((gO0.player ⟨0⟩).graveyard[0]?).get!
+  let oOtherIds := (gO0.player ⟨0⟩).graveyard.filter (· != oArnoId)
+  let gO1 := (Idle.settle (mustApply gO0 ⟨0⟩ (.activate osteo.id 0)) 40).addMana ⟨0⟩ .colorless 3
+  let gOPayMana := mustApply (mustApply (mustApply gO1 ⟨0⟩ (.cast oArnoId)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  let osteoPromptsForage :=
+    match gOPayMana.pending with
+    | .resolutionChoice ⟨0⟩ (.payProposalCost _ (.costPicks _ _)) => true
+    | _ => false
+  let gODone := Idle.settle (mustApply gOPayMana ⟨0⟩ (.choosePermanents oOtherIds)) 40
+  let osteoFdFinality := (gODone.permanentsOf ⟨0⟩).any fun o =>
+    o.status.faceDown && o.status.faceDownWard && o.status.counters.count .finality == 1
+  -- When an unrestricted creature graveyard permission ALSO applies, no forage and no finality counter.
+  let testUnrestGyAcr : CardDef :=
+    { name := "Free Crypt ACR", manaCost := ManaCost.ofGeneric 2, types := #[.enchantment],
+      staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.hasType .creature) false))] }
+  let gOFree := addPermanent gO1 testUnrestGyAcr ⟨0⟩ ⟨0⟩
+  let gOFreeDone := Idle.settle (mustApply (mustApply (mustApply gOFree ⟨0⟩ (.cast oArnoId)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let freeNoFinality := (gOFreeDone.permanentsOf ⟨0⟩).any fun o =>
+    o.status.faceDown && o.status.faceDownWard && o.status.counters.count .finality == 0
+  kotisCantWith2 && kotisCanWith3 && kotisPromptsExile && kotisDeclineReverses &&
+    kotisFdWard && kotisExiled3 && osteoPromptsForage && osteoFdFinality && freeNoFinality
+
 end Mtg.Engine.AcrRulingTests.Part2

@@ -1475,8 +1475,19 @@ theorem mkLayer6InitState_masked_no_firebending (mode : Layer6Mode) (trackKw : B
         true initBaseTs).retainsBase = false := by
   have h1 := mkLayer6InitState_masked_no_counted .firebending mode trackKw o bc oTcs
     intrinsicLandMana mappedOwnStatics initBaseTs
-  exact ⟨h1.1, h1.2.1, h1.2.2.1, by simp [mkLayer6InitState, KeywordAbility.hasAnyFirebending],
-    by simp [mkLayer6InitState, KeywordAbility.firebendingTotalCount], h1.2.2.2⟩
+  have h4 : KeywordAbility.hasAnyFirebending
+      (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
+        true initBaseTs).kw = false := by
+    unfold mkLayer6InitState
+    simp only [↓reduceIte]
+    split <;> simp [KeywordAbility.hasAnyFirebending, KeywordAbility.isFirebendingKw]
+  have h5 : KeywordAbility.firebendingTotalCount
+      (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
+        true initBaseTs).kw = 0 := by
+    unfold mkLayer6InitState
+    simp only [↓reduceIte]
+    split <;> simp [KeywordAbility.firebendingTotalCount, KeywordAbility.isFirebendingKw]
+  exact ⟨h1.1, h1.2.1, h1.2.2.1, h4, h5, h1.2.2.2⟩
 
 theorem mkLayer6InitState_faceUp_firebending (mode : Layer6Mode)
     (trackKw : Bool) (hnotStat : ¬(mode = .statics ∧ trackKw = false))

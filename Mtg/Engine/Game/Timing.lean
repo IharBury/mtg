@@ -1008,8 +1008,9 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
   if zk == .graveyard && o.zone == .graveyard p && o.owner == p then
     for (_, eff) in g.activeEffects do
       match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred _ (some ck)) d =>
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred extraCost? (some ck)) d =>
         if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+            (extraCost?.isNone || !g.controlsStaticPlayFromZone p o .graveyard) &&
             EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
           best? := some (none, none, some ck)
       | _ => pure ()

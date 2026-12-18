@@ -778,11 +778,15 @@ def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
       let cleanPerms :=
         perms.filter fun pm =>
           pm.isCleanAlt &&
+            pm.extraCost?.all (fun ec =>
+              g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
             (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
       let nullPerm : Option PlayPermission :=
         g.exiledBySourcePlayPermission? p o
       cleanPerms.any (fun pm => canPay morphObj (some pm)) ||
         ((perms.isEmpty || g.mayCastExiledBySource p o) &&
+          (nullPerm.bind (·.extraCost?)).all (fun ec =>
+            g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
           g.timingAllowsCast p morphSpellFace (card? := some o) && canPay morphObj nullPerm)
     else
       canPay morphObj none

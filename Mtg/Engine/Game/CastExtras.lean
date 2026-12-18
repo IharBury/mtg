@@ -332,22 +332,83 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
     | checkCleanAltPermError g prop spell "Morph/disguise can be cast face down only when you could cast a creature spell (CR 702.37a–b / 702.168a–b)"
       return g
+  let preSpell : GameObject :=
+    { spell with
+      id := prop.original.id
+      zone := prop.original.zone
+      exiledBy := prop.original.exiledBy
+      controller := some prop.caster }
+  let isStaticGyCast :=
+    !prop.resolutionCast &&
+      prop.original.zone == .graveyard prop.caster &&
+      prop.original.owner == prop.caster &&
+      (g.allPlayPermissionsFor prop.caster preSpell).isEmpty
+  let (effMorphPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands) :=
+    if isStaticGyCast then
+      let p := prop.caster
+      let fdProbe := g.morphFaceDownProbe prop.original
+      let fdExtraPair? := g.staticPlayFromZoneExtraCost? p fdProbe .graveyard
+      let fdPerm : Option PlayPermission :=
+        fdExtraPair?.map fun (ec, _) =>
+          { player := p, landsAllowed := false, extraCost? := some ec }
+      let (onceSrc?, grantDie?, enterCtr?) :=
+        match g.staticPlayFromZoneGrants? p fdProbe .graveyard with
+        | some hit => hit
+        | none => (fdExtraPair?.bind Prod.snd, none, none)
+      let muldrothaSlots : Array (ObjectId × CardType) :=
+        if (g.staticPlayFromZoneGrants? p fdProbe .graveyard).isNone &&
+            fdExtraPair?.isNone then
+          g.availableMuldrothaSlotsFor p fdProbe (g.types fdProbe)
+        else #[]
+      let (mSlot?, mAnn, mCands) :
+          Option (ObjectId × CardType) × Bool × Array (ObjectId × CardType) :=
+        if muldrothaSlots.isEmpty then (none, true, #[])
+        else if muldrothaSlots.size == 1 then (muldrothaSlots[0]?, true, #[])
+        else (none, false, muldrothaSlots)
+      let entTap :=
+        g.staticPlayFromZoneEntersTapped p fdProbe .graveyard ||
+          fdPerm.any (·.entersTapped)
+      let statHaste := g.staticPlayFromZoneGrantsHaste p fdProbe .graveyard
+      let chgs : Array ProposalChange := #[
+        .staticGyOnceSourceId onceSrc?,
+        .grantDieExileGainLife grantDie?,
+        .staticEnterCounter enterCtr?,
+        .permEntersTapped entTap,
+        .staticGrantHaste statHaste,
+        .muldrothaSlot mSlot?,
+        .muldrothaSlotAnnounced mAnn,
+        .muldrothaCandidates mCands
+      ]
+      (fdPerm, chgs, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands)
+    else
+      (morphPerm, #[], prop.staticGyOnceSourceId?, prop.grantDieExileGainLife?,
+        prop.staticEnterCounter?, prop.permEntersTapped, prop.staticGrantHaste,
+        prop.muldrothaSlot?, prop.muldrothaSlotAnnounced, prop.muldrothaCandidates)
+  let extraLife := (effMorphPerm.bind (·.extraCost?) |>.map (·.payLife)).getD 0
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := if isDisguise then #[.morph, .disguise] else #[.morph]))
   let spell' := (g.findObject? prop.spellId).getD spell
   let prop' : ProposedSpell :=
     { prop with
       chosenAltCast := some .morph
       morphAnnounced := true
-      payLife := 0
+      payLife := extraLife
       alternativeCost := true
-      origPerm := morphPerm
+      origPerm := effMorphPerm
+      staticGyOnceSourceId? := onceSrc?
+      grantDieExileGainLife? := grantDie?
+      staticEnterCounter? := enterCtr?
+      permEntersTapped := entTap
+      staticGrantHaste := statHaste
+      muldrothaSlot? := mSlot?
+      muldrothaSlotAnnounced := mAnn
+      muldrothaCandidates := mCands
       needsSacrificeOther := false
       needsDiscardCard := false }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
-    #[.chosenAltCast (some .morph), .morphAnnounced true, .cost cost, .payLife 0,
-      .alternativeCost true, .origPerm morphPerm, .needsSacrificeOther false,
-      .needsDiscardCard false]
+    (#[.chosenAltCast (some .morph), .morphAnnounced true, .cost cost, .payLife extraLife,
+       .alternativeCost true, .origPerm effMorphPerm, .needsSacrificeOther false,
+       .needsDiscardCard false] ++ gyPropChanges)
 
 @[noinline] private def applyImpendingToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do

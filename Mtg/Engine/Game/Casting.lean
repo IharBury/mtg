@@ -666,10 +666,15 @@ def canPlayFaceDownFromOrigin (g : Game) (p : PlayerId) (orig : GameObject)
     resolutionCast ||
       (g.playPermissionsFor p orig).any (fun pm =>
         pm.fromGraveyard && pm.isCleanAlt &&
+          pm.extraCost?.all (fun ec =>
+            g.canPayLife p ec.payLife &&
+              g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true)) &&
           pm.filter?.all (fun pred => EvalExpr.evalObjectPred g { controller := p } (.live fdProbe) pred)) ||
       (orig.zone == .graveyard p && orig.owner == p && isDiscardableCard orig &&
         (g.controlsStaticPlayFromZone p fdProbe .graveyard ||
-          (g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).isSome))
+          ((g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).any fun (ec, _) =>
+            g.canPayLife p ec.payLife &&
+              g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true))))
   else true
 
 /-- Whether `p` may begin to cast `o` face down via Morph or Disguise (CR 702.37a–c / 702.168a–b / 708.2). -/
@@ -688,10 +693,22 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     (g.spellCastRuleForbiddenError? p o fdFace).isNone &&
     g.mayPlay p o &&
     (if perms.isEmpty then
-      g.timingAllowsCast p morphSpellFace (card? := some o)
+      g.timingAllowsCast p morphSpellFace (card? := some o) &&
+        (o.zone != .exile ||
+          (g.exiledBySourceExtraCost? p o).all fun ec =>
+            g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec))
      else
-      cleanPerms.any (fun pm => (!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p morphSpellFace (card? := some o)) ||
-        (g.mayCastExiledBySource p o && g.timingAllowsCast p morphSpellFace (card? := some o)))
+      cleanPerms.any (fun pm =>
+        pm.extraCost?.all (fun ec =>
+          g.canPayLife p ec.payLife &&
+            g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
+              (exileGraveyardSource := o.zone == .graveyard p)) &&
+          ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+            g.timingAllowsCast p morphSpellFace (card? := some o))) ||
+        (g.mayCastExiledBySource p o &&
+          (g.exiledBySourceExtraCost? p o).all (fun ec =>
+            g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+          g.timingAllowsCast p morphSpellFace (card? := some o)))
 
 /-- Legal player candidates for a `CostItem.havePlayerGainLife` cost, handling
 `.chosenBy` before a player has been selected into `env.chosenPlayers`
@@ -1285,7 +1302,7 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
         if prop.origPerm.any (fun pm => !pm.isCleanAlt) then
           none
         else if g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell) then
-          some none
+          some prop.origPerm
         else none
       else
         (g.selectPlayPermission? p preSpell {
