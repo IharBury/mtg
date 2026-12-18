@@ -311,7 +311,7 @@ private def selfCostModStepAf (g : Game) (selfEnv : EvalEnv)
           if n > 0 then (acc.1, acc.2.1, acc.2.2.1.push { symbols := Array.replicate n (.colored col) }, acc.2.2.2)
           else acc
         else acc
-      | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => acc
+      | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ => acc
     else acc
   | _ => acc
 
@@ -344,7 +344,7 @@ private theorem selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv)
           · simp only [hm, ↓reduceIte]
             split <;> simp only [Array.append_push]
           · simp only [hm, Bool.false_eq_true, ↓reduceIte]
-        | alternativeFree | alternativeCost _ | increaseManaPerExtraTarget _ => rfl
+        | alternativeFree | alternativeCost _ _ | increaseManaPerExtraTarget _ => rfl
       · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
     | _ => rfl
   | _ => rfl

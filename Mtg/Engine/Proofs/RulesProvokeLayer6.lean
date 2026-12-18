@@ -484,7 +484,7 @@ private theorem expandKwTrigStep_filter_nonProvoke_empty (k : KeywordAbility)
     isProvokeTrigger_imp_wheneverAttacks k
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
     (fun hk => absurd hk hnon)
-    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- `expandedKeywordTriggers` distributes over array concatenation (`a ++ b`). -/
 theorem expandedKeywordTriggers_append_pv (a b : Array KeywordAbility) :

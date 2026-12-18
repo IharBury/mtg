@@ -1091,6 +1091,11 @@ def loggedTriggeredThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbil
   let (lo, hi) := g.turnEventRange g.turnNumber
   GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab lo hi
 
+/-- Number of times `ab` on `sourceId` has triggered this turn (CR 603.2i, e.g. Nadu). -/
+def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.abilityTriggeredCountThisTurn g.events g.turnNumber sourceId ab lo hi
+
 /-- `ab` on `sourceId` has triggered at any time during this game (CR 603.2h / 400.7). -/
 def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
   GameEvent.abilityTriggeredEver g.events sourceId ab

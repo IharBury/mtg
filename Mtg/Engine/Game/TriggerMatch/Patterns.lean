@@ -19,7 +19,8 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
     (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none) : Nat :=
   let srcIsEmblem := source.zone == .command && (g.baseCard source).types.isEmpty
-  if !source.isOnBattlefield && !srcIsEmblem then 0
+  let srcIsSpell := source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone
+  if !source.isOnBattlefield && !srcIsEmblem && !srcIsSpell then 0
   else
   let story :=
     (g.findPlayer? controller).any (·.enduringStory) ||
@@ -37,7 +38,7 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
         if condOk then
           rule.flatten.foldl (fun a r =>
             match r with
-            | .trigger (.extraTrigger sc extra evPat? includeEmblemsOwnedByYou) =>
+            | .trigger (.extraTrigger sc extra evPat? includeEmblemsOwnedByYou includeControlledSpellsPred?) =>
               let evOk :=
                 match evPat?, causeEv? with
                 | none, _ => true
@@ -86,6 +87,9 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                   | _, _ => false
               let scopeOk :=
                 if srcIsEmblem then includeEmblemsOwnedByYou && source.owner == controller
+                else if srcIsSpell then
+                  includeControlledSpellsPred?.any fun spPred =>
+                    g.controlledBy source controller && g.evalStaticPredFull o controller source spPred
                 else g.matchesStaticScopeFull o controller source sc
               if evOk && scopeOk then a + extra else a
             | _ => a) acc
@@ -283,7 +287,10 @@ structure BatchEventMask where
 def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
     BatchEventMask :=
   batch.foldl (fun m e =>
-    let m := if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m
+    let m :=
+      if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then
+        { m with hasCounters := true }
+      else m
     match e.change with
     | .engine _ => m
     | .rules r => m.addRuleChange r)
@@ -320,7 +327,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .becomesUnattached .. => m.hasUnattach
   | .becomesDesignation .. => m.hasDesignation
   | .controlLost .. => m.hasControlLost
-  | .putCounters .. | .lastCounterRemoved .. => m.hasCounters
+  | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. => m.hasCounters
   | .attacks .. | .attacksWithGreaterPower .. => m.hasAttack
   | .attackersUnblocked .. => m.hasRemainedUnblocked
   | .blocks .. | .blocksCreature .. => m.hasBlock
@@ -906,6 +913,16 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                   eventCounters := #[(kind, n)],
                   lastKnownPower := if countIntoLk then some (Int.ofNat n) else none,
                   groupPlayer? := some targetPl, groupSourceId? := none }
+    | .getPlayerCounters who kind =>
+      for (targetPl, k, n, _) in e.playerCountersPutInEvent do
+        if n > 0 && k == kind &&
+            post.matchTriggerPlayerFilter src srcCtrl who targetPl (matchCtx? := matchCtx?) then
+          hits := hits.push {
+            eventIdx := eIdx, cause := none,
+            causeController := some targetPl,
+            eventCounters := #[(k, n)],
+            lastKnownPower := some (Int.ofNat n),
+            groupPlayer? := some targetPl, groupSourceId? := none }
     | _ =>
       match pat, e.change with
       | .becomesTapped subj onlyYourTurn firstTime costKind?, .rules (.permanent (.tapped obj _)) =>
@@ -1965,7 +1982,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
   | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .exploits .. | .phasesOut ..
-  | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
+  | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList
         (countIntoLk := triggerUsesEventAmount ab) (matchCtx? := matchCtx?)

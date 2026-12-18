@@ -1238,6 +1238,40 @@ namespace Game
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its blitz cost ({cs.toNotation}) (CR 702.152a / 601.2b)"
   return g.advanceProposalWindow .entry
 
+@[noinline] private def applyGyCastBestow (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  let bestowProbe := { spell with status := { spell.status with bestowed := true } }
+  if (g.legalAuraTargetsOf p bestowProbe).isEmpty then
+    throw "No legal creature target for bestow (CR 702.103b)"
+  if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.bestow]))
+  let g := g.changeObject prop.spellId (.bestowed true)
+  let spell' := (g.findObject? prop.spellId).getD bestowProbe
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      chosenAltCast := some .bestow
+      bestowAnnounced := true
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.chosenAltCast (some .bestow)),
+    .proposal (.bestowAnnounced true),
+    .proposal (.altCostAnnounced true),
+    .proposal (.altCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its bestow cost ({cs.toNotation}) (CR 702.103a / 601.2b)"
+  return g.advanceProposalWindow .entry
+
 @[noinline] private def answerChooseOptionDashCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -1680,6 +1714,7 @@ namespace Game
     | .selfGraveyardAlt cs => applyGyCastSelfAlt g p prop spell cs
     | .warp cs => applyGyCastWarp g p prop spell cs
     | .blitz cs => applyGyCastBlitz g p prop spell cs
+    | .bestow cs => applyGyCastBestow g p prop spell cs
     | .jumpStart => applyGyCastJumpStart g p prop spell
     | .disturb cs =>
       match g.transformedBackFaceCardDef? spell with

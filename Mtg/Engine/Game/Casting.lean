@@ -748,7 +748,8 @@ def beholdQualityCandidates (g : Game) (p : PlayerId) (quality : CardSubtype)
 
 /-- Whether `p` can currently pay the non-mana picks, life, and opponent-life-gain
 costs of static alternative `CostSpec` `cs` (CR 118.9 / Invigorate Ruling 2449). -/
-def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec) : Bool :=
+def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec)
+    (exileGySource : Bool := false) : Bool :=
   let env : EvalEnv := { controller := p, sourceId := some spellId }
   let nonXLife : Nat :=
     cs.items.foldl (fun acc item =>
@@ -777,7 +778,7 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .sacrifice (.count .chosenX) (.filter _) | .sacrifice (.count (.const 0)) (.filter _)
       | .discard (.count .chosenX) .hand | .discard (.count (.const 0)) .hand
       | .discard (.count .chosenX) (.matching _) | .discard (.count (.const 0)) (.matching _)
-      | .exile (.count .chosenX) _ (.filter _) false | .exile (.count (.const 0)) _ (.filter _) false
+      | .exile (.count .chosenX) _ (.filter _) _ | .exile (.count (.const 0)) _ (.filter _) _
       | .removeCounters (.count .chosenX) _ (.filter _) | .removeCounters (.count (.const 0)) _ (.filter _)
       | .tapObjects (.count .chosenX) _ | .tapObjects (.count (.const 0)) _
       | .returnToHand (.count .chosenX) (.filter _) | .returnToHand (.count (.const 0)) (.filter _)
@@ -791,7 +792,7 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
     g.canPayLife p nonXLife &&
     playerCtrsOk &&
     millOk &&
-    (picks.isEmpty || g.costPicksPayable p (some spellId) picks)
+    (picks.isEmpty || g.costPicksPayable p (some spellId) picks (exileGraveyardSource := exileGySource))
 
 /-- Whether escape `CostSpec` `cs` is currently payable for `p` casting `rawFace` (`checkId`),
 allowing a sacrifice/discard additional cost on `rawFace` to supply graveyard cards
@@ -802,7 +803,7 @@ def escapeCostPayable (g : Game) (p : PlayerId) (checkId : ObjectId) (rawFace : 
     rawFace.additionalCosts.any fun ac =>
       ac.cost.items.any fun | .sacrifice .. | .discard .. => true | _ => false
   g.canPayLife p cs.payLife &&
-    (hasSacOrDiscAdditional || g.canPayStaticAltCostNonMana p checkId cs)
+    (hasSacOrDiscAdditional || g.canPayStaticAltCostNonMana p checkId cs (exileGySource := true))
 
 /-- All legal non-beam-me-up graveyard cast permissions for `p` casting `o` as `rawFace`
 (CR 601.2b / 118.9a / SPG ruling 1998): static graveyard permission (`.normalStatic`),
@@ -862,6 +863,11 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
     for cs in g.playableGraveyardBlitzCosts p o rawFace do
       if g.canPayStaticAltCostNonMana p o.id cs then
         out := out.push (.blitz cs)
+    for cs in g.playableGraveyardBestowCosts p o rawFace do
+      let bestowProbe := { o with printed := rawFace, status := { o.status with bestowed := true } }
+      if !(g.legalAuraTargetsOf p bestowProbe).isEmpty &&
+          g.canPayStaticAltCostNonMana p o.id cs (exileGySource := true) then
+        out := out.push (.bestow cs)
     if rawFace.otherFace.any (!·.isLand) then
       for cs in rawFace.disturbCosts do
         if g.canPayStaticAltCostNonMana p o.id cs then
@@ -890,7 +896,7 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
       status := { spell.status with faceDown := (face.name == "") } }
   let selfMatch :=
     (g.staticAbilities spellObj).findSome? fun
-      | .costModifier cond? .thisSpell (.alternativeCost cs) =>
+      | .costModifier cond? .thisSpell (.alternativeCost cs _) =>
         if cond?.all (EvalExpr.evalCondition g selfEnv) then some (cs, none) else none
       | _ => none
   match selfMatch with
@@ -920,7 +926,7 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
               match mod with
               | .alternativeFree =>
                 some (CostSpec.ofMana ManaCost.zero, if onceEachTurn then some o.id else none)
-              | .alternativeCost cs =>
+              | .alternativeCost cs _ =>
                 let resolvedCs : CostSpec := {
                   cs with
                   items := cs.items.map fun
@@ -1095,6 +1101,42 @@ def canCastBackFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let backObj : GameObject :=
       { o with printed := backFace, status := { o.status with transformed := true } }
     g.canCastFrontFace p backObj
+
+/-- Back-face land `CardDef` (with front face linked as `otherFace`) when `o` is a
+modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.9 / 712.11–12). -/
+def modalLandBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
+  let bc := g.baseCard o
+  if !bc.isModalDfc then none
+  else
+    match bc.otherFace with
+    | some back =>
+      if back.isLand then
+        some { back with
+          isToken := bc.isToken
+          isModalDfc := true
+          otherFace := some { bc with isToken := bc.isToken, isModalDfc := true, otherFace := none } }
+      else none
+    | none => none
+
+/-- Whether `p` may play the back-face land of modal double-faced card `o` (CR 712.9 / 712.11–12). -/
+def canPlayBackFaceLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  match g.modalLandBackFaceCardDef? o with
+  | none => false
+  | some backLand =>
+    let backObj : GameObject :=
+      { o with printed := backLand, status := { o.status with transformed := true } }
+    g.mayPlayLand p backObj
+
+/-- Whether `p` may begin to cast prototype card `o` as a prototyped spell (CR 702.160 / 719.3). -/
+def canCastPrototyped (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let bc := g.baseCard o
+  if o.status.faceDown then false
+  else
+    match bc.prototypeSpec? with
+    | none => false
+    | some (mc, pw, tw) =>
+      let protoObj : GameObject := { o with printed := bc.prototypedCardDef mc pw tw }
+      g.canCastFrontFace p protoObj
 
 /-- Synthesize the fused spell `CardDef` combining both halves of a split card
 with Fuse (`CR 702.102a–d`): combined mana cost, combined types/subtypes/colors,
@@ -1786,12 +1828,15 @@ def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef)
   let extraGen := ManaCost.ofGeneric prop.additionalGeneric
   let kExtra :=
     if prop.kicked then
-      match kwFace.kicker with
-      | some kc => kc
-      | none =>
-        match kwFace.keywords.findSome? (fun | .multikicker cs => some cs.manaCost | _ => none) with
-        | some mkc => repeatManaCost mkc prop.timesKicked
-        | none => ManaCost.empty
+      if !prop.kickedCosts.isEmpty then
+        prop.kickedCosts.foldl ManaCost.addCost ManaCost.empty
+      else
+        match kwFace.kicker with
+        | some kc => kc
+        | none =>
+          match kwFace.keywords.findSome? (fun | .multikicker cs => some cs.manaCost | _ => none) with
+          | some mkc => repeatManaCost mkc prop.timesKicked
+          | none => ManaCost.empty
     else ManaCost.empty
   let sqExtra :=
     match kwFace.keywords.findSome? (fun | .squad cs => some cs.manaCost | _ => none) with

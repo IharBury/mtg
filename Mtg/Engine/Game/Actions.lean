@@ -21,6 +21,12 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       if spec.landsAllowed then g.answerResolutionChoice p (.objects #[id])
       else g.playLand p id
     | _ => g.playLand p id
+  | .playBackFaceLand id =>
+    match g.pending with
+    | .resolutionChoice _ (.castDuringResolution spec) =>
+      if spec.landsAllowed then g.playBackFaceLandDuringResolution p id
+      else g.playBackFaceLand p id
+    | _ => g.playBackFaceLand p id
   | .tapForMana id m => g.tapForMana p id m
   | .activateManaAbility id idx mana costIds => g.activateManaAbility p id idx mana costIds
   | .payLifeForColorless amount => g.payLifeForColorlessMana p amount
@@ -40,6 +46,10 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     match g.pending with
     | .resolutionChoice _ (.castDuringResolution ..) => g.castBackFaceDuringResolution p id
     | _ => g.castSpell p id (asBackFace := true)
+  | .castPrototyped id =>
+    match g.pending with
+    | .resolutionChoice _ (.castDuringResolution ..) => g.castPrototypedDuringResolution p id
+    | _ => g.castSpell p id (asPrototyped := true)
   | .castSplitRight id => g.castSpell p id (asSplitRight := true)
   | .castFused id => g.castSpell p id (asFused := true)
   | .castWithSneak id attackerId => g.castSpell p id (sneakAttacker := some attackerId)

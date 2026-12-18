@@ -291,6 +291,20 @@ def toCardDef : NamedCardToken → CardDef
           (some (.binary .add (.cardTypeCount (.inZones .anyGraveyard .isCard)) (.const 1))))
       ]
     }
+  | .spellgorgerWeird => {
+      name := "Spellgorger Weird"
+      manaCost := ManaCost.ofGenericAndColors 2 [.red]
+      types := #[.creature]
+      subtypes := #[subtypeNamed "Weird" .elemental]
+      isToken := true
+      power := some (.fixed 2)
+      toughness := some (.fixed 2)
+      triggeredAbilities := #[{
+        word := .whenever
+        pattern := .castSpell .you (.not (.hasType .creature))
+        effect := { body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) }
+      }]
+    }
 
 end NamedCardToken
 

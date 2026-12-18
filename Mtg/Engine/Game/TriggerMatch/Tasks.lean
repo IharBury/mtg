@@ -143,6 +143,10 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause (some ans)))
     | .ext (.temptingOfferCopySpellStep sid opps idx acc cause _) =>
       some (.ext (.temptingOfferCopySpellStep sid opps idx acc cause (some ans)))
+    | .ext (.eachMayExileHandAndDrawStep order idx optIn dc cause _) =>
+      some (.ext (.eachMayExileHandAndDrawStep order idx optIn dc cause (some ans)))
+    | .ext (.revealHandOrTopStep who pred cause _ ch) =>
+      some (.ext (.revealHandOrTopStep who pred cause (some ans) ch))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -159,6 +163,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked (some ids) ctrlRem))
     | .ext (.benthicAnomalyStep opps idx picked pickingTemplate cause _) =>
       some (.ext (.benthicAnomalyStep opps idx picked pickingTemplate cause (some ids)))
+    | .ext (.revealHandOrTopStep who pred cause fh _) =>
+      some (.ext (.revealHandOrTopStep who pred cause fh (some ids)))
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -369,7 +375,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.temptingOfferDrawLoop ..))
       | some (.ext (.selectiveObliterationStep ..))
       | some (.ext (.benthicAnomalyStep ..))
-      | some (.ext (.temptingOfferCopySpellStep ..)) => true
+      | some (.ext (.temptingOfferCopySpellStep ..))
+      | some (.ext (.eachMayExileHandAndDrawStep ..))
+      | some (.ext (.revealHandOrTopStep ..)) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
@@ -436,6 +444,14 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause (some false))) }
+      | some (.ext (.eachMayExileHandAndDrawStep order idx optIn dc cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.eachMayExileHandAndDrawStep order idx optIn dc cause (some false))) }
+      | some (.ext (.revealHandOrTopStep who pred cause fh _)) =>
+        let nextFrame :=
+          if fh.isNone then .ext (.revealHandOrTopStep who pred cause (some false) none)
+          else .ext (.revealHandOrTopStep who pred cause fh (some #[]))
+        g.updateTopInterp { st with stack := st.stack.pop.push nextFrame }
       | some (.afterLibraryTopBottom oid whose topPos verb mods cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterLibraryTopBottom oid whose topPos verb mods cause (some 0)) }
       | some (.onObjectsChoice act _) =>

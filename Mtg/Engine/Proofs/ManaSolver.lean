@@ -778,6 +778,73 @@ private theorem costPickStepCands_disjoint (g : Game) (p : PlayerId)
       rw [hcont] at htapCond
       cases htapCond.2
 
+private theorem searchMinMvSubsetsGo_subset {α : Type} (cands : Array (ObjectId × Nat)) (minMv : Nat)
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (P : α → Prop)
+    (honPicked : ∀ picked acc, (∀ x ∈ picked, ∃ mv, (x, mv) ∈ cands) → P acc → P (onPicked picked acc))
+    (start curSum remSum : Nat) (picked : Array ObjectId) (acc : α)
+    (hsub : ∀ x ∈ picked, ∃ mv, (x, mv) ∈ cands) (hacc : P acc) :
+    P (searchMinMvSubsetsGo cands minMv isDone onPicked start curSum remSum picked acc) := by
+  unfold searchMinMvSubsetsGo
+  split
+  · exact hacc
+  · split
+    · exact honPicked picked acc hsub hacc
+    · split
+      · exact hacc
+      · split
+        · rename_i hstart
+          dsimp only
+          have hmem : cands[start]'hstart ∈ cands := Array.getElem_mem hstart
+          have hsub1 : ∀ x ∈ picked.push (cands[start]'hstart).1, ∃ mv, (x, mv) ∈ cands := by
+            intro x hx
+            rcases Array.mem_push.mp hx with hp | rfl
+            · exact hsub x hp
+            · exact ⟨(cands[start]'hstart).2, hmem⟩
+          have hacc1 := searchMinMvSubsetsGo_subset cands minMv isDone onPicked P honPicked
+            (start + 1) (curSum + (cands[start]'hstart).2) (remSum - (cands[start]'hstart).2)
+            (picked.push (cands[start]'hstart).1) acc hsub1 hacc
+          split
+          · exact hacc1
+          · exact searchMinMvSubsetsGo_subset cands minMv isDone onPicked P honPicked
+              (start + 1) curSum (remSum - (cands[start]'hstart).2) picked _ hsub hacc1
+        · exact hacc
+termination_by cands.size - start
+
+private theorem searchMinTypesSubsetsGo_subset {α : Type} (cands : Array (ObjectId × Array CardType)) (minTypes : Nat)
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (P : α → Prop)
+    (honPicked : ∀ picked acc, (∀ x ∈ picked, ∃ ts, (x, ts) ∈ cands) → P acc → P (onPicked picked acc))
+    (start : Nat) (seen : Array CardType) (picked : Array ObjectId) (acc : α)
+    (hsub : ∀ x ∈ picked, ∃ ts, (x, ts) ∈ cands) (hacc : P acc) :
+    P (searchMinTypesSubsetsGo cands minTypes isDone onPicked start seen picked acc) := by
+  unfold searchMinTypesSubsetsGo
+  split
+  · exact hacc
+  · split
+    · exact honPicked picked acc hsub hacc
+    · split
+      · rename_i hstart
+        dsimp only
+        have hmem : cands[start]'hstart ∈ cands := Array.getElem_mem hstart
+        split
+        · exact searchMinTypesSubsetsGo_subset cands minTypes isDone onPicked P honPicked
+            (start + 1) seen picked acc hsub hacc
+        · have hsub1 : ∀ x ∈ picked.push (cands[start]'hstart).1, ∃ ts, (x, ts) ∈ cands := by
+            intro x hx
+            rcases Array.mem_push.mp hx with hp | rfl
+            · exact hsub x hp
+            · exact ⟨(cands[start]'hstart).2, hmem⟩
+          have hacc1 := searchMinTypesSubsetsGo_subset cands minTypes isDone onPicked P honPicked
+            (start + 1) (seen ++ (cands[start]'hstart).2.filter (!seen.contains ·))
+            (picked.push (cands[start]'hstart).1) acc hsub1 hacc
+          split
+          · exact hacc1
+          · exact searchMinTypesSubsetsGo_subset cands minTypes isDone onPicked P honPicked
+              (start + 1) seen picked _ hsub hacc1
+      · exact hacc
+termination_by cands.size - start
+
 /-- Running disjointness invariant maintained across `searchDisjointPicks*`. -/
 private def DisjointPicksInv (cfg : CostPickSearchCfg)
     (used tappedIds removedIds : Array ObjectId) : Prop :=
@@ -920,13 +987,59 @@ private theorem searchDisjointPicksGo_preserves {α : Type} (g : Game) (p : Play
             exact hstep picked curAcc (fun x hx => (Array.mem_filter.mp (hsub x hx)).1) hcur
           · exact hacc
         · split
-          · exact hacc
-          · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
-            intro picked curAcc _ hsub _ hcur
-            exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
-              honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
-              (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
-              hcur
+          · rename_i minMv hmv
+            have hnotTap : (picks[idx]'hidx).isTapPick = false := by
+              cases hpick : picks[idx]'hidx with
+              | custom item =>
+                cases item <;> simp [CostPick.collectEvidenceMinMv?, hpick] at hmv
+                rfl
+            split
+            · exact hacc
+            · apply searchMinMvSubsetsGo_subset _ minMv isDone _ P
+              · intro picked curAcc hsubW hcur
+                have hsub : ∀ x ∈ picked, x ∈ costPickStepCands g p picks cfg idx hidx used tappedIds := by
+                  intro x hx
+                  obtain ⟨mv, hmem⟩ := hsubW x hx
+                  obtain ⟨cid, hcid, heq⟩ := Array.mem_map.mp hmem
+                  cases heq
+                  exact Array.mem_reverse.mp hcid
+                have hinv' := disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub
+                simp only [hnotTap, Bool.false_eq_true, ↓reduceIte] at hinv'
+                exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+                  honComplete (idx + 1) (used ++ picked) tappedIds _ _ curAcc hinv' hcur
+              · intro _ h; exact absurd h (by simp)
+              · exact hacc
+          · split
+            · rename_i minTypes hty
+              have hnotTap : (picks[idx]'hidx).isTapPick = false := by
+                cases hpick : picks[idx]'hidx with
+                | custom item =>
+                  cases item <;> simp [CostPick.distinctCardTypesMin?, hpick] at hty
+                  rfl
+              split
+              · exact hacc
+              · apply searchMinTypesSubsetsGo_subset _ minTypes isDone _ P
+                · intro picked curAcc hsubT hcur
+                  have hsub : ∀ x ∈ picked, x ∈ costPickStepCands g p picks cfg idx hidx used tappedIds := by
+                    intro x hx
+                    obtain ⟨ts, hmem⟩ := hsubT x hx
+                    obtain ⟨cid, hcid, heq⟩ := Array.mem_map.mp hmem
+                    cases heq
+                    exact hcid
+                  have hinv' := disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub
+                  simp only [hnotTap, Bool.false_eq_true, ↓reduceIte] at hinv'
+                  exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+                    honComplete (idx + 1) (used ++ picked) tappedIds _ _ curAcc hinv' hcur
+                · intro _ h; exact absurd h (by simp)
+                · exact hacc
+            · split
+              · exact hacc
+              · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
+                intro picked curAcc _ hsub _ hcur
+                exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+                  honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
+                  (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
+                  hcur
     · exact honComplete firstSlice tappedIds removedIds acc
         hinv.2.2.2.2.2.2 hinv.2.2.2.1 hinv.2.2.2.2.1 hinv.2.2.2.2.2.1 hacc
 termination_by picks.size - idx

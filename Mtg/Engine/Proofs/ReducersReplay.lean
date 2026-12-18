@@ -898,13 +898,7 @@ private theorem applyTurnBeganEvent_preserves (g : Game) (priorLimit : Nat)
 private theorem applyPhaseBeganEvent_preserves (g : Game) (phase : Phase) :
     PreservesStateInv g (applyPhaseBeganEvent g phase) := by
   unfold applyPhaseBeganEvent; dsimp only
-  split
-  · split
-    · exact PreservesStateInv.refl g
-    · split
-      · exact PreservesStateInv.refl g
-      · split <;> exact PreservesStateInv.refl g
-  · split <;> exact PreservesStateInv.refl g
+  (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g
 
 private theorem applyExtraTurnAddedEvent_preserves (g : Game) (priorLimit : Nat)
     (player : PlayerId) (rule? : Option RuleModification) :
@@ -917,19 +911,14 @@ private theorem applyTurnStepPhaseEvent_preserves (g : Game) (e : TurnEvent) :
   unfold applyTurnStepPhaseEvent
   split <;> first
     | exact PreservesStateInv.refl g
-    | (split <;> exact PreservesStateInv.refl g)
-    | (split; exact PreservesStateInv.refl g; (split <;> exact PreservesStateInv.refl g))
+    | ((try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g)
 
 private theorem applyTurnExtraAndDayNightEvent_preserves (g : Game) (e : TurnEvent) :
     PreservesStateInv g (applyTurnExtraAndDayNightEvent g e) := by
   unfold applyTurnExtraAndDayNightEvent
   split <;> first
     | exact PreservesStateInv.refl g
-    | (split <;> exact PreservesStateInv.refl g)
-    | (split; exact PreservesStateInv.refl g; (split <;> exact PreservesStateInv.refl g))
-    | (split; (split <;> first
-        | (split <;> exact PreservesStateInv.refl g)
-        | exact PreservesStateInv.refl g); exact PreservesStateInv.refl g)
+    | ((try split) <;> (try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g)
 
 private theorem applyTurnStepPhaseMiscEvent_preserves (g : Game) (e : TurnEvent) :
     PreservesStateInv g (applyTurnStepPhaseMiscEvent g e) := by

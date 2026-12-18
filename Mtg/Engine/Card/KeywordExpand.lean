@@ -899,6 +899,14 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := .moveZone (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
             { choice? := some { chooser := .player .defendingPlayer, count := .exact (.const count) } } } }] }
+  -- CR 702.86a: Annihilator X, where X is `amount` (e.g. Ulamog, the Defiler)
+  | .annihilatorX amount =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .moveZone (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+            { choice? := some { chooser := .player .defendingPlayer, count := .exact amount } } } }] }
   -- CR 702.30a: Echo [cost] (at the beginning of your upkeep, if this permanent came under your
   -- control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost).
   -- Only clear `echoUnpaid` / sacrifice if `you` still control this permanent on resolution

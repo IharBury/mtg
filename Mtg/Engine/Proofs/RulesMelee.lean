@@ -791,10 +791,11 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem_ml (g : Game) (controller : 
     (source : GameObject) (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 :=
   TriggerCombatShared.extraTriggerCopies_nonBattlefield_nonEmblem g controller source causeEv?
-    matchedPat? hnotBf hnotEmb
+    matchedPat? hnotBf hnotEmb hnotSpell
 
 /-- CR 508.3a / CR 603.2d / CR 702.121a: Because Melee IS an attack trigger
 (`GameEvent.attackersDeclared`), an attack-trigger doubler static

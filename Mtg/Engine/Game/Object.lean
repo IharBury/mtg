@@ -201,6 +201,9 @@ structure GameObject where
   /-- Normal characteristics of an adventurer card, set while the spell is on
   the stack as an Adventure (CR 716.3b). -/
   adventurerCard : Option CardDef := none
+  /-- Normal characteristics of a prototype card, set while the spell/permanent is on
+  the stack or battlefield as a prototyped object (CR 719.3b–c). Restored on leaving. -/
+  unprototypedCard : Option CardDef := none
   /-- Cards this permanent exiled that return when it leaves (CR 610.3). -/
   linkedExile : Array ObjectId := #[]
   /-- Zone a linked-exiled card returns to when the source leaves
@@ -441,6 +444,8 @@ inductive ReplacementEffectKind where
   | asEntersChooseCardName (name : String) -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardType (cardType : CardType) -- 616.1e / 614.1c / 614.12
   | asEntersChooseBasicLandType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12 (Multiversal Passage)
+  | entersWithKeywords -- 616.1e / 614.1c (Voidpouncer: enters with haste)
+  | asEntersChoosePtAndKeyword (idx : Nat) -- 616.1e / 614.1c (Corrupted Shapeshifter)
   | asEntersChooseAnchor (anchor : String) -- 616.1e / 614.1c / 614.12
   | asEntersChooseNumber (n : Int)        -- 616.1e / 614.1c / 614.12
   | entersUntapped                        -- 616.1e / 614.1c
@@ -642,6 +647,7 @@ inductive DelayedTriggerKind where
   | endStepReturn (objectId : ObjectId) (tapped : Bool := false)
       (underController : Option PlayerId := none) (tappedIfPred? : Option ObjectPred := none)
       (enterCounters : Array (CounterKind × Nat) := #[])
+      (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
   /-- Return `objectId` from exile to the battlefield at the beginning of the next end step
   unless its owner pays `cost` (Koya, Death from Above). -/
   | endStepReturnUnlessPays (objectId : ObjectId) (cost : CostSpec) (tapped : Bool := false)
@@ -687,6 +693,9 @@ inductive DelayedTriggerKind where
   | siegeDefeated (battleId : ObjectId)
   /-- Inherent Start your engines! speed-increase triggered ability (CR 702.179d). -/
   | speedIncrease (player : PlayerId)
+  /-- Devourer of Destiny (MH3): at the beginning of `owner`'s first upkeep, look at the top
+  `lookCount` cards of their library, may put `keepTopCount` back on top, exile the rest. -/
+  | devourerFirstUpkeep (owner : PlayerId) (lookCount keepTopCount : Nat)
   /-- Recurring Paradigm delayed triggered ability (CR 702.192a): at the beginning of each of
   `controller`'s precombat main phases, create a copy of `snapshot` in exile and `controller`
   may cast it without paying its mana cost. -/

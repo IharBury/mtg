@@ -276,6 +276,9 @@ inductive StaticPlayRule where
       (grantHaste : Bool := false)
       (onlyLifeLossMana : Bool := false)
       (onceLandAndOnceSpellEachTurn : Bool := false)
+      -- Restricts this graveyard/exile play permission to casting via the card's Bestow ability
+      -- (CR 702.103a, e.g. Detective's Phoenix).
+      (asBestow : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost). -/
@@ -299,6 +302,7 @@ inductive StaticPlayRule where
       (nthEachTurn? : Option Nat := none) (duringYourTurnOnly : Bool := false)
       (manaSpentPred? : Option ManaSpentPred := none)
       (gainAsYouCast : Bool := false)
+      (fromZone? : Option ZoneKind := none)
   /-- Each card matching `cardPred` in `who`'s graveyard has escape with escape cost
   equal to the card's mana cost plus `extraCost` (CR 702.138a, e.g. Underworld Breach). -/
   | grantEscape (who : PlayerFilter := .you) (cardPred : ObjectPred) (extraCost : CostSpec)
@@ -358,6 +362,10 @@ inductive StaticPlayRule where
   | cantSpendManaToCast
   /-- Any time you could mulligan and this card is in your hand, you may take `kind` action (Serum Powder, No-Regrets Egret). -/
   | mulliganAction (kind : MulliganActionKind)
+  /-- CR 103.6 / 603.7: You may reveal this card from your opening hand; if you do, at the beginning
+  of your first upkeep, look at the top `lookCount` cards of your library, put up to `keepTopCount`
+  back on top, and exile the rest (e.g. Devourer of Destiny). -/
+  | mayRevealOpeningHandUpkeepLook (lookCount : Nat := 4) (keepTopCount : Nat := 1)
   /-- Matching players may look at face-down creatures their opponents control any time (CR 708.5, e.g. Found Footage). -/
   | lookAtOpponentsFaceDown (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
@@ -468,11 +476,13 @@ deriving Inhabited, BEq, HasTextChange
 2 constructors). -/
 inductive StaticTriggerRule where
   /-- If a triggered ability of a permanent matching `sourceScope` triggers
-  (optionally caused by `causeEvent?`, and optionally also applying to emblems you own),
+  (optionally caused by `causeEvent?`, optionally also applying to emblems you own, and optionally
+  also applying to spells you control matching `includeControlledSpellsPred?`, e.g. Echoes of Eternity),
   it triggers `extra` additional time(s) (CR 603.2d). -/
   | extraTrigger (sourceScope : ObjectFilter) (extra : Nat := 1)
       (causeEvent? : Option EventPattern := none)
       (includeEmblemsOwnedByYou : Bool := false)
+      (includeControlledSpellsPred? : Option ObjectPred := none)
   /-- Permanents matching `enteringScope` entering the battlefield don't cause abilities
   to trigger (CR 603.2 / 101.2). -/
   | suppressEnteringTriggers (enteringScope : ObjectFilter)
@@ -597,8 +607,10 @@ inductive CostModification where
   | increaseGeneric (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
   | alternativeFree
-  /-- Alternative cost `cost` paid rather than the spell's mana cost (CR 118.9). -/
-  | alternativeCost (cost : CostSpec)
+  /-- Alternative cost `cost` paid rather than the spell's mana cost (CR 118.9). When `asFlash`
+  is `true`, a spell cast using this alternative cost may also be cast as though it had flash
+  (e.g. Primal Prayers). -/
+  | alternativeCost (cost : CostSpec) (asFlash : Bool := false)
   /-- Strive / per-extra-target mana cost increase: costs `cost` more for each target beyond the first (CR 601.2f, e.g. Twinflame). -/
   | increaseManaPerExtraTarget (cost : ManaCost)
 deriving Inhabited, BEq, HasTextChange
@@ -755,6 +767,7 @@ inductive NamedCardToken where
   | vorinclexMonstrousRaider
   | ebonPraetor
   | tarmogoyf
+  | spellgorgerWeird
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named non-token card created by conjure effects (MBA / MB2). -/
@@ -906,6 +919,7 @@ inductive DelayedReturnSpec where
   | atNextEndStep (tapped : Bool := false) (under : DestOwnerSpec := .owner)
       (tappedIfPred? : Option ObjectPred := none)
       (enterCounters : Array (CounterKind × ValueExpr) := #[])
+      (ifEnteredUnderYourControl? : Option (CounterKind × ValueExpr) := none)
   /-- At the beginning of the next end step, controller may pay `cost`; if they don't,
   return the exiled card to the battlefield under `under` (CR 603.7, e.g. Koya, Death from Above). -/
   | atNextEndStepUnlessPays (cost : CostSpec) (tapped : Bool := false) (under : DestOwnerSpec := .owner)
@@ -1239,6 +1253,10 @@ inductive PermanentOp where
   /-- CR 122.1: Remove all counters from the permanent or player targeted at `slot` (e.g. Mutated Cultist).
   Binds `stepMetric .countersChanged` to the total number of counters removed. -/
   | removeAllCountersFromTarget (slot : Nat := 0)
+  /-- CR 122.1: Remove `count` counters (optionally of `kind?`) from the permanent or player
+  targeted at `slot` (e.g. Etched Slith: `"remove a counter from another target permanent or opponent"`). -/
+  | removeCountersFromTarget (slot : Nat := 0) (kind? : Option CounterKind := none)
+      (count : ExprCountRange := .exact (.const 1))
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary`. -/
@@ -1577,6 +1595,13 @@ inductive PlayerOp where
   /-- Selective Obliteration: each player in APNAP order chooses a color, then exile each permanent
   unless it's colorless or it's only the color its controller chose. -/
   | selectiveObliteration
+  /-- Wheel of Potential: in APNAP order each player may choose to exile their hand and draw
+  `drawCount` cards; all opting players exile their hands simultaneously and draw `drawCount` cards,
+  binding all cards exiled this way into `stepObjects`. -/
+  | eachMayExileHandAndDraw (drawCount : ValueExpr)
+  /-- Eladamri, Korvecdal: `who` chooses either to reveal a card from their hand or the top card
+  of their library; if the revealed card matches `pred`, put it onto the battlefield under `who`'s control. -/
+  | revealHandOrTopAndPut (who : PlayerExpr) (pred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1640,6 +1665,7 @@ inductive StackOp where
       -- When set, forces every target of the copy to be this object instead of letting the copier choose new targets (e.g. Frontline Heroism).
       (fixedTarget? : Option ObjectExpr := none)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
+      (fixedTarget? : Option ObjectExpr := none)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/
   | setChosenX (objs : ObjectExpr) (value : ValueExpr)

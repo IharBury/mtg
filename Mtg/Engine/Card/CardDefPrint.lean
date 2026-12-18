@@ -309,7 +309,9 @@ partial def renderFullOracle (c : CardDef) : String :=
   let face := c.renderFaceOracle
   match c.otherFace with
   | none => face
-  | some back => face ++ "\n//\n" ++ renderFullOracle back
+  | some back =>
+    let sep := if c.isModalDfc then "\n//MDFC//\n" else "\n//\n"
+    face ++ sep ++ renderFullOracle back
 
 instance : ToOracle CardDef where
   toOracle _ c := c.renderFullOracle

@@ -147,6 +147,7 @@ inductive PostStep where
       (tapped : Bool := false) (underController : Option PlayerId := none)
       (tappedIfPred? : Option ObjectPred := none)
       (enterCounters : Array (CounterKind × Nat) := #[])
+      (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
   | finishExileUntilNextEndStepUnlessPays (controller : PlayerId) (fromId : ObjectId) (cost : CostSpec)
       (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
   | logGiftTreasureGiven (recipient : PlayerId)
@@ -567,6 +568,14 @@ inductive InterpContExt where
   target instant/sorcery spell (and choose new targets); then controller copies it `1 + accepted` times. -/
   | temptingOfferCopySpellStep (spellId : ObjectId) (opps : Array PlayerId) (idx : Nat)
       (accepted : Nat) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Wheel of Potential (MH3): ask each living player in APNAP order whether they choose to exile
+  their hand and draw `drawCount` cards; then all opting players exile their hands and draw `drawCount`. -/
+  | eachMayExileHandAndDrawStep (order : Array PlayerId) (idx : Nat) (optIn : Array PlayerId)
+      (drawCount : Nat) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Eladamri, Korvecdal (MH3): `who` chooses whether to reveal a card from hand (`accept`) or
+  the top card of their library (`decline`); if it matches `pred`, put it onto the battlefield. -/
+  | revealHandOrTopStep (who : PlayerId) (pred : ObjectPred) (cause : EventCause)
+      (fromHand? : Option Bool := none) (chosenHandIds? : Option (Array ObjectId) := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

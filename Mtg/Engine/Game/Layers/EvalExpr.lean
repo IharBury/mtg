@@ -36,6 +36,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.kicked
          | none => false)
+  | .wasKickedWith cost ref =>
+    evalObj ref fun oid =>
+      GameEvent.wasKickedWith st.events oid cost ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.kickedCosts.contains cost
+         | none => false)
   | .giftPromised ref =>
     evalObj ref fun oid =>
       GameEvent.giftPromised st.events oid ||

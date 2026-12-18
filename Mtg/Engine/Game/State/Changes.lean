@@ -68,6 +68,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .removedCleaveBrackets v => { o with status := { o.status with removedCleaveBrackets := v } }
   | .bandingGroup v => { o with status := { o.status with bandingGroup := v } }
   | .printed v => { o with printed := v }
+  | .unprototypedCard v => { o with unprototypedCard := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -167,7 +168,10 @@ namespace ProposedSpell
   | .escalateTapIds ids => { p with escalateTapIds := ids }
   | .kicked v => { p with kicked := v }
   | .kickerAnnounced v => { p with kickerAnnounced := v }
+  | .kickerNextIdx n => { p with kickerNextIdx := n }
+  | .kickedCosts cs => { p with kickedCosts := cs }
   | .timesKicked n => { p with timesKicked := n, kicked := n > 0 }
+  | .asPrototyped v => { p with asPrototyped := v }
   | .timesSquad n => { p with timesSquad := n }
   | .squadAnnounced v => { p with squadAnnounced := v }
   | _ => p
@@ -214,7 +218,7 @@ namespace ProposedSpell
   match c with
   | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
   | .optionalBeholdAnnounced _ | .escalateAnnounced _ | .escalateTapIds _
-  | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
+  | .kicked _ | .kickerAnnounced _ | .kickerNextIdx _ | .kickedCosts _ | .timesKicked _ | .asPrototyped _ | .timesSquad _
   | .squadAnnounced _ =>
     applyChangeModesCore p c
   | _ => applyChangeExtraCosts p c
@@ -382,7 +386,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
     applyChangeCostAndAlt p c
   | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
   | .optionalBeholdAnnounced _ | .escalateAnnounced _ | .escalateTapIds _
-  | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
+  | .kicked _ | .kickerAnnounced _ | .kickerNextIdx _ | .kickedCosts _ | .timesKicked _ | .asPrototyped _ | .timesSquad _
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .timesCasualty _ | .casualtyAnnounced _ | .casualtyPendingIdx _ | .casualtySacrificeIds _
   | .timesConspire _ | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _

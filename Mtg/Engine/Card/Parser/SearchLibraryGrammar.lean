@@ -411,6 +411,9 @@ private structure SearchAfterParsed where
     else if pLower after == "exile them" || pLower after == "exile it" then
       dest := .exile
       mods := { mods with linkToSource := true }
+    else if pLower after == "exile it face down" || pLower after == "exile them face down" then
+      dest := .exile
+      mods := { mods with enterFaceDown := true, linkToSource := true }
     else
       -- Parse `"put(s) <N> of them / it / them / that card / one <dest> [and one/the other <dest2>]"`
       let (putBody, parsedFirstCnt) : String × Nat :=

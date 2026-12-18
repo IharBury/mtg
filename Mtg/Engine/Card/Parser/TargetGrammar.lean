@@ -305,6 +305,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
 
   -- 4. Special non-single-object domains after `"target "` / `"another target "` / `"other target "`.
   if let some afterAnother := dropPrefixCI? afterQuant "another target " then
+    if lower afterAnother == "permanent or opponent" then
+      return some (mkSlot (.anyOf #[.object .battlefield (.otherThan .this), .player .opponent]) qCount qXBound?)
     if let some (.player pf) := parseTargetPlayerDomain? afterAnother then
       if pf.relation == .anyPlayer && pf.pred == .any then
         return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)

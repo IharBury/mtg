@@ -307,7 +307,9 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
         #[.controlledBy { relation := .anyPlayer, pred := .wasDealtDamageThisTurn true (some (.sameAs .this)) }] ++ extraPreds)
   for pfx in #[" other than this permanent and the chosen creature",
                " other than this creature and the chosen creature",
-               " other than this and the chosen creature"] do
+               " other than this and the chosen creature",
+               " other than that creature or this permanent",
+               " other than that creature or this"] do
     if let some pre := sl.dropSuffixLow? pfx then
       return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .this, .otherThan .chosenObject] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " not named " false then
@@ -524,7 +526,7 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       .hasSubtype (.literal .mountain),
       .hasSubtype (.literal .forest)
     ])
-  else if low == "{x} in its mana cost" then
+  else if low == "{x} in its mana cost" || low == "{x} in their mana cost" then
     some (.isKind .hasXInManaCost)
   else if let some objStr := sl.dropPrefixLow? "the same name as " then
     (parseSimpleObjectExpr? objStr).map (.shares .name ·)
@@ -595,6 +597,7 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.stat .manaValue .le (.objectStat .power .this))
   else if low == "mana value less than or equal to that damage" ||
       low == "mana value less than or equal to that amount" ||
+      low == "mana value less than or equal to the amount of {e} paid this way" ||
       low == "mana value that damage or less" ||
       low == "mana value that much or less" then
     some (.stat .manaValue .le .eventAmount)
@@ -602,13 +605,15 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "mana value less than that spell's mana value" then
     some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))
   else if let some rest := sl.dropPrefixLow? "mana value " then
-    match splitFirstCI? rest " or " with
-    | some (a, b) =>
-      match parseNatWord? a, parseNatWord? b with
-      | some na, some nb =>
-        some (.any #[.stat .manaValue .eq (.const (Int.ofNat na)), .stat .manaValue .eq (.const (Int.ofNat nb))])
-      | _, _ => (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
-    | none => (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
+    let items := splitTopLevelList rest
+    if items.size ≥ 2 then
+      let ns := items.filterMap fun p =>
+        let pc := cleanClause p
+        parseNatWord? ((dropPrefixCI? pc "or ").getD pc)
+      if ns.size == items.size then
+        some (.any (ns.map fun n => .stat .manaValue .eq (.const (Int.ofNat n))))
+      else (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
+    else (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
   else if let some rest := sl.dropPrefixLow? "power " then
     (parseCmpBound? rest).map fun (op, v) => .stat .power op v
   else if let some rest := sl.dropPrefixLow? "toughness " then

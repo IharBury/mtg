@@ -351,6 +351,16 @@ private def thisWaySuffixes : Array String := #[
   -- `"the top card of <who> library"` / `"the top <N> cards of <who> library"` (`Parley`, `Commander Spock`, `Reality Shift`)
   if let some topRest := sl.dropPrefixLow? "the top " then
     if !l.contains " matching " then
+      if let some halfRest := dropPrefixCI? topRest "half of " then
+        let (libRaw, isUp) : String × Bool :=
+          match (dropSuffixCI? halfRest ", rounded up").orElse (fun _ => dropSuffixCI? halfRest " rounded up") with
+          | some pre => (pre, true)
+          | none =>
+            ((dropSuffixCI? halfRest ", rounded down").orElse (fun _ => dropSuffixCI? halfRest " rounded down") |>.getD halfRest, false)
+        if let some whoRaw := dropSuffixCI? libRaw " library" then
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            let halfCnt : ValueExpr := .binary (if isUp then .divCeil else .divFloor) (.playerMetric .librarySize who) (.const 2)
+            return some (.topOfLibrary who halfCnt, ctx1)
       if let some libStr := dropPrefixCI? topRest "card of " then
         let whoRaw := (dropSuffixCI? libStr " library").getD libStr
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
@@ -424,7 +434,9 @@ private def thisWaySuffixes : Array String := #[
     return some (expr, ctx)
   if l == "the exiled cards that weren't cast this way" || l == "cards exiled this way" ||
       l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" ||
-      l == "creature exiled this way" || l == "creatures exiled this way" then
+      l == "creature exiled this way" || l == "creatures exiled this way" ||
+      l == "each creature that had a +1/+1 counter put on it this way" ||
+      l == "creatures that had a +1/+1 counter put on them this way" then
     return some (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩), ctx)
   if let some preWay := thisWaySuffixes.findSome? sl.dropSuffixLow? then
     if let some np := parseNounPhrase preWay then

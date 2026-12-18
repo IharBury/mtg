@@ -641,6 +641,9 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
     if wt.ability.onceEachTurn && g.loggedTriggeredThisTurn wt.source.id wt.ability then g
     else if wt.ability.onceEver && g.loggedTriggeredEver wt.source.id wt.ability then g
     else if wt.ability.optionalOnceEachTurn && g.optionalOnceUsedThisTurn wt.source.id then g
+    else if (match wt.ability.limit with
+      | .timesEachTurn n => decide (g.loggedTriggeredCountThisTurn wt.source.id wt.ability ≥ n)
+      | _ => false) then g
     else if !g.triggerConditionHolds wt.controller wt.ability wt.cause (some wt.source)
         (causeController := wt.causeController) then g
     else
@@ -657,7 +660,11 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
           match g.findLiveSourceObject? wt.source.id with
           | some cur => g.snapshot cur
           | none => (g.lastKnownBefore? wt.source.id).getD (g.snapshot wt.source)
-      let copies := g.extraTriggerCopies wt.controller wt.source + 1
+      let copies0 := g.extraTriggerCopies wt.controller wt.source + 1
+      let copies :=
+        match wt.ability.limit with
+        | .timesEachTurn n => min copies0 (n - g.loggedTriggeredCountThisTurn wt.source.id wt.ability)
+        | _ => copies0
       Id.run do
         let mut g := g
         for _ in [0:copies] do

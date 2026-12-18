@@ -865,7 +865,7 @@ theorem expandedKeywordTriggers_toxic_map (ns : Array Nat) :
         | .evoke _ | .champion _ | .echo _ | .partnerWith _
         | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
         | .firebendingX _
-        | .counted .annihilator _ | .counted .graft _ | .counted .modular _
+        | .counted .annihilator _ | .annihilatorX _ | .counted .graft _ | .counted .modular _
         | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
         | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
         | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _

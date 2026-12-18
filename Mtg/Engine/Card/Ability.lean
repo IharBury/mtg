@@ -81,6 +81,12 @@ inductive StaticReplacementSpec where
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)
+  /-- CR 614.1c: This permanent enters with `keywords` indefinitely (e.g. Voidpouncer kicked
+  entering with haste). -/
+  | entersWithKeywords (keywords : Array KeywordAbility)
+  /-- CR 614.1c: As this permanent enters, it becomes controller's choice of one of `options`
+  `(basePower, baseToughness, grantedKeyword)` indefinitely (e.g. Corrupted Shapeshifter). -/
+  | asEntersChoosePtAndKeyword (options : Array (Int × Int × KeywordAbility))
   | entersWithDesignation (tag : PermanentDesignationTag)
   | asEntersChoose (kind : AsEntersChoiceKind)
   /-- CR 701.27 / 614.1c: As this permanent transforms into this face, make `kind` choice (e.g. Shinryu). -/

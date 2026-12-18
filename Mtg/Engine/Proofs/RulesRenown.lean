@@ -1406,10 +1406,11 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem_rn (g : Game) (controller : 
     (source : GameObject) (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 :=
   TriggerCombatShared.extraTriggerCopies_nonBattlefield_nonEmblem g controller source
-    causeEv? matchedPat? hnotBf hnotEmb
+    causeEv? matchedPat? hnotBf hnotEmb hnotSpell
 
 /-- CR 508.3a / CR 603.2d / CR 702.112a: An attack-trigger-only doubler static contributes `0`
 extra trigger copies when the triggering event is combat damage (`GameEvent.damagedPlayer ... true`). -/

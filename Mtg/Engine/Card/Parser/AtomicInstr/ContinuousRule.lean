@@ -171,6 +171,16 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
         | none => (parseValueWithCtx ctx amtStr).getD (.const 1)
       return some (.installEffect (.applyRule .untilEndOfTurn (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric amt) false)), false, ctx)
+  let (slCore, durTrail?) := peelTrailingDuration sl.orig (some ctx)
+  if let some dur := durTrail? then
+    let cSl := LowerSlice.of slCore
+    if let some (spellPart, costPart) := cSl.splitFirstLow? " spells you cast cost " then
+      if let some amtStr := dropSuffixCI? costPart " less to cast" then
+        let pred := parseSpellRulePred spellPart
+        let amt := match parseManaCost? amtStr with
+          | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
+          | none => (parseValueWithCtx ctx amtStr).getD (.const 1)
+        return some (.installEffect (.applyRule dur (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric amt) false)), false, ctx)
   return none
 
 /-- Lead-word handlers for `"for"` (`"For as long as ..., ..."`) and `"until"` (`"Until <dur>, ..."`). -/

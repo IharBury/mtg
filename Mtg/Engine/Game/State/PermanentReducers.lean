@@ -86,9 +86,11 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
           match o.printed.otherFace with
           | some face =>
             let keepToken := o.printed.isToken
+            let keepModal := o.printed.isModalDfc
             { face with
               isToken := keepToken
-              otherFace := some { o.printed with isToken := keepToken, otherFace := none } }
+              isModalDfc := keepModal
+              otherFace := some { o.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
           | none => o.printed
         else o.printed
       let newTc := if didFlip then o.transformCount + 1 else o.transformCount

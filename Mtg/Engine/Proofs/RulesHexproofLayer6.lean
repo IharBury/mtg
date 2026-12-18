@@ -747,6 +747,8 @@ theorem qualityFilter_beq_self_nonPred (q : QualityFilter)
   | objectPred p => exact absurd rfl (hnp p)
   | multicolored => rfl
   | eachOfItsColors => rfl
+  | allColors => rfl
+  | activatedOrTriggeredAbilities => rfl
 
 /-- CR 702.11h: Adding any `"hexproof from [quality]"` variant that is already contained in `ks`
 is a no-op. -/

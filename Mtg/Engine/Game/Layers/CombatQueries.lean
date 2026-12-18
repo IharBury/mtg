@@ -81,6 +81,12 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
   | .opponents =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     srcCtrl != youP && !g.areTeammates youP srcCtrl
+  | .spellsAndPermanentsCastThisTurn =>
+    if src.zone == .stack then
+      src.abilityEffect.isNone && src.triggeredAbility.isNone
+    else if src.isOnBattlefield then
+      !src.printed.isToken && GameEvent.wasCastThisTurn g.events g.turnNumber src.id
+    else false
 
 /-- Protection from the source's colors, card type, subtype, quality, or everything
 (CR 702.16 / 613.1c–f). -/
@@ -161,6 +167,9 @@ def matchesQualityFilter (g : Game) (holder src : GameObject) (q : QualityFilter
     let holderCols := g.colors holder
     let srcCols := g.colors src
     Color.all.any fun c => holderCols.contains c && srcCols.contains c
+  | .allColors => !(g.colors src).isColorless
+  | .activatedOrTriggeredAbilities =>
+    src.zone == .stack && (src.abilityEffect.isSome || src.triggeredAbility.isSome)
 
 /-- Whether permanent `o` has unconditional hexproof or hexproof from `src?`
 (CR 702.11b,d / 613.1c–f). -/
@@ -762,10 +771,24 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _ fromZone?) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
               let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
-              if turnOk && manaOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              let zoneOk := fromZone?.all fun zk =>
+                spell.zone.kind == zk ||
+                  (spell.zone == .stack &&
+                    (g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.original.zone.kind == zk) ||
+                      (!spell.isCopy && !GameEvent.isUncastStackCopy g.events spell.id &&
+                        g.events.any fun e =>
+                          match e.change with
+                          | .rules (.cast (.spellCast s _ fromZ)) =>
+                            s.id == some spell.id && fromZ.kind == zk
+                          | .rules (.cast (.proposed obj _ fromZ _)) =>
+                            obj == spell.id && fromZ.kind == zk
+                          | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
+                            after.id == some spell.id && fromZ.kind == zk
+                          | _ => false)))
+              if turnOk && manaOk && zoneOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
                 let nthOk :=
                   match nthEachTurn? with
@@ -818,10 +841,24 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast fromZone?) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
               let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
-              if turnOk && manaOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              let zoneOk := fromZone?.all fun zk =>
+                spell.zone.kind == zk ||
+                  (spell.zone == .stack &&
+                    (g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.original.zone.kind == zk) ||
+                      (!spell.isCopy && !GameEvent.isUncastStackCopy g.events spell.id &&
+                        g.events.any fun e =>
+                          match e.change with
+                          | .rules (.cast (.spellCast s _ fromZ)) =>
+                            s.id == some spell.id && fromZ.kind == zk
+                          | .rules (.cast (.proposed obj _ fromZ _)) =>
+                            obj == spell.id && fromZ.kind == zk
+                          | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
+                            after.id == some spell.id && fromZ.kind == zk
+                          | _ => false)))
+              if turnOk && manaOk && zoneOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
                 let nthOk :=
                   match nthEachTurn? with

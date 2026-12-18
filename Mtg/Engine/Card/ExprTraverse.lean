@@ -118,7 +118,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
   else
     match cp with
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
-    | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
+    | .wasKicked _ | .wasKickedWith _ _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
     | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .cleaveBracketRemoved _ _

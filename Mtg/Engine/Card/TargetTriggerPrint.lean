@@ -249,6 +249,10 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
     | .player { relation := .anyPlayer, pred := .not (.matchesExpr (.triggerPlayer .actor)) } =>
       if slot.count == CountRange.exact 1 then "another target player"
       else s!"{qPfx} other target {if plural then "players" else "player"}"
+    | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.otherThan .this), .player { relation := .opponent, pred := .any }] =>
+      if slot.count == CountRange.exact 1 then "another target permanent or opponent"
+      else if qPfx.isEmpty then "other target permanents or opponents"
+      else s!"{qPfx} other target permanents or opponents"
     | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.all #[.otherThan .this, .hasType .creature]), .object { zones := #[.stack], owner := .any } (.isKind .spell)] =>
       let noun := if plural then "creatures or spells" else "creature or spell"
       if slot.count == CountRange.exact 1 then s!"another target {noun}"
@@ -1219,6 +1223,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     "you set a non-ongoing scheme in motion"
   | .setSchemeInMotion false false =>
     "you set a scheme in motion"
+  | .getPlayerCounters who kind =>
+    let w := playerClause ctx who
+    let v := pluralVerb who "gets" "get"
+    let kS := if kind == .energy then "{E}" else s!"{kind.oracleName} counters"
+    s!"{w} {v} one or more {kS}"
   | _ => ""
 
 /-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
@@ -1252,7 +1261,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.saddlesOrCrews ..) | pat@(.exploits ..)
   | pat@(.attacksInBand ..) | pat@(.paysTax ..) | pat@(.playLandOrCastSpell ..)
   | pat@(.gainCardAdvantage ..) | pat@(.enchantedZoneCardMove)
-  | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..) =>
+  | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..)
+  | pat@(.getPlayerCounters ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"
@@ -1305,6 +1315,12 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>
       s!"{playerClause ctx who} scry or surveil"
+    | .castSpell who (.sameAs .this) none none false none none none none false none false false false,
+      .discard who' (.sameAs .this) true =>
+      if who == who' then
+        s!"{playerClause ctx who} {pluralVerb who "casts or cycles" "cast or cycle"} {ctx.selfRef}"
+      else
+        s!"{renderCastActivateClause ctx grouping a} or {renderStepAndPlayerClause ctx b}"
     | a@(.castSpell who sp none none false none none none none false none false false false),
       b@(.copySpell who' sp') =>
       if who == who' && sp == sp' then

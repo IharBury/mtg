@@ -53,6 +53,9 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("your second main phase", .stepBegins .postcombatMain (.player .you)),
     ("your postcombat main phase", .stepBegins .postcombatMain (.player .you)),
     ("each of your postcombat main phases", .stepBegins .postcombatMain (.player .you)),
+    ("each of enchanted player's postcombat main phases", .stepBegins .postcombatMain .enchantedPlayer),
+    ("enchanted player's postcombat main phase", .stepBegins .postcombatMain .enchantedPlayer),
+    ("enchanted player's second main phase", .stepBegins .postcombatMain .enchantedPlayer),
     ("each of your main phases", .or (.stepBegins .precombatMain (.player .you)) (.stepBegins .postcombatMain (.player .you))),
     ("each second main phase", .stepBegins .postcombatMain (.player .any)),
     ("combat on your turn", .stepYourBeginCombat),
@@ -1124,10 +1127,22 @@ def parseTriggerClauses (raw : String) (cardName : String := "") : Array ParsedT
       (cleanClause pre, .onceEachTurn)
     else if let some pre := slC.dropSuffixLow? " this ability triggers only once each turn" then
       (cleanClause pre, .onceEachTurn)
+    else if let some pre := slC.dropSuffixLow? " this ability triggers only twice each turn." then
+      (cleanClause pre, .timesEachTurn 2)
+    else if let some pre := slC.dropSuffixLow? " this ability triggers only twice each turn" then
+      (cleanClause pre, .timesEachTurn 2)
     else if let some pre := slC.dropSuffixLow? " this ability triggers only once." then
       (cleanClause pre, .once)
     else if let some pre := slC.dropSuffixLow? " this ability triggers only once" then
       (cleanClause pre, .once)
+    else if let some (pre, tail) := slC.splitLastLow? " this ability triggers only " false then
+      let tClean := stripTrailingPeriod tail
+      match dropSuffixCI? tClean " times each turn" with
+      | some nStr =>
+        match parseNatWord? nStr with
+        | some n => (cleanClause pre, .timesEachTurn n)
+        | none => (s, .unlimited)
+      | none => (s, .unlimited)
     else if let some pre := slC.dropSuffixLow? " do this only once each turn." then
       (cleanClause pre, .optionalOnceEachTurn)
     else if let some pre := slC.dropSuffixLow? " do this only once each turn" then

@@ -227,9 +227,9 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
     if !(allFood || allGy) then
       throw "To forage, exile three cards from your graveyard or sacrifice a Food (CR 701.61a)"
   else
-    let countOk := if pick.isOneOrMore then ids.size ≥ 1 else ids.size == pick.count
+    let countOk := if pick.isVariableCount then ids.size ≥ 1 else ids.size == pick.count
     if !countOk || ids.toList.eraseDups.length != ids.size then
-      throw s!"Choose {if pick.isOneOrMore then "one or more" else toString pick.count} to {pick.phrase}"
+      throw s!"Choose {if pick.isVariableCount then "one or more" else toString pick.count} to {pick.phrase}"
     for id in ids do
       let some o := g.findObject? id | throw "no such object"
       if !g.costPickAllows p sourceId pick o
@@ -238,6 +238,17 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
           (discardOrExileHandSource := discardOrExileHandSource)
           (exileGraveyardSource := exileGraveyardSource) then
         throw s!"{g.name o} can't be used to {pick.phrase}"
+    if let some minMv := pick.collectEvidenceMinMv? then
+      let totalMv := ids.foldl (fun s id => s + ((g.findObject? id).map g.objectManaValue).getD 0) 0
+      if totalMv < minMv then
+        throw s!"Collect evidence {minMv} requires cards with total mana value {minMv} or greater (got {totalMv}; CR 701.59a)"
+    if let some minTypes := pick.distinctCardTypesMin? then
+      let distinctTys := ids.foldl (fun acc id =>
+        match g.findObject? id with
+        | some o => (g.types o).foldl (fun a ty => if a.contains ty then a else a.push ty) acc
+        | none => acc) #[]
+      if distinctTys.size < minTypes then
+        throw s!"Choose cards with at least {minTypes} distinct card types among them (got {distinctTys.size})"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then

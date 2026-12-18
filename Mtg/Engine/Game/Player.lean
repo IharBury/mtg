@@ -143,6 +143,8 @@ structure StartConfig where
 inductive Action where
   | pass
   | playLand (id : ObjectId)
+  /-- Play the land back face of this modal double-faced card (CR 712.9 / 712.11–12). -/
+  | playBackFaceLand (id : ObjectId)
   | tapForMana (id : ObjectId) (mana : ManaType)
   /-- Activate mana ability `idx` of `id` (CR 605.3), adding exactly `mana`
   and paying costs that need chosen objects with `costIds`, in order. -/
@@ -157,6 +159,9 @@ inductive Action where
   | castOmen (id : ObjectId)
   /-- Cast the back face of this modal double-faced card (CR 712.8b). -/
   | castBackFace (id : ObjectId)
+  /-- Cast this prototype card as a prototyped spell using its alternative prototype
+  mana cost, color, and power/toughness (CR 702.160 / 719.3). -/
+  | castPrototyped (id : ObjectId)
   /-- Cast the right half of this split card (CR 709.3a). -/
   | castSplitRight (id : ObjectId)
   /-- Cast both halves of this split card with fuse from hand (CR 702.102a). -/

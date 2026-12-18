@@ -287,7 +287,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               g.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
                 s!"{g.playerName copier} may choose new targets for the copies"
           (g1, none)
-  | .chooseNewTargets objsExpr optional =>
+  | .chooseNewTargets objsExpr optional none =>
     let g1 :=
       if !g.stillInGame ctx.controller then g
       else
@@ -322,6 +322,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                 msg
           else g
     (g1, none)
+  | .chooseNewTargets _ _ (some _) => (g, none)
   | .mayCastOrPlay objsExpr permSpec =>
     let g1 := Id.run do
       let ids0 := resolveObjectIds g env objsExpr
@@ -703,6 +704,36 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
           else
             (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause nonlegendary enterMods? grantKeywordsToBoth, none, #[])
         else (g, none, #[])
+  | .chooseNewTargets objsExpr optional (some ftExpr) =>
+    if !g.stillInGame ctx.controller then (g, none, #[])
+    else
+      match (resolveLiveObjects g env ftExpr)[0]? with
+      | none => (g, none, #[])
+      | some fixedPerm =>
+        if !fixedPerm.isOnBattlefield then (g, none, #[])
+        else
+          let eligibleSpells := (resolveLiveObjects g env objsExpr).filter fun sp =>
+            sp.zone == .stack &&
+              match g.stackEntry? sp.id with
+              | some se => !se.targets.isEmpty && g.canRetargetSpellToPermanent se sp fixedPerm
+              | none => false
+          if eligibleSpells.isEmpty then (g, none, #[])
+          else if optional then
+            let spName := (eligibleSpells[0]?.map g.name).getD "the spell"
+            let g1 := g.beginResolutionChoice ctx.controller
+              (.chooseBool s!"change the target of {spName} to {g.name fixedPerm}, or decline"
+                (defaultAns := .acceptForAgent) (kind := .interp))
+              s!"{g.playerName ctx.controller} may change the target of {spName} to {g.name fixedPerm}"
+            (g1, none, #[.onBoolChoice (.stack (.chooseNewTargets objsExpr false (some ftExpr))) .noop])
+          else
+            let g1 := eligibleSpells.foldl (fun acc sp =>
+              match acc.stackEntry? sp.id with
+              | some se =>
+                let newTgts := Array.replicate se.targets.size (.permanent fixedPerm.id)
+                (acc.setStackEntryTargets sp.id newTgts se.dividedDamage).logMsg
+                  s!"{acc.playerName ctx.controller} changes the target of {acc.name sp} to {acc.name fixedPerm}"
+              | none => acc) g
+            (g1, some { objects := eligibleSpells.map (·.id), succeeded := true }, #[])
   | .temptingOfferCopySpell tgtExpr =>
     -- Tempt with Mayhem (M3C): starting with the next opponent in APNAP order, each opponent
     -- may copy target instant/sorcery spell; then controller copies it 1 + accepted times.

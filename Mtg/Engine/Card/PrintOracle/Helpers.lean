@@ -555,7 +555,7 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
         let xformS := if mods.enterTransformed then " transformed" else ""
         s!", then return it {printDestZone ctx targets (.battlefield u)}{tapAtk}{xformS}"
-      | .atNextEndStep tap u tappedIf? enterCounters =>
+      | .atNextEndStep tap u tappedIf? enterCounters ifCtrl? =>
         let ctrS :=
           if enterCounters.isEmpty then ""
           else
@@ -569,7 +569,14 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
             let pS := toOracleStr p { ctx with plural := false, capitalize := false }
             s!". If {indefinite pS} {pS} enters this way, it enters tapped"
           | none => ""
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{ctrS} at the beginning of the next end step{tifS}"
+        let ctrlS := match ifCtrl? with
+          | some (k, v) =>
+            let kS := match printCountInt v with
+              | some n => k.countersPhrase n
+              | none => s!"{printVal ctx v} {k.oracleName} counters"
+            s!". If it entered under your control, put {kS} on {ctx.selfRef}"
+          | none => ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{ctrS} at the beginning of the next end step{tifS}{ctrlS}"
       | .atNextEndStepUnlessPays cs tap u =>
         s!". At the beginning of the next end step, you may pay {cs.toNotation}. If you don't, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
       | .returnThenExileAtEndStep tap u =>
@@ -1506,6 +1513,8 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} then shuffle and put that card on top{untapS}{condDestS}"
   else if spec.alsoPutToDest?.isSome then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}. Put both cards {destS}{sfx}{shufS}{untapS}"
+  else if spec.dest == .exile && spec.mods.linkToSource && spec.mods.enterFaceDown && secondS.isEmpty && altS.isEmpty then
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} exile {pronWord} face down{shufS}{untapS}"
   else if spec.dest == .exile && !spec.mods.linkToSource && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
     let exObj := if isSingle && spec.secondFilter?.isNone && spec.extraFilters.isEmpty then "that card" else "those cards"
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} exile {exObj}{shufS}{untapS}"

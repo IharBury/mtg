@@ -278,7 +278,8 @@ theorem id_mapStaticCombatRule (r : StaticCombatRule) :
 theorem id_mapStaticTriggerRule (r : StaticTriggerRule) :
     ({} : AstTransform).mapStaticTriggerRule r = r := by
   cases r <;> simp [mapStaticTriggerRule, ExprTransform.id_mapObjectFilter,
-    option_map_id_of ExprTransform.id_mapEventPattern]
+    option_map_id_of ExprTransform.id_mapEventPattern,
+    option_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapStaticGameRule (r : StaticGameRule) :
     ({} : AstTransform).mapStaticGameRule r = r := by
@@ -346,6 +347,8 @@ theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
   cases d <;> simp [mapDelayedReturnSpec, id_mapDestOwnerSpec, id_mapDestZoneSpec, id_mapCostSpec,
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred,
     array_map_id_of (f := fun (p : CounterKind × ValueExpr) => (p.1, ({} : ExprTransform).mapValueExpr p.2))
+      (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapValueExpr]),
+    option_map_id_of (f := fun (p : CounterKind × ValueExpr) => (p.1, ({} : ExprTransform).mapValueExpr p.2))
       (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapValueExpr])]
 
 theorem id_mapExprCountRange (c : ExprCountRange) :
@@ -411,7 +414,7 @@ theorem id_mapCounterModifyMode (m : CounterModifyMode) :
 
 theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentOp op = op := by
   cases op <;> simp only [mapPermanentOp, ExprTransform.id_mapObjectExpr,
-    option_map_id_of id_mapMoveChoiceSpec, id_mapCounterModifyMode,
+    option_map_id_of id_mapMoveChoiceSpec, id_mapCounterModifyMode, id_mapExprCountRange,
     ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapDurationExpr,
     ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapValueExpr, id_mapCostSpec,
@@ -501,7 +504,10 @@ private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
     ExprTransform.id_mapPlayerFilter, option_map_id_of ExprTransform.id_mapPlayerFilter,
     option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapObjectPred,
-    ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr]
+    ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr,
+    array_map_id_of id_mapKeywordAbility,
+    array_map_id_of (f := fun (x : Int × Int × KeywordAbility) => (x.1, x.2.1, ({} : AstTransform).mapKeywordAbility x.2.2))
+      (fun ⟨_, _, _⟩ => by simp [id_mapKeywordAbility])]
 
 private theorem id_mapInstructionLeaf (instr : Instruction) :
     ({} : AstTransform).mapInstructionLeaf instr = instr := by

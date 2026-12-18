@@ -92,6 +92,9 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
     let noun := renderCostPredNoun pred true isCard ctx
     let colStr := match col? with | some c => s!"{c.englishName} " | none => ""
     s!"any number of {noun} with {ToOracle.toOracle { ctx with capitalize := false } n} or more {colStr}mana symbols among their mana costs"
+  | .distinctCardTypesAtLeast n =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"any number of {noun} with {englishNumber n} or more card types among them"
 
 private def renderCounterCount (cnt : CostCountSpec) (kind? : Option CounterKind) : String :=
   match cnt, kind? with
@@ -152,7 +155,12 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
           if zones.zones == #[.graveyard] then " from your graveyard"
           else if zones.zones == #[.hand] then " from your hand"
           else ""
-        s!"exile {renderCountedNoun cnt pred (zones.zones != #[.battlefield]) ctx}{fromClause}"
+        match cnt with
+        | .distinctCardTypesAtLeast n =>
+          let noun := renderCostPredNoun pred true (zones.zones != #[.battlefield]) ctx
+          s!"exile any number of {noun}{fromClause} with {englishNumber n} or more card types among them"
+        | _ =>
+          s!"exile {renderCountedNoun cnt pred (zones.zones != #[.battlefield]) ctx}{fromClause}"
     | .removeCounters cnt kind? .self =>
       s!"remove {renderCounterCount cnt kind?} from this"
     | .removeCounters cnt kind? .grantor =>
@@ -626,6 +634,8 @@ def toOraclePhrase (ctx : PrintCtx) : QualityFilter → String
   | .objectPred p => ToOracle.toOracle { ctx with capitalize := false } p
   | .multicolored => "multicolored"
   | .eachOfItsColors => "each of its colors"
+  | .allColors => "each color"
+  | .activatedOrTriggeredAbilities => "activated and triggered abilities"
 
 instance : ToOracle QualityFilter := ⟨toOraclePhrase⟩
 
@@ -649,6 +659,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .notInCommanderIdentity => "each color that's not in your commander's color identity"
   | .opponents => "each of your opponents"
   | .colorOrColorlessFromStep _ => "the chosen color or colorless"
+  | .spellsAndPermanentsCastThisTurn => "spells and from permanents that were cast this turn"
   | .any => ""
 
 instance : ToOracle ProtectionQuality := ⟨toOraclePhrase⟩
@@ -809,6 +820,9 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .counted kind n => s!"{kind.oracleName} {n}"
     | .firebendingX amt => s!"firebending X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
     | .mobilizeX amt => s!"mobilize X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
+    | .annihilatorX amt => s!"annihilator X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
+    | .prototype mc p t =>
+      s!"prototype {mc} — {p}/{t}"
     | .levelUp cost => formatCostKeyword "level up" cost
     | .scavenge cost => formatCostKeyword "scavenge" cost
     | .offspring cost => formatCostKeyword "offspring" cost

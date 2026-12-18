@@ -917,6 +917,8 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
   g.withSourceOnBattlefield sourceId fun g o =>
     if o.meldCards.isSome then
       g.logMsg s!"{g.name o} is a melded permanent and can't transform (CR 713.1c)"
+    else if o.printed.isModalDfc then
+      g.logMsg s!"{g.name o} is a modal double-faced permanent and can't transform (CR 701.27c / 712.9)"
     else if g.cantTransformFull o then
       g.logMsg s!"{g.name o} can't transform"
     else if o.status.faceDown then

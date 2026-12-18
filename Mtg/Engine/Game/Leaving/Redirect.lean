@@ -203,7 +203,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (kind : BoolChoiceKind) (sourceId : Option ObjectId) (guard : BoolChoiceGuard) :
     Game × Pending :=
   match kind with
-  | .beginOnBattlefield cards =>
+  | .beginOnBattlefield cards | .revealOpeningHandUpkeepLook cards _ _ =>
     let liveCards := cards.filter fun id =>
       (g.findObject? id).any fun o => g.stillInGame o.owner && o.zone == .hand o.owner
     match liveCards[0]?.bind g.findObject? with
@@ -211,13 +211,20 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (clearPendingAndLocal g (if q == p then clearProp else #[]), .none)
     | some firstObj =>
       let nextOwner := firstObj.owner
+      let (nextPrompt, nextKind, nextLog) :=
+        match g.openingRevealUpkeepSpec? firstObj with
+        | some (lc, kc) =>
+          (s!"may reveal {g.name firstObj} from your opening hand (accept), or decline",
+           BoolChoiceKind.revealOpeningHandUpkeepLook liveCards lc kc,
+           s!"{g.playerName nextOwner} may reveal {g.name firstObj} from their opening hand")
+        | none =>
+          (s!"may begin the game with {g.name firstObj} on the battlefield (accept), or decline",
+           BoolChoiceKind.beginOnBattlefield liveCards,
+           s!"{g.playerName nextOwner} may begin the game with {g.name firstObj} on the battlefield")
       let nextChoice :=
-        ResolutionChoice.chooseBool
-          s!"may begin the game with {g.name firstObj} on the battlefield (accept), or decline"
-          cost? maxTimes defaultAns (.beginOnBattlefield liveCards) sourceId guard
+        ResolutionChoice.chooseBool nextPrompt cost? maxTimes defaultAns nextKind sourceId guard
       if q == p then
-        let g := (if clearProp.isEmpty then g else g.changes clearProp).logMsg
-          s!"{g.playerName nextOwner} may begin the game with {g.name firstObj} on the battlefield"
+        let g := (if clearProp.isEmpty then g else g.changes clearProp).logMsg nextLog
         (g, .resolutionChoice nextOwner nextChoice)
       else if liveCards != cards then
         (g, .resolutionChoice nextOwner nextChoice)

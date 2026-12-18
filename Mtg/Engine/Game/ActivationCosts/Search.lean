@@ -59,6 +59,47 @@ def searchCombinations {α : Type} (cands : Array ObjectId) (k : Nat)
     (onPicked : Array ObjectId → α → α) : α :=
   searchCombinationsGo cands isDone onPicked 0 k #[] init
 
+/-- Structural helper for Collect Evidence (`CostCountSpec.totalManaValueAtLeast`):
+find subsets of `cands` whose mana values sum to at least `minMv`, stopping a branch
+as soon as `curSum ≥ minMv` (no redundant cards). -/
+def searchMinMvSubsetsGo {α : Type} (cands : Array (ObjectId × Nat)) (minMv : Nat)
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (start curSum remSum : Nat) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if curSum ≥ minMv then onPicked picked acc
+  else if curSum + remSum < minMv then acc
+  else if hstart : start < cands.size then
+    let (cid, mv) := cands[start]'hstart
+    let nextRem := remSum - mv
+    let acc1 := searchMinMvSubsetsGo cands minMv isDone onPicked
+      (start + 1) (curSum + mv) nextRem (picked.push cid) acc
+    if isDone acc1 then acc1
+    else searchMinMvSubsetsGo cands minMv isDone onPicked
+      (start + 1) curSum nextRem picked acc1
+  else acc
+termination_by cands.size - start
+
+/-- Structural helper for distinct-card-types exile (`CostCountSpec.distinctCardTypesAtLeast`):
+find subsets of `cands` whose combined card types reach at least `minTypes`, branching only
+on candidates that contribute at least one new card type. -/
+def searchMinTypesSubsetsGo {α : Type} (cands : Array (ObjectId × Array CardType)) (minTypes : Nat)
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (start : Nat) (seen : Array CardType) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if seen.size ≥ minTypes then onPicked picked acc
+  else if hstart : start < cands.size then
+    let (cid, tys) := cands[start]'hstart
+    let newTys := tys.filter (!seen.contains ·)
+    if newTys.isEmpty then
+      searchMinTypesSubsetsGo cands minTypes isDone onPicked (start + 1) seen picked acc
+    else
+      let acc1 := searchMinTypesSubsetsGo cands minTypes isDone onPicked
+        (start + 1) (seen ++ newTys) (picked.push cid) acc
+      if isDone acc1 then acc1
+      else searchMinTypesSubsetsGo cands minTypes isDone onPicked (start + 1) seen picked acc1
+  else acc
+termination_by cands.size - start
+
 /-- Configuration for unified disjoint `CostPick` backtracking (`Game.searchDisjointPicks`). -/
 structure CostPickSearchCfg where
   sourceId : Option ObjectId := none
@@ -134,7 +175,32 @@ def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
       if isDone acc1 || gyCands.size < 3 then acc1
       else searchCombinations gyCands 3 acc1 isDone stepPicked
     | _ =>
-      if cands.size < pick.count then acc
+      if let some minMv := pick.collectEvidenceMinMv? then
+        let weighted := cands.reverse.map fun cid =>
+          (cid, (g.findObject? cid).map g.objectManaValue |>.getD 0)
+        let totalMv := weighted.foldl (fun s (_, mv) => s + mv) 0
+        if totalMv < minMv then acc
+        else
+          searchMinMvSubsetsGo weighted minMv isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
+            0 0 totalMv #[] acc
+      else if let some minTypes := pick.distinctCardTypesMin? then
+        let typed := cands.map fun cid =>
+          (cid, (g.findObject? cid).map g.types |>.getD #[])
+        let unionTys := typed.foldl (fun accTys (_, ts) =>
+          ts.foldl (fun a t => if a.contains t then a else a.push t) accTys) #[]
+        if unionTys.size < minTypes then acc
+        else
+          searchMinTypesSubsetsGo typed minTypes isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
+            0 #[] #[] acc
+      else if cands.size < pick.count then acc
       else
         searchCombinations cands pick.count acc isDone fun picked curAcc =>
           let nextFirst := if idx == 0 then picked else firstSlice
@@ -188,7 +254,32 @@ def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
         if isDone acc1 || gyCands.size < 3 then acc1
         else searchCombinations gyCands 3 acc1 isDone stepPicked
       | _ =>
-        if cands.size < pick.count then acc
+        if let some minMv := pick.collectEvidenceMinMv? then
+          let weighted := cands.reverse.map fun cid =>
+            (cid, (g.findObject? cid).map g.objectManaValue |>.getD 0)
+          let totalMv := weighted.foldl (fun s (_, mv) => s + mv) 0
+          if totalMv < minMv then acc
+          else
+            searchMinMvSubsetsGo weighted minMv isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
+              0 0 totalMv #[] acc
+        else if let some minTypes := pick.distinctCardTypesMin? then
+          let typed := cands.map fun cid =>
+            (cid, (g.findObject? cid).map g.types |>.getD #[])
+          let unionTys := typed.foldl (fun accTys (_, ts) =>
+            ts.foldl (fun a t => if a.contains t then a else a.push t) accTys) #[]
+          if unionTys.size < minTypes then acc
+          else
+            searchMinTypesSubsetsGo typed minTypes isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
+              0 #[] #[] acc
+        else if cands.size < pick.count then acc
         else
           searchCombinations cands pick.count acc isDone fun picked curAcc =>
             let nextFirst := if idx == 0 then picked else firstSlice

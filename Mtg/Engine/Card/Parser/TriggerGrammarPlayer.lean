@@ -336,6 +336,12 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.discard who (.sameAs .this), .perOccurrence, .unlimited, #[.hand])
   | "cycle this card" | "cycle this permanent" =>
     some (.discard who (.sameAs .this) (mustBeCycle := true), .perOccurrence, .unlimited, #[.hand])
+  | "cast or cycle this card" | "cast or cycle this permanent" | "cast or cycle this creature"
+  | "casts or cycles this card" | "casts or cycles this permanent" | "casts or cycles this creature" =>
+    some (.or (.castSpell who (.sameAs .this)) (.discard who (.sameAs .this) (mustBeCycle := true)),
+      .perOccurrence, .unlimited, #[.stack, .hand])
+  | "get one or more {e}" | "gets one or more {e}" =>
+    some (.getPlayerCounters who .energy, .oncePerBatch, .unlimited, #[.battlefield])
   | "discard a card" | "discards a card" =>
     some (.discard who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
   | "discard one or more cards" | "discards one or more cards" =>
@@ -709,6 +715,12 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
                 let combinedGrp := if g0 == .perOccurrence || rest.any (·.2.1 == .perOccurrence) then BatchGrouping.perOccurrence else g0
                 return some (combinedPat, combinedGrp, l0, z0)
             | [] => pure ()
+      if let some ccBody := (rSl.dropPrefixLow? "cast or cycle ").orElse
+          (fun _ => rSl.dropPrefixLow? "casts or cycles ") then
+        let ccNorm := cleanClause (replaceCardNameOutsideQuotes ccBody cardName "this permanent")
+        if isSelfObjectPhrase ccNorm then
+          return some (.or (.castSpell who (.sameAs .this)) (.discard who (.sameAs .this) (mustBeCycle := true)),
+            .perOccurrence, .unlimited, #[.stack, .hand])
       if let some ccBody := (rSl.dropPrefixLow? "cast or copy ").orElse
           (fun _ => rSl.dropPrefixLow? "casts or copies ") then
         match parsePlayerLedCastTrigger? recParse pfx who ccBody cardName,

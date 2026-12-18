@@ -771,10 +771,11 @@ theorem extraTriggerCopies_nonBattlefield_nonEmblem_pv (g : Game) (controller : 
     (source : GameObject) (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 := by
   unfold extraTriggerCopies
-  simp [hnotBf, hnotEmb]
+  simp [hnotBf, hnotEmb, hnotSpell]
 
 /-- CR 508.3a / CR 603.2d / CR 702.39a: Because Provoke IS an attack trigger
 (`GameEvent.attackersDeclared`), an attack-trigger doubler static
@@ -799,7 +800,10 @@ theorem extraTriggerCopies_provoke_attackDoubler_adds (g : Game) (controller : P
       (causeEv? := some (GameEvent.attackersDeclared turn p decls cause))
       (matchedPat? := some (.attacks (.sameAs .this))) ≥ extra := by
   unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms,
+  have hnotStack : (source.zone == .stack) = false := by
+    cases hz : source.zone <;> simp only [GameObject.isOnBattlefield, hz, Bool.and_eq_true] at hsrcBf <;>
+      first | rfl | exact Bool.noConfusion hsrcBf.1
+  simp only [hsrcBf, hnotStack, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms,
     GameEvent.attackersDeclared]
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   simp only [← Array.foldl_toList]
@@ -818,7 +822,10 @@ theorem extraTriggerCopies_provoke_permanentDoubler_adds (g : Game) (controller 
     (hscope : g.matchesStaticScopeFull doubler controller source sc = true) :
     g.extraTriggerCopies controller source causeEv? matchedPat? ≥ extra := by
   unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms]
+  have hnotStack : (source.zone == .stack) = false := by
+    cases hz : source.zone <;> simp only [GameObject.isOnBattlefield, hz, Bool.and_eq_true] at hsrcBf <;>
+      first | rfl | exact Bool.noConfusion hsrcBf.1
+  simp only [hsrcBf, hnotStack, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms]
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   simp only [← Array.foldl_toList]
   simp [hstat, RuleModification.flatten, hscope]

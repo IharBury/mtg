@@ -361,6 +361,12 @@ open Mtg.Engine.OracleNorm
       if let some cm := cm? then
         if lower subjPart == "spells of the chosen type" then
           return some #[.costModifier cond? (.spells .any (.isKind .ofChosenCardType)) cm]
+        if lower subjPart == "noncreature spells" then
+          return some #[.costModifier cond? (.spells .any (.not (.hasType .creature))) cm]
+        if lower subjPart == "spells with the chosen name" then
+          return some #[.costModifier cond? (.spells .any (.named .chosenOnSource)) cm]
+        if lower subjPart == "creature spells of the chosen type" then
+          return some #[.costModifier cond? (.spells .any (.all #[.hasType .creature, .hasSubtype .chosenOnSource])) cm]
         if lower subjPart == "each creature spell you cast with toughness greater than its power" then
           let pred : ObjectPred := .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false]
           return some #[.costModifier cond? (.spells .you pred) cm]
@@ -541,7 +547,13 @@ open Mtg.Engine.OracleNorm
       | none => none
   if let some (subjStr, kwStr, isGainAsYouCast) := spellGrantSplit? then
     if !kwStr.contains '"' then
-      let sSl := LowerSlice.of subjStr
+      let (sSl, grantFromZone?) : LowerSlice × Option ZoneKind :=
+        match (LowerSlice.of subjStr).dropSuffixLow? " from exile" with
+        | some pre => (LowerSlice.of pre, some .exile)
+        | none =>
+          match (LowerSlice.of subjStr).dropSuffixLow? " from your graveyard" with
+          | some pre => (LowerSlice.of pre, some .graveyard)
+          | none => (LowerSlice.of subjStr, none)
       let casterPred? : Option (PlayerFilter × ObjectPred) :=
         if sSl.low == "spells you cast" then some (.you, .anyObject)
         else if sSl.low == "spells you cast from your hand" then some (.you, .castFrom .hand)
@@ -583,7 +595,7 @@ open Mtg.Engine.OracleNorm
               if let some qual := parseEmergeQuality? qStr then
                 return some #[.ruleModifying cond? (.play (.grantEmerge caster sp (some qual) none))]
         if let some kw := parseKeywordAbility kwStr then
-          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false (gainAsYouCast := isGainAsYouCast)))]
+          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false (gainAsYouCast := isGainAsYouCast) (fromZone? := grantFromZone?)))]
   return none
 
 @[noinline] private def parseNovelEachGrantStatic? (cond? : Option Condition) (bSl : LowerSlice) :
@@ -1303,6 +1315,16 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some r := b1Sl.dropPrefixLow? "if a triggered ability of " then
     if let some (scopeStr, _) := (splitFirstUnquotedCI? r " triggers, that ability triggers an additional time").orElse
         (fun _ => splitFirstUnquotedCI? r " triggers, it triggers an additional time") then
+      -- Echoes of Eternity: `"a colorless spell you control or another colorless permanent you control"`
+      if let some (spPart, permPart) := splitFirstCI? scopeStr " spell you control or " then
+        match parseNounPhrase (spPart ++ " spell"), parseStaticScope? permPart cardName with
+        | some spNp, some permScope =>
+          let spPred := match spNp.filter.pred with
+            | .isKind .spell => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+            | other => other
+          return some #[.ruleModifying cond? (.trigger (.extraTrigger permScope 1 none false (some spPred)))]
+        | _, _ => pure ()
       if let some scope := parseStaticScope? scopeStr cardName then
         return some #[.ruleModifying cond? (.trigger (.extraTrigger scope 1))]
   return none

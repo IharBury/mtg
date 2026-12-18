@@ -669,7 +669,7 @@ private theorem expandKwTrigStep_filter_nonDethrone_empty (k : KeywordAbility)
     isDethroneTrigger_imp_wheneverAttacks k
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
     (fun hk => absurd hk hnon) (fun _ => rfl)
-    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
 
 /-- CR 702.105a–b: Across ANY keyword array `ks` (containing Dethrone alongside arbitrary other
 keywords), filtering `expandedKeywordTriggers ks` by `isDethroneTrigger` yields exactly

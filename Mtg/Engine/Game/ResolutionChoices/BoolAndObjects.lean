@@ -30,7 +30,9 @@ namespace Game
       | some (.afterSoulbondPair ..) | some (.vexingDevilStep ..)
       | some (.killingWaveStep ..) | some (.ext (.revealAndMayTurnFaceUp ..))
       | some (.ext (.mayEnterFaceDown ..)) | some (.ext (.temptingOfferSearchStep ..))
-      | some (.ext (.eachPlayerMayDrawStep ..)) => true
+      | some (.ext (.eachPlayerMayDrawStep ..))
+      | some (.ext (.eachMayExileHandAndDrawStep ..))
+      | some (.ext (.revealHandOrTopStep ..)) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0
@@ -62,6 +64,17 @@ namespace Game
       | some id =>
         match g.findObject? id with
         | some o => g.logMsg s!"{g.playerName o.owner} leaves {g.name o} in their hand"
+        | none => g
+      | none => g
+    let g := g.continueOpeningBegin (ids.extract 1 ids.size)
+    return if wasAwaiting then g else g.finishResolutionChoice
+  | .revealOpeningHandUpkeepLook ids _ _ =>
+    let wasAwaiting := g.awaitingOpeningBegin
+    let g :=
+      match ids[0]? with
+      | some id =>
+        match g.findObject? id with
+        | some o => g.logMsg s!"{g.playerName o.owner} declines to reveal {g.name o}"
         | none => g
       | none => g
     let g := g.continueOpeningBegin (ids.extract 1 ids.size)
@@ -371,6 +384,25 @@ namespace Game
     | none =>
       let g := g.continueOpeningBegin rest
       return if wasAwaiting then g else g.finishResolutionChoice
+  | .revealOpeningHandUpkeepLook ids lookCount keepTopCount =>
+    let wasAwaiting := g.awaitingOpeningBegin
+    let rest := ids.extract 1 ids.size
+    let g :=
+      match ids[0]?.bind g.findObject? with
+      | some o =>
+        if o.zone != Zone.hand o.owner then g
+        else
+          let (g, dtCause) := g.allocDelayedCause (some o.owner)
+          let g := g.logMsg s!"{g.playerName o.owner} reveals {g.name o} from their opening hand"
+          g.registerDelayedTrigger {
+            controller := o.owner
+            source := some o
+            kind := .devourerFirstUpkeep o.owner lookCount keepTopCount
+            cause := dtCause
+          }
+      | none => g
+    let g := g.continueOpeningBegin rest
+    return if wasAwaiting then g else g.finishResolutionChoice
   | .exploreGraveyard cardId cause? | .optionalGraveyard cardId cause? =>
     if let some pl := (g.findPlayer? p).filter (·.library.back? == some cardId) then
       let card? := g.findObject? cardId
@@ -1396,7 +1428,7 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
       match spec.policy with
       | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?, none)
       | .discardOrType n _ => (n, n, false, false, none, none)
-      | .costPick pick _ cd => (pick.count, if pick.isOneOrMore then live.size else pick.count, cd, false, none, none)
+      | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, false, none, none)
       | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
     let effMin := Nat.min minCount live.size
     match answer with

@@ -371,8 +371,25 @@ open Mtg.Engine.OracleNorm
                 | none => #[]
               | none => #[]
             | none => #[]
-          let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none enterCounters
-          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
+          let (ifCtrl?, consumedEnd) : Option (CounterKind × ValueExpr) × Nat :=
+            match sents[idx + 1]? with
+            | some s1 =>
+              let s1Clean := cleanClause (replaceCardNameOutsideQuotes s1 st.ctx.cardName "this permanent")
+              let s1Sl := LowerSlice.of s1Clean
+              match s1Sl.dropPrefixLow? "if it entered under your control, put " with
+              | some putTail =>
+                match (dropSuffixCI? putTail " on this permanent").orElse
+                    (fun _ => (dropSuffixCI? putTail " on this creature").orElse
+                      (fun _ => dropSuffixCI? putTail " on it")) with
+                | some ctrStr =>
+                  match parseCounterSpec? ctrStr with
+                  | some kv => (some kv, 2)
+                  | none => (none, 1)
+                | none => (none, 1)
+              | none => (none, 1)
+            | none => (none, 1)
+          let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none enterCounters ifCtrl?
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + consumedEnd }
         else if sLowNoThen.contains "at the beginning of that player's next declare attackers step" ||
             sLowNoThen.contains "at the beginning of its owner's next declare attackers step" then
           let nextUnblockable : Bool :=
@@ -1214,8 +1231,9 @@ open Mtg.Engine.OracleNorm
         return some { st with steps := steps.set (steps.size - 1) (v?, .optional ow oc newTok oElse om) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- Madcap Jester: `"Mana of any type can be spent to cast spells this way."`
-  if sl.startsWithLow "mana of any type can be spent to cast " then
+  -- Madcap Jester / Bloodsoaked Insight: `"[If you cast a spell this way, ]Mana of any type can be spent to cast ..."`
+  if sl.startsWithLow "mana of any type can be spent to cast " ||
+      sl.startsWithLow "if you cast a spell this way, mana of any type can be spent to cast " then
     match prev with
     | .stack (.mayCastOrPlay o gpp) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with anyManaColor := true })) (by omega), idx := idx + 1 }

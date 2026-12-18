@@ -83,6 +83,8 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("there's an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase", (.turn (.extraPhase .combat false), false)),
+    ("there is an additional beginning phase after this phase", (.turn (.extraPhase .beginning true), false)),
+    ("after this phase, there is an additional beginning phase", (.turn (.extraPhase .beginning true), false)),
     ("end the combat phase", (.turn (.endPhase .combat), false)),
     ("end the turn", (.turn .endTurn, false)),
     ("the player whose turn it is may end the turn", (.optional .activePlayer none (.turn .endTurn) .noop, false)),
@@ -256,6 +258,14 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
           let predRaw := String.intercalate " " (ws.extract 1 ws.size).toList
           if let some np := parseNounPhrase predRaw then
             return some (.player (.eachPlayerChoosesThenExile np.filter.pred maxC), true, ctx)
+  if let some rest := sl.dropPrefixLow? "each player may exile their hand and draw a number of cards equal to " then
+    if let some v := parseValueWithCtx ctx rest then
+      return some (.player (.eachMayExileHandAndDraw v), true, ctx)
+  if let some rest := sl.dropPrefixLow? "change the target of " then
+    if let some (objStr, toStr) := splitLastCI? rest " to " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        if let some (ft, ctx2) := parseObjWithCtx ctx1 toStr then
+          return some (.stack (.chooseNewTargets obj false (some ft)), false, ctx2)
   if let some rest := (sl.dropPrefixLow? "change the target of ").orElse
       (fun _ => sl.dropPrefixLow? "choose new targets for ") then
     if let some (obj, ctx1) := parseObjWithCtx ctx rest then
@@ -289,6 +299,13 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some invWho := sl.dropSuffixLow? " investigates" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
       return some (Instruction.createTokensFixed .clue 1 who, true, ctx1)
+  if let some pfStr := sl.dropPrefixLow? "investigate twice for each " then
+    let lowPf := lower (cleanClause pfStr)
+    if lowPf == "card discarded this way" || lowPf == "card moved this way" then
+      let v := ctx.lastActionVar?.getD ⟨0⟩
+      return some (.create (.tokens .you (.binary .mul (.const 2) (.stepMetric .movedCount v)) (.predefined .clue) {}), true, ctx)
+    if let some v := parseValueWithCtx ctx ("for each " ++ pfStr) then
+      return some (.create (.tokens .you (.binary .mul (.const 2) v) (.predefined .clue) {}), true, ctx)
   if let some pfStr := sl.dropPrefixLow? "investigate once for each " then
     if let some pf := parsePlayerFilter? pfStr then
       let (v, ctx1) := ctx.allocLoopVar

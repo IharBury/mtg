@@ -378,8 +378,8 @@ namespace Game
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>
     g.finishExileUntilSourceLeaves sourceId fromId
-  | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? enterCounters =>
-    g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? enterCounters
+  | .finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? =>
+    g.finishExileUntilNextEndStep controller fromId cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?
   | .finishExileUntilNextEndStepUnlessPays controller fromId cost cause tapped underController =>
     g.finishExileUntilNextEndStepUnlessPays controller fromId cost cause tapped underController
   | .logGiftTreasureGiven recipient =>

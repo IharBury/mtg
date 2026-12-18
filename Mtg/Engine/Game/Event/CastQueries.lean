@@ -89,6 +89,21 @@ def wasCast (events : Array GameEvent) (id : ObjectId) (isCopy : Bool := false) 
         after.id == some sid || after.id == some id
       | _ => false
 
+/-- Whether `id` (or the spell it resolved from, CR 400.7d) was cast during `turn`
+and is not an uncast stack copy (CR 702.16 / Emrakul, the World Anew). -/
+def wasCastThisTurn (events : Array GameEvent) (turn : Nat) (id : ObjectId) (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events id then false
+  else
+    let sid := stackSpellIdOf events id
+    events.any fun e =>
+      e.turn == turn &&
+        match e.change with
+        | .rules (.cast (.spellCast s _ _)) => s.id == some sid || s.id == some id
+        | .rules (.cast (.proposed obj _ _ _)) => obj == sid || obj == id
+        | .rules (.zone (.moved _ after _ .stack .cast ..)) =>
+          after.id == some sid || after.id == some id
+        | _ => false
+
 /-- The cast of `spell` (or the spell `spell` resolved from, CR 400.7d) was from a graveyard. -/
 def castFromGraveyard (events : Array GameEvent) (spell : ObjectId) (isCopy : Bool := false) : Bool :=
   if isCopy || isUncastStackCopy events spell then false
@@ -393,22 +408,33 @@ def castOriginIdOf (events : Array GameEvent) (spell : ObjectId) : ObjectId :=
       if after.id == some cur then before.id.getD cur else cur
     | _ => cur) sid
 
-/-- Number of times `spell` (or the spell it resolved/copied from) was kicked (CR 702.33a,c / 707.10). -/
+/-- Number of times `spell` (or the spell it resolved/copied from) was kicked (CR 702.33a–c / 707.10). -/
 def timesKicked (events : Array GameEvent) (spell : ObjectId) : Nat :=
   let sid := stackSpellIdOf events spell
   let root := rootCopiedSpellId events spell
-  (events.findSomeRev? fun e =>
+  events.foldl (fun acc e =>
     match e.change with
     | .rules (.cast (.announced obj _ _ costs)) =>
       if obj == spell || obj == sid || obj == root then
-        let total := costs.foldl (fun acc c =>
+        costs.foldl (fun s c =>
           match c with
-          | .kicker => acc + 1
-          | .multikicker n => acc + n
-          | _ => acc) 0
-        if total > 0 then some total else none
-      else none
-    | _ => none).getD 0
+          | .kicker => s + 1
+          | .multikicker n => s + n
+          | _ => s) acc
+      else acc
+    | _ => acc) 0
+
+/-- Whether `spell` (or the spell it resolved/copied from) was kicked with its specific `cost` kicker
+(CR 702.33b / 707.10, e.g. Wastescape Battlemage). -/
+def wasKickedWith (events : Array GameEvent) (spell : ObjectId) (cost : ManaCost) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any (fun | .kickerCost mc => mc == cost | _ => false)
+    | _ => false
 
 /-- Number of times `spell`'s squad cost was paid (CR 702.157a / 707.10). -/
 def timesSquad (events : Array GameEvent) (spell : ObjectId) : Nat :=

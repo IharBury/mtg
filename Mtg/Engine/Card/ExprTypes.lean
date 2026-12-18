@@ -1082,6 +1082,7 @@ inductive ParamKeywordTag where
   | scavenge
   | offspring
   | reconfigure
+  | prototype
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1160,6 +1161,7 @@ def oracleName : ParamKeywordTag → String
   | .scavenge => "scavenge"
   | .offspring => "offspring"
   | .reconfigure => "reconfigure"
+  | .prototype => "prototype"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1236,6 +1238,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "scavenge" => some .scavenge
   | "offspring" => some .offspring
   | "reconfigure" => some .reconfigure
+  | "prototype" => some .prototype
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1316,6 +1319,8 @@ deriving DecidableEq, Inhabited, BEq, HasTextChange
 /-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/
 inductive CastContextPred where
   | wasKicked (obj : ObjectRef := .this)
+  /-- CR 702.33b: True when `obj` was kicked with its specific `cost` kicker (e.g. Wastescape Battlemage). -/
+  | wasKickedWith (cost : ManaCost) (obj : ObjectRef := .this)
   | giftPromised (obj : ObjectRef := .this)
   | impendingPaid (obj : ObjectRef := .this)
   | teamworkPaid (obj : ObjectRef := .this)
@@ -1352,6 +1357,7 @@ namespace CastContextPred
 /-- Object reference inspected by `pred` (exhaustive across all variants). -/
 def objRef : CastContextPred → ObjectRef
   | .wasKicked obj => obj
+  | .wasKickedWith _ obj => obj
   | .giftPromised obj => obj
   | .impendingPaid obj => obj
   | .teamworkPaid obj => obj
@@ -1384,6 +1390,7 @@ def objRef : CastContextPred → ObjectRef
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
   | .wasKicked obj => .wasKicked (f obj)
+  | .wasKickedWith c obj => .wasKickedWith c (f obj)
   | .giftPromised obj => .giftPromised (f obj)
   | .impendingPaid obj => .impendingPaid (f obj)
   | .teamworkPaid obj => .teamworkPaid (f obj)

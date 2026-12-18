@@ -45,6 +45,10 @@ structure EtbReplacementResult where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   /-- Creature type chosen as this permanent enters for MB2 playtest Buddy list (CR 614.1c / 616.1e). -/
   buddyListSub? : Option CardSubtype := none
+  /-- Indefinite Layer-6 keywords granted on entry (e.g. Voidpouncer kicked haste, Corrupted Shapeshifter). -/
+  entersKeywords : Array KeywordAbility := #[]
+  /-- Indefinite Layer-1 copiable base P/T & keyword set on entry (e.g. Corrupted Shapeshifter, CR 707.2 / MH3 rulings 10183 & 10203). -/
+  entersBasePt? : Option (Int × Int × KeywordAbility) := none
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -80,6 +84,8 @@ private structure EtbLoopState where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   exileCardsCount : Nat := 0
   buddyListSub? : Option CardSubtype := none
+  entersKeywords : Array KeywordAbility := #[]
+  entersBasePt? : Option (Int × Int × KeywordAbility) := none
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -688,6 +694,32 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               controller := some ctrl
               affectedPlayer := ctrl
               kind := .asEntersChooseNumber cur.id nv
+            }
+      | .entersWithKeywords kws =>
+        if !kws.isEmpty &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id && rid.kind == .entersWithKeywords) then
+          specs := specs.push {
+            id := { kind := .entersWithKeywords, object := some cur.id, player := some ctrl }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithKeywords cur.id kws
+          }
+      | .asEntersChoosePtAndKeyword opts =>
+        if !opts.isEmpty &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChoosePtAndKeyword _ => true | _ => false) then
+          pushedInteractive616e := true
+          for h : idx in [0:opts.size] do
+            let (p0, t0, kw) := opts[idx]'h.upper
+            specs := specs.push {
+              id := { kind := .asEntersChoosePtAndKeyword idx, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChoosePtAndKeyword cur.id p0 t0 kw
             }
       | .entersRemovingAllCounters scope addKind mult =>
         let idDone : ReplacementId := { kind := .entersRemovingAllCounters #[], object := some cur.id, player := some ctrl }
@@ -1458,9 +1490,11 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   match (board.unmaskedCopiableValues curBf).otherFace with
   | some back =>
     let keepToken := cur.printed.isToken
+    let keepModal := cur.printed.isModalDfc || back.isModalDfc
     let newPrinted := { back with
       isToken := keepToken
-      otherFace := some { cur.printed with isToken := keepToken, otherFace := none } }
+      isModalDfc := keepModal
+      otherFace := some { cur.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
     let cst := cur.status
     let st' :=
       if cst.faceDown then { cst with transformed := true }
@@ -1543,6 +1577,10 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   | .riotHaste _ instIdx =>
     ({ st with riotHaste := true },
      #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
+  | .entersWithKeywords _ kws =>
+    ({ st with entersKeywords := KeywordAbility.merge st.entersKeywords kws }, #[], false)
+  | .asEntersChoosePtAndKeyword _ p0 t0 kw =>
+    ({ st with entersBasePt? := some (p0, t0, kw) }, #[], false)
   | .unleashPlusOneCounter _ instIdx =>
     ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne 1 },
      #[{ kind := .unleashDecline instIdx, object := some cur.id, player := some ctrl }], false)
@@ -1759,6 +1797,8 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     removeAllCountersTargets := loop.state.removeAllCountersTargets
     exileCardsOnEnter := loop.state.exileCardsOnEnter
     buddyListSub? := loop.state.buddyListSub?
+    entersKeywords := loop.state.entersKeywords
+    entersBasePt? := loop.state.entersBasePt?
   }
 
 end Game

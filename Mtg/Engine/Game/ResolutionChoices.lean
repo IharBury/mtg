@@ -220,5 +220,29 @@ def castOmenDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : Except 
     let g := g.change (.pending .none)
     executeResolutionCast gPre g p spec id (asOmen := true)
 
+/-- Play the modal land back face of `id` while answering `ResolutionChoice.castDuringResolution`
+(CR 712.8b / 305.1). -/
+def playBackFaceLandDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+  let .resolutionChoice q (.castDuringResolution spec) := g.pending
+    | throw "Nothing to choose now"
+  if p != q then
+    throw s!"Only {g.playerName q} may choose"
+  g.withFreshTaskScopeM fun g => do
+    let gPre := g
+    let g := g.change (.pending .none)
+    executeResolutionCast gPre g p spec id (asBackFace := true)
+
+/-- Cast `id` prototyped while answering `ResolutionChoice.castDuringResolution`
+(CR 702.160a / 719.3a). -/
+def castPrototypedDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+  let .resolutionChoice q (.castDuringResolution spec) := g.pending
+    | throw "Nothing to choose now"
+  if p != q then
+    throw s!"Only {g.playerName q} may choose"
+  g.withFreshTaskScopeM fun g => do
+    let gPre := g
+    let g := g.change (.pending .none)
+    executeResolutionCast gPre g p spec id (asPrototyped := true)
+
 end Game
 end Mtg.Engine

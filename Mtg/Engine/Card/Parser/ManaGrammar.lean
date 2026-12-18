@@ -629,6 +629,8 @@ private def standaloneRiderMap : Std.HashMap String SpellRiderSpec :=
     ("that creature gains haste until end of turn", .gainsHaste),
     ("if that mana is spent on a creature spell, it gains haste", .gainsHaste),
     ("if that mana is spent on a creature spell, it gains haste until end of turn", .gainsHaste),
+    ("if any of that mana is spent on a creature spell, it gains haste", .gainsHaste),
+    ("if any of that mana is spent on a creature spell, it gains haste until end of turn", .gainsHaste),
     ("if that mana is spent to cast a creature spell, that creature gains haste", .gainsHaste),
     ("if that mana is spent to cast a creature spell, that creature gains haste until end of turn", .gainsHaste),
     ("that creature enters with an additional +1/+1 counter on it", .entersWithPlusOneCounters 1),

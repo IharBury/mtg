@@ -155,6 +155,7 @@ def keywordColors : KeywordAbility → ColorSet
   | .unearth c | .encore c | .eternalize c | .embalm c | .mayhem c | .miracle c | .webSlinging c
   | .echo c | .transmute c | .scavenge c | .offspring c | .madness c | .emerge c _ | .disturb c | .splice _ c
   | .freerunning c | .surge c | .prowl c | .reconfigure c => costSpecColors c
+  | .prototype mc _ _ => mc.colors
   | _ => ColorSet.empty
 
 def instructionManaColors : AstFold ColorSet := {

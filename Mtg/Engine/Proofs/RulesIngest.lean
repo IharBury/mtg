@@ -1054,10 +1054,11 @@ source. -/
 theorem extraTriggerCopies_nonBattlefield_zero_ing (g : Game) (controller : PlayerId)
     (source : GameObject) (causeEv? : Option GameEvent) (matchedPat? : Option TriggerPattern)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 := by
   unfold extraTriggerCopies
-  simp [hnotBf, hnotEmb]
+  simp [hnotBf, hnotEmb, hnotSpell]
 
 /-- CR 508.3a / CR 603.2d / CR 702.115a: An attack-trigger-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.attackedWith pred minCount thisCombatOnly)) incEmb)`)

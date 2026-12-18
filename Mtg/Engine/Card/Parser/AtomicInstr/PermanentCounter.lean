@@ -501,9 +501,18 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               return some (.create (.tokens .you (applyMult halfV ctx1) spec mods), true, ctx1)
     if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx rest parseObjWithCtx then
       return some (.create (.tokens .you (applyMult (.const 1) ctx1) spec mods), true, ctx1)
-    -- Multi-token simultaneous creation (`Triplicate Titan`: `"create <tok1>, <tok2>, and <tok3>"`)
-    if eachMult?.isNone && rest.contains ',' then
-      let tokItems := splitTopLevelList rest
+    -- Multi-token simultaneous creation (`Triplicate Titan`, `Wurmcoil Larva`: `"create <tok1>, <tok2>, and <tok3>"` or `"create <tok1> and a <tok2>"`)
+    let tokItems? : Option (Array String) :=
+      if eachMult?.isSome then none
+      else if rest.contains ',' then
+        let xs := splitTopLevelList rest
+        if xs.size ≥ 2 then some xs else none
+      else if let some (a, b) := splitFirstUnquotedCI? rest " and a " then
+        some #[a, "a " ++ b]
+      else if let some (a, b) := splitFirstUnquotedCI? rest " and an " then
+        some #[a, "an " ++ b]
+      else none
+    if let some tokItems := tokItems? then
       if tokItems.size ≥ 2 then
         let mut counts : Array ValueExpr := #[]
         let mut specs : Array TokenSpec := #[]
@@ -645,6 +654,25 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some slot := parseTargetSlot fromPart then
         let (slotIdx, ctx1) := ctx.pushTargetSlot slot
         return some (.permanent (.removeAllCountersFromTarget slotIdx), true, ctx1)
+    else if let some slot := parseTargetSlot fromPart then
+      let isPlayerOrMixed : Bool :=
+        match slot.domain with
+        | .player _ => true
+        | .anyOf ds => ds.any (fun | .player _ => true | _ => false)
+        | _ => false
+      if isPlayerOrMixed then
+        if let some (k, v) := parseCounterSpec? ctrPart then
+          let (slotIdx, ctx1) := ctx.pushTargetSlot slot
+          return some (.permanent (.removeCountersFromTarget slotIdx (some k) (.exact v)), true, ctx1)
+        if let some (cntR, kindRest) := parseExprCountRange? ctrPart then
+          let kCore := ((dropSuffixCI? kindRest " counter(s)").orElse fun _ =>
+            (dropSuffixCI? kindRest " counters").orElse fun _ => dropSuffixCI? kindRest " counter") |>.getD kindRest
+          let kind? :=
+            if kCore.isEmpty then none
+            else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+          if kCore.isEmpty || kind?.isSome then
+            let (slotIdx, ctx1) := ctx.pushTargetSlot slot
+            return some (.permanent (.removeCountersFromTarget slotIdx kind? cntR), true, ctx1)
   return none
 
 @[noinline] private def parseTapUntapAttachLead? (ctx : DiscourseCtx) (sl : LowerSlice)

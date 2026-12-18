@@ -469,6 +469,8 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.chooseUpToThenSacrificeRest ..)
       | .player (.eachDiscardOrSacrifice ..)
       | .player (.eachOpponentChoosesDistinctToBattlefield ..)
+      | .player (.eachMayExileHandAndDraw ..)
+      | .player (.revealHandOrTopAndPut ..)
       | .player .selectiveObliteration
       | .player (.eachMayDiscardHandAndDraw ..)
       | .player (.limDulsVault ..) | .player .planeswalk

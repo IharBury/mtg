@@ -98,6 +98,8 @@ inductive TriggerLimit where
   | optionalOnceEachTurn
   /-- Triggers only on the `n`th occurrence of the event each turn (e.g. second card drawn). -/
   | nthEachTurn (n : Nat)
+  /-- "This ability triggers only `n` times each turn." (CR 603.2i, e.g. Nadu, Winged Wisdom: `n = 2`). -/
+  | timesEachTurn (n : Nat)
 deriving DecidableEq, Inhabited, BEq
 
 /-! ## Stratified sub-specs for `TriggerPattern` -/
@@ -260,6 +262,9 @@ inductive TriggerPattern where
   e.g. All Will Be One) (CR 122.6 / 715.2b). -/
   | putCounters (putter? : Option PlayerFilter) (counterKind? : Option CounterKind)
       (subject : ObjectPred) (includePlayers : Bool := false)
+  /-- A player matching `who` gets one or more counters of `kind` (e.g. `"Whenever you get one or more {E}"`,
+  CR 122.6, Aether Revolt). Binds `eventAmount` to the number of counters received. -/
+  | getPlayerCounters (who : PlayerFilter) (kind : CounterKind)
   /-- The last counter of `kind` is removed from a matching permanent (CR 702.63a Vanishing). -/
   | lastCounterRemoved (kind : CounterKind) (subject : ObjectPred := .sameAs .this)
   /-- A matching permanent is championed with `byObj` (CR 702.72c, e.g. Mistbind Clique). -/
@@ -563,6 +568,7 @@ def label : TriggerPattern → String
   | .putCounters _ (some .lore) (.sameAs .this) _ => "saga chapter"
   | .putCounters _ (some .plan) (.sameAs .this) _ => "plan trigger"
   | .putCounters _ _ _ _ => "put-counters trigger"
+  | .getPlayerCounters _ _ => "get-counters trigger"
   | .lastCounterRemoved _ _ => "last-counter-removed trigger"
   | .championed _ _ => "champion trigger"
   | .attacks _ _ true _ _ _ _ _ => "attacks-alone trigger"

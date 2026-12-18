@@ -698,6 +698,17 @@ def abilityTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
       source.id == some sourceId && ability == ab
     | _ => false) lo hi
 
+/-- Number of times `ab` on `sourceId` has triggered on `turn` in `events`
+(CR 603.2i, e.g. Nadu, Winged Wisdom: `"This ability triggers only twice each turn."`). -/
+def abilityTriggeredCountThisTurn (events : Array GameEvent) (turn : Nat)
+    (sourceId : ObjectId) (ab : TriggeredAbility)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.triggerQueue (.triggered source _ ability _)) =>
+      if source.id == some sourceId && ability == ab then n + 1 else n
+    | _ => n) lo hi
+
 /-- `ab` on `sourceId` has already triggered at any time during this game in `events`
 (for `"This ability triggers only once."`, CR 603.2h / 400.7). -/
 def abilityTriggeredEver (events : Array GameEvent)
