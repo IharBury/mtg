@@ -66,16 +66,17 @@ CR 616.1 token-creation replacement, and zone-reducer semantics (`Game/TriggerMa
     effects add `≥ extra` copies.
   - CR 800.4d `enqueueWaitingTriggers` drops waiting triggers whose controller is no longer in the
     game; CR 702.26b `battlefield` excludes phased-out permanents.
-- **CR 702.135a / CR 105.2b / CR 111.1–111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9
+- **CR 702.135a / CR 105.2b / CR 111.1–111.3, 111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9
   (Printed Spirit token realization)**:
   - `afterlifeSpiritPrinted` is the exact `CardDef` produced unconditionally by
     `customTokenPrinted?`, `resolveCustomTokenPrinted`, and `resolveTokenPrinted?` for
-    `TokenSpec.afterlifeSpirit`: `name = "Spirit"`, `types = #[.creature]`, `subtypes = #[.spirit]`,
+    `TokenSpec.afterlifeSpirit`: `name = "Spirit"` (`buildCustomTokenPrinted`'s subtype-only
+    default, not CR 111.4's `"Spirit Token"`), `types = #[.creature]`, `subtypes = #[.spirit]`,
     `power = some (.fixed 1)`, `toughness = some (.fixed 1)`,
     `colorIndicator = some { white := true, black := true }` (white and black multicolored,
     `colors.count = 2`), `keywords = #[Keyword.flying]`, `manaCost = ManaCost.empty` (`manaValue = 0`),
     `isToken = true`, `isInstantOrSorcery = false`, and not an Aura (`subtypes.contains .aura = false`).
-- **CR 702.135a–b / CR 111.1–111.4, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 /
+- **CR 702.135a–b / CR 111.1–111.3, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 /
   CR 704.5d / CR 800.4b (Resolution, token creation, CR 616.1 replacements & zone reducers)**:
   - `EvalExpr.evalValue` evaluates `.const (Int.ofNat n)` to `Int.ofNat n` and `EvalExpr.evalPlayer`
     evaluates `.you` under `interpEnv g ctx` to `#[ctx.controller]` when `g.stillInGame ctx.controller`
@@ -1211,7 +1212,7 @@ theorem not_mem_battlefield_of_phasedOut_af (g : Game) (o : GameObject)
   rw [hph] at h
   exact Bool.noConfusion h.2
 
-/-! ### 7. CR 702.135a / CR 105.2b / CR 111.1–111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9 — Printed Spirit Token Realization -/
+/-! ### 7. CR 702.135a / CR 105.2b / CR 111.1–111.3, 111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9 — Printed Spirit Token Realization -/
 
 /-- Exact `CustomTokenSpec` record underlying `TokenSpec.afterlifeSpirit`. -/
 def afterlifeSpiritCustomSpec : CustomTokenSpec :=
@@ -1228,8 +1229,9 @@ def afterlifeSpiritCustomSpec : CustomTokenSpec :=
 
 /-- Exact printed `CardDef` produced when realizing `TokenSpec.afterlifeSpirit`: a 1/1 white and
 black Spirit creature token with flying, no mana cost (`ManaCost.empty`, mana value 0), and
-`isToken = true` (CR 702.135a / CR 111.1 / CR 111.3 / CR 111.4 / CR 202.1b / CR 202.2e /
-CR 202.3a / CR 702.9). -/
+`isToken = true` (CR 702.135a / CR 111.1 / CR 111.3 / CR 202.1b / CR 202.2e / CR 202.3a /
+CR 702.9). Note: `name = "Spirit"` reflects `buildCustomTokenPrinted`'s subtype-only default rather
+than CR 111.4's `"Spirit Token"` naming rule. -/
 def afterlifeSpiritPrinted : CardDef :=
   { name := "Spirit"
     supertypes := #[]
@@ -1242,8 +1244,9 @@ def afterlifeSpiritPrinted : CardDef :=
     keywords := #[Keyword.flying]
     isToken := true }
 
-/-- CR 702.135a / CR 105.2b / CR 111.1–111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9: Exact
-characteristics of `afterlifeSpiritPrinted`. -/
+/-- CR 702.135a / CR 105.2b / CR 111.1–111.3, 111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9:
+Exact characteristics of `afterlifeSpiritPrinted` (`name = "Spirit"` is `buildCustomTokenPrinted`'s
+subtype-only default, not CR 111.4's `"Spirit Token"`). -/
 theorem afterlifeSpiritPrinted_characteristics :
     afterlifeSpiritPrinted.name = "Spirit" ∧
     afterlifeSpiritPrinted.supertypes = #[] ∧
@@ -1347,7 +1350,7 @@ theorem resolveTokenPrinted?_afterlifeSpirit (g : Game) (x : Nat) (copyEnv : Sto
   rw [resolveCustomTokenPrinted_afterlifeSpirit]
   simp [afterlifeSpiritPrinted_characteristics.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
 
-/-! ### 8. CR 702.135a–b / CR 111.1–111.4, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 / CR 704.5d / CR 800.4b — Resolution, Token Creation, Replacements & Zone Reducers -/
+/-! ### 8. CR 702.135a–b / CR 111.1–111.3, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 / CR 704.5d / CR 800.4b — Resolution, Token Creation, Replacements & Zone Reducers -/
 
 /-- CR 113.7a / CR 603.3a / CR 800.4b: Evaluating `PlayerExpr.you` under `interpEnv g ctx`
 returns `#[ctx.controller]` when `ctx.controller` is still in the game and `#[]` otherwise,
@@ -1740,7 +1743,7 @@ private theorem insertIntoZoneList_battlefield_af (g : Game) (id : ObjectId)
     (libPos : Option LibraryPosition) :
     g.insertIntoZoneList id .battlefield libPos = g := rfl
 
-/-- CR 702.135a / CR 111.1–111.4 / CR 702.9: Applying `applyZoneCreatedEvent` for an Afterlife
+/-- CR 702.135a / CR 111.1–111.3 / CR 702.9: Applying `applyZoneCreatedEvent` for an Afterlife
 Spirit token snapshot (`printed = some afterlifeSpiritPrinted`, `zone = .battlefield`, `token = true`,
 untapped, face up, phased in, not attacking) materializes a battlefield `GameObject` owned and
 controlled by `p` with `printed = afterlifeSpiritPrinted` (1/1 white and black Spirit creature

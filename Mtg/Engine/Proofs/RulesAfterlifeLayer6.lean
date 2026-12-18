@@ -10,7 +10,7 @@ aspects of **CR 702.135 (Afterlife)** (`Game/Layers/Snapshot.lean` +
 `Mtg.Engine.CardPrint`). Generic cumulative `CountedKeyword` Layer-6 lemmas delegate to
 `Mtg.Engine.Proofs.RulesCountedKeywordLayer6`:
 
-- **CR 702.135a / CR 105.2b / CR 111.3 / CR 111.4 / CR 115.10a–b / CR 603.6c / CR 603.10a / CR 612.2 / CR 613.1c / CR 702.9**
+- **CR 702.135a / CR 105.2b / CR 111.3 / CR 115.10a–b / CR 603.6c / CR 603.10a / CR 612.2 / CR 613.1c / CR 702.9**
   (AST / `CountedKeyword.afterlife` & `ParamKeywordTag.counted .afterlife` metadata and parsing /
   `KeywordTag` matching / `KeywordAbility.expand` producing `afterlifeTrigger n` with
   `usesLookBack = true`, `isAttackTrigger = false`, non-targeting `effect.targets = .none`, and
@@ -189,9 +189,10 @@ end HasTextChange
 
 namespace TokenSpec
 
-/-- CR 702.135a / CR 105.2b / CR 111.3 / CR 111.4 / CR 702.9: `TokenSpec.afterlifeSpirit` defines
+/-- CR 702.135a / CR 105.2b / CR 111.3 / CR 702.9: `TokenSpec.afterlifeSpirit` defines
 the exact custom token specification for a 1/1 white and black Spirit creature token with flying
-and default subtype-derived name. -/
+(`name? := none` leaves the token unnamed in the spec; `buildCustomTokenPrinted` currently realizes
+this as the subtype-only default `"Spirit"`, outside CR 111.4's `"Spirit Token"` naming rule). -/
 theorem afterlifeSpirit_spec :
     TokenSpec.afterlifeSpirit = .custom {
       name? := none
