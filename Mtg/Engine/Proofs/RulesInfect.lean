@@ -1146,6 +1146,7 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
+    (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoPrev : rep.prevented = false)
     (hpos : rep.amount > 0)
     (hinf : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
@@ -1193,7 +1194,8 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, Array.foldl_empty,
+    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    applyDrawHalfSpecs_empty, Array.foldl_empty,
     hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and]
   apply withBatch_congr_inf
   intro cb ob q
@@ -1224,6 +1226,7 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
+    (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoPrev : rep.prevented = false)
     (hpos : rep.amount > 0)
     (hinf : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
@@ -1262,7 +1265,7 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
   have hmain := dealDamageToPlayer_infect_gives_poison_no_life_loss g pid n src srcSnap cause pl rep
-    hnotPaused hstill hpl hsnapIdem hrep hchoice hnoApp hnoCons hnoRedir hnoPutSrc hnoMill hnoPrev hpos
+    hnotPaused hstill hpl hsnapIdem hrep hchoice hnoApp hnoCons hnoRedir hnoPutSrc hnoMill hnoDrawHalf hnoPrev hpos
     (fun cb ob q => by
       have hs := hsnapBatch cb ob q
       dsimp only
@@ -1295,6 +1298,7 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
+    (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoPrev : rep.prevented = false)
     (hpos : rep.amount > 0)
     (hinf : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
@@ -1345,7 +1349,8 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, Array.foldl_empty,
+    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    applyDrawHalfSpecs_empty, Array.foldl_empty,
     hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and]
   apply withBatch_congr_inf
   intro cb ob q
@@ -1375,6 +1380,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
+    (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoBack : rep.dealBackSpecs = #[])
     (hnoTok : rep.createTokenSpecs = #[])
     (hnoRefl : rep.reflexivePreventSpecs = #[])
@@ -1394,9 +1400,10 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     Bool.true_and, Bool.not_true, hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, hpl, hrep,
     hchoice, hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions,
     Array.isEmpty_empty, Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc,
-    hnoMill, Array.foldl_empty, hnoProtAll, hnoProtSt, hnoProtRule, hprev, Bool.true_or,
-    Option.isSome_some, Bool.and_false, Bool.false_and, Bool.false_or, hnoBack, hnoTok, hnoRefl,
-    queuePreventedDamageReflexive, Option.getD_some, Option.bind_some]
+    hnoMill, hnoDrawHalf, applyDrawHalfSpecs_empty, Array.foldl_empty, hnoProtAll, hnoProtSt,
+    hnoProtRule, hprev, Bool.true_or, Option.isSome_some, Bool.and_false, Bool.false_and,
+    Bool.false_or, hnoBack, hnoTok, hnoRefl, queuePreventedDamageReflexive, Option.getD_some,
+    Option.bind_some]
   rfl
 
 /-- CR 702.90b / 120.3b: Deferred clamped life-loss processing
