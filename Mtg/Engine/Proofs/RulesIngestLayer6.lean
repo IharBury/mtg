@@ -30,8 +30,10 @@ aspects of **CR 702.115 (Ingest)** (`Game/Layers/Snapshot.lean` +
   `KeywordAbility.ingestCount` across arbitrary keyword arrays)
 - **CR 122.1b** (absence of ingest keyword counters: `CounterKind.grantedKeyword?_ne_ingest`,
   `keywordCounterAbilities_hasIngest_false`, and `keywordCounterAbilities_ingestCount_zero`)
-- **CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.115a–b / 702.26b / 702.178b / 708.2a**
-  (CR 702.178b battlefield-only zone filter in `keywordFunctionsInZone`, `resolveProtectionKeywords`,
+- **CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.115a–b / 708.2a**
+  (CR 113.6 / 702.115a battlefield-only default in `keywordFunctionsInZone`—consulted by
+  `extractNonBattlefieldSelfL6` for off-battlefield `Max speed —` self-grants under
+  CR 702.178b / 113.6c—, `resolveProtectionKeywords`,
   `baseKeywordsWithCounters`, LKI snapshots, `mkLayer6InitState` face-down/stripped masking and
   face-up multiplicity preservation, `applyLayer6Removal` across `.all`, `.loseIndestructible`, and
   selective `.loseKeywords`, `applyLayer6Entry` cumulative addition, `finalizeLayer6State` CR 101.2
@@ -637,11 +639,12 @@ theorem keywordCounterAbilities_ingestCount_zero (o : GameObject) :
   keywordCounterAbilities_countSimple_zero (.mechanic .ingest)
     CounterKind.grantedKeyword?_ne_ingest o
 
-/-! ### 4. CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.115a–b / 702.26b / 702.178b / 708.2a — Zone Scope, Trigger Expansion, Layer 6, LKI & Snapshot -/
+/-! ### 4. CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.115a–b / 708.2a — Zone Scope, Trigger Expansion, Layer 6, LKI & Snapshot -/
 
-/-- CR 113.6 / 702.115a / 702.178b: Ingest functions exclusively on the battlefield (so
-off-battlefield `Max speed —` or non-battlefield zone filters never activate ingest outside the
-battlefield). -/
+/-- CR 113.6 / CR 702.115a: Because ingest does not state which zones it functions in,
+`keywordFunctionsInZone` applies the CR 113.6 default and classifies `Keyword.ingest` as
+battlefield-only (consulted by `extractNonBattlefieldSelfL6` for off-battlefield `Max speed —`
+self-grants under CR 702.178b / 113.6c). -/
 theorem keywordFunctionsInZone_ingest (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.ingest = (zk == .battlefield) := by
   cases zk <;> rfl

@@ -62,7 +62,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
     add `≥ extra` copies.
   - CR 800.4d `enqueueWaitingTriggers` drops waiting triggers whose controller is no longer in the
     game, and CR 110.1 / 702.26b `battlefield` excludes phased-out permanents.
-- **CR 702.115a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 406.3 / CR 603.3 / CR 800.4a / CR 810.5
+- **CR 702.115a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 406.3 / CR 603.3 / CR 616.1 / CR 810.5
   (Stack binding, resolution-time top-of-library evaluation & `execMoveZone` / `moveOneObject` /
   `stepInterpInstr` dispatch)**:
   - `applyTriggerQueueEvent` on `.putOnStack` preserves `triggerCauseController = some d` and
@@ -73,8 +73,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
     the ability is on the stack (CR 113.7a / 400.7 / 702.26b).
   - Exact `EvalExpr.evalObjects` and `resolveLiveObjects` evaluation of
     `.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)`:
-    - Empty library (`pl.library = #[]`, including after CR 800.4a departure cleanup) or missing
-      player yields `#[]`.
+    - Empty library (`pl.library = #[]`) or missing player yields `#[]` (CR 702.115a).
     - Non-empty library (`pl.library = rest.push topId`, `g.findObject? topId = some topObj`)
       yields exact singleton `#[.live topObj]` / `#[topObj]`—specifically the resolution-time top
       card (`pl.library.back?`), fixed at 1 card independent of damage amount, reading strictly from
@@ -82,7 +81,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
   - Exact `execMoveZone`, `moveOneObject`, and `stepInterpInstr` reductions on
     `ingestTrigger.effect.body`:
     - Empty library → exact `(g, #[])` / `(g, { ctx, queue, pc, stack }, false)` with ZERO events
-      and ZERO state changes (no CR 704.5b loss).
+      and ZERO state changes (CR 702.115a).
     - Non-empty library → exact batched `moveOneObject ... topObj .exile .exile {} (interpCause g ctx)`
       invoking `g.move topObj.id .exile none (verb := some .exile) (extraEntersWith := #[]) (faceDown? := none) (cause := some (interpCause g ctx))`
       (face up by default per CR 406.3, attributing `cause` to `ctx.controller`).
@@ -1206,7 +1205,7 @@ theorem not_mem_battlefield_of_phasedOut_ing (g : Game) (o : GameObject)
   rw [hph] at h
   exact Bool.noConfusion h.2
 
-/-! ### 7. CR 702.115a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 406.3 / CR 603.3 / CR 800.4a / CR 810.5 — Stack Binding, Resolution-Time Top-of-Library Evaluation & Exile Dispatch -/
+/-! ### 7. CR 702.115a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 406.3 / CR 603.3 / CR 616.1 / CR 810.5 — Stack Binding, Resolution-Time Top-of-Library Evaluation & Exile Dispatch -/
 
 private theorem mem_putObject_objects_ing (g : Game) (o : GameObject) :
     o ∈ (g.putObject o).objects := by
@@ -1337,8 +1336,8 @@ theorem evalPlayer_buildUnifiedInterpCtx_ingest_damagedPlayer (g : Game)
   rfl
 
 /-- CR 702.115a: `EvalExpr.evalObjects` for Ingest's `.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)`
-returns `#[]` when `damagedPlayer` evaluates to `#[d]` and `d`'s library is empty (including after
-CR 800.4a departure cleanup) or `d` is absent from `g`. -/
+returns `#[]` when `damagedPlayer` evaluates to `#[d]` and `d`'s library is empty or `d` is absent
+from `g` (there is no top card to exile). -/
 theorem evalObjects_ingest_topOfLibrary_empty (g : Game) (ctx : InterpCtx) (d : PlayerId)
     (heval : EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d])
     (hemp : ∀ pl, g.findPlayer? d = some pl → pl.library = #[]) :
@@ -1412,9 +1411,8 @@ theorem ingestTrigger_body_eq :
     KeywordAbility.ingestTrigger.effect.body =
       .moveZone (.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)) .exile .exile {} := rfl
 
-/-- CR 702.115a / CR 704.5b / CR 800.4a: Executing Ingest's `execMoveZone` when the damaged
-player `d`'s library is empty (or after CR 800.4a departure cleanup) returns `(g, #[])` with ZERO
-events recorded, ZERO state changes, and NO CR 704.5b empty-library draw loss. -/
+/-- CR 702.115a: Executing Ingest's `execMoveZone` when the damaged player `d`'s library is empty
+(or `d` is absent) returns `(g, #[])` with ZERO events recorded and ZERO state changes. -/
 theorem execMoveZone_ingest_empty_library (g : Game) (ctx : InterpCtx) (d : PlayerId)
     (heval : EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d])
     (hemp : ∀ pl, g.findPlayer? d = some pl → pl.library = #[]) :
@@ -1462,7 +1460,7 @@ theorem moveOneObject_ingest_exile_dispatch (g : Game) (env : EvalEnv) (ctx : In
   have hne : (o.zone == Zone.exile) = false := by rw [hzone]; rfl
   simp [hne]
 
-/-- CR 702.115a / CR 704.5b: Stepping `ingestTrigger.effect.body` in `stepInterpInstr` when the
+/-- CR 702.115a: Stepping `ingestTrigger.effect.body` in `stepInterpInstr` when the
 damaged player `d`'s library is empty leaves `g` and `(ctx, queue, pc, stack)` completely unchanged
 with zero continuations and `earlyReturn = false`. -/
 theorem stepInterpInstr_ingest_empty_library (g : Game) (ctx : InterpCtx)
