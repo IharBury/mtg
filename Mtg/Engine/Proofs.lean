@@ -85,6 +85,8 @@ import Mtg.Engine.Proofs.RulesIncrementLayer6
 import Mtg.Engine.Proofs.RulesIncrement
 import Mtg.Engine.Proofs.RulesIndestructibleLayer6
 import Mtg.Engine.Proofs.RulesIndestructible
+import Mtg.Engine.Proofs.RulesInfinityCore
+import Mtg.Engine.Proofs.RulesInfinity
 import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesJumpStartLayer6
 import Mtg.Engine.Proofs.RulesJumpStart
