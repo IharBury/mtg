@@ -520,6 +520,21 @@ inductive InterpContExt where
   /-- Deathmist Raptor: controller chooses whether the card enters face down (`accept`) or face up (`decline`). -/
   | mayEnterFaceDown (objId : ObjectId) (dstP : PlayerId) (fromGyOrExile : Bool)
       (mods : MoveMods) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Pause-safe draw loop for Tempt with Bunnies (`drawCards > 0` on `temptingOfferTokens`). -/
+  | temptingOfferDrawLoop (remaining : Array (PlayerId × Nat)) (cause : EventCause)
+  /-- Tempt with Discovery: phase 0 asks each opponent in turn order whether to search,
+  phase 1 runs controller's bonus searches (`acceptedCount` times), phase 2 shuffles `searchers`. -/
+  | temptingOfferSearchStep (filter : ObjectPred) (dest : DestZoneSpec) (mods : MoveMods)
+      (opps : Array PlayerId) (idx : Nat) (acceptedCount : Nat)
+      (searchers : Array PlayerId) (phase : Nat) (cause : EventCause)
+      (answer? : Option Bool := none)
+  /-- Kwain, Itinerant Meddler: phase 0 asks `players[idx]` whether to draw `drawCount` cards;
+  phase 1 records whether `players[idx]` actually drew (`drawsBefore < drawsAfter`) and advances;
+  once all players finish, each player in `drawers` gains `lifePerDrawer` life. -/
+  | eachPlayerMayDrawStep (drawCount : Nat) (lifePerDrawer : Nat)
+      (players : Array PlayerId) (idx : Nat) (drawers : Array PlayerId)
+      (phase : Nat) (drawsBefore : Nat) (cause : EventCause)
+      (answer? : Option Bool := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
@@ -819,13 +834,15 @@ inductive InterpCont where
   /-- Remaining players for Plague of Vermin simultaneous token creation after a CR 616.1 pause. -/
   | afterRepeatPayLifeTokens (spec : TokenSpec) (remaining : Array (PlayerId × Nat))
       (cause : EventCause)
-  /-- Tempt with Vengeance (TDC rulings 6588–6589): ask each opponent in turn order whether
-  to create `count` tokens; then all accepting opponents create `count` tokens simultaneously,
-  and controller creates `count * accepted.size` tokens. -/
+  /-- Tempt with Vengeance / Tempt with Bunnies (TDC 6588–6589, BLC 9503/9667): ask each
+  opponent in turn order whether to draw `drawCards` cards and create `count` tokens; then all
+  accepting opponents draw & create simultaneously, and controller draws & creates for each
+  accepting opponent. -/
   | temptingOfferTokensStep (count : Nat) (spec : TokenSpec) (mods : EnterMods)
       (extraCounters : CounterBag) (copyEnv : StoredEvalEnv)
       (opps : Array PlayerId) (idx : Nat) (accepted : Array PlayerId)
       (cause : EventCause) (answer? : Option Bool := none)
+      (drawCards : Nat := 0)
   /-- Resume CR 702.24a cumulative upkeep after putting an age counter on `permId` (pause-safe
   across CR 616.1 counter replacements). -/
   | afterCumulativeUpkeepAgeCounter (permId : ObjectId) (unitCost : CostSpec) (cause : EventCause)

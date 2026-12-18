@@ -17,7 +17,7 @@ immediate flicker loops, `moveOneObject`/`execMoveLoopStep`, and
 namespace Mtg.Engine
 namespace Game
 
-private def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (enteredId : ObjectId) (mods : MoveMods) (cause : EventCause) : Game :=
   match g.findObject? enteredId with
   | none => g
@@ -68,6 +68,23 @@ private def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           }
           g.createEffect (.replacement rspec (.whileInZone enteredId .battlefield)) (cause := some cause)
         else g
+      let g :=
+        match mods.delayedReturn? with
+        | some (.toZoneAtStep step dest) =>
+          let v : VarId := ⟨g.currentStepEnv.size + 1⟩
+          let stepEnv : Array (VarId × StepOutcome) := #[(v, { objects := #[enteredId], succeeded := true })]
+          let retVerb : ZoneVerb :=
+            match dest with
+            | .hand _ => .returnToHand
+            | .exile => .exile
+            | _ => .put
+          let eff : Effect := { body := .moveZone (.stepObjects v) dest retVerb {} }
+          let src := (ctx.sourceId.bind g.findObject?).orElse (fun _ => g.findObject? enteredId)
+          g.registerDelayedTrigger {
+            controller := ctx.controller, source := src, kind := .atNextStep step eff,
+            cause, stepEnv, instruction? := some eff.body
+          }
+        | _ => g
       g
 
 /-- Prompt `ctx.controller` to optionally transform `enteredId` when `mods.mayTransformOnEnter`
@@ -599,7 +616,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
             stack := #[.afterExileReturnBriefly dstP o.id oName ok cause tapped mods] }), none)
         else
           (finishExileReturnBriefly g ctx dstP o.id oName ok cause tapped mods, none)
-      | none =>
+      | some (.toZoneAtStep _ _) | none =>
         let exileCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
           let n := (EvalExpr.evalValue g env ve).toNat
           if n > 0 then some (k, n) else none
@@ -685,9 +702,20 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         else
           finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause
       else
+        let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
         let item := EnteringAttackItem.card o.id dstP ctx.controller effTapped returnedAsArtifact
           extraCounters enterMods.toList logKind options
-        (g.promptEnteringAttackItems #[item] (cause := some cause), none)
+        let g1 := g.promptEnteringAttackItems #[item] (cause := some cause)
+        if g1.sbaPaused || g1.pending != g.pending then
+          (g1, some (.afterPutToBattlefield o.id fromGyOrExile mods cause true))
+        else
+          match g1.followMovedToZone? o.id (· == .battlefield) with
+          | some entered =>
+            let g2 := applyEnterModsToMoved g1 env ctx entered.id mods cause
+            if mods.mayTransformOnEnter then
+              maybePromptTransformEntered g2 ctx entered.id mods cause
+            else (g2, none)
+          | none => (g1, none)
     else if mods.mayEnterFaceDown then
       let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
       let g1 := g.beginResolutionChoice dstP

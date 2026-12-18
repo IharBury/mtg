@@ -229,6 +229,17 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("your library has no cards in it", .cmp .eq (.playerMetric .librarySize .you) (.const 0)),
     ("you didn't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
     ("you haven't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("you've cast a spell this turn", .turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject))),
+    ("you cast a spell this turn", .turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject))),
+    ("it wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
+    ("that creature wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
+    ("that permanent wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
+    ("that object wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
+    ("it wasn't put onto the battlefield with this ability", .not (.exists (.filter .triggerSubject (.history .enteredByThisAbility)))),
+    ("that permanent wasn't put onto the battlefield with this ability", .not (.exists (.filter .triggerSubject (.history .enteredByThisAbility)))),
+    ("that object wasn't put onto the battlefield with this ability", .not (.exists (.filter .triggerSubject (.history .enteredByThisAbility)))),
+    ("this is the first or second time this ability has resolved this turn",
+      .any #[.turnHistory (.nthResolutionThisTurn 1), .turnHistory (.nthResolutionThisTurn 2)]),
     ("there is no monarch", .not (.playerPred (.matching .anyPlayer .isMonarch) .any)),
     ("that player is the monarch", .playerPred (.triggerPlayer .actor) .isMonarch),
     ("that player is the active player", .playerPred (.triggerPlayer .actor) .isActivePlayer),
@@ -852,6 +863,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some np := parseNounPhrase rest then
       return some (.playerPred (.matching .anyPlayer (.not (.controls np.filter (.const 1)))) .any)
   if let some rest := sl.dropPrefixLow? "any player controls " then
+    if (lower rest).contains "exiled with " then
+      if let some oe := parseObjectExpr? rest then
+        return some (.exists oe)
     if let some np := parseNounPhrase rest then
       return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "an opponent controls " then
@@ -906,6 +920,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         | some v, some objs =>
           return some (.cmp .ge (.cardTypeCount objs) v)
         | _, _ => pure ()
+      if let some objStr := dropPrefixCI? tail "counters on " then
+        let ol := lower objStr
+        let obj? := if ol == "it" || ol == "this" || ol.startsWith "this " then some ObjectExpr.this else parseObjectExpr? objStr
+        match parseValueExpr cntStr, obj? with
+        | some v, some obj =>
+          return some (.cmp .ge (.counterCount none obj) v)
+        | _, _ => pure ()
       if let some (ctrStr, objStr) := splitFirstCI? tail " counters on " then
         let ctrWords := (splitWords ctrStr).toList.map lower
         let ol := lower objStr
@@ -940,6 +961,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         match parseValueExpr cntStr, parseObjectExpr? tail with
         | some v, some oe => return some (.cmp .ge (.aggregate .count .one oe) v)
         | _, _ => pure ()
+    if (lower rest).contains "exiled with " then
+      if let some oe := parseObjectExpr? rest then
+        return some (.exists oe)
     if let some np := parseNounPhrase rest then
       return some (.exists np.filter.toExpr)
   if let some rest := (sl.dropPrefixLow? "there is ").orElse (fun _ => sl.dropPrefixLow? "there's ") then

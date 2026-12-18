@@ -113,6 +113,7 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("activate only from your hand", fun r => { r with extraZones? := some #[.hand] }),
     ("activate only if this card is exiled", fun r => { r with extraZones? := some #[.exile] }),
     ("activate only from exile", fun r => { r with extraZones? := some #[.exile] }),
+    ("activate only from the command zone", fun r => { r with extraZones? := some #[.command] }),
     ("activate only during your turn and only if this card is exiled",
       fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] }),
     ("activate only during your turn and only if this permanent is exiled",
@@ -489,11 +490,19 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
     effLow.contains "discard this permanent from your hand" ||
     effLow.contains "exile this permanent from your hand" ||
     effLow.contains "reveal this permanent from your hand"
+  let effCmdZone : Bool :=
+    !cost.items.contains .tapSelf && !cost.sacrificeSource &&
+      (effLow.contains "this card onto the battlefield from the command zone" ||
+       effLow.contains "this permanent onto the battlefield from the command zone" ||
+       effLow.contains "this creature onto the battlefield from the command zone" ||
+       effLow.contains "this card from the command zone" ||
+       effLow.contains "this permanent from the command zone")
   let activeZones :=
     restr.extraZones?.getD
       (if effGyOrExile then #[.graveyard, .exile]
        else if effGyZone then #[.graveyard]
        else if effHandZone then #[.hand]
+       else if effCmdZone then #[.command]
        else inferActiveZonesFromCost cost costNorm)
 
   match lbl? with
@@ -567,6 +576,11 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
     let trigRole? := triggerPlayerRoleOf hdr.pattern
     let initSubj? : Option ObjectExpr :=
       match hdr.interveningIf? with
+      | some (.exists oe@(.linkedExile _)) => some oe
+      | some (.exists (.inZones _ (.isKind .exiledWithSource))) => some (.linkedExile .this)
+      | some (.exists (.inZones _ (.all ps))) =>
+        if ps.contains (.isKind .exiledWithSource) then some (.linkedExile .this)
+        else if condMentionsThis (.exists (.inZones .battlefield (.all ps))) then some .this else none
       | some c => if condMentionsThis c then some .this else none
       | none => none
     let diffThresh? : Option Int :=

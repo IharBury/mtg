@@ -630,6 +630,23 @@ private def effectPhasingAllowsAt (g : Game) (oid : ObjectId)
 
 private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
   match d with
+  | .duringNextCombat t targetC =>
+    let bound := min evIdx g.events.size
+    let combatsBegun := g.combatPhasesBegunThisTurn t bound
+    if combatsBegun != targetC then false
+    else Id.run do
+      -- Check that combat `targetC` on turn `t` has not ended before `evIdx`.
+      let (lo, hi0) := g.turnEventRange t
+      let hi := min (min hi0 bound) g.events.size
+      let mut inCombat : Bool := false
+      for h : i in [lo:hi] do
+        let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))
+        if e.turn == t then
+          match e.change with
+          | .rules (.turn (.phaseBegan .combat)) => inCombat := true
+          | .rules (.turn (.phaseEnded .combat)) => inCombat := false
+          | _ => pure ()
+      return inCombat
   | .whileSourceOnBattlefield src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph)
   | .whileTapped src =>

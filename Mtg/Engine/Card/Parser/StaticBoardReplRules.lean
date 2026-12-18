@@ -1466,7 +1466,7 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     let tokCore := ((dropPrefixCI? tokStr "an ").orElse fun _ => dropPrefixCI? tokStr "a ") |>.getD tokStr
     let tokCore := (dropSuffixCI? tokCore " token").getD tokCore
     if let some pt := PredefinedToken.ofOracle? tokCore then
-      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt) 1)]
+      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt) 1 (perEvent := true))]
   if selfLow.contains "twice that many of those tokens are created instead" ||
       selfLow.contains "creates twice that many of those tokens instead" then
     let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any

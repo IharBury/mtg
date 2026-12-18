@@ -314,12 +314,15 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     return some (.not (.exists (.filter .costPaidObjects (.hasType .land))))
   if l == "you discarded a card this way" || l == "you discard a card this way" then
     return some (.exists (.filter (.stepObjects stepVar) (.ownedBy .you)))
-  if l == "you put no cards into your hand this way" || l == "you didn't put a card into your hand this way" then
+  if l == "you put no cards into your hand this way" || l == "you didn't put a card into your hand this way" ||
+      l == "you didn't draw cards this way" || l == "you didn't draw a card this way" ||
+      l == "you didn't draw any cards this way" then
     return some (.cmp .eq (.stepMetric .movedCount stepVar) (.const 0))
   if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
       l == "you win" || l == "you win the clash" ||
       l == "a card is exiled this way" || l == "a card was exiled this way" ||
       l == "you exiled a card this way" || l == "you put a card into your hand this way" ||
+      l == "you revealed it this way" || l == "you revealed a card this way" ||
       l == "you cast a spell this way" || l == "you cast it this way" ||
       l == "you play a card this way" then
     return some (.stepSucceeded stepVar)
@@ -343,6 +346,8 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some nStr := (dropSuffixCI? movedRest " or greater").orElse (fun _ => dropSuffixCI? movedRest " or more") then
       if let some n := parseNatWord? nStr then
         return some (.cmp .ge (.stepMetric .movedCount stepVar) (.const (Int.ofNat n)))
+    if let some (op, v) := parseCmpBound? movedRest then
+      return some (.cmp op (.stepMetric .movedCount stepVar) v)
   if let some sacRest := slI.dropPrefixLow? "you sacrificed " then
     if let some whatStr := dropSuffixCI? sacRest " this way" then
       if let some np := parseNounPhrase whatStr then

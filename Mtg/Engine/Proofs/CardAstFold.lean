@@ -487,9 +487,12 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
   | spellCantBeCountered p? | spellCantBeCopied p? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc p?
-  | grantKeywordToSpells w p kw _ _ _ =>
+  | grantKeywordToSpells w p kw _ _ _ manaSpent? _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
-    exact step_if h.expr.trans h1 (foldKeywordAbility_rel h _ kw)
+    have h2 := step_sc h h1 (foldKeywordAbility_rel h _ kw)
+    exact h.expr.trans _ _ _ h2
+      (f.expr.foldOption_rel R h.expr.refl (fun a mp => f.expr.onManaSpentPred mp a)
+        (fun a mp => h.expr.onManaSpentPred mp a) _ manaSpent?)
   | grantEscape w p cs =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cs)
@@ -699,6 +702,7 @@ theorem foldDelayedReturnSpec_rel {α : Type} {f : AstFold α} {R : α → α �
   | returnIfThenExileAtEndStep p _ u =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc p) (foldDestOwnerSpec_rel h _ u)
   | atOwnersNextDeclareAttackers _ _ _ => exact h.expr.refl acc
+  | toZoneAtStep _ dest => exact foldDestZoneSpec_rel h acc dest
 
 theorem foldExprCountRange_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : ExprCountRange) :
@@ -840,9 +844,12 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | exploit => exact h.expr.refl acc
   | pairSoulbond subj? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) acc subj?
-  | indicate o | writeTypeToBuddyList o | swapEquipmentWithHand o | spellEntersWithCounters o _
+  | indicate o | writeTypeToBuddyList o | swapEquipmentWithHand o
   | changeRoomDoor o _ | revealAndMayTurnFaceUp o _ =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
+  | spellEntersWithCounters o _ cnt? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ cnt?)
   | becomeBlockedBy a b | hostAtRealm a b =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldObjectExpr_rel h.expr _ b)
 
@@ -1045,6 +1052,10 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | killingWave sc x =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc) (ExprFold.foldValueExpr_rel h.expr _ x)
   | limDulsVault w _ _ | mergeTopTwoIntoMdfcToHand w => exact ExprFold.foldPlayerExpr_rel h.expr acc w
+  | parley _ _ _ | eachPlayerMayDrawThenGainLife _ _ => exact h.expr.refl acc
+  | temptingOfferSearch flt dest mods =>
+    have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc flt) (foldDestZoneSpec_rel h _ dest)
+    exact step_if h.expr.trans h1 (foldMoveMods_rel h _ mods)
   | crossOutDigitAndCheckWin o | putOnePerCardTypeFromHand o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | planeswalk | chooseRandomDigits _ | passTheBall | schemeAction _ => exact h.expr.refl acc
 
@@ -1290,6 +1301,12 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
   · rename_i w tp tok _ _
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ tp)
     exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
+  · rename_i w tp toks
+    have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ tp)
+    exact step_if h.expr.trans h1 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans toks _ _ (fun a t ht =>
+      have : sizeOf t < sizeOf (StaticReplacementSpec.replaceTokensWithSet w tp toks) := by
+        have := Array.sizeOf_lt_of_mem ht; simp only [StaticReplacementSpec.replaceTokensWithSet.sizeOf_spec]; omega
+      foldTokenSpec_rel h a t))
   · rename_i w _ repl
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (foldInstruction_rel h _ repl)
   · rename_i w repl
@@ -1349,7 +1366,7 @@ theorem foldCreateOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     unfold foldCreateOp; exact ExprFold.foldPlayerExpr_rel h.expr acc who
   | .repeatPayLifeTokens spec =>
     unfold foldCreateOp; exact foldTokenSpec_rel h acc spec
-  | .temptingOfferTokens cnt spec mods =>
+  | .temptingOfferTokens cnt spec mods _ =>
     unfold foldCreateOp
     have h1 := step_sc h (ExprFold.foldValueExpr_rel h.expr acc cnt) (foldTokenSpec_rel h _ spec)
     exact step_if h.expr.trans h1 (foldEnterMods_rel h _ mods)

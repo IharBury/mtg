@@ -513,6 +513,8 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       .moveZone (.inZones .battlefield (.hasType .creature)) .exile .exile {},
       .moveZone (.inZones { zones := #[.graveyard], owner := .any } (.isKind .card)) .exile .exile {}
     ], true, ctx)
+  if oSl.low == "this card from your graveyard" || oSl.low == "this permanent from your graveyard" then
+    return some (.moveZone .this .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
   let objGyLow := (oSl.dropPrefixLow? "all cards from ").map lower |>.getD oSl.low
   if objGyLow == "target opponent's graveyard" then
     let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
@@ -520,6 +522,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   if objGyLow == "target player's graveyard" then
     let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .any }
     return some (.moveZone (.inZones (.graveyardOf (.target idx)) .anyObject) .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  if objGyLow == "target opponent's library" then
+    let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+    return some (.moveZone (.inZones (.libraryOf (.target idx)) (.isKind .card)) .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  if objGyLow == "target player's library" then
+    let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .any }
+    return some (.moveZone (.inZones (.libraryOf (.target idx)) (.isKind .card)) .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   if objGyLow == "any number of target players' graveyards" then
     let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .any, count := .anyNumber }
     return some (.moveZone (.inZones (.graveyardOf (.target idx)) .anyObject) .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
@@ -1181,6 +1189,15 @@ private def extractLibDest (restOwn : String) : Option String :=
   if let some (whoStr, shufTail) := sl.splitFirstLow? " shuffles " then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let stl := lower shufTail
+      if stl == "their hand into their library" || stl == "his or her hand into his or her library" then
+        match who with
+        | .matching rel pred =>
+          let (v, ctx2) := ctx1.allocLoopVar
+          let pool := ObjectExpr.inZones (.handOf (.stepPlayers v)) .anyObject
+          return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary {}), true, { ctx2 with lastPlayer? := some who })
+        | _ =>
+          let pool := ObjectExpr.inZones (.handOf who) .anyObject
+          return some (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, { ctx1 with lastPlayer? := some who })
       if stl == "their hand and graveyard into their library" || stl == "their graveyard and hand into their library" then
         match who with
         | .matching rel pred =>

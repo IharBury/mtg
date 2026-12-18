@@ -24,7 +24,11 @@ def expireAtPhaseEnd (g : Game) (ph : Phase) : Game :=
   let g := g.expireEffectsByDuration
     (fun _ d =>
       d == .untilEndOfStepOrPhase (.phase ph) ||
-        (ph == .combat && d == .untilEndOfCombat))
+        (ph == .combat &&
+          (d == .untilEndOfCombat ||
+            match d with
+            | .duringNextCombat t targetC => g.turnNumber == t && g.combatPhasesBegunThisTurn t >= targetC
+            | _ => false)))
     (some (.turnBased .expireAtStepEnd))
   if ph != .combat then g
   else

@@ -182,6 +182,7 @@ private def couldAddManaFold : AstFold Bool := {
   onInstruction := fun instr acc =>
     acc || match instr with
       | .player (.addMana _ _) => true
+      | .player (.parley ..) => true
       | _ => false
   skipInstructionChildren := fun
     | .create _ | .installEffect _ | .queueReflexiveTrigger _ => true
@@ -265,6 +266,10 @@ def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.discover _ _) => true
       | .player (.limDulsVault ..) => true
       | .player (.mergeTopTwoIntoMdfcToHand _) => true
+      | .player (.parley _ _ true) => true
+      | .player (.temptingOfferSearch ..) => true
+      | .player (.eachPlayerMayDrawThenGainLife dc _) => dc > 0
+      | .create (.temptingOfferTokens _ _ _ dc) => dc > 0
       | .optional _ (some cost) _ _ _ => cost.movesToOrFromLibrary
       | .unlessPays _ cost _ => cost.movesToOrFromLibrary
       | _ => false

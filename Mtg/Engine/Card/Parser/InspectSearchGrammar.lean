@@ -912,6 +912,25 @@ private structure InspectTrailState where
   let (actEq2, consEq2) := checkAttachEq action consumed
   action := actEq2; consumed := consEq2
 
+  -- Check optional `"Return that creature to its owner's hand at end of combat."` (`Arthur, Marigold Knight`)
+  if h : idx + consumed < sents.size then
+    let nxtClean := pClean sents[idx + consumed]
+    let nxtLow := pLower nxtClean
+    if let some retRest := pDropPrefixCI? nxtClean "return that creature " then
+      if let some destPart := pDropSuffixCI? retRest " at end of combat" then
+        if let some (retDest, _, _) := parseDestZoneWithMods? ctx1 destPart then
+          match action with
+          | .takeMatching pred cnt d m rev rand sec? split? gc? eq? =>
+            action := .takeMatching pred cnt d { m with delayedReturn? := some (.toZoneAtStep .endOfCombat retDest) } rev rand sec? split? gc? eq?
+            consumed := consumed + 1
+          | _ => pure ()
+    else if nxtLow == "return that creature to its owner's hand at end of combat" then
+      match action with
+      | .takeMatching pred cnt d m rev rand sec? split? gc? eq? =>
+        action := .takeMatching pred cnt d { m with delayedReturn? := some (.toZoneAtStep .endOfCombat (.hand .owner)) } rev rand sec? split? gc? eq?
+        consumed := consumed + 1
+      | _ => pure ()
+
   return { action, restPlace, altCondAction?, ctx := ctx1, consumed }
 
 /-- Parse an `InspectLibrarySpec` starting at `sents[idx]`, consuming 1–4 sentences

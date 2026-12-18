@@ -832,5 +832,36 @@ theorem isCopyObject_suspected_indep (g : Game) (o : GameObject)
       g.isCopyObject o := by
   rfl
 
+/-- CR 202.3 / 708.2a / 709.5 / 712.6d / 713.5c: Mana value of a non-stack object
+computed purely from Layer 1 copiable values (no `{X}` stack substitution and no
+Layer 4+ recursion), shared by Layer 4 predicate evaluation (`evalObjPredL4`) and
+full `objectManaValue`. -/
+def nonStackManaValue (g : Game) (o : GameObject) : Nat :=
+  if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
+    match o.meldCards with
+    | some (cardA, cardB) => cardA.manaCost.manaValue + cardB.manaCost.manaValue
+    | none => 0
+  else
+    let cv := g.copiableValues o
+    if o.zone == .battlefield && cv.isRoomCard then
+      let leftMv := if o.status.leftDoorUnlocked then cv.manaCost.manaValue else 0
+      let rightMv :=
+        if o.status.rightDoorUnlocked then (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+        else 0
+      leftMv + rightMv
+    else
+      let mc :=
+        if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
+            (o.status.transformed ||
+              (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
+          (cv.otherFace.map (·.manaCost)).getD cv.manaCost
+        else cv.manaCost
+      let splitExtra :=
+        if o.zone != .stack && !o.isLkiSnapshot then
+          (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+        else 0
+      mc.manaValue + splitExtra
+
 end Game
 end Mtg.Engine

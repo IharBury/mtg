@@ -612,8 +612,19 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if let some tgtPf := parsePlayerFilter? atkTgtRest then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.player tgtPf),
         .perPlayerInBatch, .unlimited, #[.battlefield])
-    if lower atkTgtRest == "one of your opponents" then
+    let atkTgtLow := lower (cleanClause atkTgtRest)
+    if atkTgtLow == "one of your opponents" then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.player .opponent),
+        .perPlayerInBatch, .unlimited, #[.battlefield])
+    if atkTgtLow == "enchanted opponent or a planeswalker they control" ||
+        atkTgtLow == "enchanted player or a planeswalker they control" then
+      return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)),
+        .oncePerBatch, .unlimited, #[.battlefield])
+    if atkTgtLow == "you or a planeswalker you control" then
+      return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker .you),
+        .oncePerBatch, .unlimited, #[.battlefield])
+    if atkTgtLow == "an opponent or a planeswalker they control" then
+      return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker .opponent),
         .perPlayerInBatch, .unlimited, #[.battlefield])
   if let some putRest := (rSl.dropPrefixLow? "put ").orElse (fun _ => rSl.dropPrefixLow? "puts ") then
     if let some (ctrPart, subjPart) := splitFirstCI? putRest " on " then

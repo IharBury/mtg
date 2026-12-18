@@ -1149,7 +1149,7 @@ def proposedSpellOffspringInstances (g : Game) (prop : ProposedSpell) (spell : G
         | _ => true
     let staticGrants :=
       ((g.staticSpellKeywordGrantsWithTs prop.caster spell).foldl
-        (fun (acc, srcCounts) (srcId, kw, _) =>
+        (fun (acc, srcCounts) (srcId, kw, _, _) =>
           match kw with
           | .offspring cs =>
             let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0

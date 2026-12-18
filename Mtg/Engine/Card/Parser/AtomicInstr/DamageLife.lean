@@ -45,6 +45,24 @@ open Mtg.Engine.OracleNorm
         (dropSuffixCI? rest " life").orElse fun _ =>
         ((dropSuffixCI? rest " life, rounded down").map (· ++ ", rounded down")).orElse fun _ =>
         (dropSuffixCI? rest " life, rounded up").map (· ++ ", rounded up")
+      if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
+        if let some baseV := parseValueWithCtx ctx lifePart then
+          let mult :=
+            if let some amongStr := dropPrefixCI? eachPart "card type among " then
+              match parseObjWithCtx ctx amongStr with
+              | some (obj, _) => ValueExpr.cardTypeCount obj
+              | none => .const 1
+            else if let some amongStr := dropPrefixCI? eachPart "color among " then
+              match parseObjWithCtx ctx amongStr with
+              | some (obj, _) => ValueExpr.colorCountAmong obj
+              | none => .const 1
+            else if let some v := parseStepWayCountValue? ctx eachPart then
+              v
+            else if let some np := parseNounPhrase eachPart then
+              ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+            else (parseValueWithCtx ctx eachPart).getD (.const 1)
+          let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
+          return some (.life (.gain .you amt), true, ctx)
       if let some nStr := lifeStr? then
         if let some v := parseValueWithCtx ctx nStr then
           return some (.life (.gain .you v), true, ctx)

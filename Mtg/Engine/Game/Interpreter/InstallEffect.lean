@@ -681,7 +681,7 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.jaceLoyaltyAtInstantSpeedThisTurn p) (cause := some cause)).logMsg
           s!"Until end of turn, {g.playerName p} may activate loyalty abilities of planeswalkers they control any time they could cast an instant") g
-    | .grantKeywordToSpells who spellPred kw true =>
+    | .grantKeywordToSpells who spellPred kw true _ _ _ _ =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
     | .castAsThoughFlash who spellPred false _ true _ =>

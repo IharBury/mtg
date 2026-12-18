@@ -1214,14 +1214,14 @@ def activationTagWord : ActivationMechanicTag → String
   | .nextSpellCantBeCountered _ p =>
     if isStatic then fin "the next spell you cast can't be countered"
     else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
-  | .grantKeywordToSpells _ p kw nextOnly nth? duringYourTurn =>
+  | .grantKeywordToSpells _ p kw nextOnly nth? duringYourTurn manaSpentPred? gainAsYouCast =>
     let kwS := KeywordAbility.toOracleStr { capitalize := false } kw
     let hasOneOrMoreColors : Bool :=
       match p with
       | .colorCount .ge 1 => true
       | .all ps => ps.contains (.colorCount .ge 1)
       | _ => false
-    if hasOneOrMoreColors && !nextOnly && nth?.isNone then
+    if hasOneOrMoreColors && !nextOnly && nth?.isNone && manaSpentPred?.isNone && !gainAsYouCast then
       let stripped : ObjectPred :=
         match p with
         | .colorCount .ge 1 => .anyObject
@@ -1260,12 +1260,24 @@ def activationTagWord : ActivationMechanicTag → String
         | .not (.hasType t) => s!"non{t.oracleWord} "
         | _ => s!"{toOracleStr pCore { ctx with plural := false, capitalize := false }} "
       let pS := pCoreS ++ permS
+      let mspS :=
+        match manaSpentPred? with
+        | some .fromTreasure => " that mana from a Treasure was spent to cast"
+        | some .fromSource => " that mana produced by this permanent was spent to cast"
+        | some (.ofColor c) => s!" that {c.englishName} mana was spent to cast"
+        | some (.amount _ n) => s!" that {n} or more mana was spent to cast"
+        | some (.colorCount _ n) => s!" that {n} or more colors of mana were spent to cast"
+        | some (.withRider _) => " that rider mana was spent to cast"
+        | some .byAnotherPlayer => " that another player spent mana to cast"
+        | some (.manaTypes _) => " that specific mana was spent to cast"
+        | none => ""
       if let some n := nth? then
         let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
         let turnS := if duringYourTurn then "during each of your turns" else "each turn"
-        fin s!"the {ord} {pS}spell you cast{fromHandS} {turnS} has {kwS}"
-      else if nextOnly then fin s!"the next {pS}spell you cast{fromHandS} has {kwS}"
-      else fin s!"{pS}spells you cast{fromHandS} have {kwS}"
+        fin s!"the {ord} {pS}spell you cast{fromHandS} {turnS}{mspS} has {kwS}"
+      else if nextOnly then fin s!"the next {pS}spell you cast{fromHandS}{mspS} has {kwS}"
+      else if gainAsYouCast then fin s!"{pS}spells you cast{fromHandS}{mspS} gain {kwS} as you cast them"
+      else fin s!"{pS}spells you cast{fromHandS}{mspS} have {kwS}"
   | .grantEscape _ p cs =>
     let what :=
       if p == .anyObject then "each card"
@@ -1453,6 +1465,8 @@ def activationTagWord : ActivationMechanicTag → String
       match tgt? with
       | some who => fin s!"{ctx.selfRef} attacks {printPlayerRef ctx targets who anaphor0} this combat if able"
       | none => fin s!"{ctx.selfRef} attacks this combat if able"
+    else if !isStatic && dur? == some .duringNextCombat && s == .self && tgt?.isNone && unless?.isNone && otherThan?.isNone then
+      fin s!"{ctx.selfRef} attacks that combat if able"
     else if !isStatic && dur? == some .untilEndOfTurn && tgt?.isNone && unless?.isNone && otherThan?.isNone &&
         (match s with | .matching _ => true | _ => false) then
       let (subj, pl) := subjPhrase s

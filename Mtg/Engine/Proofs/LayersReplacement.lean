@@ -119,6 +119,7 @@ private theorem replClassCommutes_symm (x y : ReplCommClass) :
   · change (_ == _ && _ == _) = (_ == _ && _ == _)
     rw [nat_beq_comm, bool_beq_comm]
   · exact Bool.and_comm _ _
+  · exact Bool.and_comm _ _
 
 theorem replacementPairCommutes_symm (a b : ReplacementOrPrevention) :
     replacementPairCommutes a b = replacementPairCommutes b a := by

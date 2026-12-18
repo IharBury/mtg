@@ -303,6 +303,8 @@ inductive ReplacementKind where
       (perEvent : Bool := false)
   /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/
   | artifactTokensBecome (player : PlayerId) (newToken : CardDef) (fromPred : ObjectPred := .hasType .artifact)
+  /-- CR 616.1e / 111: Replaces each token matching `fromPred` created under `player`'s control with one of each token in `replacements` (Academy Manufactor). -/
+  | replaceTokensWithSet (player : PlayerId) (fromPred : ObjectPred) (replacements : Array CardDef)
   /-- CR 616.1e / 111: Decline optional token replacement (e.g. Flitwing, Lyev Detective). -/
   | declineReplaceTokens (player : PlayerId)
   /-- CR 616.1e / 111: Multiplies the number of tokens created under `player`'s control by `factor`. -/
@@ -478,6 +480,9 @@ inductive EffectDuration where
   | untilEndOfTurn
   /-- Ends at the end of the combat phase (CR 511.2). -/
   | untilEndOfCombat
+  /-- Active only during combat phase number `targetCombat` of `turn` (Illusionist's Gambit,
+  CR 611.2a / BLC ruling 9520); expires at the end of that combat phase or at cleanup of `turn`. -/
+  | duringNextCombat (turn : Nat) (targetCombat : Nat)
   /-- Ends at the end of step or phase `s` (CR 500.5). -/
   | untilEndOfStepOrPhase (s : StepOrPhase)
   /-- Expires as step or phase `s` begins (CR 500.4). -/
@@ -519,7 +524,7 @@ deriving DecidableEq, Inhabited, BEq
 /-- Whether this duration is a resolving-effect timed or `untilSourceLeaves`
 duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d,e). -/
 def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
-  | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
+  | .untilEndOfTurn | .untilEndOfCombat | .duringNextCombat _ _ | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
   | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilControllersNextUntap _ | .untilEndOfNextTurnOf _
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
@@ -528,7 +533,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
 @[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool
-  | .untilEndOfTurn => true
+  | .untilEndOfTurn | .duringNextCombat _ _ => true
   | _ => false
 
 /-- Closed-data scope of a layered continuous effect (CR 611.2c / 611.3). -/
@@ -571,6 +576,10 @@ structure AbilitySet where
   sourceEffectId? : Option EffectId := none
   /-- Per-source Offspring occurrence index for a CR 400.7b static spell-keyword grant (CR 702.175b). -/
   staticGrantIdx : Nat := 0
+  /-- True for `gainAsYouCast` static spell-keyword grants (e.g. Zinnia, Valley's Voice,
+  BLC ruling 9668) that remain on the spell/permanent even if `staticGrantSource?` leaves
+  the battlefield or loses abilities before resolution. -/
+  staticGrantPersist : Bool := false
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/

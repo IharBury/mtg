@@ -79,6 +79,37 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
           else g
         g.expireEffectById eid (cause := some (.gameRule .spellCast))
       else g) g
+  -- CR 400.7b / BLC ruling 9668 (Zinnia, Valley's Voice): static spell-keyword grants
+  -- worded "spells you cast gain <kw> as you cast them" (`gainAsYouCast := true`) lock
+  -- onto the spell as it is cast and persist on the stack and entering permanent even if
+  -- the granting permanent leaves the battlefield before the spell resolves.
+  let g :=
+    let castGrants :=
+      (g.staticSpellKeywordGrantsWithTs caster spell).filter
+        (fun (_, kw, _, gainAsYouCast) => gainAsYouCast && KeywordAbility.isStackTransferableEtbKeyword kw)
+    (castGrants.foldl (fun (g, srcCounts) (srcId, kw, ts, _) =>
+      let (offIdx, srcCounts') :=
+        if KeywordAbility.isOffspring kw then
+          let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0
+          let sc' :=
+            if srcCounts.any (·.1 == srcId) then
+              srcCounts.map fun (id, c) => if id == srcId then (id, c + 1) else (id, c)
+            else srcCounts.push (srcId, 1)
+          (idx, sc')
+        else (0, srcCounts)
+      let g' :=
+        g.createEffect
+          (.layered (.objects #[spell.id])
+            (.abilities {
+              keywords := #[kw]
+              staticGrantSource? := some (srcId, caster)
+              staticGrantIdx := offIdx
+              staticGrantPersist := true
+              timestampOverride? := some ts
+            } .none)
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      (g', srcCounts')) (g, (#[] : Array (ObjectId × Nat)))).1
   match g.pendingFreeRGCreature with
   | some p =>
     if p == caster && g.isCreature spell &&

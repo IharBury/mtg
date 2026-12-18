@@ -732,8 +732,21 @@ def matchingNextSpellKeywords (g : Game) (p : PlayerId) (spell : GameObject) : A
   (g.nextSpellKeywordGrants p).filterMap fun (_, pred, kw) =>
     if g.evalStaticPredFull spell p spell pred then some kw else none
 
+private def spellMatchesManaSpentPred (g : Game)
+    (spell : GameObject) (mp : ManaSpentPred) : Bool :=
+  let sid := GameEvent.stackSpellIdOf g.events spell.id
+  !GameEvent.isUncastStackCopy g.events sid &&
+    match mp with
+    | .fromTreasure => GameEvent.treasureManaSpentOn g.events sid
+    | .byAnotherPlayer =>
+      (EvalExpr.manaSpentByAnotherPlayer? g.events sid (some (spell.controller.getD spell.owner))).isSome
+    | _ =>
+      g.evalStaticCondFull spell (spell.controller.getD spell.owner)
+        (.castPred (.manaSpentMatches mp .this))
+
 /-- Keywords granted to `spell` as cast by `p` by battlefield static
-`StaticPlayRule.grantKeywordToSpells` abilities (e.g. Hugh, First of Many granting replicate). -/
+`StaticPlayRule.grantKeywordToSpells` abilities (e.g. Hugh, First of Many granting replicate,
+Rain of Riches granting cascade on the first Treasure-mana spell each turn). -/
 def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility := Id.run do
   let mut out : Array KeywordAbility := #[]
   for src in g.battlefieldAndEmblems do
@@ -744,9 +757,10 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
-              if turnOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
+              if turnOk && manaOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
                 let nthOk :=
                   match nthEachTurn? with
@@ -762,9 +776,11 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
                           if eo.id == some spell.id then break
                           if q == p &&
                               !(eo.name.isEmpty && !eo.faceDown) &&
-                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) &&
-                              g.evalStaticPredFull src srcCtrl (lkiEventObjectAsGameObject eo) spellPred then
-                            cnt := cnt + 1
+                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) then
+                            let prevObj := lkiEventObjectAsGameObject eo
+                            if g.evalStaticPredFull src srcCtrl prevObj spellPred &&
+                                manaSpentPred?.all (spellMatchesManaSpentPred g prevObj) then
+                              cnt := cnt + 1
                         | _ => pure ()
                       return cnt
                     prevCnt + 1 == n
@@ -774,13 +790,12 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
       | _ => pure ()
   return out
 
-/-- Like `staticSpellKeywordGrants`, paired with each granting source permanent's `ObjectId`
-and CR 613.7a static-ability timestamp so CR 400.7b / 611.3a–b spell-to-permanent transfers
-stay dependent on the source permanent and preserve exact Layer 6 timestamp ordering against
-effects like *Dress Down*. -/
+/-- Like `staticSpellKeywordGrants`, paired with each granting source permanent's `ObjectId`,
+CR 613.7a static-ability timestamp, and `gainAsYouCast` flag (CR 400.7b / 611.3a–b / 613.7a /
+BLC ruling 9668 for Zinnia, Valley's Voice). -/
 def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject) :
-    Array (ObjectId × KeywordAbility × (Nat × Nat)) := Id.run do
-  let mut out : Array (ObjectId × KeywordAbility × (Nat × Nat)) := #[]
+    Array (ObjectId × KeywordAbility × (Nat × Nat) × Bool) := Id.run do
+  let mut out : Array (ObjectId × KeywordAbility × (Nat × Nat) × Bool) := #[]
   for src in g.battlefieldAndEmblems do
     let srcCtrl := g.controllerOf src |>.getD src.owner
     for (ab, abTs) in (evalLayer6Aux g true .statics 2 src).staticsWithTs do
@@ -789,9 +804,10 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
-              if turnOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
+              if turnOk && manaOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
                 let nthOk :=
                   match nthEachTurn? with
@@ -807,14 +823,16 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
                           if eo.id == some spell.id then break
                           if q == p &&
                               !(eo.name.isEmpty && !eo.faceDown) &&
-                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) &&
-                              g.evalStaticPredFull src srcCtrl (lkiEventObjectAsGameObject eo) spellPred then
-                            cnt := cnt + 1
+                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) then
+                            let prevObj := lkiEventObjectAsGameObject eo
+                            if g.evalStaticPredFull src srcCtrl prevObj spellPred &&
+                                manaSpentPred?.all (spellMatchesManaSpentPred g prevObj) then
+                              cnt := cnt + 1
                         | _ => pure ()
                       return cnt
                     prevCnt + 1 == n
                 if nthOk then
-                  out := out.push (src.id, kw, abTs)
+                  out := out.push (src.id, kw, abTs, gainAsYouCast)
             | _ => pure ()
       | _ => pure ()
   return out

@@ -103,6 +103,10 @@ inductive StaticReplacementSpec where
   | replaceTokens (who : PlayerFilter := .you) (fromPred : ObjectPred)
       (replacement : TokenSpec) (optional : Bool := false)
       (firstTimeEachTurn : Bool := false)
+  /-- CR 614.1a / 616.1: If `who` would create one or more tokens matching `fromPred`, instead
+  create one of each token in `replacements` for each such token (e.g. Academy Manufactor). -/
+  | replaceTokensWithSet (who : PlayerFilter := .you) (fromPred : ObjectPred)
+      (replacements : Array TokenSpec)
   | extraDraw (who : PlayerFilter := .you) (drawCount : Nat := 2)
       (exceptFirstDrawStep : Bool := false)
       (onceEachTurn : Bool := false)
@@ -266,10 +270,12 @@ inductive CreateOp where
   repeat until no one pays life in a full round; then each player simultaneously creates
   one `token` for each 1 life they paid this way (Plague of Vermin). -/
   | repeatPayLifeTokens (token : TokenSpec)
-  /-- Tempting offer (`Tempt with Vengeance`): controller creates `count` tokens, each opponent in
-  turn order chooses whether to accept, all accepting opponents simultaneously create `count` tokens,
-  then controller creates `count` tokens for each opponent who accepted. -/
+  /-- Tempting offer (`Tempt with Vengeance`, `Tempt with Bunnies`): controller draws `drawCards`
+  card(s) and creates `count` tokens, each opponent in turn order chooses whether to accept, all
+  accepting opponents simultaneously draw `drawCards` and create `count` tokens, then controller
+  draws `drawCards` and creates `count` tokens for each opponent who accepted. -/
   | temptingOfferTokens (count : ValueExpr) (spec : TokenSpec) (mods : EnterMods := {})
+      (drawCards : Nat := 0)
   /-- Create multiple distinct token specs simultaneously in one token-creation event
   (CR 111 / 614.6, e.g. Triplicate Titan creating three different 3/3 Golems at once). -/
   | multiTokens (who : PlayerExpr) (counts : Array ValueExpr) (specs : Array TokenSpec) (mods : EnterMods := {})

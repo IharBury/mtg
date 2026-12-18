@@ -475,6 +475,7 @@ inductive ReplacementEffectKind where
   | foodAlsoCreatesTreasure              -- 111 / 614.1a (Bilbo, Fellow Conspirator)
   | artifactTokensBecomeDragons          -- 111 / 614.1a (Draconic Visitor)
   | artifactTokensBecome                 -- 111 / 614.1a
+  | academyManufactor                    -- 111 / 614.1a (Academy Manufactor)
   | declineReplaceTokens                 -- 111 / 614.1a (Flitwing optional replacement)
   | tokenDoubling                        -- 111 / 614.1a (Bard, King of Dale)
   | multiplyTokenCreation                -- 111 / 614.1a
@@ -561,6 +562,9 @@ structure ReplacementId where
   player : Option PlayerId := none
   counterKind : Option CounterKind := none
   effectId : Option EffectId := none
+  /-- Distinguishes multiple replacement abilities of the same kind on a single source
+  permanent (e.g. Fisher's Talent Level 2 Fish→Shark and Level 3 Shark→Octopus). -/
+  abilityIdx : Nat := 0
 deriving DecidableEq, Inhabited, BEq
 
 /-- Every rules event carries the CR mechanism that caused it (CR 603.2, 610.1,

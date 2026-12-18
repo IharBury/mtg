@@ -282,6 +282,10 @@ namespace ManaAbilityDef
 @[inline] def crewPower? (d : ManaAbilityDef) : Option Nat := d.ability.cost.crewPower?
 @[inline] def crewExcludesSelf (d : ManaAbilityDef) : Bool := Game.crewExcludesSelf d.ability.cost
 @[inline] def exileManaSymbols? (d : ManaAbilityDef) : Option (Option Color × Nat × ObjectPred) := d.ability.cost.exileManaSymbols?
+@[inline] def tapObjectsXPred? (d : ManaAbilityDef) : Option ObjectPred :=
+  d.ability.cost.items.findSome? fun
+    | .tapObjects (.count .chosenX) pred => some pred
+    | _ => none
 @[inline] def turnLimit? (d : ManaAbilityDef) : Option Nat := d.ability.turnLimit?
 @[inline] def lifetimeLimit? (d : ManaAbilityDef) : Option Nat := d.ability.lifetimeLimit?
 @[inline] def isPowerUp (d : ManaAbilityDef) : Bool := d.ability.isPowerUp
@@ -295,7 +299,7 @@ def removesSource (d : ManaAbilityDef) : Bool :=
 
 /-- Whether `d` has variable/multi-object extra costs requiring `activateManaAbility`. -/
 def hasExtraInteractiveCost (d : ManaAbilityDef) : Bool :=
-  d.removeAnyNumberPlusOne || d.crewPower?.isSome || d.exileManaSymbols?.isSome
+  d.removeAnyNumberPlusOne || d.crewPower?.isSome || d.exileManaSymbols?.isSome || d.tapObjectsXPred?.isSome
 
 /-- Non-battlefield zone from which `d` exiles its source, if any. -/
 def exileFromZone? (d : ManaAbilityDef) : Option ZoneKind :=
@@ -364,6 +368,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
     n > 0 && !zones.zones.isEmpty &&
       zones.zones.all (fun z => z == .graveyard || z == .hand || z == .battlefield)
   | .tapObjects (.count (.const n)) _ => n > 0
+  | .tapObjects (.count .chosenX) _ => true
   | .tapObjects (.totalPowerAtLeast (.const n)) pred =>
     n ≥ 0 &&
       (pred == .all #[.hasType .creature, .tapped false, .controlledBy .you] ||
@@ -400,6 +405,7 @@ private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
       | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]])) => true
       | _ => false
     cnt (fun | .tapObjects (.totalPowerAtLeast _) _ => true | _ => false) > 1 ||
+      cnt (fun | .tapObjects (.count .chosenX) _ => true | _ => false) > 1 ||
       cnt (fun | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ => true | _ => false) > 1 ||
       cnt (fun | .removeCounters (.count (.const 1)) (some .story) .self => true | _ => false) > 1 ||
       cnt (fun | .removeCounters (.count (.const 1)) (some .indestructible) .self => true | _ => false) > 1 ||
@@ -592,7 +598,13 @@ def manaAbilityDefOfActivated (g : Game) (o : GameObject) (i : Nat)
     let p := (g.controllerOf o).getD o.owner
     let maxX :=
       if ab.cost.removeAnyNumberPlusOne && o.isOnBattlefield then o.status.plusOnePlusOne
-      else o.status.monstrosityX.getD 0
+      else match ab.cost.items.findSome? (fun | .tapObjects (.count .chosenX) pred => some pred | _ => none) with
+        | some tapPred =>
+          let env : EvalEnv := { controller := p, sourceId := some o.id }
+          ((g.permanentsOf p).filter fun cand =>
+            (!ab.cost.tap || cand.id != o.id) && !cand.status.tapped &&
+              EvalExpr.evalObjectPred g env (.live cand) tapPred).size
+        | none => o.status.monstrosityX.getD 0
     let base : ManaAbilityDef := {
       ability := ab
       activatedIdx := some i

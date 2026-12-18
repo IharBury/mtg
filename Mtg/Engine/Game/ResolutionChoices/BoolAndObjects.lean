@@ -28,7 +28,9 @@ namespace Game
       | some (.afterSplitPilePick ..) | some (.afterMayTransform ..)
       | some (.afterExileAsManyAsYouChoose ..) | some (.temptingOfferTokensStep ..)
       | some (.afterSoulbondPair ..) | some (.vexingDevilStep ..)
-      | some (.killingWaveStep ..) | some (.ext (.revealAndMayTurnFaceUp ..)) => true
+      | some (.killingWaveStep ..) | some (.ext (.revealAndMayTurnFaceUp ..))
+      | some (.ext (.mayEnterFaceDown ..)) | some (.ext (.temptingOfferSearchStep ..))
+      | some (.ext (.eachPlayerMayDrawStep ..)) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0

@@ -497,15 +497,17 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               queueTriggerAb post post caster castObj conspAb conspAb.pattern
                 (w := waiting) (fs := firedSources)
             waiting := w; firedSources := fs
-        -- Granted spell-keyword cast triggers (e.g. Hugh granting replicate {2}{U}, Prismari granting storm)
+        -- Granted spell-keyword cast triggers (e.g. Hugh granting replicate {2}{U}, Prismari granting storm).
+        -- Skip `.simple .cascade` because every granted cascade instance was already queued above via `KeywordAbility.cascadeCount`.
         for kw in grantedKws do
-          for ab in (KeywordAbility.expand kw).triggeredAbilities do
-            if ab.activeZones.contains .stack &&
-                ab.interveningIf?.all (fun c => post.evalStaticCondFull castObj caster c) then
-              let (w, fs) :=
-                queueTriggerAb post post caster castObj ab ab.pattern
-                  (w := waiting) (fs := firedSources)
-              waiting := w; firedSources := fs
+          if kw != .simple .cascade then
+            for ab in (KeywordAbility.expand kw).triggeredAbilities do
+              if ab.activeZones.contains .stack &&
+                  ab.interveningIf?.all (fun c => post.evalStaticCondFull castObj caster c) then
+                let (w, fs) :=
+                  queueTriggerAb post post caster castObj ab ab.pattern
+                    (w := waiting) (fs := firedSources)
+                waiting := w; firedSources := fs
         -- Ward (CR 702.21a)
         let (w, fs) := queueWardsFor caster castObj uniquePerm waiting firedSources
         waiting := w; firedSources := fs

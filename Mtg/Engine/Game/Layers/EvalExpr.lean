@@ -720,6 +720,7 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   match dur with
   | .untilEndOfTurn => some .untilEndOfTurn
   | .untilEndOfCombat => some .untilEndOfCombat
+  | .duringNextCombat => some (.duringNextCombat g.turnNumber (g.combatPhasesBegunThisTurn g.turnNumber + 1))
   | .untilEndOfStepOrPhase sp => some (.untilEndOfStepOrPhase sp)
   | .untilStepOrPhase sp => some (.untilStepOrPhase sp)
   | .untilNextTurnOf who => ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilNextTurnOf

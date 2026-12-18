@@ -482,7 +482,9 @@ the mana cost of its front face (CR 202.3b / 712.6d, ECL rulings 4180 / 4187), w
 permanent or spell that is a copy of a back face has mana value 0 even if the copying
 object is itself double-faced (CR 202.3b / 712.6d). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
-  if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  if o.zone != .stack && !includeLkiX then
+    g.nonStackManaValue o
+  else if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
     -- CR 713.5c / 202.3c: The mana value of a melded permanent is the sum of the
     -- mana values of its front faces; a copy of a melded permanent has mana value 0.
@@ -510,8 +512,7 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
         if o.zone != .stack && !o.isLkiSnapshot then
           (cv.splitFace.map (·.manaCost.manaValue)).getD 0
         else 0
-      if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
-      else if o.isLkiSnapshot then
+      if o.isLkiSnapshot then
         match o.chosenX with
         | some x => (mc.substituteX x).manaValue + splitExtra
         | none => mc.manaValue + splitExtra

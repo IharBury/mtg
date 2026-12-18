@@ -80,6 +80,8 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
   (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
   (" until this leaves the battlefield", .whileInZone .this .battlefield),
+  (" during that combat", .duringNextCombat),
+  (" that combat", .duringNextCombat),
   (" this combat", .untilEndOfCombat),
   (" this turn", .untilEndOfTurn)
 ]
@@ -398,8 +400,17 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     return some (.aggregate .sum (.stat .manaValue) obj)
   if l == "the total mana value of other spells you've cast this turn" then
     return some (.playerMetric .otherSpellsManaValueThisTurn .you)
-  if l == "the number of cards that changed zones this way" || l == "the number of cards drawn this way" then
+  if l == "the number of cards that changed zones this way" || l == "the number of cards drawn this way" ||
+      l == "for each card drawn this way" || l == "card drawn this way" then
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCardsCount v | none => .eventAmount)
+  -- `Grothama, All-Devouring`: `"the amount of damage dealt to <obj> this turn by sources <who> controlled"`
+  if let some dmgRest := sl.dropPrefixLow? "the amount of damage dealt to " then
+    if let some (objStr, byRest0) := splitFirstUnquotedCI? dmgRest " this turn by sources " then
+      if let some whoStr := (dropSuffixCI? byRest0 " controlled").orElse (fun _ => dropSuffixCI? byRest0 " control") then
+        match parseObjWithCtx ctx objStr, parsePlayerWithCtx ctx whoStr with
+        | some (obj, _), some (who, _) =>
+          return some (.damageDealtToByPlayerThisTurn obj who)
+        | _, _ => pure ()
   if l == "the number of cards moved this way" || l == "the number of creatures exiled this way" ||
       l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" then
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)

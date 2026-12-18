@@ -576,6 +576,12 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
         let unbS := if unb then ". It can't be blocked this combat" else ""
         s!". Return it to the battlefield under its owner's control{tapAtk} at the beginning of that player's next declare attackers step{unbS}"
+      | .toZoneAtStep st dest =>
+        let stS := match st with
+          | .endOfCombat => "at end of combat"
+          | .end => "at the beginning of the next end step"
+          | _ => s!"at the beginning of the next {st.englishName}"
+        s!". Return that creature {printDestZone ctx targets dest} {stS}"
     parts := parts ++ [drS]
   if let some gp := mods.grantPlayPerm? then
     parts := parts ++ [s!". {capitalizeAscii (printGrantPlayPerm ctx targets "those cards" gp anaphor0)}"]
@@ -992,21 +998,25 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
       | _ => s!"mill {subj}{sfx}"
     | .put, _ => printMoveZonePut ctx targets objs dest mods subj sfx anaphor0
     | .shuffleIntoLibrary, _ =>
-      let playerSlot? : Option String :=
-        match objs with
-        | .target (i + 1) =>
-          if !anaphor0.contains i then
-            match (targets.slots[i]? : Option TargetSlot) with
-            | some si =>
-              match si.domain with
-              | .player _ => some (printSlotRef targets i "target player")
-              | _ => none
-            | none => none
-          else none
-        | _ => none
-      match playerSlot? with
-      | some p0 => s!"{p0} shuffles {subj} into their library{sfx}"
-      | none => s!"shuffle {subj} into its owner's library{sfx}"
+      match objs with
+      | .inZones { zones := #[.hand], owner := .ofPlayer w } .anyObject =>
+        s!"{printPlayerRef ctx targets w anaphor0} shuffles their hand into their library{sfx}"
+      | _ =>
+        let playerSlot? : Option String :=
+          match objs with
+          | .target (i + 1) =>
+            if !anaphor0.contains i then
+              match (targets.slots[i]? : Option TargetSlot) with
+              | some si =>
+                match si.domain with
+                | .player _ => some (printSlotRef targets i "target player")
+                | _ => none
+              | none => none
+            else none
+          | _ => none
+        match playerSlot? with
+        | some p0 => s!"{p0} shuffles {subj} into their library{sfx}"
+        | none => s!"shuffle {subj} into its owner's library{sfx}"
     | _, _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
   applyCap ctx base
 

@@ -331,6 +331,9 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
         if f.shortCircuit acc then acc else foldObjectPred f acc pred
       | .unlockedDoorCount pf | .distinctUnlockedDoorNames pf =>
         foldPlayerFilter f acc pf
+      | .damageDealtToByPlayerThisTurn recObj byP =>
+        let acc := foldObjectExpr f acc recObj
+        if f.shortCircuit acc then acc else foldPlayerExpr f acc byP
       | .binary _ a b =>
         let acc := foldValueExpr f acc a
         if f.shortCircuit acc then acc else foldValueExpr f acc b
@@ -397,7 +400,7 @@ termination_by sizeOf c
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
   | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap
-  | .untilControllerPaysToEnd _ | .indefinite | .perpetual => acc
+  | .untilControllerPaysToEnd _ | .duringNextCombat | .indefinite | .perpetual => acc
   | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
   | .whilePlayerHasCounter w _ | .whilePlayerIsMonarch w =>
     f.foldPlayerExpr acc w
@@ -669,6 +672,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
         .countTurnEvents k (mapPlayerFilter tr pf) (mapObjectPred tr pred)
       | .unlockedDoorCount pf => .unlockedDoorCount (mapPlayerFilter tr pf)
       | .distinctUnlockedDoorNames pf => .distinctUnlockedDoorNames (mapPlayerFilter tr pf)
+      | .damageDealtToByPlayerThisTurn recObj byP =>
+        .damageDealtToByPlayerThisTurn (mapObjectExpr tr recObj) (mapPlayerExpr tr byP)
       | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
       | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'
@@ -770,6 +775,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .untilAnotherExiledWith o => .untilAnotherExiledWith (tr.mapObjectExpr o)
   | .whilePlayerIsMonarch w => .whilePlayerIsMonarch (tr.mapPlayerExpr w)
   | .untilControllerPaysToEnd cost => .untilControllerPaysToEnd cost
+  | .duringNextCombat => .duringNextCombat
   | .indefinite => .indefinite
   | .perpetual => .perpetual
 
