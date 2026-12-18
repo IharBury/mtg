@@ -352,7 +352,7 @@ def collectInZonesCandidates (ops : CharacteristicOps) (st : Game) (env : EvalEn
             if o.zone == .outside p then acc := acc.push (.live o)
   return (acc, lkiAdded)
 
-private def collectTopOfLibrary (st : Game) (owners : Array PlayerId) (n : Nat) :
+def collectTopOfLibrary (st : Game) (owners : Array PlayerId) (n : Nat) :
     Array ObjectView := Id.run do
   let mut out : Array ObjectView := #[]
   for p in owners do

@@ -1043,5 +1043,17 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 
+/-- CR 702.115a: Executing `.moveZone objs .exile verb mods` in `stepInterpInstr` delegates
+directly to `execMoveZone g ctx objs .exile verb mods`, preserving `ctx` unchanged (no
+battlefield-return target remapping) and returning `earlyReturn = false`. -/
+theorem stepInterpInstr_moveZone_exile (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
+    (pc : Nat) (stack : Array InterpCont) (objs : ObjectExpr) (verb : ZoneVerb) (mods : MoveMods) :
+    stepInterpInstr g ctx queue pc stack (.moveZone objs .exile verb mods) =
+      let (g1, conts) := execMoveZone g ctx objs .exile verb mods
+      if !conts.isEmpty then
+        let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
+        (g1, { ctx, queue := #[], pc := 0, stack }, false)
+      else (g1, { ctx, queue, pc, stack }, false) := rfl
+
 end Game
 end Mtg.Engine
