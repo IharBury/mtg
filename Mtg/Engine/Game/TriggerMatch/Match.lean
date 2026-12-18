@@ -36,8 +36,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
        | .activateAbility _ _ (.tappedForMana _) _ _ => true
        | .activateAbility _ _ .manaAbility _ _ => true
        | _ => false) then (w, fs)
-  else if !whenConds.all (board.evalTriggerCond controller (some source) cause ·
-      (causeController := causeController)) then (w, fs)
+  else if !whenConds.all (board.evalTriggerCondWithTargeting controller (some source) cause ·
+      (some Game.spellCouldTargetPerm) (causeController := causeController)) then (w, fs)
   else if !board.triggerConditionHolds controller ab cause (some source)
       (causeController := causeController) then (w, fs)
   else if ab.onceEachTurn &&

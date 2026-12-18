@@ -302,7 +302,8 @@ def reduceByCost (cost byCost : ManaCost) : ManaCost :=
 reduction credits `(w, u, b, r, g)` across colored-payable flexible symbols
 (`.hybrid`, `.colorlessHybrid`, `.twobrid`, `.phyrexian`) so that the player
 achieves the maximum colored reduction without reducing generic mana
-(CR 118.7d / Morophon, the Boundless). -/
+(applied at CR 601.2f as a card-text exception to CR 118.7b–c, e.g. Morophon,
+the Boundless). -/
 private def stripFlexibleColored (syms : List ManaSymbol)
     (w u b r g : Nat) : List ManaSymbol × Nat :=
   let getC : Color → Nat
@@ -351,7 +352,8 @@ private def stripFlexibleColored (syms : List ManaSymbol)
       (s :: rem, n)
 
 /-- Reduce `cost` by the colored mana symbols in `byCost` ONLY, without ever
-reducing generic or colorless mana (CR 118.7d, e.g. Morophon, the Boundless).
+reducing generic or colorless mana (applied at CR 601.2f as a card-text
+exception to CR 118.7b–c, e.g. Morophon, the Boundless).
 Strips exact colored symbols first, then applies remaining color credits to
 colored halves of hybrid (`{A/B}`), colorless-hybrid (`{C/B}`), twobrid
 (`{2/C}`), and Phyrexian (`{C/P}`) symbols. -/

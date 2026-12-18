@@ -347,35 +347,10 @@ permanents while still removing planeswalker loyalty counters (CR 120.3c) and ba
 counters (CR 120.3h). -/
 private def damageExcessInf (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (deathtouch : Bool := false) : Nat :=
-  let hasDt := deathtouch || srcEvent.keywords.contains (.simple .deathtouch)
-  let isC := g.isCreature o
-  let isPw := g.isPlaneswalker o
-  let isBat := g.isBattle o
-  if isC || isPw || isBat then
-    let creatureLethal :=
-      if isC then
-        if g.deathtouchDealtSinceLastSba o.id then 0
-        else
-          let rem := (g.toughness o - o.status.damage).toNat
-          if hasDt then Nat.min rem 1 else rem
-      else 0
-    let loyalty := if isPw then o.status.loyaltyCounters else 0
-    let defense := if isBat then o.status.counterCount .defense else 0
-    amt - Nat.max creatureLethal (Nat.max loyalty defense)
-  else 0
+  g.computeDamageExcess o srcEvent amt deathtouch
 
 private theorem damageExcessInf_eq (g : Game) (o : GameObject) (srcEvent : EventObject) (amt : Nat) :
-    (if (g.isCreature o || g.isPlaneswalker o || g.isBattle o) = true then
-      amt - Nat.max
-        (if g.isCreature o = true then
-          if g.deathtouchDealtSinceLastSba o.id = true then 0
-          else if (false || srcEvent.keywords.contains (.simple .deathtouch)) = true then
-            Nat.min (g.toughness o - o.status.damage).toNat 1
-          else (g.toughness o - o.status.damage).toNat
-        else 0)
-        (Nat.max (if g.isPlaneswalker o = true then o.status.loyaltyCounters else 0)
-             (if g.isBattle o = true then o.status.counterCount .defense else 0))
-     else 0) = damageExcessInf g o srcEvent amt := rfl
+    g.computeDamageExcess o srcEvent amt false = damageExcessInf g o srcEvent amt := rfl
 
 theorem applyMarkedDamage_nonCreature_independent_of_infect (g : Game) (o : GameObject)
     (srcEvent : EventObject) (amt : Nat) (combat : Bool) (dmgCause : EventCause) (msg : String)

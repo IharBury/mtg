@@ -826,6 +826,108 @@ def evalTriggerCond (g : Game) (controller : PlayerId) (source : Option GameObje
       | none => baseEnv
     EvalExpr.evalConditionWith (triggerOps srcObj (fun _ => true) cause) g env cond
 
+private def objPredMentionsTriggerSpellTarget : Nat → ObjectPred → Bool
+  | 0, _ => false
+  | n + 1, p =>
+    match p with
+    | .couldBeTargetedByTriggerSpell _ => true
+    | .all inner | .any inner => inner.toList.any (objPredMentionsTriggerSpellTarget n)
+    | .not inner => objPredMentionsTriggerSpellTarget n inner
+    | _ => false
+
+private def objExprMentionsTriggerSpellTarget : Nat → ObjectExpr → Bool
+  | 0, _ => false
+  | n + 1, e =>
+    match e with
+    | .inZones _ p => objPredMentionsTriggerSpellTarget n p
+    | .filter inner p =>
+      objExprMentionsTriggerSpellTarget n inner || objPredMentionsTriggerSpellTarget n p
+    | .union inner => inner.toList.any (objExprMentionsTriggerSpellTarget n)
+    | .diff a b =>
+      objExprMentionsTriggerSpellTarget n a || objExprMentionsTriggerSpellTarget n b
+    | .extremum _ _ inner => objExprMentionsTriggerSpellTarget n inner
+    | _ => false
+
+private def condMentionsTriggerSpellTargetGo : Nat → Condition → Bool
+  | 0, _ => false
+  | n + 1, c =>
+    match c with
+    | .all inner | .any inner => inner.toList.any (condMentionsTriggerSpellTargetGo n)
+    | .not inner => condMentionsTriggerSpellTargetGo n inner
+    | .exists objs | .allShare objs _ | .sameColorSet objs
+    | .sameCardTypeSet objs | .matchesUncrossedDigit objs =>
+      objExprMentionsTriggerSpellTarget n objs
+    | .forAll objs p =>
+      objExprMentionsTriggerSpellTarget n objs || objPredMentionsTriggerSpellTarget n p
+    | _ => false
+
+/-- Whether `cond` mentions `ObjectPred.couldBeTargetedByTriggerSpell` anywhere in its
+condition / object-expression / object-predicate tree. Pure structural `Nat` recursion
+so kernel evaluation reduces concrete conditions by `rfl`. -/
+def condMentionsTriggerSpellTarget (cond : Condition) : Bool :=
+  condMentionsTriggerSpellTargetGo 16 cond
+
+/-- Variant of `evalTriggerCond` parameterized by a post-targeting callback
+(`Game.spellCouldTargetPerm` from `SpellTargets.lean`) so CR 603.4 intervening-`"if"`
+and `"when"` checks involving `.couldBeTargetedByTriggerSpell` delegate directly to
+`Game.targetSpecOf` / `Game.legalTargetsForSlot` / `Game.validTargetArrayForEntry`.
+For all other conditions, delegates identically to `Game.evalTriggerCond`. -/
+def evalTriggerCondWithTargeting (g : Game) (controller : PlayerId) (source : Option GameObject)
+    (cause : Option GameObject) (cond : Condition)
+    (spellCouldTargetPerm? : Option (Game → EvalEnv → ObjectView → GameObject → Bool → Bool))
+    (matchCtx? : Option TriggerMatchCtx := none)
+    (causeController : Option PlayerId := none) : Bool :=
+  if !condMentionsTriggerSpellTarget cond then
+    g.evalTriggerCond controller source cause cond (matchCtx? := matchCtx?) (causeController := causeController)
+  else
+  match cond with
+  | .exists .this =>
+    match source with
+    | some o => !o.isLkiSnapshot && (g.findObject? o.id).any (·.isOnBattlefield)
+    | none => false
+  | _ =>
+  let srcObj : GameObject :=
+    match source with
+    | some o =>
+      if o.isLkiSnapshot then o
+      else
+        match g.findLiveSourceObject? o.id with
+        | some cur => cur
+        | none =>
+          ((g.lastKnownBefore? o.id).map (fun eo =>
+            lkiEventObjectAsGameObject eo
+              (prepared := if eo.copiable.isSome then none else g.wasPreparedAtDeparture? o.id))).getD o
+    | none =>
+      { printed := { name := "", types := #[] }, id := noSourceSentinelId, owner := controller,
+        controller := some controller, zone := .command }
+  let ops : EvalExpr.CharacteristicOps :=
+    { triggerOps srcObj (fun _ => true) cause with spellCouldTargetPerm? := spellCouldTargetPerm? }
+  let env : EvalEnv :=
+    match matchCtx? with
+    | some mc =>
+      let baseEnv := triggerEvalEnv srcObj controller cause mc
+      match causeController with
+      | some actor => { baseEnv with triggerPlayers := baseEnv.triggerPlayers.push (.actor, actor) }
+      | none => baseEnv
+    | none =>
+      { controller := controller
+        sourceId := if srcObj.id == noSourceSentinelId then none else some srcObj.id
+        triggerSubjectId := cause.map (·.id)
+        triggerSubjectSnapshot := cause.bind (fun c => g.lastKnownBefore? c.id)
+        triggerPlayers := match causeController with | some actor => #[(.actor, actor)] | none => #[] }
+  EvalExpr.evalConditionWith ops g env cond
+
+theorem evalTriggerCondWithTargeting_eq_of_not_mentions (g : Game) (controller : PlayerId)
+    (source : Option GameObject) (cause : Option GameObject) (cond : Condition)
+    (cb? : Option (Game → EvalEnv → ObjectView → GameObject → Bool → Bool))
+    (matchCtx? : Option TriggerMatchCtx := none) (causeController : Option PlayerId := none)
+    (h : condMentionsTriggerSpellTarget cond = false) :
+    g.evalTriggerCondWithTargeting controller source cause cond cb? matchCtx? causeController =
+      g.evalTriggerCond controller source cause cond matchCtx? causeController := by
+  unfold evalTriggerCondWithTargeting
+  rw [h]
+  rfl
+
 /-- Generic mana each creature must pay to attack `defender` (flat taxes such as Dáin / Ghostly Prison, CR 508.1d / 508.1h). -/
 def attackTaxPerCreature (g : Game) (defender : PlayerId) : Nat :=
   (g.permanentsOf defender).foldl (fun acc src =>

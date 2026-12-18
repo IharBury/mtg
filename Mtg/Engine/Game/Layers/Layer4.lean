@@ -829,10 +829,11 @@ battlefield permanent `o`. -/
           scope := .staticScope src srcCtrl (some .isYourTurn) StaticAbility.scopeSelf
           mod := KeywordAbility.livingMetalTypeMod
         })
-      -- CR 702.151b: Reconfigure — "As long as a permanent with reconfigure is attached to a
-      -- creature, it isn't a creature." Applies in Layer 4 from Layer 1a copiable keywords with
-      -- the attachment timestamp (persists if abilities are lost in Layer 6; superseded by a
-      -- later Layer 4 animation effect, which then causes SBA CR 704.5n unattachment).
+      -- CR 702.151b: Reconfigure — attaching an Equipment with reconfigure to another creature
+      -- causes the Equipment to stop being a creature until it becomes unattached from that
+      -- creature. Applies in Layer 4 from Layer 1a copiable keywords with the attachment
+      -- timestamp (persists if abilities are lost in Layer 6; superseded by a later Layer 4
+      -- animation effect, which then causes SBA CR 704.5p / CR 301.5c unattachment).
       if !isEmb && src.id == o.id && o.attachedTo.isSome && !o.status.faceDown &&
           srcBc.keywords.any (fun | .reconfigure _ => true | _ => false) then
         let srcCtrl := (g.controllerOf src).getD src.owner

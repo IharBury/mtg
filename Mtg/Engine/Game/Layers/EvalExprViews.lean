@@ -110,6 +110,11 @@ structure CharacteristicOps where
   candidateView? : Option ObjectView := none
   lazyChosenX : Bool := false
   allRandomPlayers : Bool := false
+  /-- Optional real targeting legality callback (`Game.spellCouldTargetPerm`) injected by
+  post-targeting evaluators (`SpellTargets` / `TriggerMatch` / `ResolutionEffects` /
+  `Interpreter`) so `.couldBeTargetedByTriggerSpell` delegates directly to `Game.targetSpecOf`,
+  `Game.legalTargetsForSlot`, and `Game.validTargetArrayForEntry` (CR 115 / 702.11 / 702.16). -/
+  spellCouldTargetPerm? : Option (Game → EvalEnv → ObjectView → GameObject → Bool → Bool) := none
 
 def pushUnique {α : Type} [BEq α] (acc : Array α) (x : α) : Array α :=
   if acc.contains x then acc else acc.push x

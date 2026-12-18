@@ -194,20 +194,27 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           let g1 := targets.foldl (fun g spell =>
             if spell.zone != .stack then g
             else
-              let origEntry? := g.stackEntry? spell.id
-              let origTargets :=
-                (origEntry?.map (·.targets)).orElse
-                  (fun _ => GameEvent.lastKnownTargetsOf? g.events spell.id) |>.getD #[]
+              let origEntry? := g.lastKnownStackEntryOf? spell.id copier
+              let origTargets := (origEntry?.map (·.targets)).getD #[]
               let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
               let spec := g.targetSpecOf spell
-              let legalForSpell :=
-                match spec.slots[0]? with
-                | some slot0 => g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)
-                | none => #[]
+              let legalCand (c : GameObject) : Bool :=
+                match origEntry? with
+                | some oe =>
+                  if oe.targets.isEmpty then
+                    match spec.slots[0]? with
+                    | some slot0 => (g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
+                    | none => false
+                  else
+                    g.canRetargetSpellToPermanent { oe with controller := copier } spell c
+                | none =>
+                  match spec.slots[0]? with
+                  | some slot0 => (g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
+                  | none => false
               let otherCands := (resolveLiveObjects g filterEnv otherFilter.toExpr).filter fun c =>
                 c.isOnBattlefield &&
                   !origTargets.contains (.permanent c.id) &&
-                  legalForSpell.contains (.permanent c.id)
+                  legalCand c
               otherCands.foldl (fun g cand =>
                 let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
                   (nonlegendary := nonlegendary) (enterMods? := enterMods?)
@@ -221,8 +228,9 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                 | none => g) g) g
           (g1, none)
         | none, some ftExpr =>
-          -- Frontline Heroism: create the copy and force all of its targets to the fixed target
-          -- object (e.g. the newly created Soldier token) if it is on the battlefield and legal.
+          -- Frontline Heroism / Exterminator Magmarch: create the copy and force all of its
+          -- targets to the fixed target object if it is on the battlefield and legal for every
+          -- retargeted slot (ruling 9893 / CR 115.1 / 707.10c).
           let fixedTok? := (resolveLiveObjects g env ftExpr).find? (·.isOnBattlefield)
           let g1 := targets.foldl (fun g spell =>
             if spell.zone != .stack then g
@@ -238,11 +246,18 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                       let copyEntry? := g.stackEntry? cid
                       let curTargets := (copyEntry?.map (·.targets)).getD #[]
                       let curDiv := (copyEntry?.map (·.dividedDamage)).getD #[]
-                      let spec := g.targetSpecOf ((g.findObject? cid).getD spell)
+                      let copyObj := (g.findObject? cid).getD spell
+                      let spec := g.targetSpecOf copyObj
                       let tokLegal :=
-                        match spec.slots[0]? with
-                        | some slot0 => (g.legalTargetsForSlot copier slot0 (some cid) (some cid)).contains (.permanent tok.id)
-                        | none => true
+                        match copyEntry? with
+                        | some ce =>
+                          if curTargets.isEmpty then
+                            match spec.slots[0]? with
+                            | some slot0 => (g.legalTargetsForSlot copier slot0 (some cid) (some cid)).contains (.permanent tok.id)
+                            | none => true
+                          else
+                            g.canRetargetSpellToPermanent ce copyObj tok
+                        | none => false
                       if tokLegal then
                         let newTgts :=
                           if curTargets.isEmpty then #[.permanent tok.id]

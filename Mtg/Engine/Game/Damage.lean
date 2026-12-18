@@ -1108,6 +1108,116 @@ def damageSourceHasWither (g : Game) (src? : Option GameObject) (srcEvent : Even
     | some liveSrc => g.hasWither liveSrc
     | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
 
+/-- Compute the CR 120.10 excess damage contributed by a positive damage packet of `amt`
+(with `deathtouch` or `srcEvent.hasDeathtouch`) to permanent `o`, accounting for any
+simultaneous damage already recorded to `o.id` in the current open batch (CR 120.10 /
+CR 510.2 / CR 702.2c):
+- For each applicable type (creature, planeswalker, battle), excess is the amount greater
+  than that type's lethal threshold (creature: 0 if already dealt deathtouch damage since
+  the last SBA check prior to this simultaneous batch, else `min rem 1` if any simultaneous
+  positive source has deathtouch, else `rem`; planeswalker: pre-batch loyalty counters;
+  battle: pre-batch defense counters).
+- If a permanent is more than one of creature, planeswalker, and battle, CR 120.10 excess
+  is the greatest of the per-type excesses.
+- Across simultaneous packets in the same batch, returns `combinedExcess - prevBatchExcess`
+  so the sum of `DamagePacket.excess` across the batch equals the exact combined CR 120.10
+  excess regardless of source application order. -/
+def computeDamageExcess (g : Game) (o : GameObject) (srcEvent : EventObject)
+    (amt : Nat) (deathtouch : Bool := false) : Nat :=
+  let hasDt := deathtouch || srcEvent.hasDeathtouch
+  match g.currentBatch with
+  | some (bid, _) =>
+    let startIdx := g.openBatch.startIdx?.getD 0
+    let (prevAmt, prevDt, prevExcess, firstEo?, clearedInBatch, markedAfterClear) :
+        Nat × Bool × Nat × Option EventObject × Bool × Nat := Id.run do
+      let mut pAmt : Nat := 0
+      let mut pDt : Bool := false
+      let mut pEx : Nat := 0
+      let mut fEo? : Option EventObject := none
+      let mut cleared : Bool := false
+      let mut marked : Nat := 0
+      for i in [startIdx : g.events.size] do
+        if let some ev := g.events[i]? then
+          if ev.batch == some bid then
+            match ev.change with
+            | .rules (.damage (.dealt pkts)) =>
+              for pkt in pkts do
+                if pkt.amount > 0 then
+                  match pkt.recipient with
+                  | .permanent eo | .battle eo =>
+                    if eo.id == some o.id then
+                      pAmt := pAmt + pkt.amount
+                      if pkt.source.hasDeathtouch then pDt := true
+                      pEx := pEx + pkt.excess
+                      if fEo?.isNone then fEo? := some eo
+                  | .player _ => pure ()
+            | .rules (.damage (.marked oid m)) =>
+              if oid == o.id then marked := marked + m
+            | .rules (.damage (.markedCleared oids)) =>
+              if oids.contains o.id then
+                cleared := true
+                marked := 0
+            | _ => pure ()
+      return (pAmt, pDt, pEx, fEo?, cleared, marked)
+    if prevAmt == 0 then
+      let isC := g.isCreature o
+      let isPw := g.isPlaneswalker o
+      let isBat := g.isBattle o
+      let creatureExcess :=
+        if isC then
+          let creatureLethal :=
+            if g.deathtouchDealtSinceLastSbaBeforeBatch o.id bid then 0
+            else
+              let rem := (g.toughness o - o.status.damage).toNat
+              if hasDt then Nat.min rem 1 else rem
+          amt - creatureLethal
+        else 0
+      let pwExcess := if isPw then amt - o.status.loyaltyCounters else 0
+      let battleExcess := if isBat then amt - o.status.counterCount .defense else 0
+      Nat.max creatureExcess (Nat.max pwExcess battleExcess)
+    else
+      let totalAmt := prevAmt + amt
+      let anyDt := prevDt || hasDt
+      let isC := firstEo?.map (fun eo => eo.types.contains .creature) |>.getD (g.isCreature o)
+      let isPw := firstEo?.map (fun eo => eo.types.contains .planeswalker) |>.getD (g.isPlaneswalker o)
+      let isBat := firstEo?.map (fun eo => eo.types.contains .battle) |>.getD (g.isBattle o)
+      let tough0 : Int := (firstEo?.bind (·.toughness)).getD (g.toughness o)
+      let dmg0 : Int :=
+        if clearedInBatch then 0
+        else
+          (g.openBatch.objects.find? (·.id == o.id)).map (·.status.damage)
+            |>.getD (o.status.damage - Int.ofNat markedAfterClear)
+      let loyalty0 : Nat := firstEo?.map (fun eo => eo.counters.count .loyalty) |>.getD o.status.loyaltyCounters
+      let defense0 : Nat := firstEo?.map (fun eo => eo.counters.count .defense) |>.getD (o.status.counterCount .defense)
+      let creatureExcess :=
+        if isC then
+          let creatureLethal :=
+            if g.deathtouchDealtSinceLastSbaBeforeBatch o.id bid then 0
+            else
+              let rem := (tough0 - dmg0).toNat
+              if anyDt then Nat.min rem 1 else rem
+          totalAmt - creatureLethal
+        else 0
+      let pwExcess := if isPw then totalAmt - loyalty0 else 0
+      let battleExcess := if isBat then totalAmt - defense0 else 0
+      Nat.max creatureExcess (Nat.max pwExcess battleExcess) - prevExcess
+  | none =>
+    let isC := g.isCreature o
+    let isPw := g.isPlaneswalker o
+    let isBat := g.isBattle o
+    let creatureExcess :=
+      if isC then
+        let creatureLethal :=
+          if g.deathtouchDealtSinceLastSba o.id then 0
+          else
+            let rem := (g.toughness o - o.status.damage).toNat
+            if hasDt then Nat.min rem 1 else rem
+        amt - creatureLethal
+      else 0
+    let pwExcess := if isPw then amt - o.status.loyaltyCounters else 0
+    let battleExcess := if isBat then amt - o.status.counterCount .defense else 0
+    Nat.max creatureExcess (Nat.max pwExcess battleExcess)
+
 /-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90c): clear prior
 marked damage if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if
 wither/infect, attributed to the source's controller or owner when controllerless per CR 108.4a) or
@@ -1129,25 +1239,7 @@ def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
           g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := dmgCause))
         else g
       let o := (g.findObject? o.id).getD o
-      -- CR 120.10: Excess damage is the amount greater than the highest of lethal
-      -- damage (creature), loyalty counters (planeswalker), and defense counters (battle).
-      let hasDt := deathtouch || srcEvent.keywords.contains (.simple .deathtouch)
-      let isC := g.isCreature o
-      let isPw := g.isPlaneswalker o
-      let isBat := g.isBattle o
-      let excess :=
-        if isC || isPw || isBat then
-          let creatureLethal :=
-            if isC then
-              if g.deathtouchDealtSinceLastSba o.id then 0
-              else
-                let rem := (g.toughness o - o.status.damage).toNat
-                if hasDt then Nat.min rem 1 else rem
-            else 0
-          let loyalty := if isPw then o.status.loyaltyCounters else 0
-          let defense := if isBat then o.status.counterCount .defense else 0
-          amt - Nat.max creatureLethal (Nat.max loyalty defense)
-        else 0
+      let excess := g.computeDamageExcess o srcEvent amt deathtouch
       let happened := GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause) (excess := excess)
       let g := g.record happened
       let g :=

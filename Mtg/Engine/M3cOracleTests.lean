@@ -703,7 +703,7 @@ private def testM3cForest : CardDef :=
 
 #guard
   -- 9889: If a later Layer-4 animation effect animates an attached Reconfigure Equipment into a
-  -- creature, CR 704.5n SBA immediately unattaches it!
+  -- creature, CR 704.5p SBA immediately unattaches it!
   let g0 := addPermanent (addPermanent m3cMain razorfieldRipper ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
   let rip := namedPermanent g0 "Razorfield Ripper"
   let bear := namedPermanent g0 "Grizzly Bears"
@@ -736,20 +736,35 @@ private def testM3cForest : CardDef :=
 #guard
   -- 9904, 10005: Choosing Player 1 as Sawhorn Nemesis enters doubles damage dealt to Player 1
   -- (Shock deals 4 instead of 2) and to permanents Player 1 controls, while damage to Player 0
-  -- remains undoubled!
-  let g0 := withRedMana (addToHand (m3cMain.addMana ⟨0⟩ .colorless 3) sawhornNemesis ⟨0⟩) ⟨0⟩ 1
+  -- AND to permanents Player 0 controls remains undoubled!
+  let testOx5 : CardDef := {
+    name := "Ox5 M3C Test", manaCost := ManaCost.ofGeneric 2, types := #[.creature],
+    subtypes := #[.ox], power := some (.fixed 1), toughness := some (.fixed 5)
+  }
+  let g0 := addPermanent (addPermanent m3cMain testOx5 ⟨1⟩ ⟨1⟩) testOx5 ⟨0⟩ ⟨0⟩
+  let g0 := withRedMana (addToHand (g0.addMana ⟨0⟩ .colorless 3) sawhornNemesis ⟨0⟩) ⟨0⟩ 1
   let nem := handCardNamed g0 ⟨0⟩ "Sawhorn Nemesis"
   let g1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast nem.id)) ⟨0⟩ .pay)
   -- Choose Player 1 (index 1 in player list [⟨0⟩, ⟨1⟩])
   let g2 := Idle.settle (mustApply g1 ⟨0⟩ (.chooseMode 1)) 40
   let p1Life0 := (g2.player ⟨1⟩).life
   let p0Life0 := (g2.player ⟨0⟩).life
-  let g3 := withRedMana (addToHand (addToHand g2 shock ⟨0⟩) testFreeBoltM3c ⟨0⟩) ⟨0⟩ 2
-  let shk := handCardNamed g3 ⟨0⟩ "Shock"
-  let spk := handCardNamed g3 ⟨0⟩ "Spark M3C Test"
-  let g4 := Idle.settle (mustApply (mustApply (mustApply g3 ⟨0⟩ (.cast shk.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
-  let g5 := Idle.settle (mustApply (mustApply (mustApply g4 ⟨0⟩ (.cast spk.id)) ⟨0⟩ (.target (.player ⟨0⟩))) ⟨0⟩ .pay) 40
-  (g5.player ⟨1⟩).life == p1Life0 - 4 && (g5.player ⟨0⟩).life == p0Life0 - 2
+  let p1Ox := (g2.permanentsOf ⟨1⟩).find? (fun o => g2.name o == "Ox5 M3C Test") |>.get!
+  let p0Ox := (g2.permanentsOf ⟨0⟩).find? (fun o => g2.name o == "Ox5 M3C Test") |>.get!
+  let g3 := withRedMana (addToHand (addToHand (addToHand (addToHand g2 shock ⟨0⟩) testFreeBoltM3c ⟨0⟩) shock ⟨0⟩) testFreeBoltM3c ⟨0⟩) ⟨0⟩ 4
+  -- 1. Damage to Player 1 (chosen) is doubled (4); damage to Player 0 is NOT doubled (2).
+  let shk1 := handCardNamed g3 ⟨0⟩ "Shock"
+  let g4 := Idle.settle (mustApply (mustApply (mustApply g3 ⟨0⟩ (.cast shk1.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let spk1 := handCardNamed g4 ⟨0⟩ "Spark M3C Test"
+  let g5 := Idle.settle (mustApply (mustApply (mustApply g4 ⟨0⟩ (.cast spk1.id)) ⟨0⟩ (.target (.player ⟨0⟩))) ⟨0⟩ .pay) 40
+  -- 2. Ruling 9904 permanent half: damage to Player 1's Ox5 is doubled (4 marked);
+  --    damage to Player 0's Ox5 is NOT doubled (2 marked)!
+  let shk2 := handCardNamed g5 ⟨0⟩ "Shock"
+  let g6 := Idle.settle (mustApply (mustApply (mustApply g5 ⟨0⟩ (.cast shk2.id)) ⟨0⟩ (.target (.permanent p1Ox.id))) ⟨0⟩ .pay) 40
+  let spk2 := handCardNamed g6 ⟨0⟩ "Spark M3C Test"
+  let g7 := Idle.settle (mustApply (mustApply (mustApply g6 ⟨0⟩ (.cast spk2.id)) ⟨0⟩ (.target (.permanent p0Ox.id))) ⟨0⟩ .pay) 40
+  (g7.player ⟨1⟩).life == p1Life0 - 4 && (g7.player ⟨0⟩).life == p0Life0 - 2 &&
+    (g7.object! p1Ox.id).status.damage == 4 && (g7.object! p0Ox.id).status.damage == 2
 
 /-! ### 9. Aether Refinery (9932, 9938) & Blaster Hulk (9841) -/
 
@@ -799,6 +814,85 @@ private def testM3cForest : CardDef :=
   let gPost := skipTo g2 .postcombatMain 40
   powerDoubled && !hasPermanentM3c gPost ⟨1⟩ "Grizzly Bears" &&
     (gPost.player ⟨0⟩).counterCount .energy == 2
+
+#guard
+  -- CR 120.10 multi-type excess: for a permanent that is both a 5/5 creature and a
+  -- planeswalker with 3 loyalty (or a battle with 3 defense), Overclocked Electromancer
+  -- (2/2 doubled to 4/2 on attack) dealing 4 combat damage deals max(4-5, 4-3) = 1
+  -- excess damage (NOT 4 - max(5, 3) = 0), triggering Overclocked Electromancer for 1 {E}!
+  let crPwDef : CardDef := {
+    name := "Gideon53 M3C Test", manaCost := ManaCost.ofGeneric 4
+    types := #[.creature, .planeswalker], subtypes := #[.human, .soldier]
+    power := some (.fixed 5), toughness := some (.fixed 5), loyalty := some 3
+  }
+  let crBatDef : CardDef := {
+    name := "Battle53 M3C Test", manaCost := ManaCost.ofGeneric 4
+    types := #[.creature, .battle], subtypes := #[.construct, .siege]
+    power := some (.fixed 5), toughness := some (.fixed 5), defense := some 3
+  }
+  -- (a) 5/5 creature planeswalker with 3 loyalty blocks 4/2 Overclocked Electromancer -> excess = 1, gets 1 {E}
+  let gPw0 := readyBfM3c (addPermanent (addPermanent m3cMain overclockedElectromancer ⟨0⟩ ⟨0⟩) crPwDef ⟨1⟩ ⟨1⟩)
+  let oePw := namedPermanent gPw0 "Overclocked Electromancer"
+  let pwId := (namedPermanent gPw0 "Gideon53 M3C Test").id
+  let gPw0 := { gPw0 with objects := gPw0.objects.map fun (o : GameObject) =>
+    if o.id == pwId then { o with status := { o.status with counters := o.status.counters.add .loyalty 3 } } else o }
+  let gPwAtk := skipToPending gPw0 .declareAttackers 40
+  let gPw1 := mustApply gPwAtk ⟨0⟩ (.declareAttackers #[oePw.id] (defender := some ⟨1⟩))
+  let gPwBlk := skipToPending (Idle.settle gPw1 40) .declareBlockers 40
+  let gPw2 := skipTo (Idle.settle (mustApply gPwBlk ⟨1⟩ (.declareBlockers #[(pwId, oePw.id)])) 40) .postcombatMain 40
+  let pwExcessOk :=
+    (gPw2.player ⟨0⟩).counterCount .energy == 1 &&
+    EvalExpr.evalValue gPw2 { controller := ⟨0⟩, triggerSubjectId := some pwId } (.excessDamageDealtThisTurn .triggerSubject) == 1
+  -- (b) 5/5 creature battle with 3 defense (protected by Player 1) attacked directly by
+  --     4/2 Overclocked Electromancer -> excess = 1, Electromancer gets 1 {E}!
+  let gBat0 := readyBfM3c (addPermanent (addPermanent m3cMain overclockedElectromancer ⟨0⟩ ⟨0⟩) crBatDef ⟨0⟩ ⟨0⟩)
+  let oeBat := namedPermanent gBat0 "Overclocked Electromancer"
+  let batId := (namedPermanent gBat0 "Battle53 M3C Test").id
+  let gBat0 := gBat0.recordPutCounters batId .defense 3
+  let gBat0 := gBat0.record (GameEvent.protectorChanged gBat0.turnNumber
+    (gBat0.snapshot (gBat0.object! batId)) (some ⟨1⟩))
+  let gBatAtk := skipToPending gBat0 .declareAttackers 40
+  let gBat1 := mustApply gBatAtk ⟨0⟩ (.declareAttackers #[oeBat.id] (planeswalkers := #[some batId]))
+  let gBatBlk := skipToPending (Idle.settle gBat1 40) .declareBlockers 40
+  let gBat2 := skipTo (Idle.settle (mustApply gBatBlk ⟨1⟩ (.declareBlockers #[])) 40) .postcombatMain 40
+  let batExcessOk :=
+    (gBat2.player ⟨0⟩).counterCount .energy == 1 &&
+    EvalExpr.evalValue gBat2 { controller := ⟨0⟩, triggerSubjectId := some batId } (.excessDamageDealtThisTurn .triggerSubject) == 1
+  -- (c) CR 120.10 / 510.2 / 702.2c simultaneous deathtouch excess is independent of source order:
+  --     a 5/5 creature dealt 3 from a deathtouch source and 3 from a non-deathtouch source in the
+  --     same simultaneous batch records total excess 5 in BOTH orders (dt-first AND non-dt-first)!
+  let ox55 : CardDef := {
+    name := "Ox55 M3C Test", manaCost := ManaCost.ofGeneric 4, types := #[.creature],
+    subtypes := #[.ox], power := some (.fixed 5), toughness := some (.fixed 5)
+  }
+  let dt33 : CardDef := {
+    name := "Viper33 M3C Test", manaCost := ManaCost.ofGeneric 3, types := #[.creature],
+    subtypes := #[.snake], power := some (.fixed 3), toughness := some (.fixed 3), keywords := #[Keyword.deathtouch]
+  }
+  let norm33 : CardDef := {
+    name := "Beast33 M3C Test", manaCost := ManaCost.ofGeneric 3, types := #[.creature],
+    subtypes := #[.beast], power := some (.fixed 3), toughness := some (.fixed 3)
+  }
+  let gSim0 := addPermanent (addPermanent (addPermanent m3cMain ox55 ⟨1⟩ ⟨1⟩) dt33 ⟨0⟩ ⟨0⟩) norm33 ⟨0⟩ ⟨0⟩
+  let oxId := (namedPermanent gSim0 "Ox55 M3C Test").id
+  let dtSrc := namedPermanent gSim0 "Viper33 M3C Test"
+  let nmSrc := namedPermanent gSim0 "Beast33 M3C Test"
+  let combatCause := some (EventCause.turnBased (.dealCombatDamage false))
+  -- Order 1: deathtouch first (3), then non-deathtouch (3) inside one simultaneous combat batch
+  let gOrd1 := gSim0.withBatch combatCause fun g =>
+    let g := g.markDamageOn (g.object! oxId) 3 "dt 3" (deathtouch := true) (combat := true)
+      (source := some (g.snapshot dtSrc)) (sourceObj := some dtSrc) (cause := combatCause)
+    g.markDamageOn (g.object! oxId) 3 "norm 3" (deathtouch := false) (combat := true)
+      (source := some (g.snapshot nmSrc)) (sourceObj := some nmSrc) (cause := combatCause)
+  -- Order 2: non-deathtouch first (3), then deathtouch (3) inside one simultaneous combat batch
+  let gOrd2 := gSim0.withBatch combatCause fun g =>
+    let g := g.markDamageOn (g.object! oxId) 3 "norm 3" (deathtouch := false) (combat := true)
+      (source := some (g.snapshot nmSrc)) (sourceObj := some nmSrc) (cause := combatCause)
+    g.markDamageOn (g.object! oxId) 3 "dt 3" (deathtouch := true) (combat := true)
+      (source := some (g.snapshot dtSrc)) (sourceObj := some dtSrc) (cause := combatCause)
+  let exOrd1 := EvalExpr.evalValue gOrd1 { controller := ⟨0⟩, triggerSubjectId := some oxId } (.excessDamageDealtThisTurn .triggerSubject)
+  let exOrd2 := EvalExpr.evalValue gOrd2 { controller := ⟨0⟩, triggerSubjectId := some oxId } (.excessDamageDealtThisTurn .triggerSubject)
+  pwExcessOk && batExcessOk && exOrd1 == 5 && exOrd2 == 5
 
 /-! ### 11. Sunken Palace (9803, 10002, 10004) -/
 
@@ -1039,7 +1133,69 @@ private def testM3cForest : CardDef :=
   let g3pCast := mustApply (mustApply (mustApply g3p ap (.cast shk3.id)) ap (.target (.permanent b1.id))) ap .pay
   let trig3p := g3pCast.stack.size == 2
   let g3pDone := Idle.settle g3pCast 40
-  no2pTrig && trig3p && !hasPermanentM3c g3pDone opp1 "Grizzly Bears" &&
-    !hasPermanentM3c g3pDone opp2 "White Knight M3C Test"
+  let basic3pOk :=
+    no2pTrig && trig3p && !hasPermanentM3c g3pDone opp1 "Grizzly Bears" &&
+      !hasPermanentM3c g3pDone opp2 "White Knight M3C Test"
+  -- 9864 (`cantBeTargetedBySource` + Hexproof `.objectPred`): if opp2's only nonland permanent
+  -- has a "can't be the target of spells" effect or Hexproof from instants, Exterminator Magmarch
+  -- must NOT trigger!
+  let untargetableAura : CardDef := {
+    name := "Spell Ward M3C Test", manaCost := ManaCost.ofGenericAndColor 1 .blue
+    types := #[.enchantment]
+    staticAbilities := #[
+      .ruleModifying none (.game (.cantBeTargetedBy
+        (.matching { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] })
+        (.isKind .spell) .any false))
+    ]
+  }
+  let gCant0 := addPermanent g3p untargetableAura opp2 opp2
+  let shkC := handCardNamed gCant0 ap "Shock"
+  let b1C := namedPermanent gCant0 "Grizzly Bears"
+  let gCantCast := mustApply (mustApply (mustApply gCant0 ap (.cast shkC.id)) ap (.target (.permanent b1C.id))) ap .pay
+  let cantTargetBlockedOk := gCantCast.stack.size == 1
+  let hexInstDef : CardDef := {
+    name := "HexInst M3C Test", manaCost := ManaCost.ofGeneric 2, types := #[.creature],
+    subtypes := #[.bear], power := some (.fixed 2), toughness := some (.fixed 2),
+    keywords := #[.hexproof (some (.objectPred (.hasType .instant)))]
+  }
+  let gHex0 := skipTo miniThreePlayer .precombatMain 40
+  let gHex0 := emptyHand gHex0 ap
+  let gHex0 := addPermanent (addPermanent (addPermanent gHex0 exterminatorMagmarch ap ap) grizzlyBears opp1 opp1) hexInstDef opp2 opp2
+  let gHex0 := withRedMana (addToHand gHex0 shock ap) ap 1
+  let gHexCast := mustApply (mustApply (mustApply gHex0 ap (.cast (handCardNamed gHex0 ap "Shock").id)) ap (.target (.permanent (namedPermanent gHex0 "Grizzly Bears").id))) ap .pay
+  let hexObjPredBlockedOk := gHexCast.stack.size == 1
+  -- 9893 (multi-slot spell targeting the same permanent for all slots):
+  -- Cast a 2-slot instant ("Deal 2 damage to target creature. Destroy target artifact.") targeting
+  -- opp1's Artifact Creature for BOTH slots.
+  -- (a) If opp2 controls only a non-artifact Creature (Grizzly Bears), it fails slot 1 -> NO trigger!
+  -- (b) If opp2 controls an Artifact Creature, it satisfies BOTH slots -> triggers and copy targets
+  --     ONLY opp2's Artifact Creature for both slots!
+  let artCrDef : CardDef := {
+    name := "Myr M3C Test", manaCost := ManaCost.ofGeneric 2, types := #[.artifact, .creature],
+    subtypes := #[.myr], power := some (.fixed 2), toughness := some (.fixed 2)
+  }
+  let dualSlotSpell : CardDef := fromOracle [
+    "Shattershock M3C Test", "{R}", "Instant",
+    "Shattershock M3C Test deals 2 damage to target creature. Destroy target artifact."
+  ]
+  let gM0 := skipTo miniThreePlayer .precombatMain 40
+  let gM0 := emptyHand gM0 ap
+  let gMNo := addPermanent (addPermanent (addPermanent gM0 exterminatorMagmarch ap ap) artCrDef opp1 opp1) grizzlyBears opp2 opp2
+  let gMNo := withRedMana (addToHand gMNo dualSlotSpell ap) ap 1
+  let myr1 := namedPermanent gMNo "Myr M3C Test"
+  let dsNo := handCardNamed gMNo ap "Shattershock M3C Test"
+  let gMNoCast := mustApply (mustApply (mustApply (mustApply gMNo ap (.cast dsNo.id)) ap (.target (.permanent myr1.id))) ap (.target (.permanent myr1.id))) ap .pay
+  let multiSlotRejectBearOk := gMNoCast.stack.size == 1
+  let gMYes := addPermanent (addPermanent (addPermanent gM0 exterminatorMagmarch ap ap) artCrDef opp1 opp1) artCrDef opp2 opp2
+  let gMYes := withRedMana (addToHand gMYes dualSlotSpell ap) ap 1
+  let myrOpp1 := (gMYes.permanentsOf opp1).find? (fun o => gMYes.name o == "Myr M3C Test") |>.get!
+  let dsYes := handCardNamed gMYes ap "Shattershock M3C Test"
+  let gMYesCast := mustApply (mustApply (mustApply (mustApply gMYes ap (.cast dsYes.id)) ap (.target (.permanent myrOpp1.id))) ap (.target (.permanent myrOpp1.id))) ap .pay
+  let multiSlotTrigOk := gMYesCast.stack.size == 2
+  let gMYesDone := Idle.settle gMYesCast 40
+  let multiSlotCopyOk :=
+    !hasPermanentM3c gMYesDone opp1 "Myr M3C Test" && !hasPermanentM3c gMYesDone opp2 "Myr M3C Test"
+  basic3pOk && cantTargetBlockedOk && hexObjPredBlockedOk &&
+    multiSlotRejectBearOk && multiSlotTrigOk && multiSlotCopyOk
 
 end Mtg.Engine.M3cRulingTests.Part2

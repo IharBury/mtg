@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.TriggerMatch.Tasks
+import Mtg.Engine.Game.SpellTargets
 
 /-!
 # Pattern-Driven Trigger Matchers (`Game.TriggerMatch.Patterns`)
@@ -141,10 +142,12 @@ def triggerConditionHolds (g : Game) (controller : PlayerId) (ab : TriggeredAbil
       | none => true
   let whenOk :=
     ab.pattern.outerWhenConds.all
-      (g.evalTriggerCond controller source cause · (causeController := causeController))
+      (g.evalTriggerCondWithTargeting controller source cause ·
+        (some Game.spellCouldTargetPerm) (causeController := causeController))
   optOnceOk && whenOk &&
     ab.interveningIf?.all
-      (g.evalTriggerCond controller source cause · (causeController := causeController))
+      (g.evalTriggerCondWithTargeting controller source cause ·
+        (some Game.spellCouldTargetPerm) (causeController := causeController))
 
 /-- Cheap event-family bitmask over a committed `batch` so `matchTriggers` skips
 non-matching `TriggerPattern`s in O(1) without running predicate evaluators. -/

@@ -3038,7 +3038,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       if !g.stillInGame chooser then
         (g, some { objects := #[], succeeded := false }, #[])
       else
-        let cands := (resolveLiveObjects g env objsExpr).map (·.id)
+        let cands := (resolveLiveObjectsWithTargeting g env objsExpr).map (·.id)
         let (lo, hi) := evalInterpCountRange g env cntRange
         let linkSrc? := if linkToSource then ctx.sourceId else none
         if cands.size < lo then

@@ -586,8 +586,9 @@ inductive CostModification where
   `minRemainingMana` mana (CR 118.7a / 602.2b, e.g. Training Grounds). -/
   | reduceGenericMin (amount : ValueExpr) (minRemainingMana : Nat)
   /-- Reduce colored and/or generic mana cost by `cost` (CR 601.2f / 118.7b, e.g. Brush Off `{1}{U}`).
-  When `coloredOnly := true` (CR 118.7d, e.g. Morophon, the Boundless), reduces only the amount of
-  colored mana paid and never reduces generic or colorless mana. -/
+  When `coloredOnly := true` (applied at CR 601.2f as a card-text exception to CR 118.7b–c,
+  e.g. Morophon, the Boundless), reduces only the amount of colored mana paid and never
+  reduces generic or colorless mana. -/
   | reduceMana (cost : ManaCost) (coloredOnly : Bool := false)
   /-- Reduce `color` mana (and generic mana with any excess, CR 118.7b–c) by `amount`
   (e.g. Eluge, the Shoreless Sea: `"costs {U} (or {1}) less to cast for each ..."`). -/

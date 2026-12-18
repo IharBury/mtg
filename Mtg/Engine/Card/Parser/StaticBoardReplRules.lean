@@ -552,7 +552,23 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           some (.playerOrObject .thatPlayer { zones := .battlefield, pred := .controlledBy .thatPlayer })
         else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
           match parsePlayerFilter? pPart, parseNounPhrase oPart with
-          | some pf, some np => some (.playerOrObject pf np.filter)
+          | some pf, some np =>
+            -- Resolve anaphoric `"they control"` / `"that player controls"` in the object
+            -- half against the player half's concrete `PlayerFilter` (e.g. Sawhorn Nemesis:
+            -- `"the chosen player or a permanent they control"` -> `.controlledBy .isChosenPlayer`).
+            let bindAnaphora : ObjectPred → ObjectPred
+              | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+              | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+              | .all ps =>
+                .all (ps.map fun
+                  | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+                  | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+                  | other => other)
+              | other => other
+            let objFilter :=
+              if pf != .thatPlayer then { np.filter with pred := bindAnaphora np.filter.pred }
+              else np.filter
+            some (.playerOrObject pf objFilter)
           | _, _ => none
         else if let some pf := parsePlayerFilter? toStr then some (.player pf)
         else if let some np := parseNounPhrase toStr then some (.object np.filter)

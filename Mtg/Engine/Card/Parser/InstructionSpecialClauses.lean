@@ -181,7 +181,20 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
               some .any
             else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
               match parsePlayerFilter? pPart, parseNounPhrase oPart with
-              | some pf, some np => some (.playerOrObject pf np.filter)
+              | some pf, some np =>
+                let bindAnaphora : ObjectPred → ObjectPred
+                  | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+                  | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+                  | .all ps =>
+                    .all (ps.map fun
+                      | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+                      | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+                      | other => other)
+                  | other => other
+                let objFilter :=
+                  if pf != .thatPlayer then { np.filter with pred := bindAnaphora np.filter.pred }
+                  else np.filter
+                some (.playerOrObject pf objFilter)
               | _, _ => none
             else if let some pf := parsePlayerFilter? toStr then some (.player pf)
             else if let some np := parseNounPhrase toStr then some (.object np.filter)

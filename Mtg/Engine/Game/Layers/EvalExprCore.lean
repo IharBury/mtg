@@ -2101,17 +2101,6 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
     | none => 0
   | _ => 0
 
-/-- Extract `(allowAnyTarget, battlefieldPreds)` from a `TargetDomain` without
-mutually recursing with `evalObjectPredFuel`. -/
-private def collectBattlefieldTargetPreds : TargetDomain → Bool × Array ObjectPred
-  | .anyTarget => (true, #[])
-  | .object zs pred => (false, if zs.zones.contains .battlefield then #[pred] else #[])
-  | .anyOf ds =>
-    ds.foldl (fun (a, ps) d =>
-      let (a', ps') := collectBattlefieldTargetPreds d
-      (a || a', ps ++ ps')) (false, #[])
-  | _ => (false, #[])
-
 /-! ### Core Unified Mutual Evaluators (Structural Fuel) -/
 
 mutual
@@ -2468,100 +2457,9 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 else (env.triggerSubjectSnapshot.map ObjectView.lki).orElse fun _ => some (.live so)
               | none => env.triggerSubjectSnapshot.map ObjectView.lki
             | none => (ops.triggerSubjectObj?.map ObjectView.live).orElse fun _ => env.triggerSubjectSnapshot.map ObjectView.lki
-          match spellView? with
-          | none => false
-          | some spellV =>
-            let spellId? := spellV.id?
-            let spellCtrl : PlayerId := (viewController? st spellV).getD env.controller
-            let origTargets : Array Target :=
-              match spellId? with
-              | some sid =>
-                ((st.stackEntry? sid).map (·.targets)).orElse
-                  (fun _ => GameEvent.lastKnownTargetsOf? st.events sid) |>.getD #[]
-              | none => #[]
-            let origTgtCtrl? : Option PlayerId :=
-              match origTargets[0]? with
-              | some (Target.permanent tid) =>
-                match st.findObject? tid with
-                | some to => if to.isOnBattlefield then st.controllerOf to else
-                  (st.events.findSomeRev? fun e =>
-                    match e.change with
-                    | .rules (.zone (.moved before _ .battlefield ..)) =>
-                      if before.id == some tid then before.controller.orElse (fun _ => some before.owner) else none
-                    | _ => none).orElse fun _ => st.controllerOf to
-                | none =>
-                  st.events.findSomeRev? fun e =>
-                    match e.change with
-                    | .rules (.zone (.moved before _ .battlefield ..)) =>
-                      if before.id == some tid then before.controller.orElse (fun _ => some before.owner) else none
-                    | _ => none
-              | _ => none
-            let oppOk : Bool :=
-              if !otherOpponentOnly then true
-              else
-                match st.controllerOf cand with
-                | some cp => st.isLivingOpponentOf env.controller cp && origTgtCtrl? != some cp
-                | none => false
-            if !oppOk then false
-            else if origTargets.contains (.permanent cand.id) then false
-            else
-              let spellBc : CardDef :=
-                match spellV with
-                | .live so => st.baseCard so
-                | .lki eo => eo.copiable.getD (eo.printed.getD eo.toCardDef)
-              let spellMode? : Option Nat :=
-                spellId?.bind st.stackEntry? |>.bind (·.chosenMode)
-              let spellEff : Effect :=
-                match spellMode?.bind (fun m => spellBc.modes[m]?) with
-                | some eff => eff
-                | none => spellBc.spellEffect.getD default
-              let spellTcs : Array TextChange :=
-                match spellV with
-                | .live so => st.evalLayer3 so
-                | .lki _ => #[]
-              let effSpec := (if spellTcs.isEmpty then spellEff else HasTextChange.applyTextChanges spellTcs spellEff).effectiveTargetSpec
-              let spellEnv : EvalEnv := { env with controller := spellCtrl, sourceId := spellId? }
-              let (allowAnyTgt, domainPreds) :=
-                match effSpec.slots[0]? with
-                | some slot => collectBattlefieldTargetPreds slot.domain
-                | none => (false, #[])
-              let domainOk : Bool :=
-                (allowAnyTgt &&
-                  ((viewTypes st (.live cand)).contains .creature ||
-                    (viewTypes st (.live cand)).contains .planeswalker ||
-                    (viewTypes st (.live cand)).contains .battle)) ||
-                domainPreds.any (fun pred => evalObjectPredFuel ops g spellEnv (.live cand) pred {} fuel)
-              if !domainOk then false
-              else
-                let kws : Array KeywordAbility := match ops.kwOf? with | some f => f st cand | none => #[]
-                let candCtrl? := st.controllerOf cand
-                let spellIsOpp : Bool := candCtrl?.any (fun cp => cp != spellCtrl && !st.areTeammates cp spellCtrl)
-                let spellCols : ColorSet := viewColorsWith ops st spellV
-                let spellTypes : Array CardType := viewTypes st spellV
-                let spellSubs : Array CardSubtype := viewSubtypes st spellV
-                let blockedByKw : Bool := kws.any fun
-                  | .simple .shroud => true
-                  | .hexproof none => spellIsOpp
-                  | .hexproof (some qf) =>
-                    spellIsOpp &&
-                      match qf with
-                      | .color (.literal c) => spellCols.contains c
-                      | .multicolored => spellCols.count >= 2
-                      | .cardType t => spellTypes.contains t
-                      | .subtype (.literal s) => spellSubs.contains s
-                      | _ => false
-                  | .protection pq =>
-                    match pq with
-                    | .everything => true
-                    | .allColors => !spellCols.isColorless
-                    | .colorless => spellCols.isColorless
-                    | .color (.literal c) => spellCols.contains c
-                    | .cardType t => spellTypes.contains t
-                    | .subtype (.literal s) => spellSubs.contains s
-                    | .opponents => spellIsOpp
-                    | _ => false
-                  | _ => false
-                !blockedByKw
+          match spellView?, ops.spellCouldTargetPerm? with
+          | some spellV, some check => check st env spellV cand otherOpponentOnly
+          | _, _ => false
     | other => evalObjectPredLeaf ops g env st v hoist other
 
 def evalInZonesFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

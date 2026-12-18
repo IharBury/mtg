@@ -1055,5 +1055,139 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
     else false
   else false
 
+/-- Recover a `StackEntry` for `sid` either directly from `g.stack` or from LKI
+`CastEvent.targeted` / `CastEvent.announced` history (walking `StackObjectEvent.copied`
+ancestry) when the spell has already left the stack (CR 608.2h / 707.10). -/
+def lastKnownStackEntryOf? (g : Game) (sid : ObjectId) (fallbackCtrl : PlayerId) :
+    Option StackEntry :=
+  match g.stackEntry? sid with
+  | some e => some e
+  | none =>
+    if sid == noSourceSentinelId then none
+    else Id.run do
+      let mut curId := sid
+      let mut targets? : Option (Array Target) := none
+      let mut division : Array Nat := #[]
+      let mut skipped : Array Nat := #[]
+      let mut modes? : Option (Array Nat) := none
+      for h : revIdx in [0:g.events.size] do
+        have hrev : revIdx < g.events.size := h.upper
+        let idx := g.events.size - 1 - revIdx
+        match (g.events[idx]'(by omega)).change with
+        | .rules (.cast (.targeted tid ts div sk)) =>
+          if tid == curId && targets?.isNone then
+            targets? := some ts
+            division := div
+            skipped := sk
+        | .rules (.cast (.announced tid ms _ _)) =>
+          if tid == curId && modes?.isNone && !ms.isEmpty then
+            modes? := some ms
+        | .rules (.stackObject (.copied original copy _)) =>
+          if copy.id == some curId then
+            curId := original
+        | _ => pure ()
+      match targets? with
+      | none => return none
+      | some ts =>
+        let ms := modes?.getD #[]
+        return some {
+          objectId := sid
+          controller := fallbackCtrl
+          targets := ts
+          dividedDamage := division
+          targetsAnnounced := true
+          chosenMode := ms[0]?
+          extraModes := if ms.size > 1 then ms.extract 1 ms.size else #[]
+          skippedOptionalSlots := skipped
+        }
+
+/-- Whether `cand` is a legal sole target for every active target slot of stack spell
+`spellObj` / entry `e` when retargeting all of its announced targets onto `cand`
+(CR 115.1 / 115.3 / 115.7 / 702.11 / 702.16; Exterminator Magmarch rulings 9864 & 9893).
+Runs through `Game.targetSpecOf` and `Game.validTargetArrayForEntry` (which invokes
+`Game.legalTargetsForSlot`, `Game.canBeTargetedBy`, `Game.protectedFrom`,
+`Game.hasHexproofFrom`, and `Game.cantBeTargetedBySource` on every non-skipped slot,
+plus distinctness and group target constraints). -/
+def canRetargetSpellToPermanent (g : Game) (e : StackEntry) (spellObj : GameObject)
+    (cand : GameObject) : Bool :=
+  if !cand.isOnBattlefield || cand.status.phasedOut || e.targets.isEmpty then false
+  else
+    let gCheck : Game :=
+      if (g.findObject? spellObj.id).any (·.zone == .stack) &&
+          (g.stackEntry? spellObj.id).isSome then g
+      else
+        let stackObj : GameObject := { spellObj with zone := .stack }
+        let objs' :=
+          match g.objects.findIdx? (·.id == spellObj.id) with
+          | some idx =>
+            if h : idx < g.objects.size then g.objects.set idx stackObj h
+            else g.objects.push stackObj
+          | none => g.objects.push stackObj
+        let g1 := g.withObjects objs'
+        if (g1.stackEntry? spellObj.id).isSome then g1
+        else { g1 with stack := g1.stack.push { e with objectId := spellObj.id } }
+    let spellLive := (gCheck.findObject? spellObj.id).getD { spellObj with zone := .stack }
+    let spec := gCheck.targetSpecOf spellLive
+    let candTargets := Array.replicate e.targets.size (.permanent cand.id)
+    gCheck.validTargetArrayForEntry { e with objectId := spellObj.id } spellLive spec candTargets
+      (allowUnchangedIllegal := false)
+
+/-- Real targeting legality evaluator for `ObjectPred.couldBeTargetedByTriggerSpell`
+(Exterminator Magmarch rulings 9864 & 9893; CR 115.1 / 115.3 / 702.11 / 702.16). -/
+def spellCouldTargetPerm (st : Game) (env : EvalEnv) (spellV : ObjectView)
+    (cand : GameObject) (otherOpponentOnly : Bool) : Bool :=
+  if !cand.isOnBattlefield || cand.status.phasedOut then false
+  else
+    let spellId? := spellV.id?
+    let spellCtrl : PlayerId := (EvalExpr.viewController? st spellV).getD env.controller
+    match spellId?.bind (fun sid => st.lastKnownStackEntryOf? sid spellCtrl) with
+    | none => false
+    | some e =>
+      if e.targets.isEmpty then false
+      else
+        let origTgtCtrl? : Option PlayerId :=
+          match e.targets[0]? with
+          | some (Target.permanent tid) =>
+            match st.findObject? tid with
+            | some to =>
+              if to.isOnBattlefield then st.controllerOf to
+              else
+                (st.events.findSomeRev? fun ev =>
+                  match ev.change with
+                  | .rules (.zone (.moved before _ .battlefield ..)) =>
+                    if before.id == some tid then before.controller.orElse (fun _ => some before.owner) else none
+                  | _ => none).orElse fun _ => st.controllerOf to
+            | none =>
+              st.events.findSomeRev? fun ev =>
+                match ev.change with
+                | .rules (.zone (.moved before _ .battlefield ..)) =>
+                  if before.id == some tid then before.controller.orElse (fun _ => some before.owner) else none
+                | _ => none
+          | _ => none
+        let oppOk : Bool :=
+          if !otherOpponentOnly then true
+          else
+            match st.controllerOf cand with
+            | some cp => st.isLivingOpponentOf env.controller cp && origTgtCtrl? != some cp
+            | none => false
+        if !oppOk then false
+        else if otherOpponentOnly && e.targets.contains (.permanent cand.id) then false
+        else
+          let spellObj : GameObject :=
+            match spellV with
+            | .live so => so
+            | .lki eo => Game.damageSourceObjectFromLki eo
+          st.canRetargetSpellToPermanent { e with controller := spellCtrl } spellObj cand
+
 end Game
+
+namespace EvalExpr
+
+/-- Full post-Layer-7 characteristic callbacks with real spell-targeting legality
+(`Game.spellCouldTargetPerm`) wired for `.couldBeTargetedByTriggerSpell`. -/
+def fullTargetingOps : CharacteristicOps :=
+  { fullOps with spellCouldTargetPerm? := some Game.spellCouldTargetPerm }
+
+end EvalExpr
+
 end Mtg.Engine
