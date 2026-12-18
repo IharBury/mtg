@@ -325,6 +325,18 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
       | some k => cand.status.counterCount k
       | none => cand.status.toCounterBag.foldl (fun a (_, c) => a + c) 0
     cmpOpEvalL4 op (Int.ofNat cnt) n
+  | .stat .manaValue op rhs _ =>
+    let lhs := Int.ofNat (g.nonStackManaValue cand)
+    match rhs with
+    | .const n => cmpOpEvalL4 op lhs n
+    | .objectStat .manaValue .this => cmpOpEvalL4 op lhs (Int.ofNat (g.nonStackManaValue src))
+    | .counterCount k? .this =>
+      let cnt :=
+        match k? with
+        | some k => src.status.counterCount k
+        | none => src.status.toCounterBag.foldl (fun a (_, c) => a + c) 0
+      cmpOpEvalL4 op lhs (Int.ofNat cnt)
+    | _ => false
   | .sameAs .this => cand.id == src.id
   | .sameAs .attachedHost => src.isOnBattlefield && src.attachedTo == some cand.id
   | .otherThan .this => cand.id != src.id

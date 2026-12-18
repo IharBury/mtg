@@ -69,6 +69,8 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("the end step", .stepEachEndStep),
     ("the next end step", .stepEachEndStep),
     ("each opponent's end step", .stepBegins .end (.player .opponent)),
+    ("enchanted player's end step", .stepBegins .end .enchantedPlayer),
+    ("enchanted opponent's end step", .stepBegins .end .enchantedPlayer),
     ("your end of combat step", .stepBegins .endOfCombat (.player .you)),
     ("the end of combat step on your turn", .stepBegins .endOfCombat (.player .you)),
     ("each end of combat step", .stepBegins .endOfCombat (.player .any)),
@@ -214,6 +216,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" attacks alone", fun p n => TriggerPattern.attacks p .any (alone := true) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attack you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks enchanted player or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack enchanted player or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks enchanted opponent or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack enchanted opponent or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks you", fun p n => TriggerPattern.attacks p (.player .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attack you", fun p n => TriggerPattern.attacks p (.player .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks one of your opponents", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
@@ -785,10 +791,18 @@ private partial def splitTriggerDisjunctClauses (word : TriggerWord) (s : String
     | some (lhs, rhs) =>
       #[(word, lhs)] ++ splitTriggerDisjunctClauses .when rhs
     | none =>
-      match splitFirstCI? s " and at " with
+      match splitFirstCI? s " or whenever " with
       | some (lhs, rhs) =>
-        #[(word, lhs)] ++ splitTriggerDisjunctClauses .at rhs
-      | none => #[(word, s)]
+        #[(word, lhs)] ++ splitTriggerDisjunctClauses .whenever rhs
+      | none =>
+        match splitFirstCI? s " or when " with
+        | some (lhs, rhs) =>
+          #[(word, lhs)] ++ splitTriggerDisjunctClauses .when rhs
+        | none =>
+          match splitFirstCI? s " and at " with
+          | some (lhs, rhs) =>
+            #[(word, lhs)] ++ splitTriggerDisjunctClauses .at rhs
+          | none => #[(word, s)]
 
 private def predHasThisFold : ExprFold Bool := {
   shortCircuit := id
@@ -1057,7 +1071,14 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     if parts.size >= 2 then
       let mut out : Array ParsedTriggerHeader := #[]
       let mut allOk := true
-      for (wPart, rawPart) in parts do
+      let hasEnchantedPlayerCtx := (lower eventCore).contains "enchanted opponent" || (lower eventCore).contains "enchanted player"
+      for (wPart, rawPart0) in parts do
+        let rawPart :=
+          if hasEnchantedPlayerCtx then
+            match dropPrefixCI? rawPart0 "they " with
+            | some rest => "enchanted player " ++ rest
+            | none => rawPart0
+          else rawPart0
         let (corePart, partWhile?) := peelWhile rawPart
         match parseAtomicTriggerEvent? corePart cardName with
         | none => allOk := false; break

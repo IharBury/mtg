@@ -294,6 +294,8 @@ namespace PrintOracle
   | .extraTokenWith _ pred tok cnt perEvent =>
     if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 && !perEvent then
       "If you would create a Food token, create a Treasure token in addition."
+    else if isStatic && pred == .anyObject && cnt == 1 && !perEvent then
+      fin s!"if one or more tokens would be created under your control, those tokens plus that many {h.printTokenPluralNoun tok} are created instead"
     else if isStatic && pred == .anyObject && cnt == 1 then
       fin s!"if you would create one or more tokens, instead create those tokens plus an additional {h.printTokenNoun tok}"
     else if isStatic && perEvent && cnt == 1 then
@@ -317,6 +319,25 @@ namespace PrintOracle
       else
         fin s!"{ftPfx}one or more {pS}tokens would be created under your control{ftSfx}, that many {h.printTokenPluralNoun repl} are created instead"
     else s!"replace {toOracleStr fromP { ctx with capitalize := false }} tokens with {h.printTokenNoun repl}"
+  | .replaceTokensWithSet _ fromP repls =>
+    let tokNames := repls.toList.map fun t =>
+      match t with
+      | .predefined p => p.name
+      | _ => h.printTokenNoun t
+    let joined :=
+      match tokNames with
+      | [] => "token"
+      | [a] => a
+      | [a, b] => s!"{a}, or {b}"
+      | xs =>
+        match xs.reverse with
+        | last :: revInit => s!"{String.intercalate ", " revInit.reverse}, or {last}"
+        | [] => "token"
+    let _ := fromP
+    if isStatic then
+      fin s!"if you would create a {joined} token, instead create one of each"
+    else
+      s!"replace {joined} tokens with one of each"
   | .extraDraw _ n exc onceEachTurn batchAdd =>
     if batchAdd > 0 then
       fin s!"if you would draw one or more cards, you draw that many cards plus {englishNumber batchAdd} instead"
@@ -780,7 +801,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     printReplEnters h ctx targets spec anaphor0 isStatic
   | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .umbraArmor | .multiplyTokens ..
   | .multiplyTappedMana ..
-  | .extraTokenWith .. | .replaceTokens .. | .extraDraw .. | .redirectDraw ..
+  | .extraTokenWith .. | .replaceTokens .. | .replaceTokensWithSet .. | .extraDraw .. | .redirectDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
   | .exileInsteadOfGraveyard .. | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent | .discardToLibraryTop ..
   | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw ..
@@ -988,7 +1009,7 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
   | .repeatPayLifeTokens spec =>
     let tokPhrase := (h.printTokenCreatePhrase spec 1 false).drop 7 |>.copy
     applyCap ctx s!"starting with you, each player may pay any amount of life. Repeat this process until no one pays life. Each player creates {tokPhrase} for each 1 life they paid this way"
-  | .temptingOfferTokens count spec mods =>
+  | .temptingOfferTokens count spec mods drawCards =>
     let enterSfx := printEnterMods ctx targets mods anaphor0
     let tapS := if mods.tapped then "tapped " else ""
     let tokS :=
@@ -996,7 +1017,11 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
       | some 1 => s!"a {tapS}{h.printTokenNoun spec}{enterSfx}"
       | some n => s!"{englishNumber n} {tapS}{h.printTokenPluralNoun spec}{enterSfx}"
       | none => s!"{printVal ctx count} {tapS}{h.printTokenPluralNoun spec}{enterSfx}"
-    applyCap ctx s!"create {tokS}. Each opponent may create {tokS}. For each opponent who does, create {tokS}"
+    if drawCards > 0 then
+      let drawS := if drawCards == 1 then "draw a card" else s!"draw {englishNumber drawCards} cards"
+      applyCap ctx s!"{drawS} and create {tokS}. Then each opponent may {drawS} and create {tokS}. For each opponent who does, you {drawS} and you create {tokS}"
+    else
+      applyCap ctx s!"create {tokS}. Each opponent may create {tokS}. For each opponent who does, create {tokS}"
   | .multiTokens who counts specs mods =>
     let enterSfx := printEnterMods ctx targets mods anaphor0
     let tapS := if mods.tapped then "tapped " else ""
@@ -1229,9 +1254,14 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"host {printObjRef ctx targets creature anaphor0} at {printObjRef ctx targets realm anaphor0}"
   | .swapEquipmentWithHand equip =>
     applyCap ctx s!"exchange {printObjRef ctx targets equip anaphor0} with an Equipment card in your hand"
-  | .spellEntersWithCounters spell ctrs =>
-    let ctrS := String.intercalate " and " (ctrs.toList.map fun k => k.countersPhrase 1)
-    applyCap ctx s!"{printObjRef ctx targets spell anaphor0} enters with an additional {ctrS} on it"
+  | .spellEntersWithCounters spell ctrs cnt? =>
+    match cnt? with
+    | some nExpr =>
+      let kS := match ctrs[0]? with | some k => k.oracleName | none => "+1/+1"
+      applyCap ctx s!"{printObjRef ctx targets spell anaphor0} enters with X additional {kS} counters on it, where X is {printVal ctx nExpr}"
+    | none =>
+      let ctrS := String.intercalate " and " (ctrs.toList.map fun k => k.countersPhrase 1)
+      applyCap ctx s!"{printObjRef ctx targets spell anaphor0} enters with an additional {ctrS} on it"
   | .changeRoomDoor objs mode =>
     let subj := printObjRef ctx targets objs anaphor0
     let verb := match mode with
@@ -1825,6 +1855,21 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx "set that scheme in motion again"
   | .putOnePerCardTypeFromHand src =>
     applyCap ctx s!"for each card type among {printObjRef ctx targets src anaphor0}, you may put a permanent card of that type from your hand onto the battlefield"
+  | .parley manaColor lifePerNonland eachDraws =>
+    let manaS := match manaColor with
+      | .white => "{W}" | .blue => "{U}" | .black => "{B}" | .red => "{R}" | .green => "{G}"
+    let lifeS := if lifePerNonland > 0 then s!" and you gain {lifePerNonland} life" else ""
+    let drawS := if eachDraws then ". Then each player draws a card" else ""
+    applyCap ctx s!"each player reveals the top card of their library. For each nonland card revealed this way, add {manaS}{lifeS}{drawS}"
+  | .temptingOfferSearch flt dest mods =>
+    let fltS := toOracleStr flt { ctx with plural := false, capitalize := false }
+    let cardS := s!"{indefinite fltS} {fltS} card"
+    let destS := printDestZone ctx targets dest
+    let tapS := if mods.tapped then " tapped" else ""
+    applyCap ctx s!"search your library for {cardS} and put it {destS}{tapS}. Each opponent may search their library for {cardS} and put it {destS}{tapS}. For each opponent who searches a library this way, search your library for {cardS} and put it {destS}{tapS}. Then each player who searched a library this way shuffles"
+  | .eachPlayerMayDrawThenGainLife dc life =>
+    let drawS := if dc == 1 then "a card" else s!"{englishNumber dc} cards"
+    applyCap ctx s!"each player may draw {drawS}, then each player who drew a card this way gains {life} life"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2129,6 +2174,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     some s!"{subj} {verb} untap during {poss}"
   | .untilEndOfCombat, .combat (.attacksEachCombatIfAble .self (some who) none none) =>
     some s!"{subj} {if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} this combat if able"
+  | .duringNextCombat, .combat (.attacksEachCombatIfAble .self none none none) =>
+    some s!"{subj} {if isPlural then "attack" else "attacks"} that combat if able"
   | _, .combat (.cantBeBlocked .self) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} can't be blocked{turnS}"
@@ -3640,7 +3687,19 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
               some s!"put your choice of {fmtCtr k1 v1} or {fmtCtr k2 v2} on {printEachObj ctx targets obj1 anaphor0}"
             else none
           | _, _ => none
-        match putChoice? with
+        let ptChoice? : Option String :=
+          match (spec.modes[0]'(by omega)), (spec.modes[1]'(by omega)) with
+          | { targets := t0, body := .installEffect (.applyContinuous d0 obj0 (.modifyPT p0 t0v)) },
+            { targets := t1, body := .installEffect (.applyContinuous d1 obj1 (.modifyPT p1 t1v)) } =>
+            if t0.isEmpty && t1.isEmpty && d0 == d1 && obj0 == obj1 &&
+                p0 == t0v && p1 == .binary .sub (.const 0) p0 && t1v == p1 then
+              let objS := printEachObj ctx targets obj0 anaphor0
+              let durS := toOracleStr d0 { ctx with capitalize := false }
+              let durSp := if durS.isEmpty then "" else s!" {durS}"
+              some s!"{objS} gets +X/+X or -X/-X{durSp}, where X is {printVal ctx p0}"
+            else none
+          | _, _ => none
+        match putChoice?.orElse (fun _ => ptChoice?) with
         | some s => applyCap ctx s
         | none =>
           let m0 := recPrint { ctx with capitalize := false } (spec.modes[0]'(by omega)).targets (spec.modes[0]'(by omega)).body anaphor0

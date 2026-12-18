@@ -343,7 +343,7 @@ theorem id_mapGrantPlayPermSpec (g : GrantPlayPermSpec) :
 
 theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
     ({} : AstTransform).mapDelayedReturnSpec d = d := by
-  cases d <;> simp [mapDelayedReturnSpec, id_mapDestOwnerSpec, id_mapCostSpec,
+  cases d <;> simp [mapDelayedReturnSpec, id_mapDestOwnerSpec, id_mapDestZoneSpec, id_mapCostSpec,
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred,
     array_map_id_of (f := fun (p : CounterKind × ValueExpr) => (p.1, ({} : ExprTransform).mapValueExpr p.2))
       (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapValueExpr])]
@@ -414,7 +414,7 @@ theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentO
     option_map_id_of id_mapMoveChoiceSpec, id_mapCounterModifyMode,
     ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapDurationExpr,
-    ExprTransform.id_mapValueExpr, id_mapCostSpec,
+    ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapValueExpr, id_mapCostSpec,
     ExprTransform.id_mapObjectPred,
     option_map_id_of ExprTransform.id_mapObjectExpr]
 
@@ -466,7 +466,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
   cases op <;> simp only [mapPlayerOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
     ExprTransform.id_mapZoneSetSpec,
     id_mapInspectLibrarySpec, id_mapSearchLibrarySpec, ExprTransform.id_mapObjectExpr,
-    id_mapExprCountRange, ExprTransform.id_mapObjectPred,
+    id_mapExprCountRange, ExprTransform.id_mapObjectPred, id_mapDestZoneSpec, id_mapMoveMods,
     option_map_id_of id_mapExprCountRange, id_mapManaProductionSpec,
     option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapCondition,
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
@@ -600,6 +600,12 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
   · rename_i w tp tok _ _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
+  · rename_i w tp toks
+    rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, array_attach_map_id]
+    intro t ht
+    have : sizeOf t < sizeOf (StaticReplacementSpec.replaceTokensWithSet w tp toks) := by
+      have := Array.sizeOf_lt_of_mem ht; simp only [StaticReplacementSpec.replaceTokensWithSet.sizeOf_spec]; omega
+    exact id_mapTokenSpec t
   · rename_i w _ repl
     rw [ExprTransform.id_mapPlayerFilter w, id_mapInstruction repl]
   · rename_i w repl
@@ -657,7 +663,7 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
     unfold mapCreateOp; rw [ExprTransform.id_mapPlayerExpr who]
   | .repeatPayLifeTokens spec =>
     unfold mapCreateOp; rw [id_mapTokenSpec spec]
-  | .temptingOfferTokens cnt spec mods =>
+  | .temptingOfferTokens cnt spec mods _ =>
     unfold mapCreateOp
     rw [ExprTransform.id_mapValueExpr cnt, id_mapTokenSpec spec, id_mapEnterMods mods]
   | .multiTokens who counts specs mods =>

@@ -168,7 +168,9 @@ multi-sentence mana production, and Emergent Ultimatum. -/
         (.player (.drawCards (.stepPlayers vP) (.stepMetric .movedCount vM)))
     return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 1 }
   if sLow == "for each a player, shuffle card in that player's hand into its owner's library" ||
-      sLow == "for each player, shuffle card in that player's hand into its owner's library" then
+      sLow == "for each player, shuffle card in that player's hand into its owner's library" ||
+      sLow == "for each a player, that player shuffles their hand into their library" ||
+      sLow == "for each player, that player shuffles their hand into their library" then
     if h1 : idx + 1 < sents.size then
       if lower (cleanClause sents[idx + 1]) == "that player draws the number of cards moved this way cards" then
         let (vP, ctx1) := ctx.allocLoopVar
@@ -2507,6 +2509,61 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
         if let some (tokSpec, em, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
           return some { ctx := ctx1, steps := steps.push (none, .create (.temptingOfferTokens cntExpr tokSpec em)), idx := idx + 3 }
 
+  -- 6d. `Tempt with Bunnies`: Tempting offer draw + tokens (`Draw a card and create <tok>. Then each opponent may draw a card and create <tok>. For each opponent who does, you draw a card and you create <tok>.`)
+  if let some afterDraw := (sl.dropPrefixLow? "draw a card and create ").orElse (fun _ => sl.dropPrefixLow? "draw one card and create ") then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1.startsWith "then each opponent may draw " || s1.startsWith "each opponent may draw ") &&
+          s2.startsWith "for each opponent who does, " then
+        let (cntExpr, descStr) : ValueExpr × String :=
+          match parseExprCountRange? afterDraw with
+          | some (.exact v, r) => (v, r)
+          | _ => (.const 1, afterDraw)
+        if let some (tokSpec, em, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
+          return some { ctx := ctx1, steps := steps.push (none, .create (.temptingOfferTokens cntExpr tokSpec em (drawCards := 1))), idx := idx + 3 }
+
+  -- 6e. `Tempt with Discovery`: Tempting offer library search (`Search your library for a <pred> card and put it onto the battlefield[ tapped]. Each opponent may search their library for a <pred> card and put it onto the battlefield[ tapped]. For each opponent who searches a library this way, search your library for a <pred> card and put it onto the battlefield[ tapped]. Then each player who searched a library this way shuffles.`)
+  if let some searchRest := sl.dropPrefixLow? "search your library for " then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1.startsWith "each opponent may search their library for " &&
+          s2.startsWith "for each opponent who searches a library this way, search your library for " &&
+          s3 == "then each player who searched a library this way shuffles" then
+        if let some (cardPart, destPart) := splitFirstUnquotedCI? searchRest " and put it " then
+          if let (some np, some (dest, mods, ctx1)) := (parseNounPhrase cardPart, parseDestZoneWithMods? ctx destPart) then
+            let flt : ObjectPred := match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            return some { ctx := ctx1, steps := steps.push (none, .player (.temptingOfferSearch flt dest mods)), idx := idx + 4 }
+
+  -- 6f. `Selvala, Explorer Returned` (Parley): `"Each player reveals the top card of their library. For each nonland card revealed this way, add {<C>} and you gain <N> life.[ Then each player draws a card.]"`
+  if sLow == "each player reveals the top card of their library" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      if let some parleyRest := dropPrefixCI? s1 "for each nonland card revealed this way, add " then
+        let (manaPart, lifeN) : String × Nat :=
+          match splitFirstUnquotedCI? parleyRest " and you gain " with
+          | some (mP, lP) =>
+            let n := (dropSuffixCI? lP " life").bind parseNatWord? |>.getD 0
+            (mP, n)
+          | none => (parleyRest, 0)
+        let col? : Option Color :=
+          match lower (cleanClause manaPart) with
+          | "{w}" => some .white | "{u}" => some .blue | "{b}" => some .black
+          | "{r}" => some .red | "{g}" => some .green | _ => none
+        if let some col := col? then
+          let (eachDraws, cons) : Bool × Nat :=
+            if h2 : idx + 2 < sents.size then
+              let s2 := lower (cleanClause sents[idx + 2])
+              if s2 == "then each player draws a card" || s2 == "each player draws a card" then (true, 3)
+              else (false, 2)
+            else (false, 2)
+          return some { ctx, steps := steps.push (none, .player (.parley col lifeN eachDraws)), idx := idx + cons }
+
   -- 7. `Hofri Ghostforge`: Exile it / that permanent [linked to this permanent]. If you do, create a token that's a copy of ..., linking the exiled card to the token.
   if sLow == "exile it" || sLow == "exile that permanent" || sLow == "exile that permanent linked to this permanent" then
     if h1 : idx + 1 < sents.size then
@@ -3302,10 +3359,38 @@ round-trip renderings (`Emrakul, the Promised End`, `Liliana of the Veil`, `Vexi
         }
 
   -- 5. `Delver of Secrets`: `"Look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature."`
+  -- and `Fisher's Talent` Level 1: `"Look at the top card of your library. You may reveal it if it's a land card. Create a <tok> if you revealed it this way."`
   if sLow == "look at the top card of your library" then
     if h2 : idx + 2 < sents.size then
-      let s1 := lower (cleanClause sents[idx + 1])
-      let s2 := lower (cleanClause sents[idx + 2])
+      let s1Orig := cleanClause (sents[idx + 1]'(by omega))
+      let s1 := lower s1Orig
+      let s2Orig := cleanClause sents[idx + 2]
+      let s2 := lower s2Orig
+      let fishRevealTokStr? : Option String :=
+        if s1 == "you may reveal it if it's a land card" || s1 == "you may reveal it if it is a land card" then
+          (dropPrefixCI? s2Orig "create ").bind (fun c => dropSuffixCI? c " if you revealed it this way")
+        else if s1 == "if there is those objects matching land, you may reveal those cards" ||
+            s1 == "if there is those objects matching land, you may reveal those objects" then
+          dropPrefixCI? s2Orig "if you do, create "
+        else none
+      if let some tokStr0 := fishRevealTokStr? then
+        let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
+        if let some (tokSpec, mods, ctxTok) := parseTokenDesc? QuotedAbilityParsers.empty ctx tokStr parseObjWithCtx then
+          let (vLook, ctx1) := ctxTok.allocVar
+          let lookI : Instruction := .player (.inspectLibrary {
+            source := .topCards .you (.const 1) false
+            action := .none
+            rest := .leaveInPlace
+          })
+          let revAndCreate : Instruction :=
+            .seq #[.player (.reveal .you (.stepObjects vLook) none), .create (.tokens .you (.const 1) tokSpec mods)]
+          let optRev : Instruction :=
+            .ifCond (.exists (.filter (.stepObjects vLook) (.hasType .land))) (.optional .you none revAndCreate .noop) .noop
+          return some {
+            ctx := ctx1
+            steps := steps.push (some vLook, lookI) |>.push (none, optRev)
+            idx := idx + 3
+          }
       if (s1 == "you may reveal that card" || s1 == "you may reveal those cards") &&
           (s2 == "if an instant or sorcery card is revealed this way, transform this creature" ||
            s2 == "if an instant or sorcery card is revealed this way, transform this permanent") then

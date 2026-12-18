@@ -418,6 +418,13 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         | some (.phase ph) =>
           return some #[.ruleModifying none (.play (.castRestriction (.all #[.duringPhase ph, .isYourTurn])))]
         | none => pure ()
+      if let some spStr := dropSuffixCI? duringRest " on an opponent's turn" then
+        match parseStepOrPhase? spStr with
+        | some (.step st) =>
+          return some #[.ruleModifying none (.play (.castRestriction (.all #[.duringStep st, .not .isYourTurn])))]
+        | some (.phase ph) =>
+          return some #[.ruleModifying none (.play (.castRestriction (.all #[.duringPhase ph, .not .isYourTurn])))]
+        | none => pure ()
       match parseStepOrPhase? duringRest with
       | some (.step st) =>
         return some #[.ruleModifying none (.play (.castRestriction (.duringStep st)))]
@@ -677,10 +684,16 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 @[noinline] private def parseSpellKeywordSpendWardPlayRule? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
-  -- First-spell keyword grant (`"The first [pred] spell you cast [during each of your turns | each turn] has <kw>"`, Yume / Elda)
+  -- First-spell keyword grant (`"The first [pred] spell you cast [during each of your turns | each turn] [that mana from a Treasure was spent to cast] has <kw>"`, Yume / Elda / Rain of Riches)
   if let some firstRest := sl.dropPrefixLow? "the first " then
-    if let some (spellTurnPart, kwStr) := splitFirstCI? firstRest " has " then
+    if let some (spellTurnPart0, kwStr) := splitFirstCI? firstRest " has " then
       if let some kw := parseKeywordAbility kwStr then
+        let (spellTurnPart, msp?) : String × Option ManaSpentPred :=
+          if let some pre := dropSuffixCI? spellTurnPart0 " that mana from a treasure was spent to cast" then
+            (pre, some .fromTreasure)
+          else if let some pre := dropSuffixCI? spellTurnPart0 " that mana produced by this permanent was spent to cast" then
+            (pre, some .fromSource)
+          else (spellTurnPart0, none)
         let stSl := LowerSlice.of spellTurnPart
         let (spellPart?, yourTurn) : Option String × Bool :=
           if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
@@ -698,7 +711,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
                 | other => other
             else none
           if let some pred := pred? then
-            return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn))]
+            return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn msp?))]
 
   -- Dragon's Smile / Warped Space: `"Once [during each of your turns / each turn], you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
   if selfLow == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then

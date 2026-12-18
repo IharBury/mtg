@@ -500,6 +500,14 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .stat .manaValue .eq (.const n) false => some (toString n)
       | _ => none)
     { acc with withClauses := acc.withClauses ++ [s!"mana value {orJoin ns}"] }
+  else if let [.stat .power op1 rhs1 true, .stat .toughness op2 rhs2 true] := ps.toList then
+    if op1 == op2 && rhs1 == rhs2 then
+      let rhsS := printValueExpr { ctx with capitalize := false } rhs1
+      let cmpS := match op1, rhs1 with | .eq, .const _ => rhsS | .eq, _ => s!"equal to {rhsS}" | _, _ => renderCmpBound op1 rhsS
+      { acc with withClauses := acc.withClauses ++ [s!"base power or toughness {cmpS}"] }
+    else
+      { acc with thatClauses := acc.thatClauses ++
+          [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
   else
     let mixedWord? : ObjectPred → Option String
       | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
@@ -598,6 +606,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       s!"crewed by {vS} this turn"
     | .firstCounterPutThisTurn => "that had counters put on it for the first time this turn"
     | .playedFromHand => "that was played from your hand"
+    | .enteredByThisAbility => "that was put onto the battlefield with this ability"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1156,6 +1165,10 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     if who == .you then "the number of unlocked doors with different names among Rooms you control"
     else if who == .any then "the number of unlocked doors with different names among Rooms on the battlefield"
     else s!"the number of unlocked doors with different names among Rooms {printPlayerFilter { ctx with capitalize := false } who} controls"
+  | .damageDealtToByPlayerThisTurn recObj byP =>
+    let recS := printObjectExpr { ctx with capitalize := false } recObj
+    let byS := printPlayerExpr { ctx with capitalize := false } byP
+    s!"the amount of damage dealt to {recS} this turn by sources {byS} controlled"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1461,6 +1474,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "that player has no cards in hand"
   | .cmp .le (.counterCount (some k) .this) (.const n) =>
     s!"{ctx.selfRef} has {englishNumber n.toNat} or fewer {k.oracleName} counters on it"
+  | .cmp .ge (.counterCount none .this) (.const n) =>
+    s!"there are {englishNumber n.toNat} or more counters on it"
   | .cmp .lt (.manaSpent (.target i) false false) (.objectStat .manaValue (.target j)) =>
     if i == j then "the amount of mana spent to cast that spell was less than its mana value"
     else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
@@ -1717,6 +1732,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you haven't added mana with this ability this turn"
   | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } .activatedExhaust)) =>
     "you haven't activated an exhaust ability this turn"
+  | .not (.exists (.filter .triggerSubject .wasCast)) =>
+    "it wasn't cast"
+  | .not (.exists (.filter .triggerSubject (.history .enteredByThisAbility))) =>
+    "it wasn't put onto the battlefield with this ability"
   | .not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject, .stat .power .ge (.objectStat .power .triggerSubject) false]))) =>
     "its power is greater than each other creature's power"
   | .not (.exists (.inZones { zones := #[.battlefield], owner := .any } (.sameAs .this))) =>
@@ -1772,6 +1791,7 @@ instance : ToOracle DurationExpr where
         s!"for as long as {printPlayerExpr { ctx with capitalize := false } who} is the monarch"
       | .untilControllerPaysToEnd cost =>
         s!"until you pay {cost} to end this effect"
+      | .duringNextCombat => "during that combat"
       | .indefinite => "for the rest of the game"
       | .perpetual => "perpetually"
     applyCap ctx s

@@ -518,9 +518,9 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .spellCantBeCopied p? => .spellCantBeCopied (p?.map tr.expr.mapObjectPred)
   | .nextSpellCantBeCountered w p =>
     .nextSpellCantBeCountered (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
-  | .grantKeywordToSpells w p kw nextOnly nth? yourTurn =>
+  | .grantKeywordToSpells w p kw nextOnly nth? yourTurn msp? gayc =>
     .grantKeywordToSpells (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
-      (tr.mapKeywordAbility kw) nextOnly nth? yourTurn
+      (tr.mapKeywordAbility kw) nextOnly nth? yourTurn msp? gayc
   | .grantEscape w p cs =>
     .grantEscape (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantFlashback w p cs? =>
@@ -720,6 +720,7 @@ def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedRetu
   | .returnIfThenExileAtEndStep p tap u =>
     .returnIfThenExileAtEndStep (tr.expr.mapObjectPred p) tap (tr.mapDestOwnerSpec u)
   | .atOwnersNextDeclareAttackers tap atk cbb => .atOwnersNextDeclareAttackers tap atk cbb
+  | .toZoneAtStep st dest => .toZoneAtStep st (tr.mapDestZoneSpec dest)
 
 def mapExprCountRange (tr : AstTransform) : ExprCountRange → ExprCountRange
   | .exact n => .exact (tr.expr.mapValueExpr n)
@@ -857,7 +858,8 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .becomeBlockedBy a b => .becomeBlockedBy (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b)
   | .hostAtRealm c r => .hostAtRealm (tr.expr.mapObjectExpr c) (tr.expr.mapObjectExpr r)
   | .swapEquipmentWithHand e => .swapEquipmentWithHand (tr.expr.mapObjectExpr e)
-  | .spellEntersWithCounters s cs => .spellEntersWithCounters (tr.expr.mapObjectExpr s) cs
+  | .spellEntersWithCounters s cs cnt? =>
+    .spellEntersWithCounters (tr.expr.mapObjectExpr s) cs (cnt?.map tr.expr.mapValueExpr)
   | .changeRoomDoor o m => .changeRoomDoor (tr.expr.mapObjectExpr o) m
   | .revealAndMayTurnFaceUp o cco => .revealAndMayTurnFaceUp (tr.expr.mapObjectExpr o) cco
 
@@ -1022,6 +1024,10 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .eachMayDiscardOrSacrifice (tr.expr.mapPlayerFilter pf) (tr.expr.mapObjectPred cp) (tr.expr.mapObjectPred pp)
   | .schemeAction a => .schemeAction a
   | .putOnePerCardTypeFromHand src => .putOnePerCardTypeFromHand (tr.expr.mapObjectExpr src)
+  | .parley c life draws => .parley c life draws
+  | .temptingOfferSearch flt dest mods =>
+    .temptingOfferSearch (tr.expr.mapObjectPred flt) (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
+  | .eachPlayerMayDrawThenGainLife dc life => .eachPlayerMayDrawThenGainLife dc life
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1209,6 +1215,9 @@ def mapStaticReplacementSpec (tr : AstTransform)
     .extraTokenWith (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) n pe
   | .replaceTokens w tp tok opt ftet =>
     .replaceTokens (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) opt ftet
+  | .replaceTokensWithSet w tp toks =>
+    .replaceTokensWithSet (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp)
+      (toks.attach.map fun ⟨t, _⟩ => mapTokenSpec tr t)
   | .replaceDraw w ex repl =>
     .replaceDraw (tr.expr.mapPlayerFilter w) ex (mapInstruction tr repl)
   | .replaceLoseGame w repl =>
@@ -1239,8 +1248,8 @@ def mapCreateOp (tr : AstTransform) (op : CreateOp) : CreateOp :=
       (tr.mapDestZoneSpec dest) (tr.mapEnterMods mods) shuf rev
   | .populate who => .populate (tr.expr.mapPlayerExpr who)
   | .repeatPayLifeTokens spec => .repeatPayLifeTokens (mapTokenSpec tr spec)
-  | .temptingOfferTokens cnt spec mods =>
-    .temptingOfferTokens (tr.expr.mapValueExpr cnt) (mapTokenSpec tr spec) (tr.mapEnterMods mods)
+  | .temptingOfferTokens cnt spec mods dc =>
+    .temptingOfferTokens (tr.expr.mapValueExpr cnt) (mapTokenSpec tr spec) (tr.mapEnterMods mods) dc
   | .multiTokens who counts specs mods =>
     .multiTokens (tr.expr.mapPlayerExpr who) (counts.map tr.expr.mapValueExpr)
       (specs.attach.map fun ⟨s, _⟩ => mapTokenSpec tr s) (tr.mapEnterMods mods)

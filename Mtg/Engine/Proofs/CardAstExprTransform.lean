@@ -152,7 +152,8 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
-  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand => unfold mapObjectHistoryPred; rfl
+  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand
+  | .enteredByThisAbility => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
     match rec? with
@@ -269,6 +270,7 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     · rename_i _ pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i pf _ _; rw [id_mapPlayerFilter pf]
     · rename_i pf _ _; rw [id_mapPlayerFilter pf]
+    · rename_i recObj byP _ _; rw [id_mapObjectExpr recObj, id_mapPlayerExpr byP]
     · rename_i _ a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
     · exact id_mapValueExprLeaf _
 termination_by sizeOf ve

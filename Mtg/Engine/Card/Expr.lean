@@ -154,6 +154,8 @@ inductive ObjectHistoryPred where
   | wasCrewedByThisTurn (crewer : ObjectExpr)
   /-- This land was played from its owner's hand (e.g. MB2 Fetching Garden). -/
   | playedFromHand
+  /-- This permanent was put onto the battlefield by the resolving ability itself (e.g. Kodama of the East Tree). -/
+  | enteredByThisAbility
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/
@@ -302,6 +304,8 @@ inductive ValueExpr where
   | unlockedDoorCount (who : PlayerFilter)
   /-- Number of distinct unlocked door names among Rooms controlled by matching players (CR 709.5, e.g. Promising Stairs). -/
   | distinctUnlockedDoorNames (who : PlayerFilter)
+  /-- Total damage dealt to `recipient` this turn by sources `byController` controlled (CR 120, e.g. Grothama). -/
+  | damageDealtToByPlayerThisTurn (recipient : ObjectExpr) (byController : PlayerExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -462,6 +466,8 @@ inductive DurationExpr where
   | whilePlayerIsMonarch (who : PlayerExpr)
   /-- Lasts until the effect's controller pays `cost` as a special action to end it (Licids, e.g. Flanking Licid). -/
   | untilControllerPaysToEnd (cost : ManaCost)
+  /-- Lasts through the next combat phase of the current turn (e.g. Illusionist's Gambit: "that combat"). -/
+  | duringNextCombat
   | indefinite
   | perpetual
 deriving Inhabited, BEq, HasTextChange

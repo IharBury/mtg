@@ -855,6 +855,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     match s with
     | .layered sc (.abilities add rem) d =>
       let staticGrantActive : Bool :=
+        add.staticGrantPersist ||
         match add.staticGrantSource? with
         | none => true
         | some (srcId, caster) =>
@@ -869,7 +870,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   cond?.all (fun c =>
                     g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra)) &&
                     rule.flatten.any fun
-                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly) =>
+                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly _ _) =>
                         (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
                           g.matchStaticPlayerFilterL5 src srcCtrl who caster (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra) &&
                           add.keywords.contains kw
@@ -1048,6 +1049,59 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     })
   else pending
 
+/-- CR 613.6: Whether a `.continuous` static ability begins applying in Layers 1–5 (copy,
+control, name, type, or color change), so its Layer 6 / Layer 7 parts continue to apply even
+if the source permanent loses its abilities in Layer 6 (e.g. Bello, Bard of the Brambles +
+Kenrith's Transformation / Dress Down, BLC ruling 9548). -/
+def staticAbilityStartsBeforeLayer6 : StaticAbility → Bool
+  | .continuous _ _ mod =>
+    mod.flatten.any fun
+      | .becomeCopyOf _ _ | .copyLinkedCreatureStatsAndTypes _
+      | .gainControl _ | .exchangeControl _
+      | .setName _
+      | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType
+      | .setCreatureTypeFromStep _ | .setChosenBasicLandType | .loseAllLandTypes
+      | .modifyColors _ => true
+      | _ => false
+  | _ => false
+
+/-- CR 613.6: Base (Layer 1–3) static abilities on battlefield permanent `x` that already
+began applying before Layer 6 and therefore continue into Layers 6 and 7 even when `x`
+lost its abilities in Layer 6 (provided `x` is neither face-down nor stripped in Layer 4
+by a basic-land-type override). -/
+def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
+    (ls : LayerSummary) (x : GameObject) : Array (StaticAbility × (Nat × Nat)) :=
+  if !x.isOnBattlefield || isFaceDownMasked x then #[]
+  else
+    let xStripped := hasBoardBasicLandSet &&
+      (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
+    if xStripped then #[]
+    else
+      let (xBc, xTs) := g.baseCardWithTs x
+      if xBc.staticAbilities.isEmpty || !xBc.staticAbilities.any staticAbilityStartsBeforeLayer6 then #[]
+      else
+        let xTcs := g.evalLayer3 x
+        let sas := if xTcs.isEmpty then xBc.staticAbilities
+          else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
+        if !x.status.faceDown && !x.isLkiSnapshot && (g.copiableValues x).isRoomCard then
+          let full := g.copiableValues x
+          Id.run do
+            let mut out : Array (StaticAbility × (Nat × Nat)) := #[]
+            for h : idx in [0:sas.size] do
+              let ab := sas[idx]
+              if staticAbilityStartsBeforeLayer6 ab then
+                let ts :=
+                  match x.status.leftDoorUnlocked, x.status.rightDoorUnlocked with
+                  | true, false => maxTs xTs (g.doorUnlockTimestamp x false)
+                  | false, true => maxTs xTs (g.doorUnlockTimestamp x true)
+                  | true, true => maxTs xTs (g.doorUnlockTimestamp x (idx >= full.staticAbilities.size))
+                  | false, false => xTs
+                out := out.push (ab, ts)
+            return out
+        else
+          sas.filterMap fun ab =>
+            if staticAbilityStartsBeforeLayer6 ab then some (ab, xTs) else none
+
 @[noinline] def evalLayer6Prepare (g : Game) (mode : Layer6Mode)
     (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
     (o : GameObject) (bc : CardDef) : Layer6Prepared :=
@@ -1112,7 +1166,13 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     | _ => false
   let peerStaticsWithTs (x : GameObject) : Array (StaticAbility × (Nat × Nat)) :=
     match evalPeer? with
-    | some evalPeer => (evalPeer true .statics x).staticsWithTs
+    | some evalPeer =>
+      let l6x := evalPeer true .statics x
+      if l6x.retainsBase then l6x.staticsWithTs
+      else
+        let cont := g.cr613_6ContinuationStaticsWithTs hasBoardBasicLandSet ls x
+        if cont.isEmpty then l6x.staticsWithTs
+        else l6x.staticsWithTs ++ cont
     | none =>
       let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
         (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
@@ -1176,14 +1236,14 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     if isMaskedOrStripped || bc.staticAbilities.isEmpty then #[]
     else if oTcs.isEmpty then bc.staticAbilities
     else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
-  let ownSelfDeltas : Array Layer6Delta :=
+  let ownSelfDeltas : Array (Layer6Delta × Bool) :=
     if isStackAb || mappedOwnStatics.isEmpty then #[]
     else if o.isOnBattlefield then
       (mappedOwnStatics.foldl (fun (acc, abIdx) ab =>
         let acc' :=
           if srcRelPred ab then
             match g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) with
-            | some d => acc.push { d with staticAbIdx := abIdx }
+            | some d => acc.push ({ d with staticAbIdx := abIdx }, !staticAbilityStartsBeforeLayer6 ab)
             | none => acc
           else acc
         (acc', abIdx + 1)) (#[], 0)).1
@@ -1194,7 +1254,7 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
         let acc' :=
           if srcRelPred ab then
             match g.extractNonBattlefieldSelfL6 o oCtrl ab mode trackKw (some peerKwOf) (some peerHasKwExtra) with
-            | some d => acc.push { d with staticAbIdx := abIdx }
+            | some d => acc.push ({ d with staticAbIdx := abIdx }, true)
             | none => acc
           else acc
         (acc', abIdx + 1)) (#[], 0)).1
@@ -1268,9 +1328,10 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
       (requiresRetainsBase : Bool := false) (requiresGrantedIdx? : Option Nat := none) :
       Array (L6TsSource × Layer6UnifiedEntry) :=
     pushDeltaAux 3 pending tsSrc d sc requiresRetainsBase requiresGrantedIdx?
-  -- 0. Own printed self statics gated on `retainsBase` in CR 613.7 / 613.8 order.
+  -- 0. Own printed self statics gated on `retainsBase` in CR 613.7 / 613.8 order
+  -- (except CR 613.6 abilities that already started applying in Layers 1–5).
   let pending0 : Array (L6TsSource × Layer6UnifiedEntry) :=
-    ownSelfDeltas.foldl (fun p d => pushDelta p .base d (requiresRetainsBase := true)) #[]
+    ownSelfDeltas.foldl (fun p (d, reqBase) => pushDelta p .base d (requiresRetainsBase := reqBase)) #[]
   let pending1 :=
     evalLayer6SelfPending g o isFull isKwMode trackKw isStackAb isMaskedOrStripped pending0
   let pending2 :=

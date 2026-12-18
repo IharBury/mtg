@@ -1001,6 +1001,12 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           return some (.player (.drawCards who (.binary .add v1 v2)), true, ctxW)
         | _, _ => pure ()
     if let some eqStr := dropPrefixCI? tail "cards equal to " then
+      if lower (cleanClause whoStr) == "each player" &&
+          ((lower eqStr).contains " they " || (lower eqStr).contains " that player ") then
+        let (vP, ctx1) := ctx.allocLoopVar
+        let ctxW := { ctx1 with lastPlayer? := some (.stepPlayers vP) }
+        if let some v := parseValueWithCtx ctxW eqStr then
+          return some (.forEach (.eachPlayer .any) vP (.player (.drawCards (.stepPlayers vP) v)), true, ctxW)
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         let ctxW := { ctx1 with lastPlayer? := some who }
         if let some v := parseValueWithCtx ctxW eqStr then
@@ -1279,7 +1285,30 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
             rebindManaTriggerTr.mapManaProductionSpec mp0
           else mp0
         return some (.player (.addMana who mp), false, ctx1)
-  if let some (whoStr, tail) := (sl.splitFirstLow? " creates ").orElse (fun _ => sl.splitFirstLow? " create ") then
+  -- `Kwain, Itinerant Meddler`: `"Each player may draw a card, then each player who drew a card this way gains 1 life"`
+  if let some kwRest := sl.dropPrefixLow? "each player may draw " then
+    if let some (drawPart, gainPart) := splitFirstUnquotedCI? kwRest ", then each player who drew a card this way gains " then
+      if let some lifeStr := dropSuffixCI? gainPart " life" then
+        let dc? : Option Nat :=
+          let dl := lower (cleanClause drawPart)
+          if dl == "a card" || dl == "one card" then some 1
+          else (dropSuffixCI? drawPart " cards").bind parseNatWord?
+        match dc?, parseNatWord? lifeStr with
+        | some dc, some lifeN =>
+          return some (.player (.eachPlayerMayDrawThenGainLife dc lifeN), false, ctx)
+        | _, _ => pure ()
+  if let some (whoStr, tail) := (sl.splitFirstLow? " each create ").orElse
+      (fun _ => (sl.splitFirstLow? " creates ").orElse (fun _ => sl.splitFirstLow? " create ")) then
+    if let some otherStr := dropPrefixCI? whoStr "you and " then
+      if let some (other, ctx1) := parsePlayerWithCtx ctx otherStr then
+        if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tail parseObjWithCtx then
+          return some (.seq #[.create (.tokens .you (.const 1) spec mods), .create (.tokens other (.const 1) spec mods)], true, ctx2)
+        let tws := splitWordsRaw tail
+        if htws : tws.size >= 2 then
+          if let some cnt := parseCountVal? tws[0] then
+            let descStr := String.intercalate " " (tws.extract 1 tws.size).toList
+            if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 descStr parseObjWithCtx then
+              return some (.seq #[.create (.tokens .you cnt spec mods), .create (.tokens other cnt spec mods)], true, ctx2)
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tail parseObjWithCtx then
         return some (.create (.tokens who (.const 1) spec mods), true, ctx2)

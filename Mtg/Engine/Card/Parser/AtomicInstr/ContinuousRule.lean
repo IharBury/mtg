@@ -369,6 +369,13 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
   if low == "spells you control can't be countered" || low == "spells you control can't be countered this turn" ||
       low == "spells you control can't be countered until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.play (.spellCantBeCountered (some (.controlledBy .you))))), false, ctx)
+  if let some preSp := (sl.dropSuffixLow? " spells you cast this turn can't be countered").orElse
+      (fun _ => (sl.dropSuffixLow? " spells you control this turn can't be countered").orElse
+        (fun _ => (sl.dropSuffixLow? " spells you control can't be countered until end of turn").orElse
+          (fun _ => (sl.dropSuffixLow? " spells you control can't be countered this turn").orElse
+            (fun _ => sl.dropSuffixLow? " spells you control can't be countered")))) then
+    let pred := parseSpellRulePred preSp
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.spellCantBeCountered (some (ObjectPred.andAll #[pred, .controlledBy .you]))))), false, ctx)
   if low == "creatures you control with toughness greater than their power assign combat damage equal to their toughness rather than their power" ||
       low == "creatures you control assign combat damage equal to toughness if greater" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } true))), false, ctx)
@@ -625,6 +632,11 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         match dropSuffixCI? pwClean0 " during their next turn" with
         | some pre => (pre, match parsePlayerWithCtx ctx atkStr with | some (w, _) => DurationExpr.untilEndOfNextTurnOf w | none => dur?.getD .untilEndOfTurn)
         | none => (pwClean0, dur?.getD .untilEndOfTurn)
+      if lower (cleanClause atkStr) == "they" && ctx.lastPlayer?.isNone then
+        if let some anaphObj := ctx.resolveObjectAnaphor? atkStr then
+          if let some pwNp := parseNounPhrase pwClean then
+            return some (.installEffect (.applyContinuous durEff anaphObj
+              (.applyRule (.combat (.cantAttackPlayer .anyObject .you (some pwNp.filter.pred) true)))), false, ctx)
       if let some (who, ctx1) := parsePlayerWithCtx ctx atkStr then
         if who != .you then
           if let some pwNp := parseNounPhrase pwClean then
@@ -811,6 +823,29 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       if let some np := parseNounPhrase cbSubj then
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
           (.combat (.cantBlock (.matching np.filter) none))), false, ctx)
+  -- Illusionist's Gambit: `"<obj> attacks/attack that combat if able"`
+  if let some objStr := (cndSl.dropSuffixLow? " attacks that combat if able").orElse
+      (fun _ => cndSl.dropSuffixLow? " attack that combat if able") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.installEffect (.applyContinuous .duringNextCombat obj (.applyRule (.combat (.attacksEachCombatIfAble .self none none)))), false, ctx1)
+  -- Resolution-time P/T choice (`Liliana of the Dark Realms` -3: `"Target creature gets +X/+X or -X/-X until end of turn"`)
+  if let some (objStr, ptOrTail) := (cndSl.splitFirstLow? " gets ").orElse (fun _ => cndSl.splitFirstLow? " get ") then
+    if let some (pt1Str, pt2Str) := splitFirstUnquotedCI? ptOrTail " or " then
+      match parsePTDeltaExpr? pt1Str, parsePTDeltaExpr? pt2Str with
+      | some (p1, t1), some (p2, t2) =>
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          let dur := dur?.getD .untilEndOfTurn
+          let ms : ModalSpec := {
+            minModes := .const 1
+            maxModes := .const 1
+            chooseAtResolution := true
+            modes := #[
+              { body := .installEffect (.applyContinuous dur obj (.modifyPT p1 t1)) },
+              { body := .installEffect (.applyContinuous dur obj (.modifyPT p2 t2)) }
+            ]
+          }
+          return some (.chooseModes ms, false, ctx1)
+      | _, _ => pure ()
   for (vSep, verb) in subjectContModVerbSeps do
     if let some (objStr, modTail) := cndSl.splitFirstLow? vSep then
       let resolvedObj? : Option (ObjectExpr × DiscourseCtx) :=

@@ -997,8 +997,8 @@ private structure MoveArrivalResult where
               let caster := old.controller.getD old.owner
               let staticEtbKws :=
                 (preMove.staticSpellKeywordGrantsWithTs caster old).filter
-                  (fun (_, kw, _) => KeywordAbility.isStackTransferableEtbKeyword kw)
-              (staticEtbKws.foldl (fun (g, srcCounts) (srcId, kw, ts) =>
+                  (fun (_, kw, _, gainAsYouCast) => !gainAsYouCast && KeywordAbility.isStackTransferableEtbKeyword kw)
+              (staticEtbKws.foldl (fun (g, srcCounts) (srcId, kw, ts, _) =>
                 let (offIdx, srcCounts') :=
                   if KeywordAbility.isOffspring kw then
                     let idx := (srcCounts.find? (·.1 == srcId)).map Prod.snd |>.getD 0

@@ -97,6 +97,41 @@ def parseStaticScope? (raw : String) (cardName : String) : Option ObjectFilter :
           some { zones := .battlefield, pred := .any #[np1.filter.pred, np2.filter.pred] }
         | _, _ => none
       | none =>
+      let tryCompoundScope (_ : Unit) : Option ObjectFilter :=
+        let sNoEach := (dropPrefixCI? s "each ").getD s
+        let splitPair? : Option (String × String × String) :=
+          match splitFirstUnquotedCI? sNoEach " you control" with
+          | some (headPart, tailPart) =>
+            match (splitFirstUnquotedCI? headPart " and ").orElse (fun _ => splitFirstUnquotedCI? headPart " or ") with
+            | some (p1, p2) =>
+              let tailFull := if tailPart.isEmpty then "you control" else "you control " ++ tailPart
+              some (p1, p2, tailFull)
+            | none => none
+          | none => none
+        match splitPair? with
+        | some (p1, p2, tail) =>
+          let np1? := (parseNounPhrase p1).orElse fun _ => parseNounPhrase ("a " ++ p1)
+          let np2? := (parseNounPhrase (p2 ++ " " ++ tail)).orElse fun _ => parseNounPhrase ("a " ++ p2 ++ " " ++ tail)
+          let np2Head? := (parseNounPhrase p2).orElse fun _ => parseNounPhrase ("a " ++ p2)
+          match np1?, np2? with
+          | some np1, some np2 =>
+            let tailPreds : Array ObjectPred :=
+              match np2Head? with
+              | some np2Head =>
+                let headAtoms := match np2Head.filter.pred with | .all ps => ps | p => #[p]
+                let fullAtoms := match np2.filter.pred with | .all ps => ps | p => #[p]
+                fullAtoms.filter fun a => !headAtoms.contains a
+              | none => #[]
+            let p2Base := np2Head?.map (·.filter.pred) |>.getD np2.filter.pred
+            if !tailPreds.isEmpty then
+              some { zones := np2.filter.zones, pred := ObjectPred.andAll (#[.any #[np1.filter.pred, p2Base]] ++ tailPreds) }
+            else none
+          | _, _ => none
+        | none => none
+      let preferCompound := l.contains "non-" && (l.contains " and " || l.contains " or ") && l.contains " you control"
+      match (if preferCompound then tryCompoundScope () else none) with
+      | some f => some f
+      | none =>
       match parseNounPhrase s with
       | some np =>
         match np.filter.zones.zones.toList, np.filter.pred with
@@ -105,7 +140,7 @@ def parseStaticScope? (raw : String) (cardName : String) : Option ObjectFilter :
         | [.battlefield], .all #[.otherThan .this, subPred@(.any _), .hasType .creature, .controlledBy .you] =>
           some { zones := .battlefield, pred := .all #[.otherThan .this, .hasType .creature, subPred, .controlledBy .you] }
         | _, _ => some np.filter
-      | none => none
+      | none => tryCompoundScope ()
 
 /-- Parse a static-ability or activated-restriction condition by trying unified
 `ExprGrammar.parseStaticCondition?` first and falling back to discourse-aware
@@ -391,6 +426,8 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
         .ruleModifying c (.play (.mayPlayFrom .you .library (.hasType .creature) false))
       ]),
     ("you may play lands and cast spells from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),
+    ("you may play cards from the top of your library",
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),
     ("you may play the top card of your library",
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),

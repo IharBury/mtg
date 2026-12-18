@@ -265,7 +265,8 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
-  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand =>
+  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand
+  | .enteredByThisAbility =>
     unfold foldObjectHistoryPred; exact h.refl acc
   | .dealtDamageThisTurn _ rec? _ =>
     unfold foldObjectHistoryPred
@@ -372,6 +373,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     · rename_i _ pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
+    · rename_i recObj byP _ _; exact step_if h.trans (foldObjectExpr_rel h _ recObj) (foldPlayerExpr_rel h _ byP)
     · rename_i _ a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
     · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve
@@ -453,7 +455,7 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     (h : f.Preserves R) (acc : α) (d : DurationExpr) :
     R acc (f.foldDurationExpr acc d) := by
   cases d with
-  | untilEndOfTurn | untilEndOfCombat | untilEndOfStepOrPhase _
+  | untilEndOfTurn | untilEndOfCombat | duringNextCombat | untilEndOfStepOrPhase _
   | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
   | indefinite | perpetual | untilControllerPaysToEnd _ => exact h.refl acc
   | untilNextTurnOf w | untilEndOfNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>

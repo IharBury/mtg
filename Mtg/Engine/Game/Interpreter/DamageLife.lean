@@ -759,6 +759,9 @@ private def endCombatPhaseAfterSba (g : Game) (actor : PlayerId) (cause : EventC
     let g := g.expireEffectsByDuration
       (fun _ d =>
         d == .untilEndOfCombat ||
+          (match d with
+           | .duringNextCombat t targetC => g.turnNumber == t && g.combatPhasesBegunThisTurn t >= targetC
+           | _ => false) ||
           d == .untilEndOfStepOrPhase (.phase .combat) ||
           d == .untilEndOfStepOrPhase (.step curStep))
       (some cause)
@@ -889,6 +892,9 @@ def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
     let g := g.expireEffectsByDuration
       (fun _ d =>
         d == .untilEndOfCombat ||
+          (match d with
+           | .duringNextCombat t targetC => g.turnNumber == t && g.combatPhasesBegunThisTurn t >= targetC
+           | _ => false) ||
           d == .untilEndOfStepOrPhase (.phase curPhase) ||
           d == .untilEndOfStepOrPhase (.step curStep))
       (some cause)

@@ -113,8 +113,9 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
       match g.findObject? stackId with
       | some stackObj =>
         let caster := stackObj.controller.getD stackObj.owner
-        (g.staticSpellKeywordGrantsWithTs caster stackObj).filter
-          (fun (_, kw, _) => kwPred kw)
+        (g.staticSpellKeywordGrantsWithTs caster stackObj).filterMap
+          (fun (srcId, kw, ts, gainAsYouCast) =>
+            if !gainAsYouCast && kwPred kw then some (srcId, kw, ts) else none)
       | none => #[]
     if !hasStackL6 && stackStaticKw.isEmpty then board
     else

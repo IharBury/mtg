@@ -290,6 +290,8 @@ inductive StaticPlayRule where
   | grantKeywordToSpells (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (kw : KeywordAbility) (nextOnly : Bool := false)
       (nthEachTurn? : Option Nat := none) (duringYourTurnOnly : Bool := false)
+      (manaSpentPred? : Option ManaSpentPred := none)
+      (gainAsYouCast : Bool := false)
   /-- Each card matching `cardPred` in `who`'s graveyard has escape with escape cost
   equal to the card's mana cost plus `extraCost` (CR 702.138a, e.g. Underworld Breach). -/
   | grantEscape (who : PlayerFilter := .you) (cardPred : ObjectPred) (extraCost : CostSpec)
@@ -895,6 +897,9 @@ inductive DelayedReturnSpec where
   player's next declare attackers step (after attackers are declared, CR 508.8 / Noctis, Heir Apparent). -/
   | atOwnersNextDeclareAttackers (tapped : Bool := true) (attacking : Bool := true)
       (cantBeBlockedThisCombat : Bool := true)
+  /-- Return the moved permanent to `dest` at the beginning of the next `step`
+  (CR 603.7, e.g. Arthur, Marigold Knight: return to owner's hand at end of combat). -/
+  | toZoneAtStep (step : Step) (dest : DestZoneSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Dynamic count range for resolution choices, counter removal, and searches (4 constructors). -/
@@ -1196,8 +1201,10 @@ inductive PermanentOp where
   | hostAtRealm (creature : ObjectExpr) (realm : ObjectExpr)
   /-- MB2 Arcanum Things: exchange `equip` with an Equipment card in controller's hand, preserving attachment. -/
   | swapEquipmentWithHand (equip : ObjectExpr)
-  /-- Alchemy Tenacious Pup boon: cause spell `spell` to enter the battlefield with additional `counters`. -/
+  /-- Cause spell `spell` to enter the battlefield with additional `counters` (1 of each when
+  `count? := none`, or `n` of each when `count? := some n`; e.g. Tenacious Pup, Communal Brewing). -/
   | spellEntersWithCounters (spell : ObjectExpr) (counters : Array CounterKind)
+      (count? : Option ValueExpr := none)
   /-- CR 709.5f–g: Lock, unlock, or lock/unlock a door of matching Room permanent(s). -/
   | changeRoomDoor (objs : ObjectExpr) (mode : DoorChangeMode)
   /-- CR 708.5 / 708.8: Reveal face-down permanent(s) in `objs`; if a printed creature card (when `creatureCardOnly`),
@@ -1513,6 +1520,18 @@ inductive PlayerOp where
   /-- For each card type among objects evaluated from `cardTypeSource`, controller may put a
   permanent card of that type from their hand onto the battlefield (Only I Know What Awaits). -/
   | putOnePerCardTypeFromHand (cardTypeSource : ObjectExpr)
+  /-- Parley (e.g. Selvala, Explorer Returned): each player reveals the top card of their library;
+  for each nonland card revealed this way, controller adds one `manaColor` mana and gains
+  `lifePerNonland` life; then when `eachDraws := true`, each player draws a card. -/
+  | parley (manaColor : Color) (lifePerNonland : Nat := 1) (eachDraws : Bool := true)
+  /-- Tempting offer library search (`Tempt with Discovery`): controller searches their library
+  for a card matching `filter` and puts it into `dest` with `mods`; each opponent in turn order
+  may do the same; for each opponent who searched, controller searches again; then each player
+  who searched shuffles. -/
+  | temptingOfferSearch (filter : ObjectPred) (dest : DestZoneSpec) (mods : MoveMods := {})
+  /-- Each player in APNAP order may draw `drawCount` card(s), then each player who actually drew
+  a card this way gains `lifePerDrawer` life (e.g. Kwain, Itinerant Meddler). -/
+  | eachPlayerMayDrawThenGainLife (drawCount : Nat := 1) (lifePerDrawer : Nat := 1)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

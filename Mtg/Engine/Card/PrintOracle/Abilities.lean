@@ -563,6 +563,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         clauses := clauses ++ ["Activate only from your hand."]
       else if ab.activeZones == #[.exile] && !isYourTurnExile then
         clauses := clauses ++ ["Activate only if this card is exiled."]
+      else if ab.activeZones == #[.command] && !rawBody.contains "command zone" then
+        clauses := clauses ++ ["Activate only from the command zone."]
       return clauses
     let base := s!"{prefixTag}{ab.cost.toNotation}: {rawBody}"
     if clauses.isEmpty then base

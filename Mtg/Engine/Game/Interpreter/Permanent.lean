@@ -282,9 +282,9 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     if order.isEmpty then (g, #[])
     else
       (g, #[.repeatPayLifeTokensRound spec order 0 false #[] cause none])
-  | .temptingOfferTokens countExpr spec mods =>
+  | .temptingOfferTokens countExpr spec mods drawCards =>
     let n := (EvalExpr.evalValue g env countExpr).toNat
-    if n == 0 then (g, #[])
+    if n == 0 && drawCards == 0 then (g, #[])
     else
       let extraCounters : CounterBag := mods.counters.filterMap fun (k, ve) =>
         let c := (EvalExpr.evalValue g env ve).toNat
@@ -293,12 +293,22 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       let opps : Array PlayerId :=
         (g.playersInOrderFrom ctx.controller (fun pl => g.stillInGame pl.id)).filter fun pid =>
           g.isLivingOpponentOf ctx.controller pid
-      let (g1, cs) := execCreateTokensLoop g env ctx #[ctx.controller] n spec mods extraCounters copyEnv cause
-      if opps.isEmpty then (g1, cs)
+      let temptConts : Array InterpCont :=
+        if opps.isEmpty then #[]
+        else #[.temptingOfferTokensStep n spec mods extraCounters copyEnv opps 0 #[] cause none drawCards]
+      if drawCards > 0 && g.stillInGame ctx.controller then
+        -- Tempt with Bunnies (BLC rulings 9503/9667): controller draws first, then creates tokens,
+        -- then opponents choose in turn order.
+        let tokConts : Array InterpCont :=
+          if n > 0 then #[.afterCreateTokensLoop #[ctx.controller] n spec mods extraCounters copyEnv cause]
+          else #[]
+        let g1 := g.draw ctx.controller drawCards (cause := some cause)
+        (g1, temptConts ++ tokConts)
+      else if n > 0 then
+        let (g1, cs) := execCreateTokensLoop g env ctx #[ctx.controller] n spec mods extraCounters copyEnv cause
+        (g1, temptConts ++ cs)
       else
-        let temptCont : InterpCont :=
-          .temptingOfferTokensStep n spec mods extraCounters copyEnv opps 0 #[] cause none
-        (g1, #[temptCont] ++ cs)
+        (g, temptConts)
   | .emblem whoExpr emb =>
     let pids := EvalExpr.evalPlayer g env whoExpr
     let srcName := g.effectSourceName ctx.sourceId
@@ -1789,15 +1799,23 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
             | none => g
           | _, _ => g
     (g1, #[])
-  | .spellEntersWithCounters spellExpr counters =>
+  | .spellEntersWithCounters spellExpr counters count? =>
     let spells := (resolveLiveObjects g env spellExpr).filter (·.zone == .stack)
-    let g1 := spells.foldl (fun g sp =>
-      let prev := sp.spellCopyEnterMods?.getD {}
-      let extra := counters.map fun k => (k, ValueExpr.const 1)
-      let next : EnterMods := { prev with counters := prev.counters ++ extra }
-      (g.changeObject sp.id (.spellCopyEnterMods (some next))).logMsg
-        s!"{g.name sp} will enter with additional counters") g
-    (g1, #[])
+    -- Evaluate `count?` at resolution time using LKI if the source already left the battlefield
+    -- (Communal Brewing, BLC rulings 9530 & 9638).
+    let amt : Nat :=
+      match count? with
+      | some ve => (EvalExpr.evalValue g env ve).toNat
+      | none => 1
+    if amt == 0 then (g, #[])
+    else
+      let g1 := spells.foldl (fun g sp =>
+        let prev := sp.spellCopyEnterMods?.getD {}
+        let extra := counters.map fun k => (k, ValueExpr.const (Int.ofNat amt))
+        let next : EnterMods := { prev with counters := prev.counters ++ extra }
+        (g.changeObject sp.id (.spellCopyEnterMods (some next))).logMsg
+          s!"{g.name sp} will enter with additional counters") g
+      (g1, #[])
   | .shareKeywords fromScope toObjs kws durExpr =>
     let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
     let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)

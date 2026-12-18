@@ -244,7 +244,10 @@ private def rebindSharedTriggerTr : ExprTransform := {
         (dropSuffixCI? core0 " in addition to its other land types").orElse fun _ =>
         (dropSuffixCI? core0 " in addition to their other land types").orElse fun _ =>
         (dropSuffixCI? core0 " in addition to its other types").orElse fun _ =>
-        dropSuffixCI? core0 " in addition to their other types" with
+        (dropSuffixCI? core0 " in addition to their other types").orElse fun _ =>
+        (dropSuffixCI? core0 " that's still a land").orElse fun _ =>
+        (dropSuffixCI? core0 " that's still an artifact").orElse fun _ =>
+        dropSuffixCI? core0 " that's still an enchantment" with
     | some c => (true, c)
     | none => (false, core0)
   let (inAddCol, core1a) :=

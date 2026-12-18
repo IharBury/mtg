@@ -537,10 +537,10 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     let host := ctx.lastSubject?.getD .this
     return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber true) host), false, { ctx with lastSubject? := some host })
   let some rest := sl.dropPrefixLow? "remove " | return none
-  -- Nivea: `"remove <obj> from combat"`
+  -- Nivea / Illusionist's Gambit: `"remove <obj> from combat"`
   if let some objStr := dropSuffixCI? rest " from combat" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-      return some (.permanent (.removeFromCombat obj), false, { ctx1 with lastSubject? := some obj })
+      return some (.permanent (.removeFromCombat obj), true, { ctx1 with lastSubject? := some obj })
   if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
     if let some poolStr := dropPrefixCI? fromPart0 "among " then
       if let some (poolObj, ctx1) := parseObjWithCtx ctx poolStr then
@@ -901,6 +901,17 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
 `"<obj> becomes prepared/unprepared/solved/your Ring-bearer"`. -/
 def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some (objStr, entersTail) := (sl.splitFirstLow? " enters with ").orElse (fun _ => sl.splitFirstLow? " enter with ") then
+    if let some ctrPart0 := (dropSuffixCI? entersTail " on it").orElse (fun _ => dropSuffixCI? entersTail " on them") then
+      let cLow := lower ctrPart0
+      if cLow.contains "additional " then
+        let withoutAdd := (ctrPart0.replace " additional " " ").replace "Additional " "" |>.trimAscii.copy
+        let withoutAdd := (dropPrefixCI? withoutAdd "an additional ").map ("a " ++ ·)
+          |>.orElse (fun _ => (dropPrefixCI? withoutAdd "additional ").map id) |>.getD withoutAdd
+        if let some (k, amt) := parseCounterSpec? withoutAdd then
+          if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+            let cntOpt? := if amt == .const 1 then none else some amt
+            return some (.permanent (.spellEntersWithCounters obj #[k] cntOpt?), false, ctx1)
   if let some objStr := (sl.dropSuffixLow? " explores again").orElse
       (fun _ => (sl.dropSuffixLow? " explore again").orElse
         (fun _ => (sl.dropSuffixLow? " explores").orElse (fun _ => sl.dropSuffixLow? " explore"))) then
@@ -918,14 +929,17 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
       if let some amt := parseValueWithCtx ctx1 amtStr then
         return some (.permanent (.endure obj amt), false, ctx1)
   if let some (objStr, phaseTail) := (sl.splitFirstLow? " phases out").orElse (fun _ => sl.splitFirstLow? " phase out") then
+    let ptTrim := phaseTail.trimAscii.copy
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       let untilP? : Option PlayerExpr :=
-        match dropPrefixCI? phaseTail "until " with
+        match dropPrefixCI? ptTrim "until " with
         | some r =>
-          let wStr := (dropSuffixCI? r " next turn").getD r
-          (parsePossessivePlayerWithCtx ctx1 wStr).map Prod.fst
+          match dropSuffixCI? r " next turn" with
+          | some wStr => (parsePossessivePlayerWithCtx ctx1 wStr).map Prod.fst
+          | none => none
         | none => none
-      return some (.permanent (.phaseOut obj untilP?), false, ctx1)
+      if ptTrim.isEmpty || untilP?.isSome then
+        return some (.permanent (.phaseOut obj untilP?), false, ctx1)
   if let some objStr := (sl.dropSuffixLow? " becomes saddled until end of turn").orElse
       (fun _ => (sl.dropSuffixLow? " become saddled until end of turn").orElse
         (fun _ => (sl.dropSuffixLow? " becomes saddled").orElse

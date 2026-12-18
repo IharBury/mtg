@@ -45,6 +45,7 @@ import Mtg.Engine.Catalog.MysteryBooster2Eternal
 import Mtg.Engine.Catalog.Duskmourn
 import Mtg.Engine.Catalog.DuskmournCommander
 import Mtg.Engine.Catalog.Bloomburrow
+import Mtg.Engine.Catalog.BloomburrowCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1125,5 +1126,45 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := seasonOfGathering; c.spellEffect.any (fun e => match e.body with | .chooseModes ms => ms.pawprintBudget? == some 5 && ms.modePawprints == #[1, 2, 3] | _ => false) && c.modellingError?.isNone) &&
   (let c := heirloomEpic; c.activatedAbilities.any (·.convokeCreatures) && c.modellingError?.isNone) &&
   (let c := innkeepersTalent; c.hasSubtype .class && c.modellingError?.isNone)
+
+/-! ### Bloomburrow Commander (BLC) spot checks -/
+
+#guard #[
+  (academyManufactor, "Academy Manufactor"),
+  (arthurMarigoldKnight, "Arthur, Marigold Knight"),
+  (belloBardOfTheBrambles, "Bello, Bard of the Brambles"),
+  (brightcapBadger, "Brightcap Badger"),
+  (chatterfangSquirrelGeneral, "Chatterfang, Squirrel General"),
+  (communalBrewing, "Communal Brewing"),
+  (dereviEmpyrialTactician, "Derevi, Empyrial Tactician"),
+  (echoingAssault, "Echoing Assault"),
+  (evercoatUrsine, "Evercoat Ursine"),
+  (fishersTalent, "Fisher's Talent"),
+  (grothamaAllDevouring, "Grothama, All-Devouring"),
+  (hazelOfTheRootbloom, "Hazel of the Rootbloom"),
+  (hazelsBrewmaster, "Hazel's Brewmaster"),
+  (illusionistsGambit, "Illusionist's Gambit"),
+  (kodamaOfTheEastTree, "Kodama of the East Tree"),
+  (kwainItinerantMeddler, "Kwain, Itinerant Meddler"),
+  (lilianaOfTheDarkRealms, "Liliana of the Dark Realms"),
+  (msBumbleflower, "Ms. Bumbleflower"),
+  (perchProtection, "Perch Protection"),
+  (rainOfRiches, "Rain of Riches"),
+  (realmCloakedGiant, "Realm-Cloaked Giant"),
+  (rollingHamsphere, "Rolling Hamsphere"),
+  (selvalaExplorerReturned, "Selvala, Explorer Returned"),
+  (skyfisherSpider, "Skyfisher Spider"),
+  (temptWithBunnies, "Tempt with Bunnies"),
+  (temptWithDiscovery, "Tempt with Discovery"),
+  (twentyToedToad, "Twenty-Toed Toad"),
+  (zinniaValleysVoice, "Zinnia, Valley's Voice")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := brightcapBadger; c.name == "Brightcap Badger" && c.adventure.any (fun a => a.name == "Fungus Frolic") && c.modellingError?.isNone) &&
+  (let c := realmCloakedGiant; c.name == "Realm-Cloaked Giant" && c.adventure.any (fun a => a.name == "Cast Off") && c.modellingError?.isNone) &&
+  (let c := fishersTalent; c.hasSubtype .class && c.modellingError?.isNone) &&
+  (let c := dereviEmpyrialTactician; c.activatedAbilities.any (fun ab => ab.activeZones == #[.command]) && c.modellingError?.isNone) &&
+  (let c := selvalaExplorerReturned; c.activatedAbilities.all (fun ab => !ab.isManaAbility) && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

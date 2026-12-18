@@ -3461,6 +3461,57 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             })
             s!"{g.playerName ctx.controller} may put a {ty0.oracleWord} card from hand onto the battlefield"
           (g1, none, #[.onObjectsChoice (.onePerTypeMove ctx.controller (handPermCards.map (·.id)) restTys.toArray #[] (.battlefield .controller) .put {} cause)])
+  | .parley manaColor lifePerNonland eachDraws =>
+    let players := g.apnapOrder.filter g.stillInGame
+    let (g1, revealedIds, nonlandCount) : Game × Array ObjectId × Nat :=
+      players.foldl (fun (acc, revIds, nlCnt) p =>
+        match (acc.findPlayer? p).bind (·.library.back?) with
+        | none => (acc, revIds, nlCnt)
+        | some cid =>
+          let acc := acc.record (GameEvent.revealed acc.turnNumber p #[cid] (cause := some cause))
+          let (acc, isNl) :=
+            match acc.findObject? cid with
+            | some card =>
+              (acc.logMsg s!"{acc.playerName p} reveals {acc.name card}", !acc.isLand card)
+            | none => (acc, false)
+          (acc, revIds.push cid, if isNl then nlCnt + 1 else nlCnt)) (g, #[], 0)
+    let g2 :=
+      if nonlandCount > 0 && g1.stillInGame ctx.controller then
+        let gMana := g1.addMana ctx.controller (ManaType.colored manaColor) nonlandCount
+          (source := ctx.sourceId) (cause := some cause)
+        if lifePerNonland > 0 then
+          gMana.gainLife ctx.controller (nonlandCount * lifePerNonland) (cause := some cause)
+        else gMana
+      else g1
+    let drawConts : Array InterpCont :=
+      if eachDraws && !players.isEmpty then
+        #[.ext (.temptingOfferDrawLoop (players.map (·, 1)) cause)]
+      else #[]
+    (g2, some { objects := revealedIds, players, succeeded := !revealedIds.isEmpty }, drawConts)
+  | .temptingOfferSearch filter dest mods =>
+    let opps : Array PlayerId :=
+      (g.playersInOrderFrom ctx.controller (fun pl => g.stillInGame pl.id)).filter fun pid =>
+        g.isLivingOpponentOf ctx.controller pid
+    let searchers0 : Array PlayerId :=
+      if g.stillInGame ctx.controller then #[ctx.controller] else #[]
+    let spec0 : SearchLibrarySpec := {
+      searcher := .you
+      zones := .yourLibrary
+      filter
+      count := .upTo (.const 1)
+      dest
+      mods
+      reveal := false
+      shuffle := false
+    }
+    let g1 := if g.stillInGame ctx.controller then execSearchLibrary g env ctx spec0 else g
+    (g1, none, #[.ext (.temptingOfferSearchStep filter dest mods opps 0 #[] searchers0 0 cause none #[] none 0)])
+  | .eachPlayerMayDrawThenGainLife drawCount lifePerDrawer =>
+    let players := g.apnapOrder.filter g.stillInGame
+    if players.isEmpty || drawCount == 0 then
+      (g, some { players := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.eachPlayerMayDrawStep drawCount lifePerDrawer players 0 #[] 0 0 cause none)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

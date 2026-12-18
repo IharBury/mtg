@@ -79,6 +79,11 @@ open Mtg.Engine.OracleNorm
   else if low == "'s attacking one of your opponents" || low == "is attacking one of your opponents" ||
       low == "are attacking one of your opponents" then
     some (.combatRole (.attackingPlayer .opponents))
+  else if low == "'s attacking that player" || low == "is attacking that player" ||
+      low == "are attacking that player" ||
+      low == "'s attacking defending player" || low == "is attacking defending player" ||
+      low == "are attacking defending player" then
+    some (.combatRole (.attackingPlayer (.triggerPlayer .defendingPlayer)))
   else if low == "'s enchanted by an aura you control" || low == "is enchanted by an aura you control" ||
       low == "are enchanted by an aura you control" then
     some (.hasAttachment { zones := .battlefield, pred := .all #[.hasSubtype (.literal .aura), .controlledBy .you] })
@@ -221,7 +226,9 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" adjacent to this creature", .adjacentTo .this),
   (" hosted at this permanent", .hostedAt .this),
   (" hosted at this realm", .hostedAt .this),
-  (" hosted at this enchantment", .hostedAt .this)
+  (" hosted at this enchantment", .hostedAt .this),
+  (" enchanted player controls", .controlledBy (.ofExpr .enchantedPlayer)),
+  (" enchanted opponent controls", .controlledBy (.ofExpr .enchantedPlayer))
 ]
 
 @[noinline] private def peelNounTrailingStepA?
@@ -311,6 +318,8 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
         rl != "creature" && rl != "creatures" then
       if rl == "one of your opponents" then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayer .opponents)] ++ extraPreds)
+      if rl == "that player" || rl == "defending player" then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayer (.triggerPlayer .defendingPlayer))] ++ extraPreds)
       if let some who := parsePlayerExpr? rhs then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayer who)] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " blocking " false then
@@ -542,11 +551,18 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.stat .power .gt (.objectBaseStat .power .candidate))
   else if low == "toughness greater than its power" then
     some (.stat .toughness .gt (.objectStat .power .candidate))
+  else if let some rest := (sl.dropPrefixLow? "base power or toughness ").orElse
+      (fun _ => sl.dropPrefixLow? "base power or base toughness ") then
+    (parseCmpBound? rest).map fun (op, v) =>
+      .any #[.stat .power op v (baseOnly := true), .stat .toughness op v (baseOnly := true)]
   else if let some rest := sl.dropPrefixLow? "base power " then
     (parseCmpBound? rest).map fun (op, v) => .stat .power op v (baseOnly := true)
   else if let some rest := sl.dropPrefixLow? "base toughness " then
     (parseCmpBound? rest).map fun (op, v) => .stat .toughness op v (baseOnly := true)
-  else if low == "equal or lesser mana value than that spell" || low == "mana value less than or equal to that spell's mana value" then
+  else if low == "equal or lesser mana value" || low == "equal or lesser mana value than that spell" ||
+      low == "equal or lesser mana value than that permanent" ||
+      low == "mana value less than or equal to that spell's mana value" ||
+      low == "mana value less than or equal to that permanent's mana value" then
     some (.stat .manaValue .le (.objectStat .manaValue .triggerSubject))
   else if low == "mana value less than or equal to its power" ||
       low == "mana value less than or equal to this permanent's power" ||

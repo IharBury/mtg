@@ -592,6 +592,7 @@ inductive ReplCommClass where
   | createExtraTokenWithFood (foodOk : Bool) (perEvent : Bool)
   | multiplyTokenCreation
   | artifactTokensBecome
+  | replaceTokensWithSet (isClueFoodTreasure : Bool)
   | unleashChoice
   | other
 
@@ -616,10 +617,15 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .batchExtraDraw _ _ => .batchExtraDraw
   | .extraDrawOnConnive _ _ => .extraDrawOnConnive
   | .createExtraTokenWithFood _ extra _ pred perEventFlag =>
-    let perEvent := perEventFlag || pred == .anyObject
+    let perEvent := perEventFlag
     .createExtraTokenWithFood (!perEvent && pred == .hasSubtype (.literal .food) && !extra.subtypes.contains .food) perEvent
   | .multiplyTokenCreation _ _ => .multiplyTokenCreation
   | .artifactTokensBecome _ _ _ => .artifactTokensBecome
+  | .replaceTokensWithSet _ fromPred reps =>
+    let isCft :=
+      fromPred == .any #[.hasSubtype (.literal .clue), .hasSubtype (.literal .food), .hasSubtype (.literal .treasure)] &&
+        reps.map (·.name) == #["Clue", "Food", "Treasure"]
+    .replaceTokensWithSet isCft
   | .unleashPlusOneCounter .. | .unleashDecline .. => .unleashChoice
   | _ => .other
 
@@ -662,6 +668,9 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .multiplyTokenCreation, .createExtraTokenWithFood _ pe => !pe
   | .artifactTokensBecome, .multiplyTokenCreation
   | .multiplyTokenCreation, .artifactTokensBecome => true
+  | .replaceTokensWithSet a, .replaceTokensWithSet b => a && b
+  | .replaceTokensWithSet _, .multiplyTokenCreation
+  | .multiplyTokenCreation, .replaceTokensWithSet _ => true
   | _, _ => false
 
 /-- Whether two replacement/prevention effects in the same CR 616.1a–e tier

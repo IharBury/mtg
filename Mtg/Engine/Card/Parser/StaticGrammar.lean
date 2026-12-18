@@ -525,15 +525,15 @@ open Mtg.Engine.OracleNorm
             | _, _, _ => pure ()
 
   -- Grant keyword to spells (`"Artifact spells you cast have replicate {2}{U}"`, `"Elemental permanent spells you cast from your hand gain evoke {4} as you cast them"`)
-  let spellGrantSplit? : Option (String × String) :=
-    (bSl.splitFirstLow? " have " false).orElse fun _ =>
+  let spellGrantSplit? : Option (String × String × Bool) :=
+    ((bSl.splitFirstLow? " have " false).map fun (s, k) => (s, k, false)).orElse fun _ =>
       match bSl.splitFirstLow? " gain " false with
       | some (s, k0) =>
         match (dropSuffixCI? k0 " as you cast them").orElse (fun _ => dropSuffixCI? k0 " as you cast it") with
-        | some k => some (s, k)
+        | some k => some (s, k, true)
         | none => none
       | none => none
-  if let some (subjStr, kwStr) := spellGrantSplit? then
+  if let some (subjStr, kwStr, isGainAsYouCast) := spellGrantSplit? then
     if !kwStr.contains '"' then
       let sSl := LowerSlice.of subjStr
       let casterPred? : Option (PlayerFilter × ObjectPred) :=
@@ -566,7 +566,7 @@ open Mtg.Engine.OracleNorm
         else none
       if let some (caster, sp) := casterPred? then
         if let some kw := parseKeywordAbility kwStr then
-          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false))]
+          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false (gainAsYouCast := isGainAsYouCast)))]
   return none
 
 @[noinline] private def parseNovelEachGrantStatic? (cond? : Option Condition) (bSl : LowerSlice) :
@@ -1738,6 +1738,10 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         let bonusReflexive := bonusTok?.isNone || (lower afterDie).contains "when you do"
         return some #[.replacement none (.exileInsteadOfDying np.filter bonusTok? 0 bonusReflexive)]
   if let some ifRest := normSl.dropPrefixLow? "if one or more " then
+    if let some afterPlus := dropPrefixCI? ifRest "tokens would be created under your control, those tokens plus that many " then
+      if let some tokStr := dropSuffixCI? afterPlus " are created instead" then
+        if let some (tok, _, _) := parseTokenDesc? qp { cardName } tokStr parseObjWithCtx then
+          return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1 (perEvent := false))]
     if let some (fromStr, afterPlus) := splitFirstUnquotedCI? ifRest " tokens would be created under your control, those tokens plus an additional " then
       if let some tokStr := dropSuffixCI? afterPlus " are created instead" then
         if let some np := parseNounPhrase fromStr then
@@ -1780,7 +1784,45 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some ifRest := normSl.dropPrefixLow? "if you would create " then
     if let some afterPlus := dropPrefixCI? ifRest "one or more tokens, instead create those tokens plus an additional " then
       if let some (tok, _, _) := parseTokenDesc? qp { cardName } afterPlus parseObjWithCtx then
-        return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1)]
+        return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1 (perEvent := true))]
+    -- `Academy Manufactor`: `"If you would create a Clue, Food, or Treasure token, instead create one of each."`
+    if let some listStr0 := dropSuffixCI? ifRest " token, instead create one of each" then
+      let listStr := ((dropPrefixCI? listStr0 "an ").orElse fun _ => dropPrefixCI? listStr0 "a ") |>.getD listStr0
+      let rawItems := (listStr.splitOn ",").map (fun p =>
+        let p1 := p.trimAscii.copy
+        ((dropPrefixCI? p1 "or ").getD p1).trimAscii.copy) |>.filter (!·.isEmpty)
+      let mut toks : Array TokenSpec := #[]
+      let mut preds : Array ObjectPred := #[]
+      let mut allPredef : Bool := decide (rawItems.length ≥ 2)
+      for item in rawItems do
+        match parsePredefinedTokenWord? item with
+        | some pt =>
+          toks := toks.push (.predefined pt)
+          let p? : Option ObjectPred := match pt with
+            | .clue => some (.hasSubtype (.literal .clue))
+            | .food => some (.hasSubtype (.literal .food))
+            | .treasure => some (.hasSubtype (.literal .treasure))
+            | .blood => some (.hasSubtype (.literal .blood))
+            | .map => some (.hasSubtype (.literal .map))
+            | _ => none
+          match p? with
+          | some p => preds := preds.push p
+          | none => allPredef := false
+        | none => allPredef := false
+      if allPredef && !toks.isEmpty then
+        return some #[.replacement cond? (.replaceTokensWithSet .you (.any preds) toks)]
+    -- `Fisher's Talent` Levels 2–3: `"If you would create a <Sub> token, create <tok> instead."`
+    if let some (fromStr0, afterCreate) := splitFirstUnquotedCI? ifRest ", create " then
+      if let some replStr0 := dropSuffixCI? afterCreate " instead" then
+        let fClean0 := ((dropPrefixCI? fromStr0 "an ").orElse fun _ => dropPrefixCI? fromStr0 "a ") |>.getD fromStr0
+        if let some fHead := dropSuffixCI? fClean0 " token" then
+          let fromPred? : Option ObjectPred :=
+            if let some sub := CardSubtype.ofOracle? fHead then
+              some (.hasSubtype (.literal sub))
+            else (parseNounPhrase fHead).map (·.filter.pred)
+          let replStr := ((dropPrefixCI? replStr0 "an ").orElse fun _ => dropPrefixCI? replStr0 "a ") |>.getD replStr0
+          if let (some fromP, some (tok, _, _)) := (fromPred?, parseTokenDesc? qp { cardName } replStr parseObjWithCtx) then
+            return some #[.replacement cond? (.replaceTokens .you fromP tok)]
     if let some (fromStr, afterCreate) := splitFirstUnquotedCI? ifRest ", create " then
       if let some tokPart := dropSuffixCI? afterCreate " in addition" then
         let fClean := ((dropPrefixCI? fromStr "a ").orElse fun _ => dropPrefixCI? fromStr "an ") |>.getD fromStr
@@ -2159,7 +2201,7 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     if let some tokStr0 := dropSuffixCI? extraRest " are created instead" then
       let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
       if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
-        return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1)]
+        return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1 (perEvent := true))]
   -- Two-sentence `"As long as <cond>, <s1>. Otherwise, <s2>"` static abilities (e.g. `Dog Umbra`)
   if let some (s1, s2) := normSl.splitFirstLow? ". otherwise, " then
     if !s1.contains '.' && !s2.contains '.' then

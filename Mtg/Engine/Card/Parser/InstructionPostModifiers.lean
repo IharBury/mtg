@@ -669,11 +669,14 @@ open Mtg.Engine.OracleNorm
           return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj dest rsn { mods with enterTappedAndAttackingIf? := some pClean }) noI mt) (by omega), idx := idx + 1 }
         | _ => pure ()
 
-  -- `"It enters tapped and attacking <who>."` (`Shark Shredder, Killer Clone`)
-  if let some atkWhoStr := sl.dropPrefixLow? "it enters tapped and attacking " then
+  -- `"It enters tapped and attacking <who>."` / `"The token enters tapped and attacking <who>."` (`Shark Shredder`, `Echoing Assault`)
+  if let some atkWhoStr := (sl.dropPrefixLow? "it enters tapped and attacking ").orElse
+      (fun _ => sl.dropPrefixLow? "the token enters tapped and attacking ") then
     if !atkWhoStr.contains " and gains " then
       if let some (atkWho, ctx1) := parsePlayerWithCtx st.ctx atkWhoStr then
         match prev with
+        | .create (.tokens w c sp m) =>
+          return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with tapped := true, attacking := true, attackingPlayer? := some atkWho })) (by omega), idx := idx + 1 }
         | .moveZone obj dest rsn mods =>
           return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj dest rsn { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }) (by omega), idx := idx + 1 }
         | .optional w c (.moveZone obj dest rsn mods) noI mt =>

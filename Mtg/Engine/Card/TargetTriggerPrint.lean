@@ -676,14 +676,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           let tgtS := match tgt with
             | .any => ""
             | .player pf => s!" {playerClause ctx pf}"
-            | .playerOrPlaneswalker pf => s!" {playerClause ctx pf} or a planeswalker they control"
+            | .playerOrPlaneswalker pf =>
+            if pf == PlayerFilter.you then " you or a planeswalker you control"
+            else s!" {playerClause ctx pf} or a planeswalker they control"
           s!"{nWord} or more {subjPhrase ctx att (plural := true)} attack{tgtS}{ftS}"
       else if grouping == .oncePerBatch || grouping == .perPlayerInBatch then
         let suffix :=
           match tgt with
           | .any => ""
           | .player pf => s!" {playerClause ctx pf}"
-          | .playerOrPlaneswalker pf => s!" {playerClause ctx pf} or a planeswalker they control"
+          | .playerOrPlaneswalker pf =>
+            if pf == PlayerFilter.you then " you or a planeswalker you control"
+            else s!" {playerClause ctx pf} or a planeswalker they control"
         if att == .all #[.hasType .creature, .controlledBy .you] && tgt == .any then s!"you attack{ftS}"
         else
           match att, tgt, grouping with

@@ -213,6 +213,14 @@ def dilemmasFaced (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     | .rules (.player (.facedDilemma q)) => if q == p then n + 1 else n
     | _ => n) lo hi
 
+/-- Number of combat phases that have begun on `turn` in `events[lo..hi)` (CR 506 / 611.2a). -/
+def combatPhasesBegun (events : Array GameEvent) (turn : Nat)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.turn (.phaseBegan .combat)) => n + 1
+    | _ => n) lo hi
+
 /-- Number of extra turns `p` has begun this game (CR 500.7). -/
 def extraTurnsBegunThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
   events.foldl (fun n e =>

@@ -13,7 +13,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 9497
+#guard uniqueOracleRulingCount == 9668
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -61,8 +61,9 @@ open Mtg.Engine
 #guard uniqueDskOracleRulingCount == 269
 #guard uniqueDscOracleRulingCount == 710
 #guard uniqueBlbOracleRulingCount == 353
+#guard uniqueBlcOracleRulingCount == 605
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 9497
+#guard uniqueOracleRulings.back!.id == 9668
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -121,6 +122,7 @@ open Mtg.Engine
 #guard uniqueDskOracleRulings.all (fun r => r.sets.any (· == "dsk"))
 #guard uniqueDscOracleRulings.all (fun r => r.sets.any (· == "dsc"))
 #guard uniqueBlbOracleRulings.all (fun r => r.sets.any (· == "blb"))
+#guard uniqueBlcOracleRulings.all (fun r => r.sets.any (· == "blc"))
 
 /-! ### Pairwise set-overlap invariants (single-pass `HashMap` check) -/
 
@@ -335,7 +337,15 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) := #[
   ("spm", "blb", 5), ("spe", "blb", 0), ("om1", "blb", 4), ("omb", "blb", 1), ("eoe", "blb", 10), ("eoc", "blb", 5),
   ("eos", "blb", 2), ("fin", "blb", 14), ("fic", "blb", 15), ("fca", "blb", 1), ("tdm", "blb", 22), ("tdc", "blb", 17),
   ("dft", "blb", 7), ("drc", "blb", 7), ("inr", "blb", 8), ("j25", "blb", 18), ("fdn", "blb", 23), ("fdc", "blb", 19),
-  ("mb2", "blb", 3), ("eb2", "blb", 0), ("dsk", "blb", 11), ("dsc", "blb", 11)
+  ("mb2", "blb", 3), ("eb2", "blb", 0), ("dsk", "blb", 11), ("dsc", "blb", 11),
+  ("hobhoc", "blc", 44), ("msh", "blc", 9), ("fra", "blc", 9), ("frc", "blc", 54), ("trk", "blc", 13), ("trc", "blc", 86),
+  ("sds", "blc", 10), ("mbc", "blc", 34), ("mba", "blc", 0), ("spg", "blc", 54), ("slz", "blc", 24), ("prm", "blc", 3),
+  ("msc", "blc", 116), ("mar", "blc", 52), ("sos", "blc", 11), ("soc", "blc", 156), ("soa", "blc", 16), ("tmt", "blc", 14),
+  ("tmc", "blc", 42), ("pza", "blc", 10), ("ecl", "blc", 15), ("ecc", "blc", 85), ("tla", "blc", 9), ("tle", "blc", 62),
+  ("spm", "blc", 2), ("spe", "blc", 0), ("om1", "blc", 1), ("omb", "blc", 20), ("eoe", "blc", 13), ("eoc", "blc", 52),
+  ("eos", "blc", 3), ("fin", "blc", 32), ("fic", "blc", 138), ("fca", "blc", 21), ("tdm", "blc", 9), ("tdc", "blc", 136),
+  ("dft", "blc", 3), ("drc", "blc", 67), ("inr", "blc", 24), ("j25", "blc", 81), ("fdn", "blc", 40), ("fdc", "blc", 92),
+  ("mb2", "blc", 59), ("eb2", "blc", 0), ("dsk", "blc", 3), ("dsc", "blc", 117), ("blb", "blc", 46)
 ]
 
 #guard
@@ -387,5 +397,6 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) := #[
 #guard (uniqueDskOracleRulings.filter (fun r => r.id ≥ 8708)).size == 220
 #guard (uniqueDscOracleRulings.filter (fun r => r.id ≥ 8928)).size == 307
 #guard (uniqueBlbOracleRulings.filter (fun r => r.id ≥ 9235)).size == 263
+#guard (uniqueBlcOracleRulings.filter (fun r => r.id ≥ 9498)).size == 171
 
 end Mtg.Engine.Tests.OracleDataGuards

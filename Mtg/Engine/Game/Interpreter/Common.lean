@@ -147,6 +147,12 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
       ({ out with objects := objs, succeeded := true }, movedByPlayer)
     | .permanent (.attached _ hostId) =>
       ({ out with succeeded := true, objects := pushUniq out.objects hostId }, movedByPlayer)
+    | .combat (.removedFromCombat eo) =>
+      let objs :=
+        match eo.id with
+        | some oid => pushUniq out.objects oid
+        | none => out.objects
+      ({ out with objects := objs, succeeded := true }, movedByPlayer)
     | .player (.scried p ..) | .player (.surveilled p ..) | .player (.fatesealed p ..)
     | .player (.proliferated p ..) | .player (.ringTempted p ..) =>
       ({ out with players := pushUniq out.players p, succeeded := true }, movedByPlayer)

@@ -191,6 +191,11 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let mult := ValueExpr.playerMetric .cardsDiscardedThisTurn .you
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
+      if iterLow0 == "spell you've cast this turn" || iterLow0 == "spell you cast this turn" then
+        if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSub ctx bodyStr then
+          let mult := ValueExpr.aggregate .count .one (.spellsCastThisTurn .you false)
+          let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+          return some (.create (.tokens who total sp mods), bC, ctxC)
       if let some (ctrStr, onStr) := splitFirstCI? iterStr0 " counter on " then
         let onLow := lower (cleanClause onStr)
         if onLow == "it" || onLow == "this" || onLow.startsWith "this " then
@@ -389,7 +394,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           | _ => none
         if let some patched := patchExile i1 then
           return some (patched, b1, ctx1)
-      let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      let rhsRefsDraw := (lower rhs0).contains "drawn this way"
+      let shouldBindI1 := b1 && !(rhsRefsDraw && match i1 with | .permanent (.modifyCounters ..) => true | _ => false)
+      let (v1?, ctxMid0) := if shouldBindI1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       -- Fold `", then you may cast/play ..."` directly onto preceding `.moveZone _ .exile .exile` (`Etali, Primal Storm`)
       match i1, v1? with
       | .moveZone exObj .exile .exile exMods, some v1 =>
@@ -401,6 +408,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       | _, _ => pure ()
       let ctxMid :=
         match v1?, i1 with
+        | some _, .create (.tokens _ cnt _ _) =>
+          if cnt != .const 1 then { ctxMid0 with lastActionIsPlural := true } else ctxMid0
         | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
           let subj' := match obj with | .target _ => ctxMid0.lastSubject? | _ => some (.stepObjects v)
           { ctxMid0 with lastPlayer? := some (.stepPlayers v), lastSubject? := subj' }
@@ -771,6 +780,15 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if let some (i2, b2, ctx2) := parseSub ctxMid ("put " ++ b) then
           return some (assembleBoundSteps #[(some v1, i1), (none, i2)], b1 || b2, ctx2)
       | _ => pure ()
+
+  -- Compound `"remove <obj> from combat and untap them"` (binding the removed creatures var so `"them"` / `"those creatures"` lock onto removed IDs)
+  if let some (a, b) := sl0.splitFirstLow? " and " then
+    if (lower a).startsWith "remove " && (lower a).endsWith " from combat" then
+      if let some (i1@(.permanent (.removeFromCombat _)), true, ctx1) := parseAtom ctx a then
+        let (v1, ctxMid0) := ctx1.allocVar
+        let ctxMid := { ctxMid0 with lastSubject? := some (.stepObjects v1) }
+        if let some (i2, b2, ctx2) := parseSub ctxMid b then
+          return some (assembleBoundSteps #[(some v1, i1), (none, i2)], b2, ctx2)
 
   -- Compound `"<A>, and <B>"` / `"<A> and <B>"`
   for sep in #[", and ", " and "] do

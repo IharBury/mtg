@@ -332,6 +332,7 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
   let low := sl.low
   if low == "until end of turn" then return some .untilEndOfTurn
   if low == "until end of combat" then return some .untilEndOfCombat
+  if low == "during that combat" || low == "that combat" then return some .duringNextCombat
   if low == "during its controller's next untap step" ||
       low == "during their controllers' next untap steps" ||
       low == "during their controller's next untap step" then

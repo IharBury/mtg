@@ -531,7 +531,7 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
       | some (p, vStr) => (p, parseValueExpr vStr)
       | none => (palStr, none)
     let amt? : Option ValueExpr :=
-      if lower cntStr == "x" then whereVal?
+      if lower cntStr == "x" then some (whereVal?.getD .chosenX)
       else (parseNatWord? cntStr).map (fun n => ValueExpr.const (Int.ofNat n)) |>.orElse fun _ => parseValueExpr cntStr
     if let some amt := amt? then
       let palLow := lower (cleanClause palPart)

@@ -980,9 +980,25 @@ def zoneObjects (g : Game) (zk : ZoneKind) : Array GameObject :=
   else
     g.objects.filter (·.zone.kind == zk)
 
+/-- Number of combat phases that have begun on `turn` within `g.events[0..bound)`
+(CR 506 / 611.2a, Illusionist's Gambit). -/
+def combatPhasesBegunThisTurn (g : Game) (turn : Nat) (bound : Nat := g.events.size) : Nat := Id.run do
+  let (lo, hi0) := g.turnEventRange turn
+  let hi := min (min hi0 bound) g.events.size
+  let mut cnt : Nat := 0
+  for h : i in [lo:hi] do
+    let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))
+    if e.turn == turn then
+      match e.change with
+      | .rules (.turn (.phaseBegan .combat)) => cnt := cnt + 1
+      | _ => pure ()
+  return cnt
+
 /-- Non-control-dependent core of `durationActive` (CR 611.2). -/
 private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
   match d with
+  | .duringNextCombat t targetC =>
+    g.turnNumber == t && g.step.phase == .combat && g.combatPhasesBegunThisTurn t == targetC
   | .whileSourceOnBattlefield src =>
     (g.findObject? src).any (·.isOnBattlefield)
   | .whileTapped src =>

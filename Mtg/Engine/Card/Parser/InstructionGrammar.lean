@@ -106,13 +106,19 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       st := st'; continue
     if let some st' := tryParseOptionalPair? qp opts recParse sents sent sl st then
       st := st'; continue
-    if let some st' := tryParseConditionalPair? qp opts sents sent sl st then
+    if let some st' := tryParseConditionalPair? qp opts recParse sents sent sl st then
       st := st'; continue
     if let some st' := tryFoldPostStepModifier? qp opts sents sent sl st then
       st := st'; continue
 
     -- Standard single-sentence clause
     match parseSingleClause qp st.ctx sent with
+    | some (.bind vRem iRem@(.permanent (.removeFromCombat _)) iNext, _, ctx1) =>
+      st := {
+        ctx := { ctx1 with lastActionVar? := some vRem, lastSubject? := some (.stepObjects vRem) }
+        steps := st.steps.push (some vRem, iRem) |>.push (none, iNext)
+        idx := st.idx + 1
+      }
     | some (instr0, bindable, ctx1) =>
       let instr1 :=
         match st.steps.back?, instr0 with

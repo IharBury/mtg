@@ -433,6 +433,7 @@ private theorem instructionManaColors_preserves_subset :
       dsimp only [instructionManaColors]
       match instr with
       | .player (.addMana _ mp) => exact colorSetSubset_union_left a _
+      | .player (.parley ..) => exact colorSetSubset_union_left a _
       | .unlessPays _ cs _ => exact colorSetSubset_union_left a _
       | .optional _ (some opt) _ _ maxTimes =>
         match maxTimes with
@@ -470,7 +471,8 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.eachMayDiscardHandAndDraw ..)
       | .player (.limDulsVault ..) | .player .planeswalk
       | .player (.mergeTopTwoIntoMdfcToHand ..) | .player (.chooseRandomDigits ..)
-      | .player (.crossOutDigitAndCheckWin ..) | .player .passTheBall =>
+      | .player (.crossOutDigitAndCheckWin ..) | .player .passTheBall
+      | .player (.temptingOfferSearch ..) | .player (.eachPlayerMayDrawThenGainLife ..) =>
         exact colorSetSubset_refl a }
 
 private theorem foldl_colorSetSubset {α : Type} (xs : Array α) (init : ColorSet)

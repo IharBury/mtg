@@ -99,7 +99,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
   -- Form 3: `"If <cond>, instead <alt>"`
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some (condStr, insteadBody) := splitFirstUnquotedCI? ifRest ", instead " then
-      if let some cond := parseInstrCondition? condStr cardName (some ctx) then
+      let condCtx :=
+        if steps.size >= 1 && (steps.back?.bind Prod.fst) == ctx.lastActionVar? then
+          { ctx with lastActionVar? := none }
+        else ctx
+      if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
         let thoseTokensInstead? : Option (Instruction × TargetSpec) :=
           match dropPrefixCI? insteadBody "create ", steps.back?.map Prod.snd with
           | some cRest, some (.create (.tokens w _ sp mods)) =>
@@ -654,6 +658,7 @@ def tryParseOptionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
 
 /-- Multi-sentence conditional & search/inspect-inside-conditional pairs (Sections 2h, 2i, 2j). -/
 def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
   let ctx := st.ctx
@@ -680,6 +685,17 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
                   return some { ctx := ctx3, steps := steps.push (none, .ifCond cond (.optional .you none aI bI) cI), idx := idx + 3 }
                 | _, _, _ => pure ()
             if let some (tInstr, _, ctx1) := parseSingleClause qp ctx thenStr then
+              if h2 : idx + 2 < sents.size then
+                let s2Clean := cleanClause sents[idx + 2]
+                let s2Low := lower s2Clean
+                if s2Low.startsWith "when you do, " || s2Low.startsWith "if you do, " then
+                  if let some effE := recParse (elseStr ++ ". " ++ s2Clean) {
+                    cardName, isTrigger := opts.isTrigger, isSelfTrigger := opts.isSelfTrigger,
+                    initLastSubject? := ctx1.lastSubject?, initLastPlayer? := ctx1.lastPlayer?,
+                    initNextVarIdx := ctx1.nextVarIdx
+                  } then
+                    if effE.targets.slots.isEmpty then
+                      return some { ctx := ctx1, steps := steps.push (none, .ifCond cond tInstr effE.body), idx := idx + 3 }
               if let some (eInstr, _, ctx2) := parseSingleClause qp ctx1 elseStr then
                 return some { ctx := ctx2, steps := steps.push (none, .ifCond cond tInstr eInstr), idx := idx + 2 }
   let nextIsOtherwise := sents[idx + 1]?.any fun nxt => (lower (cleanClause nxt)).startsWith "otherwise, "
@@ -731,8 +747,27 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
                 | some (ei, ctx2) =>
                   eInstr := ei; ctxOut := ctx2; consumed := 2
                 | none =>
-                  if let some (ei, _, ctx2) := parseSingleClause qp ctx1 elseStr then
-                    eInstr := ei; ctxOut := ctx2; consumed := 2
+                  let multiElse? : Option (Instruction × DiscourseCtx × Nat) :=
+                    if h2 : idx + 2 < sents.size then
+                      let s2Clean := cleanClause sents[idx + 2]
+                      let s2Low := lower s2Clean
+                      if s2Low.startsWith "when you do, " || s2Low.startsWith "if you do, " then
+                        match recParse (elseStr ++ ". " ++ s2Clean) {
+                          cardName, isTrigger := opts.isTrigger, isSelfTrigger := opts.isSelfTrigger,
+                          initLastSubject? := ctx1.lastSubject?, initLastPlayer? := ctx1.lastPlayer?,
+                          initNextVarIdx := ctx1.nextVarIdx
+                        } with
+                        | some effE =>
+                          if effE.targets.slots.isEmpty then some (effE.body, ctx1, 3) else none
+                        | none => none
+                      else none
+                    else none
+                  match multiElse? with
+                  | some (ei, ctx2, cons) =>
+                    eInstr := ei; ctxOut := ctx2; consumed := cons
+                  | none =>
+                    if let some (ei, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+                      eInstr := ei; ctxOut := ctx2; consumed := 2
             let (v?, ctxA) := if bT then let (v, c) := ctxOut.allocVar; (some v, c) else (none, ctxOut)
             return some { ctx := ctxA, steps := steps.push (v?, .ifCond cond tInstr eInstr), idx := idx + consumed }
 

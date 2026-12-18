@@ -579,7 +579,7 @@ private structure ManaAbilityModeResolved where
 
 @[noinline] private def resolveManaAbilityMode (g : Game) (p : PlayerId) (o : GameObject)
     (oname : String) (d : ManaAbilityDef) (mana : Array ManaType)
-    (costPaidIds : Array ObjectId := #[]) :
+    (costPaidIds : Array ObjectId := #[]) (tapXCount : Option Nat := none) :
     Except String ManaAbilityModeResolved := do
   let maxX := if d.removeAnyNumberPlusOne && o.isOnBattlefield then o.status.plusOnePlusOne else 0
   let findModeX (mode : Effect) : Option (Nat × ManaAbilityMode) :=
@@ -588,7 +588,7 @@ private structure ManaAbilityModeResolved where
         let m := evalActivatedManaMode g o p mode (chosenX := x)
         if m.output?.any (·.allows mana) then some (x, m) else none
     else
-      let m := evalActivatedManaMode g o p mode (chosenX := 0)
+      let m := evalActivatedManaMode g o p mode (chosenX := tapXCount.getD 0)
       if m.output?.any (·.allows mana) then some (0, m) else none
   if !d.modeChoices.isEmpty then
     let rawModes := d.ability.allModes
@@ -622,8 +622,12 @@ private structure ManaAbilityModeResolved where
     | none => throw s!"{oname}'s mana ability can't add that mana"
   else
     let out :=
-      if costPaidIds.isEmpty then d.output
-      else ((evalActivatedManaMode g o p d.ability.effect (chosenX := 0) (costPaidIds := costPaidIds)).output?).getD d.output
+      match tapXCount with
+      | some x =>
+        ((evalActivatedManaMode g o p d.ability.effect (chosenX := x) (costPaidIds := costPaidIds)).output?).getD (.fixed #[])
+      | none =>
+        if costPaidIds.isEmpty then d.output
+        else ((evalActivatedManaMode g o p d.ability.effect (chosenX := 0) (costPaidIds := costPaidIds)).output?).getD d.output
     if !out.allows mana then
       throw s!"{oname}'s mana ability can't add that mana"
     return { restriction := d.restriction, riders := d.riders, damageYou := d.damageYou,
@@ -632,7 +636,7 @@ private structure ManaAbilityModeResolved where
 @[noinline] private def validateManaAbilityPickIds (g : Game) (p : PlayerId) (id : ObjectId)
     (oname : String) (d : ManaAbilityDef) (costIds : Array ObjectId)
     (propTapReserved propBfRemReserved propNonBfReserved : Array ObjectId) :
-    Except String (Array ObjectId × Array ObjectId × Array ObjectId) := do
+    Except String (Array ObjectId × Array ObjectId × Array ObjectId × Array ObjectId) := do
   let sacOrExileSelf := d.sacrificeSelf || d.exileSelf
   let discOrExileHand := d.discardSelf || d.exileSelfFromHand
   let exileGy := d.exileSelfFromGraveyard
@@ -673,13 +677,14 @@ private structure ManaAbilityModeResolved where
     checkRest := checkRest.extract need checkRest.size
   let pickIds := costIds.extract 0 consumed
   let extraCostIds := checkRest
-  if d.crewPower?.isNone && d.exileManaSymbols?.isNone && !extraCostIds.isEmpty then
+  if d.crewPower?.isNone && d.exileManaSymbols?.isNone && d.tapObjectsXPred?.isNone && !extraCostIds.isEmpty then
     throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
-  let (crewIds, exileSymIds) ←
-    match d.crewPower?, d.exileManaSymbols? with
-    | some _, none => pure (extraCostIds, #[])
-    | none, some _ => pure (#[], extraCostIds)
-    | some _, some _ =>
+  let (crewIds, exileSymIds, tapXIds) ←
+    match d.crewPower?, d.exileManaSymbols?, d.tapObjectsXPred? with
+    | some _, none, _ => pure (extraCostIds, #[], #[])
+    | none, some _, _ => pure (#[], extraCostIds, #[])
+    | none, none, some _ => pure (#[], #[], extraCostIds)
+    | some _, some _, _ =>
       let mut cs : Array ObjectId := #[]
       let mut es : Array ObjectId := #[]
       for cid in extraCostIds do
@@ -688,8 +693,8 @@ private structure ManaAbilityModeResolved where
           es := es.push cid
         else
           cs := cs.push cid
-      pure (cs, es)
-    | none, none => pure (#[], #[])
+      pure (cs, es, #[])
+    | none, none, none => pure (#[], #[], #[])
   if let some crewN := d.crewPower? then
     let mut crewPow : Int := 0
     for cid in crewIds do
@@ -713,11 +718,20 @@ private structure ManaAbilityModeResolved where
       symTotal := symTotal + g.manaSymbolsCountFor co col?
     if (minSyms > 0 && exileSymIds.isEmpty) || symTotal < minSyms then
       throw s!"Exile cards from your graveyard with at least {minSyms} matching mana symbols to activate {oname}"
-  return (pickIds, crewIds, exileSymIds)
+  if let some tapPred := d.tapObjectsXPred? then
+    let env : EvalEnv := { controller := p, sourceId := some id }
+    for cid in tapXIds do
+      let some co := g.findObject? cid | throw "no such object"
+      if (d.tap && cid == id) || !co.isOnBattlefield || !g.controlledBy co p ||
+          co.status.tapped || !EvalExpr.evalObjectPred g env (.live co) tapPred then
+        throw s!"{g.name co} can't be tapped to pay {oname}'s ability cost"
+      if propTapReserved.contains cid then
+        throw s!"{g.name co} is already reserved to tap for the proposed spell or ability"
+  return (pickIds, crewIds, exileSymIds, tapXIds)
 
 @[noinline] private def runActivateManaAbilityBody (g : Game) (drain : TrampolineDrain)
     (p : PlayerId) (id : ObjectId) (oname : String) (d : ManaAbilityDef)
-    (mana : Array ManaType) (pickIds crewIds exileSymIds : Array ObjectId)
+    (mana : Array ManaType) (pickIds crewIds exileSymIds tapXIds : Array ObjectId)
     (spentUnits? : Option (Array ManaUnit)) (extraManaLife : Nat) (res : ManaAbilityModeResolved)
     (isMountain : Bool) (prevPending : Pending) : Except String Game := do
   let mut g := g
@@ -727,6 +741,14 @@ private structure ManaAbilityModeResolved where
   g ← g.payLifeCost p (d.payLife + extraManaLife) (forObject := some id)
   for (k, n) in d.payPlayerCounters do
     g ← g.payPlayerCountersCost p k n (forObject := some id)
+  for cid in tapXIds do
+    match g.findObject? cid with
+    | some cur =>
+      if !cur.isOnBattlefield || !g.controlledBy cur p || cur.status.tapped then
+        throw s!"{g.name cur} can't be tapped to pay {oname}'s ability cost"
+      g := g.becomeTapped cur (cause := some (.costPayment .tap p (some id)))
+      g := g.logMsg s!"{g.playerName p} taps {g.name cur} for {oname}"
+    | none => throw "no such object"
   let remPlusOnes := if d.removeAnyNumberPlusOne then res.removePlusOnesCount else 0
   let counterPlan : SourceCounterPlan := {
     removeStory := d.removeStoryCounter
@@ -788,9 +810,10 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     | some prop => proposedNonBfRemovalReservedIds prop
     | none => #[]
   validateManaAbilityCostReservations g p o d sinceIdx propBfRemReserved propNonBfReserved (checkFull := true)
-  let (pickIds, crewIds, exileSymIds) ←
+  let (pickIds, crewIds, exileSymIds, tapXIds) ←
     validateManaAbilityPickIds g p id oname d costIds propTapReserved propBfRemReserved propNonBfReserved
-  let res ← resolveManaAbilityMode g p o oname d mana (costPaidIds := pickIds)
+  let tapXCount := if d.tapObjectsXPred?.isSome then some tapXIds.size else none
+  let res ← resolveManaAbilityMode g p o oname d mana (costPaidIds := pickIds) (tapXCount := tapXCount)
   if d.removeAnyNumberPlusOne && res.removePlusOnesCount > 0 then
     if o.status.plusOnePlusOne < res.removePlusOnesCount then
       throw s!"{oname} doesn't have {res.removePlusOnesCount} +1/+1 counters"
@@ -835,7 +858,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   let needsManaCkpt :=
     !d.picks.isEmpty || d.removesSource || d.removeStoryCounter ||
       d.removeIndestructibleCounter || d.removeChargeCounter || d.removeAnyNumberPlusOne ||
-      d.putSelfCounterOnSource?.isSome || !crewIds.isEmpty || !exileSymIds.isEmpty
+      d.putSelfCounterOnSource?.isSome || !crewIds.isEmpty || !exileSymIds.isEmpty || !tapXIds.isEmpty
   let hadOuterCkpt := g.hasProposalScope
   let prevTaskBase := g.taskInsertBase
   let (g, stop, _) ← g.withProtectedTaskPrefixM fun g => do
@@ -845,7 +868,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     if hadOuterCkpt then
       g := g.change (.beginProposalAction (.manaAbility (some id)))
     let g1 ← runActivateManaAbilityBody { g with taskInsertBase := some g.tasks.size }
-      drain p id oname d mana pickIds crewIds exileSymIds spentUnits? extraManaLife res isMountain prevPending
+      drain p id oname d mana pickIds crewIds exileSymIds tapXIds spentUnits? extraManaLife res isMountain prevPending
     let g2 := { g1 with taskInsertBase := prevTaskBase.map (Game.remapTaskInsertBase preTasks g1.tasks) }
     return (g2, ())
   if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then

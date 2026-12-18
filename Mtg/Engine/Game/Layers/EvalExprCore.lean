@@ -1458,6 +1458,21 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .rules (.zone (.moved _ after (.hand _) _ .discard _ _ _)) =>
           after.id == some oid
         | _ => false) lo hi
+  | .enteredByThisAbility =>
+    match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
+    | some oid, some srcId =>
+      let rec causeFromSource : EventCause → Bool
+        | .oneShotEffect _ (some s) => s == srcId
+        | .replaced _ orig => causeFromSource orig
+        | _ => false
+      st.events.any fun e =>
+        match e.change, e.cause? with
+        | .rules (.zone (.moved _ after fromZ .battlefield ..)), some c =>
+          fromZ != .battlefield && after.id == some oid && causeFromSource c
+        | .rules (.zone (.created eo _)), some c =>
+          eo.zone == .battlefield && eo.id == some oid && causeFromSource c
+        | _, _ => false
+    | _, _ => false
   | _ => false
 
 @[noinline] private def evalDealtDamageThisTurnCore (st : Game) (v : ObjectView)
@@ -2565,6 +2580,32 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
               nms.foldl (fun a nm => if nm.isEmpty || a.contains nm then a else a.push nm) acc
             else acc) #[]
           Int.ofNat seen.size
+      | .damageDealtToByPlayerThisTurn recExpr byCtrlExpr =>
+        let rawRecIds := (evalObjectsFuel ops g env recExpr fuel).filterMap ObjectView.id?
+        let recIds : Array ObjectId :=
+          if !rawRecIds.isEmpty then rawRecIds
+          else if recExpr == .this then
+            match env.sourceId with | some sid => #[sid] | none => #[]
+          else #[]
+        let pids := evalPlayerFuel ops g env byCtrlExpr fuel
+        if recIds.isEmpty || pids.isEmpty then 0
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let total : Nat := GameEvent.foldTurnRange st.events st.turnNumber 0 (fun acc e =>
+            match e.change with
+            | .rules (.damage (.dealt pkts)) =>
+              pkts.foldl (fun a pkt =>
+                let recOk :=
+                  match pkt.recipient with
+                  | .permanent eo | .battle eo => eo.id.any recIds.contains
+                  | .player _ => false
+                let srcCtrlOk :=
+                  match pkt.source.controller with
+                  | some c => pids.contains c
+                  | none => pids.contains pkt.source.owner
+                if pkt.amount > 0 && recOk && srcCtrlOk then a + pkt.amount else a) acc
+            | _ => acc) lo hi
+          Int.ofNat total
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

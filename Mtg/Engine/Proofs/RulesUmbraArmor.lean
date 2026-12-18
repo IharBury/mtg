@@ -69,7 +69,7 @@ private theorem umbraReplId_beq_self (id : ObjectId) :
      { kind := .umbraArmorDestroy, object := some id }) = true := by
   unfold BEq.beq instBEqReplacementId
   simp only [instBEqReplacementId.beq, Bool.and_eq_true]
-  refine ⟨by decide, ?_, rfl, rfl, rfl, rfl⟩
+  refine ⟨by decide, ?_, rfl, rfl, rfl, rfl, rfl⟩
   change (id == id) = true
   exact beq_self_eq_true id
 

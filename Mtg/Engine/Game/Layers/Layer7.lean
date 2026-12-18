@@ -227,15 +227,22 @@ private def evalLayer7bAux (g : Game)
               let isEmblem := src.zone == .command
               let embUsesEval :=
                 isEmblem && src.printed.staticAbilities.any (staticTransitivelyGrants isBasePtStatic 3)
+              let srcHasCr613_6BasePt :=
+                !isEmblem && src.isOnBattlefield && !isFaceDownMasked src &&
+                  (g.baseCard src).staticAbilities.any (fun ab =>
+                    staticAbilityStartsBeforeLayer6 ab && isBasePtStatic ab)
               let srcHasBasePt :=
                 if isEmblem && !embUsesEval then src.printed.staticAbilities.any isBasePtStatic
-                else (g.staticAbilities src).any isBasePtStatic
+                else (g.staticAbilities src).any isBasePtStatic || srcHasCr613_6BasePt
               if srcHasBasePt then
                 let srcStaticsWithTs : Array (StaticAbility × (Nat × Nat)) :=
                   if isEmblem && !embUsesEval then
                     let embTs := g.objectEntryTimestamp src
                     src.printed.staticAbilities.map (·, embTs)
-                  else (g.evalLayer6 src).staticsWithTs
+                  else
+                    let l6s := g.evalLayer6 src
+                    if l6s.retainsBase then l6s.staticsWithTs
+                    else l6s.staticsWithTs ++ g.cr613_6ContinuationStaticsWithTs ls.hasBasicLandSet ls src
                 let srcCtrl := g.controllerOf src |>.getD src.owner
                 let attAttachTs? :=
                   if src.isOnBattlefield && src.attachedTo == some o.id then
@@ -441,8 +448,9 @@ private def staticContinuousPTBonusAux (g : Game)
     let kwExtra := some g.liveObjectHasExtraKeyword
     let noAb := some Game.objectHasNoAbilities
     let hasMana := some Game.objectHasManaAbility
+    let ls := g.layerSummary
     let untilTurn :=
-      if !onBf || !g.layerSummary.hasPtModify then (0, 0)
+      if !onBf || !ls.hasPtModify then (0, 0)
       else
         g.activeEffects.foldl (fun acc (eid, s) =>
           match s with
@@ -460,9 +468,16 @@ private def staticContinuousPTBonusAux (g : Game)
           indepBonus := addStats indepBonus ((src.status.hone : Int), 0)
         let embUsesEval :=
           isEmblem && src.printed.staticAbilities.any (staticTransitivelyGrants (fun _ => true) 3)
-        let sas :=
+        let sas : Array StaticAbility :=
           if isEmblem && !embUsesEval then src.printed.staticAbilities
-          else g.staticAbilities src
+          else
+            let curSas := g.staticAbilities src
+            if !isEmblem && src.isOnBattlefield && !isFaceDownMasked src &&
+                (ls.hasCopy || src.printed.staticAbilities.any staticAbilityStartsBeforeLayer6) then
+              let l6s := g.evalLayer6 src
+              if l6s.retainsBase then curSas
+              else curSas ++ (g.cr613_6ContinuationStaticsWithTs ls.hasBasicLandSet ls src).map Prod.fst
+            else curSas
         if !sas.isEmpty then
           let srcCtrl := g.controllerOf src |>.getD src.owner
           let hasReadsPT :=
@@ -481,7 +496,9 @@ private def staticContinuousPTBonusAux (g : Game)
               let embTs := g.objectEntryTimestamp src
               sas.map (·, embTs)
             else if hasReadsPT then
-              (g.evalLayer6 src).staticsWithTs
+              let l6s := g.evalLayer6 src
+              if l6s.retainsBase then l6s.staticsWithTs
+              else l6s.staticsWithTs ++ g.cr613_6ContinuationStaticsWithTs ls.hasBasicLandSet ls src
             else
               sas.map (·, (0, 0))
           for (ab, abTs) in sasWithTs do
@@ -1420,7 +1437,8 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
             · have hz := hhone hatt
               simp [hz]
             · simp [hatt]
-          simp only [hhoneFalse, Bool.false_eq_true, ↓reduceIte, hpr, hst, ite_self,
+          simp only [hhoneFalse, Bool.false_eq_true, ↓reduceIte, hpr, hst, hnoCopy,
+            Array.any_empty, Bool.or_false, Bool.and_false, ite_self,
             Array.isEmpty_empty, Bool.not_true]
           rfl)
   unfold snapshotPT snapshotPTAux

@@ -89,6 +89,7 @@ structure DiscourseCtx where
   lastActionWasExile : Bool := false
   lastActionWasSacrifice : Bool := false
   lastActionWasControl : Bool := false
+  lastActionIsPlural : Bool := false
   lastCounterKind? : Option CounterKind := none
   diffThreshold? : Option Int := none
   condValueRef? : Option ValueExpr := none
@@ -130,7 +131,7 @@ def pushTargetSlot (ctx : DiscourseCtx) (slot : TargetSlot) : Nat × DiscourseCt
 may reference via `"this way"` / `"that many"` / `"those cards"`. -/
 def allocVar (ctx : DiscourseCtx) : VarId × DiscourseCtx :=
   let v : VarId := ⟨ctx.nextVarIdx⟩
-  (v, { ctx with lastActionVar? := some v, lastRevealUntilPred? := none, lastActionWasLife := false, lastActionWasCounters := false, lastActionWasExile := false, lastActionWasControl := false, nextVarIdx := ctx.nextVarIdx + 1 })
+  (v, { ctx with lastActionVar? := some v, lastRevealUntilPred? := none, lastActionWasLife := false, lastActionWasCounters := false, lastActionWasExile := false, lastActionWasControl := false, lastActionIsPlural := false, nextVarIdx := ctx.nextVarIdx + 1 })
 
 /-- Allocate a fresh lexical `VarId` for a `forEach` loop variable without overwriting
 `lastActionVar?` from an earlier antecedent step (e.g. *Worlds Within Worlds*). -/
@@ -223,6 +224,7 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       | some subj => some subj
       | none => if ctx.isTrigger then some .triggerSubject else none
   else if l == "those cards" || l == "those creatures" || l == "those permanents" ||
+      l == "each of those creatures" || l == "each of those permanents" ||
       l == "those tokens" || l == "those objects" ||
       l == "the amassed army" || l == "that token" || l == "that card" || l == "those lands" then
     match ctx.lastActionVar? with
@@ -297,9 +299,11 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         match ctx.lastActionVar? with
         | some v =>
           if l == "it" then
-            match ctx.lastRevealUntilPred? with
-            | some pred => some (.filter (.stepObjects v) pred)
-            | none => some (.stepObjects v)
+            if ctx.lastActionIsPlural && ctx.isSelfTrigger then some .this
+            else
+              match ctx.lastRevealUntilPred? with
+              | some pred => some (.filter (.stepObjects v) pred)
+              | none => some (.stepObjects v)
           else some (.stepObjects v)
         | none =>
           if ctx.attachedHostCtx then some .attachedHost
