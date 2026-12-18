@@ -10,9 +10,9 @@ import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 Non-precompiled `Mtg.Engine.GameCore`-tier Tier-B formal proof suite (compiling off
 `Mtg.Engine.Game:shared`, `Mtg.Engine.OracleParser`, and `Mtg.Engine.CardPrint`) covering
 **CR 702.186 (`∞` Infinity)** (subrules **CR 702.186a–b** on the 6 November 2026 Comprehensive
-Rules) and its interactions with CR 101.2, CR 110.1, CR 113.6, CR 113.10, CR 114.4, CR 122.1b,
-CR 305.7, CR 400.7, CR 604.1–604.2, CR 605.1a, CR 612.2 / 613.1c, CR 613.1a,f,
-CR 613.7–613.8, CR 701.27c / 701.28c / 712.15, CR 701.64a–b, CR 702.26b,d, CR 702.178b,
+Rules) and its interactions with CR 101.2, CR 110.1, CR 113.6, CR 122.1b,
+CR 400.7, CR 604.1–604.2, CR 605.1a, CR 612.2 / 613.1c, CR 613.1a,f,
+CR 613.8, CR 701.27c / 701.28c / 712.15, CR 701.64a–b, CR 702.26b,d, CR 702.178a,
 CR 707.2, and CR 708.2a:
 
 - **CR 702.186a–b / CR 122.1b** (Lexer label classification, canonical AST & non-counter nature):
@@ -23,7 +23,7 @@ CR 707.2, and CR 708.2a:
     `infinityStatic mod := .continuous (some TriggeredAbility.condSourceHarnessed) StaticAbility.scopeSelf mod`
     coincides definitionally with the explicit CR 702.186b AST
     `.continuous (some (Condition.thisMatches (.hasDesignation .harnessed))) StaticAbility.scopeSelf mod`,
-    is distinct from CR 702.178 `StaticAbility.condMaxSpeed`, carries zero keyword-dependency
+    is distinct from CR 702.178a `StaticAbility.condMaxSpeed`, carries zero keyword-dependency
     or graveyard-active predicates (`condMentionsKeyword = false`, `condMentionsGraveyard = false`,
     `isGraveyardActiveL6Static = false`), restricts `staticMayAffectZone` to `.battlefield`,
     and is a static ability rather than a CR 122.1b keyword counter.
@@ -38,7 +38,7 @@ CR 707.2, and CR 708.2a:
     all non-battlefield zones, and phased-out permanents).
   - `evalStaticCondL5` / `evalStaticCondCore` for `TriggeredAbility.condSourceHarnessed`
     evaluates unconditionally to `src.status.harnessed`.
-- **CR 702.186a–b / CR 110.1 / CR 113.6 / CR 114.4 / CR 604.2 / CR 605.1a / CR 613.1f /
+- **CR 702.186a–b / CR 110.1 / CR 113.6 / CR 604.2 / CR 605.1a / CR 613.1f /
   CR 701.64b / CR 702.26b** (Layer-6 extraction `extractNonBattlefieldSelfL6` &
   `extractContinuousL6`):
   - `extractNonBattlefieldSelfL6` unconditionally returns `none` for `infinityStatic mod`
@@ -52,15 +52,16 @@ CR 707.2, and CR 708.2a:
     `extractContinuousL6 g o oCtrl o (.continuous none StaticAbility.scopeSelf mod)` for
     every `mod`, with exact payload theorems across keyword, triggered, activated (including
     mana abilities and Equip), static, and compound `.all` ability grants.
-- **CR 702.186a–b / CR 101.2 / CR 113.10 / CR 305.7 / CR 400.7 / CR 613.1f / CR 613.7–613.8 /
+- **CR 702.186a–b / CR 101.2 / CR 400.7 / CR 604.2 / CR 613.1f / CR 613.8 /
   CR 701.27c / CR 701.28c / CR 701.64b / CR 702.26b,d / CR 707.2 / CR 708.2a / CR 712.15**
-  (Layer-6 loop, ability-removal dependency/timestamps, `cantHaveKeywords`, end-to-end
+  (Layer-6 loop, ability-removal dependence, `cantHaveKeywords`, end-to-end
   `evalLayer6` / `evalLayer6Fast` / accessors across off-battlefield, face-down, unharnessed,
   and harnessed battlefield states, plus copy / zone-change / phasing / transform interactions):
   - Because own printed `∞ — [Ability]` deltas enter Layer 6 with `requiresRetainsBase = true`,
-    both earlier-timestamp `AbilityRemoval.all` and later-timestamp `AbilityRemoval.all` (via
-    CR 613.8 dependency) suppress the granted abilities in `evalLayer6Loop`, while
-    `applyChange_loseAllAbilities_preserves_harnessed` preserves `status.harnessed = true`.
+    both `#[eRem, eInf]` and `#[eInf, eRem]` orderings with `AbilityRemoval.all` suppress the
+    granted abilities in `evalLayer6Loop` through the `requiresRetainsBase` gate / CR 613.8
+    dependence (CR 604.2), while `applyChange_loseAllAbilities_preserves_harnessed` preserves
+    the `status.harnessed = true` designation itself (CR 701.64b).
   - `finalizeLayer6State` strips keywords forbidden by CR 101.2 `cantHaveKeywords` while
     preserving granted static abilities.
   - End-to-end `evalLayer6Aux` / `evalLayer6Fast` / `evalLayer6` / `currentKeywords` /
@@ -179,7 +180,7 @@ theorem infinityStatic_eq_explicit_harnessed (mod : ContinuousModification) :
       .continuous (some (Condition.thisMatches (.hasDesignation .harnessed)))
         StaticAbility.scopeSelf mod := rfl
 
-/-- CR 702.186a–b / CR 702.178a–b: The harnessed condition of `∞ —` is distinct from the
+/-- CR 702.186b / CR 702.178a: The harnessed condition of `∞ —` is distinct from the
 speed-4 condition of `Max speed —` (`StaticAbility.condMaxSpeed`). -/
 theorem condSourceHarnessed_ne_condMaxSpeed :
     TriggeredAbility.condSourceHarnessed ≠ StaticAbility.condMaxSpeed := by
@@ -361,13 +362,13 @@ theorem staticMayAffectZone_infinity (zk : ZoneKind) (mod : ContinuousModificati
   dsimp only [staticMayAffectZone, StaticAbility.scopeSelf, ZoneSetSpec.battlefield]
   exact array_contains_battlefield zk
 
-/-- CR 702.186a / CR 101.2: `infinityStatic mod` is a `.continuous` static ability, so it is
-never directly a `.ruleModifying` `cantHaveKeywords` static (`staticHasCantHaveKeywords = false`). -/
+/-- CR 702.186a: `infinityStatic mod` is a `.continuous` static ability, so it is never
+directly a `.ruleModifying` `cantHaveKeywords` static (`staticHasCantHaveKeywords = false`). -/
 theorem staticHasCantHaveKeywords_infinity (mod : ContinuousModification) :
     staticHasCantHaveKeywords (infinityStatic mod) = false := rfl
 
-/-- CR 702.186a / CR 305.7: Keyword-, triggered-, and activated-ability `∞` grants never set a
-basic land type. -/
+/-- CR 702.186a: Keyword-, triggered-, and activated-ability `∞` static abilities never satisfy
+`staticIsBasicLandSet`. -/
 theorem staticIsBasicLandSet_infinity_grantKeywords (fuel : Nat)
     (ks : Array KeywordAbility) (keep : Bool) :
     staticIsBasicLandSet fuel (infinityStatic (.grantKeywords ks keep)) = false := by
@@ -585,9 +586,9 @@ theorem evalStaticCondL5_condSourceHarnessed (g : Game) (src : GameObject) (srcC
   evalStaticCondCore_condSourceHarnessed g src srcCtrl g.colors
     ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? hasNoAbilities? hasManaAbility?
 
-/-! ### 4. CR 702.186a–b / CR 110.1 / CR 113.6 / CR 114.4 / CR 604.2 / CR 613.1f — Layer-6 Extraction -/
+/-! ### 4. CR 702.186a–b / CR 110.1 / CR 113.6 / CR 604.2 / CR 613.1f — Layer-6 Extraction -/
 
-/-- CR 702.186b / CR 701.64b / CR 110.1 / CR 113.6 / CR 114.4 / CR 702.178b:
+/-- CR 702.186b / CR 701.64b / CR 110.1 / CR 113.6:
 `extractNonBattlefieldSelfL6` unconditionally returns `none` for `infinityStatic mod` in every
 non-battlefield zone (hand, graveyard, exile, library, stack, and command-zone emblems),
 regardless of `o.status.harnessed` or `o.status.faceDown`. Unlike `Max speed —` (CR 702.178b),
@@ -1145,7 +1146,7 @@ theorem extractContinuousL6_infinity_harnessed_grantActivatedAndTriggered (g : G
       ?_, rfl, rfl, rfl, rfl⟩
     simp [Layer6Delta.isEmpty, res]
 
-/-! ### 5. CR 613.1f / CR 613.7–613.8 / CR 101.2 / CR 113.10 — Layer-6 Loop, Ability Removal & `cantHaveKeywords` -/
+/-! ### 5. CR 604.2 / CR 613.1f / CR 613.8 / CR 101.2 — Layer-6 Loop, Ability Removal & `cantHaveKeywords` -/
 
 /-- Canonical Layer-6 unified entry produced for a permanent's own printed `∞ — [Ability]`
 delta (`requiresRetainsBase = true`, `scope = .objects #[oid]`, `rem = .none`). -/
@@ -1165,8 +1166,8 @@ abbrev infinityL6Entry (idx : Nat) (oid : ObjectId) (isKwMode : Bool) (d : Layer
     addMana := d.addMana
     addLantern := d.addLantern }
 
-/-- CR 702.186a / CR 613.1f / CR 613.8: Any own-printed `∞ — [Ability]` Layer-6 entry
-(`requiresRetainsBase = true`) applies iff `cur.retainsBase = true`. -/
+/-- CR 702.186a–b / CR 604.2 / CR 613.1f / CR 613.8: Any own-printed `∞ — [Ability]` Layer-6
+entry (`requiresRetainsBase = true`) applies iff `cur.retainsBase = true`. -/
 theorem layer6EntryApplies_infinity_iff (g : Game) (o : GameObject)
     (oIsCr : Bool) (l4Subs : Array CardSubtype) (cur : Layer6State)
     (idx : Nat) (isKwMode : Bool) (d : Layer6Delta) :
@@ -1175,9 +1176,9 @@ theorem layer6EntryApplies_infinity_iff (g : Game) (o : GameObject)
   unfold layer6EntryApplies infinityL6Entry
   simp [objectId_beq_self_inf]
 
-/-- CR 702.186a–b / CR 613.1f / CR 613.7a: Applying an `infinityL6Entry` grants its keywords,
+/-- CR 702.186a–b / CR 613.1f: Applying an `infinityL6Entry` grants its keywords,
 triggered abilities, activated abilities, and (outside `.keywords` mode) static abilities
-stamped at `tsOf e`. -/
+paired with `tsOf e`. -/
 theorem applyLayer6Entry_infinity_grants (mode : Layer6Mode) (trackKw isKwMode isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State)
     (idx : Nat) (oid : ObjectId) (d : Layer6Delta) :
@@ -1201,10 +1202,11 @@ theorem applyLayer6Entry_infinity_grants (mode : Layer6Mode) (trackKw isKwMode i
     have hst' := array_ne_empty_of_isEmpty_false hst
     cases mode <;> cases trackKw <;> cases isKwMode <;> simp [hst']
 
-/-- CR 702.186a / CR 613.1f / CR 613.7 / CR 113.10: When an earlier-timestamp `AbilityRemoval.all`
-entry precedes an own-printed `infinityL6Entry` in `evalLayer6Loop`, the removal clears all
-abilities and sets `retainsBase = false`, so the `∞ — [Ability]` entry does not apply—leaving
-empty `kw`, `staticsWithTs`, `triggers`, and `activated`. -/
+/-- CR 702.186a–b / CR 604.2 / CR 613.1f / CR 613.8: When an `AbilityRemoval.all` entry precedes
+an own-printed `infinityL6Entry` in `evalLayer6Loop` (`#[eRem, eInf]`), applying `eRem` clears
+all abilities and sets `retainsBase = false`, disabling `eInf.requiresRetainsBase` (the same
+CR 604.2 / CR 613.8 dependence as the reversed order)—leaving empty `kw`, `staticsWithTs`,
+`triggers`, and `activated`. -/
 theorem evalLayer6Loop_loseAll_before_infinity (g : Game) (o : GameObject)
     (oIsCr : Bool) (l4Subs : Array CardSubtype) (mode : Layer6Mode)
     (trackKw isKwMode isOnBf : Bool) (tsOf : Layer6UnifiedEntry → Nat × Nat)
@@ -1265,11 +1267,11 @@ theorem evalLayer6Loop_loseAll_before_infinity (g : Game) (o : GameObject)
     rw [hfiltEmpty]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- CR 702.186a / CR 613.1f / CR 613.8 / CR 113.10: Even when an own-printed `infinityL6Entry`
+/-- CR 702.186a–b / CR 604.2 / CR 613.1f / CR 613.8: Even when an own-printed `infinityL6Entry`
 precedes an `AbilityRemoval.all` entry in timestamp order (`#[eInf, eRem]`), `eInf` depends on
 `eRem` under CR 613.8 (because applying `eRem` sets `retainsBase = false`, disabling
-`eInf.requiresRetainsBase`), so `evalLayer6Loop` applies `eRem` first and suppresses `eInf`—
-leaving empty `kw`, `staticsWithTs`, `triggers`, and `activated`. -/
+`eInf.requiresRetainsBase` per CR 604.2), so `evalLayer6Loop` applies `eRem` first and suppresses
+`eInf`—leaving empty `kw`, `staticsWithTs`, `triggers`, and `activated`. -/
 theorem evalLayer6Loop_infinity_before_loseAll_dep (g : Game) (o : GameObject)
     (oIsCr : Bool) (l4Subs : Array CardSubtype) (mode : Layer6Mode)
     (trackKw isKwMode isOnBf : Bool) (tsOf : Layer6UnifiedEntry → Nat × Nat)
@@ -1454,7 +1456,7 @@ private theorem scanLayer6Board_nonBattlefield_clean (g : Game) (mode : Layer6Mo
   | false =>
     simp [hnonBf]
 
-/-- CR 702.186b / CR 701.64b / CR 110.1 / CR 113.6 / CR 114.4 / CR 702.26b:
+/-- CR 702.186b / CR 701.64b / CR 110.1 / CR 113.6 / CR 702.26b:
 On a clean board (`battlefield = #[]`, empty command zone, empty `activeEffects`), any
 non-battlefield or phased-out object `o` (`o.isOnBattlefield = false`) whose printed static
 abilities are `#[infinityStatic mod]` (even if `o.status.harnessed = true`!) has `pending = #[]`
@@ -2639,7 +2641,7 @@ theorem materializeMovedObject_infinity_deactivates (g : Game)
   exact ⟨hhar, extractContinuousL6_infinity_unharnessed_none g moved oCtrl moved mod hhar
     mode trackKw peerKwOf? peerHasKwExtra?⟩
 
-/-- CR 702.186b / CR 701.64b / CR 707.2: A newly created object (token or copy) enters via
+/-- CR 702.186b / CR 701.64b: A newly created object (token or copy) enters via
 `applyZoneCreatedEvent` with `status.harnessed = false`, so even if its printed card carries
 `infinityStatic mod`, its `∞` ability is inactive (`extractContinuousL6 ... = none`) until the
 new permanent itself is harnessed. -/
@@ -2708,9 +2710,8 @@ theorem transform_preserves_harnessed_infinity (g : Game) (eo : EventObject) (to
   refine ⟨hidx', ?_⟩
   rw [(hp.2 idx hidx hidx').2.2, hhar]
 
-/-- CR 702.186b / CR 701.64b / CR 613.1f: Creating a Layer-6 `loseAllAbilities` continuous
-effect leaves `status.harnessed = true` intact on `o`; therefore once that effect expires,
-`o` remains harnessed and its `∞ — [Ability]` resumes immediately. -/
+/-- CR 701.64b / CR 613.1f: Harnessed is a designation rather than an ability, so creating a
+Layer-6 `loseAllAbilities` continuous effect leaves `status.harnessed = true` intact on `o`. -/
 theorem loseAllAbilities_preserves_harnessed_infinity (g : Game) (eid : EffectId)
     (sc : ObjectScope) (dur : EffectDuration) (evIdx? : Option Nat)
     (idx : Nat) (hidx : idx < g.objects.size) (hhar : (g.objects[idx]'hidx).status.harnessed = true) :
