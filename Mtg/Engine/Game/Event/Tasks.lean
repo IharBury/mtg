@@ -78,6 +78,7 @@ inductive ReplayableEngineChange where
   | logPlayFromExileExpired (oid : ObjectId) (name : String)
   | castingFromTop (v : Bool)
   | sbaChecked
+  | retargetEffect (id : EffectId) (spec : ContinuousEffectSpec)
 deriving Inhabited, BEq
 
 /-- A non-scaffolding `GameEvent` kept for CR 734.1–734.2 checkpoint replay.
@@ -278,6 +279,7 @@ inductive WorkStep where
       (cause : Option EventCause)
       (lkiController? : Option PlayerId := none)
       (skipUnattachIds : Array ObjectId := #[])
+      (coEnteringIds : Array ObjectId := #[])
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)
@@ -701,6 +703,8 @@ inductive EngineChange where
   | replacementOrder (ids : Array ReplacementId)
   | castingFromTop (v : Bool)
   | sbaChecked
+  /-- Retarget an active continuous effect in place (preserving its `EffectId` and CR 613.7b creation timestamp, e.g. CR 400.7a stack-to-battlefield transfer). -/
+  | retargetEffect (id : EffectId) (spec : ContinuousEffectSpec)
 deriving Inhabited, BEq
 
 /-- One change to the game, without the turn number. -/
@@ -751,6 +755,7 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .logPlayFromExileExpired oid name => some (.logPlayFromExileExpired oid name)
   | .castingFromTop v => some (.castingFromTop v)
   | .sbaChecked => some .sbaChecked
+  | .retargetEffect id spec => some (.retargetEffect id spec)
   | .proposedSpell _ | .proposal _ | .proposalChanges _
   | .pushProposalScope .. | .clearProposalScope
   | .beginProposalAction _ | .endProposalAction
@@ -794,6 +799,7 @@ def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineCha
   | .logPlayFromExileExpired oid name => .logPlayFromExileExpired oid name
   | .castingFromTop v => .castingFromTop v
   | .sbaChecked => .sbaChecked
+  | .retargetEffect id spec => .retargetEffect id spec
 
 /-- Filter and project a `GameEvent` into a CR 734.1 `CheckpointReplayEvent`,
 dropping proposal/trigger/batch/continuation scaffolding (`none`). -/

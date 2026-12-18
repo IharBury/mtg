@@ -537,6 +537,8 @@ inductive ReplacementEffectKind where
   | riotHaste (instIdx : Nat)                            -- 702.136a / 113.2c (Riot haste)
   | unleashPlusOneCounter (instIdx : Nat)                -- 702.98a / 113.2c (Unleash +1/+1 counter)
   | unleashDecline (instIdx : Nat)                       -- 702.98a / 113.2c (Unleash decline)
+  | amplifyReveal (instIdx : Nat) (cardId : ObjectId)    -- 702.38a–b / 113.2c (Amplify reveal card)
+  | amplifyDone (instIdx : Nat)                          -- 702.38a–b / 113.2c (Amplify finish)
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)

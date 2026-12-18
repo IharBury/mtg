@@ -1474,7 +1474,7 @@ def expand : KeywordAbility → ExpandedKeyword
   | .playtest pk => expandPlaytestKeyword pk
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
-  -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst / madness
+  -- / skulk / intimidate / horsemanship / backup / fuse / riot / amplify / bloodthirst / madness
   -- / disturb / splice keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 

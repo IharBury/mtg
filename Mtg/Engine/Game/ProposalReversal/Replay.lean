@@ -340,6 +340,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       (gCur1.record (.engine t (.pushStack se')), liveMap, effRev1, matIds)
   | .stackEntry oid sc =>
     (gCur.record (.engine t (.stackEntry (ro oid) sc)), liveMap, effRev, matIds)
+  | .retargetEffect eid spec =>
+    (gCur.record (.engine t (.retargetEffect (re eid) (remapProposalEffSpec ro spec))),
+      liveMap, effRev, matIds)
   | .object oid oc =>
     (gCur.record (.engine t (.object (ro oid) (remapProposalObjectChange ro oc))), liveMap, effRev, matIds)
   | .continuation cc =>

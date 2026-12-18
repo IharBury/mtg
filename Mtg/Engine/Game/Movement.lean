@@ -626,6 +626,32 @@ private structure MoveArrivalResult where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   buddyListSub? : Option CardSubtype := none
 
+/-- Ordered, deduplicated hand card `ObjectId`s already recorded in `g.replacementOrder`
+for Amplify instance `instIdx` of entering object `obj?`. -/
+def amplifyPickedInOrder (g : Game) (obj? : Option ObjectId) (instIdx : Nat) : Array ObjectId :=
+  g.replacementOrder.foldl (fun acc rid =>
+    if rid.object == obj? then
+      match rid.kind with
+      | .amplifyReveal i cid =>
+        if i == instIdx && !acc.contains cid then acc.push cid else acc
+      | _ => acc
+    else acc) #[]
+
+/-- Record a CR 702.38a–b / CR 701.20a `GameEvent.revealed` event and log line for one
+Amplify instance's chosen hand cards as that Amplify replacement is applied (before the
+zone-change event and before any CR 616.1g contained counter-putting replacement prompt). -/
+def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array ObjectId)
+    (cause : EventCause) : Game :=
+  let liveIds := revIds.filter fun cid =>
+    (g.findPlayer? chooser).any (·.hand.contains cid) &&
+      (g.findObject? cid).any isDiscardableCard
+  if liveIds.isEmpty then g
+  else
+    let names := String.intercalate ", " (liveIds.toList.map fun cid =>
+      (g.findObject? cid).map g.name |>.getD "a card")
+    let g := g.record (GameEvent.revealed g.turnNumber chooser liveIds (cause := some cause))
+    g.logMsg s!"{g.playerName chooser} reveals {names} from their hand for amplify"
+
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
     (attachedTo : Option ObjectId) (applyHope : Bool)
@@ -637,7 +663,8 @@ private structure MoveArrivalResult where
     (enterMods : Array EnterMod) (quietMove : Bool)
     (applied : Array ReplacementId) (curCause : Option EventCause)
     (attachedToPlayer : Option PlayerId := none)
-    (verb : Option ZoneVerb := none) : MoveArrivalResult :=
+    (verb : Option ZoneVerb := none)
+    (coEnteringIds : Array ObjectId := #[]) : MoveArrivalResult :=
   let newId : ObjectId := ⟨g.nextObjectId⟩
   let ts := g.timestamp + 1
   let leavingPlay :=
@@ -781,6 +808,7 @@ private structure MoveArrivalResult where
         (nonCastBattlefield := old.zone != .stack || attachedTo.isNone)
         (preBattlefield := preBattlefield)
         (originStackId? := if old.zone == .stack && verb != some .counter then some old.id else none)
+        (coEnteringIds := if coEnteringIds.contains old.id then coEnteringIds else coEnteringIds.push old.id)
     let postImpendingNotCreature :=
       preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
     { fresh := etb.candidate
@@ -817,6 +845,56 @@ private structure MoveArrivalResult where
       stayNoAuraHost := false
       stayInstantSorceryDfc := false }
 
+/-- Re-evaluate the live CR 616.1 ETB replacement choice for a queued `WorkStep.move`
+so `Decisions.applyReplacementChoiceCost` can re-verify CR 702.38a legality (shared
+creature type after CR 614.12 / 400.7a lookahead, self/co-entering exclusion, and hand
+membership) before accepting an Amplify reveal choice. -/
+def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
+    (controller : Option PlayerId) (verb : Option ZoneVerb) (actor : Option PlayerId)
+    (faceDown? : Option Bool) (tapped attacking : Bool)
+    (attackingTarget : Option AttackTarget) (nightBack returnedAsArtifact onlyFoodArtifact : Bool)
+    (extraEntersWith : CounterBag) (libraryPosition : Option LibraryPosition)
+    (fromStackTime : Nat) (applyHope : Bool) (preBattlefield : Option (Array GameObject))
+    (isCopy : Option Bool) (overridePrinted adventurerCard : Option CardDef)
+    (summoningSick : Bool) (attachedTo : Option ObjectId) (enterMods : Array EnterMod)
+    (cause : Option EventCause) (lkiController? : Option PlayerId)
+    (coEnteringIds : Array ObjectId) : Option (PlayerId × Array ReplacementId) :=
+  match g.findObject? id with
+  | none => none
+  | some old =>
+    let (board, boardOld) := preBatchBoardFor g old
+    let enterCtrl := controller.getD old.owner
+    let resolvedAttackTarget : Option AttackTarget :=
+      if dest == .battlefield then g.resolveEnteringAttackTarget? enterCtrl attacking attackingTarget
+      else none
+    let rawBeforeSnap := board.snapshot boardOld
+    let beforeSnap :=
+      if old.zone == .battlefield && rawBeforeSnap.controller.isNone && lkiController?.isSome then
+        { rawBeforeSnap with controller := lkiController? }
+      else rawBeforeSnap
+    let moveRep :=
+      g.replaceZoneMove old beforeSnap dest (verb := verb) (actor := actor)
+        (libraryPosition := libraryPosition) (preBattlefield := preBattlefield)
+        (cause := cause) (lkiController? := lkiController?)
+    if moveRep.choice?.isSome || moveRep.dest != .battlefield then none
+    else
+      let effOverridePrinted :=
+        match overridePrinted with
+        | some c => some c
+        | none =>
+          if old.zone == .battlefield && moveRep.dest != .battlefield then
+            old.meldCards.map Prod.fst
+          else none
+      let effCtrl :=
+        if moveRep.dest == .battlefield && controller.isNone then some old.owner else controller
+      let arr :=
+        buildMoveArrival g old moveRep.dest g.timestamp effCtrl tapped summoningSick attachedTo
+          applyHope resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack
+          extraEntersWith preBattlefield isCopy effOverridePrinted adventurerCard faceDown?
+          (some fromStackTime) enterMods false moveRep.applied moveRep.cause
+          (verb := verb) (coEnteringIds := coEnteringIds)
+      arr.choice?
+
 @[noinline] private def buildMoveRecordEvent (g : Game) (old : GameObject) (beforeSnap : EventObject)
     (dest : Zone) (controller : Option PlayerId) (verb : Option ZoneVerb) (actor : Option PlayerId)
     (libraryPosition : Option LibraryPosition) (returnedAsArtifact onlyFoodArtifact : Bool)
@@ -837,6 +915,10 @@ private structure MoveArrivalResult where
       !freshForSnap.printed.toughness.all (fun | .fixed _ => true | _ => false)
   let gWithFresh : Game :=
     let gBase := if needsSnapSwap then g.swapObjectById old.id freshForSnap else g
+    let gBase :=
+      if dest == .battlefield && old.zone == .stack && verb != some .counter then
+        mkEtbStackCharBoard g gBase freshForSnap (some old.id)
+      else gBase
     if dest == .battlefield then
       installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods
@@ -882,6 +964,26 @@ private structure MoveArrivalResult where
   let happenedCause :=
     (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
   let baseHappenedCause := happenedCause.unreplaced
+  -- CR 400.7a / 613.7b: retarget active stack-spell characteristic-changing effects
+  -- (Layer-3 text/name changes such as Artificial Evolution, Layer-4 type changes, and
+  -- Layer-5 color changes) onto `newId` in place before leaving-zone expiry so each
+  -- effect retains its original `EffectId` and CR 613.7b creation timestamp.
+  let g :=
+    if dest == .battlefield && old.zone == .stack && verb != some .counter &&
+        (g.findObject? newId).any (·.isOnBattlefield) then
+      g.activeEffects.foldl (fun g (oldEid, eff) =>
+        match eff with
+        | .layered (.objects ids) le dur =>
+          if isStackTransferableCharEffect le && ids.contains old.id && preMove.durationActive dur then
+            let nextDur :=
+              match dur with
+              | .whileInZone sid .stack => if sid == old.id then .indefinite else dur
+              | other => other
+            let nextIds := ids.map (fun id => if id == old.id then newId else id)
+            g.change (.retargetEffect oldEid (.layered (.objects nextIds) le nextDur))
+          else g
+        | _ => g) g
+    else g
   let g : Game :=
     match (if dest == .battlefield then fresh.status.attackingTarget else none), g.findObject? newId with
     | some tgt, some curObj =>
@@ -1097,7 +1199,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (suppressInteractive : Bool := false)
     (lkiController? : Option PlayerId := none)
     (skipUnattachIds : Array ObjectId := #[])
-    (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
+    (attachedToPlayer : Option PlayerId := none)
+    (coEnteringIds : Array ObjectId := #[]) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
@@ -1115,7 +1218,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-        lkiController? skipUnattachIds),
+        lkiController? skipUnattachIds coEnteringIds),
      id)
   else
   match g.findObject? id with
@@ -1155,6 +1258,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
           preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
           quietMove applied curCause (attachedToPlayer := attachedToPlayer) (verb := verb)
+          (coEnteringIds := coEnteringIds)
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -1179,7 +1283,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds),
+            lkiController? skipUnattachIds coEnteringIds),
          (id, none, false))
       | none =>
       if preCheckStayInstantSorceryDfc then
@@ -1982,7 +2086,8 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
     (preBattlefield : Option (Array GameObject) := none)
     (verb : Option ZoneVerb := none) (actor : Option PlayerId := none)
     (cause : Option EventCause := none)
-    (attachedToPlayer : Option PlayerId := none) : Game × ObjectId :=
+    (attachedToPlayer : Option PlayerId := none)
+    (coEnteringIds : Array ObjectId := #[]) : Game × ObjectId :=
   if !g.stillInGame controller then
     match g.findObject? id with
     | some o => (g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)", id)
@@ -2000,6 +2105,7 @@ def putOntoBattlefield (g : Game) (id : ObjectId) (controller : PlayerId)
       (preBattlefield := preBattlefield)
       (verb := verb) (actor := actor) (cause := cause)
       (attachedToPlayer := attachedToPlayer)
+      (coEnteringIds := coEnteringIds)
 
 /-- Complete the post-move permission and log step of `counterStackSpell` once
 any CR 616.1 replacement choice on the stack-leave move has resolved. -/

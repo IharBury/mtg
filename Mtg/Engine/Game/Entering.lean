@@ -976,15 +976,18 @@ def enterBattlefieldBatch (g : Game) (controller : PlayerId)
       else
         let name := g.name o
         let ctrl := if useCardOwner then o.owner else controller
+        let coIds := remainingIds.extract i remainingIds.size
         let (g', _) :=
           if onlyFoodArtifact then
             g.move id .battlefield (some ctrl)
               (summoningSick := true) (applyHope := false)
               (onlyFoodArtifact := true) (preBattlefield := some preBf) (cause := cause)
+              (coEnteringIds := coIds)
           else
             g.putOntoBattlefield id ctrl (tapped := tapped)
               (extraEntersWith := extraEntersWith)
               (preBattlefield := some preBf) (cause := cause)
+              (coEnteringIds := coIds)
         g := g'
         enteredAcc := enteredAcc.push (id, name)
         if isPaused g then

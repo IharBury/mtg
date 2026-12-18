@@ -68,6 +68,7 @@ private structure EtbLoopState where
   rawCounters : CounterBag := #[]
   rawWeaverBonus : Nat := 0
   devourCounts : Array (Nat × Nat) := #[]
+  amplifyPicked : Array (Nat × Array ObjectId) := #[]
   curCause : Option EventCause := none
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
@@ -94,9 +95,56 @@ private def condUsesCastPred : Condition → Bool
   | _ => false
 termination_by c => sizeOf c
 
+/-- Whether a `LayerEffect` is a CR 400.7a characteristic-changing continuous effect
+(Layer 3 text/name change such as *Artificial Evolution*, Layer 4 type change, or Layer 5
+color change) that continues to apply from a permanent spell on the stack to the permanent
+that spell becomes as it enters the battlefield. -/
+def isStackTransferableCharEffect : LayerEffect → Bool
+  | .text _ | .setName _ | .types .. | .colors .. => true
+  | _ => false
+
+/-- Remap active CR 400.7a characteristic-changing continuous effects targeting the resolving
+stack spell `originStackId?` onto the entering candidate `cur.id` so CR 614.12 ETB
+replacement lookahead sees the characteristics the permanent will have as it enters. -/
+def mkEtbStackCharBoard (g board : Game) (cur : GameObject)
+    (originStackId? : Option ObjectId) : Game :=
+  match originStackId? with
+  | none => board
+  | some stackId =>
+    let hasStackChar := g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .layered (.objects ids) le dur =>
+        ids.contains stackId && g.durationActive dur && isStackTransferableCharEffect le
+      | _ => false
+    if !hasStackChar then board
+    else
+      let remapStackDur (dur : EffectDuration) : EffectDuration :=
+        match dur with
+        | .whileInZone sid .stack => if sid == stackId then .indefinite else dur
+        | other => other
+      let mapped := board.activeEffects.map fun (eid, eff) =>
+        match eff with
+        | .layered (.objects ids) le dur =>
+          if ids.contains stackId && g.durationActive dur && isStackTransferableCharEffect le then
+            let ids' := if ids.contains cur.id then ids else ids.push cur.id
+            (eid, .layered (.objects ids') le (remapStackDur dur))
+          else (eid, eff)
+        | _ => (eid, eff)
+      let extra := g.activeEffects.filterMap fun (eid, eff) =>
+        if mapped.any (·.1 == eid) then none
+        else
+          match eff with
+          | .layered (.objects ids) le dur =>
+            if ids.contains stackId && g.durationActive dur && isStackTransferableCharEffect le then
+              let ids' := if ids.contains cur.id then ids else ids.push cur.id
+              some (eid, .layered (.objects ids') le (remapStackDur dur))
+            else none
+          | _ => none
+      { board with activeEffects := mapped ++ extra }
+
 /-- Build a Layer-6 lookahead `Game` for ETB keywords whose stack-spell grants transfer across
 the CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
-`Ravenous` CR 702.156a). Uses pre-entry `g` (not `board`) for static spell grants so the entering
+`Ravenous` CR 702.156a, `Amplify N` CR 702.38a). Uses pre-entry `g` (not `board`) for static spell grants so the entering
 permanent cannot grant the keyword to its own stack spell, while preserving original CR 613.7a–b timestamps. -/
 private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
     (originStackId? : Option ObjectId) (kwPred : KeywordAbility → Bool) : Game :=
@@ -166,7 +214,8 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
 @[noinline] private def collectEtbSelfInteractive (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (flatSelfReps : Array StaticReplacementSpec)
     (curApplied curOrder : Array ReplacementId) (preBfOk : GameObject → Bool)
-    (originStackId? : Option ObjectId) (specs : Array ReplacementSpec) :
+    (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
+    (specs : Array ReplacementSpec) :
     Array ReplacementSpec := Id.run do
   let mut specs := specs
   let mut pushedInteractive616e : Bool := false
@@ -302,7 +351,7 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
             pushedInteractive616e := true
             let handMatches :=
               (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap (fun hid =>
-                if hid == cur.id || originStackId? == some hid then none
+                if hid == cur.id || originStackId? == some hid || coEnteringIds.contains hid then none
                 else
                   match g.findObject? hid with
                   | some ho =>
@@ -716,6 +765,59 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
             affectedPlayer := ctrl
             kind := .asEntersBuddyList cur.id sub
           }
+  -- 616.1e / CR 702.38a–b / 113.2c / 614.12 / 400.7a–b: Each Amplify N instance is an
+  -- independent static ETB replacement effect allowing the entering permanent's controller
+  -- to reveal any number of cards from their hand that share a creature type with it
+  -- (excluding this card and any other cards entering the battlefield at the same time),
+  -- entering with N +1/+1 counters per revealed card. Evaluated outside `!cur.status.faceDown`
+  -- because Layer 6 (`currentKeywords`) masks printed keywords on face-down permanents per
+  -- CR 708.2a while honoring Layer-6 grants (including CR 400.7a–b stack spell grants).
+  -- Placed after `asEntersChoose*` so any chosen creature type is already visible in Layer 4.
+  if !pushedInteractive616e then
+    let amplifyBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isAmplify
+    let ampVals := amplifyBoard.amplifyValues curBf
+    let mut instIdx := 0
+    for amplifyN in ampVals do
+      if !pushedInteractive616e then
+        let idDone : ReplacementId :=
+          { kind := .amplifyDone instIdx, object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let pickedForThisInst : Array ObjectId :=
+            curApplied.filterMap fun rid =>
+              if rid.object == some cur.id then
+                match rid.kind with
+                | .amplifyReveal i cid => if i == instIdx then some cid else none
+                | _ => none
+              else none
+          let eligibleCards : Array GameObject :=
+            (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap fun hid =>
+              if hid == cur.id || originStackId? == some hid ||
+                  coEnteringIds.contains hid || pickedForThisInst.contains hid then
+                none
+              else
+                match g.findObject? hid with
+                | some ho =>
+                  if isDiscardableCard ho && board.sharesCreatureType curBf ho then some ho
+                  else none
+                | none => none
+          if !eligibleCards.isEmpty || !pickedForThisInst.isEmpty then
+            pushedInteractive616e := true
+            for ho in eligibleCards do
+              specs := specs.push {
+                id := { kind := .amplifyReveal instIdx ho.id, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .amplifyReveal cur.id instIdx ho.id
+              }
+            specs := specs.push {
+              id := idDone
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .amplifyDone cur.id instIdx amplifyN
+            }
+      instIdx := instIdx + 1
   return specs
 
 /-- Collect CR 616.1e printed enters-with-counters (loyalty, printed counters,
@@ -1424,6 +1526,20 @@ and non-cast Aura host selection (CR 303.4f–g). -/
      #[{ kind := .unleashDecline instIdx, object := some cur.id, player := some ctrl }], false)
   | .unleashDecline _ instIdx =>
     (st, #[{ kind := .unleashPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
+  | .amplifyReveal _ instIdx cardId =>
+    let updated :=
+      if st.amplifyPicked.any (fun (i, _) => i == instIdx) then
+        st.amplifyPicked.map fun (i, ids) =>
+          if i == instIdx then (i, if ids.contains cardId then ids else ids.push cardId) else (i, ids)
+      else
+        st.amplifyPicked.push (instIdx, #[cardId])
+    ({ st with amplifyPicked := updated }, #[], false)
+  | .amplifyDone _ instIdx amplifyN =>
+    let picked := (st.amplifyPicked.find? (fun (i, _) => i == instIdx)).map Prod.snd |>.getD #[]
+    let total := picked.size * amplifyN
+    if total > 0 then
+      ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne total }, #[], false)
+    else (st, #[], false)
   | .entersRemovingAllCounters _ _ addKind mult chosen =>
     if chosen.isEmpty then
       let total := st.removeAllCountersCount * mult
@@ -1483,7 +1599,8 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     (order : Array ReplacementId := g.replacementOrder)
     (nonCastBattlefield : Bool := false)
     (preBattlefield : Option (Array GameObject) := none)
-    (originStackId? : Option ObjectId := none) : EtbReplacementResult := Id.run do
+    (originStackId? : Option ObjectId := none)
+    (coEnteringIds : Array ObjectId := #[]) : EtbReplacementResult := Id.run do
   let _ := asOf
   let preBfOk (c : GameObject) : Bool :=
     c.isOnBattlefield && c.id != candidate.id &&
@@ -1509,13 +1626,14 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
       (init := initSt)
       (applied := applied)
       (order := order)
-      (maxSteps := 32)
+      (maxSteps := 128)
       (collectCandidates := fun st curApplied curOrder =>
         let cur := st.cur
         let ctrl := cur.controller.getD cur.owner
         let curBf : GameObject :=
           { cur with zone := .battlefield, controller := some ctrl, defaultController := some ctrl }
-        let board := g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)
+        let board := mkEtbStackCharBoard g
+          (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
         let bc := board.baseCard curBf
         let retains := board.retainsPrintedAbilities curBf
         let sas := board.staticAbilities curBf
@@ -1545,7 +1663,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
             }]
           else #[]
         let specs1 := collectEtbSelfInteractive g board cur curBf ctrl flatSelfReps
-          curApplied curOrder preBfOk originStackId? specs0
+          curApplied curOrder preBfOk originStackId? coEnteringIds specs0
         let specs2 := collectEtbSelfCountersAndCopy g board cur curBf ctrl bc flatSelfReps
           curApplied preBfOk originStackId? specs1
         let (st', specs) := collectEtbOtherReplacements g board cur curBf ctrl bc
@@ -1575,7 +1693,8 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
-    let board := g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)
+    let board := mkEtbStackCharBoard g
+      (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
     for (k, rawN) in rawCounters do
       if rawN > 0 && choice?.isNone then
         let (n', app', c', subChoice?, ord') :=

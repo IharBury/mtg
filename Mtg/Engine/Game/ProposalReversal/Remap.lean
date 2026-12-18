@@ -82,6 +82,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
   | .dredgeDraw cid n => .dredgeDraw (ro cid) n
   | .devourSacrifice instIdx sacId => .devourSacrifice instIdx (ro sacId)
+  | .amplifyReveal instIdx cardId => .amplifyReveal instIdx (ro cardId)
   | .entersRemovingAllCounters chosen => .entersRemovingAllCounters (chosen.map ro)
   | .entersExilingCardsForCounters chosen => .entersExilingCardsForCounters (chosen.map ro)
   | k => k
@@ -142,6 +143,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .riotHaste oid instIdx => .riotHaste (ro oid) instIdx
   | .unleashPlusOneCounter oid instIdx => .unleashPlusOneCounter (ro oid) instIdx
   | .unleashDecline oid instIdx => .unleashDecline (ro oid) instIdx
+  | .amplifyReveal oid instIdx cardId => .amplifyReveal (ro oid) instIdx (ro cardId)
+  | .amplifyDone oid instIdx amplifyN => .amplifyDone (ro oid) instIdx amplifyN
   | .entersRemovingAllCounters oid sc k m chosen =>
     .entersRemovingAllCounters (ro oid) sc k m (chosen.map ro)
   | .entersExilingCardsForCounters oid k pc l chosen =>

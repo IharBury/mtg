@@ -835,11 +835,23 @@ to enter with `X` `+1/+1` counters and triggers independently to draw a card if 
   | .offspring _ => true
   | _ => false
 
+/-- True when `kw` is an Amplify keyword (`Amplify N`, CR 702.38a). -/
+@[inline] def isAmplify : KeywordAbility → Bool
+  | .counted .amplify _ => true
+  | _ => false
+
 /-- True when `kw` is an ETB keyword whose stack-spell grants must transfer across the
-CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
-`Ravenous` CR 702.156a, `Offspring` CR 702.175a). -/
+CR 400.7a–b stack-to-battlefield boundary (`Amplify N` CR 702.38a, `Bloodthirst N/X` CR 702.54a–b,
+`Unleash` CR 702.98a, `Ravenous` CR 702.156a, `Offspring` CR 702.175a). -/
 @[inline] def isStackTransferableEtbKeyword (kw : KeywordAbility) : Bool :=
-  isBloodthirst kw || isUnleash kw || isRavenous kw || isOffspring kw
+  isBloodthirst kw || isUnleash kw || isRavenous kw || isOffspring kw || isAmplify kw
+
+/-- True when `ks` contains any `Amplify N` keyword ability (CR 702.38a). -/
+@[inline] def hasAmplify (ks : Array KeywordAbility) : Bool := ks.any isAmplify
+
+/-- Individual amplify values for each `.counted .amplify n` instance in `ks` (CR 702.38a–b). -/
+def amplifyValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .counted .amplify n => some n | _ => none
 
 /-- True when `ks` contains any Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def hasBloodthirst (ks : Array KeywordAbility) : Bool := ks.any isBloodthirst
@@ -1138,6 +1150,7 @@ def jumpStart : KeywordAbility := .simple (.mechanic .jumpStart)
 def provoke : KeywordAbility := .simple (.mechanic .provoke)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
+def amplify (n : Nat) : KeywordAbility := .counted .amplify n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost
 def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost

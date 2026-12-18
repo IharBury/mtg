@@ -402,6 +402,10 @@ def applyRulesEvent (g : Game) (r : RulesEvent) (evIdx? : Option Nat := none) : 
     obj.zone == .battlefield ||
       (g.findObject? obj.id).any (·.zone == .battlefield) ||
       hasLayer2Ctrl
+  | .engine (.retargetEffect _ sp) =>
+    match sp with
+    | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
+    | _ => false
   | .rules (.zone _) => hasLayer2Ctrl
   | .rules (.permanent (.tapped _ _))
   | .rules (.permanent (.untapped _))

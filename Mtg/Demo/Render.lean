@@ -1201,6 +1201,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .unleashDecline _ => true | _ => false) then
     s!" [enter with a +1/+1 counter (unleash) (accept), or decline ({who})]"
+  else if choices.any (fun (c : ReplacementId) => match c.kind with | .amplifyDone _ => true | _ => false) then
+    s!" [reveal a matching card from hand for amplify (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .entersRemovingAllCounters ids => ids.isEmpty | _ => false) then
     s!" [remove all counters from a permanent (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then

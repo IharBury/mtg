@@ -2273,6 +2273,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       if pInner == tInner && pInner != .chosenX && pInner != .eventAmount then
         s!"{subj} {vGet} -X/-X{durSp}, where X is {printVal ctx pInner}"
       else s!"{subj} {renderMod mod}{durSp}"
+    | .modifyPT p t =>
+      if p == t && (match p with | .counterCount _ _ => true | _ => false) then
+        s!"{subj} {vGet} +X/+X{durSp}, where X is {printVal ctx p}"
+      else if dur == .perpetual then s!"{subj} perpetually {renderMod mod}"
+      else s!"{subj} {renderMod mod}{durSp}"
     | .doublePower => s!"double the power of {subj}{durSp}"
     | .doublePT => s!"double the power and toughness of {subj}{durSp}"
     | .triplePT => s!"triple the power and toughness of {subj}{durSp}"

@@ -354,6 +354,10 @@ inductive ReplacementKind where
   | unleashPlusOneCounter (object : ObjectId) (instIdx : Nat)
   /-- CR 702.98a / 113.2c: Decline putting a `+1/+1` counter on `object` for Unleash instance `instIdx`. -/
   | unleashDecline (object : ObjectId) (instIdx : Nat)
+  /-- CR 702.38a–b / 113.2c: Reveal `cardId` from hand as `object` enters for Amplify instance `instIdx`. -/
+  | amplifyReveal (object : ObjectId) (instIdx : Nat) (cardId : ObjectId)
+  /-- CR 702.38a–b / 113.2c: Finish Amplify instance `instIdx` on `object` and enter with `amplifyN * count` `+1/+1` counters. -/
+  | amplifyDone (object : ObjectId) (instIdx amplifyN : Nat)
   /-- CR 614.1a: Put `object` on the bottom of its owner's library instead of into a graveyard (Quintorius, Loremaster). -/
   | bottomOfLibraryInsteadOfGraveyard (object : ObjectId)
   /-- CR 614.1c: As `object` enters, remove all counters from `chosen` matching `scope` and enter with `multiplier * removed` counters of `addKind` (Sin, Unending Cataclysm). -/

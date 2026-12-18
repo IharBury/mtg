@@ -126,7 +126,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           match c.kind with
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
           | .entersTappedDeclineRevealHand | .declineEntersAsCopy
-          | .declineReplaceTokens | .devourDone _ | .unleashDecline _ => true
+          | .declineReplaceTokens | .devourDone _ | .unleashDecline _ | .amplifyDone _ => true
           | .entersRemovingAllCounters ids => ids.isEmpty
           | .entersExilingCardsForCounters ids => ids.isEmpty
           | _ => false) with
@@ -176,6 +176,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
             | .entersUntappedRevealHand rid => rid == tid
             | .asEntersAttachAura hid => hid == tid
             | .devourSacrifice _ sid => sid == tid
+            | .amplifyReveal _ cid => cid == tid
             | .entersRemovingAllCounters #[sid] => sid == tid
             | .entersExilingCardsForCounters #[sid] => sid == tid
             | _ => false) with
