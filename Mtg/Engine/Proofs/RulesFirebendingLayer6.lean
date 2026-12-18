@@ -723,7 +723,7 @@ theorem add_firebending (ks : Array KeywordAbility) (n : Nat) :
 theorem add_firebendingX (ks : Array KeywordAbility) (amount : ValueExpr) :
     KeywordAbility.add ks (.firebendingX amount) = ks.push (.firebendingX amount) := by
   unfold KeywordAbility.add
-  simp [KeywordAbility.isCumulative]
+  simp only [KeywordAbility.isCumulative, Bool.true_or, ↓reduceIte]
 
 theorem firebendingValues_add_firebending (ks : Array KeywordAbility) (n : Nat) :
     KeywordAbility.firebendingValues (KeywordAbility.add ks (.counted .firebending n)) =
@@ -886,8 +886,10 @@ theorem expandAll_push_firebendingX_triggeredAbilities (ks : Array KeywordAbilit
   have hsingle : (KeywordAbility.expandAll #[.firebendingX amount]).triggeredAbilities =
       #[firebendingXTrigger amount] := by
     unfold KeywordAbility.expandAll ExpandedKeyword.mergeAll
-    simp [ExpandedKeyword.empty, ExpandedKeyword.merge, KeywordAbility.expand, firebendingXTrigger,
-      firebendingXManaSpec]
+    rw [← Array.foldl_toList, Array.toList_map, List.toList_toArray,
+      List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil]
+    dsimp only [ExpandedKeyword.empty, ExpandedKeyword.merge]
+    rw [Array.empty_append, (expand_firebendingX_triggered amount).1]
   rw [hsingle]
   apply Array.ext'; simp
 
@@ -929,8 +931,8 @@ theorem grantedKeyword?_ne_firebending (ck : CounterKind) (n : Nat) :
 
 /-- CR 122.1b: No keyword counter grants `Firebending X`. -/
 theorem grantedKeyword?_ne_firebendingX (ck : CounterKind) (amount : ValueExpr) :
-    ck.grantedKeyword? ≠ some (.firebendingX amount) := by
-  cases ck <;> simp [CounterKind.grantedKeyword?]
+    ck.grantedKeyword? ≠ some (.firebendingX amount) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted ck (.firebendingX amount) rfl
 
 end CounterKind
 
@@ -1062,19 +1064,22 @@ private theorem expandedKeywordTriggers_singleton_filter_isFirebendingTrigger_si
     (k : KeywordAbility) :
     ((expandedKeywordTriggers #[k]).filter KeywordAbility.isFirebendingTrigger).size =
       if KeywordAbility.isFirebendingKw k then 1 else 0 := by
+  unfold expandedKeywordTriggers
+  rw [array_filter_size_eq_list_length_fb, ← Array.foldl_toList, List.toList_toArray]
+  dsimp only [List.foldl_cons, List.foldl_nil]
   cases k with
   | simple sk =>
     cases sk with
-    | mechanic mk => cases mk <;> rfl
+    | mechanic mk => cases mk <;> try (rw [Array.empty_append]) <;> rfl
     | playtest pk => cases pk <;> rfl
-    | _ => rfl
+    | _ => try (rw [Array.empty_append]) <;> rfl
   | playtest pk => cases pk <;> rfl
   | counted ck n =>
     cases ck with
-    | firebending => rfl
-    | _ => rfl
-  | firebendingX amt => rfl
-  | _ => rfl
+    | firebending => rw [Array.empty_append]; rfl
+    | _ => try (rw [Array.empty_append]) <;> rfl
+  | firebendingX amt => rw [Array.empty_append]; rfl
+  | _ => try (rw [Array.empty_append]) <;> rfl
 
 /-- CR 113.2c / CR 702.189a: Exact bijection between all firebending keyword instances
 (`Firebending N` and `Firebending X`) in `ks` and expanded firebending triggers in
@@ -1713,8 +1718,8 @@ theorem finalizeLayer6State_full_firebending_triggers (g : Game)
   simp only [hfull1, hfull2, Bool.false_eq_true, ↓reduceIte] at hmem ⊢
   have hkw : KeywordAbility.firebendingTrigger n ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_firebending_of_mem hmem
-  simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
+  exact Array.mem_append_left _ (Array.mem_append_right _ (Array.mem_append_left _
+    (Array.mem_append_left _ (Array.mem_append_left _ hkw))))
 
 /-- CR 702.189a / CR 107.3: Every dynamic `Firebending X` (`amount`) surviving Layer 6 produces
 `firebendingXTrigger amount` in `finalizeLayer6State .full`. -/
@@ -1735,8 +1740,8 @@ theorem finalizeLayer6State_full_firebendingX_triggers (g : Game)
   simp only [hfull1, hfull2, Bool.false_eq_true, ↓reduceIte] at hmem ⊢
   have hkw : KeywordAbility.firebendingXTrigger amount ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_firebendingX_of_mem hmem
-  simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
+  exact Array.mem_append_left _ (Array.mem_append_right _ (Array.mem_append_left _
+    (Array.mem_append_left _ (Array.mem_append_left _ hkw))))
 
 /-- CR 113.2c / CR 702.189a: Every firebending instance (`Firebending N` or `Firebending X`)
 surviving Layer 6 contributes at least one matching firebending trigger in

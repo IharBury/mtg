@@ -365,12 +365,15 @@ jobs:
           python3 scripts/ci-lake-shard.py overlay --forbid-collisions .lake-shard/proofs .lake-shard/tests
           bash scripts/ci-lake-build.sh --wfail
 
-  # Windows verification job: preserves exact required status check context
-  # `build (windows-latest)` and single-job cache topology.
-  build-windows:
-    name: build (windows-latest)
+  # Stage 1 (Windows): build the shared core libraries, precompiled `:shared`
+  # dynlibs/plugins, catalog modules, and native executables once so the proof
+  # and test shards fan out in parallel from an identical `.lake` foundation.
+  windows-core:
+    name: build-core (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    outputs:
+      cache-key: ${{ steps.cache-out.outputs.key }}
 
     defaults:
       run:
@@ -383,64 +386,279 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Prepare Windows runner environment
+        shell: powershell
+        run: ./scripts/ci-windows-prepare.ps1
 
       - name: Restore elan toolchain
-        uses: actions/cache@v5
+        id: elan-cache
+        uses: actions/cache/restore@v5
         with:
-          path: ~/.elan
-          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+          path: ${{ env.ELAN_HOME }}
+          key: elan-slim-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
 
-      - name: Restore Lake build cache
+      - name: Install Lean toolchain on cache miss
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci-windows-install-elan.sh
+
+      - name: Save elan toolchain
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: ${{ steps.elan-cache.outputs.cache-primary-key }}
+
+      - name: Add Lean toolchain to PATH
+        run: |
+          set -euo pipefail
+          echo "$(cygpath -w "$ELAN_HOME/bin")" >> "$GITHUB_PATH"
+          "$ELAN_HOME/bin/lean" --version
+          "$ELAN_HOME/bin/lake" --version
+
+      - name: Restore core Lake build cache
         id: lake-cache
         uses: actions/cache/restore@v5
         with:
           path: .lake
-          key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          key: lake-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
           restore-keys: |
-            lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            lake-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
 
-      - uses: leanprover/lean-action@v1
-        with:
-          # Install the toolchain only. The build step below fails the job
-          # when a runtime panic is logged as an information diagnostic.
-          build: "false"
-          use-github-cache: "false"
-
-      - name: Build
+      - name: Build core libraries and executables
+        id: build
         # `--wfail` fails the build on warnings (for example `sorry` or deprecations).
         # The script also checks extern/export attributes, soundness guards
         # (`axiom`/`admit`/warning-suppression options), Windows-safe Lake
         # shared-library load order, and runtime panics.
-        run: bash scripts/ci-lake-build.sh --wfail
-
-      # Prune orphaned module outputs and obsolete per-module dynlibs before
-      # uploading `.lake` so cache archives stay compact across refactors.
-      - name: Prune stale Lake build cache artifacts
-        if: success() && steps.lake-cache.outputs.cache-hit != 'true'
         run: |
-          python_bin=""
-          for cand in python3 python; do
-            if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import tomllib' >/dev/null 2>&1; then
-              python_bin="$cand"
-              break
-            fi
-          done
-          if [ -z "$python_bin" ]; then
-            echo "::error::Python 3.11+ (with stdlib tomllib) is required to run scripts/prune-lake-cache.py."
-            exit 1
-          fi
-          "$python_bin" scripts/prune-lake-cache.py
+          set -euo pipefail
+          "$PYTHON_BIN" scripts/ci-lake-shard.py snapshot "$RUNNER_TEMP/core-before.json"
+          readarray -t core_targets < <("$PYTHON_BIN" scripts/ci-lake-shard.py core-targets --newline | tr -d '\r')
+          bash scripts/ci-lake-build.sh --wfail "${core_targets[@]}"
+          "$PYTHON_BIN" scripts/prune-lake-cache.py
+          "$PYTHON_BIN" scripts/ci-lake-shard.py snapshot "$RUNNER_TEMP/core-after.json"
+          "$PYTHON_BIN" scripts/ci-lake-shard.py diff "$RUNNER_TEMP/core-before.json" "$RUNNER_TEMP/core-after.json" --github-output "$GITHUB_OUTPUT"
 
-      # Save before the oracle and example checks. A combined `actions/cache`
-      # step uploads only when the whole job succeeds, so a later check would
-      # drop a build that already succeeded. Skip an exact cache hit, and skip
-      # a failed build so an aborted panic does not cache a partial `.lake`.
-      - name: Save Lake build cache
-        if: success() && steps.lake-cache.outputs.cache-hit != 'true'
+      - name: Save core Lake build cache
+        if: success() && steps.lake-cache.outputs.cache-hit != 'true' && (steps.lake-cache.outputs.cache-matched-key == '' || steps.build.outputs.changed == 'true')
         uses: actions/cache/save@v5
         with:
           path: .lake
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+
+      - name: Record core Lake cache key
+        id: cache-out
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.lake-cache.outputs.cache-hit }}" = "true" ] || { [ -n "${{ steps.lake-cache.outputs.cache-matched-key }}" ] && [ "${{ steps.build.outputs.changed }}" != "true" ]; }; then
+            echo "key=${{ steps.lake-cache.outputs.cache-matched-key }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Stage 2a (Windows): build all non-precompiled Tier-B formal proof suites in
+  # parallel with `windows-tests`.
+  windows-proofs:
+    name: build-proofs (windows-latest)
+    needs: windows-core
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      cache-key: ${{ steps.cache-out.outputs.key }}
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      LEAN_ABORT_ON_PANIC: "1"
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Prepare Windows runner environment
+        shell: powershell
+        run: ./scripts/ci-windows-prepare.ps1
+
+      - name: Restore elan toolchain
+        id: elan-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: elan-slim-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install Lean toolchain on cache miss
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci-windows-install-elan.sh
+
+      - name: Save elan toolchain
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: ${{ steps.elan-cache.outputs.cache-primary-key }}
+
+      - name: Add Lean toolchain to PATH
+        run: |
+          set -euo pipefail
+          echo "$(cygpath -w "$ELAN_HOME/bin")" >> "$GITHUB_PATH"
+          "$ELAN_HOME/bin/lean" --version
+          "$ELAN_HOME/bin/lake" --version
+
+      - name: Restore core Lake build cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake
+          key: ${{ needs.windows-core.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Restore proofs Lake shard cache
+        id: lake-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs
+          key: lake-proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+
+      - name: Build formal proof suites
+        id: export
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" scripts/ci-lake-shard.py snapshot "$RUNNER_TEMP/core.json"
+          "$PYTHON_BIN" scripts/ci-lake-shard.py overlay --skip-existing --manifest "$RUNNER_TEMP/prev-proofs.json" .lake-shard/proofs
+          bash scripts/ci-lake-build.sh --wfail Mtg.Engine.Proofs
+          "$PYTHON_BIN" scripts/prune-lake-cache.py
+          "$PYTHON_BIN" scripts/ci-lake-shard.py export \
+            --base-manifest "$RUNNER_TEMP/core.json" \
+            --prev-manifest "$RUNNER_TEMP/prev-proofs.json" \
+            --shard-dir .lake-shard/proofs \
+            --strict-core \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Save proofs Lake shard cache
+        if: success() && steps.lake-cache.outputs.cache-hit != 'true' && (steps.lake-cache.outputs.cache-matched-key == '' || steps.export.outputs.changed == 'true')
+        uses: actions/cache/save@v5
+        with:
+          path: .lake-shard/proofs
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+
+      - name: Record proofs Lake cache key
+        id: cache-out
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.lake-cache.outputs.cache-hit }}" = "true" ] || { [ -n "${{ steps.lake-cache.outputs.cache-matched-key }}" ] && [ "${{ steps.export.outputs.changed }}" != "true" ]; }; then
+            echo "key=${{ steps.lake-cache.outputs.cache-matched-key }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Stage 2b (Windows): build all `#guard` test, ruling, and demo-check suites
+  # and run native Oracle round-trip and scripted example-game replays in
+  # parallel with `windows-proofs`.
+  windows-tests:
+    name: build-tests (windows-latest)
+    needs: windows-core
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      cache-key: ${{ steps.cache-out.outputs.key }}
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      LEAN_ABORT_ON_PANIC: "1"
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Prepare Windows runner environment
+        shell: powershell
+        run: ./scripts/ci-windows-prepare.ps1
+
+      - name: Restore elan toolchain
+        id: elan-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: elan-slim-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install Lean toolchain on cache miss
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci-windows-install-elan.sh
+
+      - name: Save elan toolchain
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: ${{ steps.elan-cache.outputs.cache-primary-key }}
+
+      - name: Add Lean toolchain to PATH
+        run: |
+          set -euo pipefail
+          echo "$(cygpath -w "$ELAN_HOME/bin")" >> "$GITHUB_PATH"
+          "$ELAN_HOME/bin/lean" --version
+          "$ELAN_HOME/bin/lake" --version
+
+      - name: Restore core Lake build cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake
+          key: ${{ needs.windows-core.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Restore tests Lake shard cache
+        id: lake-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/tests
+          key: lake-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+
+      - name: Build test and Oracle ruling suites
+        id: export
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" scripts/ci-lake-shard.py snapshot "$RUNNER_TEMP/core.json"
+          "$PYTHON_BIN" scripts/ci-lake-shard.py overlay --skip-existing --manifest "$RUNNER_TEMP/prev-tests.json" .lake-shard/tests
+          bash scripts/ci-lake-build.sh --wfail Mtg.Engine.Tests Mtg.Engine.OracleRulings MtgDemo
+          "$PYTHON_BIN" scripts/prune-lake-cache.py
+          "$PYTHON_BIN" scripts/ci-lake-shard.py export \
+            --base-manifest "$RUNNER_TEMP/core.json" \
+            --prev-manifest "$RUNNER_TEMP/prev-tests.json" \
+            --shard-dir .lake-shard/tests \
+            --strict-core \
+            --github-output "$GITHUB_OUTPUT"
+
+      # Save before the oracle and example checks so a later check failure does
+      # not drop a test build that already succeeded.
+      - name: Save tests Lake shard cache
+        if: success() && steps.lake-cache.outputs.cache-hit != 'true' && (steps.lake-cache.outputs.cache-matched-key == '' || steps.export.outputs.changed == 'true')
+        uses: actions/cache/save@v5
+        with:
+          path: .lake-shard/tests
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+
+      - name: Record tests Lake cache key
+        id: cache-out
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.lake-cache.outputs.cache-hit }}" = "true" ] || { [ -n "${{ steps.lake-cache.outputs.cache-matched-key }}" ] && [ "${{ steps.export.outputs.changed }}" != "true" ]; }; then
+            echo "key=${{ steps.lake-cache.outputs.cache-matched-key }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check Oracle parsing and example games
         run: |
@@ -485,3 +703,94 @@ jobs:
             if [ "$oracle_rc" -ne 0 ]; then exit "$oracle_rc"; fi
             if [ "$demo_rc" -ne 0 ]; then exit "$demo_rc"; fi
           ' _ "$oracle" "$oracle_log" "$demo" "$demo_log" "${args[@]}"
+
+  # Stage 3 (Windows): required status check `build (windows-latest)`. Verifies
+  # all upstream shards succeeded, overlays the disjoint caches, and runs the
+  # full default `ci-lake-build.sh --wfail` gate (compiling `Mtg.Engine`).
+  build-windows:
+    name: build (windows-latest)
+    needs: [windows-core, windows-proofs, windows-tests]
+    if: ${{ always() && !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      LEAN_ABORT_ON_PANIC: "1"
+
+    steps:
+      - name: Verify upstream Windows shards succeeded
+        run: |
+          set -euo pipefail
+          echo "windows-core:   ${{ needs.windows-core.result }}"
+          echo "windows-proofs: ${{ needs.windows-proofs.result }}"
+          echo "windows-tests:  ${{ needs.windows-tests.result }}"
+          if [ "${{ needs.windows-core.result }}" != "success" ] || \
+             [ "${{ needs.windows-proofs.result }}" != "success" ] || \
+             [ "${{ needs.windows-tests.result }}" != "success" ]; then
+            echo "::error::One or more upstream Windows CI shards did not succeed."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Prepare Windows runner environment
+        shell: powershell
+        run: ./scripts/ci-windows-prepare.ps1
+
+      - name: Restore elan toolchain
+        id: elan-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: elan-slim-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install Lean toolchain on cache miss
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci-windows-install-elan.sh
+
+      - name: Save elan toolchain
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.ELAN_HOME }}
+          key: ${{ steps.elan-cache.outputs.cache-primary-key }}
+
+      - name: Add Lean toolchain to PATH
+        run: |
+          set -euo pipefail
+          echo "$(cygpath -w "$ELAN_HOME/bin")" >> "$GITHUB_PATH"
+          "$ELAN_HOME/bin/lean" --version
+          "$ELAN_HOME/bin/lake" --version
+
+      - name: Restore core Lake build cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake
+          key: ${{ needs.windows-core.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Restore proofs Lake shard cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs
+          key: ${{ needs.windows-proofs.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Restore tests Lake shard cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/tests
+          key: ${{ needs.windows-tests.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Assemble shards and verify full default build
+        run: |
+          set -euo pipefail
+          "$PYTHON_BIN" scripts/ci-lake-shard.py overlay --forbid-collisions .lake-shard/proofs .lake-shard/tests
+          bash scripts/ci-lake-build.sh --wfail
