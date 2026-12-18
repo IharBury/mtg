@@ -162,10 +162,17 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       rawPerm.any (fun pm =>
         pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
           pm.waterbendManaValue || pm.altCost?.isSome)
+  let filterAllowsFaceDown :=
+    match spec.filter with
+    | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+    | .any | .fromLibrary _ | .fromExileNonland => true
   let canMorph :=
     !asBackFace && !asOmen && !forcedPerm && kwFace.morphCost?.isSome && kwFace.kicker.isNone &&
-      o.zone != .graveyard o.owner &&
-      !g.spellNameForbidden ""
+      filterAllowsFaceDown &&
+      g.canPlayFaceDownFromOrigin p o (resolutionCast := !spec.onlyExplicitPerm) &&
+      !g.spellNameForbidden "" &&
+      (g.spellCastRuleForbiddenError? p o (morphCharacteristicFace kwFace.disguiseCost?.isSome)).isNone &&
+      spec.maxManaValue?.all (0 ≤ ·)
   let faceIsLand := if effBackFace || asOmen then rawFace.isLand else g.isLand o
   if faceIsLand && !canMorph then
     throw (if spec.filter == .any then s!"{rawFace.name} can't be cast this way" else "A land can't be cast")
@@ -252,6 +259,11 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     grantPriorityOnComplete := false
     resolutionCast := true
     resolutionIgnoreTiming := true
+    allowFaceDown :=
+      match spec.filter with
+      | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+      | .any | .fromLibrary _ | .fromExileNonland => true
+    resolutionOnlyExplicitPerm := spec.onlyExplicitPerm
     maxCastManaValue? := some budget
     isFlashbackCast := false
     alternativeCost := altCostUsed
@@ -284,6 +296,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (extraGenericCost := spec.extraGenericCost)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     (asOmen := asOmen)
+    (allowFaceDown :=
+      match spec.filter with
+      | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+      | .any | .fromLibrary _ | .fromExileNonland => true)
   if g.pending != .none then g
   else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
     let g := g.runPostCastCleanup
@@ -311,6 +327,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (extraGenericCost := spec.extraGenericCost)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     (asOmen := asOmen)
+    (allowFaceDown :=
+      match spec.filter with
+      | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+      | .any | .fromLibrary _ | .fromExileNonland => true)
   let castDidNotMove :=
     g.pending == .none && g.proposedSpell.isNone &&
       (g.followMovedToZone? id (· == .stack)).isNone
@@ -367,6 +387,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         (altCostSpec? := spec.altCostSpec?)
         (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
         (asBackFace := true)
+        (allowFaceDown := false)
       return if g'.pending == .none then g'.finishResolutionChoice else g'
   | .none =>
     let effBackFace := asBackFace || spec.castTransformed
@@ -386,6 +407,10 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (asBackFace := effBackFace)
       (asOmen := asOmen)
       (castTransformed := spec.castTransformed)
+      (allowFaceDown :=
+        match spec.filter with
+        | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+        | .any | .fromLibrary _ | .fromExileNonland => true)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible
@@ -410,6 +435,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     (o : GameObject) (face : CardDef) : Bool :=
   let tcs := g.evalLayer3 o
   !g.isLand o && !g.spellNameForbidden face.name &&
+    (g.spellCastRuleForbiddenError? p o face).isNone &&
     (g.castRestrictionError? p o.id face).isNone &&
     g.graveyardCastThresholdMet p o.id face &&
     (g.mandatorySacrificeError? p o.id face).isNone &&
@@ -423,15 +449,25 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     else true
 
 @[noinline] private def canDefaultCastAltFace (g : Game) (p : PlayerId)
-    (o : GameObject) (rawFace kwFace : CardDef) (forcedPerm mvOk fromHand : Bool) : Bool :=
+    (spec : ResolutionCastSpec) (o : GameObject) (rawFace kwFace : CardDef)
+    (forcedPerm mvOk fromHand : Bool) : Bool :=
+  let filterAllowsFaceDown :=
+    match spec.filter with
+    | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+    | .any | .fromLibrary _ | .fromExileNonland => true
+  let fdFace := morphCharacteristicFace kwFace.disguiseCost?.isSome
   let morphOk :=
     !forcedPerm && kwFace.morphCost?.isSome && kwFace.kicker.isNone &&
-      o.zone != .graveyard o.owner && !g.spellNameForbidden "" &&
+      filterAllowsFaceDown &&
+      g.canPlayFaceDownFromOrigin p o (resolutionCast := !spec.onlyExplicitPerm) &&
+      !g.spellNameForbidden "" &&
+      (g.spellCastRuleForbiddenError? p o fdFace).isNone &&
+      spec.maxManaValue?.all (0 ≤ ·) &&
       (let morphObj :=
          { o with
            id := noSourceSentinelId
            controller := some p
-           printed := morphSpellFace
+           printed := fdFace
            adventurerCard := none
            status := { o.status with faceDown := true } }
        let morphPerm : Option PlayPermission :=
@@ -525,7 +561,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         (fromHand := fromHand) &&
       g.canPayAnnouncedAdditionalFromSources p o (origPerm := origPerm)
         (flashback := some false) (useImplicitPermissions := false) (fromHand := fromHand)
-  frontOk || canDefaultCastAltFace g p o rawFace kwFace forcedPerm mvOk fromHand
+  frontOk || canDefaultCastAltFace g p spec o rawFace kwFace forcedPerm mvOk fromHand
 
 /-- Unified check whether `p` can legally and affordably cast `id` under `spec`
 for `defaultChoiceAction`. -/
@@ -551,8 +587,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     else if g.cantCastSpellsThisTurn p || g.castSpellsOnlyAsSorcery p ||
         g.cantCastFromZoneByRule p o.zone.kind ||
         g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
-        g.opponentsCantCastOnActiveTurn p ||
-        (g.spellCastRuleForbiddenError? p o (g.baseCard o)).isSome then
+        g.opponentsCantCastOnActiveTurn p then
       false
     else
       let filterOk :=

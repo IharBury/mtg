@@ -881,10 +881,18 @@ namespace Game
 
 @[noinline] private def applyGyCastNormalStatic (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) : Except String Game := do
-  let checkGyObj :=
+  let checkGyObj0 :=
     if spell.isAdventureSpell || spell.isOmenSpell || spell.adventurerCard.any CardDef.isSplitCard then
       { prop.original with printed := g.baseCard spell }
     else prop.original
+  let checkGyObj :=
+    if !spell.isAdventureSpell && !spell.isOmenSpell && !spell.adventurerCard.any CardDef.isSplitCard &&
+        !g.controlsStaticPlayFromZone p checkGyObj0 .graveyard &&
+        (g.staticPlayFromZoneExtraCost? p checkGyObj0 .graveyard).isNone &&
+        !g.hasSelfStaticPlayFromZone p prop.original (g.baseCard spell) .graveyard &&
+        g.canPlayFaceDownFromOrigin p prop.original then
+      g.morphFaceDownProbe prop.original
+    else checkGyObj0
   let staticGyExtraPair? := g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
   let (onceSrc?, grantDie?, enterCtr?) :=
     match g.staticPlayFromZoneGrants? p checkGyObj .graveyard with

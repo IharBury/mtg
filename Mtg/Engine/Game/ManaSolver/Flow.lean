@@ -764,12 +764,13 @@ def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
     o.zone == .exile &&
       ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome &&
       g.canCastFrontFace p o
+  let kwFace := { bc with keywords := g.currentKeywords o }
   !preparedBlocksMorph && g.canCastMorphFaceDown p o &&
     let morphObj :=
       { o with
         id := noSourceSentinelId
         controller := some p
-        printed := morphSpellFace
+        printed := morphCharacteristicFace kwFace.disguiseCost?.isSome
         adventurerCard := none
         status := { o.status with faceDown := true } }
     if o.zone == .exile then

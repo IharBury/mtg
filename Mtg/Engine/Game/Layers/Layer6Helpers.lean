@@ -75,7 +75,7 @@ structure Layer6State where
   CR 702.175b pairs each cast-time payment only with the exact surviving instance that was paid. -/
   offspringInstances : Array (OffspringOrigin × CostSpec) := #[]
   /-- True when an active Layer-6 `.all` ability-removal effect (e.g. Dress Down, Humility)
-  applied to this object, suppressing CR 702.37e / 702.168e morph/disguise turn-face-up while
+  applied to this object, suppressing CR 702.37e / 702.168d morph/disguise turn-face-up while
   still permitting CR 701.40b / 701.58b manifest/cloak creature-card turn-face-up. -/
   strippedAllAbilities : Bool := false
 deriving Inhabited

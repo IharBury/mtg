@@ -158,10 +158,19 @@ private structure GyCastPermCheck where
     if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableEscapeCosts p card rawFace
     else #[]
-  let gyOpts : Array GyCastOption :=
+  let gyOpts0 : Array GyCastOption :=
     if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone then
       g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm hadHarmonizePerm
     else #[]
+  let fdGyStaticOk :=
+    fromGraveyard && !asAdventure && !asOmen &&
+      sneakCost.isNone && chosenBeamMeUpCost.isNone &&
+      kwFace.morphCost?.isSome && g.canCastMorphFaceDown p card
+  let gyOpts : Array GyCastOption :=
+    if fdGyStaticOk && !gyOpts0.contains .normalStatic then gyOpts0.push .normalStatic
+    else gyOpts0
+  let effCheckGyObj :=
+    if fdGyStaticOk && !hasStaticGy then g.morphFaceDownProbe card else checkGyObj
   if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak && !hasJumpStartGy then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone && gyOpts.isEmpty then
@@ -218,25 +227,25 @@ private structure GyCastPermCheck where
     | _ => none
   let staticGyEntersTapped : Bool :=
     (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
-      !hasExplicitGyPerm && g.staticPlayFromZoneEntersTapped p checkGyObj .graveyard
+      !hasExplicitGyPerm && g.staticPlayFromZoneEntersTapped p effCheckGyObj .graveyard
   let staticGyExtraPair? : Option (CostSpec × Option ObjectId) :=
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
-      g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
+      g.staticPlayFromZoneExtraCost? p effCheckGyObj .graveyard
     else none
   let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?) :
       Option ObjectId × Option Nat × Option CounterKind :=
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
-      match g.staticPlayFromZoneGrants? p checkGyObj .graveyard with
+      match g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard with
       | some hit => hit
       | none => (staticGyExtraPair?.bind Prod.snd, none, none)
     else (none, none, none)
   let staticGyExtraCost? : Option CostSpec := staticGyExtraPair?.map Prod.fst
   let muldrothaSlots : Array (ObjectId × CardType) :=
     if (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
-        (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).isNone &&
+        (g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard).isNone &&
         staticGyExtraPair?.isNone &&
         !g.hasSelfStaticPlayFromZone p card rawFace .graveyard then
-      g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)
+      g.availableMuldrothaSlotsFor p effCheckGyObj (g.types effCheckGyObj)
     else #[]
   let hasBestow := kwFace.keywords.any fun | .bestow _ => true | _ => false
   let (muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates) :
@@ -471,6 +480,14 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       g.staticPlayFromZoneGrantsHaste p checkLibObj .library
     else if card.zone == .graveyard p && res.gyOpts == #[.normalStatic] && res.origPerm.isNone then
       let checkGyObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
+      let checkGyObj :=
+        if !asAdventure && !asOmen && !asBackFace && !isSplitCast &&
+            !g.controlsStaticPlayFromZone p checkGyObj .graveyard &&
+            (g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard).isNone &&
+            !g.hasSelfStaticPlayFromZone p card rawFace .graveyard &&
+            kwFace.morphCost?.isSome && g.canPlayFaceDownFromOrigin p evalCard then
+          g.morphFaceDownProbe evalCard
+        else checkGyObj
       g.staticPlayFromZoneGrantsHaste p checkGyObj .graveyard
     else false
   let staticGyOnceSourceId? :=

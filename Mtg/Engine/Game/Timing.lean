@@ -1662,6 +1662,25 @@ def playableGraveyardBlitzCosts (g : Game) (p : PlayerId) (o : GameObject) (face
   else if !g.hasSelfStaticPlayFromZoneAsBlitz p o face .graveyard then #[]
   else (g.effectiveBlitzCosts p o face).filter (fun cs => g.canPayLife p cs.payLife)
 
+/-- Characteristics of a face-down Morph or Disguise spell on the stack (CR 202.3b / 702.37a /
+702.168a / 708.2a): nameless, colorless 2/2 creature with no mana cost (mana value 0), plus
+`ward {2}` when cast via Disguise. Use `morphSpellFace` only for the `{3}` alternative cost. -/
+def morphCharacteristicFace (isDisguise : Bool := false) : CardDef :=
+  { name := ""
+    types := #[.creature]
+    power := some (.fixed 2)
+    toughness := some (.fixed 2)
+    keywords := if isDisguise then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
+
+/-- Probe `GameObject` representing `orig` evaluated as a face-down Morph/Disguise spell
+(CR 202.3b / 601.3 / 708.2a) against origin-zone play-permission filters. -/
+def morphFaceDownProbe (g : Game) (orig : GameObject) : GameObject :=
+  let kwFace := { g.baseCard orig with keywords := g.currentKeywords orig }
+  { orig with
+    id := noSourceSentinelId
+    printed := morphCharacteristicFace kwFace.disguiseCost?.isSome
+    adventurerCard := none }
+
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
@@ -1727,9 +1746,9 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       bc.rightSplitCardDef?.any (fun rf => g.hasSelfStaticPlayFromZone p o rf .graveyard) ||
       g.controlsStaticPlayFromZone p o .graveyard ||
       (kwFace.morphCost?.isSome &&
-        g.controlsStaticPlayFromZone p
-          { o with id := noSourceSentinelId, printed := { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2), manaCost := ManaCost.ofGeneric 3 } }
-          .graveyard) ||
+        let fdProbe := g.morphFaceDownProbe o
+        g.controlsStaticPlayFromZone p fdProbe .graveyard ||
+          (g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).isSome) ||
       (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome))
 
 /-- True when `p` controls a permanent or active effect that lets them look at the library top. -/
@@ -1792,9 +1811,7 @@ def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       (g.libraryTopPlayPermissionsFor p o).any (fun pm => !g.isLand o || pm.landsAllowed) ||
       g.controlsStaticPlayFromZone p o .library ||
       (({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
-        g.controlsStaticPlayFromZone p
-          { o with id := noSourceSentinelId, printed := { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2), manaCost := ManaCost.ofGeneric 3 } }
-          .library))
+        g.controlsStaticPlayFromZone p (g.morphFaceDownProbe o) .library))
 
 /-- Whether `p` may play `o` as a land from exile under a non-cast-only permission (CR 305.9). -/
 def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=

@@ -983,4 +983,94 @@ private def testArtifactRelicAcr (nm : String) : CardDef :=
       KeywordAbility.displayOrder (.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2)))
   !relHasTurnUp && bearHasTurnUp && shkStayedFd && logged58g && distinctRank
 
+#guard
+  -- CR 202.3b / 601.3 / 708.2a / 702.168b: Face-down Morph/Disguise permission probes have
+  -- mana value 0 (not 3). A graveyard MV <= 2 permission allows casting Arno Dorian (printed MV 4)
+  -- face down (and forbids casting it face up), while a graveyard MV >= 3 permission forbids
+  -- casting it face down (and allows face up).
+  let testGyMvLe2Acr : CardDef :=
+    { name := "Lurrus Conduit ACR", manaCost := ManaCost.ofGeneric 2, types := #[.enchantment],
+      staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard
+        (.all #[.hasType .creature, .stat .manaValue .le (.const 2)]) false))] }
+  let testGyMvGe3Acr : CardDef :=
+    { name := "High MV Conduit ACR", manaCost := ManaCost.ofGeneric 2, types := #[.enchantment],
+      staticAbilities := #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard
+        (.stat .manaValue .ge (.const 3)) false))] }
+  let gLe0 := addToGraveyardAcr (addPermanent acrMain testGyMvLe2Acr ⟨0⟩ ⟨0⟩) ⟨0⟩ arnoDorian
+  let gyLeId := ((gLe0.player ⟨0⟩).graveyard[0]?).get!
+  let gLe1 := gLe0.addMana ⟨0⟩ .colorless 3
+  let leCantFront := !gLe1.canCastFrontFace ⟨0⟩ (gLe1.object! gyLeId)
+  let leCanMorph := gLe1.canCastMorphFaceDown ⟨0⟩ (gLe1.object! gyLeId)
+  let gLeStart := mustApply gLe1 ⟨0⟩ (.cast gyLeId)
+  let leDeclineErr := !(gLeStart.apply ⟨0⟩ (.announceAlternativeCast false)).isOk
+  let gLeCast := Idle.settle (mustApply (mustApply gLeStart ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let leHasWard := (gLeCast.permanentsOf ⟨0⟩).any (fun o => o.status.faceDown && o.status.faceDownWard)
+  let gGe0 := addToGraveyardAcr (addPermanent acrMain testGyMvGe3Acr ⟨0⟩ ⟨0⟩) ⟨0⟩ arnoDorian
+  let gyGeId := ((gGe0.player ⟨0⟩).graveyard[0]?).get!
+  let geCanFront := gGe0.canCastFrontFace ⟨0⟩ (gGe0.object! gyGeId)
+  let geCantMorph := !gGe0.canCastMorphFaceDown ⟨0⟩ (gGe0.object! gyGeId)
+  leCantFront && leCanMorph && leDeclineErr && leHasWard && geCanFront && geCantMorph
+
+#guard
+  -- CR 702.168b / 608.2g: Resolution cast from graveyard (`validateResolutionCast`,
+  -- `canDefaultCastCard`, and `executeResolutionCast`) allows casting a Disguise card face down
+  -- for {3} when `onlyExplicitPerm := false` and the filter permits creature spells, rejects when
+  -- `onlyExplicitPerm := true` with no explicit graveyard permission, and rejects when the filter
+  -- restricts to `.fromGraveyardArtifactInstantOrSorcery`.
+  let g0 := (addToGraveyardAcr acrMain ⟨0⟩ arnoDorian).addMana ⟨0⟩ .colorless 3
+  let gyId := ((g0.player ⟨0⟩).graveyard[0]?).get!
+  let openSpec : ResolutionCastSpec := {
+    eligible := #[gyId]
+    withoutPaying := false
+    onlyExplicitPerm := false
+    filter := .any
+    prompt := "may cast that card from your graveyard"
+  }
+  let explicitOnlySpec : ResolutionCastSpec := { openSpec with onlyExplicitPerm := true }
+  let openCanDefault := g0.canDefaultCastCard ⟨0⟩ openSpec gyId
+  let openValOk := (g0.validateResolutionCast ⟨0⟩ openSpec gyId).isOk
+  let gPrompt := g0.change (.pending (.resolutionChoice ⟨0⟩ (.castDuringResolution openSpec)))
+  let gCast := Idle.settle (mustApply (mustApply (mustApply gPrompt ⟨0⟩ (.cast gyId)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let fdWard := (gCast.permanentsOf ⟨0⟩).any (fun o => o.status.faceDown && o.status.faceDownWard)
+  let explicitCantDefault := !g0.canDefaultCastCard ⟨0⟩ explicitOnlySpec gyId
+  -- Artifact creature with Disguise cannot be cast face down under an artifact/instant/sorcery filter
+  let testArtDisguiseAcr : CardDef :=
+    { name := "Clockwork Spy ACR", manaCost := { symbols := #[.generic 2, .colored .blue, .colored .red] },
+      types := #[.artifact, .creature], power := some (.fixed 3), toughness := some (.fixed 3),
+      keywords := #[.disguise (CostSpec.ofMana (ManaCost.ofGeneric 2))] }
+  let gArt := (addToGraveyardAcr acrMain ⟨0⟩ testArtDisguiseAcr).addMana ⟨0⟩ .colorless 3
+  let artId := ((gArt.player ⟨0⟩).graveyard[0]?).get!
+  let artSpec : ResolutionCastSpec := {
+    eligible := #[artId]
+    withoutPaying := false
+    filter := .fromGraveyardArtifactInstantOrSorcery
+    prompt := "may cast an artifact, instant, or sorcery card from your graveyard"
+  }
+  let artCantDefaultFd := !gArt.canDefaultCastCard ⟨0⟩ artSpec artId
+  openCanDefault && openValOk && fdWard && explicitCantDefault && artCantDefaultFd
+
+#guard
+  -- CR 615.12 / 616.1: When Sokrates applies before a damage-redirection replacement under
+  -- Sunspine Lynx ("Damage can't be prevented"), the redirect still redirects the 6 combat
+  -- damage onto the permanent AND both players still draw 3 cards from `rep.drawHalfSpecs`.
+  let testRedirectorAcr : CardDef :=
+    { name := "Damage Redirector ACR", manaCost := ManaCost.ofGeneric 4,
+      types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 10),
+      staticAbilities := #[.replacement none (.redirectDamage (.player .you) .this)] }
+  let g0 := readyBfAcr (addPermanent (addPermanent (addPermanent (addPermanent acrMain
+    sokratesAthenianTeacher ⟨1⟩ ⟨1⟩) crawWurm ⟨0⟩ ⟨0⟩) sunspineLynx ⟨0⟩ ⟨0⟩) testRedirectorAcr ⟨1⟩ ⟨1⟩)
+  let sok := namedPermanent g0 "Sokrates, Athenian Teacher"
+  let wurm := namedPermanent g0 "Craw Wurm"
+  let redir := namedPermanent g0 "Damage Redirector ACR"
+  let g1 := mustApply (skipToPending g0 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[wurm.id] (defender := some ⟨1⟩))
+  let g2 := Idle.settle (mustApply (mustApply (mustApply g1 ⟨0⟩ .pass) ⟨1⟩ (.activate sok.id 0)) ⟨1⟩ (.target (.permanent wurm.id))) 40
+  let ridSok : ReplacementId := { kind := .preventCombatDamageToPlayerDrawHalf, object := some wurm.id, player := some ⟨1⟩, abilityIdx := 0 }
+  let ridRedir : ReplacementId := { kind := .redirectDamage, object := some redir.id }
+  let gOrd := { g2 with replacementOrder := #[ridSok, ridRedir] }
+  let gPost := skipTo gOrd .postcombatMain 40
+  (gPost.player ⟨1⟩).life == 20 &&
+    (gPost.object! redir.id).status.damage == 6 &&
+    (gPost.player ⟨0⟩).hand.size == 3 &&
+    (gPost.player ⟨1⟩).hand.size == 3
+
 end Mtg.Engine.AcrRulingTests.Part2

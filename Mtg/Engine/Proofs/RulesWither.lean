@@ -1167,8 +1167,8 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
     Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
-    Array.foldl_empty, hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false,
-    Bool.false_and]
+    applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Bool.false_or, Option.isSome_some,
+    Bool.and_false, Bool.false_and]
   apply withBatch_congr_wi
   intro cb ob q
   have hinf := hnoInf cb ob q

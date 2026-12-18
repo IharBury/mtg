@@ -1680,6 +1680,21 @@ def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bo
         g := g.logMsg s!"{pl.name} loses {lossAmt} life from {kindWord} ({finalLife} life)"
   return g
 
+/-- Execute Sokrates-style draw-half follow-up specs collected during damage replacement
+(CR 615.12 / 616.1: runs even when damage cannot be prevented or is subsequently redirected). -/
+def applyDrawHalfSpecs (g : Game)
+    (specs : Array (PlayerId × PlayerId × Nat × Option ObjectId)) : Game :=
+  specs.foldl (fun g (srcCtrl, dmgPlayer, halfAmt, drawSrcId?) =>
+    if halfAmt == 0 then g
+    else
+      let drawCause := EventCause.oneShotEffect none drawSrcId? (some srcCtrl)
+      let g := if g.stillInGame srcCtrl then g.draw srcCtrl halfAmt (cause := some drawCause) else g
+      if dmgPlayer != srcCtrl && g.stillInGame dmgPlayer then
+        g.draw dmgPlayer halfAmt (cause := some drawCause)
+      else g) g
+
+theorem applyDrawHalfSpecs_empty (g : Game) : g.applyDrawHalfSpecs #[] = g := rfl
+
 /-- Deal `n` damage to a player and log the resulting life total (CR 120). -/
 def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     (preventable := true) (source : Option GameObject := none)
@@ -1724,14 +1739,16 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       (deathtouch := srcHasDt) (combat := false) (unpreventable := !preventable)
       (source := some srcEvent) (sourceObj := source)
       (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
-    if suppressLifelink || rep.amount <= 0 || rep.prevented then g
-    else
-      let dmgCause :=
-        g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
-          (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
-      match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
-      | some c => g.gainLife c rep.amount.toNat (cause := some dmgCause)
-      | none => g
+    let g :=
+      if suppressLifelink || rep.amount <= 0 || rep.prevented then g
+      else
+        let dmgCause :=
+          g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+            (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
+        match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
+        | some c => g.gainLife c rep.amount.toNat (cause := some dmgCause)
+        | none => g
+    g.applyDrawHalfSpecs rep.drawHalfSpecs
   else
   let resolveSrcEvent (g : Game) : EventObject :=
     ((srcSnap.map g.refreshOrKeepDamageSnapshot)
@@ -1759,14 +1776,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
         g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
     else g) g
-  let g := rep.drawHalfSpecs.foldl (fun g (srcCtrl, dmgPlayer, halfAmt, drawSrcId?) =>
-    if halfAmt == 0 then g
-    else
-      let drawCause := EventCause.oneShotEffect none drawSrcId? (some srcCtrl)
-      let g := if g.stillInGame srcCtrl then g.draw srcCtrl halfAmt (cause := some drawCause) else g
-      if dmgPlayer != srcCtrl && g.stillInGame dmgPlayer then
-        g.draw dmgPlayer halfAmt (cause := some drawCause)
-      else g) g
+  let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
   let effSrc? : Option GameObject :=
     source.orElse (fun _ => g.damageSourceObjFromSnapshot? srcSnap)
   let applyDealBack (g : Game) : Game :=

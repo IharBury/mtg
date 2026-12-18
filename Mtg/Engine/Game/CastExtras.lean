@@ -249,6 +249,13 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       g.validateFrontFaceCast prop.caster prop.original rawFace
         (origPermOverride := effPerm)
         (excludeIdOverride := some prop.spellId)
+      if !prop.resolutionCast && prop.original.zone == .graveyard prop.original.owner &&
+          !GameEvent.castWithFlashback g.events prop.spellId &&
+          !GameEvent.castWithHarmonize g.events prop.spellId &&
+          prop.chosenAltCast.isNone &&
+          !(g.legalGraveyardCastOptions prop.caster prop.original rawFace
+            prop.hadFlashbackPerm prop.hadHarmonizePerm).contains .normalStatic then
+        throw s!"You may not cast {rawFace.name} face up from your graveyard"
     if let some maxMv := prop.maxCastManaValue? then
       let mv := g.objectManaValue spell
       if mv > maxMv then
@@ -315,14 +322,16 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     throw "That spell has no morph or disguise cost"
   if g.spellNameForbidden "" then
     throw "Nameless spells can't be cast"
-  if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original morphSpellFace then
+  let isDisguise := kwFace.disguiseCost?.isSome
+  if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original (morphCharacteristicFace isDisguise) then
     throw err
-  if !g.canPlayFaceDownFromOrigin prop.caster prop.original then
+  if !prop.allowFaceDown ||
+      !g.canPlayFaceDownFromOrigin prop.caster prop.original
+        (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) then
     throw "That card can't be cast face down from its current zone (CR 601.3 / 702.37b / 702.168b)"
   let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
     | checkCleanAltPermError g prop spell "Morph/disguise can be cast face down only when you could cast a creature spell (CR 702.37a–b / 702.168a–b)"
       return g
-  let isDisguise := kwFace.disguiseCost?.isSome
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := if isDisguise then #[.morph, .disguise] else #[.morph]))
   let spell' := (g.findObject? prop.spellId).getD spell
   let prop' : ProposedSpell :=
