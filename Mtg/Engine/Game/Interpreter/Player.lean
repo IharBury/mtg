@@ -2732,6 +2732,10 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (g.beginResolutionChoice chooser
           (.chooseOption (.numberRange lo hi s!"choose a number between {lo} and {hi}"))
           s!"{g.playerName chooser} chooses a number between {lo} and {hi}", none, #[])
+    | .nonbasicLandType =>
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.subtype CardSubtype.allNonbasicLandSubtypes true "choose a nonbasic land type"))
+        s!"{g.playerName chooser} chooses a nonbasic land type", none, #[])
 
 @[noinline] private def execPlayerCountersAndMisc (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (op : PlayerOp) (cause : EventCause) :
@@ -3054,7 +3058,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       if !g.stillInGame chooser then
         (g, some { objects := #[], succeeded := false }, #[])
       else
-        let cands := (resolveLiveObjects g env objsExpr).map (·.id)
+        let cands := (resolveLiveObjectsWithTargeting g env objsExpr).map (·.id)
         let (lo, hi) := evalInterpCountRange g env cntRange
         let linkSrc? := if linkToSource then ctx.sourceId else none
         if cands.size < lo then
@@ -3575,6 +3579,11 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, some { players := #[], succeeded := false }, #[])
     else
       (g, none, #[.ext (.eachPlayerMayDrawStep drawCount lifePerDrawer players 0 #[] 0 0 cause none)])
+  | .selectiveObliteration =>
+    let order := g.apnapOrder.filter g.stillInGame
+    if order.isEmpty then (g, none, #[])
+    else
+      (g, none, #[.ext (.selectiveObliterationStep order 0 #[] cause none)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

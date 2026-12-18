@@ -109,11 +109,13 @@ def isTurnFaceUp (ab : ActivatedAbility) : Bool :=
   ab.effect.body == .permanent (.turnFaceUp .this)
 
 /-- An equip ability (CR 702.6): attach to target creature you control,
-only as a sorcery. -/
+only as a sorcery. Reconfigure abilities carry `.reconfigureAttach` /
+`.reconfigureUnattach` and are NOT equip abilities (CR 702.151). -/
 def isEquip (ab : ActivatedAbility) : Bool :=
   match ab.tag? with
   | some (.equip _) => true
-  | _ =>
+  | some _ => false
+  | none =>
     ab.effect.body == .permanent (.attach .this (.target 0)) &&
       ab.timing == .sorcery && !ab.isModal &&
       match ab.effect.targetSpec.slots[0]? with
@@ -122,6 +124,10 @@ def isEquip (ab : ActivatedAbility) : Bool :=
         | .object .battlefield (.all ps) => ps.any (· == .controlledBy .you)
         | _ => false
       | none => false
+
+/-- A reconfigure attach or unattach ability (CR 702.151a). -/
+def isReconfigure (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .reconfigureAttach || ab.tag? == some .reconfigureUnattach
 
 /-- Creature subtype restriction on an Equip `<Subtype>` ability, if any (CR 702.6c). -/
 def equipSubtype? (ab : ActivatedAbility) : Option CardSubtype :=

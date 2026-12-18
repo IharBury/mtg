@@ -253,6 +253,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .levelUp c => .levelUp (tr.mapCostSpec c)
   | .scavenge c => .scavenge (tr.mapCostSpec c)
   | .offspring c => .offspring (tr.mapCostSpec c)
+  | .reconfigure c => .reconfigure (tr.mapCostSpec c)
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
@@ -441,6 +442,8 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .host => .host
   | .equipmentSwap => .equipmentSwap
   | .libraryNinjutsu => .libraryNinjutsu
+  | .reconfigureAttach => .reconfigureAttach
+  | .reconfigureUnattach => .reconfigureUnattach
 
 def mapActivationCostReduction (tr : AstTransform)
     (r : ActivationCostReduction) : ActivationCostReduction :=
@@ -452,6 +455,7 @@ def mapCdaSpec (tr : AstTransform) : CdaSpec → CdaSpec
   | .setPT p? t? => .setPT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
   | .setTypes m => .setTypes m
   | .allCreatureTypes => .allCreatureTypes
+  | .allNonbasicLandTypes => .allNonbasicLandTypes
   | .setColors cs => .setColors cs
   | .allCardNames => .allCardNames
 
@@ -511,10 +515,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos
   | .castAsThoughFlash w p ts nth no ec? =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no (ec?.map tr.mapCostSpec)
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
@@ -659,7 +663,7 @@ def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
 def mapCostModification (tr : AstTransform) : CostModification → CostModification
   | .reduceGeneric v => .reduceGeneric (tr.expr.mapValueExpr v)
   | .reduceGenericMin v m => .reduceGenericMin (tr.expr.mapValueExpr v) m
-  | .reduceMana m => .reduceMana m
+  | .reduceMana m co => .reduceMana m co
   | .reduceColorOrGeneric c v => .reduceColorOrGeneric c (tr.expr.mapValueExpr v)
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
@@ -870,6 +874,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
     .spellEntersWithCounters (tr.expr.mapObjectExpr s) cs (cnt?.map tr.expr.mapValueExpr)
   | .changeRoomDoor o m => .changeRoomDoor (tr.expr.mapObjectExpr o) m
   | .revealAndMayTurnFaceUp o cco => .revealAndMayTurnFaceUp (tr.expr.mapObjectExpr o) cco
+  | .removeAllCountersFromTarget slot => .removeAllCountersFromTarget slot
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
@@ -954,6 +959,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .player => .player
   | .opponentAtRandom p => .opponentAtRandom (tr.expr.mapPlayerPred p)
   | .numberRange lo hi => .numberRange lo hi
+  | .nonbasicLandType => .nonbasicLandType
 
 def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
@@ -1039,6 +1045,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachPlayerMayDrawThenGainLife dc life => .eachPlayerMayDrawThenGainLife dc life
   | .exileAndCloakPile objs topCnt et =>
     .exileAndCloakPile (tr.expr.mapObjectExpr objs) (tr.expr.mapValueExpr topCnt) et
+  | .selectiveObliteration => .selectiveObliteration
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1064,6 +1071,8 @@ def mapStackOp (tr : AstTransform) : StackOp → StackOp
   | .demonstrateCopy o => .demonstrateCopy (tr.expr.mapObjectExpr o)
   | .createNamedCopyAndMayCast opts ar fc mc => .createNamedCopyAndMayCast opts ar fc mc
   | .copySagaChapter o ch => .copySagaChapter (tr.expr.mapObjectExpr o) ch
+  | .copyAllSpellsThenOtherAbilities => .copyAllSpellsThenOtherAbilities
+  | .temptingOfferCopySpell o => .temptingOfferCopySpell (tr.expr.mapObjectExpr o)
 
 def mapForEachSpec (tr : AstTransform) : ForEachSpec → ForEachSpec
   | .eachPlayer pf sim => .eachPlayer (tr.expr.mapPlayerFilter pf) sim
@@ -1096,6 +1105,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .extraDrawOnConnive (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectFilter sc) n
   | .modifyCountersPut sc k? byP? add mult effOnly div inclP =>
     .modifyCountersPut (tr.expr.mapObjectFilter sc) k? (byP?.map tr.expr.mapPlayerFilter) add mult effOnly div inclP
+  | .modifyPlayerCounters w k? add mult =>
+    .modifyPlayerCounters (tr.expr.mapPlayerFilter w) k? add mult
   | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
       (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco
@@ -1266,6 +1277,7 @@ def mapCreateOp (tr : AstTransform) (op : CreateOp) : CreateOp :=
   | .multiTokens who counts specs mods =>
     .multiTokens (tr.expr.mapPlayerExpr who) (counts.map tr.expr.mapValueExpr)
       (specs.attach.map fun ⟨s, _⟩ => mapTokenSpec tr s) (tr.mapEnterMods mods)
+  | .benthicAnomalyCopy => .benthicAnomalyCopy
 termination_by sizeOf op
 
 def mapDelayedTriggerSpec (tr : AstTransform)

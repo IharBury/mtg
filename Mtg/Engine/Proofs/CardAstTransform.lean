@@ -676,6 +676,7 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
     have : sizeOf s < sizeOf (CreateOp.multiTokens who counts specs mods) := by
       have := Array.sizeOf_lt_of_mem hs; simp only [CreateOp.multiTokens.sizeOf_spec]; omega
     exact id_mapTokenSpec s
+  | .benthicAnomalyCopy => unfold mapCreateOp; rfl
 termination_by sizeOf op
 
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :

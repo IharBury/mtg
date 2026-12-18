@@ -230,6 +230,18 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
           hybs.set j (lo, hi, cnt + 1) hj
         | none => hybs.push (lo, hi, 1)
       parseManaCostLoop syms (idx + 1) fixed hfixed hybs' tbs gen (minU + 1)
+    | .colorlessHybrid c =>
+      let ia := manaTypeIdx (.colored c)
+      let lo := ia
+      let hi := 5
+      let hybs' :=
+        match hfind : hybs.findIdx? (fun (x, y, _) => x == lo && y == hi) with
+        | some j =>
+          have hj : j < hybs.size := (Array.findIdx?_eq_some_iff_getElem.mp hfind).1
+          let (_, _, cnt) := hybs[j]'hj
+          hybs.set j (lo, hi, cnt + 1) hj
+        | none => hybs.push (lo, hi, 1)
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs' tbs gen (minU + 1)
     | .twobrid c =>
       let ic := manaTypeIdx (.colored c)
       let tbs' :=
@@ -276,6 +288,18 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
       have hpair : min (manaTypeIdx (.colored a)) (manaTypeIdx (.colored b)) < 6 ∧
           max (manaTypeIdx (.colored a)) (manaTypeIdx (.colored b)) < 6 :=
         ⟨Nat.lt_of_le_of_lt (Nat.min_le_left _ _) ha, Nat.max_lt.mpr ⟨ha, hb⟩⟩
+      split at hm
+      · rcases Array.mem_or_eq_of_mem_set hm with h1 | rfl
+        · exact hhybs hmem h1
+        · exact hpair
+      · rcases Array.mem_push.mp hm with h1 | rfl
+        · exact hhybs hmem h1
+        · exact hpair
+    | colorlessHybrid c =>
+      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) _ htbs
+      intro hmem hm
+      have ha : manaTypeIdx (.colored c) < 6 := manaTypeIdx_lt_six _
+      have hpair : manaTypeIdx (.colored c) < 6 ∧ (5 : Nat) < 6 := ⟨ha, by decide⟩
       split at hm
       · rcases Array.mem_or_eq_of_mem_set hm with h1 | rfl
         · exact hhybs hmem h1

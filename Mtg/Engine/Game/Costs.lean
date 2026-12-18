@@ -139,6 +139,7 @@ structure SpellCostMods where
   increase : Nat := 0
   reduction : Nat := 0
   manaReds : Array ManaCost := #[]
+  coloredOnlyManaReds : Array ManaCost := #[]
   freeSelf : Bool := false
   omnipresent : Bool := false
 
@@ -146,26 +147,27 @@ structure SpellCostMods where
 reductions over a spell's static abilities (including expanded keyword static abilities such as
 CR 702.125a Undaunted and CR 702.41a Affinity). -/
 def foldSelfSpellCostMods (g : Game) (selfEnv : EvalEnv)
-    (statics : Array StaticAbility) : Nat × Nat × Array ManaCost :=
-  statics.foldl (fun (inc, red, mreds) ab =>
+    (statics : Array StaticAbility) : Nat × Nat × Array ManaCost × Array ManaCost :=
+  statics.foldl (fun (inc, red, mreds, cmreds) ab =>
     match ab with
     | .costModifier cond? .thisSpell mod =>
       if !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv) then
         match mod with
         | .increaseGeneric amt =>
-          if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red, mreds) else (inc, red, mreds)
+          if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red, mreds, cmreds) else (inc, red, mreds, cmreds)
         | .reduceGeneric amt | .reduceGenericMin amt _ =>
-          if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds) else (inc, red, mreds)
-        | .reduceMana mc => (inc, red, mreds.push mc)
+          if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds, cmreds) else (inc, red, mreds, cmreds)
+        | .reduceMana mc false => (inc, red, mreds.push mc, cmreds)
+        | .reduceMana mc true => (inc, red, mreds, cmreds.push mc)
         | .reduceColorOrGeneric col amt =>
           if !amt.mentionsTarget then
             let n := (EvalExpr.evalValue g selfEnv amt).toNat
-            if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) })
-            else (inc, red, mreds)
-          else (inc, red, mreds)
-        | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
-      else (inc, red, mreds)
-    | _ => (inc, red, mreds)) (0, 0, (#[] : Array ManaCost))
+            if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds)
+            else (inc, red, mreds, cmreds)
+          else (inc, red, mreds, cmreds)
+        | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds)
+      else (inc, red, mreds, cmreds)
+    | _ => (inc, red, mreds, cmreds)) (0, 0, (#[] : Array ManaCost), (#[] : Array ManaCost))
 
 /-- Evaluate pre-target generic cost increases, reductions, self-free alternative cost,
 and hand Omnipresence in a single pass over the spell, `g.battlefield`, and
@@ -203,15 +205,15 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
           !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv)
         | _ => false
   let faceStatics := baseFaceStatics ++ (KeywordAbility.expandAll faceKws).staticAbilities
-  let (selfInc, selfRed, selfManaReds) := foldSelfSpellCostMods g selfEnv faceStatics
+  let (selfInc, selfRed, selfManaReds, selfColOnlyReds) := foldSelfSpellCostMods g selfEnv faceStatics
   let peerObjs := g.battlefield ++ g.zoneObjects .command
-  let (peerInc, peerRed, peerManaReds, omnipresent) :=
-    peerObjs.foldl (fun (inc, red, mreds, omni) o =>
+  let (peerInc, peerRed, peerManaReds, peerColOnlyReds, omnipresent) :=
+    peerObjs.foldl (fun (inc, red, mreds, cmreds, omni) o =>
       let srcCtrl := (g.controllerOf o).getD o.owner
       let inGame := g.stillInGame srcCtrl
       let isBfOrEmblem := o.isOnBattlefield || (g.baseCard o).types.isEmpty
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-      (g.staticAbilities o).foldl (fun (inc, red, mreds, omni) ab =>
+      (g.staticAbilities o).foldl (fun (inc, red, mreds, cmreds, omni) ab =>
         match ab with
         | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _) mod =>
           if inGame && activeZones.contains o.zone.kind &&
@@ -224,20 +226,21 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
               EvalExpr.evalObjectPred g env spellView spellPred then
             match mod with
             | .increaseGeneric amt =>
-              if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds, omni)
-              else (inc, red, mreds, omni)
+              if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds, cmreds, omni)
+              else (inc, red, mreds, cmreds, omni)
             | .reduceGeneric amt | .reduceGenericMin amt _ =>
-              if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds, omni)
-              else (inc, red, mreds, omni)
-            | .reduceMana mc => (inc, red, mreds.push mc, omni)
+              if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds, cmreds, omni)
+              else (inc, red, mreds, cmreds, omni)
+            | .reduceMana mc false => (inc, red, mreds.push mc, cmreds, omni)
+            | .reduceMana mc true => (inc, red, mreds, cmreds.push mc, omni)
             | .reduceColorOrGeneric col amt =>
               if !amt.mentionsTarget then
                 let n := (EvalExpr.evalValue g env amt).toNat
-                if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, omni)
-                else (inc, red, mreds, omni)
-              else (inc, red, mreds, omni)
-            | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, omni)
-          else (inc, red, mreds, omni)
+                if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds, omni)
+                else (inc, red, mreds, cmreds, omni)
+              else (inc, red, mreds, cmreds, omni)
+            | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds, omni)
+          else (inc, red, mreds, cmreds, omni)
         | _ =>
           if checkOmnipresent && !omni && isBfOrEmblem then
             let matched := ab.anyRule fun cond? r =>
@@ -248,21 +251,29 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
                   cond?.all (EvalExpr.evalCondition g env) &&
                   EvalExpr.evalObjectPred g env spellView pred
               | _ => false
-            (inc, red, mreds, matched)
-          else (inc, red, mreds, omni)) (inc, red, mreds, omni)) (0, 0, (#[] : Array ManaCost), false)
+            (inc, red, mreds, cmreds, matched)
+          else (inc, red, mreds, cmreds, omni)) (inc, red, mreds, cmreds, omni)) (0, 0, (#[] : Array ManaCost), (#[] : Array ManaCost), false)
   { increase := selfInc + peerInc
     reduction := selfRed + peerRed
     manaReds := selfManaReds ++ peerManaReds
+    coloredOnlyManaReds := selfColOnlyReds ++ peerColOnlyReds
     freeSelf
     omnipresent }
 
-/-- Generic cost reduction from temporary this-turn type/supertype spell discounts. -/
+/-- Generic cost reduction from temporary this-turn type/supertype and next-spell discounts. -/
 def thisTurnSpellCostReduction (g : Game) (caster : PlayerId)
-    (faceTypes : Array CardType) (faceSups : Array Supertype) : Nat :=
+    (faceTypes : Array CardType) (faceSups : Array Supertype)
+    (card? : Option GameObject := none) : Nat :=
   ((g.typeSpellCostLessThisTurn caster).foldl (fun acc (ty, n) =>
     if faceTypes.contains ty then acc + n else acc) 0) +
   ((g.supertypeSpellCostLessThisTurn caster).foldl (fun acc (s, n) =>
-    if faceSups.contains s then acc + n else acc) 0)
+    if faceSups.contains s then acc + n else acc) 0) +
+  ((g.nextSpellCostLessThisTurn caster).foldl (fun acc (pred, n) =>
+    let ok :=
+      match pred with
+      | .anyObject => true
+      | _ => card?.any (fun c => EvalExpr.evalObjectPred g { controller := caster } (.live c) pred)
+    if ok then acc + n else acc) 0)
 
 /-- Apply cost reductions to `start` (CR 118.7 / 601.2f). Increases such as
 kicker must already be included in `start`. -/
@@ -277,8 +288,9 @@ def applyCastCostReductions (g : Game) (card : GameObject) (face : CardDef)
     | some x => start.substituteX x
   let mods := evalSpellCostMods g cardForCaster face caster
   let (faceTypes, faceSups, _) := g.faceCdaCharacteristics cardForCaster face
-  let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) start
-  afterManaReds.reduceGeneric (mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups)
+  let afterColOnly := mods.coloredOnlyManaReds.foldl (fun acc r => acc.reduceColoredOnly r) start
+  let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
+  afterManaReds.reduceGeneric (mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some cardForCaster))
 
 /-- Mana to pay for `face` after alternative costs and pre-target reductions
 (CR 118.7 / 118.9a,c / 601.2f). `withoutManaCost` and a reduction that removes
@@ -367,7 +379,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let tax := mods.increase + permExtra + cmdTax + g.spellCostIncreaseByRule caster
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let permRed := (effPerm.map (·.reduceGenericCost)).getD 0
-  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups + permRed + extraGenericReduction
+  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some cardForCaster) + permRed + extraGenericReduction
   let usePermFree :=
     effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
       !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt)
@@ -394,7 +406,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     match card.chosenX with
     | none => withIncrease
     | some x => withIncrease.substituteX x
-  let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) withX
+  let afterColOnly := mods.coloredOnlyManaReds.foldl (fun acc r => acc.reduceColoredOnly r) withX
+  let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
   let reduced := afterManaReds.reduceGeneric totalRed
   let cost := if hasAnyMana then reduced.asAnyMana else reduced
   let hasPlayableAlt := usedAltCost || freeRG || omnipresent || freeSelf
@@ -426,7 +439,7 @@ def unlockDoorCostMods (g : Game) (p : PlayerId) : Nat × Nat × Array ManaCost 
             | .increaseGeneric amt => (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds)
             | .reduceGeneric amt | .reduceGenericMin amt _ =>
               (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds)
-            | .reduceMana mc => (inc, red, mreds.push mc)
+            | .reduceMana mc _ => (inc, red, mreds.push mc)
             | .reduceColorOrGeneric col amt =>
               let n := (EvalExpr.evalValue g env amt).toNat
               if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) })

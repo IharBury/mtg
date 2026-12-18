@@ -559,6 +559,7 @@ inductive ReplacementEffectKind where
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
+  | asEntersChoosePlayer (player : PlayerId) -- 614.12 (Sawhorn Nemesis: "As ~ enters, choose a player.")
   | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
 deriving DecidableEq, Inhabited, BEq
 

@@ -320,10 +320,14 @@ open Mtg.Engine.OracleNorm
       return some #[.ruleModifying cond? (.player (.protectionFrom .you q))]
 
   -- Spell cost modifiers: `"<pred> spells you cast / your opponents cast cost {N} less/more to cast[ for each ... | , where X is ...][ and can't be countered]"`
-  let (bCostSl, alsoCantBeCountered) : LowerSlice × Bool :=
+  let (bCostSl0, alsoCantBeCountered) : LowerSlice × Bool :=
     match bSl.dropSuffixLow? " and can't be countered" with
     | some pre => (LowerSlice.of pre, true)
     | none => (bSl, false)
+  let (bCostSl, coloredOnly) : LowerSlice × Bool :=
+    match bCostSl0.dropSuffixLow? ". this effect reduces only the amount of colored mana you pay" with
+    | some pre => (LowerSlice.of pre, true)
+    | none => (bCostSl0, false)
   if let some (subjPart, costPart) := (bCostSl.splitFirstLow? " cost " false).orElse
       (fun _ => bCostSl.splitFirstLow? " costs " false) then
     let cLow := lower costPart
@@ -351,7 +355,7 @@ open Mtg.Engine.OracleNorm
           if let some mcStr := dropSuffixCI? costPart " less to cast" then
             if let some mc := parseManaCost? mcStr.trimAscii.copy then
               if mc.symbols.any (fun | .generic _ => false | _ => true) then
-                return some (.reduceMana mc)
+                return some (.reduceMana mc coloredOnly)
         return (firstGenericBraceNat? costPart).map fun n =>
           if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
       if let some cm := cm? then
@@ -377,6 +381,8 @@ open Mtg.Engine.OracleNorm
         let sSl := LowerSlice.of subjMain
         let (caster?, predStr?, trailingPred?) : Option PlayerFilter × Option String × Option ObjectPred :=
           if sSl.low == "spells you cast" then (some .you, some "", none)
+          else if sSl.low == "spells of the chosen type you cast" then
+            (some .you, some "", some (.hasSubtype .chosenOnSource))
           else if sSl.low == "spells your opponents cast" then (some .opponent, some "", none)
           else if let some thatRest := sSl.dropPrefixLow? "each spell you cast that's " then
             let cleanedRest := ((dropPrefixCI? thatRest "an ").orElse fun _ => dropPrefixCI? thatRest "a ") |>.getD thatRest

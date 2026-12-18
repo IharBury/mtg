@@ -1140,6 +1140,27 @@ def deathtouchDealtSinceLastSba (g : Game) (id : ObjectId) : Bool := Id.run do
     | _ => pure ()
   return false
 
+/-- True when `id` was dealt a positive amount of damage by a source with
+deathtouch since the last SBA check strictly prior to simultaneous batch `bid`
+(CR 120.10 / 510.2 / 702.2c / 704.5h). -/
+def deathtouchDealtSinceLastSbaBeforeBatch (g : Game) (id : ObjectId) (bid : BatchId) : Bool := Id.run do
+  for h : rev in [0:g.events.size] do
+    have hrev : rev < g.events.size := h.upper
+    let i := g.events.size - 1 - rev
+    let ev := g.events[i]'(by omega)
+    match ev.change with
+    | .engine .sbaChecked => return false
+    | .rules (.damage (.dealt pkts)) =>
+      if ev.batch != some bid then
+        if pkts.any (fun pkt =>
+            pkt.amount > 0 && pkt.source.hasDeathtouch &&
+              match pkt.recipient with
+              | .permanent c | .battle c => c.id == some id
+              | _ => false) then
+          return true
+    | _ => pure ()
+  return false
+
 /-- How many times an activated ability of `id` has been activated this turn (CR 602.5b). -/
 def activationsThisTurn (g : Game) (id : ObjectId) : Nat :=
   let (lo, hi) := g.turnEventRange g.turnNumber

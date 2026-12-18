@@ -181,7 +181,20 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
               some .any
             else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
               match parsePlayerFilter? pPart, parseNounPhrase oPart with
-              | some pf, some np => some (.playerOrObject pf np.filter)
+              | some pf, some np =>
+                let bindAnaphora : ObjectPred → ObjectPred
+                  | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+                  | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+                  | .all ps =>
+                    .all (ps.map fun
+                      | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+                      | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+                      | other => other)
+                  | other => other
+                let objFilter :=
+                  if pf != .thatPlayer then { np.filter with pred := bindAnaphora np.filter.pred }
+                  else np.filter
+                some (.playerOrObject pf objFilter)
               | _, _ => none
             else if let some pf := parsePlayerFilter? toStr then some (.player pf)
             else if let some np := parseNounPhrase toStr then some (.object np.filter)
@@ -264,7 +277,8 @@ def parseDelayedTriggerClause?
         }), false, ctx)
   if let some bodyYourNextEnd := (sl0.dropPrefixLow? "at the beginning of your next end step, ").orElse
       (fun _ => sl0.dropSuffixLow? " at the beginning of your next end step") then
-    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    let keepTrig := ctx.isTrigger && !ctx.isSelfTrigger && ctx.lastSubject?.isNone && ctx.lastActionVar?.isNone
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := keepTrig, isSelfTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
     if let some (effBody, _, subCtx') := parseSubClause subCtx bodyYourNextEnd then
       let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
       return some (.installEffect (.createDelayedTrigger {

@@ -741,6 +741,10 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{isVerb} the chosen type"], [])
   | .loseAllLandTypes =>
     ([s!"{loseVerb} all land types"], [])
+  | .addAllBasicLandTypes =>
+    ([s!"{isVerb} every basic land type in addition to their other types"], [])
+  | .addAllLandTypes =>
+    ([s!"{isVerb} every land type in addition to their other types"], [])
   | .modifyTypes tm =>
     if tm.removeAllCreatureTypes && tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty then
       ([s!"{loseVerb} all creature types"], [])

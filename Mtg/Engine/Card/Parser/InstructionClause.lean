@@ -459,8 +459,16 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (actStr, unlessTail) := sl0.splitFirstLow? " unless " then
-    -- Tresserhorn's Lord: `"<act> unless you <compound cost>"` (including `have target opponent draw ...`)
+    -- Tresserhorn's Lord / Satya, Aetherflux Genius: `"<act> unless you <compound cost>"`
     if let some costStr := dropPrefixCI? unlessTail "you " then
+      if let some valStr := dropPrefixCI? (cleanClause costStr) "pay an amount of {e} equal to " then
+        if let some (act, b1, ctx1) := parseSub ctx actStr then
+          let subjCtx :=
+            match act with
+            | .moveZone obj .. => if obj != .this then { ctx1 with lastSubject? := some obj } else ctx1
+            | _ => ctx1
+          if let some v := parseValueWithCtx subjCtx valStr then
+            return some (.unlessPays .you (CostSpec.ofItem (.payPlayerCounters (.count v) .energy)) act, b1, ctx1)
       let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
       if let some cost0 := parseCostSpec costNorm then
         if let some (act, b1, ctx1) := parseSub ctx actStr then

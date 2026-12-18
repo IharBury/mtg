@@ -340,7 +340,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       controller := some prop.caster }
   let isStaticGyCast :=
     !prop.resolutionCast &&
-      prop.original.zone == .graveyard prop.caster &&
+      (match prop.original.zone with | .graveyard _ => true | _ => false) &&
       prop.original.owner == prop.caster &&
       (g.allPlayPermissionsFor prop.caster preSpell).isEmpty
   let (effMorphPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands) :=

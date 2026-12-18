@@ -2390,6 +2390,153 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
                 s!"{g.playerName p} may draw {drawCount} card(s)"
               let stack' := stack.push (.ext (.eachPlayerMayDrawStep drawCount lifePerDrawer players idx drawers 0 0 cause none))
               (g1, { ctx, queue, pc, stack := stack' })
+  | .selectiveObliterationStep order idx chosen cause delivered? =>
+    let chosen' :=
+      match delivered? with
+      | some col =>
+        if idx > 0 then
+          match order[idx - 1]? with
+          | some prevP => chosen.push (prevP, col)
+          | none => chosen
+        else chosen
+      | none => chosen
+    let nextLiving? : Option (Nat × PlayerId) := Id.run do
+      for k in [idx : order.size] do
+        if let some pid := order[k]? then
+          if g.stillInGame pid then
+            return some (k, pid)
+      return none
+    match nextLiving? with
+    | some (k, nextP) =>
+      let g1 := g.beginResolutionChoice nextP
+        (.chooseOption (.color 0 none "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"))
+        s!"{g.playerName nextP} chooses a color"
+      let stack' := stack.push (.ext (.selectiveObliterationStep order (k + 1) chosen' cause none))
+      (g1, { ctx, queue, pc, stack := stack' })
+    | none =>
+      let toExile : Array ObjectId :=
+        g.battlefield.filterMap fun o =>
+          let cols := g.colors o
+          let keep :=
+            cols.isColorless ||
+              match chosen'.find? (fun (pid, _) => g.controlledBy o pid) with
+              | some (_, c) => cols == ColorSet.singleton c
+              | none => false
+          if keep then none else some o.id
+      if toExile.isEmpty then
+        (g, { ctx, queue, pc, stack })
+      else
+        let env := interpEnv g ctx
+        let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+          execMoveLoopStep g env ctx toExile .exile .exile {} cause
+        (g1, { ctx, queue, pc, stack := stack ++ cs })
+  | .benthicAnomalyStep opps idx picked pickingTemplate cause chosen? =>
+    let createAnomalyCopy (g : Game) (allPicked : Array ObjectId) (templateId : ObjectId) : Game :=
+      let livePicked := allPicked.filterMap fun oid => (g.findObject? oid).filter (·.isOnBattlefield)
+      let sumP : Int := livePicked.foldl (fun acc o => acc + g.power o) 0
+      let sumT : Int := livePicked.foldl (fun acc o => acc + g.toughness o) 0
+      let copyMods : Array CopyModification := #[
+        .setBasePT sumP sumT,
+        .setTypes #[.creature],
+        .replaceCreatureSubtypes #[.eldrazi],
+        .setColors ColorSet.empty
+      ]
+      match g.resolveCopyTokenForObject? templateId copyMods with
+      | some printed => (g.createToken ctx.controller printed (cause := some cause)).1
+      | none => g
+    if pickingTemplate then
+      match chosen?.bind (·[0]?) with
+      | some tid => (createAnomalyCopy g picked tid, { ctx, queue, pc, stack })
+      | none =>
+        match picked[0]? with
+        | some tid => (createAnomalyCopy g picked tid, { ctx, queue, pc, stack })
+        | none => (g, { ctx, queue, pc, stack })
+    else
+      let picked' :=
+        match chosen?.bind (·[0]?) with
+        | some cid => if picked.contains cid then picked else picked.push cid
+        | none => picked
+      let rec advanceOpps (k : Nat) (acc : Array ObjectId) : Sum (Nat × PlayerId × Array ObjectId × Array ObjectId) (Array ObjectId) :=
+        if hk : k < opps.size then
+          let opp := opps[k]'hk
+          if g.stillInGame opp then
+            let cands := (g.creaturesControlledBy opp).map (·.id)
+            if cands.isEmpty then
+              advanceOpps (k + 1) acc
+            else if h1 : cands.size = 1 then
+              let cid := cands[0]'(by omega)
+              advanceOpps (k + 1) (if acc.contains cid then acc else acc.push cid)
+            else
+              Sum.inl (k, opp, cands, acc)
+          else advanceOpps (k + 1) acc
+        else Sum.inr acc
+      termination_by opps.size - k
+      match advanceOpps idx picked' with
+      | Sum.inl (k, opp, cands, acc) =>
+        let g1 := g.beginResolutionChoice ctx.controller
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"choose a creature {g.playerName opp} controls"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName ctx.controller} chooses a creature {g.playerName opp} controls"
+        let stack' := stack.push (.ext (.benthicAnomalyStep opps (k + 1) acc false cause none))
+        (g1, { ctx, queue, pc, stack := stack' })
+      | Sum.inr allPicked =>
+        if allPicked.isEmpty || !g.stillInGame ctx.controller then
+          (g, { ctx, queue, pc, stack })
+        else if h1 : allPicked.size = 1 then
+          (createAnomalyCopy g allPicked (allPicked[0]'(by omega)), { ctx, queue, pc, stack })
+        else
+          let g1 := g.beginResolutionChoice ctx.controller
+            (.chooseObjects {
+              candidates := allPicked
+              prompt := "choose one of the chosen creatures to copy"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName ctx.controller} chooses which creature to copy"
+          let stack' := stack.push (.ext (.benthicAnomalyStep opps opps.size allPicked true cause none))
+          (g1, { ctx, queue, pc, stack := stack' })
+  | .temptingOfferCopySpellStep spellId opps idx accepted cause answer? =>
+    match (g.findObject? spellId).filter (·.zone == .stack) with
+    | none => (g, { ctx, queue, pc, stack })
+    | some spell =>
+      match answer? with
+      | some ans =>
+        let (g1, acc') :=
+          match opps[idx]? with
+          | some opp =>
+            if ans && g.stillInGame opp then
+              (copySingleStackOrCard g opp spell 1 true cause, accepted + 1)
+            else (g, accepted)
+          | none => (g, accepted)
+        let stack' := stack.push (.ext (.temptingOfferCopySpellStep spellId opps (idx + 1) acc' cause none))
+        (g1, { ctx, queue, pc, stack := stack' })
+      | none =>
+        let nextOpp? : Option (Nat × PlayerId) := Id.run do
+          for k in [idx : opps.size] do
+            if let some opp := opps[k]? then
+              if g.stillInGame opp then
+                return some (k, opp)
+          return none
+        match nextOpp? with
+        | some (k, opp) =>
+          let g1 := g.beginResolutionChoice opp
+            (.chooseBool s!"copy {g.name spell} (tempting offer), or decline"
+              (defaultAns := .decline) (kind := .interp))
+            s!"{g.playerName opp} may copy {g.name spell}"
+          let stack' := stack.push (.ext (.temptingOfferCopySpellStep spellId opps k accepted cause none))
+          (g1, { ctx, queue, pc, stack := stack' })
+        | none =>
+          let totalCopies := 1 + accepted
+          let g1 := copySingleStackOrCard g ctx.controller spell totalCopies true cause
+          (g1, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

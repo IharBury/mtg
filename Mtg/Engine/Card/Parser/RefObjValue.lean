@@ -286,6 +286,11 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if l == "the number of creatures in that band" || l == "for each creature in that band" ||
       l == "the number of the other creatures in that band" then
     return some (.aggregate .count .one .triggerBand)
+  if l == "that excess damage" then
+    if ctx.isTrigger && ctx.lastActionVar?.isNone then
+      return some (.excessDamageDealtThisTurn .triggerSubject)
+    else
+      return some (.stepMetric .excessDamage (ctx.lastActionVar?.getD ⟨0⟩))
   if l == "the result" then
     return some (.stepMetric .dieResult (ctx.lastActionVar?.getD ⟨0⟩))
   if l == "twice its power" || l == "twice that creature's power" then

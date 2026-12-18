@@ -149,7 +149,7 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
     ({} : ExprTransform).mapObjectHistoryPred h = h := by
   match h with
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
-  | .wasDealtDamageByThisThisTurn
+  | .wasDealtExcessDamageThisTurn | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand
@@ -193,6 +193,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .hasType _ | .hasSupertype _ | .colorCount _ _ | .cardTypeCount _ _ | .named _ | .hasKeyword _
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
+  | .hasNonbasicLandType | .couldBeTargetedByTriggerSpell _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
   | .manaCostOneOf _ | .hasSubtypeOnBuddyList => unfold mapObjectPred; rfl
   | .adjacentTo r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]

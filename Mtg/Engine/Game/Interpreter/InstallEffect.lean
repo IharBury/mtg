@@ -236,6 +236,14 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     g.createEffect (.layered (.objects #[o.id])
       (.types .addDedup #[] CardSubtype.allCreatureSubtypes #[]) dur)
       (cause := some cause)
+  | .addAllBasicLandTypes =>
+    g.createEffect (.layered (.objects #[o.id])
+      (.types .addDedup #[] CardSubtype.basicLandSubtypes #[]) dur)
+      (cause := some cause)
+  | .addAllLandTypes =>
+    g.createEffect (.layered (.objects #[o.id])
+      (.types .addDedup #[] CardSubtype.allLandSubtypes #[]) dur)
+      (cause := some cause)
   | .addChosenCreatureType =>
     match (ctx.sourceId.bind g.findObject?).bind (·.status.chosenCreatureType) with
     | some sub =>
@@ -485,7 +493,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     applyContinuousModPT g env o dur mod cause
   | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
-  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
+  | .modifyTypes .. | .addAllCreatureTypes | .addAllBasicLandTypes | .addAllLandTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
   | .setCreatureTypeFromStep sv =>
     match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
@@ -900,15 +908,21 @@ termination_by p => sizeOf p
         (g.createEffect (.gameRule (.cantTransform o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} can't transform") g
     | _ => g
-  | .costMod target mod _ =>
+  | .costMod target mod nextOnly =>
     match target, mod with
     | .spells who pred _ _ _, .reduceGeneric amtExpr =>
       let n := (EvalExpr.evalValue g env amtExpr).toNat
       let pids := EvalExpr.evalPlayerFilter g env who
-      match pred with
-      | .hasType ty => pids.foldl (fun g p => g.grantTypeCostLessThisTurn p ty n) g
-      | .hasSupertype sup => pids.foldl (fun g p => g.grantSupertypeCostLessThisTurn p sup n) g
-      | _ => g
+      if nextOnly then
+        if n == 0 then g
+        else
+          pids.foldl (fun g p =>
+            g.createEffect (.playerRule p (.nextSpellCostLess pred n) dur) (cause := some cause)) g
+      else
+        match pred with
+        | .hasType ty => pids.foldl (fun g p => g.grantTypeCostLessThisTurn p ty n) g
+        | .hasSupertype sup => pids.foldl (fun g p => g.grantSupertypeCostLessThisTurn p sup n) g
+        | _ => g
     | .spells who _ _ _ _, .alternativeFree =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g

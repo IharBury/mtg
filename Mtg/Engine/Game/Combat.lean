@@ -866,7 +866,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
   return (g, dealtBySrc)
 
-@[noinline] private def dealCombatStepToPlayerOrPw (g : Game)
+@[noinline] def dealCombatStepToPlayerOrPw (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (fs : Bool) (combatCause : Option EventCause) (k evBefore : Nat)
     (srcId : ObjectId) (amt : Int) :

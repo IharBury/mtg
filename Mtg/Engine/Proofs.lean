@@ -127,6 +127,8 @@ import Mtg.Engine.Proofs.RulesSurge
 import Mtg.Engine.Proofs.RulesSuspectCore
 import Mtg.Engine.Proofs.RulesSuspect
 import Mtg.Engine.Proofs.RulesTimeTravel
+import Mtg.Engine.Proofs.RulesToxicLayer6
+import Mtg.Engine.Proofs.RulesToxic
 import Mtg.Engine.Proofs.RulesTrainingLayer6
 import Mtg.Engine.Proofs.RulesTraining
 import Mtg.Engine.Proofs.RulesTrampleLayer6

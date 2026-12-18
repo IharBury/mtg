@@ -1330,14 +1330,15 @@ private theorem evalLayer4Prepare_clean_pending_empty_sus (g : Game) (o : GameOb
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false)
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-  have hbasic := hasActiveBasicLandSetEffect_clean_false_sus g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2⟩) hcmd heff
+  have hbasic := hasActiveBasicLandSetEffect_clean_false_sus g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2.2⟩) hcmd heff
   unfold evalLayer4Prepare
   dsimp only
   rw [hls, hcmd]
@@ -1349,13 +1350,23 @@ private theorem evalLayer4Prepare_clean_pending_empty_sus (g : Game) (o : GameOb
       rw [← Array.forIn_toList]; rfl
     cases hfd : o.status.faceDown
     · simp only [fastBaseCard, hfd, hnotRoom, hostat, holm, Bool.false_or, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self, hempty]
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, hempty]
+      rw [show (o.printed.keywords.any _) = false from by
+        rw [Array.any_eq_false]; intro i hi
+        have h := Array.any_eq_false.mp horec i hi
+        cases hk : o.printed.keywords[i] <;> (rw [hk] at h; exact h)]
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, hempty, ite_self]
     · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hempty]
   · intro src hsrc
-    rcases hbf src hsrc with ⟨hsSt, hsLm, hsNr⟩
+    rcases hbf src hsrc with ⟨hsSt, hsLm, hsRec, hsNr⟩
     cases hfd : src.status.faceDown
     · simp only [fastBaseCard, hfd, hsNr, hsSt, hsLm, Bool.false_or, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self]
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true]
+      rw [show (src.printed.keywords.any _) = false from by
+        rw [Array.any_eq_false]; intro i hi
+        have h := Array.any_eq_false.mp hsRec i hi
+        cases hk : src.printed.keywords[i] <;> (rw [hk] at h; exact h)]
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, ite_self]
       rfl
     · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       rfl
@@ -1384,9 +1395,10 @@ theorem evalLayer4Full_clean_suspected_indep (g : Game) (o : GameObject)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false)
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4Full
@@ -1405,8 +1417,8 @@ theorem evalLayer4Full_clean_suspected_indep (g : Game) (o : GameObject)
     · simp only [hbfOn, ↓reduceIte]
       exact evalLayer4NonBattlefieldWithPeers_suspected_indep g o b evIdx?
     · simp only [hbfOn]
-      have hp' := evalLayer4Prepare_clean_pending_empty_sus g o' hostat hnotRoom holm hbf hcmd heff
-      have hp := evalLayer4Prepare_clean_pending_empty_sus g o hostat hnotRoom holm hbf hcmd heff
+      have hp' := evalLayer4Prepare_clean_pending_empty_sus g o' hostat hnotRoom holm horec hbf hcmd heff
+      have hp := evalLayer4Prepare_clean_pending_empty_sus g o hostat hnotRoom holm horec hbf hcmd heff
       rcases evalLayer4Prepare_init_congr_sus g o' o (some g.layerSummary)
           (fastBaseCard_suspected_indep g _ o b evIdx?) (evalLayer3_suspected_indep g o b evIdx?)
           rfl rfl rfl with ⟨ht, hsub, hsup⟩
@@ -1422,15 +1434,16 @@ theorem evalLayer4_clean_suspected_indep (g : Game) (o : GameObject)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false)
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4 { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
       g.evalLayer4 o := by
   unfold evalLayer4
-  have h1 := evalLayer4Full_clean_suspected_indep g o b evIdx? hostat hnotRoom holm hbf hcmd heff
+  have h1 := evalLayer4Full_clean_suspected_indep g o b evIdx? hostat hnotRoom holm horec hbf hcmd heff
   have h2 : g.evalLayer4Full
       { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } none =
       g.evalLayer4Full

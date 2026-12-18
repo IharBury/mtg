@@ -58,6 +58,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this case is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("this permanent isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("this permanent is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
+    ("another opponent controls one or more nonland permanents that spell could target",
+      .exists (.inZones .battlefield (.all #[.not (.hasType .land), .couldBeTargetedByTriggerSpell true]))),
     ("it isn't solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("it is not solved", .not (Condition.thisMatches (.hasDesignation .solved))),
     ("this permanent is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
@@ -879,6 +881,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
       | some v, some np => return some (.cmp .le (.aggregate .count .one np.filter.toExpr) v)
       | _, _ => pure ()
+    if let some (lhs, rhs) := splitFirstCI? rest " and " then
+      let lLow := lower lhs
+      let rLow := lower rhs
+      if (lLow.startsWith "a " || lLow.startsWith "an ") && (rLow.startsWith "a " || rLow.startsWith "an ") then
+        match parseNounPhrase s!"{lhs} you control", parseNounPhrase s!"{rhs} you control" with
+        | some np1, some np2 =>
+          return some (.all #[.exists np1.filter.toExpr, .exists np2.filter.toExpr])
+        | _, _ => pure ()
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "your opponents control " then

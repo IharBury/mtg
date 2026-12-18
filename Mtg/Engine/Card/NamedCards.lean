@@ -277,6 +277,20 @@ def toCardDef : NamedCardToken → CardDef
         effect := { body := .permanent (.modifyCounters (.put .minusOneMinusOne (.const 2)) .this) }
       }]
     }
+  | .tarmogoyf => {
+      name := "Tarmogoyf"
+      manaCost := ManaCost.ofGenericAndColors 1 [.green]
+      types := #[.creature]
+      subtypes := #[subtypeNamed "Lhurgoyf" .beast]
+      isToken := true
+      power := some (.star 0)
+      toughness := some (.star 1)
+      staticAbilities := #[
+        .characteristicDefining (.setPT
+          (some (.cardTypeCount (.inZones .anyGraveyard .isCard)))
+          (some (.binary .add (.cardTypeCount (.inZones .anyGraveyard .isCard)) (.const 1))))
+      ]
+    }
 
 end NamedCardToken
 

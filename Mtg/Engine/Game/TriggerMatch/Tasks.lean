@@ -141,6 +141,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause (some ans) picked chosen ctrlRem))
     | .ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause _) =>
       some (.ext (.eachPlayerMayDrawStep dc lpd pls idx drs ph db cause (some ans)))
+    | .ext (.temptingOfferCopySpellStep sid opps idx acc cause _) =>
+      some (.ext (.temptingOfferCopySpellStep sid opps idx acc cause (some ans)))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -155,6 +157,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.eachMayDiscardOrSacrificeStep cp pp opps idx da cause sc dc (some ids)))
     | .ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked _ ctrlRem) =>
       some (.ext (.temptingOfferSearchStep f dest mods opps idx acc searchers ph cause ans picked (some ids) ctrlRem))
+    | .ext (.benthicAnomalyStep opps idx picked pickingTemplate cause _) =>
+      some (.ext (.benthicAnomalyStep opps idx picked pickingTemplate cause (some ids)))
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -315,6 +319,15 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
           | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
           | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.ext (.selectiveObliterationStep order idx chosen cause none)) =>
+        match ov.chosenColor? with
+        | some col =>
+          let st' := { st with stack := st.stack.pop.push (.ext (.selectiveObliterationStep order idx chosen cause (some col))) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
       | _ =>
         match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
         | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
@@ -353,7 +366,10 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.temptingOfferSearchStep ..))
       | some (.ext (.temptingOfferSearchMoveBatch ..))
       | some (.ext (.eachPlayerMayDrawStep ..))
-      | some (.ext (.temptingOfferDrawLoop ..)) => true
+      | some (.ext (.temptingOfferDrawLoop ..))
+      | some (.ext (.selectiveObliterationStep ..))
+      | some (.ext (.benthicAnomalyStep ..))
+      | some (.ext (.temptingOfferCopySpellStep ..)) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>

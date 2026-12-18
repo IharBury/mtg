@@ -194,20 +194,27 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           let g1 := targets.foldl (fun g spell =>
             if spell.zone != .stack then g
             else
-              let origEntry? := g.stackEntry? spell.id
-              let origTargets :=
-                (origEntry?.map (·.targets)).orElse
-                  (fun _ => GameEvent.lastKnownTargetsOf? g.events spell.id) |>.getD #[]
+              let origEntry? := g.lastKnownStackEntryOf? spell.id copier
+              let origTargets := (origEntry?.map (·.targets)).getD #[]
               let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
               let spec := g.targetSpecOf spell
-              let legalForSpell :=
-                match spec.slots[0]? with
-                | some slot0 => g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)
-                | none => #[]
+              let legalCand (c : GameObject) : Bool :=
+                match origEntry? with
+                | some oe =>
+                  if oe.targets.isEmpty then
+                    match spec.slots[0]? with
+                    | some slot0 => (g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
+                    | none => false
+                  else
+                    g.canRetargetSpellToPermanent { oe with controller := copier } spell c
+                | none =>
+                  match spec.slots[0]? with
+                  | some slot0 => (g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
+                  | none => false
               let otherCands := (resolveLiveObjects g filterEnv otherFilter.toExpr).filter fun c =>
                 c.isOnBattlefield &&
                   !origTargets.contains (.permanent c.id) &&
-                  legalForSpell.contains (.permanent c.id)
+                  legalCand c
               otherCands.foldl (fun g cand =>
                 let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
                   (nonlegendary := nonlegendary) (enterMods? := enterMods?)
@@ -221,8 +228,9 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                 | none => g) g) g
           (g1, none)
         | none, some ftExpr =>
-          -- Frontline Heroism: create the copy and force all of its targets to the fixed target
-          -- object (e.g. the newly created Soldier token) if it is on the battlefield and legal.
+          -- Frontline Heroism / Exterminator Magmarch: create the copy and force all of its
+          -- targets to the fixed target object if it is on the battlefield and legal for every
+          -- retargeted slot (ruling 9893 / CR 115.1 / 707.10c).
           let fixedTok? := (resolveLiveObjects g env ftExpr).find? (·.isOnBattlefield)
           let g1 := targets.foldl (fun g spell =>
             if spell.zone != .stack then g
@@ -238,11 +246,18 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                       let copyEntry? := g.stackEntry? cid
                       let curTargets := (copyEntry?.map (·.targets)).getD #[]
                       let curDiv := (copyEntry?.map (·.dividedDamage)).getD #[]
-                      let spec := g.targetSpecOf ((g.findObject? cid).getD spell)
+                      let copyObj := (g.findObject? cid).getD spell
+                      let spec := g.targetSpecOf copyObj
                       let tokLegal :=
-                        match spec.slots[0]? with
-                        | some slot0 => (g.legalTargetsForSlot copier slot0 (some cid) (some cid)).contains (.permanent tok.id)
-                        | none => true
+                        match copyEntry? with
+                        | some ce =>
+                          if curTargets.isEmpty then
+                            match spec.slots[0]? with
+                            | some slot0 => (g.legalTargetsForSlot copier slot0 (some cid) (some cid)).contains (.permanent tok.id)
+                            | none => true
+                          else
+                            g.canRetargetSpellToPermanent ce copyObj tok
+                        | none => false
                       if tokLegal then
                         let newTgts :=
                           if curTargets.isEmpty then #[.permanent tok.id]
@@ -584,6 +599,38 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | none =>
           g.logMsg s!"{g.playerName ctx.controller} copies chapter {chapter} of {bc.name}"
     (g1, none)
+  | .copyAllSpellsThenOtherAbilities =>
+    -- Ulalek, Fused Atrocity (M3C): copy all spells you control on the stack first,
+    -- then copy all other activated and triggered abilities you control (excluding the
+    -- currently resolving ability itself), and allow choosing new targets for the copies.
+    if !g.stillInGame ctx.controller then (g, none)
+    else
+      let selfResolvingId? := g.resolvingAbility <|> g.resolvingSpell
+      let ctrlSpells : Array GameObject :=
+        g.stack.filterMap fun se =>
+          if se.controller == ctx.controller then
+            (g.findObject? se.objectId).filter fun o =>
+              o.zone == .stack && o.abilityEffect.isNone && o.triggeredAbility.isNone
+          else none
+      let ctrlAbilities : Array GameObject :=
+        g.stack.filterMap fun se =>
+          if se.controller == ctx.controller && some se.objectId != selfResolvingId? then
+            (g.findObject? se.objectId).filter fun o =>
+              o.zone == .stack && (o.abilityEffect.isSome || o.triggeredAbility.isSome)
+          else none
+      let (g1, spellCopies) := ctrlSpells.foldl (fun (acc : Game × Array ObjectId) sp =>
+        let (gCur, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller sp 1 cause
+        (gCur, acc.2 ++ cs)) (g, #[])
+      let (g2, allTargeted) := ctrlAbilities.foldl (fun (acc : Game × Array ObjectId) ab =>
+        let (gCur, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller ab 1 cause
+        (gCur, acc.2 ++ cs)) (g1, spellCopies)
+      let g3 :=
+        if allTargeted.isEmpty then g2
+        else
+          g2.beginResolutionChoice ctx.controller (.retargetStackObjects allTargeted 0 #[] true)
+            s!"{g2.playerName ctx.controller} may choose new targets for the copies"
+      (g3, none)
+  | .temptingOfferCopySpell _ => (g, none)
 
 def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -656,6 +703,14 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
           else
             (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause nonlegendary enterMods? grantKeywordsToBoth, none, #[])
         else (g, none, #[])
+  | .temptingOfferCopySpell tgtExpr =>
+    -- Tempt with Mayhem (M3C): starting with the next opponent in APNAP order, each opponent
+    -- may copy target instant/sorcery spell; then controller copies it 1 + accepted times.
+    match (resolveLiveObjects g env tgtExpr).find? (·.zone == .stack) with
+    | none => (g, none, #[])
+    | some spell =>
+      let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+      (g, none, #[.ext (.temptingOfferCopySpellStep spell.id opps 0 0 cause none)])
   | _ =>
     let (g1, ov?) := execStackNoPause g ctx env cause op
     (g1, ov?, #[])

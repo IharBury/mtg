@@ -380,6 +380,7 @@ private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := fa
     | .sameAs (.target 0) => "it"
     | .sameAs (.target i) => s!"target {i + 1}"
     | .any #[.sameAs .this, .hasType .creature] => s!"{ctx.selfRef} or another creature"
+    | .any #[.sameAs .this, .sameAs .attachedHost] => s!"{ctx.selfRef} or equipped creature"
     | _ =>
       let noun := ToOracle.toOracle { ctx with capitalize := false, plural } ({ zones := zone, pred } : ObjectFilter)
       if plural then noun
@@ -476,6 +477,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | .inZones { zones := #[.graveyard, .battlefield], owner := .any }
         | .inZones { zones := #[.battlefield, .graveyard], owner := .any } =>
           "from graveyards and/or the battlefield"
+        | .inZones { zones := #[.hand, .library], owner := .matching pf } =>
+          if pf == PlayerFilter.you then "from your hand or library" else "from a hand or library"
         | .inZones { zones := #[.library], owner := .matching pf } =>
           if pf == PlayerFilter.you then "from your library" else "from a library"
         | .inZones { zones := #[.graveyard], owner := .matching pf } =>
@@ -505,6 +508,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | _ => "a graveyard"
       let fromS :=
         match fromZ with
+        | .inZones { zones := #[.hand, .library], owner := .matching pf } =>
+          if pf == PlayerFilter.you then "from your hand or library" else "from a hand or library"
         | .inZones { zones := #[.library], owner := .matching pf } =>
           if pf == PlayerFilter.you then "from your library" else "from a library"
         | .inZones { zones := #[.library], .. } => "from a library"

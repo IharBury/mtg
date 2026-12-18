@@ -552,7 +552,23 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           some (.playerOrObject .thatPlayer { zones := .battlefield, pred := .controlledBy .thatPlayer })
         else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
           match parsePlayerFilter? pPart, parseNounPhrase oPart with
-          | some pf, some np => some (.playerOrObject pf np.filter)
+          | some pf, some np =>
+            -- Resolve anaphoric `"they control"` / `"that player controls"` in the object
+            -- half against the player half's concrete `PlayerFilter` (e.g. Sawhorn Nemesis:
+            -- `"the chosen player or a permanent they control"` -> `.controlledBy .isChosenPlayer`).
+            let bindAnaphora : ObjectPred → ObjectPred
+              | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+              | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+              | .all ps =>
+                .all (ps.map fun
+                  | .controlledBy p => if p == .thatPlayer then .controlledBy pf else .controlledBy p
+                  | .ownedBy p => if p == .thatPlayer then .ownedBy pf else .ownedBy p
+                  | other => other)
+              | other => other
+            let objFilter :=
+              if pf != .thatPlayer then { np.filter with pred := bindAnaphora np.filter.pred }
+              else np.filter
+            some (.playerOrObject pf objFilter)
           | _, _ => none
         else if let some pf := parsePlayerFilter? toStr then some (.player pf)
         else if let some np := parseNounPhrase toStr then some (.object np.filter)
@@ -633,6 +649,29 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         if isSelfObjectPhrase subjStr && !(lower amtStr).startsWith "all but " then
           if let some amt := parseValueExpr amtStr then
             return some #[.replacement none (.preventDamage .self (some amt))]
+  if let some rest := sl.dropPrefixLow? "if you would get one or more " then
+    if let some (ctrPart, afterComma) := splitFirstCI? rest ", you get " then
+      let kOpt? : Option (Option CounterKind) :=
+        let cLow := lower (cleanClause ctrPart)
+        if cLow == "{e}" || cLow == "energy counters" then some (some .energy)
+        else if cLow == "counters" then some none
+        else if let some kStr := dropSuffixCI? ctrPart " counters" then
+          let kWords := (splitWordsRaw kStr).toList.map lower
+          match CounterKind.ofPrefix kWords with
+          | some (k, consumed) => if consumed == kWords.length then some (some k) else none
+          | none => none
+        else none
+      if let some k? := kOpt? then
+        let aLow := lower afterComma
+        if aLow.contains "twice that many" then
+          return some #[.replacement none (.modifyPlayerCounters .you k? 0 2)]
+        else if let some (mPart, _) := splitFirstCI? afterComma " times that many" then
+          if let some m := parseNatWord? mPart then
+            return some #[.replacement none (.modifyPlayerCounters .you k? 0 m)]
+        else if let some (_, afterPlus) := splitFirstCI? afterComma "that many plus " then
+          let nWord := (afterPlus.splitOn " ").headD ""
+          if let some n := parseNatWord? nWord then
+            return some #[.replacement none (.modifyPlayerCounters .you k? n 1)]
   if let some rest := sl.dropPrefixLow? "if you would gain life, you gain " then
     if let some multStr := dropSuffixCI? rest " times that much life instead" then
       if let some m := parseNatWord? multStr then
@@ -1119,6 +1158,12 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
   if let some head := sl.dropSuffixLow? " enters under the control of an opponent of your choice" then
     if isSelfObjectPhrase head then
       return some #[.replacement none .entersUnderChosenOpponentControl]
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (condStr, entRest) := splitFirstCI? ifRest ", " then
+      if let some head := dropSuffixCI? entRest " enters tapped" then
+        if isSelfObjectPhrase head then
+          if let some cond := parseStaticCondition? condStr cardName then
+            return some #[.replacement (some cond) (.entersTapped .self none)]
   if let some (head, ifStr) := sl.splitFirstLow? " enters tapped if " false then
     if isSelfObjectPhrase head then
       if let some cond := parseStaticCondition? ifStr cardName then
@@ -1425,6 +1470,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       return some #[.replacement none (.asEntersChoose (.anyCardName false))]
     if sl.endsWithLow "choose an opponent" then
       return some #[.replacement none (.asEntersChoose .opponent)]
+    if sl.endsWithLow "choose a player" then
+      return some #[.replacement none (.asEntersChoose .player)]
     if sl.endsWithLow "choose a color" then
       return some #[.replacement none (.asEntersChoose .color)]
     if sl.endsWithLow "choose a number" then

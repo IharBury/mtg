@@ -68,6 +68,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   if rLow == "the chosen creature" || rLow == "the chosen permanent" then
     return some (.sameAs .chosenObject, isBatch)
   if let some rhs := thisOrOtherPrefixes.findSome? (dropPrefixCI? rest ·) then
+    let rhsLow := lower rhs
+    if rhsLow == "enchanted creature" || rhsLow == "enchanted permanent" || rhsLow == "enchanted land" || rhsLow == "equipped creature" then
+      return some (.any #[.sameAs .this, .sameAs .attachedHost], isBatch)
     if let some np := parseNounPhrase rhs then
       return some (.any #[.sameAs .this, np.filter.pred], isBatch)
   if let some np := parseNounPhrase rest then
@@ -119,7 +122,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       if spLow == "a spell" || spLow == "spell" then some .anyObject
       else
         let spCore := (dropSuffixCI? spellPart " spell").getD spellPart
-        (parseNounPhrase spCore).map fun np =>
+        ((parseNounPhrase spCore).orElse fun _ => parseNounPhrase spellPart).map fun np =>
           match np.filter.pred with
           | .isKind .spell => .anyObject
           | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))

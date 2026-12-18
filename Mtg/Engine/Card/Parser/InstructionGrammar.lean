@@ -187,6 +187,14 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         else (none, ctx1b)
       let ctx2 :=
         match v?, instr with
+        | some v, .seq xs =>
+          if hxs : xs.size >= 2 then
+            match xs[xs.size - 1]'(by omega) with
+            | .player (.choose _ .opponent)
+            | .player (.choose _ (.opponentAtRandom _)) =>
+              { ctx2a with lastPlayer? := some (.stepPlayers v) }
+            | _ => ctx2a
+          else ctx2a
         | some v, .player (.choose _ .opponent)
         | some v, .player (.choose _ (.opponentAtRandom _)) =>
           { ctx2a with lastPlayer? := some (.stepPlayers v) }
@@ -260,6 +268,13 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         | .permanent (.modifyCounters (.put k _) _ _) => some k
         | _ => ctx2.lastCounterKind?
       let nextIsInstead := sents[st.idx + 1]?.any fun nxt => (lower nxt).contains " instead"
+      let endsWithChooseOpp (arr : Array Instruction) : Bool :=
+        if h : 0 < arr.size then
+          match arr[arr.size - 1]'(by omega) with
+          | .player (.choose _ .opponent)
+          | .player (.choose _ (.opponentAtRandom _)) => true
+          | _ => false
+        else false
       let nextSteps :=
         match v?, instr with
         | some _, .seq arr =>
@@ -268,12 +283,12 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else if harr2 : arr.size = 2 then
             if bindFirstOfThenDraw then
               st.steps.push (v?, arr[0]) |>.push (none, arr[1])
-            else if (sl.splitFirstLow? ", then ").isSome then
+            else if (sl.splitFirstLow? ", then ").isSome || endsWithChooseOpp arr then
               let pfx := (arr.extract 0 (arr.size - 1)).map (fun s => (none, s))
               (st.steps ++ pfx).push (v?, arr[arr.size - 1])
             else st.steps.push (v?, instr)
           else if harr : arr.size >= 2 then
-            if (sl.splitFirstLow? ", then ").isSome then
+            if (sl.splitFirstLow? ", then ").isSome || endsWithChooseOpp arr then
               let pfx := (arr.extract 0 (arr.size - 1)).map (fun s => (none, s))
               (st.steps ++ pfx).push (v?, arr[arr.size - 1])
             else st.steps.push (v?, instr)

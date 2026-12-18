@@ -371,6 +371,10 @@ inductive KeywordAbility where
   and `"When this permanent enters, if its offspring cost was paid, create a token that's a copy of
   it, except it's 1/1."` Multiple instances are paid and trigger independently. -/
   | offspring (cost : CostSpec)
+  /-- Reconfigure `[cost]` (CR 702.151a–b): two sorcery activated abilities to attach to another
+  target creature you control or unattach while attached; while attached, this Equipment isn't a
+  creature (Layer 4). -/
+  | reconfigure (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -502,7 +506,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
     | .hasSubtype (.literal s) => s == sub
     | .all ps => ps.contains (.hasSubtype (.literal sub))
     | _ => false
-  | .toxic n, .param .toxic => n > 0
+  | .toxic _, .param .toxic => true
   | .affinity _, .param .affinity => true
   | .equip _ _, .param .equip => true
   | .cycling _ _, .param .cycling => true
@@ -567,6 +571,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .levelUp _, .param .levelUp => true
   | .scavenge _, .param .scavenge => true
   | .offspring _, .param .offspring => true
+  | .reconfigure _, .param .reconfigure => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -687,6 +692,7 @@ def displayOrder : KeywordAbility → Nat
   | .offspring _ => 174
   | .prowl _ => 175
   | .buyback _ => 176
+  | .reconfigure _ => 177
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -782,6 +788,10 @@ def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
 /-- True when `ks` contains any Madness keyword ability (CR 702.35a). -/
 def hasMadness (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .madness _ => true | _ => false
+
+/-- True when `ks` contains any Reconfigure keyword ability (CR 702.151). -/
+def hasReconfigure (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .reconfigure _ => true | _ => false
 
 /-- All emerge `(cost, fromQuality?)` options in `ks` (CR 702.119a–b). -/
 def emergeOptions (ks : Array KeywordAbility) : Array EmergeOption :=

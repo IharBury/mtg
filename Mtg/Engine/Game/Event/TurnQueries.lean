@@ -168,6 +168,15 @@ def countersPut (events : Array GameEvent) : Array (EventObject × CounterKind �
       return true
   return false
 
+/-- Counters of kind `k` paid or removed from player `p` on `turn` (e.g. Blaster Hulk). -/
+def playerCountersRemoved (events : Array GameEvent) (turn : Nat) (p : PlayerId) (k : CounterKind)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.permanent (.counters (.player q) kind (.removed amt) _)) =>
+      if q == p && kind == k then n + amt else n
+    | _ => n) lo hi
+
 /-- Cards `p` drew on `turn` in `events`. -/
 def draws (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
@@ -516,7 +525,7 @@ def conditionalHasteManaRidersSpentOn (events : Array GameEvent) (spell : Object
     | _, _ => acc) #[]
 
 /-- Total number of mana units carrying spell rider `rider` spent to cast `spell`
-(CR 106.6 / 106.12; e.g. Opal Palace, Study Hall). -/
+(CR 106.6 / 106.12; e.g. Opal Palace, Study Hall, Sunken Palace). -/
 def riderManaUnitCountSpentOn (events : Array GameEvent) (spell : ObjectId)
     (rider : SpellRiderSpec) : Nat :=
   let preCast := events.extract 0 (castEventBound events spell)
@@ -528,6 +537,30 @@ def riderManaUnitCountSpentOn (events : Array GameEvent) (spell : ObjectId)
       else acc
     | .rules (.player (.manaSpent _ units forObj)), _ =>
       if forObj == some spell then
+        acc + (units.filter (·.hasRider rider)).size
+      else acc
+    | _, _ => acc) 0
+
+/-- Total number of mana units carrying rider `rider` spent to activate non-mana
+ability `abilityObjId` (CR 106.6 / 106.12; e.g. Sunken Palace). -/
+def riderManaUnitCountSpentOnActivation (events : Array GameEvent) (abilityObjId : ObjectId)
+    (rider : SpellRiderSpec) : Nat :=
+  let bound :=
+    match events.findIdx? (fun e =>
+      match e.change with
+      | .rules (.cast (.abilityActivated ab ..)) => ab == abilityObjId
+      | _ => false) with
+    | some idx => idx
+    | none => events.size
+  let preAct := events.extract 0 bound
+  preAct.foldl (fun acc e =>
+    match e.change, e.cause? with
+    | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+      if forObj == some abilityObjId || oid? == some abilityObjId then
+        acc + (units.filter (·.hasRider rider)).size
+      else acc
+    | .rules (.player (.manaSpent _ units forObj)), _ =>
+      if forObj == some abilityObjId then
         acc + (units.filter (·.hasRider rider)).size
       else acc
     | _, _ => acc) 0

@@ -73,6 +73,8 @@ structure DamagePacket where
   recipient : DamageRecipient
   amount : Nat
   combat : Bool := false
+  /-- Excess damage dealt to `recipient` in this damage event (CR 120.10). -/
+  excess : Nat := 0
 deriving Inhabited, BEq
 
 /-- Damage facts and damage results (CR 120.3 / 120.4b). -/

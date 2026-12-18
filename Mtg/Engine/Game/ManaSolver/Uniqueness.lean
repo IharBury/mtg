@@ -28,6 +28,7 @@ structure SpellManaOutcome where
   spentAmount : Nat := 0
   spentColorCount : Nat := 0
   explicitRiders : Array SpellRiderSpec := #[]
+  copySpellOrAbilityCount : Nat := 0
 deriving BEq, Inhabited
 
 /-- Summary of which `ManaSpentPred` / `ValueExpr.manaSpent` attributes are
@@ -244,6 +245,21 @@ def ancestryManaMatters (g : Game) (spend : ManaSpend)
             !g.ancestryManaSpentOn spell.id &&
             (g.subtypes spell).any (fun sub => sub.isCreatureType && cmdTypes.contains sub)
 
+/-- Whether spending mana with a `.copySpellOrAbility` rider (e.g. *Sunken Palace*)
+can occur and change the outcome of paying for `prop?` (CR 106.6). -/
+def copySpellOrAbilityRiderMatters (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : Bool :=
+  (spend.spell ||
+      prop?.any (fun pr => pr.kind == .spell || pr.kind == .activatedAbility)) &&
+    (g.players.any (fun pl => pl.manaPool.units.any (·.hasRider .copySpellOrAbility)) ||
+     g.battlefield.any fun o =>
+       (g.manaAbilityDefs o).any fun d =>
+         d.riders.contains .copySpellOrAbility ||
+           d.restriction.any (fun r => r.riders.contains .copySpellOrAbility) ||
+           d.modeChoices.any fun m =>
+             m.riders.contains .copySpellOrAbility ||
+               m.restriction.any (fun r => r.riders.contains .copySpellOrAbility))
+
 /-- Material spell-mana outcome produced by spending `spentUnits` on `prop?`
 (CR 106.6 / 614.1c). -/
 def spellManaOutcome (g : Game) (spend : ManaSpend)
@@ -299,7 +315,11 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
     spentAmount := if interest.anyAmount then spentUnits.size else 0
     spentColorCount := colorCount
     explicitRiders :=
-      interest.riders.filter (fun r => spentUnits.any (·.hasRider r)) }
+      interest.riders.filter (fun r => spentUnits.any (·.hasRider r))
+    copySpellOrAbilityCount :=
+      if spend.spell || prop?.any (fun pr => pr.kind == .spell || pr.kind == .activatedAbility) then
+        (spentUnits.filter (·.hasRider .copySpellOrAbility)).size
+      else 0 }
 
 /-- Whether activating non-plain mana ability `d` on `o` can change the material
 spell-mana outcome relative to `outcome0` for `prop` (CR 106.6 / 614.1c). -/
@@ -313,10 +333,11 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
   let cbcMatters := cantBeCounteredRiderMatters g spend (some prop)
   let crMatters := creatureSpellRiderMatters g spend (some prop)
   let ancMatters := ancestryManaMatters g spend (some prop)
+  let copyMatters := copySpellOrAbilityRiderMatters g spend (some prop)
   let hasTwobrid := prop.cost.symbols.any (fun | .twobrid _ => true | _ => false)
   let p := (g.controllerOf o).getD o.owner
   let spendsPoolMana := (g.manaAbilityEffectiveCost p o d).includesManaPayment
-  let anyOutcomeMatters := cbcMatters || crMatters || ancMatters || !interest.isEmpty
+  let anyOutcomeMatters := cbcMatters || crMatters || ancMatters || copyMatters || !interest.isEmpty
   if spendsPoolMana && anyOutcomeMatters && !(((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)).units.isEmpty then
     true
   else
@@ -340,9 +361,11 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         | _ => false)
       let isAnc := srcId?.any g.isAncestrySourceId ||
         (spend.isCommander && allRiders.contains .onCommanderCastScryCount)
+      let hasCopyRider := allRiders.contains .copySpellOrAbility
       let hasHybridOrTwobridDisplace :=
         prop.cost.symbols.any fun
           | .hybrid a b => prodTypes.contains (.colored a) || prodTypes.contains (.colored b)
+          | .colorlessHybrid c => prodTypes.contains (.colored c) || prodTypes.contains .colorless
           | .twobrid c => prodTypes.contains (.colored c)
           | _ => false
       let canDisplaceRiderTier :=
@@ -351,6 +374,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         (hasCbc && !outcome0.cantBeCountered && cbcMatters) ||
         (hasHaste && !outcome0.gainsHaste && crMatters) ||
         (hasCounters && crMatters) ||
+        (hasCopyRider && copyMatters) ||
         (isTr && !outcome0.fromTreasure && interest.fromTreasure) ||
         (isArt && interest.fromArtifact) ||
         (isAnc && !outcome0.ancestryScry && ancMatters) ||
@@ -368,6 +392,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
           ((outcome0.cantBeCountered && !hasCbc && canDisplaceRiderTier) ||
            (outcome0.gainsHaste && !hasHaste && canDisplaceRiderTier) ||
            (outcome0.extraPlusOneCounters > 0 && !hasCounters && canDisplaceRiderTier) ||
+           (outcome0.copySpellOrAbilityCount > 0 && !hasCopyRider && canDisplaceRiderTier) ||
            (outcome0.fromTreasure && !isTr && canDisplaceRiderTier) ||
            (outcome0.artifactManaCount > 0 && !isArt) ||
            (outcome0.ancestryScry && !isAnc) ||
@@ -465,6 +490,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
   let trMatters := interest.fromTreasure
   let artMatters := interest.fromArtifact
   let ancMatters := ancestryManaMatters g spend activeProp?
+  let copyMatters := copySpellOrAbilityRiderMatters g spend activeProp?
   let extraEntries : Array (GameObject × Array TapManaChoice) :=
     allSources.filterMap fun (src, types) =>
       if baseIds.contains src.id then none
@@ -507,6 +533,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         let fromRestr := match ch.restriction with | some r => r.riders | none => #[]
         ch.riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
       let choiceHasCbc (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .cantBeCountered
+      let choiceHasCopyRider (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .copySpellOrAbility
       let choiceHasHaste (ch : TapManaChoice) : Bool :=
         (choiceRiders ch).any (fun
           | .gainsHaste => true
@@ -544,6 +571,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
           | .colored c | .phyrexian c => acc.push (.colored c)
           | .colorless | .phyrexianColorless => acc.push .colorless
           | .hybrid a b => acc.push (.colored a) |>.push (.colored b)
+          | .colorlessHybrid c => acc.push (.colored c) |>.push .colorless
           | .twobrid c => acc.push (.colored c)
           | .generic _ | .x | .landDrop | .snow | .legendary => acc) #[]
       let greedyPass (keepChoice : TapManaChoice → Bool) : Bool := Id.run do
@@ -596,12 +624,14 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         (outcome0.cantBeCountered && greedyPass (fun ch => !choiceHasCbc ch)) ||
         (outcome0.gainsHaste && greedyPass (fun ch => !choiceHasHaste ch)) ||
         (outcome0.extraPlusOneCounters > 0 && greedyPass (fun ch => !choiceHasCounters ch)) ||
+        (outcome0.copySpellOrAbilityCount > 0 && greedyPass (fun ch => !choiceHasCopyRider ch)) ||
         (outcome0.fromTreasure && greedyPass (fun ch => !ch.fromTreasure)) ||
         (outcome0.artifactManaCount > 0 && greedyPass (fun ch => !ch.fromArtifact)) ||
         (outcome0.ancestryScry && greedyPass (fun ch => !choiceIsAnc ch)) ||
         (cbcMatters && !outcome0.cantBeCountered && greedyPass choiceHasCbc) ||
         (crMatters && !outcome0.gainsHaste && greedyPass choiceHasHaste) ||
         (crMatters && greedyPass choiceHasCounters) ||
+        (copyMatters && greedyPass choiceHasCopyRider) ||
         (trMatters && !outcome0.fromTreasure && greedyPass (fun ch => ch.fromTreasure)) ||
         (artMatters && greedyPass (fun ch => ch.fromArtifact)) ||
         (ancMatters && !outcome0.ancestryScry && greedyPass choiceIsAnc) ||
@@ -622,6 +652,9 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
             | .hybrid a b =>
               greedyPass (fun ch => choiceHasColor ch a) ||
                 greedyPass (fun ch => choiceHasColor ch b)
+            | .colorlessHybrid c =>
+              greedyPass (fun ch => choiceHasColor ch c) ||
+                greedyPass (fun ch => ch.baseAdded.contains .colorless)
             | _ => false)) ||
         interest.riders.any (fun r =>
           if outcome0.explicitRiders.contains r then
@@ -742,6 +775,7 @@ private def uniqueSubsetHasUniqueOutcome (g : Game) (pool : ManaPool) (cost : Ma
     cantBeCounteredRiderMatters g spend activeProp? ||
       creatureSpellRiderMatters g spend activeProp? ||
       ancestryManaMatters g spend activeProp? ||
+      copySpellOrAbilityRiderMatters g spend activeProp? ||
       !interest.isEmpty
   let minSubIds := minSub.map (·.1.id)
   let hasExtraPlain : Bool :=
