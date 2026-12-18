@@ -212,6 +212,11 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
             body := .installEffect (.applyContinuous dur obj
               (.modifyColors { cm with colors := ColorSet.singleton col, useStepColor? := none })) }
         else eff0
+      | .queueReflexiveTrigger _, _ =>
+        if effMana.isEmpty then { eff0 with body := .noop } else eff0
+      | .bind _ .noop (.queueReflexiveTrigger refTr), _ =>
+        if effMana.isEmpty then { eff0 with body := .noop }
+        else { eff0 with body := .queueReflexiveTrigger refTr }
       | _, _ => eff0
     if g.pending != .none && g.pending != prevPending then
       deferredExtraEff? := some eff

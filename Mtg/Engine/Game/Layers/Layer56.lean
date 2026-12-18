@@ -405,7 +405,7 @@ def wardCostsOn (g : Game) (o : GameObject) : Array CostSpec :=
 /-- Append face-down turn-face-up special actions (morph / manifest, CR 702.37e / 701.40b)
 and normalize Equip target effects on Layer-6 activated abilities `l6Activated`. -/
 def finishActivatedAbilities (g : Game) (o : GameObject)
-    (l6Activated : Array ActivatedAbility) : Array ActivatedAbility :=
+    (l6Activated : Array ActivatedAbility) (strippedAll : Bool := false) : Array ActivatedAbility :=
   let normalizeEquip (ab : ActivatedAbility) : ActivatedAbility :=
     if ab.effect == Effect.attachToTargetCreatureYouControl &&
         (ab.equipSubtype?.isSome || ab.isEquipWorthy) then
@@ -417,17 +417,24 @@ def finishActivatedAbilities (g : Game) (o : GameObject)
       let faceUpAbs : Array ActivatedAbility :=
         if o.isOnBattlefield then
           let unmasked := g.unmaskedCopiableValues o
+          -- CR 702.37e / 702.168d: turning face up via morph/megamorph/disguise is suppressed
+          -- if the face-down permanent has lost its abilities in Layer 6 (ACR ruling 9711).
           let morphAb :=
-            match unmasked.morphCost? with
-            | some cost =>
-              #[{ effect := { body := .permanent (.turnFaceUp .this) }
-                  cost := cost }]
-            | none => #[]
-          -- CR 701.40b: A manifested creature card can be turned face up by paying its mana cost.
+            if strippedAll then #[]
+            else
+              match unmasked.morphCost? with
+              | some cost =>
+                #[{ effect := { body := .permanent (.turnFaceUp .this) }
+                    cost := cost }]
+              | none => #[]
+          -- CR 701.40b / 701.58b: A manifested/cloaked creature card can be turned face up by
+          -- paying its mana cost even if it lost its abilities (ACR ruling 9778). This checks
+          -- the underlying printed card face, ignoring Layer-1 copy effects (ACR ruling 9684).
           let manifestAb :=
-            if o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty then
+            if o.status.manifested && !o.printed.isToken && o.printed.types.contains .creature &&
+                !o.printed.manaCost.symbols.isEmpty then
               #[{ effect := { body := .permanent (.turnFaceUp .this) }
-                  cost := CostSpec.ofMana unmasked.manaCost }]
+                  cost := CostSpec.ofMana o.printed.manaCost }]
             else #[]
           morphAb ++ manifestAb
         else #[]
@@ -437,11 +444,12 @@ def finishActivatedAbilities (g : Game) (o : GameObject)
     raw.map normalizeEquip
   else raw
 
-/-- Activated abilities of `o` evaluated in Layer 6 (plus special-action morph
-turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e). Includes CR 305.6
+/-- Activated abilities of `o` evaluated in Layer 6 (plus special-action morph/disguise
+turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e / 702.168d). Includes CR 305.6
 intrinsic basic-land mana abilities and Layer-6 granted mana abilities. -/
 def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
-  g.finishActivatedAbilities o (g.evalLayer6Fast o).activated
+  let l6 := g.evalLayer6Fast o
+  g.finishActivatedAbilities o l6.activated l6.strippedAllAbilities
 
 /-- Permanent that granted activated ability `idx` on `o` in Layer 6, if any (Trusty Boomerang). -/
 def activatedAbilityGrantor? (g : Game) (o : GameObject) (idx : Nat) : Option ObjectId :=
@@ -452,8 +460,9 @@ def activatedAbilityGrantor? (g : Game) (o : GameObject) (idx : Nat) : Option Ob
       if o.isLkiSnapshot || !isFaceDownMasked o || !o.isOnBattlefield then 0
       else
         let unmasked := g.unmaskedCopiableValues o
-        (if unmasked.morphCost?.isSome then 1 else 0) +
-          (if o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty then 1 else 0)
+        (if !l6.strippedAllAbilities && unmasked.morphCost?.isSome then 1 else 0) +
+          (if o.status.manifested && !o.printed.isToken && o.printed.types.contains .creature &&
+              !o.printed.manaCost.symbols.isEmpty then 1 else 0)
     if idx < faceUpPrefix then none
     else (l6.activatedGrantors[idx - faceUpPrefix]?).join
 

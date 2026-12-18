@@ -173,6 +173,7 @@ inductive ManaObjectPred where
   | isColorless
   | manaValueAtLeast (n : Nat)
   | hasXInManaCost
+  | hasFreerunning
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
   | or (lhs rhs : ManaObjectPred)
@@ -229,11 +230,12 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaObjectPred → Man
   | .or a b => .or (a.resolveChosenSubtype chosen?) (b.resolveChosenSubtype chosen?)
   | other => other
 
-/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander, manaValue, hasXInManaCost, isColorless)`. -/
+/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander, manaValue, hasXInManaCost, isColorless, hasFreerunning)`. -/
 def satisfies (pred : ManaObjectPred) (types : Array CardType)
     (supertypes : Array Supertype) (subtypes : Array CardSubtype)
     (isCommander : Bool := false) (manaValue : Nat := 0)
-    (hasXInManaCost : Bool := false) (isColorless : Bool := false) : Bool :=
+    (hasXInManaCost : Bool := false) (isColorless : Bool := false)
+    (hasFreerunning : Bool := false) : Bool :=
   match pred with
   | .any => true
   | .hasType t => types.contains t
@@ -244,13 +246,14 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .isColorless => isColorless
   | .manaValueAtLeast n => manaValue ≥ n
   | .hasXInManaCost => hasXInManaCost
-  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless
+  | .hasFreerunning => hasFreerunning
+  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning
   | .and a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless &&
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning &&
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning
   | .or a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless ||
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning ||
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning
 
 /-- Short English modifier phrase for `pred` (used in `ManaSpendRestriction.label`). -/
 def label : ManaObjectPred → String
@@ -263,6 +266,7 @@ def label : ManaObjectPred → String
   | .isColorless => "colorless"
   | .manaValueAtLeast n => s!"with mana value {n} or greater"
   | .hasXInManaCost => "with {X} in their mana costs"
+  | .hasFreerunning => "with freerunning"
   | .not (.hasType t) => s!"non{t.oracleWord}"
   | .not (.hasSupertype s) => s!"non{s.oracleWord}"
   | .not (.hasSubtype s) => s!"non-{s}"
@@ -314,6 +318,8 @@ structure ManaSpend where
   spellIsColorless : Bool := false
   /-- True when the spell's mana cost contains `{X}` (CR 107.3). -/
   hasXInManaCost : Bool := false
+  /-- True when the spell being cast has the freerunning keyword (CR 702.173a, e.g. Brotherhood Headquarters). -/
+  spellHasFreerunning : Bool := false
   /-- True when the cost being paid (spell or ability) contains `{X}` (Elementalist's Palette). -/
   costContainsX : Bool := false
   /-- Card types of the source of an activated ability being paid for. -/
@@ -353,11 +359,13 @@ def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[
     (subtypes : Array CardSubtype := #[]) (fromHand : Bool := false)
     (castFromZone : Option ZoneKind := none) (isCommander : Bool := false)
     (manaValue : Nat := 0) (hasXInManaCost : Bool := false)
-    (costContainsX : Bool := false) (isColorless : Bool := false) : ManaSpend :=
+    (costContainsX : Bool := false) (isColorless : Bool := false)
+    (hasFreerunning : Bool := false) : ManaSpend :=
   { spell := true
     fromHand := fromHand || castFromZone == some .hand
     castFromZone := castFromZone.orElse (fun _ => if fromHand then some .hand else none)
     supertypes, types, subtypes, isCommander, manaValue, spellIsColorless := isColorless, hasXInManaCost
+    spellHasFreerunning := hasFreerunning
     costContainsX := costContainsX || hasXInManaCost }
 
 /-- Mana payment context for activating an ability (CR 106.6). -/
@@ -540,14 +548,14 @@ def isNarrow : ManaSpendRestriction → Bool
 def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
   match r with
   | .onlyForSpells pred _ =>
-    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless
+    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning
   | .onlyForAbilities pred =>
     pred.satisfies s
   | .onlyForSpellsOrAbilities spellPred abPred _ =>
-    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless) ||
+    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning) ||
       abPred.satisfies s
   | .cantSpendOnSpells pred =>
-    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless)
+    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning)
   | .notFromZone z =>
     if !s.spell then true
     else
@@ -559,13 +567,13 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
       (match z with
        | .hand => s.fromHand || s.castFromZone == some .hand
        | other => s.castFromZone == some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning
   | .onlyForSpellsNotFromZone z pred =>
     s.spell &&
       (match z with
        | .hand => !(s.fromHand || s.castFromZone == some .hand)
        | other => s.castFromZone != some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning
   | .onlyForCostsWithX => s.costContainsX
   | .cantPayGeneric => !s.forGeneric
 

@@ -166,6 +166,7 @@ def mapProtectionQuality (tr : AstTransform) : ProtectionQuality → ProtectionQ
   | .notInCommanderIdentity => .notInCommanderIdentity
   | .opponents => .opponents
   | .colorOrColorlessFromStep v => .colorOrColorlessFromStep (tr.expr.onVar v)
+  | .any => .any
 
 def mapPlaytestParamKeyword (tr : AstTransform) : PlaytestParamKeyword → PlaytestParamKeyword
   | .equipmentSwap c => .equipmentSwap (tr.mapCostSpec c)
@@ -196,6 +197,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .flashback c => .flashback (tr.mapCostSpec c)
   | .morph c => .morph (tr.mapCostSpec c)
   | .megamorph c => .megamorph (tr.mapCostSpec c)
+  | .disguise c => .disguise (tr.mapCostSpec c)
   | .impending n c => .impending n (tr.mapCostSpec c)
   | .sneak c => .sneak (tr.mapCostSpec c)
   | .crew n => .crew n
@@ -579,6 +581,8 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .maxAttackersEachCombat n => .maxAttackersEachCombat n
   | .cantAttackPlayerAlreadyAttackedThisTurn s =>
     .cantAttackPlayerAlreadyAttackedThisTurn (tr.mapStaticSubject s)
+  | .cantAttackOwner s =>
+    .cantAttackOwner (tr.mapStaticSubject s)
   | .cantBlock s c? => .cantBlock (tr.mapStaticSubject s) (c?.map tr.expr.mapCondition)
   | .cantBlockMatching bp ap =>
     .cantBlockMatching (tr.expr.mapObjectPred bp) (tr.expr.mapObjectPred ap)
@@ -998,8 +1002,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .discardHandThenDrawDelta (tr.expr.mapPlayerFilter who) d
   | .mutualTopCardRevealLifeLoss who =>
     .mutualTopCardRevealLifeLoss (tr.expr.mapPlayerExpr who)
-  | .chooseUpToThenSacrificeRest flt maxKeep =>
-    .chooseUpToThenSacrificeRest (tr.expr.mapObjectPred flt) maxKeep
+  | .chooseUpToThenSacrificeRest flt maxKeep destInst =>
+    .chooseUpToThenSacrificeRest (tr.expr.mapObjectPred flt) maxKeep destInst
   | .eachDiscardOrSacrifice players cardPred permPred =>
     .eachDiscardOrSacrifice (players.map tr.expr.mapPlayerExpr) (tr.expr.mapObjectPred cardPred)
       (tr.expr.mapObjectPred permPred)
@@ -1031,6 +1035,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .temptingOfferSearch flt dest mods =>
     .temptingOfferSearch (tr.expr.mapObjectPred flt) (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
   | .eachPlayerMayDrawThenGainLife dc life => .eachPlayerMayDrawThenGainLife dc life
+  | .exileAndCloakPile objs topCnt et =>
+    .exileAndCloakPile (tr.expr.mapObjectExpr objs) (tr.expr.mapValueExpr topCnt) et
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1091,6 +1097,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
       (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco
+  | .preventCombatDamageToPlayerDrawHalf subj =>
+    .preventCombatDamageToPlayerDrawHalf (tr.mapStaticSubject subj)
   | .preventDamageToPlayer w amt? co srcPred? ab? db pcs? nto dbc meo =>
     .preventDamageToPlayer (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
       (srcPred?.map tr.expr.mapObjectPred) ab? db pcs? nto dbc meo

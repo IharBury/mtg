@@ -945,13 +945,16 @@ def supplyOrder (g : Game) (ids : Array ObjectId) : Except String Game := do
           let g := g.record (GameEvent.shuffled g.turnNumber p ids (cause := some shuffleCause))
           (g.finishAfterRandom false, ())
         return g.finishHostRandom
-    | .orderInto expected dest cause =>
+    | .orderInto expected dest cause cloak? =>
       let ids := if ids.isEmpty then expected else ids
       if !isPermutation ids expected then
         throw "Order must list each of those cards once, or omit the ids to keep their current order"
       let (g, _) := g.withFreshTaskScope fun g =>
         let g := g.change (.pending .none)
-        let g := g.moveIdsInOrder ids dest (cause := cause)
+        let g :=
+          match cloak? with
+          | some (ctrl, enterTapped) => g.cloakIdsInOrder ctrl ids enterTapped (cause := cause)
+          | none => g.moveIdsInOrder ids dest (cause := cause)
         if let .chooseReplacement .. := g.pending then
           let after := g.afterRandom
           let g :=
@@ -1001,7 +1004,7 @@ def resolveOneRandom (g : Game) (rng : Rng) (hrng : rng.state ≠ 0) : Rng × Ga
     match g.supplyOrder sh.2 with
     | .ok g' => (sh.1, g')
     | .error _ => (sh.1, g)
-  | .resolveRandom (.orderInto ids _ _) =>
+  | .resolveRandom (.orderInto ids _ _ _) =>
     let sh := rng.shuffle hrng ids
     match g.supplyOrder sh.2 with
     | .ok g' => (sh.1, g')
@@ -1032,7 +1035,7 @@ theorem resolveOneRandom_ne_zero (g : Game) (rng : Rng) (hrng : rng.state ≠ 0)
     | shuffleLibrary p =>
       dsimp only
       cases g.supplyOrder _ <;> exact Rng.shuffle_ne_zero rng hrng _
-    | orderInto ids _ _ =>
+    | orderInto ids _ _ _ =>
       dsimp only
       cases g.supplyOrder _ <;> exact Rng.shuffle_ne_zero rng hrng _
     | chooseObject choices =>

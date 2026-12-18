@@ -149,6 +149,8 @@ structure PlayPermission where
   onePerNonlandCardTypeGroup? : Option Nat := none
   /-- Beneficiary may look at this face-down exiled card (CR 406.3, e.g. Arvinox, the Mind Flail). -/
   mayLookAt : Bool := false
+  /-- When a land is played or spell is cast via this permission, queue a trigger for the card's owner to draw a card (Apple of Eden, Isu Relic). -/
+  ownerDrawsOnPlay : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -539,6 +541,7 @@ inductive ReplacementEffectKind where
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)
   | preventDamageMillEachOpponent        -- 615 (The Mindskinner)
+  | preventCombatDamageToPlayerDrawHalf  -- 615 / 615.12 (Sokrates, Athenian Teacher)
   | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
   | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
@@ -754,6 +757,7 @@ structure EventObject where
   per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
   when an effect specifies no characteristics. -/
   faceDownForest  : Bool                 := false
+  faceDownWard    : Bool                 := false
   transformed     : Bool                 := false
   prepared        : Bool                 := false
   harnessed       : Bool                 := false

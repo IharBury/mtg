@@ -764,12 +764,13 @@ def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
     o.zone == .exile &&
       ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome &&
       g.canCastFrontFace p o
+  let kwFace := { bc with keywords := g.currentKeywords o }
   !preparedBlocksMorph && g.canCastMorphFaceDown p o &&
     let morphObj :=
       { o with
         id := noSourceSentinelId
         controller := some p
-        printed := morphSpellFace
+        printed := morphCharacteristicFace kwFace.disguiseCost?.isSome
         adventurerCard := none
         status := { o.status with faceDown := true } }
     if o.zone == .exile then
@@ -777,11 +778,15 @@ def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
       let cleanPerms :=
         perms.filter fun pm =>
           pm.isCleanAlt &&
+            pm.extraCost?.all (fun ec =>
+              g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
             (pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o))
       let nullPerm : Option PlayPermission :=
         g.exiledBySourcePlayPermission? p o
       cleanPerms.any (fun pm => canPay morphObj (some pm)) ||
         ((perms.isEmpty || g.mayCastExiledBySource p o) &&
+          (nullPerm.bind (·.extraCost?)).all (fun ec =>
+            g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
           g.timingAllowsCast p morphSpellFace (card? := some o) && canPay morphObj nullPerm)
     else
       canPay morphObj none

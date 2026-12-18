@@ -1520,6 +1520,7 @@ theorem evalLayer6SelfPending_suspected_true (g : Game) (o : GameObject)
     (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
     (hbf : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false) :
@@ -1527,20 +1528,21 @@ theorem evalLayer6SelfPending_suspected_true (g : Game) (o : GameObject)
       #[(.suspected, suspectedL6Entry 0 o.id trackKw isKwMode)] := by
   unfold evalLayer6SelfPending
   rw [castForBlitzFast_false_of g o.id hblitz, castForDashFast_false_of g o.id hdash]
-  simp [hbf, hsus, hcnts, suspectedL6Entry, suspectedCantBlockStatic]
+  simp [hbf, hsus, hnoWard, hcnts, suspectedL6Entry, suspectedCantBlockStatic]
 
 /-- CR 701.60c / CR 613.1f: When `o.status.suspected = false` (and `o` has no counters or
-Blitz/Dash cast records), `evalLayer6SelfPending` emits `#[]`. -/
+Blitz/Dash cast records or face-down ward), `evalLayer6SelfPending` emits `#[]`. -/
 theorem evalLayer6SelfPending_suspected_false (g : Game) (o : GameObject)
     (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
     (hsus : o.status.suspected = false)
+    (hnoWard : o.status.faceDownWard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false) :
     evalLayer6SelfPending g o isFull isKwMode trackKw isStackAb isMaskedOrStripped #[] = #[] := by
   unfold evalLayer6SelfPending
   rw [castForBlitzFast_false_of g o.id hblitz, castForDashFast_false_of g o.id hdash]
-  simp [hsus, hcnts]
+  simp [hsus, hnoWard, hcnts]
 
 /-- CR 702.26b / CR 613.1f (for a phased-out permanent, treated as though it does not exist)
 and CR 701.60b / CR 110.1 / CR 613.1f (for an object in a non-battlefield zone, since only
@@ -1911,6 +1913,7 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -1965,7 +1968,7 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
     have hpend : prep.pending =
         #[(.suspected, suspectedL6Entry 0 o.id (mode != .statics) (mode == .keywords))] := by
       rw [hpend0]
-      exact evalLayer6SelfPending_suspected_true g o _ _ _ _ _ hbfOn hsus hcnts hblitz hdash
+      exact evalLayer6SelfPending_suspected_true g o _ _ _ _ _ hbfOn hsus hnoWard hcnts hblitz hdash
     have hforb := cantHaveForbiddenKeywords_vanilla_empty g (some prep.peerStaticsOf) o
       hbf hcmd (by simp [hls]) (by simp [hls]) (by simp [hls])
     have hfin := fun st => finalizeLayer6State_noForbidden_kw_statics g mode prep.trackKw
@@ -2086,6 +2089,7 @@ theorem hasMenace_vanilla_suspected (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2098,7 +2102,7 @@ theorem hasMenace_vanilla_suspected (g : Game) (o : GameObject)
     g.hasMenace o = true := by
   unfold hasMenace hasSimpleKeyword currentKeywords
   exact (evalLayer6Aux_vanilla_suspected_core g false .keywords 2 o
-    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff).1 (fun h => by cases h)
+    hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff).1 (fun h => by cases h)
 
 /-- CR 701.60c / CR 613.1f: On a vanilla battlefield, any phased-in suspected battlefield
 permanent `o` (face-up or face-down, creature or noncreature) has `"This creature can't block"`
@@ -2107,6 +2111,7 @@ theorem staticAbilities_vanilla_suspected_contains_cantBlock (g : Game) (o : Gam
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2119,7 +2124,7 @@ theorem staticAbilities_vanilla_suspected_contains_cantBlock (g : Game) (o : Gam
     suspectedCantBlockStatic ∈ g.staticAbilities o := by
   unfold staticAbilities
   exact (evalLayer6Aux_vanilla_suspected_core g false .statics 2 o
-    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff).2.1 (fun h => by cases h)
+    hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff).2.1 (fun h => by cases h)
 
 /-- CR 701.60c / CR 613.1f / CR 613.7: In full Layer-6 evaluation (`evalLayer6Fast` and
 `evalLayer6`), any phased-in suspected battlefield permanent `o` on a vanilla battlefield has
@@ -2129,6 +2134,7 @@ theorem evalLayer6_vanilla_suspected (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2144,9 +2150,9 @@ theorem evalLayer6_vanilla_suspected (g : Game) (o : GameObject)
     (suspectedCantBlockStatic, maxTs (g.objectEntryTimestamp o) (g.suspectedTimestamp o.id)) ∈
       (g.evalLayer6 o).staticsWithTs := by
   have hfast := evalLayer6Aux_vanilla_suspected_core g false .full 2 o
-    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   have hfull := evalLayer6Aux_vanilla_suspected_core g true .full 2 o
-    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   exact ⟨hfast.1 (fun h => by cases h), hfast.2.1 (fun h => by cases h),
     hfull.1 (fun h => by cases h), hfull.2.2 rfl (fun h => by cases h)⟩
 
@@ -2167,7 +2173,9 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
   have hbc : g.baseCard o =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
-        else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        else { name := "", types := #[.creature],
+               keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+               power := some (.fixed 2), toughness := some (.fixed 2) }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
@@ -2222,7 +2230,10 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
     unfold mkLayer6InitState
     cases hfd : isFaceDownMasked o with
     | true =>
-      simp [KeywordAbility.hasSimple]
+      simp only [↓reduceIte]
+      split
+      · simp [KeywordAbility.hasSimple]; rfl
+      · simp [KeywordAbility.hasSimple]
     | false =>
       have hprintedNo : KeywordAbility.hasMenace o.printed.keywords = false := by
         rcases hnoMen with h1 | h2
@@ -2239,6 +2250,7 @@ suspected), and if `o` has no printed menace (or is face-down masked), `Game.has
 theorem evalLayer6_vanilla_unsuspected (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hsus : o.status.suspected = false)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2254,7 +2266,7 @@ theorem evalLayer6_vanilla_unsuspected (g : Game) (o : GameObject)
   evalLayer6_vanilla_emptyPending g o hlki hostat hnotRoom hbf hcmd hgy heff
     (fun isFull isKwMode trackKw isStackAb isMaskedOrStripped =>
       evalLayer6SelfPending_suspected_false g o isFull isKwMode trackKw isStackAb isMaskedOrStripped
-        hsus hcnts hblitz hdash)
+        hsus hnoWard hcnts hblitz hdash)
 
 /-- CR 702.26b / CR 613.1f (for a phased-out permanent) and CR 701.60b / CR 110.1 / CR 613.1f
 (for a non-battlefield object): When `o.isOnBattlefield = false` on a vanilla battlefield,
@@ -2352,6 +2364,7 @@ private theorem evalLayer6Prepare_vanilla_suspected_loseAll (g : Game) (mode : L
     (o : GameObject) (bc : CardDef) (eid : EffectId) (dur : EffectDuration)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hbcStat : bc.staticAbilities = #[])
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
@@ -2376,7 +2389,7 @@ private theorem evalLayer6Prepare_vanilla_suspected_loseAll (g : Game) (mode : L
       evalLayer6SelfPending g o (mode == .full) (mode == .keywords) (mode != .statics)
         (isStackAbilityObj o) (isFaceDownMasked o) #[] =
       #[(.suspected, suspectedL6Entry 0 o.id (mode != .statics) (mode == .keywords))] :=
-    evalLayer6SelfPending_suspected_true g o _ _ _ _ _ hbfOn hsus hcnts hblitz hdash
+    evalLayer6SelfPending_suspected_true g o _ _ _ _ _ hbfOn hsus hnoWard hcnts hblitz hdash
   unfold evalLayer6Prepare
   dsimp only
   simp only [hlsGrant, hlsAb, hlsCol,
@@ -2419,6 +2432,7 @@ theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2449,7 +2463,7 @@ theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
     let evalP := some (fun need m x => evalLayer6Aux g need m 1 x)
     let prep := evalLayer6Prepare g mode evalP o (g.baseCard o)
     have hprep := evalLayer6Prepare_vanilla_suspected_loseAll g mode evalP o (g.baseCard o)
-      eid dur hbfOn hsus hbcStat hcnts hblitz hdash hbf hcmd hgy heff hdur hph
+      eid dur hbfOn hsus hnoWard hbcStat hcnts hblitz hdash hbf hcmd hgy heff hdur hph
     rcases hprep with ⟨htrk, hpend⟩
     have hforb := cantHaveForbiddenKeywords_vanilla_empty g (some prep.peerStaticsOf) o
       hbf hcmd hlsCopy hlsGrant hlsCant
@@ -2527,6 +2541,7 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2558,7 +2573,7 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
     let evalP := some (fun need m x => evalLayer6Aux g need m 1 x)
     let prep := evalLayer6Prepare g mode evalP o (g.baseCard o)
     have hprep := evalLayer6Prepare_vanilla_suspected_loseAll g mode evalP o (g.baseCard o)
-      eid dur hbfOn hsus hbcStat hcnts hblitz hdash hbf hcmd hgy heff hdur hph
+      eid dur hbfOn hsus hnoWard hbcStat hcnts hblitz hdash hbf hcmd hgy heff hdur hph
     rcases hprep with ⟨htrk, hpend⟩
     have hforb := cantHaveForbiddenKeywords_vanilla_empty g (some prep.peerStaticsOf) o
       hbf hcmd hlsCopy hlsGrant hlsCant
@@ -2681,6 +2696,7 @@ theorem suspected_vanilla_cannot_block (g : Game) (o attacker : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2692,7 +2708,7 @@ theorem suspected_vanilla_cannot_block (g : Game) (o attacker : GameObject)
     (heff : g.activeEffects = #[]) :
     g.mayDeclareAsBlocker o = false ∧ g.canBlock o attacker = false := by
   have hab := staticAbilities_vanilla_suspected_contains_cantBlock g o
-    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   have hmay := mayDeclareAsBlocker_false_of_cantBlock_self g o hmem hab
   exact ⟨hmay, canBlock_false_of_mayDeclareAsBlocker_false g o attacker hmay⟩
 
@@ -2705,6 +2721,7 @@ theorem suspected_vanilla_menace_blocking (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2720,7 +2737,7 @@ theorem suspected_vanilla_menace_blocking (g : Game) (o : GameObject)
     g.legalBlockerCount o 0 = true ∧
     (∀ n, g.legalBlockerCount o n = true → n = 0 ∨ 2 ≤ n) := by
   have hmen := hasMenace_vanilla_suspected g o
-    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   exact ⟨hmen,
     minBlockersRequired_ge_two_of_menace g o hmen,
     legalBlockerCount_one_false_of_menace g o hmen,
@@ -2737,6 +2754,7 @@ theorem suspected_after_loseAll_combat (g : Game) (o attacker : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2754,7 +2772,7 @@ theorem suspected_after_loseAll_combat (g : Game) (o attacker : GameObject)
     g.mayDeclareAsBlocker o = false ∧
     g.canBlock o attacker = false := by
   rcases evalLayer6_loseAll_before_suspected g o eid dur
-      hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hab⟩
+      hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hab⟩
   have hmay := mayDeclareAsBlocker_false_of_cantBlock_self g o hmem hab
   exact ⟨hmen, legalBlockerCount_one_false_of_menace g o hmen, hmay,
     canBlock_false_of_mayDeclareAsBlocker_false g o attacker hmay⟩
@@ -2767,6 +2785,7 @@ theorem suspected_before_loseAll_mayDeclareAsBlocker (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
@@ -2783,7 +2802,7 @@ theorem suspected_before_loseAll_mayDeclareAsBlocker (g : Game) (o : GameObject)
     (hts : l6TsLt (g.suspectedTimestamp o.id) (g.effectTimestamp eid 0) = true) :
     g.hasMenace o = false ∧ g.mayDeclareAsBlocker o = true := by
   rcases evalLayer6_suspected_before_loseAll g o eid dur
-      hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hst⟩
+      hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hst⟩
   refine ⟨hmen, ?_⟩
   unfold mayDeclareAsBlocker anyBattlefieldStaticRule
   dsimp only

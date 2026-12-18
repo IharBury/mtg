@@ -319,7 +319,7 @@ private structure InspectSourceParse where
 /-- Parse `"Mill N cards"` followed by `"from among them/the milled cards/those cards"`. -/
 @[noinline] private def parseInspectMillSource? (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
     (s0 l0 : String) : Option InspectSourceParse := Id.run do
-  if !(l0.startsWith "mill " || l0.contains " mills ") then return none
+  if !(l0.startsWith "mill " || l0.startsWith "you mill " || l0.contains " mills ") then return none
   let hasFromAmong (t : String) : Bool :=
     t.contains "from among them" || t.contains "from among the milled cards" ||
     t.contains "from among those cards" || t.contains "revealed this way" ||
@@ -334,7 +334,7 @@ private structure InspectSourceParse where
     | some (a, b) => (a, some b)
     | none => (s0, none)
   let some (who, cntStr, c1) :=
-    (match pDropPrefixCI? millHead "mill " with
+    (match (pDropPrefixCI? millHead "mill ").orElse (fun _ => pDropPrefixCI? millHead "you mill ") with
     | some r => some (PlayerExpr.you, r, ctx)
     | none =>
       match pSplitFirstCI? millHead " mills " with
@@ -630,6 +630,29 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
         destPart := d
       if let some w := pDropPrefixCI? whatPart "a random " then
         atRand := true; whatPart := "a " ++ w
+      -- Dual `"a Saga card and/or a land card from among them <dest>"` (`Eivor, Wolf-Kissed`)
+      if let some (w1, w2) := pSplitFirstCI? whatPart " and/or " then
+        let w1Low := pLower w1
+        if w1Low.endsWith " card" || w1Low.endsWith " cards" then
+          if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
+            let parseOneWhat (wStr : String) : ObjectPred × ExprCountRange := Id.run do
+              let (cnt0, fRaw0) := (parseExprCountRange? wStr).getD (.upTo (.const 1), wStr)
+              let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
+              let mut fRaw := fRaw0
+              for sfx in #[" card card(s)", " card(s)", " cards", " card"] do
+                if pLower fRaw == "permanent card" || pLower fRaw == "permanent cards" then break
+                if let some b := pDropSuffixCI? fRaw sfx then
+                  fRaw := if (sfx == " card card(s)" || sfx == " card(s)") && pLower b == "permanent" then "permanent card" else b
+                  break
+              let rawPred :=
+                if fRaw.isEmpty then .anyObject
+                else (parseNounPhrase fRaw).map (·.filter.pred)
+                  |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                  |>.getD .anyObject
+              return (stripCardKindPred rawPred, cnt)
+            let (p1, c1r) := parseOneWhat w1
+            let (p2, c2r) := parseOneWhat w2
+            return some (.takeMatching p1 c1r d m revTaken atRand (some (p2, c2r, d, m)) none gc? none, c2)
       let (cnt0, fRaw0) : ExprCountRange × String :=
         if let some rAll := pDropPrefixCI? whatPart "all " then (.anyNumber, rAll)
         else if let some nv := parseCountVal? whatPart then (.exact nv, "")

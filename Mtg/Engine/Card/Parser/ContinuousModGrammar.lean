@@ -471,10 +471,23 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       (sl.dropPrefixLow? "has ").orElse fun _ => sl.dropPrefixLow? "have " then
     if let some res := parseContinuousModGains? qp ctx gRest then
       return some res
-  -- `"loses/lose <keywords>"`
+  -- `"loses/lose <keywords>"` (including bare `"protection"` / `"ward"` wildcards, e.g. Shay Cormac)
   if let some lRest := (sl.dropPrefixLow? "loses ").orElse (fun _ => sl.dropPrefixLow? "lose ") then
-    if let some kws := parseKeywordList? lRest then
-      return some (.loseKeywords kws, ctx)
+    let parseLoseKw (p : String) : Option KeywordAbility :=
+      let pl := lower (cleanClause p)
+      if pl == "protection" then some (.protection .any)
+      else if pl == "ward" then some (.ward {})
+      else parseKeywordAbility p
+    let parts := splitTopLevelList ((cleanClause lRest).replace " and from " ", protection from ")
+    if !parts.isEmpty then
+      let mut out : Array KeywordAbility := #[]
+      let mut ok := true
+      for p in parts do
+        match parseLoseKw p with
+        | some k => out := out.push k
+        | none => ok := false; break
+      if ok then
+        return some (.loseKeywords (out.qsort (fun a b => a.displayOrder < b.displayOrder)), ctx)
   -- `"becomes a copy of <obj>[ until end of turn][, except <mods>]"`
   if let some cRest := (sl.dropPrefixLow? "becomes a copy of ").orElse fun _ =>
       (sl.dropPrefixLow? "become copies of ").orElse fun _ =>

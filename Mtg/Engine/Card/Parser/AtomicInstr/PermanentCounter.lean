@@ -211,6 +211,17 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     if rSl.startsWithLow "the number of " then rSl.splitLastLow? " on "
     else rSl.splitFirstLow? " on "
   let some (ctrPart0, onRest0) := counterOnSplit? | return none
+  -- `"put <ctr> on <obj> or remove one from it"` (`Sigurd, Jarl of Ravensthorpe`)
+  if let some (objBeforeOr, remTail) := splitFirstUnquotedCI? onRest0 " or remove " then
+    let remLow := lower (cleanClause remTail)
+    if remLow == "one from it" || remLow == "a counter from it" || remLow == "one of those counters from it" then
+      if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart0 then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objBeforeOr then
+          let modes : Array Effect := #[
+            { body := .permanent (.modifyCounters (.put kind baseCnt) obj) },
+            { body := .permanent (.modifyCounters (.remove (some kind) (.exact (.const 1))) obj) }
+          ]
+          return some (.chooseModes { chooseAtResolution := true, modes }, false, ctx1)
   if let some res := parsePutCountersSpecial? ctx ctrPart0 onRest0 then
     return some res
   -- `"for every <N> cards in your graveyard"` (`Recursive Recruitment`)

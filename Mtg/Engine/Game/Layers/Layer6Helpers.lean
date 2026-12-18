@@ -74,6 +74,10 @@ structure Layer6State where
   tracked through timestamp-ordered `loseKeywords`, `loseAllAbilities`, and `cantHaveKeywords` so
   CR 702.175b pairs each cast-time payment only with the exact surviving instance that was paid. -/
   offspringInstances : Array (OffspringOrigin × CostSpec) := #[]
+  /-- True when an active Layer-6 `.all` ability-removal effect (e.g. Dress Down, Humility)
+  applied to this object, suppressing CR 702.37e / 702.168d morph/disguise turn-face-up while
+  still permitting CR 701.40b / 701.58b manifest/cloak creature-card turn-face-up. -/
+  strippedAllAbilities : Bool := false
 deriving Inhabited
 
 /-- Extract `(OffspringOrigin, CostSpec)` pairs for all `.offspring` keywords in `kws`. -/
@@ -501,7 +505,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .entwine _ | .escalate _ | .replicate _ | .counted .casualty _ | .squad _ | .offspring _ | .teamwork _
     | .assist | .gift _ | .overload _ | .evoke _ | .impending _ _ | .bestow _
     | .warp _ | .blitz _ | .dash _ | .spectacle _ | .freerunning _ | .surge _ | .prowl _ | .emerge _ _
-    | .sneak _ | .webSlinging _ | .morph _ | .megamorph _ => isCastableZoneKind zk
+    | .sneak _ | .webSlinging _ | .morph _ | .megamorph _ | .disguise _ => isCastableZoneKind zk
     | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond
     | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
     | .demonstrate => zk == .stack

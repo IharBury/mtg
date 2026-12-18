@@ -328,7 +328,7 @@ private def thisWaySuffixes : Array String := #[
        l == "objects linked with it") then
     return some (.linkedObjects .this, ctx)
   -- Explicit linked exile (`"a card exiled with this permanent"`, `"a creature card exiled with it"`, `"cards exiled with this permanent"`)
-  if !l.contains " matching " && !l.contains "target " && (l.contains "exiled with this" || sl.endsWithLow "exiled with it") then
+  if !l.contains " matching " && !l.contains "target " && !l.contains " and " && (l.contains "exiled with this" || sl.endsWithLow "exiled with it") then
     let pre? := (sl.splitFirstLow? " exiled with ").map Prod.fst
     match pre? with
     | some pre =>

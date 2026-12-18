@@ -752,8 +752,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         })))
   | .chooseSubsetTotalPower maxPower rem chosen cause =>
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, #[])) cause).finishResolutionChoice
-  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause =>
-    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, #[])) cause).finishResolutionChoice
+  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead =>
+    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, #[])) cause destroyInstead).finishResolutionChoice
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen cause
     let g2 := match out? with
@@ -1206,8 +1206,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         })))
   | .chooseSubsetTotalPower maxPower rem chosen cause =>
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, ids)) cause).finishResolutionChoice
-  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause =>
-    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, ids)) cause).finishResolutionChoice
+  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead =>
+    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, ids)) cause destroyInstead).finishResolutionChoice
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
     let chosen' := match ids[0]? with | some oid => chosen.push (p, oid) | none => chosen
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen' cause

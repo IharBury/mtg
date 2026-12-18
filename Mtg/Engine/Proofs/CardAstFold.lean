@@ -185,7 +185,7 @@ theorem foldProtectionQuality_rel {α : Type} {f : AstFold α} {R : α → α �
   | subtype s => exact ExprFold.foldSubtypeRef_rel h.expr acc s
   | quality p => exact ExprFold.foldObjectPred_rel h.expr acc p
   | colorOrColorlessFromStep v => exact h.expr.onVar v acc
-  | cardType _ | chosenCardType | everything | allColors | notInCommanderIdentity | colorless | opponents => exact h.expr.refl acc
+  | cardType _ | chosenCardType | everything | allColors | notInCommanderIdentity | colorless | opponents | any => exact h.expr.refl acc
 
 theorem foldPlaytestParamKeyword_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (kw : PlaytestParamKeyword) :
@@ -206,7 +206,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | livingWeapon | assist | demonstrate | startYourEngines
   | partnerLabel _ | partnerWith _ | companion _ | counted _ _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
-  | ward c | kicker c | offspring c | flashback c | harmonize c | morph c | megamorph c | impending _ c | sneak c
+  | ward c | kicker c | offspring c | flashback c | harmonize c | morph c | megamorph c | disguise c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
@@ -520,7 +520,7 @@ theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α →
   cases r with
   | cantAttack s | cantAttackAlone s | cantBlockAlone s | goaded s
   | mayExertAsItAttacks s _ | attackDespiteDefender s _ | maxAttackersPerPermanent s _
-  | cantAttackPlayerAlreadyAttackedThisTurn s
+  | cantAttackPlayerAlreadyAttackedThisTurn s | cantAttackOwner s
   | cantBeBlocked s | minBlockers s _ | maxBlockers s _ | mustBeBlockedIfAble s
   | mustBlockIfAble s | mustBeBlockedByAll s
   | assignNegativePowerAsPositive s | canBlockAnyNumber s => exact foldStaticSubject_rel h acc s
@@ -1039,7 +1039,9 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | choose w k =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (foldResolutionChoiceKind_rel h _ k)
   | discardHandThenDrawDelta pf _ => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
-  | chooseUpToThenSacrificeRest flt _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
+  | chooseUpToThenSacrificeRest flt _ _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
+  | exileAndCloakPile obj cnt _ =>
+    exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc obj) (ExprFold.foldValueExpr_rel h.expr _ cnt)
   | eachDiscardOrSacrifice players cardPred permPred =>
     have h1 := f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (ExprFold.foldPlayerExpr_rel h.expr) acc players
     have h2 := step_sc h h1 (ExprFold.foldObjectPred_rel h.expr _ cardPred)
@@ -1168,7 +1170,8 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyDamage sc _ rec _ addAmt =>
     have h1 := step_sc h (ExprFold.foldObjectFilter_rel h.expr acc sc) (ExprFold.foldRecipientFilter_rel h.expr _ rec)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ addAmt)
-  | healOtherDamageWhenDealt subj => exact foldStaticSubject_rel h acc subj
+  | healOtherDamageWhenDealt subj | preventCombatDamageToPlayerDrawHalf subj =>
+    exact foldStaticSubject_rel h acc subj
   | exileSpellOnResolve spell _ => exact ExprFold.foldObjectExpr_rel h.expr acc spell
   | entersRemovingAllCounters sc _ _ => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | entersExilingCardsForCounters zs pred maxCnt _ _ _ =>

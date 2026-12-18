@@ -764,12 +764,13 @@ theorem affinityEvalSpellObj_faceDown_masked (card : GameObject) (face : CardDef
 
 /-- CR 708.2 / CR 708.4 / CR 702.41a: When casting a card face down (`face.name = ""`) on a
 clean board (empty battlefield, command zone, and active continuous effects; no counters on
-`card`), the synthetic stack object `affinityEvalSpellObj` has empty `currentKeywords` (so
-`hasAffinity = false`, `affinityFilters = #[]`, and `affinityCount = 0`) and empty
-`staticAbilities`, regardless of any printed Affinity on `face`. -/
+`card`), the synthetic stack object `affinityEvalSpellObj` has no Affinity keywords (`hasAffinity =
+false`, `affinityFilters = #[]`, `affinityCount = 0`) and empty `staticAbilities`, regardless of
+any printed Affinity on `face` (and regardless of Morph vs. Disguise `ward {2}`). -/
 theorem affinityEvalSpellObj_faceDown_no_affinity (g : Game) (card : GameObject) (face : CardDef)
     (caster : PlayerId) (hname : face.name = "")
     (hlki : card.isLkiSnapshot = false) (hcnts : card.status.counters = #[])
+    (hnoWard : card.status.faceDownWard = false)
     (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.currentKeywords (affinityEvalSpellObj card face caster) = #[] ∧
@@ -781,14 +782,15 @@ theorem affinityEvalSpellObj_faceDown_no_affinity (g : Game) (card : GameObject)
   have hnonBf : (affinityEvalSpellObj card face caster).isOnBattlefield = false := rfl
   have hlkiObj : (affinityEvalSpellObj card face caster).isLkiSnapshot = false := hlki
   have hcntsObj : (affinityEvalSpellObj card face caster).status.counters = #[] := hcnts
+  have hnoWardObj : (affinityEvalSpellObj card face caster).status.faceDownWard = false := hnoWard
   have hkw : g.currentKeywords (affinityEvalSpellObj card face caster) = #[] :=
     (evalLayer6Aux_nonBattlefield_clean_faceDown g false .keywords 2
-      (affinityEvalSpellObj card face caster) hlkiObj hnonBf hcntsObj hmask
+      (affinityEvalSpellObj card face caster) hlkiObj hnonBf hcntsObj hmask hnoWardObj
       hbf hcmd heff).1
   have hst : g.staticAbilities (affinityEvalSpellObj card face caster) = #[] := by
     unfold staticAbilities
     rw [(evalLayer6Aux_nonBattlefield_clean_faceDown g false .statics 2
-      (affinityEvalSpellObj card face caster) hlkiObj hnonBf hcntsObj hmask
+      (affinityEvalSpellObj card face caster) hlkiObj hnonBf hcntsObj hmask hnoWardObj
       hbf hcmd heff).2]
     simp
   refine ⟨hkw, ?_, ?_, ?_, hst⟩
@@ -1189,13 +1191,14 @@ instances. -/
 theorem evalSpellCostMods_faceDown_affinity_reduction_zero (g : Game) (card : GameObject)
     (face : CardDef) (caster : PlayerId) (checkFreeAlt checkOmni : Bool) (hname : face.name = "")
     (hlki : card.isLkiSnapshot = false) (hcnts : card.status.counters = #[])
+    (hnoWard : card.status.faceDownWard = false)
     (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).reduction = 0 := by
   have hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
       ∀ ab ∈ g.staticAbilities o, ∃ f, ab = KeywordAbility.affinityCostMod f := by
     intro o ho; simp [hbf, hcmd] at ho
-  have hfd := affinityEvalSpellObj_faceDown_no_affinity g card face caster hname hlki hcnts
+  have hfd := affinityEvalSpellObj_faceDown_no_affinity g card face caster hname hlki hcnts hnoWard
     hbf hcmd heff
   rcases hfd with ⟨hkw, _, _, _, hstat⟩
   have hsg : g.staticSpellKeywordGrants caster (affinityEvalSpellObj card face caster) = #[] := by

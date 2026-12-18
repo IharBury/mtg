@@ -698,6 +698,8 @@ namespace PrintOracle
     if isStatic then
       "If damage would be dealt to this creature, instead that damage is dealt, but all other damage already dealt to it is healed."
     else "prevent damage and gain that much life"
+  | .preventCombatDamageToPlayerDrawHalf _ =>
+    fin s!"if {ctx.selfRef} would deal combat damage to a player, prevent that damage. {capitalizeAscii ctx.selfRef}'s controller and that player each draw half that many cards, rounded down"
   | _ => ""
 
 @[noinline] private def printReplCountersLifeMill (ctx : PrintCtx)
@@ -814,7 +816,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageToPlayerReflexive ..
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
-  | .healOtherDamageWhenDealt .. =>
+  | .healOtherDamageWhenDealt .. | .preventCombatDamageToPlayerDrawHalf .. =>
     printReplDamage h ctx targets spec anaphor0 isStatic
   | .modifyCountersPut .. | .skipExtraTurn .. | .modifyProliferate ..
   | .unspentManaBecomesColorless .. | .modifyLifeGain ..
@@ -1131,8 +1133,12 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"put {art} {choiceS} counter on {subj}"
     applyCap ctx base
   | .attach a b chooseFromPool =>
-    let aS := printObjRef ctx targets a anaphor0
-    let bS := printObjRef ctx targets b anaphor0
+    let (aS, bS) :=
+      match a, b with
+      | .stepObjects va, .stepObjects vb =>
+        if va != vb then (s!"the objects from step {va.idx}", s!"the objects from step {vb.idx}")
+        else (printObjRef ctx targets a anaphor0, printObjRef ctx targets b anaphor0)
+      | _, _ => (printObjRef ctx targets a anaphor0, printObjRef ctx targets b anaphor0)
     let base := if chooseFromPool then s!"attach {aS} (chosen) to {bS}" else s!"attach {aS} to {bS}"
     applyCap ctx base
   | .unattach objs =>
@@ -1762,10 +1768,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx base
   | .mutualTopCardRevealLifeLoss players =>
     applyCap ctx s!"{printPlayerRef ctx targets players anaphor0} each reveal the top card of their library. They each lose life equal to the mana value of the card revealed by the other player. Then they each put the card they revealed into their hand"
-  | .chooseUpToThenSacrificeRest filter maxKeep =>
+  | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead =>
     let noun := toOracleStr filter { ctx with plural := maxKeep != 1, capitalize := false }
     let numS := if maxKeep == 1 then "a" else englishNumber maxKeep
-    applyCap ctx s!"each player chooses {numS} {noun} they control, then sacrifices the rest"
+    if destroyInstead then
+      let nounPl := toOracleStr filter { ctx with plural := true, capitalize := false }
+      applyCap ctx s!"each player chooses {numS} {noun} they control. Destroy all other {nounPl}"
+    else
+      applyCap ctx s!"each player chooses {numS} {noun} they control, then sacrifices the rest"
   | .eachDiscardOrSacrifice players cardPred permPred =>
     let whoS := String.intercalate " and " (players.toList.map (fun p => printPlayerRef ctx targets p anaphor0))
     let cardS :=
@@ -1870,6 +1880,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .eachPlayerMayDrawThenGainLife dc life =>
     let drawS := if dc == 1 then "a card" else s!"{englishNumber dc} cards"
     applyCap ctx s!"each player may draw {drawS}, then each player who drew a card this way gains {life} life"
+  | .exileAndCloakPile objs topCnt enterTapped =>
+    let objS := printObjRef ctx targets objs anaphor0
+    let cntS := match printCountInt topCnt with
+      | some 1 => "the top card"
+      | some n => s!"the top {englishNumber n} cards"
+      | none => s!"the top {printVal ctx topCnt} cards"
+    let tapS := if enterTapped then ". They enter tapped" else ""
+    applyCap ctx s!"exile {objS} and {cntS} of your library in a face-down pile, shuffle that pile, then cloak those cards{tapS}"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2110,6 +2128,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"{if isPlural then "become" else "becomes"} {printTypeSetMod tm}"
   | .addAllCreatureTypes => s!"{if isPlural then "have" else "has"} all creature types"
   | .addChosenCreatureType => s!"{if isPlural then "become" else "becomes"} the chosen type in addition to its other types"
+  | .setChosenCreatureType => s!"{if isPlural then "are" else "is"} the chosen type"
   | .setCreatureTypeFromStep _ => s!"{if isPlural then "become" else "becomes"} the chosen creature type"
   | .grantEmbalmEqualManaCost => s!"{if isPlural then "gain" else "gains"} embalm"
   | .grantScavengeEqualManaCost => s!"{if isPlural then "gain" else "gains"} scavenge"
@@ -3687,6 +3706,18 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
               some s!"put your choice of {fmtCtr k1 v1} or {fmtCtr k2 v2} on {printEachObj ctx targets obj1 anaphor0}"
             else none
           | _, _ => none
+        let putOrRemove? : Option String :=
+          match (spec.modes[0]'(by omega)), (spec.modes[1]'(by omega)) with
+          | { targets := t0, body := .permanent (.modifyCounters (.put k1 v1) obj1 none) },
+            { targets := t1, body := .permanent (.modifyCounters (.remove (some k2) (.exact (.const 1)) false) obj2 none) } =>
+            if t0.isEmpty && t1.isEmpty && obj1 == obj2 && k1 == k2 then
+              let fmtCtr (k : CounterKind) (v : ValueExpr) : String :=
+                match printCountInt v with
+                | some n => k.countersPhrase n
+                | none => s!"{printVal ctx v} {k.oracleName} counters"
+              some s!"put {fmtCtr k1 v1} on {printEachObj ctx targets obj1 anaphor0} or remove one from it"
+            else none
+          | _, _ => none
         let ptChoice? : Option String :=
           match (spec.modes[0]'(by omega)), (spec.modes[1]'(by omega)) with
           | { targets := t0, body := .installEffect (.applyContinuous d0 obj0 (.modifyPT p0 t0v)) },
@@ -3699,7 +3730,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
               some s!"{objS} gets +X/+X or -X/-X{durSp}, where X is {printVal ctx p0}"
             else none
           | _, _ => none
-        match putChoice?.orElse (fun _ => ptChoice?) with
+        match putChoice?.orElse (fun _ => putOrRemove?.orElse fun _ => ptChoice?) with
         | some s => applyCap ctx s
         | none =>
           let m0 := recPrint { ctx with capitalize := false } (spec.modes[0]'(by omega)).targets (spec.modes[0]'(by omega)).body anaphor0

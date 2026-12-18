@@ -413,11 +413,11 @@ theorem canActivateManaAbility_of_hasPriority_and_splitSecondOnStack (g : Game) 
     g.canActivateManaAbility p = true :=
   canActivateManaAbility_of_hasPriority g p hprio
 
-/-- CR 702.61b / 116.2b / 702.37e / 701.40b (exact characterization): For a face-down
-permanent's turn-face-up special action (`o.status.faceDown = true` and
-`ab.isTurnFaceUp = true`), `Game.canActivate` checks only priority, battlefield presence,
-control, and a legal Morph or manifested-creature unmasked face — completely independent of
-`Game.splitSecondOnStack`. -/
+/-- CR 702.61b / 116.2b / 702.37e / 702.168d / 701.40b / 701.58b (exact characterization): For a
+face-down permanent's turn-face-up special action (`o.status.faceDown = true` and
+`ab.isTurnFaceUp = true`), `Game.canActivate` checks only priority, battlefield presence, control,
+and a legal Morph/Disguise unmasked face or manifested/cloaked printed creature card — completely
+independent of `Game.splitSecondOnStack`. -/
 theorem canActivate_turnFaceUp_iff (g : Game) (p : PlayerId) (o : GameObject)
     (ab : ActivatedAbility) (idx? : Option Nat := none)
     (hfd : o.status.faceDown = true)
@@ -427,28 +427,31 @@ theorem canActivate_turnFaceUp_iff (g : Game) (p : PlayerId) (o : GameObject)
         o.isOnBattlefield = true ∧
         g.controlledBy o p = true ∧
         g.cantBeTurnedFaceUp o = false ∧
-        ((g.unmaskedCopiableValues o).morph.isSome = true ∨
+        (((g.evalLayer6Fast o).strippedAllAbilities = false ∧
+            (g.unmaskedCopiableValues o).morphCost?.isSome = true) ∨
           (o.status.manifested = true ∧
-            (g.unmaskedCopiableValues o).types.contains .creature = true ∧
-            (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false)) := by
+            o.printed.isToken = false ∧
+            o.printed.types.contains .creature = true ∧
+            o.printed.manaCost.symbols.isEmpty = false)) := by
   unfold canActivate
   simp only [hfd, hturn, Bool.and_self, ↓reduceIte, Bool.and_eq_true, Bool.or_eq_true,
     Bool.not_eq_true']
   constructor
   · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
     refine ⟨h1, h2, h3, h4, ?_⟩
-    rcases h5 with hm | ⟨⟨h6, h7⟩, h8⟩
-    · exact Or.inl hm
-    · exact Or.inr ⟨h6, h7, h8⟩
+    rcases h5 with ⟨hns, hm⟩ | ⟨⟨⟨h6, htok⟩, h7⟩, h8⟩
+    · exact Or.inl ⟨hns, hm⟩
+    · exact Or.inr ⟨h6, htok, h7, h8⟩
   · rintro ⟨h1, h2, h3, h4, h5⟩
     refine ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ?_⟩
-    rcases h5 with hm | ⟨h6, h7, h8⟩
-    · exact Or.inl hm
-    · exact Or.inr ⟨⟨h6, h7⟩, h8⟩
+    rcases h5 with ⟨hns, hm⟩ | ⟨h6, htok, h7, h8⟩
+    · exact Or.inl ⟨hns, hm⟩
+    · exact Or.inr ⟨⟨⟨h6, htok⟩, h7⟩, h8⟩
 
-/-- CR 702.61b / 116.2b / 702.37e: A player with priority may turn a face-down Morph permanent
-they control face up as a special action even while a spell with split second is on the stack
-(`g.splitSecondOnStack = true`). -/
+/-- CR 702.61b / 116.2b / 702.37e / 702.168d: A player with priority may turn a face-down Morph or
+Disguise permanent they control face up as a special action even while a spell with split second is
+on the stack (`g.splitSecondOnStack = true`), provided its abilities have not been stripped in
+Layer 6. -/
 theorem canActivate_turnFaceUp_morph_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
     (_hss : g.splitSecondOnStack = true)
@@ -458,14 +461,18 @@ theorem canActivate_turnFaceUp_morph_of_splitSecondOnStack (g : Game) (p : Playe
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
     (hcanTurn : g.cantBeTurnedFaceUp o = false)
+    (hnotStripped : (g.evalLayer6Fast o).strippedAllAbilities = false)
     (hmorph : (g.unmaskedCopiableValues o).morph.isSome = true) :
-    g.canActivate p o ab idx? = true :=
-  (canActivate_turnFaceUp_iff g p o ab idx? hfd hturn).mpr
-    ⟨hprio, hbf, hctrl, hcanTurn, Or.inl hmorph⟩
+    g.canActivate p o ab idx? = true := by
+  have hmc : (g.unmaskedCopiableValues o).morphCost?.isSome = true := by
+    unfold CardDef.morph at hmorph
+    simpa [Option.isSome_map] using hmorph
+  exact (canActivate_turnFaceUp_iff g p o ab idx? hfd hturn).mpr
+    ⟨hprio, hbf, hctrl, hcanTurn, Or.inl ⟨hnotStripped, hmc⟩⟩
 
-/-- CR 702.61b / 116.2b / 701.40b: A player with priority may turn a face-down manifested
-creature card (with a non-empty mana cost) they control face up as a special action even while
-a spell with split second is on the stack (`g.splitSecondOnStack = true`). -/
+/-- CR 702.61b / 116.2b / 701.40b / 701.58b: A player with priority may turn a face-down manifested
+or cloaked creature card (with a non-empty mana cost) they control face up as a special action even
+while a spell with split second is on the stack (`g.splitSecondOnStack = true`). -/
 theorem canActivate_turnFaceUp_manifest_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
     (_hss : g.splitSecondOnStack = true)
@@ -476,11 +483,12 @@ theorem canActivate_turnFaceUp_manifest_of_splitSecondOnStack (g : Game) (p : Pl
     (hctrl : g.controlledBy o p = true)
     (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hman : o.status.manifested = true)
-    (hcr : (g.unmaskedCopiableValues o).types.contains .creature = true)
-    (hcost : (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false) :
+    (htok : o.printed.isToken = false)
+    (hcr : o.printed.types.contains .creature = true)
+    (hcost : o.printed.manaCost.symbols.isEmpty = false) :
     g.canActivate p o ab idx? = true :=
   (canActivate_turnFaceUp_iff g p o ab idx? hfd hturn).mpr
-    ⟨hprio, hbf, hctrl, hcanTurn, Or.inr ⟨hman, hcr, hcost⟩⟩
+    ⟨hprio, hbf, hctrl, hcanTurn, Or.inr ⟨hman, htok, hcr, hcost⟩⟩
 
 private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
     (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
@@ -493,12 +501,16 @@ private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
     (hcanTurn : g.cantBeTurnedFaceUp o = false)
-    (hcost : (if o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
-        !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
-        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost &&
-        (abilityIdx > 0 || (g.unmaskedCopiableValues o).morph.isNone) then
-        some (g.unmaskedCopiableValues o).manaCost
-      else (g.unmaskedCopiableValues o).morph) = some cost) :
+    (hcost : (let unmasked := g.unmaskedCopiableValues o
+        let strippedAll := (g.evalLayer6Fast o).strippedAllAbilities
+        let morphOrDisguiseMana? := unmasked.morph.orElse fun _ => unmasked.disguise
+        if o.status.manifested && !o.printed.isToken && o.printed.types.contains .creature &&
+          !o.printed.manaCost.symbols.isEmpty &&
+          ab.cost == CostSpec.ofMana o.printed.manaCost &&
+          (abilityIdx > 0 || strippedAll || morphOrDisguiseMana?.isNone) then
+          some o.printed.manaCost
+        else if !strippedAll then morphOrDisguiseMana?
+        else none) = some cost) :
     (g.activateAbility p id abilityIdx).isOk = true := by
   have hne := nonEmpty_of_getElem?_some hab
   delta activateAbility
@@ -515,9 +527,10 @@ private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
   · split <;> rfl
   · rfl
 
-/-- CR 702.61b / 116.2b / 702.37e: Executing the Morph turn-face-up special action via
-`Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
-stack (`g.splitSecondOnStack = true`). -/
+/-- CR 702.61b / 116.2b / 702.37e / 702.168d: Executing the Morph/Disguise turn-face-up special
+action via `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is
+on the stack (`g.splitSecondOnStack = true`), provided its abilities have not been stripped in
+Layer 6. -/
 theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
     (cost : ManaCost)
@@ -530,24 +543,30 @@ theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p 
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
     (hcanTurn : g.cantBeTurnedFaceUp o = false)
+    (hnotStripped : (g.evalLayer6Fast o).strippedAllAbilities = false)
     (hmorph : (g.unmaskedCopiableValues o).morph = some cost) :
     (g.activateAbility p id abilityIdx).isOk = true := by
+  let unmasked := g.unmaskedCopiableValues o
+  let morphOrDisguiseMana? := unmasked.morph.orElse fun _ => unmasked.disguise
+  have hmd : morphOrDisguiseMana? = some cost := by
+    simp [morphOrDisguiseMana?, unmasked, hmorph]
   cases hman :
-      (o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
-        !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
-        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost &&
-        (abilityIdx > 0 || (g.unmaskedCopiableValues o).morph.isNone)) with
+      (o.status.manifested && !o.printed.isToken && o.printed.types.contains .creature &&
+        !o.printed.manaCost.symbols.isEmpty &&
+        ab.cost == CostSpec.ofMana o.printed.manaCost &&
+        (abilityIdx > 0 || (g.evalLayer6Fast o).strippedAllAbilities || morphOrDisguiseMana?.isNone)) with
   | true =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-      (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
-      (by rw [hman]; rfl)
+      o.printed.manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+      (by dsimp only; rw [hman]; rfl)
   | false =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab cost
-      hfind hab hfd hturn hprio hbf hctrl hcanTurn (by rw [hman]; exact hmorph)
+      hfind hab hfd hturn hprio hbf hctrl hcanTurn
+      (by dsimp only; rw [hman]; simp [hnotStripped, hmorph])
 
-/-- CR 702.61b / 116.2b / 701.40b: Executing the Manifest turn-face-up special action via
-`Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
-stack (`g.splitSecondOnStack = true`). -/
+/-- CR 702.61b / 116.2b / 701.40b / 701.58b: Executing the Manifest/Cloak turn-face-up special
+action via `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is
+on the stack (`g.splitSecondOnStack = true`). -/
 theorem activateAbility_turnFaceUp_manifest_ok_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
     (_hss : g.splitSecondOnStack = true)
@@ -560,25 +579,44 @@ theorem activateAbility_turnFaceUp_manifest_ok_of_splitSecondOnStack (g : Game) 
     (hctrl : g.controlledBy o p = true)
     (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hman : o.status.manifested = true)
-    (hcr : (g.unmaskedCopiableValues o).types.contains .creature = true)
-    (hcost : (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false)
-    (habCost : (ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) = true) :
+    (htok : o.printed.isToken = false)
+    (hcr : o.printed.types.contains .creature = true)
+    (hcost : o.printed.manaCost.symbols.isEmpty = false)
+    (habCost : (ab.cost == CostSpec.ofMana o.printed.manaCost) = true) :
     (g.activateAbility p id abilityIdx).isOk = true := by
-  cases hm : (g.unmaskedCopiableValues o).morph with
-  | none =>
+  cases hst : (g.evalLayer6Fast o).strippedAllAbilities with
+  | true =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-      (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
-      (by simp [hman, hcr, hcost, habCost, hm])
-  | some mcost =>
-    cases hidx : decide (abilityIdx > 0) with
-    | true =>
-      exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-        (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
-        (by simp [hman, hcr, hcost, habCost, hidx])
-    | false =>
-      exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-        mcost hfind hab hfd hturn hprio hbf hctrl hcanTurn
-        (by simp [hman, hcr, hcost, habCost, hm, hidx])
+      o.printed.manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+      (by simp [hman, htok, hcr, hcost, habCost, hst])
+  | false =>
+    cases hm : (g.unmaskedCopiableValues o).morph with
+    | some mcost =>
+      cases hidx : decide (abilityIdx > 0) with
+      | true =>
+        exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+          o.printed.manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+          (by simp [hman, htok, hcr, hcost, habCost, hidx])
+      | false =>
+        exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+          mcost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+          (by simp [hman, htok, hcr, hcost, habCost, hst, hm, hidx])
+    | none =>
+      cases hd : (g.unmaskedCopiableValues o).disguise with
+      | none =>
+        exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+          o.printed.manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+          (by simp [hman, htok, hcr, hcost, habCost, hm, hd])
+      | some dcost =>
+        cases hidx : decide (abilityIdx > 0) with
+        | true =>
+          exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+            o.printed.manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+            (by simp [hman, htok, hcr, hcost, habCost, hidx])
+        | false =>
+          exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+            dcost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+            (by simp [hman, htok, hcr, hcost, habCost, hst, hm, hd, hidx])
 
 /-- CR 702.61b / 116.2h / 702.143a: Foretelling a card from hand as a special action via
 `Game.foretellCard` succeeds (`.isOk = true`) whenever its normal requirements are met —

@@ -941,7 +941,9 @@ theorem applyLayer6Removal_loseKeywords_preserves_dethroneCount (trackKw isOnBf 
       have hex : ∃ r ∈ ks.toList,
           (match r, Keyword.dethrone with
            | .hexproof none, .hexproof _ => true
+           | .protection .any, .protection _ => true
            | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
+           | .disguise c1, .disguise c2 => c1.items.isEmpty || c1 == c2
            | .outlast c1, .outlast c2 => c1.items.isEmpty || c1 == c2
            | .blitz c1, .blitz c2 => c1.items.isEmpty || c1 == c2
            | .reinforce n1? c1, .reinforce n2? c2 =>
@@ -970,7 +972,8 @@ theorem applyLayer6Removal_loseKeywords_preserves_dethroneCount (trackKw isOnBf 
         subst hsk
         exact hnot hr'
       | hexproof q? => cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _
+      | protection pq => cases pq <;> exact Bool.noConfusion hmatch
+      | ward _ | disguise _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _
       | entwine _ | freerunning _ | surge _ | offspring _ | prowl _ | emerge _ _ =>
         exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch

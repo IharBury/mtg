@@ -281,6 +281,9 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .crewedThisTurn v | .wasCrewedByThisTurn v =>
     unfold foldObjectHistoryPred
     exact foldObjectExpr_rel h acc v
+  | .wasCrewedByMatchingThisTurn p =>
+    unfold foldObjectHistoryPred
+    exact foldObjectPred_rel h acc p
 termination_by sizeOf hp
 
 theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}

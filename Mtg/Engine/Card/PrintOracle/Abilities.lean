@@ -344,7 +344,8 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
           if !tS.isEmpty && !tS.contains '.' then s!"{tS} if {cS}"
           else
             match t with
-            | .stack (.copyStackObject ..) =>
+            | .stack (.copyStackObject ..)
+            | .optional _ (some _) (.queueReflexiveTrigger ..) .noop _ =>
               match tS.splitOn ". " with
               | first :: rest =>
                 if !rest.isEmpty then s!"{first} if {cS}. {String.intercalate ". " rest}"
@@ -728,6 +729,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
+  | .setChosenCreatureType =>
+    ([s!"{isVerb} the chosen type"], [])
   | .setCreatureTypeFromStep _ =>
     ([s!"{isVerb} the chosen creature type"], [])
   | .grantEmbalmEqualManaCost =>
@@ -829,6 +832,24 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard then
     "Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+  else if cond?.isNone && flat == #[.setChosenCreatureType] &&
+      sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
+      sc.zones.zones.contains .graveyard then
+    "Creatures you control are the chosen type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+  else if cond?.isNone && sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
+      sc.zones.zones.contains .graveyard &&
+      (match flat.toList with
+       | [.modifyTypes tm] =>
+         tm.mode == .add && tm.types.isEmpty && tm.supertypes.isEmpty && tm.subtypes.size == 1 &&
+           tm.removeTypes.isEmpty && !tm.removeAllCreatureTypes
+       | _ => false) then
+    let subStr := match flat.toList with
+      | [.modifyTypes tm] => match tm.subtypes[0]? with | some s => pluralizeName s.englishName | none => ""
+      | _ => ""
+    let otherPfx := match sc.pred with
+      | .all ps => if ps.any (· == ObjectPred.otherThan .this) then "Other creatures" else "Creatures"
+      | _ => "Creatures"
+    s!"{otherPfx} you control are {subStr} in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
   else
   let kwOnlyMod := !flat.isEmpty && flat.all fun | .grantKeywords _ _ => true | _ => false
   let (subj0, isPl) :=

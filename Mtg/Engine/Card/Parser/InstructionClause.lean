@@ -408,6 +408,10 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       | _, _ => pure ()
       let ctxMid :=
         match v1?, i1 with
+        | some v1, .moveZone _ (.battlefield _) _ _ =>
+          if (lower rhs0).contains "to that token" && ctx.lastActionVar?.isSome then
+            { ctxMid0 with lastSubject? := some (.stepObjects v1), lastActionVar? := ctx.lastActionVar? }
+          else ctxMid0
         | some _, .create (.tokens _ cnt _ _) =>
           if cnt != .const 1 then { ctxMid0 with lastActionIsPlural := true } else ctxMid0
         | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
@@ -760,6 +764,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let addPlayerSubj (s : String) : String :=
             let ml := lower s
             if ml.startsWith "lose " || ml.startsWith "gain " || ml.startsWith "draw " then "you " ++ s
+            else if let some r := dropPrefixCI? s "untaps " then "untap " ++ r
+            else if let some r := dropPrefixCI? s "taps " then "tap " ++ r
+            else if let some r := dropPrefixCI? s "puts " then "put " ++ r
             else if ml.startsWith "discards " || ml.startsWith "loses " || ml.startsWith "gains " ||
                 ml.startsWith "draws " || ml.startsWith "sacrifices " || ml.startsWith "mills " then
               match ctx1.lastPlayer? with

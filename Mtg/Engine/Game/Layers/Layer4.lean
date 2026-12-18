@@ -136,7 +136,7 @@ def nonBfChosenCreatureTypesGrants (g : Game) (o : GameObject) (isCreature : Boo
               srcBc.staticAbilities.any (fun
                 | .continuous none sc mod =>
                   sc.zones.zones.contains o.zone.kind &&
-                    mod.flatten.any (fun | .addChosenCreatureType => true | _ => false)
+                    mod.flatten.any (fun | .addChosenCreatureType | .setChosenCreatureType => true | _ => false)
                 | _ => false) then
             if acc.contains chosenSub then acc else acc.push chosenSub
           else acc) #[]
@@ -171,9 +171,64 @@ def nonBfPeerAddedNonCreatureTypes (g : Game) (o : GameObject)
             | _ => a) acc
         else acc) #[]
 
+/-- Apply timestamp-ordered battlefield Layer-4 creature-subtype effects
+(Maskwood Nexus, Leyline of Transformation, Conspiracy, Roshan, Hidden Magister)
+to non-battlefield creature spells/cards (CR 613.1d / 613.7a / 205.3m). -/
+def nonBfPeerCreatureSubtypeEntries (g : Game) (o : GameObject) :
+    Array ((Nat × Nat) × Nat × Bool × Array CardSubtype) := Id.run do
+  let mut out : Array ((Nat × Nat) × Nat × Bool × Array CardSubtype) := #[]
+  for src in g.battlefield do
+    if !isFaceDownMasked src then
+      let srcBc := g.baseCard src
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      let ownerMatch : Bool :=
+        if o.zone == .stack then o.controller == some srcCtrl
+        else !o.printed.isToken && !o.isCopy && o.owner == srcCtrl
+      if ownerMatch && !srcBc.staticAbilities.isEmpty then
+        let ts := g.objectEntryTimestamp src
+        for ab in srcBc.staticAbilities do
+          match ab with
+          | .continuous none sc mod =>
+            if sc.zones.zones.contains o.zone.kind then
+              for m in mod.flatten do
+                match m with
+                | .addAllCreatureTypes =>
+                  out := out.push (ts, out.size, false, CardSubtype.allCreatureSubtypes)
+                | .addChosenCreatureType =>
+                  if let some chosenSub := src.status.chosenCreatureType then
+                    out := out.push (ts, out.size, false, #[chosenSub])
+                | .setChosenCreatureType =>
+                  if let some chosenSub := src.status.chosenCreatureType then
+                    out := out.push (ts, out.size, true, #[chosenSub])
+                | .modifyTypes tm =>
+                  if tm.mode == .add && tm.types.isEmpty && !tm.subtypes.isEmpty then
+                    out := out.push (ts, out.size, false, tm.subtypes)
+                | _ => pure ()
+          | _ => pure ()
+  return out
+
+def applyNonBfPeerCreatureSubtypeMods (g : Game) (o : GameObject) (isCreature : Bool)
+    (baseSubtypes : Array CardSubtype) : Array CardSubtype :=
+  if !isCreature then baseSubtypes
+  else
+    let pushDedup (acc elems : Array CardSubtype) : Array CardSubtype :=
+      elems.foldl (fun a x => if a.contains x then a else a.push x) acc
+    let entries := g.nonBfPeerCreatureSubtypeEntries o
+    if entries.isEmpty then baseSubtypes
+    else if !entries.any (fun e => e.2.2.1) then
+      entries.foldl (fun subs (_, _, _, addSubs) => pushDedup subs addSubs) baseSubtypes
+    else
+      let sorted := entries.qsort fun a b =>
+        a.1.1 < b.1.1 || (a.1.1 == b.1.1 && (a.1.2 < b.1.2 || (a.1.2 == b.1.2 && a.2.1 < b.2.1)))
+      sorted.foldl (fun subs (_, _, isSet, addSubs) =>
+        if isSet then
+          let nonCr := subs.filter (·.kind != .creature)
+          pushDedup nonCr addSubs
+        else pushDedup subs addSubs) baseSubtypes
+
 /-- Non-battlefield Layer 4 evaluation extended with battlefield static abilities that grant
 all creature types, a chosen creature type, or extra non-creature spell card types
-(e.g. Maskwood Nexus, Leyline of Transformation, Secret Arcade). -/
+(e.g. Maskwood Nexus, Leyline of Transformation, Conspiracy, Roshan, Secret Arcade). -/
 def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result :=
   let base := g.evalLayer4NonBattlefield o
   let isCr := base.types.contains .creature
@@ -181,12 +236,7 @@ def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let extraTypes := g.nonBfPeerAddedNonCreatureTypes o base.types
   let types1 := if extraTypes.isEmpty then base.types else pushDedup base.types extraTypes
-  let subs1 :=
-    if g.hasNonBfAllCreatureTypesGrant o isCr then
-      pushDedup base.subtypes CardSubtype.allCreatureSubtypes
-    else base.subtypes
-  let chosenSubs := g.nonBfChosenCreatureTypesGrants o isCr
-  let subs2 := if chosenSubs.isEmpty then subs1 else pushDedup subs1 chosenSubs
+  let subs2 := g.applyNonBfPeerCreatureSubtypeMods o isCr base.subtypes
   { base with types := types1, subtypes := subs2 }
 
 /-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/
@@ -762,7 +812,7 @@ battlefield permanent `o`. -/
       if !srcBc.staticAbilities.isEmpty then
         let hasL4Mod := srcBc.staticAbilities.any fun
           | .continuous _ _ mod =>
-            modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .copyLinkedCreatureStatsAndTypes _ => true | _ => false) mod
+            modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .copyLinkedCreatureStatsAndTypes _ => true | _ => false) mod
           | _ => false
         if hasL4Mod then
           let srcTcs :=
@@ -807,6 +857,13 @@ battlefield permanent `o`. -/
                         idx := acc.size, ts := (0, 0)
                         scope := .staticScope src srcCtrl cond? sc
                         mod := { mode := .addDedup, subtypes := #[sub] }
+                      })
+                  | .setChosenCreatureType =>
+                    if let some sub := src.status.chosenCreatureType then
+                      acc := acc.push (tsSrc, {
+                        idx := acc.size, ts := (0, 0)
+                        scope := .staticScope src srcCtrl cond? sc
+                        mod := { mode := .addDedup, subtypes := #[sub], removeAllCreatureTypes := true }
                       })
                   | .setChosenBasicLandType =>
                     if let some sub := src.status.chosenBasicLandType then
@@ -1134,13 +1191,13 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
                 mod.flatten.any (fun | .modifyTypes tm => !tm.subtypes.isEmpty | _ => false)
             | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling && !hasSubCda &&
-          !g.hasNonBfAllCreatureTypesGrant o (bc.types.contains .creature) &&
-          (g.nonBfChosenCreatureTypesGrants o (bc.types.contains .creature)).isEmpty then false
+          !(bc.types.contains .creature && !(g.nonBfPeerCreatureSubtypeEntries o).isEmpty) then false
       else (g.subtypes o).contains s
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=
         mod.flatten.any fun
-          | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes
+          | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType
+          | .setChosenBasicLandType | .loseAllLandTypes
           | .copyLinkedCreatureStatsAndTypes _ => true
           | .modifyTypes tm =>
             !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty || tm.removeAllCreatureTypes || tm.removeAllLandTypes

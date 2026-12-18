@@ -1222,14 +1222,16 @@ theorem evalLayer6Loop_loseAll_before_infinity (g : Game) (o : GameObject)
     simp [layer6EntryApplies, eRem, objectId_beq_self_inf]
   have hinfApp : ∀ st, layer6EntryApplies g o oIsCr l4Subs st eInf = st.retainsBase := fun st =>
     layer6EntryApplies_infinity_iff g o oIsCr l4Subs st idxInf isKwMode d
-  have hremStep : ∀ st, applyLayer6Entry mode trackKw isOnBf tsOf st eRem = {} := fun st => by
+  have hremStep : ∀ st, applyLayer6Entry mode trackKw isOnBf tsOf st eRem =
+      { strippedAllAbilities := true } := fun st => by
     unfold applyLayer6Entry applyLayer6Removal
     dsimp only [eRem]
     cases mode <;> cases trackKw <;> rfl
   have hneB' : (idxInf != idxRem) = true := bne_iff_ne.mpr hne.symm
   have hremFilt : (#[eRem, eInf].filter (fun e => e.idx != eRem.idx)) = #[eInf] := by
     simp [eRem, eInf, infinityL6Entry, hneB']
-  have hfiltEmpty : (#[eInf].filter (fun e => layer6EntryApplies g o oIsCr l4Subs {} e)) = #[] := by
+  have hfiltEmpty : (#[eInf].filter (fun e => layer6EntryApplies g o oIsCr l4Subs
+      { strippedAllAbilities := true } e)) = #[] := by
     simp [hinfApp]
   cases hrb : s.retainsBase with
   | false =>
@@ -1287,14 +1289,16 @@ theorem evalLayer6Loop_infinity_before_loseAll_dep (g : Game) (o : GameObject)
     simp [layer6EntryApplies, eRem, objectId_beq_self_inf]
   have hinfApp : ∀ st, layer6EntryApplies g o oIsCr l4Subs st eInf = st.retainsBase := fun st =>
     layer6EntryApplies_infinity_iff g o oIsCr l4Subs st idxInf isKwMode d
-  have hremStep : ∀ st, applyLayer6Entry mode trackKw isOnBf tsOf st eRem = {} := fun st => by
+  have hremStep : ∀ st, applyLayer6Entry mode trackKw isOnBf tsOf st eRem =
+      { strippedAllAbilities := true } := fun st => by
     unfold applyLayer6Entry applyLayer6Removal
     dsimp only [eRem]
     cases mode <;> cases trackKw <;> rfl
   have hneB : (idxInf != idxRem) = true := bne_iff_ne.mpr hne
   have hremFilt : (#[eInf, eRem].filter (fun e => e.idx != eRem.idx)) = #[eInf] := by
     simp [eRem, eInf, infinityL6Entry, hneB]
-  have hfiltEmpty : (#[eInf].filter (fun e => layer6EntryApplies g o oIsCr l4Subs {} e)) = #[] := by
+  have hfiltEmpty : (#[eInf].filter (fun e => layer6EntryApplies g o oIsCr l4Subs
+      { strippedAllAbilities := true } e)) = #[] := by
     simp [hinfApp]
   cases hrb : s.retainsBase with
   | false =>
@@ -1325,7 +1329,7 @@ theorem evalLayer6Loop_infinity_before_loseAll_dep (g : Game) (o : GameObject)
           (layer6EntryApplies g o oIsCr l4Subs s eInf !=
             layer6EntryApplies g o oIsCr l4Subs
               (applyLayer6Entry mode trackKw isOnBf tsOf s eRem) eInf)) = true := by
-      rw [hinfApp s, hrb, hremStep s, hinfApp {}]
+      rw [hinfApp s, hrb, hremStep s, hinfApp { strippedAllAbilities := true }]
       simp [eInf, eRem, hneB]
     have hchosen :
         (#[eInf, eRem].find? (fun a => !#[eInf, eRem].any (fun b =>
@@ -1568,6 +1572,7 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hfd : o.status.faceDown = true)
+    (hnoWard : o.status.faceDownWard = false)
     (hbfOn : o.isOnBattlefield = true)
     (hcnts : o.status.counters = #[])
     (hsus : o.status.suspected = false)
@@ -1595,14 +1600,14 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
         { name := "", types := #[.land], subtypes := #[.forest] }
       else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }) := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hfdm]
+    simp [hfdm, hnoWard]
   have hbc : g.baseCard o = g.copiableValues o := by
     unfold baseCard
     have hnr := (hbcFd _ hcv).2
     simp [hlki, hfd, hnr]
   have hbcTs : (g.baseCardWithTs o).1 = g.copiableValues o := by
     unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
-    simp [hfdm, hfd, hcv]
+    simp [hfdm, hfd, hnoWard, hcv]
   have hbcSel : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 = g.copiableValues o := by
     cases needStaticsTs <;> simp [hbc, hbcTs]
   have hscFd :
@@ -1638,7 +1643,7 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
         unfold castForDashFast; dsimp only; split
         · rfl
         · exact hdash
-      simp [hblFast, hdaFast, hcnts, hsus]
+      simp [hnoWard, hblFast, hdaFast, hcnts, hsus]
     have hprepPending : (evalLayer6Prepare g mode evalPeer? o (g.copiableValues o)).pending = #[] := by
       unfold evalLayer6Prepare
       dsimp only
@@ -1659,7 +1664,7 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
     simp only [hfd, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
       hprepMasked]
     unfold finalizeLayer6State mkLayer6InitState
-    simp only [array_nil_isEmpty, Bool.and_false, Bool.false_and, Bool.not_true,
+    simp only [hnoWard, array_nil_isEmpty, Bool.and_false, Bool.false_and, Bool.not_true,
       Bool.false_eq_true, ↓reduceIte]
     cases mode <;> simp
     split <;> exact ⟨rfl, rfl⟩
@@ -1780,7 +1785,7 @@ private theorem evalLayer6Prepare_singleton_infinity_unharnessed (g : Game) (mod
       unfold castForDashFast; dsimp only; split
       · rfl
       · exact hdash
-    simp [hblFast, hdaFast, hcnts, hsus]
+    simp [hfdm, hblFast, hdaFast, hcnts, hsus]
   have hunharExt : ∀ (oCtrl : PlayerId) (m : Layer6Mode) (tk : Bool)
       (pk : Option (GameObject → Array KeywordAbility))
       (pe : Option (GameObject → KeywordTag → Bool)),
@@ -1995,7 +2000,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
       unfold castForDashFast; dsimp only; split
       · rfl
       · exact hdash
-    simp [hblFast, hdaFast, hcnts, hsus]
+    simp [hfdm, hblFast, hdaFast, hcnts, hsus]
   unfold evalLayer6Prepare
   dsimp only
   simp only [hbf, hcmd, hls, hnotStack, hbfOn, hbas, hfdm, hostat, evalLayer3,

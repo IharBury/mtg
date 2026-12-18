@@ -359,10 +359,11 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if l == "x" then return some .chosenX
   if l == "that many" || l == "that much" || l == "that amount" || l == "that amount of" ||
       l == "the damage dealt" || l == "the amount of damage dealt" ||
+      l == "the amount of damage it dealt to that player" ||
       l == "the amount of damage this creature dealt to that player" ||
       l == "the amount of damage this permanent dealt to that player" then
     if l == "the damage dealt" || l == "the amount of damage dealt" ||
-        l.startsWith "the amount of damage this " then
+        l.startsWith "the amount of damage " then
       return some .eventAmount
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
   if let some rest := (sl.dropPrefixLow? "the number of times ").orElse

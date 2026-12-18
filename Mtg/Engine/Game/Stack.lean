@@ -287,6 +287,12 @@ structure ProposedSpell where
   /-- Whether a resolution cast ignores normal timing restrictions (CR 608.2g);
   `false` when `castAsPartOfResolution` was explicitly passed `ignoreTiming := false`. -/
   resolutionIgnoreTiming : Bool := true
+  /-- Whether casting this spell face down via Morph/Disguise is allowed by the
+  resolution cast filter (`false` for non-creature-type filters like instant/sorcery/artifact). -/
+  allowFaceDown : Bool := true
+  /-- Whether a resolution cast relies exclusively on an existing explicit `PlayPermission`
+  rather than granting its own origin-zone cast permission. -/
+  resolutionOnlyExplicitPerm : Bool := false
   /-- If cast as a creature spell (CR 702.62a Suspend), it gains haste until the
   caster loses control of the spell or the permanent it becomes. -/
   grantHasteWhileControlled : Bool := false

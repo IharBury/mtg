@@ -678,9 +678,11 @@ private structure MoveArrivalResult where
         otherFace := printed0.otherFace.map fun f => { f with isToken := true } }
     else printed0
   let isManifest := targetZone == .battlefield && enterMods.contains .manifest
+  let isCloak := targetZone == .battlefield && enterMods.contains .cloak
   let isFaceDownForest := targetZone == .battlefield && enterMods.contains .faceDownForest
   let isEnterFaceDown := targetZone == .battlefield && enterMods.contains .faceDown
-  let faceDown := isManifest || isFaceDownForest || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+  let faceDown := isManifest || isCloak || isFaceDownForest || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+  let faceDownWard := isCloak || (faceDown && targetZone == .battlefield && old.zone == .stack && old.status.faceDownWard)
   let fromStackTime :=
     fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
   let prepared :=
@@ -701,8 +703,9 @@ private structure MoveArrivalResult where
   let baseStatus : Status :=
     if targetZone == .battlefield then
       { faceDown := faceDown
-        manifested := isManifest
+        manifested := isManifest || isCloak
         faceDownForest := isFaceDownForest
+        faceDownWard := faceDownWard
         tapped := tapped
         summoningSick := summoningSick
         attackingTarget := resolvedAttackTarget
@@ -712,7 +715,7 @@ private structure MoveArrivalResult where
         leftDoorUnlocked := isStackRoomEnter && !stackRoomRightDoor
         rightDoorUnlocked := isStackRoomEnter && stackRoomRightDoor }
     else if targetZone == .stack then
-      { faceDown := faceDown, transformed := castBackFace, bestowed := old.status.bestowed }
+      { faceDown := faceDown, faceDownWard := faceDown && old.status.faceDownWard, transformed := castBackFace, bestowed := old.status.bestowed }
     else if targetZone == .exile then
       { faceDown := faceDown }
     else {}

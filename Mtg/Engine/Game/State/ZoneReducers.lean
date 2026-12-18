@@ -76,6 +76,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       { faceDown := faceDown
         manifested := faceDown && after.manifested
         faceDownForest := faceDown && after.faceDownForest
+        faceDownWard := faceDown && after.faceDownWard
         tapped := after.tapped
         summoningSick := sick
         attackingTarget := after.attackingTarget
@@ -101,7 +102,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         leftDoorUnlockedEventIdx := if !faceDown && after.leftDoorUnlocked then evIdx? else none
         rightDoorUnlockedEventIdx := if !faceDown && after.rightDoorUnlocked then evIdx? else none }
     else if toZone == .stack then
-      { faceDown := faceDown, transformed := after.transformed, bestowed := bestowed }
+      { faceDown := faceDown, faceDownWard := faceDown && after.faceDownWard, transformed := after.transformed, bestowed := bestowed }
     else if toZone == .exile then
       { faceDown := faceDown }
     else {}
@@ -482,8 +483,10 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
     let origObj? := (g.findObject? original).filter (·.zone == .stack)
     let origEntry? := g.stack.find? (·.objectId == original)
     let isFaceDown := copy.faceDown || origObj?.any (·.status.faceDown)
+    let isFaceDownWard := isFaceDown && (copy.faceDownWard || origObj?.any (·.status.faceDownWard))
     let faceDownCard : CardDef :=
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
+        keywords := if isFaceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
     let printed :=
       if isFaceDown then
         copy.copiable.getD faceDownCard
@@ -497,7 +500,7 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
     let timeCounters :=
       let c := copy.counters.count .time
       if c > 0 then c else origObj?.map (·.status.time) |>.getD 0
-    let baseStatus : Status := { faceDown := isFaceDown }
+    let baseStatus : Status := { faceDown := isFaceDown, faceDownWard := isFaceDownWard }
     let copyStatus : Status :=
       if timeCounters > 0 then { baseStatus with counters := baseStatus.counters.set .time timeCounters }
       else baseStatus

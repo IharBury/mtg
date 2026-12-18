@@ -256,6 +256,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
     | none => acc
     | some p => if f.shortCircuit acc then acc else foldPlayerFilter f acc p
   | .crewedThisTurn v | .wasCrewedByThisTurn v => foldObjectExpr f acc v
+  | .wasCrewedByMatchingThisTurn pred => foldObjectPred f acc pred
   | other => f.foldObjectHistoryPredLeaf acc other
 termination_by sizeOf h
 
@@ -608,6 +609,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
     .receivedCounterThisTurn k? bp'?
   | .crewedThisTurn v => .crewedThisTurn (mapObjectExpr tr v)
   | .wasCrewedByThisTurn v => .wasCrewedByThisTurn (mapObjectExpr tr v)
+  | .wasCrewedByMatchingThisTurn pred => .wasCrewedByMatchingThisTurn (mapObjectPred tr pred)
   | other => other
 termination_by sizeOf h
 

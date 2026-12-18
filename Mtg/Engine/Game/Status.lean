@@ -29,6 +29,7 @@ inductive EnterMod where
   | attacking
   | counter (kind : CounterKind) (n : Nat) (entersWith : Bool := true)
   | manifest
+  | cloak
   | faceDown
   | faceDownForest
   | assimilate
@@ -85,6 +86,9 @@ structure Status where
   per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
   when an effect specifies no characteristics. -/
   faceDownForest : Bool := false
+  /-- CR 702.168 / 701.58: Face-down disguised or cloaked permanent/spell whose defining effect
+  grants `ward {2}` in addition to the default 2/2 colorless nameless creature mask. -/
+  faceDownWard : Bool := false
   /-- Players during whose next untap step this permanent won't untap because they exerted it (CR 701.43a). -/
   exertedUntilNextUntapOf : Array PlayerId := #[]
   /-- Players currently goading this permanent (CR 701.15b). -/

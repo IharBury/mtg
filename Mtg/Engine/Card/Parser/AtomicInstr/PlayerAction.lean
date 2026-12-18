@@ -66,7 +66,9 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("after this main phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("after this phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("there is an additional combat phase after this phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
+    ("there is an additional combat phase after this phase, followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("there's an additional combat phase after this phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
+    ("there's an additional combat phase after this phase, followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("after the second main phase this turn, there's an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat false (some .postcombatMain) true false), false)),
     ("after the second main phase this turn, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat false (some .postcombatMain) true false), false)),
     ("after this phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
@@ -402,6 +404,9 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     | some (ek, _), some (srcObj, ctx1) =>
       return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
     | _, _ => pure ()
+  if let some srcPart := eSl.dropPrefixLow? "counter on " then
+    if let some (srcObj, ctx1) := parseObjWithCtx ctx srcPart then
+      return some (.player (.drawCards .you (.counterCount none srcObj)), true, ctx1)
   if let some preCtrl := (eSl.dropSuffixLow? " its controller controls").orElse fun _ =>
       (eSl.dropSuffixLow? " enchanted or equipped permanent's controller controls").orElse fun _ =>
       eSl.dropSuffixLow? " enchanted creature's controller controls" then

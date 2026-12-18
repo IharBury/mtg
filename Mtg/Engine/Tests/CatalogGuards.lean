@@ -46,6 +46,7 @@ import Mtg.Engine.Catalog.Duskmourn
 import Mtg.Engine.Catalog.DuskmournCommander
 import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.BloomburrowCommander
+import Mtg.Engine.Catalog.AssassinsCreed
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1166,5 +1167,58 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := fishersTalent; c.hasSubtype .class && c.modellingError?.isNone) &&
   (let c := dereviEmpyrialTactician; c.activatedAbilities.any (fun ab => ab.activeZones == #[.command]) && c.modellingError?.isNone) &&
   (let c := selvalaExplorerReturned; c.activatedAbilities.all (fun ab => !ab.isManaAbility) && c.modellingError?.isNone)
+
+/-! ### Assassin's Creed (ACR) spot checks -/
+
+#guard #[
+  (abstergoEntertainment, "Abstergo Entertainment"),
+  (adrestia, "Adrestia"),
+  (alexiosDeimosOfKosmos, "Alexios, Deimos of Kosmos"),
+  (altairIbnLaahad, "Altaïr Ibn-La'Ahad"),
+  (appleOfEdenIsuRelic, "Apple of Eden, Isu Relic"),
+  (arnoDorian, "Arno Dorian"),
+  (avelineDeGrandpre, "Aveline de Grandpré"),
+  (bayekOfSiwa, "Bayek of Siwa"),
+  (becomeAnonymous, "Become Anonymous"),
+  (bleedingEffect, "Bleeding Effect"),
+  (brotherhoodHeadquarters, "Brotherhood Headquarters"),
+  (bureauHeadmaster, "Bureau Headmaster"),
+  (chainAssassination, "Chain Assassination"),
+  (conspiracy, "Conspiracy"),
+  (crystalSkullIsuSpyglass, "Crystal Skull, Isu Spyglass"),
+  (edwardKenway, "Edward Kenway"),
+  (eivorWolfKissed, "Eivor, Wolf-Kissed"),
+  (evieFrye, "Evie Frye"),
+  (excaliburSwordOfEden, "Excalibur, Sword of Eden"),
+  (ezioAuditoreDaFirenze, "Ezio Auditore da Firenze"),
+  (fallOfTheFirstCivilization, "Fall of the First Civilization"),
+  (haviTheAllFather, "Havi, the All-Father"),
+  (haythamKenway, "Haytham Kenway"),
+  (jacobFrye, "Jacob Frye"),
+  (leonardoDaVinci, "Leonardo da Vinci"),
+  (mjolnirStormHammer, "Mjölnir, Storm Hammer"),
+  (ratonhnhaketon, "Ratonhnhaké:ton"),
+  (roshanHiddenMagister, "Roshan, Hidden Magister"),
+  (senuKeenEyedProtector, "Senu, Keen-Eyed Protector"),
+  (shaunAndRebeccaAgents, "Shaun & Rebecca, Agents"),
+  (shayCormac, "Shay Cormac"),
+  (sigurdJarlOfRavensthorpe, "Sigurd, Jarl of Ravensthorpe"),
+  (sokratesAthenianTeacher, "Sokrates, Athenian Teacher"),
+  (theAesirEscapeValhalla, "The Aesir Escape Valhalla"),
+  (theAnimus, "The Animus"),
+  (theCapitolineTriad, "The Capitoline Triad"),
+  (viewpointSynchronization, "Viewpoint Synchronization")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := arnoDorian; c.disguise.isSome && c.morphCost?.isSome && c.modellingError?.isNone) &&
+  (let c := avelineDeGrandpre; c.disguise.isSome && c.hasSimpleKeyword .deathtouch && c.modellingError?.isNone) &&
+  (let c := bayekOfSiwa; c.disguise.isSome && c.modellingError?.isNone) &&
+  (let c := ezioAuditoreDaFirenze; c.hasSimpleKeyword .menace && c.modellingError?.isNone) &&
+  (let c := evieFrye; c.keywords.contains (.partnerWith "Jacob Frye") && c.modellingError?.isNone) &&
+  (let c := jacobFrye; c.keywords.contains (.partnerWith "Evie Frye") && c.modellingError?.isNone) &&
+  (let c := fallOfTheFirstCivilization; c.hasSubtype .saga && c.modellingError?.isNone) &&
+  (let c := theAesirEscapeValhalla; c.hasSubtype .saga && c.modellingError?.isNone) &&
+  (let c := brotherhoodHeadquarters; c.types == #[.land] && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

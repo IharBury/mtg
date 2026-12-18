@@ -436,6 +436,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     filter? := spec.filter?
     mayLookAt := spec.mayLookAt
     faceDown := spec.mayLookAt
+    ownerDrawsOnPlay := spec.ownerDrawsOnPlay
   }
   (perm, dur)
 
@@ -448,10 +449,13 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
   | some beneficiary =>
   (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let (perm0, dur0) := resolvePlayPerm g env spec (beneficiaryOverride? := some beneficiary)
+    let perm0 :=
+      if moved.status.faceDown then { perm0 with mayLookAt := true, faceDown := true }
+      else perm0
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
     let canMorph :=
-      ({ g.baseCard moved with keywords := g.currentKeywords moved }).morph.isSome &&
+      ({ g.baseCard moved with keywords := g.currentKeywords moved }).morphCost?.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
     let lesserMvOk : Bool :=
       if !spec.lesserMvThanOwnedCard || moved.owner == beneficiary then true

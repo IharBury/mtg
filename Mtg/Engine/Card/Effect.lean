@@ -269,6 +269,7 @@ def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.parley _ _ true) => true
       | .player (.temptingOfferSearch ..) => true
       | .player (.eachPlayerMayDrawThenGainLife dc _) => dc > 0
+      | .player (.exileAndCloakPile ..) => true
       | .create (.temptingOfferTokens _ _ _ dc) => dc > 0
       | .optional _ (some cost) _ _ _ => cost.movesToOrFromLibrary
       | .unlessPays _ cost _ => cost.movesToOrFromLibrary

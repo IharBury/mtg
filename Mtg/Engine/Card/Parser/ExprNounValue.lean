@@ -16,7 +16,10 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def parseThatClauseExactAndHistory? (sl : LowerSlice) : Option ObjectPred :=
   let low := sl.low
-  if low == "was cast" || low == "were cast" then some .wasCast
+  if low == "'s not historic" || low == "is not historic" || low == "isn't historic" ||
+      low == "are not historic" || low == "aren't historic" then
+    some (.not ObjectPred.historic)
+  else if low == "was cast" || low == "were cast" then some .wasCast
   else if low == "is this permanent" || low == "is this creature" || low == "is this" then
     some (.sameAs .this)
   else if low == "is that object" || low == "is that creature" || low == "is that permanent" then
@@ -233,6 +236,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
 
 @[noinline] private def peelNounTrailingStepA?
     (parseThat : String → Option ObjectPred) (parseObj : String → Option ObjectExpr)
+    (parseNP : String → Option ParsedNounPhrase)
     (sl : LowerSlice) (zones : ZoneSetSpec) (explicitZone : Bool)
     (ctrlPreds extraPreds : Array ObjectPred) :
     Option (String × ZoneSetSpec × Bool × Array ObjectPred × Array ObjectPred) := Id.run do
@@ -270,8 +274,14 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
         return some (lhs, zones, explicitZone, ctrlPreds, #[.attachedTo host] ++ extraPreds)
   if let some (lhs, rhs0) := sl.splitLastLow? " crewed by " false then
     if let some crewerStr := dropSuffixCI? rhs0 " this turn" then
+      let cLow := lower (cleanClause crewerStr)
+      if cLow.startsWith "a " || cLow.startsWith "an " then
+        if let some np := parseNP crewerStr then
+          return some (lhs, zones, explicitZone, ctrlPreds, #[.history (.wasCrewedByMatchingThisTurn np.filter.pred)] ++ extraPreds)
       if let some crewer := parseObj crewerStr then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.history (.wasCrewedByThisTurn crewer)] ++ extraPreds)
+      if let some np := parseNP crewerStr then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[.history (.wasCrewedByMatchingThisTurn np.filter.pred)] ++ extraPreds)
   for pfx in #[" whose controller was dealt combat damage by this creature this turn",
                " whose controller was dealt combat damage by this permanent this turn",
                " whose controller was dealt combat damage by this this turn",
@@ -291,6 +301,12 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
                " other than this and the chosen creature"] do
     if let some pre := sl.dropSuffixLow? pfx then
       return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .this, .otherThan .chosenObject] ++ extraPreds)
+  if let some (lhs, rhs) := sl.splitLastLow? " not named " false then
+    let rhsLow := lower rhs
+    let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
+    let hasZoneTail := !explicitZone && nounZoneSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
+    if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail then
+      return some (lhs, zones, explicitZone, ctrlPreds, #[.not (.named (.literal rhs))] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " named " false then
     let rhsLow := lower rhs
     let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
@@ -809,7 +825,7 @@ private partial def peelNounTrailingClauses (s0 : String) :
     progress := false
     let sl := LowerSlice.of s
     if let some (s', z', ez', cp', ep') :=
-        (peelNounTrailingStepA? parseThatClause? parseObjectExpr? sl zones explicitZone ctrlPreds extraPreds).orElse
+        (peelNounTrailingStepA? parseThatClause? parseObjectExpr? parseNounPhrase sl zones explicitZone ctrlPreds extraPreds).orElse
         (fun _ => peelNounTrailingStepB? parseWithClauseAtom? sl zones explicitZone ctrlPreds extraPreds) then
       s := s'; zones := z'; explicitZone := ez'; ctrlPreds := cp'; extraPreds := ep'; progress := true
   return (s, zones, explicitZone, ctrlPreds, extraPreds)
@@ -901,6 +917,21 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
 
   -- 1. Peel trailing clauses right-to-left.
   let (s1, zones0, explicitZone, ctrlPreds, extraPreds) := peelNounTrailingClauses s0
+  -- 1a. Handle `"each equipped creature and Equipment"` / `"equipped creature and Equipment"` (`Hemlock Vial`)
+  let s1Low := lower (cleanClause s1)
+  if s1Low == "each equipped creature and equipment" || s1Low == "equipped creature and equipment" ||
+      s1Low == "equipped creatures and equipment" || s1Low == "all equipped creatures and equipment" ||
+      s1Low == "equipped creature or equipment" || s1Low == "equipped creatures or equipment" ||
+      s1Low == "creatures with equipment attached to it or equipment" ||
+      s1Low == "creature with equipment attached to it or equipment" then
+    let eqAtt : ObjectPred := .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }
+    let eqCreOrEq : ObjectPred := .any #[.all #[.hasType .creature, eqAtt], .hasSubtype (.literal .equipment)]
+    let allPreds := rankObjectPreds (#[eqCreOrEq] ++ ctrlPreds ++ extraPreds)
+    return some {
+      quantifier := if s1Low.startsWith "each " then .each else .plural
+      isTarget := false
+      filter := { zones := zones0, pred := ObjectPred.andAll allPreds }
+    }
   -- 1b. Handle `"<type1>, <type2>, or tapped <type3>"` / `"<type1> or tapped <type2>"` (`Summon: Yojimbo`)
   let s1Sl := LowerSlice.of s1
   if let some (lhsRaw, rhsTap) := (s1Sl.splitFirstLow? ", or tapped " false).orElse

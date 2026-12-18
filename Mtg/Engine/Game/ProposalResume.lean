@@ -2491,6 +2491,8 @@ structure SpellProposalSpec where
   grantPriorityOnComplete : Bool := true
   resolutionCast : Bool := false
   resolutionIgnoreTiming : Bool := true
+  allowFaceDown : Bool := true
+  resolutionOnlyExplicitPerm : Bool := false
   grantHasteWhileControlled : Bool := false
   grantCreatureHasteAndEndStepSacrifice : Bool := false
   permEntersTapped : Bool := false
@@ -2748,6 +2750,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       alternativeCost := spec.alternativeCost
       resolutionCast := spec.resolutionCast
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
+      allowFaceDown := spec.allowFaceDown
+      resolutionOnlyExplicitPerm := spec.resolutionOnlyExplicitPerm
       grantHasteWhileControlled := spec.grantHasteWhileControlled
       grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice
       permEntersTapped := spec.permEntersTapped
@@ -2766,7 +2770,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
 @[noinline] private def checkCastAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
     (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false)
-    (asOmen : Bool := false) (castTransformed : Bool := false) :
+    (asOmen : Bool := false) (castTransformed : Bool := false)
+    (allowFaceDown : Bool := true) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
@@ -2819,9 +2824,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
          else
           g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o)))
   let canMorph :=
-    !asBackFace && !asOmen && !forcedPerm && kwFace.morph.isSome &&
-      o.zone != .graveyard o.owner &&
+    !asBackFace && !asOmen && !forcedPerm && allowFaceDown && kwFace.morphCost?.isSome &&
+      g.canPlayFaceDownFromOrigin p o (resolutionCast := !onlyExplicitPerm) &&
       !g.spellNameForbidden "" &&
+      (g.spellCastRuleForbiddenError? p o (morphCharacteristicFace kwFace.disguiseCost?.isSome)).isNone &&
       morphTimingOk
   let frontTimingOk :=
     !g.castSpellsOnlyAsSorcery p &&
@@ -2907,13 +2913,14 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
-    (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false) : Game :=
+    (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
+    (allowFaceDown : Bool := true) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   let effBackFace := asBackFace || castTransformed
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
       maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := effBackFace) (asOmen := asOmen)
-      (castTransformed := castTransformed) with
+      (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
     let name := if effBackFace || asOmen then rawFace.name else g.name o
@@ -2934,6 +2941,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       grantPriorityOnComplete := false
       resolutionCast := true
       resolutionIgnoreTiming := ignoreTiming
+      allowFaceDown
+      resolutionOnlyExplicitPerm := onlyExplicitPerm
       grantHasteWhileControlled
       grantCreatureHasteAndEndStepSacrifice
       maxCastManaValue? := maxManaValue?

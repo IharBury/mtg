@@ -74,10 +74,12 @@ private theorem evalLayer6Prepare_nonBattlefield_clean_pending_empty (g : Game) 
         simp [hst, evalLayer6SelfPending_nonBattlefield_empty g o _ _ _ _ _ hnonBf hcnts]
   · trivial
 
-/-- CR 708.2 / CR 708.4 / CR 613.1f: On a clean board (empty battlefield, command zone, and
-active continuous effects), a non-battlefield non-LKI face-down masked object with no counters
-has empty Layer-6 keywords and empty Layer-6 static abilities. -/
-theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : Bool)
+/-- CR 708.2 / CR 708.4 / CR 702.168b / CR 613.1f: On a clean board (empty battlefield, command zone,
+and active continuous effects), a non-battlefield non-LKI face-down masked object with no counters
+has Layer-6 keywords equal to `#[ward {2}]` when it is a face-down Disguise spell on the stack
+(`o.zone = .stack`, `o.status.faceDownWard = true`, `mode ≠ .statics`) and `#[]` otherwise, and
+always has empty Layer-6 static abilities. -/
+theorem evalLayer6Aux_nonBattlefield_clean_faceDown_kw (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hnonBf : o.isOnBattlefield = false)
@@ -85,10 +87,16 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : 
     (hmask : isFaceDownMasked o = true)
     (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
-    (g.evalLayer6Aux needStaticsTs mode fuel o).kw = #[] ∧
+    (g.evalLayer6Aux needStaticsTs mode fuel o).kw =
+      (if o.zone == .stack && o.status.faceDownWard && (mode != .statics) then
+        #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))]
+       else #[]) ∧
     (g.evalLayer6Aux needStaticsTs mode fuel o).staticsWithTs = #[] := by
   have hstep : ∀ evalPeer?,
-      (evalLayer6Step g needStaticsTs mode evalPeer? o).kw = #[] ∧
+      (evalLayer6Step g needStaticsTs mode evalPeer? o).kw =
+        (if o.zone == .stack && o.status.faceDownWard && (mode != .statics) then
+          #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))]
+         else #[]) ∧
       (evalLayer6Step g needStaticsTs mode evalPeer? o).staticsWithTs = #[] := by
     intro evalPeer?
     unfold evalLayer6Step evalLayer6FromPrepared
@@ -97,6 +105,11 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : 
       (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o)
       hnonBf hcnts (Or.inl hmask) hbf hcmd heff
     rcases hprep with ⟨hpending, hmasked⟩
+    have htrack : (evalLayer6Prepare g mode evalPeer? o
+        (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o)).trackKw =
+        (mode != .statics) := by
+      unfold evalLayer6Prepare
+      simp [hbf, hcmd, hnonBf, heff, layerSummary, scanLayer6Board]
     have hbcEq : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
         (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o) := by
       cases needStaticsTs <;> rfl
@@ -106,11 +119,29 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : 
     simp only [Array.isEmpty_empty, ↓reduceIte]
     rw [(finalizeLayer6State_nonBattlefield_kw_statics g mode _ o _ _ _ _ _ hnonBf).1,
       (finalizeLayer6State_nonBattlefield_kw_statics g mode _ o _ _ _ _ _ hnonBf).2,
-      hmasked, hmask]
-    simp [mkLayer6InitState]
+      hmasked, hmask, htrack]
+    simp [mkLayer6InitState, hmask]
   cases fuel with
   | zero => exact hstep none
   | succ fuel' => exact hstep _
+
+/-- CR 708.2 / CR 708.4 / CR 613.1f: On a clean board (empty battlefield, command zone, and
+active continuous effects), a non-battlefield non-LKI face-down masked object with no counters
+and `faceDownWard = false` has empty Layer-6 keywords and empty Layer-6 static abilities. -/
+theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : Bool)
+    (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
+    (hlki : o.isLkiSnapshot = false)
+    (hnonBf : o.isOnBattlefield = false)
+    (hcnts : o.status.counters = #[])
+    (hmask : isFaceDownMasked o = true)
+    (hnoWard : o.status.faceDownWard = false)
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    (g.evalLayer6Aux needStaticsTs mode fuel o).kw = #[] ∧
+    (g.evalLayer6Aux needStaticsTs mode fuel o).staticsWithTs = #[] := by
+  have h := evalLayer6Aux_nonBattlefield_clean_faceDown_kw g needStaticsTs mode fuel o
+    hlki hnonBf hcnts hmask hbf hcmd heff
+  simpa [hnoWard] using h
 
 /-- CR 613.1a,c,f: On a clean board (empty battlefield, command zone, and active continuous
 effects), a non-battlefield non-LKI face-up object with no counters and no static abilities on

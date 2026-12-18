@@ -249,7 +249,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
           | some n => { o.status with counters := o.status.counters.set .time n }
           | none => o.status
         let status :=
-          if costs.contains .morph then { status with faceDown := true }
+          if costs.contains .disguise then { status with faceDown := true, faceDownWard := true }
+          else if costs.contains .morph then { status with faceDown := true }
           else status
         g.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
       | none => g

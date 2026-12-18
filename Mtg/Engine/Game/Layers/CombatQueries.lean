@@ -39,6 +39,7 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
     (youOverride? : Option PlayerId := none) : Bool :=
   let youP := youOverride?.getD (g.you holder)
   match q with
+  | .any => false
   | .color (.literal c) => (g.colors src).contains c
   | .color .chosenOnSource =>
     match holder.status.chosenColor with
@@ -488,6 +489,8 @@ def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
               | some _, none => true
               | none, _ => false
           destMatches && g.matchStaticPlayerFilterFull o oCtrl defFilter dest
+        | .combat (.cantAttackOwner rs) =>
+          !isPlaneswalker && dest == o.owner && g.ruleScopeMatches o oCtrl o none rs
         | _ => false) ||
   g.battlefield.any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
@@ -517,6 +520,8 @@ def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
                 | .rules (.combat (.becameAttacking eo tgt)) =>
                   eo.id == some o.id && tgt == .player dest
                 | _ => false) lo hi
+          | .combat (.cantAttackOwner rs) =>
+            !isPlaneswalker && dest == o.owner && g.ruleScopeMatches src srcCtrl o none rs
           | _ => false
 
 /-- Maximum number of creatures that can attack `defender` directly each combat

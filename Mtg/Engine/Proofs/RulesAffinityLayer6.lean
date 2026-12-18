@@ -1068,7 +1068,9 @@ theorem mkLayer6InitState_masked_no_affinity (mode : Layer6Mode) (trackKw : Bool
     KeywordAbility.affinityCount
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         true initBaseTs).kw = 0 := by
-  simp [mkLayer6InitState, KeywordAbility.affinityFilters, KeywordAbility.hasAffinity,
+  unfold mkLayer6InitState
+  simp only [↓reduceIte]
+  split <;> simp [KeywordAbility.affinityFilters, KeywordAbility.hasAffinity,
     KeywordAbility.affinityCount]
 
 /-- CR 613.1a,c,f / 702.41a–b: For any unmasked, unstripped object, `mkLayer6InitState`
@@ -1185,6 +1187,8 @@ theorem applyLayer6Removal_loseKeywords_preserves_affinity (trackKw isOnBf : Boo
       exact hnotAff (.affinity f') hrMem f' rfl
     | hexproof q? =>
       cases q? <;> exact Bool.noConfusion hmatch
+    | protection pq =>
+      cases pq <;> exact Bool.noConfusion hmatch
     | _ =>
       exact Bool.noConfusion hmatch
   · rfl

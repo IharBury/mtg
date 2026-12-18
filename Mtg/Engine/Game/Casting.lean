@@ -646,25 +646,69 @@ def morphSpellFace : CardDef :=
   { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
     manaCost := ManaCost.ofGeneric 3 }
 
-/-- Whether `p` may begin to cast `o` face down via Morph (CR 702.37a,c / 708.2). -/
+/-- Whether `orig` may be cast face down (as a colorless 2/2 non-historic creature spell
+with mana value 0, plus `ward {2}` for Disguise) from its origin zone (CR 202.3b / 601.3 /
+702.37a–b / 702.168a–b / 708.2a; e.g. Crystal Skull cannot cast a historic card face down from
+the top of your library because the face-down spell is not historic, while a clean graveyard
+permission matching creature spells of mana value 0 or a clean resolution cast allows casting
+face down from graveyard). -/
+def canPlayFaceDownFromOrigin (g : Game) (p : PlayerId) (orig : GameObject)
+    (resolutionCast : Bool := false) : Bool :=
+  let fdProbe := g.morphFaceDownProbe orig
+  if orig.zone == .library p then
+    resolutionCast ||
+      g.controlsCastCreaturesFromTop p ||
+      (g.libraryTopPlayPermissionsFor p orig).any (fun pm =>
+        pm.isCleanAlt &&
+          pm.filter?.all (fun pred => EvalExpr.evalObjectPred g { controller := p } (.live fdProbe) pred)) ||
+      g.controlsStaticPlayFromZone p fdProbe .library
+  else if match orig.zone with | .graveyard _ => true | _ => false then
+    resolutionCast ||
+      (g.playPermissionsFor p orig).any (fun pm =>
+        pm.fromGraveyard && pm.isCleanAlt &&
+          pm.extraCost?.all (fun ec =>
+            g.canPayLife p ec.payLife &&
+              g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true)) &&
+          pm.filter?.all (fun pred => EvalExpr.evalObjectPred g { controller := p } (.live fdProbe) pred)) ||
+      (orig.zone == .graveyard p && orig.owner == p && isDiscardableCard orig &&
+        (g.controlsStaticPlayFromZone p fdProbe .graveyard ||
+          ((g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).any fun (ec, _) =>
+            g.canPayLife p ec.payLife &&
+              g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true))))
+  else true
+
+/-- Whether `p` may begin to cast `o` face down via Morph or Disguise (CR 702.37a–c / 702.168a–b / 708.2). -/
 def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let kwFace := { g.baseCard o with keywords := g.currentKeywords o }
-  let fromGraveyard := o.zone == .graveyard o.owner
+  let fdFace := morphCharacteristicFace kwFace.disguiseCost?.isSome
   let perms := g.playPermissionsFor p o
   let cleanPerms :=
     perms.filter PlayPermission.isCleanAlt
-  kwFace.morph.isSome && !fromGraveyard &&
+  kwFace.morphCost?.isSome &&
+    g.canPlayFaceDownFromOrigin p o &&
     !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
     !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden "" &&
     !g.cantCastSpellsThisTurn p &&
     !g.cantCastFromZoneByRule p o.zone.kind &&
-    (g.spellCastRuleForbiddenError? p o morphSpellFace).isNone &&
+    (g.spellCastRuleForbiddenError? p o fdFace).isNone &&
     g.mayPlay p o &&
     (if perms.isEmpty then
-      g.timingAllowsCast p morphSpellFace (card? := some o)
+      g.timingAllowsCast p morphSpellFace (card? := some o) &&
+        (o.zone != .exile ||
+          (g.exiledBySourceExtraCost? p o).all fun ec =>
+            g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec))
      else
-      cleanPerms.any (fun pm => (!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p morphSpellFace (card? := some o)) ||
-        (g.mayCastExiledBySource p o && g.timingAllowsCast p morphSpellFace (card? := some o)))
+      cleanPerms.any (fun pm =>
+        pm.extraCost?.all (fun ec =>
+          g.canPayLife p ec.payLife &&
+            g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
+              (exileGraveyardSource := o.zone == .graveyard p)) &&
+          ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+            g.timingAllowsCast p morphSpellFace (card? := some o))) ||
+        (g.mayCastExiledBySource p o &&
+          (g.exiledBySourceExtraCost? p o).all (fun ec =>
+            g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+          g.timingAllowsCast p morphSpellFace (card? := some o)))
 
 /-- Legal player candidates for a `CostItem.havePlayerGainLife` cost, handling
 `.chosenBy` before a player has been selected into `env.chosenPlayers`
@@ -1258,7 +1302,7 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
         if prop.origPerm.any (fun pm => !pm.isCleanAlt) then
           none
         else if g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell) then
-          some none
+          some prop.origPerm
         else none
       else
         (g.selectPlayPermission? p preSpell {
@@ -1382,14 +1426,15 @@ def nextRepeatableCostTag? (kwFace : CardDef) (prop : ProposedSpell) : Option Pa
 
 /-- Whether `prop` may legally offer choosing Morph at CR 601.2b (CR 118.9a / 702.37a). -/
 def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
-  !prop.morphAnnounced && prop.chosenAltCast.isNone &&
+  !prop.morphAnnounced && prop.chosenAltCast.isNone && prop.allowFaceDown &&
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
       !spell.isAdventureSpell && !spell.isOmenSpell &&
         let face := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
-        face.morph.isSome &&
-          prop.original.zone != .graveyard prop.original.owner &&
+        face.morphCost?.isSome &&
+          g.canPlayFaceDownFromOrigin prop.caster prop.original
+            (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) &&
           !g.spellNameForbidden "" &&
           (g.proposalAltCleanPerm? prop morphSpellFace).isSome
 
@@ -1818,7 +1863,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
     let morphObj : GameObject :=
       { basePreSpell with
         id := noSourceSentinelId
-        printed := morphSpellFace
+        printed := morphCharacteristicFace kwFace.disguiseCost?.isSome
         adventurerCard := none
         status := { basePreSpell.status with faceDown := true } }
     let cost :=

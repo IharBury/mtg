@@ -915,6 +915,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
             match g.currentBatch with
             | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
             | none => dealtBySrc
+          let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
           if g.sbaPaused then
             (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
           else
@@ -934,11 +935,15 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
                 let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
                 g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
             else g) g
-          if rep.prevented then
-            (dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep, dealtBySrc, false)
-          else
-            let (g, dealtBySrc) :=
+          let (g, dealtBySrc) :=
+            if rep.prevented then
+              (dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep, dealtBySrc)
+            else
               dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
+          let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
+          if g.sbaPaused then
+            (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+          else
             (g, dealtBySrc, false)
     else (g, dealtBySrc, false)
 

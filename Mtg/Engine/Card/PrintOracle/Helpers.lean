@@ -433,6 +433,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       s!" if it's a spell with lesser mana value than {printObjRef ctx targets ref anaphor0}"
     else ""
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
+  let ownerDrawS := if perm.ownerDrawsOnPlay then ". Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card" else ""
   let condS :=
     match perm.condition? with
     | some c => s!" if {toOracleStr c { ctx with capitalize := false }}"
@@ -444,7 +445,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   if perm.onePerNonlandCardType then
     let freeS := if perm.freeCast then " without paying its mana cost" else ""
     s!"{durS}, for each nonland card type, {whoS} may cast one spell of that type from among {objStr}{freeS}"
-  else if perm.mayLookAt && perm.anyManaColor then
+  else if perm.mayLookAt && perm.anyManaColor && !perm.ownerDrawsOnPlay then
     let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as those cards remain exiled" else durS
     let filtS := match perm.filter? with
       | some (.isKind .permanentCard) => "permanent spells"
@@ -464,7 +465,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you attacked with this creature, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
-    s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}"
+    s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -501,6 +502,7 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.mayEnterFaceDown then parts := parts ++ ["face up or face down"]
   if mods.enterFaceDownAsForestLand then parts := parts ++ ["face down. It's a Forest land"]
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
+  if mods.enterAsCloak then parts := parts ++ ["cloaked"]
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
   if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
   if mods.enterTransformed && mods.delayedReturn?.isNone then parts := parts ++ ["transformed"]
@@ -934,7 +936,9 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     (anaphor0 : Array Nat) : String :=
   match dest with
   | .battlefield _ =>
-    if mods.enterAsManifest then
+    if mods.enterAsCloak then
+      s!"cloak {subj}"
+    else if mods.enterAsManifest then
       match objs, mods.choice? with
       | .topOfLibrary w (.const 1), none =>
         if w == .you then "manifest the top card of your library"
@@ -1422,7 +1426,11 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     else printDestZone ctx targets spec.dest seenSearcher
   let sfx := printMoveSuffix ctx targets spec.mods
   let secondS := match spec.secondDest? with
-    | some (d2, m2) => s!" and one {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
+    | some (d2, m2) =>
+      if spec.firstDestCount > 1 then
+        s!" and the other {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
+      else
+        s!" and one {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
     | none => ""
   let altS := match spec.altDest?, spec.altDestIf? with
     | some (d2, m2), none =>
@@ -1500,7 +1508,11 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     let exObj := if isSingle && spec.secondFilter?.isNone && spec.extraFilters.isEmpty then "that card" else "those cards"
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} exile {exObj}{shufS}{untapS}"
   else
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
+    let putObj :=
+      if spec.secondDest?.isSome && spec.firstDestCount > 1 then
+        s!"{englishNumber spec.firstDestCount} of them"
+      else pronWord
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {putObj} {destS}{sfx}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=
   if maxTargets == 3 then "one, two, or three targets"

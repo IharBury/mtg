@@ -755,6 +755,9 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
     let grantStragoHasteSac :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
         (prop.grantCreatureHasteAndEndStepSacrifice || prop.origPerm.any (·.grantCreatureHasteAndEndStepSacrifice)))
+    let ownerDrawPerm :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
+        prop.origPerm.any (·.ownerDrawsOnPlay))
     let permEntersTapped :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
         (prop.permEntersTapped || prop.origPerm.any (·.entersTapped)))
@@ -833,6 +836,23 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             (.abilities { keywords := #[Keyword.haste], triggeredAbilities := #[endStepSacrificeThisTrigger] } .none)
             (.whileInZone spell.id .stack))
           (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
+      if ownerDrawPerm && g.stillInGame p then
+        let drawEff : Effect := { body := .player (.drawCards (.ownerOf .triggerSubject) (.const 1)) }
+        let drawAb : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters drawEff.body (word := .whenever)
+        g.recordReflexiveTrigger {
+          controller := p
+          source := spell
+          ability := drawAb
+          pattern := drawAb.pattern
+          causeId := some spell.id
+          cause := some spell
+          causeController := some spell.owner
+          eventCause := some (.gameRule .spellCast)
+          abilityEffect := some drawEff
+          isReflexive := true
+          checked := true }
       else g
     let g :=
       if staticGrantHaste && g.isCreature spell then
@@ -1012,7 +1032,8 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
   | some o =>
     let unmasked := g.unmaskedCopiableValues o
     if unmasked.isInstantOrSorcery then
-      g.logMsg s!"{g.playerName actor} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, CR 701.40g)"
+      let crRef := if o.status.faceDownWard then "CR 701.58g" else "CR 701.40g"
+      g.logMsg s!"{g.playerName actor} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, {crRef})"
     else if g.cantBeTurnedFaceUp o then
       g.logMsg s!"{g.name o} can't be turned face up"
     else

@@ -287,7 +287,9 @@ theorem evalTriggerPred_prowess_faceDown_stack_false (g : Game) (src : GameObjec
     unfold isBestowAura
     simp [hnotBestow]
   have hbc : g.baseCard spell =
-      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      { name := "", types := #[.creature],
+        keywords := if spell.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+        power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
     simp [hmask, hfd, hnf]
   have hcrea : g.isCreature spell = true := by

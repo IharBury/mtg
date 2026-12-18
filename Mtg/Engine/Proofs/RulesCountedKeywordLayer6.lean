@@ -238,7 +238,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | counted c n =>
       rw [applyTextChanges_counted]
     | simple _ | hexproof _ | ward _ | protection _ | landwalk _ | toxic _ | affinity _
-    | equip _ _ | cycling _ _ | kicker _ | offspring _ | gift _ | flashback _ | morph _ | megamorph _ | impending _ _
+    | equip _ _ | cycling _ _ | kicker _ | offspring _ | gift _ | flashback _ | morph _ | megamorph _ | disguise _ | impending _ _
     | sneak _ | crew _ | teamwork _ | beamMeUp _ | squad _ | multikicker _ | suspend _ _
     | replicate _ | livingWeapon | assist | demonstrate | startYourEngines | evoke _
     | escape _ | champion _ | overload _ | webSlinging _ | mayhem _ | unearth _
@@ -1021,8 +1021,10 @@ theorem mkLayer6InitState_masked_no_counted (ck : CountedKeyword) (mode : Layer6
         true initBaseTs).kw = 0 ∧
     (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         true initBaseTs).retainsBase = false := by
-  simp [mkLayer6InitState, KeywordAbility.countedValues, KeywordAbility.hasCounted,
-    KeywordAbility.countedCount]
+  unfold mkLayer6InitState
+  simp only [↓reduceIte]
+  split <;> simp [KeywordAbility.countedValues, KeywordAbility.hasCounted,
+    KeywordAbility.countedCount, KeywordAbility.countedVal?]
 
 theorem mkLayer6InitState_faceUp_counted (ck : CountedKeyword) (mode : Layer6Mode)
     (trackKw : Bool) (hnotStat : ¬(mode = .statics ∧ trackKw = false))
@@ -1128,6 +1130,8 @@ theorem applyLayer6Removal_loseKeywords_countedValues (ck : CountedKeyword) (isO
         rfl
       | hexproof q? =>
         cases q? <;> exact Bool.noConfusion hmatch
+      | protection pq =>
+        cases pq <;> exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch
     subst heq
     exact Array.mem_toList_iff.mp hr

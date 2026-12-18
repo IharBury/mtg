@@ -112,6 +112,9 @@ structure DamageReplacementResult where
   /-- The Mindskinner prevent-and-mill-each-opponent specs:
   `(controller, millAmount, sourceId?)`. -/
   millEachOpponentSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
+  /-- Sokrates, Athenian Teacher prevent-and-draw-half specs:
+  `(sourceController, damagedPlayer, drawCount, sourceId?)`. -/
+  drawHalfSpecs : Array (PlayerId × PlayerId × Nat × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
   redirectedTo? : Option ObjectId := none
   applied : Array ReplacementId := #[]
@@ -492,6 +495,7 @@ def replaceDamage (g : Game) (n : Int)
               let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
               let mut peerPrevPushed := false
               let mut playerPrevPushed := false
+              let mut drawHalfIdx : Nat := 0
               for ab in g.staticAbilities bObj do
                 match ab with
                 | .replacement cond? spec =>
@@ -581,6 +585,27 @@ def replaceDamage (g : Game) (n : Int)
                                   affectedPlayer := pid
                                   kind := .preventAllDamageToPlayer pid
                                 })
+                      | .preventCombatDamageToPlayerDrawHalf =>
+                        -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): collect inside
+                        -- the replacement loop even when damage can't be prevented so CR 616.1 orders
+                        -- it with doublers/redirects; distinct `abilityIdx` distinguishes multiple
+                        -- draw-half abilities on the same creature.
+                        if combat && effSrc?.any (·.id == bObj.id) then
+                          if let some pid := curPlayer? then
+                            let rid : ReplacementId := {
+                              kind := .preventCombatDamageToPlayerDrawHalf
+                              object := some bObj.id
+                              player := some pid
+                              abilityIdx := drawHalfIdx
+                            }
+                            drawHalfIdx := drawHalfIdx + 1
+                            items := items.push (.prevention {
+                              id := rid
+                              source := some bObj.id
+                              controller := g.controllerOf bObj
+                              affectedPlayer := pid
+                              kind := .preventCombatDamageToPlayerDrawHalf bObj.id bCtrl pid
+                            })
                       | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
                         if checkDmgMods && (!noncombatOnly || !combat) then
                           if let (some src, some srcView) := (effSrc?, srcView?) then
@@ -749,6 +774,8 @@ def replaceDamage (g : Game) (n : Int)
                     amt > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
                   | .preventDamageMillEachOpponent pid _ =>
                     curPlayer? == some pid
+                  | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
+                    combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
                 if matchesTarget then
                   let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
                   let specId :=
@@ -947,6 +974,25 @@ def replaceDamage (g : Game) (n : Int)
                 preventedAmount := st.preventedAmount + prevAmt
                 millEachOpponentSpecs := millSpecs'
                 cause := curCause }
+            | .preventCombatDamageToPlayerDrawHalf _ srcCtrl pid =>
+              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+              let drawSpecs' :=
+                if prevAmt / 2 > 0 then st.drawHalfSpecs.push (srcCtrl, pid, prevAmt / 2, pspec.source)
+                else st.drawHalfSpecs
+              if unpreventable then
+                -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): damage can't be
+                -- prevented, so `amount` and `prevented` stay unchanged while both players draw
+                -- half of the current damage amount, rounded down.
+                { st with
+                  drawHalfSpecs := drawSpecs'
+                  cause := curCause }
+              else
+                { st with
+                  amount := 0
+                  prevented := true
+                  preventedAmount := st.preventedAmount + prevAmt
+                  drawHalfSpecs := drawSpecs'
+                  cause := curCause }
             | _ =>
               let preventedAmt :=
                 if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
@@ -1634,6 +1680,21 @@ def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bo
         g := g.logMsg s!"{pl.name} loses {lossAmt} life from {kindWord} ({finalLife} life)"
   return g
 
+/-- Execute Sokrates-style draw-half follow-up specs collected during damage replacement
+(CR 615.12 / 616.1: runs even when damage cannot be prevented or is subsequently redirected). -/
+def applyDrawHalfSpecs (g : Game)
+    (specs : Array (PlayerId × PlayerId × Nat × Option ObjectId)) : Game :=
+  specs.foldl (fun g (srcCtrl, dmgPlayer, halfAmt, drawSrcId?) =>
+    if halfAmt == 0 then g
+    else
+      let drawCause := EventCause.oneShotEffect none drawSrcId? (some srcCtrl)
+      let g := if g.stillInGame srcCtrl then g.draw srcCtrl halfAmt (cause := some drawCause) else g
+      if dmgPlayer != srcCtrl && g.stillInGame dmgPlayer then
+        g.draw dmgPlayer halfAmt (cause := some drawCause)
+      else g) g
+
+theorem applyDrawHalfSpecs_empty (g : Game) : g.applyDrawHalfSpecs #[] = g := rfl
+
 /-- Deal `n` damage to a player and log the resulting life total (CR 120). -/
 def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     (preventable := true) (source : Option GameObject := none)
@@ -1678,14 +1739,16 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       (deathtouch := srcHasDt) (combat := false) (unpreventable := !preventable)
       (source := some srcEvent) (sourceObj := source)
       (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
-    if suppressLifelink || rep.amount <= 0 || rep.prevented then g
-    else
-      let dmgCause :=
-        g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
-          (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
-      match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
-      | some c => g.gainLife c rep.amount.toNat (cause := some dmgCause)
-      | none => g
+    let g :=
+      if suppressLifelink || rep.amount <= 0 || rep.prevented then g
+      else
+        let dmgCause :=
+          g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+            (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
+        match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
+        | some c => g.gainLife c rep.amount.toNat (cause := some dmgCause)
+        | none => g
+    g.applyDrawHalfSpecs rep.drawHalfSpecs
   else
   let resolveSrcEvent (g : Game) : EventObject :=
     ((srcSnap.map g.refreshOrKeepDamageSnapshot)
@@ -1713,6 +1776,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
         g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
     else g) g
+  let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
   let effSrc? : Option GameObject :=
     source.orElse (fun _ => g.damageSourceObjFromSnapshot? srcSnap)
   let applyDealBack (g : Game) : Game :=

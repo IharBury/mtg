@@ -321,7 +321,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
       let forcedCopyPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
       let canMorphObj (o : GameObject) : Bool :=
-        ({ g.baseCard o with keywords := g.currentKeywords o }).morph.isSome &&
+        ({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
           !forcedCopyPerm && !g.spellNameForbidden ""
       let eligible := ids.filter fun id =>
         (g.findObject? id).any fun o =>

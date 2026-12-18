@@ -920,6 +920,9 @@ def activationTagWord : ActivationMechanicTag → String
   else if plainFlags && z == .library && p == .hasType .land && lands then
     if isStatic then fin "you may play lands from the top of your library"
     else fin "you may play land from library"
+  else if plainFlags && z == .library && p == ObjectPred.historic && lands then
+    if isStatic then fin "you may play historic lands and cast historic spells from the top of your library"
+    else fin "you may play historic lands and cast historic spells from library"
   else if plainFlags && z == .library && p == .anyObject && lands then
     if isStatic then fin "you may play lands and cast spells from the top of your library"
     else fin "you may play lands and cast spells from library"
@@ -1534,6 +1537,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"no more than {word} can attack {dfS} each combat"
   | .cantAttackPlayerAlreadyAttackedThisTurn s =>
     fin s!"{(subjPhrase s).1} can't attack a player it has already attacked this turn"
+  | .cantAttackOwner s =>
+    fin s!"{(subjPhrase s).1} can't attack its owner"
   | .cantBlock s none =>
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     fin s!"{(subjPhrase s).1} can't block{turnS}"
@@ -2339,6 +2344,11 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   match tag?, tgt?, nth?, dyt, mod with
   | some (.equip _), some (.sameAs .this), none, false, .reduceGeneric (.const n) =>
     wrapCostModCond ctx cond? s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
+  | some (.equip _), none, none, false, .reduceGeneric (.const n) =>
+    if StaticAbility.isScopeSelf sc then
+      wrapCostModCond ctx cond? s!"This Equipment's equip abilities cost \{{n.toNat}} less to activate."
+    else
+      wrapCostModCond ctx cond? s!"Equip abilities you activate cost \{{n.toNat}} less to activate."
   | some (.equip _), none, some 1, false, .alternativeFree =>
     wrapCostModCond ctx cond? "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn."
   | some .powerUp, none, some 1, true, .alternativeFree =>
