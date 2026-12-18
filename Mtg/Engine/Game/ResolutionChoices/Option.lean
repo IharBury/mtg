@@ -2006,18 +2006,14 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         match g.findObject? prop.spellId with
         | none => .error "The spell left the stack"
         | some spell =>
-          let baseFace := g.baseCard spell
-          let printedOff := baseFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
-          let fromPrinted := instIdx < printedOff.size
-          let recordedCost := printedOff[instIdx]?.getD offCost
-          let kwFace := { baseFace with keywords := g.proposedSpellKeywords prop spell }
+          let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
           let offCosts := kwFace.keywords.filterMap fun | .offspring cs => some cs | _ => none
           let nextIdx := instIdx + 1
           let doneAll := nextIdx >= offCosts.size
           let newTimes := prop.timesOffspring + 1
           let newSpecs := prop.offspringPaidSpecs.push offCost
           let g := g.record (GameEvent.announced g.turnNumber spell.id
-            (costs := #[.offspring 1 (some instIdx) fromPrinted (some recordedCost.mana.toNotation)]))
+            (costs := #[.offspring 1 (some (offspringCostKey offCost))]))
           let prop' : ProposedSpell :=
             { prop with
               timesOffspring := newTimes

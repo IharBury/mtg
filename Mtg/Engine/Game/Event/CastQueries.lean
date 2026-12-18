@@ -409,17 +409,16 @@ def timesOffspring (events : Array GameEvent) (spell : ObjectId) : Nat :=
       if obj == spell || obj == sid || obj == root then
         costs.foldl (fun s c =>
           match c with
-          | .offspring n _ _ _ => s + n
+          | .offspring n _ => s + n
           | _ => s) acc
       else acc
     | _ => acc) 0
 
-/-- Per-instance paid offspring payments `(instanceIdx?, fromPrinted, manaNotation?)`
-recorded for `spell` (CR 702.175a–b / 707.10). Each entry corresponds to one paid
-offspring instance so removing a paid instance never causes a distinct unpaid instance
+/-- Per-instance paid offspring cost keys recorded for `spell` (CR 702.175a–b / 707.10).
+Each entry identifies the exact `offCost` offered and paid during announcement so
+removing a paid instance (printed or granted) never causes a distinct unpaid instance
 to trigger. -/
-def paidOffspringInstances (events : Array GameEvent) (spell : ObjectId) :
-    Array (Option Nat × Bool × Option String) :=
+def paidOffspringKeys (events : Array GameEvent) (spell : ObjectId) : Array (Option String) :=
   let sid := stackSpellIdOf events spell
   let root := rootCopiedSpellId events spell
   events.foldl (fun acc e =>
@@ -428,8 +427,8 @@ def paidOffspringInstances (events : Array GameEvent) (spell : ObjectId) :
       if obj == spell || obj == sid || obj == root then
         costs.foldl (fun s c =>
           match c with
-          | .offspring n idx? fromPrinted not? =>
-            if n == 0 then s else s ++ Array.replicate n (idx?, fromPrinted, not?)
+          | .offspring n key? =>
+            if n == 0 then s else s ++ Array.replicate n key?
           | _ => s) acc
       else acc
     | _ => acc) #[]

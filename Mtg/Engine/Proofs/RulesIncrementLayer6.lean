@@ -1119,7 +1119,7 @@ theorem finalizeLayer6State_full_increment_triggers (g : Game) (o : GameObject) 
   have hkw : KeywordAbility.incrementTrigger ∈ expandedKeywordTriggers _ :=
     mem_expandedKeywordTriggers_increment_of_mem hmem
   simp only [Array.mem_append]
-  exact Or.inl (Or.inr (Or.inl (Or.inl hkw)))
+  exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl hkw))))
 
 /-- CR 702.191a–b / 613.1f: In `.full` mode, the number of `incrementTrigger` entries in the
 finalized `triggers` array is always at least `KeywordAbility.incrementCount fin.kw` (one separate

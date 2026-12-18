@@ -556,7 +556,53 @@ private def testDrawBlockBlb : CardDef :=
   let gC1 := mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast cC.id)) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.chooseMode 0)
   let gC2 := Idle.settle (mustApply gC1 ⟨0⟩ .pay) 40
   let cToks := ((gC2.permanentsOf ⟨0⟩).filter fun o => gC2.name o == "Dual Offspring BLB Test" && o.printed.isToken).size
-  aToks == 0 && bToks == 1 && cToks == 2
+  -- (d) Pre-announcement removal shifts surviving `Offspring {2}` to prompt index 0:
+  --     paying that offered `Offspring {2}` still matches `Offspring {2}` on entry (1 token)!
+  let stackStripOff1Card : CardDef :=
+    { name := "Stack Strip Offspring 1 Test"
+      types := #[.enchantment]
+      staticAbilities := #[.continuous none
+        { zones := { zones := #[.stack, .battlefield], owner := .any }, pred := .hasType .creature }
+        (.loseKeywords #[.offspring (CostSpec.ofMana (ManaCost.ofGeneric 1))])] }
+  let gD0 := addPermanent (addToHand blbMain dualOff ⟨0⟩) stackStripOff1Card ⟨0⟩ ⟨0⟩
+  let gD0 := withWhiteMana (gD0.addMana ⟨0⟩ .colorless 4) ⟨0⟩ 1
+  let cD := handCardNamed gD0 ⟨0⟩ "Dual Offspring BLB Test"
+  let gD1 := mustApply (mustApply gD0 ⟨0⟩ (.cast cD.id)) ⟨0⟩ (.chooseMode 0)
+  let gD2 := Idle.settle (mustApply gD1 ⟨0⟩ .pay) 40
+  let dToks := ((gD2.permanentsOf ⟨0⟩).filter fun o => gD2.name o == "Dual Offspring BLB Test" && o.printed.isToken).size
+  -- (e) Static spell-keyword grant `Offspring {2}` (like Zinnia) on a creature with unpaid
+  --     printed `Offspring {1}`:
+  --     (e1) Grantor stays on battlefield -> CR 400.7b transfers `Offspring {2}` on entry -> 1 token!
+  --     (e2) Grantor is destroyed before spell resolves -> `Offspring {2}` is absent on entry while
+  --          unpaid printed `Offspring {1}` remains -> 0 tokens (CR 702.175b / Ruling 9371)!
+  let singleOff1 : CardDef :=
+    { flowerfootSwordmaster with
+      name := "Single Offspring 1 BLB Test"
+      keywords := #[.offspring (CostSpec.ofMana (ManaCost.ofGeneric 1))] }
+  let grantOff2Card : CardDef :=
+    { name := "Grant Offspring 2 Spell Test"
+      types := #[.creature]
+      power := some (.fixed 1)
+      toughness := some (.fixed 1)
+      staticAbilities := #[.ruleModifying none (.play
+        (.grantKeywordToSpells .you (.hasType .creature)
+          (.offspring (CostSpec.ofMana (ManaCost.ofGeneric 2))) false none false))] }
+  let gE0 := addPermanent (addToHand (addToHand blbMain singleOff1 ⟨0⟩) testDestroyBlb ⟨1⟩) grantOff2Card ⟨0⟩ ⟨0⟩
+  let gE0 := withBlackMana (withWhiteMana (gE0.addMana ⟨0⟩ .colorless 4) ⟨0⟩ 1) ⟨1⟩ 1
+  let cE := handCardNamed gE0 ⟨0⟩ "Single Offspring 1 BLB Test"
+  let destE := handCardNamed gE0 ⟨1⟩ "Destroy BLB Test"
+  let grantorE := namedPermanent gE0 "Grant Offspring 2 Spell Test"
+  -- Decline printed Offspring {1}, pay granted Offspring {2}
+  let gE1 := mustApply (mustApply (mustApply (mustApply gE0 ⟨0⟩ (.cast cE.id)) ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay
+  -- (e1) Let spell resolve with grantor intact -> 1 token!
+  let gE1Done := Idle.settle gE1 40
+  let e1Toks := ((gE1Done.permanentsOf ⟨0⟩).filter fun o => gE1Done.name o == "Single Offspring 1 BLB Test" && o.printed.isToken).size
+  -- (e2) Destroy grantor while creature spell is on stack -> only unpaid Offspring {1} remains -> 0 tokens!
+  let gE2Pass := mustApply gE1 ⟨0⟩ .pass
+  let gE2Kill := mustApply (mustApply (mustApply gE2Pass ⟨1⟩ (.cast destE.id)) ⟨1⟩ (.target (.permanent grantorE.id))) ⟨1⟩ .pay
+  let gE2Done := Idle.settle gE2Kill 40
+  let e2Toks := ((gE2Done.permanentsOf ⟨0⟩).filter fun o => gE2Done.name o == "Single Offspring 1 BLB Test" && o.printed.isToken).size
+  aToks == 0 && bToks == 1 && cToks == 2 && dToks == 1 && e1Toks == 1 && e2Toks == 0
 
 /-! ### Expend 4 (9239, 9240, 9325) -/
 

@@ -792,11 +792,16 @@ to enter with `X` `+1/+1` counters and triggers independently to draw a card if 
   | .counted .bloodthirst _ | .simple (.mechanic .bloodthirstX) => true
   | _ => false
 
+/-- True when `kw` is an Offspring keyword (`Offspring [cost]`, CR 702.175a). -/
+@[inline] def isOffspring : KeywordAbility → Bool
+  | .offspring _ => true
+  | _ => false
+
 /-- True when `kw` is an ETB keyword whose stack-spell grants must transfer across the
 CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
-`Ravenous` CR 702.156a). -/
+`Ravenous` CR 702.156a, `Offspring` CR 702.175a). -/
 @[inline] def isStackTransferableEtbKeyword (kw : KeywordAbility) : Bool :=
-  isBloodthirst kw || isUnleash kw || isRavenous kw
+  isBloodthirst kw || isUnleash kw || isRavenous kw || isOffspring kw
 
 /-- True when `ks` contains any Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def hasBloodthirst (ks : Array KeywordAbility) : Bool := ks.any isBloodthirst
