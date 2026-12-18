@@ -58,7 +58,11 @@ covering **CR 702.120** (**CR 702.120a**) and related rules interactions:
    - `Escalate {X}` (no `{X}` in base cost): 1 mode skips `.chooseX`; 3 modes (`extra = 2`) opens
      `.chooseX` and scales `2 * X`
    - `Escalate—Pay X life` and `Escalate—Sacrifice X creatures` (`X = 0` and `X = 2`)
-   - Printed `{X}` in base mana cost + `Escalate {X}` sharing a single `X` (CR 107.3a)
+   - Printed `{X}` in base mana cost + `Escalate {X}` sharing a single `X` (CR 107.3a), plus
+     CR 107.3b enforcement: casting `{X}{R}` + `Escalate {X}` / `Entwine {X}` via
+     `withoutManaCost`, Flashback `{R}`, or Spectacle `{B}` (without `{X}`) locks/resets `X = 0`
+     (including X-dependent Escalate life costs) without opening `.chooseX`, whereas Flashback
+     `{X}{R}` or a no-printed-`{X}` spell with `Escalate {X}` still opens `.chooseX` (CR 107.3a)
    - `Escalate—Mill two cards` (1 mode skips mill on empty library; 3 modes mills 4; CR 701.17b
      short-library reversal at 3 cards)
    - CR 601.2h two-phase ordering (`Escalate—Mill two cards` + `Escalate—Sacrifice a land` with
@@ -1240,7 +1244,100 @@ private def escNonCommuteShuffle : CardDef :=
   let gBx2 := Idle.settle (mustApply (escPickModes gBx1 ⟨0⟩ #[0, 1]) ⟨0⟩ .pay) 40
   let baseXOk :=
     (gBx2.player ⟨0⟩).manaPool.total == 0 && (gBx2.player ⟨0⟩).life == 22 && (gBx2.player ⟨1⟩).life == 18
-  xManaOk && xLifeOk && xSacOk && baseXOk
+  -- (d2) CR 107.3b: Printed {X}{R} + Escalate {X} cast via `withoutManaCost` locks X = 0 (no `.chooseX`),
+  -- pays {0} total even for 2 modes, and resolves with X = 0!
+  let (gBxF0, bxFObj) := gDeck.allocObject escBaseXAndEscX ⟨0⟩ .exile
+  let bxFId := bxFObj.id
+  let gBxF1 := gBxF0.createEffect (.permission (some ⟨0⟩) (.playFromExile bxFId { player := ⟨0⟩, withoutManaCost := true }) .untilEndOfTurn)
+  let gBxF2 := mustApply gBxF1 ⟨0⟩ (.cast bxFId)
+  let bxFSp := (gBxF2.proposedSpell.map (·.spellId)).getD bxFId
+  let gBxF3 := escPickModes gBxF2 ⟨0⟩ #[0, 1]
+  let gBxF4 := Idle.settle gBxF3 40
+  let baseXFreeZeroOk :=
+    gBxF2.pending == .chooseMode ⟨0⟩ &&
+    gBxF2.chosenXOf? bxFSp == some 0 &&
+    gBxF3.pending != .chooseX ⟨0⟩ &&
+    (gBxF4.player ⟨0⟩).life == 20 && (gBxF4.player ⟨1⟩).life == 20
+  -- (d3) CR 107.3b: Printed {X}{R} + Escalate {X} + Flashback {R} (no {X}) locks X = 0 (pays {R} only),
+  -- whereas Printed {X}{R} + Escalate {X} + Flashback {X}{R} opens `.chooseX` (X = 2 -> pays {4}{R})!
+  let escBaseXFbNoX : CardDef :=
+    { escBaseXAndEscX with
+      name := "Esc Base X Flashback R"
+      keywords := escBaseXAndEscX.keywords.push (.flashback (CostSpec.ofMana (ManaCost.ofColor .red))) }
+  let gFbNoX0 := addToGraveyard (withMana gDeck ⟨0⟩ .red 1) escBaseXFbNoX ⟨0⟩
+  let fbNoXId := (namedGraveyardCard gFbNoX0 ⟨0⟩ "Esc Base X Flashback R").id
+  let gFbNoX1 := mustApply gFbNoX0 ⟨0⟩ (.cast fbNoXId)
+  let gFbNoX2 := escPickModes gFbNoX1 ⟨0⟩ #[0, 1]
+  let gFbNoX3 := Idle.settle (mustApply gFbNoX2 ⟨0⟩ .pay) 40
+  let escBaseXFbWithX : CardDef :=
+    { escBaseXAndEscX with
+      name := "Esc Base X Flashback XR"
+      keywords := escBaseXAndEscX.keywords.push (.flashback (CostSpec.ofMana { symbols := #[.x, .colored .red] })) }
+  let gFbWX0 := addToGraveyard (withMana gDeck ⟨0⟩ .red 5) escBaseXFbWithX ⟨0⟩
+  let fbWXId := (namedGraveyardCard gFbWX0 ⟨0⟩ "Esc Base X Flashback XR").id
+  let gFbWX1 := mustApply gFbWX0 ⟨0⟩ (.cast fbWXId)
+  let gFbWX2 := mustApply gFbWX1 ⟨0⟩ (.chooseX 2)
+  let gFbWX3 := Idle.settle (mustApply (escPickModes gFbWX2 ⟨0⟩ #[0, 1]) ⟨0⟩ .pay) 40
+  let baseXFbOk :=
+    gFbNoX1.pending == .chooseMode ⟨0⟩ &&
+    gFbNoX2.pending == .activateManaAbilities ⟨0⟩ &&
+    (gFbNoX3.player ⟨0⟩).manaPool.total == 0 &&
+    (gFbNoX3.player ⟨0⟩).life == 20 && (gFbNoX3.player ⟨1⟩).life == 20 &&
+    gFbWX1.pending == .chooseX ⟨0⟩ &&
+    (gFbWX3.player ⟨0⟩).manaPool.total == 0 &&
+    (gFbWX3.player ⟨0⟩).life == 22 && (gFbWX3.player ⟨1⟩).life == 18
+  -- (d4) CR 107.3b mid-proposal reset: Printed {X}{B} + Escalate—Pay X life + Spectacle {B}:
+  -- Announcing X = 3 then choosing 2 modes commits 3 life, then accepting Spectacle {B} resets X = 0
+  -- AND resets `escalatePayLife` / `payLife` back to 0!
+  let escBaseXLifeSpec : CardDef :=
+    { escXLife with
+      name := "Esc Base X Life Spectacle"
+      manaCost := { symbols := #[.x, .colored .black] }
+      keywords := escXLife.keywords.push (.spectacle (CostSpec.ofMana (ManaCost.ofColor .black))) }
+  let gSpX0 := gDeck.record (GameEvent.life gDeck.turnNumber ⟨1⟩ 1 false false false (.gameRule .spellCast))
+  let (gSpX1, spXId) := escCastInHand (withMana gSpX0 ⟨0⟩ .black 1) ⟨0⟩ escBaseXLifeSpec 0
+  let gSpX2 := mustApply gSpX1 ⟨0⟩ (.chooseX 3)
+  let gSpX3 := escPickModes gSpX2 ⟨0⟩ #[0, 1]
+  let gSpX4 := mustApply gSpX3 ⟨0⟩ (.announceAlternativeCast true)
+  let gSpX5 := Idle.settle (mustApply gSpX4 ⟨0⟩ .pay) 40
+  let baseXSpecResetOk :=
+    gSpX4.chosenXOf? spXId == some 0 &&
+    (gSpX4.proposedSpell.map (·.escalatePayLife)) == some 0 &&
+    (gSpX4.proposedSpell.map (·.payLife)) == some 0 &&
+    (gSpX5.player ⟨0⟩).life == 20 && (gSpX5.player ⟨1⟩).life == 19 &&
+    (gSpX5.player ⟨0⟩).hand.size == 0 && (gSpX5.player ⟨0⟩).manaPool.total == 0
+  -- (d5) CR 107.3a (no {X} in printed mana cost): {U} + Escalate {X} cast via `withoutManaCost`
+  -- STILL opens `.chooseX` for 2 modes (CR 107.3b does NOT apply!) and pays {2} for X = 2!
+  let (gNoMX0, noMXObj) := (withMana gDeck ⟨0⟩ .blue 2).allocObject escXMana ⟨0⟩ .exile
+  let noMXId := noMXObj.id
+  let gNoMX1 := gNoMX0.createEffect (.permission (some ⟨0⟩) (.playFromExile noMXId { player := ⟨0⟩, withoutManaCost := true }) .untilEndOfTurn)
+  let gNoMX2 := escPickModes (mustApply gNoMX1 ⟨0⟩ (.cast noMXId)) ⟨0⟩ #[0, 1]
+  let gNoMX3 := Idle.settle (mustApply (mustApply gNoMX2 ⟨0⟩ (.chooseX 2)) ⟨0⟩ .pay) 40
+  let noManaXStillChoosesOk :=
+    gNoMX2.pending == .chooseX ⟨0⟩ &&
+    (gNoMX3.player ⟨0⟩).manaPool.total == 0 &&
+    (gNoMX3.player ⟨0⟩).hand.size == 2 && (gNoMX3.player ⟨0⟩).life == 22
+  -- (d6) CR 107.3b: Printed {X}{R} + Entwine {X} cast via `withoutManaCost` locks X = 0 (no `.chooseX`)!
+  let escBaseXEntwineX : CardDef :=
+    fromOracle [
+      "Esc Base X Entwine X",
+      "{X}{R}",
+      "Sorcery",
+      "Entwine {X}",
+      "Choose one —",
+      "• You gain X life.",
+      "• Each opponent loses X life."
+    ]
+  let (gEntX0, entXObj) := gDeck.allocObject escBaseXEntwineX ⟨0⟩ .exile
+  let entXId := entXObj.id
+  let gEntX1 := gEntX0.createEffect (.permission (some ⟨0⟩) (.playFromExile entXId { player := ⟨0⟩, withoutManaCost := true }) .untilEndOfTurn)
+  let gEntX2 := mustApply gEntX1 ⟨0⟩ (.cast entXId)
+  let gEntX3 := Idle.settle (mustApply gEntX2 ⟨0⟩ .accept) 40
+  let baseXEntwineZeroOk :=
+    gEntX2.pending != .chooseX ⟨0⟩ &&
+    (gEntX3.player ⟨0⟩).life == 20 && (gEntX3.player ⟨1⟩).life == 20
+  xManaOk && xLifeOk && xSacOk && baseXOk && baseXFreeZeroOk && baseXFbOk &&
+    baseXSpecResetOk && noManaXStillChoosesOk && baseXEntwineZeroOk
 
 #guard
   -- (e) Escalate—Mill two cards (CR 701.17b) & CR 601.2h two-phase sacrifice-before-mill!

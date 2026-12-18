@@ -311,6 +311,41 @@ def entwineExtraMana (g : Game) (prop : ProposedSpell) (cs : CostSpec)
         if n > 0 then acc.addCost (ManaCost.ofGeneric n) else acc
     | _ => acc) base
 
+/-- Apply CR 107.3b when committing to an alternative cost (`altHasX`) on `prop`:
+if `!altHasX && !prop.additionalCostPreservesX rawFace` and either `spell.chosenX.isSome` or
+`rawFace.manaCost.containsX`, forces `spell.chosenX := some 0` and recomputes any X-dependent
+Entwine / Escalate life and waterbend commitments at `X = 0`.
+Returns `(g', spell', entLife, escLife, wbCap, extraProposalChanges)`. -/
+def applyAltCostZeroXReset (g : Game) (prop : ProposedSpell) (spell : GameObject)
+    (rawFace : CardDef) (altHasX : Bool) :
+    Game × GameObject × Nat × Nat × Nat × Array ProposalChange :=
+  if !altHasX && !prop.additionalCostPreservesX rawFace &&
+      (spell.chosenX.isSome || rawFace.manaCost.containsX) then
+    let g' := g.changeObject spell.id (.chosenX (some 0))
+    let spell' := (g'.findObject? prop.spellId).getD { spell with chosenX := some 0 }
+    let entLife0 := prop.entwineCostSpecs.foldl (fun acc cs =>
+      acc + g'.entwineLifeCost prop cs (chosenX? := some 0)) 0
+    let escLife0 := prop.escalateCostSpecs.foldl (fun acc cs =>
+      acc + g'.entwineLifeCost prop cs (chosenX? := some 0)) 0
+    let oldAddWb :=
+      prop.entwineCostSpecs.foldl (fun acc cs =>
+        acc + g.entwineWaterbendCap prop cs (chosenX? := spell.chosenX)) 0 +
+      prop.escalateCostSpecs.foldl (fun acc cs =>
+        acc + g.entwineWaterbendCap prop cs (chosenX? := spell.chosenX)) 0
+    let newAddWb :=
+      prop.entwineCostSpecs.foldl (fun acc cs =>
+        acc + g'.entwineWaterbendCap prop cs (chosenX? := some 0)) 0 +
+      prop.escalateCostSpecs.foldl (fun acc cs =>
+        acc + g'.entwineWaterbendCap prop cs (chosenX? := some 0)) 0
+    let wbCap0 := prop.waterbendGenericCap - oldAddWb + newAddWb
+    let chgs : Array ProposalChange :=
+      (if entLife0 != prop.entwinePayLife then #[.entwinePayLife entLife0] else #[]) ++
+      (if escLife0 != prop.escalatePayLife then #[.escalatePayLife escLife0] else #[]) ++
+      (if wbCap0 != prop.waterbendGenericCap then #[.waterbendGenericCap wbCap0] else #[])
+    (g', spell', entLife0, escLife0, wbCap0, chgs)
+  else
+    (g, spell, prop.entwinePayLife, prop.escalatePayLife, prop.waterbendGenericCap, #[])
+
 /-- Whether an opponent of `p` lost life this turn (including one who later left the game,
 CR 702.137a / 800.4i). -/
 def spectacleConditionMet (g : Game) (p : PlayerId) : Bool :=

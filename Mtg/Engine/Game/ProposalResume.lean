@@ -1762,6 +1762,27 @@ private def ProposalStage.rank : ProposalStage → Nat
   let r := stage.rank
   let face := g.baseCard spell
   let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
+  let entryChoicePending : Bool :=
+    r == 0 &&
+      (g.proposalCanChooseMorph prop ||
+        (!prop.gyCastAnnounced && !prop.gyCastOptions.isEmpty) ||
+        (!prop.sneakCostAnnounced && prop.sneakCostOptions.size > 1) ||
+        (!prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId) ||
+        (!prop.harmonizeCostAnnounced && GameEvent.castWithHarmonize g.events prop.spellId))
+  -- CR 107.3b: Once entry-time alternative cost choices are settled, if the spell's printed
+  -- mana cost contains `{X}` and it is being cast while paying neither its mana cost nor an
+  -- alternative cost that includes `{X}`, lock `X = 0` immediately (no `.chooseX` prompt,
+  -- with no additional-cost exception for Escalate, Entwine, or mandatory additional costs).
+  let (g, prop, prop?, spell) :=
+    if !entryChoicePending && prop.forcesZeroX face kwFace && (g.chosenXOf? prop.spellId).isNone then
+      let g0 := g.changeObject prop.spellId (.chosenX (some 0))
+      let sp0 := (g0.findObject? prop.spellId).getD { spell with chosenX := some 0 }
+      let (_, cost0) := prop.effectiveFaceAndCost g0 sp0 (chosenX? := some 0)
+      let g0 := if prop?.isNone && cost0 != prop.cost then g0.changeProposal (.cost cost0) else g0
+      let prop0 := { prop with cost := cost0 }
+      (g0, prop0, prop?.map (fun _ => prop0), sp0)
+    else
+      (g, prop, prop?, spell)
   let openP := openProposalWindowPrompt g prop? beginCastingLog?
   let ensureStored (g : Game) : Game :=
     if prop?.isSome then g.change (.proposedSpell (some prop)) else g

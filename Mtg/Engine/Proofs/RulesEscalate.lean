@@ -36,7 +36,10 @@ exact keyword removal), and **CR 903.4** (Commander color identity):
     `pendingNonManaCostSpec?_life_only_none`, `pendingNonManaCostSpec?_waterbend_only_none`,
     `pendingNonManaCostSpec?_sacrifice_some`, `pendingNonManaCostSpec?_mixed_strips_mana_and_life`
 - **CR 118.9d & CR 107.3a–b `ProposedSpell` Invariants**:
-  - `additionalPayLife_eq`, `announcedAdditionalCostHasX_of_escalate`
+  - `additionalPayLife_eq`, `additionalCostPreservesX_false_of_manaCost_containsX`,
+    `additionalCostPreservesX_of_escalate_no_manaX`, `forcesZeroX_of_manaX_without_altX`,
+    `forcesZeroX_false_of_no_manaX`, `forcesZeroX_false_of_normal_cast`,
+    `forcesZeroX_false_of_altCostSpec_containsX`, `forcesZeroX_false_of_flashback_containsX`
 -/
 
 namespace Mtg.Engine
@@ -235,9 +238,54 @@ theorem pendingNonManaCostSpec?_mixed_strips_mana_and_life (mc : ManaCost) (v : 
 theorem additionalPayLife_eq (prop : ProposedSpell) :
     prop.additionalPayLife = prop.entwinePayLife + prop.escalatePayLife := rfl
 
-theorem announcedAdditionalCostHasX_of_escalate (prop : ProposedSpell) (rawFace : CardDef)
+/-- CR 107.3b: When the spell's printed mana cost contains `{X}`, additional costs containing
+`{X}` (mandatory, Entwine, or Escalate) never exempt the spell from forcing `X = 0` under an
+alternative cost without `{X}`. -/
+theorem additionalCostPreservesX_false_of_manaCost_containsX (prop : ProposedSpell)
+    (rawFace : CardDef) (hm : rawFace.manaCost.containsX = true) :
+    prop.additionalCostPreservesX rawFace = false := by
+  simp [ProposedSpell.additionalCostPreservesX, hm]
+
+/-- CR 107.3a: When the spell's printed mana cost does NOT contain `{X}`, an announced Escalate
+cost containing `{X}` preserves the announced `X` across alternative costs without `{X}`. -/
+theorem additionalCostPreservesX_of_escalate_no_manaX (prop : ProposedSpell) (rawFace : CardDef)
+    (hno : rawFace.manaCost.containsX = false)
     (h : prop.escalateCostSpecs.any CostSpec.containsX = true) :
-    prop.announcedAdditionalCostHasX rawFace = true := by
-  simp [ProposedSpell.announcedAdditionalCostHasX, h]
+    prop.additionalCostPreservesX rawFace = true := by
+  simp [ProposedSpell.additionalCostPreservesX, hno, h]
+
+/-- CR 107.3b: A spell whose printed mana cost contains `{X}` cast via an alternative cost (or
+without paying its mana cost) that does not include `{X}` forces `X = 0`. -/
+theorem forcesZeroX_of_manaX_without_altX (prop : ProposedSpell) (rawFace kwFace : CardDef)
+    (hsp : prop.kind = .spell) (hm : rawFace.manaCost.containsX = true)
+    (halt : prop.alternativeCost = true) (hnoAltX : prop.activeAltCostHasX kwFace = false) :
+    prop.forcesZeroX rawFace kwFace = true := by
+  simp [ProposedSpell.forcesZeroX, hsp, hm, halt, hnoAltX]
+  rfl
+
+/-- CR 107.3a–b: A spell whose printed mana cost has no `{X}` never triggers CR 107.3b. -/
+theorem forcesZeroX_false_of_no_manaX (prop : ProposedSpell) (rawFace kwFace : CardDef)
+    (hno : rawFace.manaCost.containsX = false) :
+    prop.forcesZeroX rawFace kwFace = false := by
+  simp [ProposedSpell.forcesZeroX, hno]
+
+/-- CR 107.3b: Casting a spell normally (paying its mana cost, including after cost reductions)
+never forces `X = 0`. -/
+theorem forcesZeroX_false_of_normal_cast (prop : ProposedSpell) (rawFace kwFace : CardDef)
+    (hnorm : prop.alternativeCost = false) :
+    prop.forcesZeroX rawFace kwFace = false := by
+  simp [ProposedSpell.forcesZeroX, hnorm]
+
+/-- CR 107.3b: An active `altCostSpec?` that includes `{X}` does not force `X = 0`. -/
+theorem forcesZeroX_false_of_altCostSpec_containsX (prop : ProposedSpell) (rawFace kwFace : CardDef)
+    (cs : CostSpec) (hspec : prop.altCostSpec? = some cs) (hx : cs.containsX = true) :
+    prop.forcesZeroX rawFace kwFace = false := by
+  simp [ProposedSpell.forcesZeroX, ProposedSpell.activeAltCostHasX, hspec, hx]
+
+/-- CR 107.3b: An active Flashback cost that includes `{X}` does not force `X = 0`. -/
+theorem forcesZeroX_false_of_flashback_containsX (prop : ProposedSpell) (rawFace kwFace : CardDef)
+    (cs : CostSpec) (hspec : prop.flashbackCostSpec? = some cs) (hx : cs.containsX = true) :
+    prop.forcesZeroX rawFace kwFace = false := by
+  simp [ProposedSpell.forcesZeroX, ProposedSpell.activeAltCostHasX, hspec, hx]
 
 end Mtg.Engine
