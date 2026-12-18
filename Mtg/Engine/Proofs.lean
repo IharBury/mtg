@@ -79,6 +79,8 @@ import Mtg.Engine.Proofs.RulesFlanking
 import Mtg.Engine.Proofs.RulesFlashLayer6
 import Mtg.Engine.Proofs.RulesFlash
 import Mtg.Engine.Proofs.RulesFlying
+import Mtg.Engine.Proofs.RulesForMirrodinLayer6
+import Mtg.Engine.Proofs.RulesForMirrodin
 import Mtg.Engine.Proofs.RulesFreerunning
 import Mtg.Engine.Proofs.RulesFrenzyLayer6
 import Mtg.Engine.Proofs.RulesFrenzy
