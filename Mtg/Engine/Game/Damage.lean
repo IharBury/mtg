@@ -1013,7 +1013,7 @@ def consumeFinitePreventions (g : Game) (consumed : Array (EffectId × Nat))
       | _ => g) g
 
 /-- Record a `DamageEvent.prevented` when `amount > 0`, resolving its cause cleanly. -/
-private def recordDamagePrevented (g : Game) (srcEvent : EventObject)
+def recordDamagePrevented (g : Game) (srcEvent : EventObject)
     (recipient : DamageRecipient) (amount : Nat)
     (cause : Option EventCause) (fallbackCtrl : Option PlayerId) : Game :=
   if amount == 0 then g
@@ -1059,10 +1059,11 @@ def damageSourceHasWither (g : Game) (src? : Option GameObject) (srcEvent : Even
     | some liveSrc => g.hasWither liveSrc
     | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
 
-/-- Mark `amt` damage on permanent `o` (CR 120.3c / 120.3e / 702.90b): clear prior marked damage
-if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if infect) or mark
-creature damage, remove planeswalker loyalty counters, and emit `msg`. -/
-private def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
+/-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90b): clear prior
+marked damage if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if
+wither/infect, attributed to the source's controller or owner when controllerless per CR 108.4a) or
+mark creature damage, remove planeswalker loyalty / battle defense counters, and emit `msg`. -/
+def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (combat : Bool) (dmgCause : EventCause) (msg : String)
     (infect : Bool := false) : Game :=
   let g :=
@@ -1084,7 +1085,9 @@ private def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObjec
       let g :=
         if g.isCreature o then
           if infect then
-            g.recordPutCounters o.id .minusOneMinusOne amt (byPlayer := srcEvent.controller)
+            let counterPutter? :=
+              srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+            g.recordPutCounters o.id .minusOneMinusOne amt (byPlayer := counterPutter?)
               (cause := some dmgCause)
           else
             g.record (GameEvent.damageMarked g.turnNumber o.id amt (cause := dmgCause))
@@ -1406,7 +1409,7 @@ def replaceLifeLossAmount (g : Game) (p : PlayerId) (n : Nat)
 
 /-- Shared permanent-damage pipeline backing both `dealDamageToPermanent`
 (`namedSource? := none`) and `dealDamageFrom` (`namedSource? := some sourceName`). -/
-private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
+def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
     (namedSource? : Option String) (deathtouch : Bool)
     (srcObj? : Option GameObject) (srcEvent? : Option EventObject)
     (cause : Option EventCause) (suppressLifelink : Bool)

@@ -126,6 +126,8 @@ import Mtg.Engine.Proofs.RulesUndauntedLayer6
 import Mtg.Engine.Proofs.RulesUndaunted
 import Mtg.Engine.Proofs.RulesVigilanceLayer6
 import Mtg.Engine.Proofs.RulesVigilance
+import Mtg.Engine.Proofs.RulesWitherLayer6
+import Mtg.Engine.Proofs.RulesWither
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline
