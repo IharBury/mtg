@@ -100,6 +100,8 @@ import Mtg.Engine.Proofs.RulesIngest
 import Mtg.Engine.Proofs.RulesInfinityCore
 import Mtg.Engine.Proofs.RulesInfinity
 import Mtg.Engine.Proofs.RulesIntimidate
+import Mtg.Engine.Proofs.RulesJobSelectLayer6
+import Mtg.Engine.Proofs.RulesJobSelect
 import Mtg.Engine.Proofs.RulesJumpStartLayer6
 import Mtg.Engine.Proofs.RulesJumpStart
 import Mtg.Engine.Proofs.RulesLivingMetal
