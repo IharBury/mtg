@@ -474,13 +474,8 @@ private def emCantSacCreature : CardDef :=
   ]
   -- Every official Emerge card parses with `hasEmerge = true` and zero modelling errors
   let allOfficialParse := officialCards.all fun c => c.hasEmerge && c.modellingError?.isNone
-  -- Core official Emerge cards round-trip canonically through `renderFullOracle`
-  let coreRoundtrips := #[
-    emAbundantMaw, emAdiposeOffspring, emCrestingMosasaurus,
-    emDecimatorOfTheProvinces, emDrownyardBehemoth, emElderDeepFiend,
-    emHerigast, emItOfTheHorridSwarm, emLashweedLurker,
-    emMockeryOfNature, emTwistedRiddlekeeper, emVexingScuttler, emWretchedGryff
-  ].all emRoundtripOk
+  -- All 15 official Gatherer Emerge cards round-trip canonically through `renderFullOracle`
+  let coreRoundtrips := officialCards.all emRoundtripOk
   -- Crabomination specifically parses `Emerge from artifact {5}{B}{B}` (CR 702.119b)
   let crabOptOk :=
     emCrabomination.emergeOptions == #[{
@@ -502,7 +497,9 @@ private def emCantSacCreature : CardDef :=
       | _ => false
   -- Adipose Offspring parses `CastContextPred.emergePaid .this`
   let adiposePaidOk :=
-    emAdiposeOffspring.hasEmerge && emAdiposeOffspring.modellingError?.isNone
+    emAdiposeOffspring.hasEmerge && emAdiposeOffspring.modellingError?.isNone &&
+    emAdiposeOffspring.triggeredAbilities.any fun tr =>
+      ({ expr := { onCondition := fun c acc => acc || c == .castPred (.emergePaid .this) } } : AstFold Bool).foldTriggeredAbility false tr
   -- Synthetic `Emerge from [quality]` variants parse and round-trip cleanly
   let qualityRoundtrips := #[
     emFromGoblin, emFromGreenCreature, emFromNoncreatureArtifact,
