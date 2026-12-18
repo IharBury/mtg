@@ -137,9 +137,6 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
       createOneTokenProbeAndSnap g controller newId obj etb
     let resolvedEtbCause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
     let g := g.record (GameEvent.created g.turnNumber controller snapObj (cause := resolvedEtbCause))
-    let g :=
-      if etb.amplifyRevealed.isEmpty then g
-      else g.commitAmplifyReveals etb.amplifyRevealed resolvedEtbCause
     let preCreateEffName :=
       match g.findObject? newId with
       | some curObj => g.nameWithToken curObj
@@ -1636,9 +1633,6 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                         isCopy := obj.isCopy }
                     | none => g1SnapBase.snapshot obj
                   let g2 := g1.record (GameEvent.created g1.turnNumber ctrl snapObj (cause := resolvedCause))
-                  let g2 :=
-                    if etb.amplifyRevealed.isEmpty then g2
-                    else g2.commitAmplifyReveals etb.amplifyRevealed resolvedCause
                   let happenedCause := (g2.events.findSomeRev? (·.cause?)).getD resolvedCause
                   let baseHappenedCause := happenedCause.unreplaced
                   let g2 :=

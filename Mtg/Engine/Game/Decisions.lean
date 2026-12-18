@@ -1107,8 +1107,104 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     throw "Replacement effect is not among the applicable choices"
   return effectiveId
 
+/-- Re-validate that `revId` is still a legal CR 702.38a Amplify reveal choice for `chooser`:
+it must still be a discardable card in `chooser`'s hand, cannot be the entering card or any
+other card entering the battlefield simultaneously, and must still share a creature type with
+the entering object under live CR 614.12 / 400.7a lookahead. -/
+private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
+    (effectiveId : ReplacementId) (revId : ObjectId) : Bool :=
+  let okHand :=
+    (g.findPlayer? chooser).any (·.hand.contains revId) &&
+      (g.findObject? revId).any isDiscardableCard &&
+      effectiveId.object != some revId
+  if !okHand then false
+  else
+    let topEntering? : Option WorkStep := g.tasks.findSomeRev? fun
+      | .work s@(.move _ .battlefield ..) => some s
+      | .work s@(.createToken ..) => some s
+      | .work s@(.conjureCards _ _ .battlefield ..) => some s
+      | _ => none
+    match topEntering? with
+    | some (.move origId dest controller verb actor faceDown? tapped attacking attackingTarget
+        nightBack returnedAsArtifact onlyFoodArtifact extraEntersWith libraryPosition
+        fromStackTime applyHope preBattlefield isCopy overridePrinted adventurerCard
+        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds) =>
+      if revId == origId || coEnteringIds.contains revId then false
+      else
+        match g.enteringMoveAmplifyChoice? origId dest controller verb actor faceDown? tapped
+            attacking attackingTarget nightBack returnedAsArtifact onlyFoodArtifact
+            extraEntersWith libraryPosition fromStackTime applyHope preBattlefield isCopy
+            overridePrinted adventurerCard summoningSick attachedTo enterMods cause
+            lkiController? coEnteringIds with
+        | some (cP, cs) => cP == chooser && cs.contains effectiveId
+        | none => false
+    | some (.createToken ctrl card tapped attacking attackingTarget _ extraCounters _ cause _
+        attachToPlayer attachToHost isEmbalmed) =>
+      let printed := { card with isToken := true }
+      let newId := effectiveId.object.getD ⟨g.nextObjectId⟩
+      let resolvedAtk := g.resolveEnteringAttackTarget? ctrl attacking attackingTarget
+      let baseObj : GameObject := {
+        id := newId
+        printed := printed
+        owner := ctrl
+        controller := some ctrl
+        defaultController := some ctrl
+        zone := .battlefield
+        attachedTo := attachToHost
+        attachedToPlayer := attachToPlayer
+        status := {
+          tapped := tapped
+          summoningSick := true
+          attackingTarget := resolvedAtk
+          prepared := printed.entersPrepared
+          isEmbalmed := isEmbalmed
+        }
+        timestamp := g.timestamp + 1
+      }
+      let etb := g.applyEtbReplacements baseObj (asOf := g.timestamp)
+        (extraCounters := extraCounters) (cause := cause) (nonCastBattlefield := true)
+      match etb.choice? with
+      | some (cP, cs) => cP == chooser && cs.contains effectiveId
+      | none => false
+    | some (.conjureCards owner cards .battlefield enteringCtrl? tapped extraCounters
+        attachToHost? attachToPlayer? cause) =>
+      match cards[0]? with
+      | none => false
+      | some card =>
+        let printed := { card with isToken := false }
+        let ctrl := enteringCtrl?.getD owner
+        let newId := effectiveId.object.getD ⟨g.nextObjectId⟩
+        let baseObj : GameObject := {
+          id := newId
+          printed := printed
+          owner := owner
+          controller := some ctrl
+          defaultController := some ctrl
+          zone := .battlefield
+          attachedTo := attachToHost?
+          attachedToPlayer := attachToPlayer?
+          status := {
+            tapped := tapped
+            summoningSick := true
+            prepared := printed.entersPrepared
+          }
+          timestamp := g.timestamp + 1
+        }
+        let etb := g.applyEtbReplacements baseObj (asOf := g.timestamp)
+          (extraCounters := extraCounters) (cause := cause) (nonCastBattlefield := true)
+        match etb.choice? with
+        | some (cP, cs) => cP == chooser && cs.contains effectiveId
+        | none => false
+    | _ =>
+      match effectiveId.object, g.findObject? revId with
+      | some oid, some revObj =>
+        match g.findObject? oid with
+        | some enterObj => g.sharesCreatureType enterObj revObj
+        | none => true
+      | _, _ => true
+
 @[noinline] private def applyReplacementChoiceCost (g : Game) (chooser : PlayerId)
-    (effectiveId : ReplacementId) : Except String Game := do
+    (choices : Array ReplacementId) (effectiveId : ReplacementId) : Except String Game := do
   match effectiveId.kind with
   | .entersUntappedPayLife n =>
     g.payLifeCost chooser n (forObject := effectiveId.object)
@@ -1150,13 +1246,34 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     let revName := (g.findObject? revId).map g.name |>.getD "a card"
     let g := g.record (GameEvent.revealed g.turnNumber chooser #[revId] (cause := some cause))
     pure (g.logMsg s!"{g.playerName chooser} reveals {revName} from their hand")
-  | .amplifyReveal _ revId =>
-    let okHand :=
-      (g.findPlayer? chooser).any (·.hand.contains revId) &&
-        (g.findObject? revId).any isDiscardableCard
-    if !okHand then
+  | .amplifyReveal instIdx revId =>
+    if !g.validateAmplifyReveal chooser effectiveId revId then
       throw s!"{g.playerName chooser} cannot reveal that card for amplify"
-    pure g
+    let hasMoreRevealForInst := choices.any fun c =>
+      c.object == effectiveId.object &&
+        match c.kind with
+        | .amplifyReveal i cid => i == instIdx && cid != revId
+        | _ => false
+    if hasMoreRevealForInst then
+      pure g
+    else
+      -- Last eligible reveal card for this Amplify instance: CR 702.38a–b / 701.20a
+      -- reveal happens now as this Amplify replacement finishes applying (before the
+      -- zone-change event and before any CR 616.1g contained counter-putting prompt).
+      let prev := g.amplifyPickedInOrder effectiveId.object instIdx
+      let batch := if prev.contains revId then prev else prev.push revId
+      let doneId : ReplacementId := { effectiveId with kind := .amplifyDone instIdx }
+      let cause := EventCause.replaced doneId (g.resolvingOrRuleCause chooser)
+      pure (g.recordAmplifyRevealBatch chooser batch cause)
+  | .amplifyDone instIdx =>
+    -- Explicit finish of this Amplify instance: emit one CR 702.38a–b / 701.20a
+    -- reveal batch for all cards picked for this instance (or none if 0 picked).
+    let batch := g.amplifyPickedInOrder effectiveId.object instIdx
+    if batch.isEmpty then
+      pure g
+    else
+      let cause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
+      pure (g.recordAmplifyRevealBatch chooser batch cause)
   | _ => pure g
 
 @[noinline] private def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)
@@ -1233,9 +1350,22 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
       throw s!"Only {g.playerName q} may choose a replacement effect"
     let effectiveId ← resolveReplacementChoiceId g choices id
     let chooser := effectiveId.player.getD q
-    let g ← applyReplacementChoiceCost g chooser effectiveId
+    let g ← applyReplacementChoiceCost g chooser choices effectiveId
     let g := logReplacementChoiceSelection g chooser effectiveId
-    let order := (g.replacementOrder.filter (· != effectiveId)).push effectiveId
+    let baseOrder := (g.replacementOrder.filter (· != effectiveId)).push effectiveId
+    let order :=
+      match effectiveId.kind with
+      | .amplifyReveal instIdx revId =>
+        let hasMoreRevealForInst := choices.any fun c =>
+          c.object == effectiveId.object &&
+            match c.kind with
+            | .amplifyReveal i cid => i == instIdx && cid != revId
+            | _ => false
+        if hasMoreRevealForInst then baseOrder
+        else
+          let doneId : ReplacementId := { effectiveId with kind := .amplifyDone instIdx }
+          (baseOrder.filter (· != doneId)).push doneId
+      | _ => baseOrder
     let g := (g.changes #[.replacementOrder order, .pending .none]).popEmptyTopContinuationFrames
     let g := g.runUntilIdleOrPrompt 0
     let g :=

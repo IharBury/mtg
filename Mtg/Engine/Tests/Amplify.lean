@@ -53,7 +53,8 @@ covering **CR 702.38** (**CR 702.38a–b**) and related rules interactions:
    - DFC in hand uses front face only (CR 712.6a); Adventurer card in hand uses main face (CR 716.4)
    - Layer-4 hand/battlefield grants (*Maskwood Nexus* / *Leyline of Transformation*, verifying
      CR 614.12 self-static applies to the entering permanent while a co-entering *Maskwood Nexus*
-     does not apply before entry), Layer-3 text change (`Dragon → Goblin`), and
+     does not apply before entry), CR 400.7a / 614.12 Layer-3 *Artificial Evolution*
+     (`Dragon → Goblin`) and Layer-4 type changes on the entering stack spell, and
      `"As this creature enters, choose a creature type"` preceding Amplify
 4. **CR 702.38a Third Sentence — Self-Exclusion & Simultaneous Entry Exclusion**:
    - Direct hand-to-battlefield single entry (`putOntoBattlefield`): entering card cannot reveal
@@ -174,6 +175,28 @@ private def ampRevealEventsSince (g : Game) (startIdx : Nat) : Array (PlayerId �
     match ev with
     | .rules _ (.player (.revealed p ids)) _ _ => some (p, ids)
     | _ => none
+
+private def ampFirstRevealIdxSince (g : Game) (startIdx : Nat) : Option Nat :=
+  let slice := g.events.extract startIdx g.events.size
+  slice.findIdx? fun ev =>
+    match ev with
+    | .rules _ (.player (.revealed _ _)) _ _ => true
+    | _ => false
+
+private def ampFirstEnterIdxSince (g : Game) (startIdx : Nat) (cardName : String) : Option Nat :=
+  let slice := g.events.extract startIdx g.events.size
+  slice.findIdx? fun ev =>
+    match ev with
+    | .rules _ (.zone (.moved (after := afterObj) (toZone := .battlefield) ..)) _ _ =>
+      afterObj.name == cardName
+    | .rules _ (.zone (.created obj _)) _ _ =>
+      obj.name == cardName
+    | _ => false
+
+private def ampRevealBeforeEntry (g : Game) (startIdx : Nat) (cardName : String) : Bool :=
+  match ampFirstRevealIdxSince g startIdx, ampFirstEnterIdxSince g startIdx cardName with
+  | some rIdx, some eIdx => rIdx < eIdx
+  | _, _ => false
 
 private def ampNextStepOf (g : Game) (p : PlayerId) (targetStep : Step) : Game :=
   let rec go (g : Game) (leftTurn : Bool) : Nat → Game
@@ -521,9 +544,10 @@ private def testCoreKilnmouthAndBasicChoices : Bool :=
     gDone1.power (namedPermanent gDone1 "Kilnmouth Dragon") == 8 &&
     gDone1.toughness (namedPermanent gDone1 "Kilnmouth Dragon") == 8 &&
     rev1 == #[(⟨0⟩, #[dA])] &&
+    ampRevealBeforeEntry gDone1 evDec "Kilnmouth Dragon" &&
     (gDone1.handObjects ⟨0⟩).size == 2
   -- 2d. Reveal both Dragons via `ampPickReveal`: auto-finishes after the second card,
-  -- +6 counters (11/11), single batched `GameEvent.revealed` with #[dA, dB].
+  -- +6 counters (11/11), single batched `GameEvent.revealed` with #[dA, dB] BEFORE `GameEvent.moved`.
   let gPick2 := Idle.settle (ampPickReveal (ampPickReveal gP ⟨0⟩ dA) ⟨0⟩ dB) 40
   let rev2 := ampRevealEventsSince gPick2 evDec
   let km2 := namedPermanent gPick2 "Kilnmouth Dragon"
@@ -532,6 +556,7 @@ private def testCoreKilnmouthAndBasicChoices : Bool :=
     gPick2.power km2 == 11 &&
     gPick2.toughness km2 == 11 &&
     rev2 == #[(⟨0⟩, #[dA, dB])] &&
+    ampRevealBeforeEntry gPick2 evDec "Kilnmouth Dragon" &&
     (gPick2.handObjects ⟨0⟩).size == 2
   -- 2e. Kilnmouth Dragon `{T}` activated ability deals damage equal to current `+1/+1` counters (6).
   let gNoSick := { gPick2 with
@@ -540,13 +565,29 @@ private def testCoreKilnmouthAndBasicChoices : Bool :=
   let gPing := Idle.settle
     (mustApply (mustApply gNoSick ⟨0⟩ (.activate km2.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
   let pingOk := (gPing.player ⟨1⟩).life == 14
-  -- 2f. Rejects invalid card reveal choice (non-matching card or card not in choices).
+  -- 2f. Rejects invalid card reveal choice (non-matching card, card not in choices, OR a
+  -- previously-offered choice whose shared creature type disappeared when Maskwood Nexus left).
   let gWithNonMatch := addToHand gH2 ampBeastCard ⟨0⟩
   let beastId := (handCardNamed gWithNonMatch ⟨0⟩ "Baloth Test").id
   let gPBad := ampCastToReplacement gWithNonMatch ⟨0⟩ ampKilnmouthDragon
+  let gStale0 := addPermanent (addToHand ampMain ampBeastCard ⟨0⟩) ampMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let staleBeastId := (handCardNamed gStale0 ⟨0⟩ "Baloth Test").id
+  let staleMnId := (namedPermanent gStale0 "Maskwood Nexus Test").id
+  let gStaleP := ampCastToReplacement gStale0 ⟨0⟩ ampKilnmouthDragon
+  let staleRid? :=
+    match gStaleP.pending with
+    | .chooseReplacement _ cs => cs.find? (fun c => match c.kind with | .amplifyReveal _ cid => cid == staleBeastId | _ => false)
+    | _ => none
+  -- Remove Maskwood Nexus out from under the pending prompt: Beast no longer shares Dragon!
+  let (gStaleNoMn, _) := gStaleP.move staleMnId .exile none (suppressInteractive := true)
+  let staleRejected :=
+    match staleRid? with
+    | some rid => ampIsErr (gStaleNoMn.apply ⟨0⟩ (.chooseReplacement rid))
+    | none => false
   let badRejected :=
     ampIsErr (gPBad.apply ⟨0⟩ (.choosePermanents #[beastId])) &&
-    ampIsErr (gPBad.apply ⟨0⟩ (.chooseReplacement { kind := .amplifyReveal 0 beastId }))
+    ampIsErr (gPBad.apply ⟨0⟩ (.chooseReplacement { kind := .amplifyReveal 0 beastId })) &&
+    staleRejected
   noPromptOk && declineOk && revealOneOk && revealBothOk && pingOk && badRejected
 
 #guard testCoreKilnmouthAndBasicChoices
@@ -768,28 +809,35 @@ private def testCreatureTypeSharingEdgeCases : Bool :=
   let mimicOk :=
     mimicChoicesOk &&
     (namedPermanent gMimDone "Mimic Amplifier").status.counterCount .plusOnePlusOne == 2
-  -- 3h. Layer-3 text change (`Dragon → Goblin`) on an entering permanent changes which hand cards match!
+  -- 3h. CR 400.7a / 614.12 / Legions FAQ: Layer-3 text change (`Dragon → Goblin`, Artificial Evolution)
+  -- and Layer-4 type change on the *entering spell on the stack* change which cards Amplify can reveal
+  -- AND persist onto the permanent on the battlefield!
   let gTc0 := addToHand (addToHand ampMain ampDragonA ⟨0⟩) ampGoblinCard ⟨0⟩
   let gobId := (handCardNamed gTc0 ⟨0⟩ "Goblin Piker Test").id
-  let gTc1 := addToHand gTc0 ampKilnmouthDragon ⟨0⟩
-  let kmHandId := (handCardNamed gTc1 ⟨0⟩ "Kilnmouth Dragon").id
-  let gTc2 := gTc1.createEffect
-    (.layered (.objects #[kmHandId]) (.text (.replaceCreatureType .dragon .goblin)) .indefinite)
-  -- Put onto battlefield via direct move from hand? Wait: CR 400.7 resets object id; test
-  -- Layer-3 text change directly on `sharesCreatureType` AND on `Clone` copying a text-changed permanent.
-  let kmBf0 := addPermanent (addToHand (addToHand ampMain ampDragonA ⟨0⟩) ampGoblinCard ⟨0⟩)
-    ampKilnmouthDragon ⟨0⟩ ⟨0⟩
-  let kmBfObj := namedPermanent kmBf0 "Kilnmouth Dragon"
-  let dHandObj := handCardNamed kmBf0 ⟨0⟩ "Dragon Hatchling A"
-  let gHandObj := handCardNamed kmBf0 ⟨0⟩ "Goblin Piker Test"
-  let kmBfTc := kmBf0.createEffect
-    (.layered (.objects #[kmBfObj.id]) (.text (.replaceCreatureType .dragon .goblin)) .indefinite)
+  let gTcStack := ampCastStart gTc0 ⟨0⟩ ampKilnmouthDragon
+  let kmSpellId := (gTcStack.stack[0]!).objectId
+  let gTcMod := gTcStack.createEffect
+    (.layered (.objects #[kmSpellId]) (.text (.replaceCreatureType .dragon .goblin)) .indefinite)
+  let gTcP := ampResolveToReplacement gTcMod
+  let gTcDone := Idle.settle (ampPickReveal gTcP ⟨0⟩ gobId) 40
+  let kmTcBf := namedPermanent gTcDone "Kilnmouth Dragon"
+  -- Layer-4 type change adding Beast to the stack spell makes Beast cards in hand match too.
+  let gL4Sp0 := addToHand ampMain ampBeastCard ⟨0⟩
+  let l4BstId := (handCardNamed gL4Sp0 ⟨0⟩ "Baloth Test").id
+  let gL4SpStack := ampCastStart gL4Sp0 ⟨0⟩ ampKilnmouthDragon
+  let l4SpellId := (gL4SpStack.stack[0]!).objectId
+  let gL4SpMod := gL4SpStack.createEffect
+    (.layered (.objects #[l4SpellId]) (.types .add #[] #[.beast] #[]) .untilEndOfTurn)
+  let gL4SpP := ampResolveToReplacement gL4SpMod
+  let gL4SpDone := Idle.settle (ampPickReveal gL4SpP ⟨0⟩ l4BstId) 40
   let textChangeSharesOk :=
-    kmBf0.sharesCreatureType kmBfObj dHandObj &&
-    !kmBf0.sharesCreatureType kmBfObj gHandObj &&
-    !kmBfTc.sharesCreatureType kmBfObj dHandObj &&
-    kmBfTc.sharesCreatureType kmBfObj gHandObj &&
-    let _ := (gobId, gTc2); true
+    ampRevealChoices gTcP == #[gobId] &&
+    kmTcBf.status.counterCount .plusOnePlusOne == 3 &&
+    gTcDone.hasSubtype kmTcBf .goblin &&
+    !gTcDone.hasSubtype kmTcBf .dragon &&
+    ampRevealChoices gL4SpP == #[l4BstId] &&
+    (namedPermanent gL4SpDone "Kilnmouth Dragon").status.counterCount .plusOnePlusOne == 3 &&
+    gL4SpDone.hasSubtype (namedPermanent gL4SpDone "Kilnmouth Dragon") .beast
   kindredChangelingOk && zeroTypeExclusionOk && dfcAndAdvOk && maskwoodOk &&
     selfMaskwoodNoLeakOk && leylineOk && mimicOk && textChangeSharesOk
 
@@ -890,30 +938,38 @@ private def testNonCastMultiInstanceAndStackGrants : Bool :=
   let gTokDone := Idle.settle (ampPickReveal gTokP ⟨0⟩ tokDId) 40
   let tokenOk :=
     (namedPermanent gTokDone "Kilnmouth Dragon").status.counterCount .plusOnePlusOne == 3 &&
-    ampRevealEventsSince gTokDone evTok == #[(⟨0⟩, #[tokDId])]
+    ampRevealEventsSince gTokDone evTok == #[(⟨0⟩, #[tokDId])] &&
+    ampRevealBeforeEntry gTokDone evTok "Kilnmouth Dragon"
   let evConj := gTok0.events.size
   let (gConjP, _) := gTok0.conjureCards ⟨0⟩ #[ampKilnmouthDragon] .battlefield
   let gConjDone := Idle.settle (ampPickReveal gConjP ⟨0⟩ tokDId) 40
   let conjureOk :=
     (namedPermanent gConjDone "Kilnmouth Dragon").status.counterCount .plusOnePlusOne == 3 &&
-    ampRevealEventsSince gConjDone evConj == #[(⟨0⟩, #[tokDId])]
+    ampRevealEventsSince gConjDone evConj == #[(⟨0⟩, #[tokDId])] &&
+    ampRevealBeforeEntry gConjDone evConj "Kilnmouth Dragon"
   -- 5e. CR 702.38b cumulative multiple instances (`Amplify 2` + `Amplify 3`):
   -- Each works separately; the SAME Dragon cards may be revealed for both instances,
-  -- emitting TWO separate `GameEvent.revealed` batches and adding 2*2 + 1*3 = 7 counters!
+  -- emitting TWO separate `GameEvent.revealed` batches (instance 0 ALREADY revealed before
+  -- instance 1 even prompts, and both before `GameEvent.moved`) and adding 2*2 + 1*3 = 7 counters!
   let gMulti0 := addToHand (addToHand ampMain ampDragonA ⟨0⟩) ampDragonB ⟨0⟩
   let mA := (handCardNamed gMulti0 ⟨0⟩ "Dragon Hatchling A").id
   let mB := (handCardNamed gMulti0 ⟨0⟩ "Dragon Hatchling B").id
   let evMulti := gMulti0.events.size
   let gM1 := ampCastToReplacement gMulti0 ⟨0⟩ ampMixedAmplify
-  -- Instance 0 (Amplify 2): reveal both mA and mB (auto-finishes instance 0, prompts instance 1!).
+  -- Instance 0 (Amplify 2): reveal both mA and mB (auto-finishes instance 0 & emits batch 0 immediately!).
   let gM2 := ampPickReveal (ampPickReveal gM1 ⟨0⟩ mA) ⟨0⟩ mB
+  let inst0RevealedBeforeInst1 :=
+    ampRevealEventsSince gM2 evMulti == #[(⟨0⟩, #[mA, mB])] &&
+    !onBattlefield gM2 "Mixed Amplify Dragon"
   let inst1OffersBothAgain := ampRevealChoices gM2 == #[mA, mB]
   -- Instance 1 (Amplify 3): reveal only mA, then decline to finish instance 1.
   let gM3 := Idle.settle (ampPickDone (ampPickReveal gM2 ⟨0⟩ mA) ⟨0⟩) 40
   let multiMixedOk :=
+    inst0RevealedBeforeInst1 &&
     inst1OffersBothAgain &&
     (namedPermanent gM3 "Mixed Amplify Dragon").status.counterCount .plusOnePlusOne == 7 &&
-    ampRevealEventsSince gM3 evMulti == #[(⟨0⟩, #[mA, mB]), (⟨0⟩, #[mA])]
+    ampRevealEventsSince gM3 evMulti == #[(⟨0⟩, #[mA, mB]), (⟨0⟩, #[mA])] &&
+    ampRevealBeforeEntry gM3 evMulti "Mixed Amplify Dragon"
   -- Duplicate `Amplify 1` + `Amplify 1`: reveal 1 for instance 0, decline instance 1 -> 1 counter.
   let gDup0 := addToHand ampMain ampDragonA ⟨0⟩
   let dupD := (handCardNamed gDup0 ⟨0⟩ "Dragon Hatchling A").id
@@ -1067,8 +1123,14 @@ private def testReplacementsLayersMultiplayerAndReplay : Bool :=
   let hsDsD := (handCardNamed gHsDs0 ⟨0⟩ "Dragon Hatchling A").id
   let evHsDs := gHsDs0.events.size
   let gHsDsP1 := ampCastToReplacement gHsDs0 ⟨0⟩ ampKilnmouthDragon
-  -- Reveal Dragon -> enters CR 616.1g choice between Hardened Scales (+1 -> 4, x2 -> 8) and Doubling Season (x2 -> 6, +1 -> 7).
+  -- Reveal Dragon -> CR 701.20a reveal happens IMMEDIATELY before the CR 616.1g choice between
+  -- Hardened Scales (+1 -> 4, x2 -> 8) and Doubling Season (x2 -> 6, +1 -> 7), and stays
+  -- recorded even if entry is later abandoned!
   let gHsDsP2 := ampPickReveal gHsDsP1 ⟨0⟩ hsDsD
+  let revealedBefore616gChoice :=
+    !onBattlefield gHsDsP2 "Kilnmouth Dragon" &&
+    ampRevealEventsSince gHsDsP2 evHsDs == #[(⟨0⟩, #[hsDsD])] &&
+    ampRevealEventsSince (gHsDsP2.concede ⟨0⟩) evHsDs == #[(⟨0⟩, #[hsDsD])]
   let has616gChoice :=
     match gHsDsP2.pending with
     | .chooseReplacement _ cs => cs.size == 2
@@ -1083,9 +1145,11 @@ private def testReplacementsLayersMultiplayerAndReplay : Bool :=
     | some rid => Idle.settle (mustApply gHsDsP2 ⟨0⟩ (.chooseReplacement rid)) 40
     | none => gHsDsP2
   let hsDsOk :=
+    revealedBefore616gChoice &&
     has616gChoice &&
     (namedPermanent gHsDsDone "Kilnmouth Dragon").status.counterCount .plusOnePlusOne == 8 &&
-    ampRevealEventsSince gHsDsDone evHsDs == #[(⟨0⟩, #[hsDsD])]
+    ampRevealEventsSince gHsDsDone evHsDs == #[(⟨0⟩, #[hsDsD])] &&
+    ampRevealBeforeEntry gHsDsDone evHsDs "Kilnmouth Dragon"
   -- Single Hardened Scales across dual Amplify (`Amplify 1` + `Amplify 1`, 1 revealed each -> 2 raw -> 3 final).
   let gHsDual0 := addPermanent (addToHand ampMain ampDragonA ⟨0⟩) ampHardenedScales ⟨0⟩ ⟨0⟩
   let hsDualD := (handCardNamed gHsDual0 ⟨0⟩ "Dragon Hatchling A").id

@@ -5,12 +5,14 @@ import Mtg.Engine.Proofs.RulesCountedKeywordLayer6
 # CR 702.38 Amplify Contracts (`Mtg.Engine.Proofs.RulesAmplify`)
 
 Non-precompiled Tier-B kernel-checked theorem suite covering **CR 702.38** (**CR 702.38a–b**),
-**CR 113.2c** (cumulative multiplicity of multiple Amplify instances), **CR 113.6 / 702.178b**
-(battlefield zone scope), **CR 122.1b** (absence of amplify keyword counters), **CR 205.3m /
-613.1d / 702.73a** (Layer-4 creature-type sharing), **CR 400.7a–b** (stack-to-battlefield ETB
-keyword transfer), **CR 612.2 / 613.1c** (Layer-3 text-change invariance), **CR 613.1f / 708.2a**
-(Layer-6 grants, removals, face-down masking, and `evalLayer6Fast`/`evalLayer6`/snapshot agreement),
-and **CR 616.1** (replacement tier ordering, commutation, and empty reveal-commit no-op):
+**CR 113.2c** (cumulative multiplicity of multiple Amplify instances), **CR 113.6 / 113.6h /
+614.12** (default battlefield zone scope for `keywordFunctionsInZone`, with entry-time
+evaluation per CR 113.6h / CR 614.12), **CR 122.1b** (absence of amplify keyword counters),
+**CR 205.3m / 613.1d / 702.73a** (Layer-4 creature-type sharing), **CR 400.7a–b**
+(stack-to-battlefield ETB keyword and characteristic-effect transfer), **CR 612.2 / 613.1c**
+(Layer-3 text-change invariance), **CR 613.1f / 708.2a** (Layer-6 grants, removals, face-down
+masking, and `evalLayer6Fast`/`evalLayer6`/snapshot agreement), and **CR 616.1 / 701.20a**
+(replacement tier ordering, commutation, stack characteristic lookahead, and reveal-batch helpers):
 
 - **AST, Canonical Name, Tag Matching, Expansion, Stack Transfer, & Layer-3 Invariance**:
   - `CountedKeyword.amplify_oracleName`, `amplify_mem_all`, `amplify_ofOracle?`,
@@ -33,14 +35,16 @@ and **CR 616.1** (replacement tier ordering, commutation, and empty reveal-commi
   - `Game.sharesCreatureType_iff`, `sharesCreatureType_symm`,
     `sharesCreatureType_false_of_empty_left`, `sharesCreatureType_false_of_empty_right`,
     `sharesCreatureType_true_of_common_subtype`
-- **CR 616.1 Replacement Tier, Commutation, & Reveal Commit**:
+- **CR 616.1 / 400.7a / 701.20a Replacement Tier, Commutation, Stack Lookahead, & Reveal Batch**:
   - `Game.replacementKind_tier_amplifyReveal`, `replacementKind_tier_amplifyDone`
   - `Game.replacementPairCommutes_amplify_noncommuting`,
     `replacementPairCommutes_amplify_entersTappedSelf`,
     `replacementPairCommutes_amplify_entersWithCountersSelf`,
     `replacementPairCommutes_amplify_entersWithExtraCounters`,
     `replacementPairCommutes_amplify_unleash`
-  - `Game.commitAmplifyReveals_empty`
+  - `Game.isStackTransferableCharEffect_text`, `isStackTransferableCharEffect_types`,
+    `mkEtbStackCharBoard_none`
+  - `Game.recordAmplifyRevealBatch_empty`, `amplifyPickedInOrder_of_empty_order`
 -/
 
 namespace Mtg.Engine
@@ -172,8 +176,10 @@ end CounterKind
 
 namespace Game
 
-/-- CR 113.6 / 702.38a / 702.178b: `Amplify N` functions only on the battlefield (and via
-CR 400.7a–b stack-to-battlefield transfer during entry). -/
+/-- CR 113.6 / 113.6h / 702.38a: `keywordFunctionsInZone` treats `Amplify N` under the shared
+battlefield-only default (CR 113.6); as an enters-the-battlefield replacement ability it
+functions as the object is entering the battlefield (CR 113.6h / 614.12), including via
+CR 400.7a–b stack-to-battlefield transfer. -/
 theorem keywordFunctionsInZone_amplify_iff (zk : ZoneKind) (n : Nat) :
     Game.keywordFunctionsInZone zk (Keyword.amplify n) = (zk == .battlefield) := by
   cases zk <;> rfl
@@ -376,10 +382,32 @@ theorem replacementPairCommutes_amplify_unleash
     replacementPairCommutes (.replacement sa) (.replacement sb) = true := by
   simp [replacementPairCommutes, classifyReplKind, replClassCommutes, ha, hb]
 
-/-- CR 702.38a: Committing an empty Amplify reveal list records zero `GameEvent.revealed`
-events and leaves the game state unchanged. -/
-theorem commitAmplifyReveals_empty (g : Game) (cause : EventCause) :
-    g.commitAmplifyReveals #[] cause = g := rfl
+/-- CR 400.7a / 614.12: Layer-3 text changes (e.g. *Artificial Evolution*) and Layer-4
+type changes on a permanent spell transfer across the stack-to-battlefield boundary and
+are remapped onto the entering candidate during ETB replacement lookahead. -/
+theorem isStackTransferableCharEffect_text (tc : TextChange) :
+    isStackTransferableCharEffect (.text tc) = true := rfl
+
+theorem isStackTransferableCharEffect_types (mode : SetOrAdd)
+    (ts : Array CardType) (subs : Array CardSubtype) (sups : Array Supertype)
+    (remTs : Array CardType) (remSubs : Array CardSubtype) (remSups : Array Supertype)
+    (remAllC remAllL : Bool) :
+    isStackTransferableCharEffect (.types mode ts subs sups remTs remSubs remSups remAllC remAllL) = true := rfl
+
+theorem mkEtbStackCharBoard_none (g board : Game) (cur : GameObject) :
+    mkEtbStackCharBoard g board cur none = board := rfl
+
+/-- CR 702.38a / 701.20a: Recording an empty Amplify reveal batch emits zero
+`GameEvent.revealed` events and leaves the game state unchanged. -/
+theorem recordAmplifyRevealBatch_empty (g : Game) (chooser : PlayerId) (cause : EventCause) :
+    g.recordAmplifyRevealBatch chooser #[] cause = g := rfl
+
+theorem amplifyPickedInOrder_of_empty_order (g : Game) (obj? : Option ObjectId) (instIdx : Nat)
+    (h : g.replacementOrder = #[]) :
+    g.amplifyPickedInOrder obj? instIdx = #[] := by
+  unfold Game.amplifyPickedInOrder
+  rw [h]
+  rfl
 
 end Game
 end Mtg.Engine
