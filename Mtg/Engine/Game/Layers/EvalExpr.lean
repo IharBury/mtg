@@ -240,10 +240,11 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
 
 /-- Players matching `who` for historical turn-event checks, recognizing players
 who later left the game when `who.pred == .any` (CR 800.4i / Ruling 226). -/
-private def evalHistPlayersWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+def evalHistPlayersWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (who : PlayerFilter) : Array PlayerId :=
   let st := boardState g env
-  if who.pred == .any then
+  match who.pred with
+  | .any =>
     st.players.filterMap fun pl =>
       let relOk :=
         match who.relation with
@@ -253,7 +254,7 @@ private def evalHistPlayersWith (ops : CharacteristicOps) (g : Game) (env : Eval
         | .yourTeam => pl.id == env.controller || st.areTeammates env.controller pl.id
         | .anyPlayer => true
       if relOk then some pl.id else none
-  else evalPlayerFilterWith ops g env who
+  | _ => evalPlayerFilterWith ops g env who
 
 /-- Evaluate an `EventPattern` for players `who` on a specific `targetTurn` using
 per-turn event bounds. -/
@@ -519,6 +520,9 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           (anyPlayer || matchesOwnerOrCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false
+    | .descended minCount =>
+      let need := max 1 minCount
+      pids.any fun p => GameEvent.timesDescended st.events targetTurn p lo hi ≥ need
 
 /-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
 def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

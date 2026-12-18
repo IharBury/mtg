@@ -399,6 +399,8 @@ inductive EventPattern where
   | bent (kind : BendingKind)
   /-- A permanent matching `pred` was turned face up this turn (CR 708.8, e.g. Oblivious Bookworm). -/
   | turnedFaceUp (pred : ObjectPred := .all #[])
+  /-- At least `minCount` permanent cards were put into a matching player's graveyard from anywhere (CR 700.11). -/
+  | descended (minCount : Nat := 1)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

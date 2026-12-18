@@ -428,6 +428,15 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     return some (.aggregate .count .one (.inZones .exile (.sameAs (.stepVar (ctx.lastActionVar?.getD ⟨0⟩)))))
   if l == "twice the number of those cards that are still exiled" then
     return some (.binary .mul (.const 2) (.aggregate .count .one (.inZones .exile (.sameAs (.stepVar (ctx.lastActionVar?.getD ⟨0⟩))))))
+  if let some rest := (sl.dropPrefixLow? "the number of times ").orElse
+      (fun _ => sl.dropPrefixLow? "for each time ") then
+    if let some whoStr := (dropSuffixCI? rest " descended this turn").orElse
+        (fun _ => (dropSuffixCI? rest " have descended this turn").orElse
+          (fun _ => (dropSuffixCI? rest " has descended this turn").orElse
+            (fun _ => dropSuffixCI? rest "'ve descended this turn"))) then
+      if let some (who, ctx') := parsePlayerWithCtx ctx whoStr then
+        if ctx'.slots.size == ctx.slots.size then
+          return some (.playerMetric .timesDescendedThisTurn who)
   if let some rest := (sl.dropPrefixLow? "the number of cards that were put into ").orElse
       (fun _ => sl.dropPrefixLow? "the number of cards put into ") then
     if let some whoStr := (dropSuffixCI? rest " graveyard from target player's library this turn").orElse

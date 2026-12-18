@@ -191,6 +191,24 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let mult := ValueExpr.playerMetric .cardsDiscardedThisTurn .you
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
+      if iterLow0 == "time you descended this turn" || iterLow0 == "time you've descended this turn" ||
+          iterLow0 == "time you have descended this turn" then
+        let mult := ValueExpr.playerMetric .timesDescendedThisTurn .you
+        if let some (innerB, bC, ctxC) := parseSub ctx bodyStr then
+          match innerB with
+          | .create (.tokens who cnt sp mods) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.create (.tokens who total sp mods), bC, ctxC)
+          | .player (.drawCards who cnt) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.player (.drawCards who total), bC, ctxC)
+          | .life (.gain who cnt) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.life (.gain who total), bC, ctxC)
+          | .life (.lose who cnt) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.life (.lose who total), bC, ctxC)
+          | _ => pure ()
       if iterLow0 == "spell you've cast this turn" || iterLow0 == "spell you cast this turn" then
         if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSub ctx bodyStr then
           let mult := ValueExpr.aggregate .count .one (.spellsCastThisTurn .you false)

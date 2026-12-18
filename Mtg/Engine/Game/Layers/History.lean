@@ -1175,6 +1175,18 @@ def activationsThisTurn (g : Game) (id : ObjectId) : Nat :=
       if src.id == some id then n + 1 else n
     | _ => n) lo hi
 
+/-- Number of times `p` descended this turn (permanent cards put into `p`'s
+graveyard from anywhere this turn, CR 700.11). -/
+def timesDescendedThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.timesDescended g.events g.turnNumber p lo hi
+
+/-- True when `p` descended this turn (at least one permanent card was put into
+`p`'s graveyard from anywhere this turn, CR 700.11). -/
+def descendedThisTurn (g : Game) (p : PlayerId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.descended g.events g.turnNumber p lo hi
+
 /-- Count how many leading entries in `queued` belong to the remaining seats of
 the currently in-progress shared extra turn (`seatsExtra && !seats.isEmpty`),
 matched as an ordered subsequence of `g.teamMembers seats[0]` strictly after

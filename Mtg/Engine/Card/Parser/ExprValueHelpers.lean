@@ -111,6 +111,20 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of turns you've taken this game", .playerMetric .turnsTakenThisGame .you),
     ("the number of dilemmas you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
     ("for each dilemma you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
+    ("the number of times you descended this turn", .playerMetric .timesDescendedThisTurn .you),
+    ("the number of times you've descended this turn", .playerMetric .timesDescendedThisTurn .you),
+    ("the number of times you have descended this turn", .playerMetric .timesDescendedThisTurn .you),
+    ("for each time you descended this turn", .playerMetric .timesDescendedThisTurn .you),
+    ("for each time you've descended this turn", .playerMetric .timesDescendedThisTurn .you),
+    ("for each time you have descended this turn", .playerMetric .timesDescendedThisTurn .you),
+    ("the number of players who descended this turn",
+      .playerMetric .one (.matching .anyPlayer (.metric .timesDescendedThisTurn .ge (.const 1)))),
+    ("for each player who descended this turn",
+      .playerMetric .one (.matching .anyPlayer (.metric .timesDescendedThisTurn .ge (.const 1)))),
+    ("the number of opponents who descended this turn",
+      .playerMetric .one (.matching .opponent (.metric .timesDescendedThisTurn .ge (.const 1)))),
+    ("for each opponent who descended this turn",
+      .playerMetric .one (.matching .opponent (.metric .timesDescendedThisTurn .ge (.const 1)))),
     ("the number of cards you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
     ("for each card you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
     ("the number of cards you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
@@ -315,6 +329,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
         return some (.playerMetric .lifeLostThisTurn who)
   if let some rest := (sl.dropPrefixLow? "the number of times ").orElse
       (fun _ => sl.dropPrefixLow? "for each time ") then
+    if let some whoPre := (dropSuffixCI? rest " descended this turn").orElse
+        (fun _ => (dropSuffixCI? rest " have descended this turn").orElse
+          (fun _ => (dropSuffixCI? rest " has descended this turn").orElse
+            (fun _ => dropSuffixCI? rest "'ve descended this turn"))) then
+      if let some who := parsePlayerExpr? whoPre then
+        return some (.playerMetric .timesDescendedThisTurn who)
     if let some whoPre := (dropSuffixCI? rest " cast their commander from the command zone this game").orElse
         (fun _ => (dropSuffixCI? rest "'ve cast a commander from the command zone this game").orElse
           (fun _ => dropSuffixCI? rest " cast a commander from the command zone this game")) then
