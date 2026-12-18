@@ -809,10 +809,10 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       (cause := dealtCause))
   let lifeCantChange := g.playerLifeTotalCantChange defn
   let cantLoseLife := g.playerCantLoseLife defn
+  let counterPutter? :=
+    srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
   if hasInf then
     if toPlayer > 0 then
-      let counterPutter? :=
-        srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let poisonAmt :=
         g.modifyPlayerCountersToPut defn .poison toPlayer.toNat counterPutter? dealtCause
       if poisonAmt > 0 then
@@ -837,9 +837,12 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         g := g.record (GameEvent.life g.turnNumber defn lossAmt0 false true true
           (cause := lossCause))
   if toPlayer > 0 && srcEvent.toxic > 0 then
-    g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
-      (byPlayer := srcEvent.controller) (cause := dealtCause))
-    g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
+    let toxicAmt :=
+      g.modifyPlayerCountersToPut defn .poison srcEvent.toxic counterPutter? dealtCause
+    if toxicAmt > 0 then
+      g := g.record (GameEvent.poisoned g.turnNumber defn toxicAmt
+        (byPlayer := counterPutter?) (cause := dealtCause))
+      g := g.logMsg s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
   if !hasInf && !lifeCantChange then
     if cantLoseLife then
       if src.status.blocked then

@@ -987,11 +987,13 @@ theorem dealCombatStepToPlayerDealt_infect_gives_poison_no_life_loss (g : Game)
   · simp only [hpa, ↓reduceIte, pure]
     split <;> rfl
 
-/-- CR 702.90b / 120.3b,g / 702.164c: When a combat-damage source has BOTH Infect
-(`damageSourceHasInfect (some src) srcEvent = true`) AND Toxic (`srcEvent.toxic > 0`), dealing
-positive unprevented combat damage to a player records `GameEvent.damagedPlayer`, gives Infect
-poison counters (`poisonAmt`), AND additionally records `GameEvent.poisoned` for `srcEvent.toxic`
-poison counters, with zero `GameEvent.life` loss. -/
+/-- CR 702.90b / 108.4a / 120.3b,g / 122.1f / 122.6 / 614.1a / 702.164c: When a combat-damage
+source has BOTH Infect (`damageSourceHasInfect (some src) srcEvent = true`) AND Toxic
+(`srcEvent.toxic > 0`), dealing positive unprevented combat damage to a player records
+`GameEvent.damagedPlayer`, gives Infect poison counters (`poisonAmt`, via
+`modifyPlayerCountersToPut` and the CR 108.4a putter), AND additionally gives Toxic poison
+counters (`toxicAmt`, via `modifyPlayerCountersToPut` and the same CR 108.4a putter) whenever
+`toxicAmt > 0`, with zero `GameEvent.life` loss. -/
 theorem dealCombatStepToPlayerDealt_infect_with_toxic_additive (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (fs : Bool) (evBefore : Nat) (src : GameObject) (srcEvent : EventObject)
@@ -1010,23 +1012,49 @@ theorem dealCombatStepToPlayerDealt_infect_with_toxic_additive (g : Game)
       else g1
     let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
     let g3 := g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)"
-    let g4 := g3.record (GameEvent.poisoned g3.turnNumber defn srcEvent.toxic
-      (byPlayer := srcEvent.controller) (cause := dealtCause))
-    (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 =
-      g4.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)" := by
+    let toxicAmt := g3.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
+    let g4 :=
+      if toxicAmt > 0 then
+        (g3.record (GameEvent.poisoned g3.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause))).logMsg
+          s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
+      else g3
+    (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by
+  intro dealtCause g1 putter poisonAmt g2 defnPoison g3 toxicAmt g4
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, hpos, htox,
     decide_true, Bool.and_self, Bool.not_true, Bool.false_and, Bool.false_eq_true]
-  by_cases hpa :
-      (g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
-        (cause := rep.cause.getD (.turnBased (.dealCombatDamage fs))))).modifyPlayerCountersToPut
-        defn .poison rep.amount.toNat
-        (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-        (rep.cause.getD (.turnBased (.dealCombatDamage fs))) > 0
-  · simp only [hpa, ↓reduceIte, pure]
-    split <;> rfl
-  · simp only [hpa, ↓reduceIte, pure]
-    split <;> rfl
+  by_cases hpa : poisonAmt > 0
+  · have hpa' := hpa
+    dsimp only [poisonAmt, g1, dealtCause, putter] at hpa'
+    by_cases hta : toxicAmt > 0
+    · have hta' := hta
+      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
+      simp only [hpa', ↓reduceIte] at hta'
+      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
+      simp only [hpa', hta', ↓reduceIte, pure]
+      split <;> rfl
+    · have hta' := hta
+      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
+      simp only [hpa', ↓reduceIte] at hta'
+      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
+      simp only [hpa', hta', ↓reduceIte, pure]
+      split <;> rfl
+  · have hpa' := hpa
+    dsimp only [poisonAmt, g1, dealtCause, putter] at hpa'
+    by_cases hta : toxicAmt > 0
+    · have hta' := hta
+      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
+      simp only [hpa', ↓reduceIte] at hta'
+      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
+      simp only [hpa', hta', ↓reduceIte, pure]
+      split <;> rfl
+    · have hta' := hta
+      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
+      simp only [hpa', ↓reduceIte] at hta'
+      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
+      simp only [hpa', hta', ↓reduceIte, pure]
+      split <;> rfl
 
 /-- CR 120.8 / 702.90b: When `rep.preventedAmount = 0` and `rep.amount ≤ 0`,
 `Game.dealCombatStepToPlayerDealt` with an Infect source records zero `damagedPlayer`, zero
