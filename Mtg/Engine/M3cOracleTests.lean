@@ -36,7 +36,7 @@ Live `Game` checks in `Part2` exercise official Gatherer M3C rulings across:
   `9976`, `9978`): attaching via `{2}` or `{E}{E}{E}`, non-self-targeting, Layer-4 removal of
   creature type/subtypes while attached (dropping attached Auras/Equipment), unattaching back into
   a `3/3` creature, Layer-6 ability-loss persistence (`9899`), and later Layer-4 animation
-  triggering CR 704.5n unattach (`9889`).
+  triggering CR 704.5p unattach (`9889`).
 - **Nissa, Steward of Elements** (`9882`), **Sawhorn Nemesis** (`9904`, `10005`), **Aether
   Refinery** (`9932`, `9938`), **Blaster Hulk** (`9841`), **Overclocked Electromancer** (`10038`,
   CR 120.10 excess damage), **Sunken Palace** (`9803`, `10002`, `10004`), **Coram, the
