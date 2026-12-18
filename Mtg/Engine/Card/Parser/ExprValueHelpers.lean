@@ -114,6 +114,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each opponent you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
     ("the number of opponents that were dealt combat damage this turn", .playerMetric .opponentsDealtCombatDamageThisTurn .you),
     ("for each opponent that was dealt combat damage this turn", .playerMetric .opponentsDealtCombatDamageThisTurn .you),
+    ("the damage dealt to your opponents this turn", .playerMetric .damageDealtToOpponentsThisTurn .you),
+    ("the total amount of damage dealt to your opponents this turn", .playerMetric .damageDealtToOpponentsThisTurn .you),
     ("the number of colors of mana spent to cast this spell", .manaSpent .this true),
     ("the number of colors of mana spent to cast this permanent", .manaSpent .this true),
     ("the number of colors of mana spent to cast this creature", .manaSpent .this true),

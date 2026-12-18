@@ -922,6 +922,30 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+        let prowlOk :=
+          cleanAltZoneOk && g.canCastFrontFace p o &&
+            let prowlSpellObj : GameObject :=
+              { casterObj with
+                zone := .stack
+                controller := some p
+                printed := rawFace
+                status := { casterObj.status with faceDown := (rawFace.name == "") } }
+            let stackGranted :=
+              g.staticSpellKeywordGrants p prowlSpellObj ++ g.matchingNextSpellKeywords p prowlSpellObj
+            let prCosts :=
+              spellProwlCosts { rawFace with keywords := KeywordAbility.merge kwFace.keywords stackGranted }
+            !prCosts.isEmpty &&
+              g.prowlConditionMet p prowlSpellObj &&
+                prCosts.any fun cs =>
+                  g.canPayStaticAltCostNonMana p o.id cs &&
+                    let altFace := { rawFace with manaCost := cs.mana }
+                    let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                    let cost :=
+                      (g.playManaCost casterObj altFace
+                        (flashback := some false) (explicitAltCost := true)
+                        (useImplicitPermissions := false)).reduceGeneric targetRed
+                    canPayManaOrPhyrexian g o altFace cost
+                      (o.zone == .hand p) (some o.zone.kind)
         let overloadOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellOverloadCost? kwFace with
@@ -995,39 +1019,50 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                     canPayManaOrPhyrexian g o altFace cost
                       (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)
             (isAdv : Bool := false) (isOmen : Bool := false) : Bool :=
-          let frMet := g.freerunningConditionMet p
-          let sgMet := g.surgeConditionMet p (some o.id)
-          (frMet || sgMet) &&
-            let cleanOk : Bool :=
-              if o.zone == .hand p || o.zone == .command then true
-              else if o.zone == .graveyard o.owner then
-                g.controlsStaticPlayFromZone p faceObj .graveyard
-              else if o.zone == .exile then
-                let perms0 := g.playPermissionsFor p o
-                let perms :=
-                  if isAdv then perms0.filter (!·.fromAdventure)
-                  else if isOmen then perms0.filter (!·.asAdventureOnly)
-                  else perms0
-                perms.any (·.isCleanAlt) ||
-                  (perms.isEmpty && g.mayCastExiledBySource p o &&
-                    (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
-              else if o.zone == .library p then
-                (g.libraryTopPlayPermissionsFor p o).any (·.isCleanAlt) ||
-                  (g.isCreature faceObj && g.controlsCastCreaturesFromTop p) ||
-                  g.controlsStaticPlayFromZone p faceObj .library
-              else true
-            cleanOk &&
-              let grantedKws := g.staticSpellKeywordGrants p faceObj ++ g.matchingNextSpellKeywords p faceObj
-              let kwFace := { face with keywords := KeywordAbility.merge face.keywords grantedKws }
-              let altCosts :=
-                (if frMet then spellFreerunningCosts kwFace else #[]) ++
-                (if sgMet then spellSurgeCosts kwFace else #[])
-              altCosts.any fun cs =>
+          let cleanOk : Bool :=
+            if o.zone == .hand p || o.zone == .command then true
+            else if o.zone == .graveyard o.owner then
+              g.controlsStaticPlayFromZone p faceObj .graveyard
+            else if o.zone == .exile then
+              let perms0 := g.playPermissionsFor p o
+              let perms :=
+                if isAdv then perms0.filter (!·.fromAdventure)
+                else if isOmen then perms0.filter (!·.asAdventureOnly)
+                else perms0
+              perms.any (·.isCleanAlt) ||
+                (perms.isEmpty && g.mayCastExiledBySource p o &&
+                  (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
+            else if o.zone == .library p then
+              (g.libraryTopPlayPermissionsFor p o).any (·.isCleanAlt) ||
+                (g.isCreature faceObj && g.controlsCastCreaturesFromTop p) ||
+                g.controlsStaticPlayFromZone p faceObj .library
+            else true
+          cleanOk &&
+            let frMet := g.freerunningConditionMet p
+            let sgMet := g.surgeConditionMet p (some o.id)
+            let grantedKws := g.staticSpellKeywordGrants p faceObj ++ g.matchingNextSpellKeywords p faceObj
+            let kwFace := { face with keywords := KeywordAbility.merge face.keywords grantedKws }
+            let prSpellObj : GameObject :=
+              { faceObj with
+                zone := .stack
+                controller := some p
+                printed := face
+                status := { faceObj.status with faceDown := (face.name == "") } }
+            let prStackGranted :=
+              g.staticSpellKeywordGrants p prSpellObj ++ g.matchingNextSpellKeywords p prSpellObj
+            let prCosts :=
+              spellProwlCosts { face with keywords := KeywordAbility.merge kwFace.keywords prStackGranted }
+            let prMet := !prCosts.isEmpty && g.prowlConditionMet p prSpellObj
+            let altCosts :=
+              (if frMet then spellFreerunningCosts kwFace else #[]) ++
+              (if sgMet then spellSurgeCosts kwFace else #[]) ++
+              (if prMet then prCosts else #[])
+            altCosts.any fun cs =>
                 g.canPayStaticAltCostNonMana p o.id cs &&
                   let altFace := { face with manaCost := cs.mana }
                   let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace

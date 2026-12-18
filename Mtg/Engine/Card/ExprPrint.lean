@@ -210,6 +210,9 @@ private structure PredPartAcc where
     else s!"the number of opponents {subj} attacked this combat"
   | .opponentsDealtCombatDamageThisTurn =>
     "the number of opponents that were dealt combat damage this turn"
+  | .damageDealtToOpponentsThisTurn =>
+    if isYou then "the damage dealt to your opponents this turn"
+    else s!"the damage dealt to {poss} opponents this turn"
   | .speed =>
     if isYou then "your speed" else s!"{poss} speed"
   | .startingDeckSize =>
@@ -342,6 +345,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .opponentsAttackedThisTurn => "number of opponents attacked this turn"
       | .opponentsAttackedThisCombat => "number of opponents attacked this combat"
       | .opponentsDealtCombatDamageThisTurn => "number of opponents that were dealt combat damage this turn"
+      | .damageDealtToOpponentsThisTurn => "damage dealt to opponents this turn"
       | .speed => "speed"
       | .startingDeckSize => "starting deck size"
       | .startingLife => "starting life total"
@@ -1392,6 +1396,10 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that spell's surge cost was paid"
     | _ => "this spell's surge cost was paid"
+  | .prowlPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's prowl cost was paid"
+    | _ => "this spell's prowl cost was paid"
   | .jumpStartPaid obj =>
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that spell was cast using its jump-start ability"

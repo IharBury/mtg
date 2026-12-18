@@ -1233,6 +1233,17 @@ def expand : KeywordAbility → ExpandedKeyword
           { relation := .yourTeam, pred := .any }
           (.castSpell (.not (.sameAs .this)))))
         keywordTag? := some .surge }] }
+  -- CR 702.76a: Prowl [cost] (stack static alternative casting cost payable if a player was
+  -- dealt combat damage this turn by a source that, at the time it dealt that damage, was under
+  -- your control and had any of this spell's creature types)
+  | .prowl cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        condition? := some (.turnHistory (.eventOccurredThisTurn .any
+          (.dealtDamage true false 1
+            (some (.all #[.controlledBy .you, .shares .creatureType .this])))))
+        keywordTag? := some .prowl }] }
   -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
   -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
   -- cumulative per CR 702.46b)

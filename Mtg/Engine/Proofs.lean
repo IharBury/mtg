@@ -96,6 +96,7 @@ import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous
 import Mtg.Engine.Proofs.RulesProvokeLayer6
 import Mtg.Engine.Proofs.RulesProvoke
+import Mtg.Engine.Proofs.RulesProwl
 import Mtg.Engine.Proofs.RulesProwessLayer6
 import Mtg.Engine.Proofs.RulesProwess
 import Mtg.Engine.Proofs.RulesRampageLayer6
