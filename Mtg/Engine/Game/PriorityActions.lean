@@ -1005,11 +1005,21 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   (o.zone == .hand p) (some o.zone.kind)
         let emergeOk :=
           cleanAltZoneOk && g.canCastFrontFace p o &&
-            let sacCands := (g.creaturesControlledBy p).filter (!g.cantSacrificeObject p ·)
-            !sacCands.isEmpty &&
-              (kwFace.keywords.filterMap fun | .emerge cs => some cs | _ => none).any fun cs =>
-                g.canPayStaticAltCostNonMana p o.id cs &&
-                  let altFace := { rawFace with manaCost := cs.mana }
+            let emergeSpellObj : GameObject :=
+              { casterObj with
+                zone := .stack
+                controller := some p
+                printed := rawFace
+                status := { casterObj.status with faceDown := (rawFace.name == "") } }
+            let stackGranted :=
+              g.staticSpellKeywordGrants p emergeSpellObj ++ g.matchingNextSpellKeywords p emergeSpellObj
+            let emOpts :=
+              spellEmergeOptions { rawFace with keywords := KeywordAbility.merge kwFace.keywords stackGranted }
+            emOpts.any fun opt =>
+              let sacCands := g.eligibleEmergeSacrifices p o.id opt.fromQuality?
+              !sacCands.isEmpty &&
+                g.canPayStaticAltCostNonMana p o.id opt.cost &&
+                  let altFace := { rawFace with manaCost := opt.cost.mana }
                   let targetRed := g.maxSpellTargetGenericReduction p o altFace
                   sacCands.any fun sac =>
                     let cost :=
@@ -1062,7 +1072,24 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               (if frMet then spellFreerunningCosts kwFace else #[]) ++
               (if sgMet then spellSurgeCosts kwFace else #[]) ++
               (if prMet then prCosts else #[])
-            altCosts.any fun cs =>
+            let emOpts :=
+              spellEmergeOptions { face with keywords := KeywordAbility.merge kwFace.keywords prStackGranted }
+            let subEmergeOk :=
+              emOpts.any fun opt =>
+                let sacCands := g.eligibleEmergeSacrifices p o.id opt.fromQuality?
+                !sacCands.isEmpty &&
+                  g.canPayStaticAltCostNonMana p o.id opt.cost &&
+                    let altFace := { face with manaCost := opt.cost.mana }
+                    let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace
+                    sacCands.any fun sac =>
+                      let cost :=
+                        (g.playManaCost faceObj altFace
+                          (flashback := some false) (explicitAltCost := true)
+                          (useImplicitPermissions := false)
+                          (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
+                      canPayManaOrPhyrexian g faceObj altFace cost
+                        (o.zone == .hand p) (some o.zone.kind)
+            subEmergeOk || altCosts.any fun cs =>
                 g.canPayStaticAltCostNonMana p o.id cs &&
                   let altFace := { face with manaCost := cs.mana }
                   let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace

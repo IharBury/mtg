@@ -305,7 +305,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   | .emerge =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
-    return g.changeProposals #[.emergeAnnounced true]
+    return g.changeProposals #[.emergeAnnounced true, .emergeCostOptions #[]]
   | .disturb =>
     return g.changeProposals #[.altCostAnnounced true]
 
@@ -767,6 +767,61 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       #[.chosenAltCast (some .prowl), .prowlAnnounced true, .prowlCostOptions prowlCosts,
         .altCostAnnounced true, .alternativeCost true]
 
+@[noinline] private def applyEmergeToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let opts := g.proposalEmergeOptions prop spell rawFace
+  if opts.isEmpty then
+    if (spellEmergeOptions kwFace).isEmpty then
+      throw "That spell has no emerge cost (CR 702.119)"
+    else
+      checkCleanAltPermError g prop spell "That spell cannot be cast for its emerge cost right now (CR 702.119)"
+      return g
+  if h1 : opts.size = 1 then
+    let opt := opts[0]'(by omega)
+    let cs := opt.cost
+    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let nextChosenX? :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+    let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
+    let some altPerm := g.proposalAltCleanPerm? prop { rawFace with manaCost := altMana }
+      | checkCleanAltPermError g prop spell "That spell cannot be cast for its emerge cost right now (CR 702.119)"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
+    let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
+    let newPayLife := altLife + prop.entwinePayLife
+    let newWbCap := prop.waterbendGenericCap + altWb
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .emerge
+        emergeAnnounced := true
+        emergeCost? := some opt
+        emergeCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        waterbendActive := prop.waterbendActive || altWb > 0
+        waterbendGenericCap := newWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    let wbChanges : Array ProposalChange :=
+      if altWb > 0 then #[.waterbendActive true, .waterbendGenericCap newWbCap] else #[]
+    return g.changeProposals
+      (#[.chosenAltCast (some .emerge), .emergeAnnounced true, .emergeCost (some opt),
+        .emergeCostOptions #[], .altCostAnnounced true, .altCostSpec (some cs), .cost cost,
+        .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+  else
+    return g.changeProposals
+      #[.chosenAltCast (some .emerge), .emergeAnnounced true, .emergeCostOptions opts,
+        .altCostAnnounced true, .alternativeCost true]
+
 @[noinline] private def applyEscapeToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
   let escCosts := g.playableEscapeCosts prop.caster prop.original rawFace
@@ -973,32 +1028,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .freerunning => applyFreerunningToProposed g prop spell rawFace kwFace
   | .surge => applySurgeToProposed g prop spell rawFace kwFace
   | .prowl => applyProwlToProposed g prop spell rawFace kwFace
-  | .emerge =>
-    let opts := g.proposalEmergeCosts prop spell rawFace
-    if opts.isEmpty then
-      throw "That spell cannot be cast for its emerge cost right now (CR 702.119a)"
-    let cs? : Option CostSpec := if h1 : opts.size = 1 then some (opts[0]'(by omega)) else none
-    match cs? with
-    | some cs =>
-      let some altPerm := g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }
-        | checkCleanAltPermError g prop spell "That spell cannot be cast for its emerge cost right now (CR 702.119a)"
-          return g
-      let prop' : ProposedSpell :=
-        { prop with
-          chosenAltCast := some .emerge
-          emergeAnnounced := true
-          emergeCost? := some cs
-          altCostSpec? := some cs
-          payLife := cs.payLife + prop.entwinePayLife
-          alternativeCost := true
-          origPerm := altPerm }
-      let (_, cost) := prop'.effectiveFaceAndCost g spell
-      return g.changeProposals
-        #[.chosenAltCast (some .emerge), .emergeAnnounced true, .emergeCost (some cs),
-          .altCostSpec (some cs), .cost cost, .payLife (cs.payLife + prop.entwinePayLife),
-          .alternativeCost true, .origPerm altPerm]
-    | none =>
-      return g.changeProposals #[.chosenAltCast (some .emerge), .emergeAnnounced true, .alternativeCost true]
+  | .emerge => applyEmergeToProposed g prop spell rawFace kwFace
   | .disturb =>
     throw "Disturb must be chosen when casting from a graveyard (CR 702.146a)"
 

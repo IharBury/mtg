@@ -841,8 +841,10 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseEscalateDiscard _ =>
     throw "Must choose card(s) to discard for escalate (CR 702.120a)"
-  | .chooseEmergeSacrifice _ _ =>
-    throw "Must choose a creature to sacrifice for emerge (CR 702.119a)"
+  | .chooseEmergeSacrifice _ emOpt =>
+    let noun := if emOpt.fromQuality?.isSome then "permanent" else "creature"
+    let cite := if emOpt.fromQuality?.isSome then "CR 702.119b" else "CR 702.119a"
+    throw s!"Must choose a {noun} to sacrifice for emerge ({cite})"
   | .chooseSpellCostObject _ _ =>
     throw "Must choose object(s) as an additional cost (CR 601.2h)"
   | .choosePreUnattach _ =>
@@ -1093,19 +1095,22 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.escalateDiscardIds ids)]
     let g := g.logMsg s!"{g.playerName p} chooses {ids.size} card(s) to discard for escalate (CR 702.120a)"
     return g.advanceProposalWindow .afterAdditionalCost
-  | .chooseEmergeSacrifice spellId emCost =>
+  | .chooseEmergeSacrifice spellId emOpt =>
+    let isQuality := emOpt.fromQuality?.isSome
+    let noun := if isQuality then "permanent" else "creature"
+    let cite := if isQuality then "CR 702.119b" else "CR 702.119a"
     let some sacId := ids[0]?
-      | throw "Must choose a creature to sacrifice for emerge (CR 702.119a)"
+      | throw s!"Must choose a {noun} to sacrifice for emerge ({cite})"
     let some prop := g.proposedSpell | throw "No spell is waiting for emerge sacrifice"
     let some spell := g.findObject? spellId | throw "The spell left the stack"
-    let sacName := ((g.findObject? sacId).map g.name).getD "a creature"
+    let sacName := ((g.findObject? sacId).map g.name).getD s!"a {noun}"
     let prop' : ProposedSpell :=
       { prop with
         chosenAltCast := some .emerge
         emergeAnnounced := true
-        emergeCost? := some emCost
+        emergeCost? := some emOpt
         emergeSacrificeId? := some sacId
-        altCostSpec? := some emCost
+        altCostSpec? := some emOpt.cost
         alternativeCost := true }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell
     let g := g.record (GameEvent.announced g.turnNumber spellId (costs := #[.emerge sacId]))
@@ -1113,7 +1118,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .pending .none,
       .proposal (.emergeSacrificeId (some sacId)),
       .proposal (.cost newCost)]
-    let g := g.logMsg s!"{g.playerName p} chooses {sacName} to sacrifice for emerge (CR 702.119a)"
+    let g := g.logMsg s!"{g.playerName p} chooses {sacName} to sacrifice for emerge ({cite})"
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseSpellCostObject spellId grantPriority =>
     let g := g.changes #[

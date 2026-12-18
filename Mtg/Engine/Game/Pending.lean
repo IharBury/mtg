@@ -484,8 +484,8 @@ inductive ObjectChoiceAction where
   | chooseEscalateTap (spellId : ObjectId)
   /-- Choose cards in hand to discard for Escalate (CR 702.120a, Collective Brutality). -/
   | chooseEscalateDiscard (spellId : ObjectId)
-  /-- Choose a creature to sacrifice for Emerge (CR 702.119a). -/
-  | chooseEmergeSacrifice (spellId : ObjectId) (emergeCost : CostSpec)
+  /-- Choose a creature or `[quality]` permanent to sacrifice for Emerge (CR 702.119a–c). -/
+  | chooseEmergeSacrifice (spellId : ObjectId) (emergeOpt : EmergeOption)
   /-- Choose object(s) to pay a spell's `CostItem.chooseObject` additional cost (Close Encounter, CR 601.2h). -/
   | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
@@ -847,8 +847,8 @@ inductive OptionChoiceKind where
   | damageRecipient (candidates : Array Target) (srcId? : Option ObjectId)
       (srcSnap? : Option EventObject) (amount : Nat) (cause : EventCause)
       (prompt : String := "choose a player or planeswalker")
-  /-- CR 702.119a Emerge: choose which emerge cost to pay when multiple apply. -/
-  | emergeCost (options : Array CostSpec)
+  /-- CR 702.119a–b Emerge: choose which emerge option to pay when multiple apply. -/
+  | emergeCost (options : Array EmergeOption)
   /-- CR 702.35a Madness: choose which madness cost to pay (or decline to put into graveyard). -/
   | madnessCost (cardId : ObjectId) (options : Array CostSpec) (owner : PlayerId) (cause : EventCause)
   /-- CR 702.47a Splice: choose additional spliceable cards from hand (or decline to finish splicing). -/

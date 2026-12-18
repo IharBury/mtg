@@ -241,6 +241,7 @@ def stripAbilityWord (s : String) : String :=
         hLow == "echo" || hLow == "cumulative upkeep" || hLow == "encore" || hLow == "bestow" || hLow == "partner" ||
         hLow == "outlast" || hLow == "warp" || hLow == "transfigure" || hLow == "transmute" ||
         hLow == "scavenge" || hLow == "freerunning" || hLow == "surge" || hLow == "offspring" || hLow == "prowl" ||
+        hLow == "emerge" || hLow.startsWith "emerge from " ||
         hLow.endsWith "cycling" || hLow.startsWith "reinforce "
       let known :=
         h == "Power-up" || h == "Street Justice" || h == "Legal Justice" ||

@@ -312,6 +312,7 @@ namespace ProposedSpell
   | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
   | .emergeAnnounced v => { p with emergeAnnounced := v }
   | .emergeCost v => { p with emergeCost? := v }
+  | .emergeCostOptions opts => { p with emergeCostOptions := opts }
   | .emergeSacrificeId v => { p with emergeSacrificeId? := v }
   | .disturbCost v => { p with disturbCost? := v }
   | .castingDisturb v => { p with castingDisturb := v }
@@ -406,7 +407,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .prowlAnnounced _ | .prowlCostOptions _ | .lifeSubCursor _
   | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _ | .staticGrantHaste _
   | .chosenCostObjects _ | .chooseObjectCostDone _
-  | .emergeAnnounced _ | .emergeCost _ | .emergeSacrificeId _
+  | .emergeAnnounced _ | .emergeCost _ | .emergeCostOptions _ | .emergeSacrificeId _
   | .disturbCost _ | .castingDisturb _ | .spliceAnnounced _
   | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _ | .madnessCast _
   | .lateChooseX _ | .timesOffspring _ | .offspringAnnounced _

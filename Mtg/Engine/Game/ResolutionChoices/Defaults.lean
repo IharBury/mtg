@@ -424,12 +424,22 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
-  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options | .freerunningCost options | .surgeCost options | .prowlCost options | .emergeCost options =>
+  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options | .freerunningCost options | .surgeCost options | .prowlCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
       let best := (List.finRange options.size).foldl (fun best i =>
         if (options[i.val]'i.isLt).mana.manaValue < (options[best.val]'best.isLt).mana.manaValue then i else best)
+        zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
+  | .emergeCost options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let best := (List.finRange options.size).foldl (fun best i =>
+        if (options[i.val]'i.isLt).cost.mana.manaValue < (options[best.val]'best.isLt).cost.mana.manaValue then i else best)
         zeroIdx
       .chooseMode best.val
     else

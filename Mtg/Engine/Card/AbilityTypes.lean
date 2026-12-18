@@ -308,6 +308,11 @@ inductive StaticPlayRule where
   (CR 702.35a, e.g. Falkenrath Gorger). -/
   | grantMadness (who : PlayerFilter := .you) (cardPred : ObjectPred)
       (fixedCost? : Option CostSpec := none)
+  /-- Each spell matching `spellPred` cast by `who` has emerge (or emerge from `fromQuality?`)
+  with emerge cost equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
+  (CR 702.119a–b, e.g. Herigast, Erupting Nullkite). -/
+  | grantEmerge (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
+      (fromQuality? : Option ObjectPred := none) (fixedCost? : Option CostSpec := none)
   /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (or its mana cost reduced
   by `{n}` when `manaCostReducedBy? := some n`, CR 702.94a, e.g. Molecule Man, Aminatou, Veil Piercer). -/
   | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)

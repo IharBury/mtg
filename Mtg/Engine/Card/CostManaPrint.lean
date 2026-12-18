@@ -710,6 +710,16 @@ def isInlineKeyword : KeywordAbility → Bool
     s!"champion {indefinite noun} {noun}"
   | _ => ""
 
+/-- Canonical `[quality]` phrase for `Emerge from [quality] [cost]` (CR 702.119b). -/
+def emergeQualityPhrase (ctx : PrintCtx) (pred : ObjectPred) : String :=
+  match pred with
+  | .anyObject => "permanent"
+  | .hasType ct => ct.englishName.toLower
+  | .hasSubtype (.literal sub) => sub.englishName
+  | .hasSupertype sup => sup.englishName.toLower
+  | .hasColor (.literal col) => col.englishName.toLower
+  | other => ToOracle.toOracle { ctx with capitalize := false } other
+
 /-- Render `kw` in canonical Oracle wording. -/
 def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
   let raw :=
@@ -773,7 +783,9 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .eternalize cost => formatCostKeyword "eternalize" cost
     | .embalm cost => formatCostKeyword "embalm" cost
     | .madness cost => formatCostKeyword "madness" cost
-    | .emerge cost => formatCostKeyword "emerge" cost
+    | .emerge cost none => formatCostKeyword "emerge" cost
+    | .emerge cost (some qual) =>
+      formatCostKeyword s!"emerge from {emergeQualityPhrase ctx qual}" cost
     | .disturb cost => formatCostKeyword "disturb" cost
     | .splice sub cost => formatCostKeyword s!"splice onto {sub.englishName}" cost
     | .bestow cost => formatCostKeyword "bestow" cost

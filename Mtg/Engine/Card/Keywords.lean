@@ -345,9 +345,10 @@ inductive KeywordAbility where
   /-- Madness `[cost]` (CR 702.35a): If you discard this card, discard it into exile. When you do,
   cast it for `[cost]` or put it into your graveyard. -/
   | madness (cost : CostSpec)
-  /-- Emerge `[cost]` (CR 702.119a): You may cast this spell by sacrificing a creature and paying
-  `[cost]` reduced by that creature's mana value. -/
-  | emerge (cost : CostSpec)
+  /-- Emerge `[cost]` (CR 702.119a, `fromQuality? = none`: sacrifice a creature) or
+  `Emerge from [quality] [cost]` (CR 702.119b, `fromQuality? = some quality`: sacrifice a
+  `[quality]` permanent), reducing generic mana by the sacrificed permanent's mana value. -/
+  | emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none)
   /-- Disturb `[cost]` (CR 702.146a): You may cast this card transformed from your graveyard by
   paying `[cost]` rather than its mana cost. -/
   | disturb (cost : CostSpec)
@@ -376,6 +377,27 @@ inductive KeywordAbility where
   /-- Mobilize `X`, where `X` is `amount` (CR 702.181a, e.g. Avenger of the Fallen). -/
   | mobilizeX (amount : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
+
+/-- One parsed or granted Emerge alternative-cost option: `Emerge [cost]`
+(`fromQuality? = none`, CR 702.119a: sacrifice a creature) or
+`Emerge from [quality] [cost]` (`fromQuality? = some quality`, CR 702.119b:
+sacrifice a `[quality]` permanent). -/
+structure EmergeOption where
+  cost : CostSpec
+  fromQuality? : Option ObjectPred := none
+deriving Inhabited, BEq, HasTextChange
+
+namespace EmergeOption
+
+/-- Permanent quality required for the sacrificed permanent (CR 702.119a–b). -/
+def sacrificePred (opt : EmergeOption) : ObjectPred :=
+  opt.fromQuality?.getD (.hasType .creature)
+
+/-- Convert back to the corresponding `KeywordAbility.emerge`. -/
+def toKeywordAbility (opt : EmergeOption) : KeywordAbility :=
+  .emerge opt.cost opt.fromQuality?
+
+end EmergeOption
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
 in Layer 6 (CR 613.1f / 613.7c). -/
@@ -528,7 +550,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .eternalize _, .param .eternalize => true
   | .embalm _, .param .embalm => true
   | .madness _, .param .madness => true
-  | .emerge _, .param .emerge => true
+  | .emerge _ _, .param .emerge => true
   | .disturb _, .param .disturb => true
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
@@ -646,7 +668,7 @@ def displayOrder : KeywordAbility → Nat
   | .eternalize _ => 164
   | .embalm _ => 165
   | .madness _ => 166
-  | .emerge _ => 167
+  | .emerge _ _ => 167
   | .disturb _ => 168
   | .splice _ _ => 169
   | .freerunning _ => 170
@@ -751,13 +773,17 @@ def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasMadness (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .madness _ => true | _ => false
 
-/-- All emerge `CostSpec`s in `ks` (CR 702.119a). -/
-def emergeCosts (ks : Array KeywordAbility) : Array CostSpec :=
-  ks.filterMap fun | .emerge c => some c | _ => none
+/-- All emerge `(cost, fromQuality?)` options in `ks` (CR 702.119a–b). -/
+def emergeOptions (ks : Array KeywordAbility) : Array EmergeOption :=
+  ks.filterMap fun | .emerge c q? => some { cost := c, fromQuality? := q? } | _ => none
 
-/-- True when `ks` contains any Emerge keyword ability (CR 702.119a). -/
+/-- All emerge `CostSpec`s in `ks` (CR 702.119a–b). -/
+def emergeCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .emerge c _ => some c | _ => none
+
+/-- True when `ks` contains any Emerge keyword ability (CR 702.119a–b). -/
 def hasEmerge (ks : Array KeywordAbility) : Bool :=
-  ks.any fun | .emerge _ => true | _ => false
+  ks.any fun | .emerge _ _ => true | _ => false
 
 /-- All disturb `CostSpec`s in `ks` (CR 702.146a). -/
 def disturbCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1108,6 +1134,10 @@ def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
+def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : KeywordAbility :=
+  .emerge cost fromQuality?
+def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=
+  .emerge cost (some quality)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

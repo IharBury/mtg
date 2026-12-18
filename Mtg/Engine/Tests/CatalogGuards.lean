@@ -836,7 +836,7 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := collectiveBrutality; c.name == "Collective Brutality" && c.keywords.any (fun | .escalate _ => true | _ => false) && c.modellingError?.isNone) &&
   (let c := deadeyeNavigator; c.name == "Deadeye Navigator" && c.hasSimpleKeyword (.mechanic .soulbond) && c.modellingError?.isNone) &&
   (let c := delverOfSecrets; c.name == "Delver of Secrets" && c.otherFace.any (·.name == "Insectile Aberration") && c.modellingError?.isNone) &&
-  (let c := elderDeepFiend; c.name == "Elder Deep-Fiend" && c.keywords.any (fun | .emerge _ => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := elderDeepFiend; c.name == "Elder Deep-Fiend" && c.keywords.any (fun | .emerge _ _ => true | _ => false) && c.modellingError?.isNone) &&
   (let c := fieryTemper; c.name == "Fiery Temper" && c.keywords.any (fun | .madness _ => true | _ => false) && c.modellingError?.isNone) &&
   (let c := garrukRelentless; c.name == "Garruk Relentless" && c.otherFace.any (·.name == "Garruk, the Veil-Cursed") && c.modellingError?.isNone) &&
   (let c := invasionOfInnistrad; c.name == "Invasion of Innistrad" && c.isBattle && c.hasSubtype .siege && c.defense == some 5 && c.otherFace.any (·.name == "Deluge of the Dead") && c.modellingError?.isNone) &&

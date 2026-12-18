@@ -880,6 +880,47 @@ theorem expand_prowl (c : CostSpec) :
     (KeywordAbility.expand (.prowl c)).spellInstructions = #[] :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Keyword-tag matching and canonical Oracle name for `Emerge [cost]` and
+`Emerge from [quality] [cost]` (CR 702.119a–b: `"with emerge"` / `"without emerge"`). -/
+theorem matchesTag_emerge (c : CostSpec) (q? : Option ObjectPred) :
+    (KeywordAbility.emerge c q?).matchesTag (.param .emerge) = true ∧
+    ParamKeywordTag.emerge.oracleName = "emerge" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.emerge` uses rank `167`, strictly between `madness` (`166`) and
+`disturb` (`168`), strictly below `prowl` (`175`), and strictly above every
+`CountedKeyword` rank (`118 + offset < 150`). -/
+theorem emerge_displayOrder_disjoint (m : Nat) (c c' : CostSpec)
+    (q? : Option ObjectPred) (k : CountedKeyword) :
+    (KeywordAbility.emerge c q?).displayOrder = 167 ∧
+    (KeywordAbility.madness c').displayOrder < (KeywordAbility.emerge c q?).displayOrder ∧
+    (KeywordAbility.emerge c q?).displayOrder < (KeywordAbility.disturb c').displayOrder ∧
+    (KeywordAbility.emerge c q?).displayOrder < (KeywordAbility.prowl c').displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.emerge c q?).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Emerge [cost]` or `Emerge from [quality] [cost]`. -/
+theorem grantedKeyword?_ne_emerge (k : CounterKind) (c : CostSpec) (q? : Option ObjectPred) :
+    k.grantedKeyword? ≠ some (.emerge c q?) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.emerge c q?) rfl
+
+/-- CR 702.119a–b: `Emerge [cost]` and `Emerge from [quality] [cost]` expand purely to a
+single stack alternative casting cost (with no static, triggered, activated, special-action,
+additional-cost, or spell-instruction components). -/
+theorem expand_emerge (c : CostSpec) (q? : Option ObjectPred) :
+    (KeywordAbility.expand (.emerge c q?)).alternativeCosts.size = 1 ∧
+    (KeywordAbility.expand (.emerge c q?)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.emerge c q?)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.emerge c q?)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.emerge c q?)).specialActions = #[] ∧
+    (KeywordAbility.expand (.emerge c q?)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.emerge c q?)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl

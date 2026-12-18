@@ -801,7 +801,16 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           s!"{whoS} {verb} {cntS} from {poss} {zoneS}{sfx}"
         else s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
       | _, _ => s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
-  | none => s!"exile {subj}{sfx}"
+  | none =>
+    match objs with
+    | .inZones zs .anyObject =>
+      if zs == .yourHand || zs == .handOf .you then s!"exile your hand{sfx}"
+      else if zs.zones == #[.hand] then
+        match zs.owner with
+        | .ofPlayer w => s!"{printPlayerRef ctx targets w anaphor0} exiles their hand{sfx}"
+        | _ => s!"exile {subj}{sfx}"
+      else s!"exile {subj}{sfx}"
+    | _ => s!"exile {subj}{sfx}"
 
 @[noinline] private def printMoveZoneReturn (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (destOwner : DestOwnerSpec) (mods : MoveMods) (subj sfx : String)

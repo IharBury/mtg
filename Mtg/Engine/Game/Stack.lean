@@ -437,11 +437,13 @@ structure ProposedSpell where
   chosenCostObjects : Array ObjectId := #[]
   /-- Whether a `CostItem.chooseObject` cost item has completed during cost payment. -/
   chooseObjectCostDone : Bool := false
-  /-- Emerge alternative cost has been announced (chosen or declined, CR 702.119a). -/
+  /-- Emerge alternative cost has been announced (chosen or declined, CR 702.119a–b). -/
   emergeAnnounced : Bool := false
-  /-- Chosen Emerge `CostSpec` when casting via Emerge (CR 702.119a). -/
-  emergeCost? : Option CostSpec := none
-  /-- Creature chosen at CR 601.2b to sacrifice for Emerge at CR 601.2h (reduces generic mana by its mana value). -/
+  /-- Chosen Emerge `(cost, fromQuality?)` option when casting via Emerge (CR 702.119a–b). -/
+  emergeCost? : Option EmergeOption := none
+  /-- Available Emerge `(cost, fromQuality?)` options when multiple emerge abilities apply (CR 702.119a–b / 601.2b). -/
+  emergeCostOptions : Array EmergeOption := #[]
+  /-- Permanent chosen at CR 601.2b to sacrifice for Emerge at CR 601.2h (reduces generic mana by its mana value, CR 702.119c). -/
   emergeSacrificeId? : Option ObjectId := none
   /-- Chosen Disturb `CostSpec` when casting transformed from graveyard (CR 702.146a). -/
   disturbCost? : Option CostSpec := none

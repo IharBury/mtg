@@ -1490,6 +1490,68 @@ namespace Game
     return g.advanceProposalWindow .afterAdditionalCost
   | _ => throw "Choose a prowl cost (mode)"
 
+@[noinline] private def answerChooseOptionEmergeCost (g : Game) (p : PlayerId)
+    (options : Array EmergeOption) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some opt := options[idx]? | throw "Choose an emerge cost (CR 702.119)"
+    let some prop := g.proposedSpell | throw "No spell is waiting for an emerge cost"
+    let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
+    let cs := opt.cost
+    let rawFace := g.baseCard spell
+    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let nextChosenX? :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+    let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that emerge cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
+    let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
+    let newPayLife := altLife + prop.entwinePayLife
+    let newWbCap := prop.waterbendGenericCap + altWb
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .emerge
+        emergeAnnounced := true
+        emergeCost? := some opt
+        emergeCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        waterbendActive := prop.waterbendActive || altWb > 0
+        waterbendGenericCap := newWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let wbChanges : Array EngineChange :=
+      if altWb > 0 then
+        #[.proposal (.waterbendActive true), .proposal (.waterbendGenericCap newWbCap)]
+      else #[]
+    let g := g.changes (#[
+      .pending .none,
+      .proposal (.chosenAltCast (some .emerge)),
+      .proposal (.emergeAnnounced true),
+      .proposal (.emergeCost (some opt)),
+      .proposal (.emergeCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife newPayLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)] ++ wbChanges)
+    let cite := if opt.fromQuality?.isSome then "CR 702.119b" else "CR 702.119a"
+    let g := g.logMsg s!"{g.playerName p} chooses emerge cost {cs.toNotation} ({cite})"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose an emerge cost (mode <n>)"
+
 @[noinline] private def answerChooseOptionBlitzCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -2466,34 +2528,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
         .ok g1.finishResolutionChoice
   | .emergeCost options =>
-    match answer with
-    | .mode idx =>
-      match options[idx]? with
-      | none => .error "Choose an emerge cost (CR 702.119a)"
-      | some cs =>
-        match g.proposedSpell with
-        | none => .error "No spell is waiting for an emerge cost"
-        | some prop =>
-          match g.findObject? prop.spellId with
-          | none => .error "The spell left the stack"
-          | some spell =>
-            let prop' : ProposedSpell :=
-              { prop with
-                chosenAltCast := some .emerge
-                emergeAnnounced := true
-                emergeCost? := some cs
-                altCostSpec? := some cs
-                payLife := cs.payLife + prop.entwinePayLife
-                alternativeCost := true }
-            let (_, cost) := prop'.effectiveFaceAndCost g spell
-            let g := g.changes #[
-              .pending .none,
-              .proposal (.emergeCost (some cs)),
-              .proposal (.altCostSpec (some cs)),
-              .proposal (.cost cost),
-              .proposal (.payLife (cs.payLife + prop.entwinePayLife))]
-            .ok (g.advanceProposalWindow .afterAdditionalCost)
-    | _ => .error "Choose an emerge cost (mode <n>)"
+    answerChooseOptionEmergeCost g p options answer
   | .madnessCost cardId options owner cause =>
     let putToGy (g0 : Game) : Game :=
       match g0.findObject? cardId with

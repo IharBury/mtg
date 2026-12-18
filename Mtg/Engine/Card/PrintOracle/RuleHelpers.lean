@@ -1313,6 +1313,21 @@ def activationTagWord : ActivationMechanicTag → String
         if cs.isManaOnly && !cs.isEmpty then s!"madness {cs.manaCost}"
         else s!"madness—{cs.toNotation}"
       fin s!"{what} you own that isn't on the battlefield has {mS}"
+  | .grantEmerge _ p q? cs? =>
+    let what :=
+      if p == .anyObject then "each spell"
+      else if p == .not (.hasType .land) then "each nonland spell"
+      else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} spell"
+    let fromS :=
+      match q? with
+      | none => ""
+      | some q => s!" from {KeywordAbility.emergeQualityPhrase ctx q}"
+    match cs? with
+    | none =>
+      fin s!"{what} you cast has emerge{fromS}. The emerge cost is equal to its mana cost"
+    | some cs =>
+      let emS := KeywordAbility.toOracleStr { ctx with capitalize := false } (.emerge cs q?)
+      fin s!"{what} you cast has {emS}"
   | .grantMiracle _ p _ (some red) =>
     let what :=
       if p == .anyObject then "each card"

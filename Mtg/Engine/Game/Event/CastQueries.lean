@@ -358,6 +358,20 @@ def castForProwl (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .prowl
     | _ => false
 
+/-- `spell` (or the spell it resolved from / was copied from) was proposed or announced for its
+emerge cost (CR 702.119a–b / 707.10 / 400.7d). -/
+def castForEmerge (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "emerge"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) &&
+        costs.any fun | .emerge _ => true | _ => false
+    | _ => false
+
 /-- `spell` (or the spell it was copied from) was cast for its overload cost (CR 702.96a / 707.10). -/
 def castOverloaded (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell

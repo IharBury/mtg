@@ -361,9 +361,17 @@ def hasEcho (c : CardDef) : Bool :=
 def madnessCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.madnessCosts c.keywords
 
-/-- All printed Emerge `CostSpec`s on `c` (CR 702.119). -/
+/-- All printed Emerge `(cost, fromQuality?)` options on `c` (CR 702.119a–b). -/
+def emergeOptions (c : CardDef) : Array EmergeOption :=
+  KeywordAbility.emergeOptions c.keywords
+
+/-- All printed Emerge `CostSpec`s on `c` (CR 702.119a–b). -/
 def emergeCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.emergeCosts c.keywords
+
+/-- True when `c` has any printed Emerge keyword ability (CR 702.119a–b). -/
+def hasEmerge (c : CardDef) : Bool :=
+  KeywordAbility.hasEmerge c.keywords
 
 /-- All printed Disturb `CostSpec`s on `c` (CR 702.146). -/
 def disturbCosts (c : CardDef) : Array CostSpec :=

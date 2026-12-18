@@ -565,6 +565,17 @@ open Mtg.Engine.OracleNorm
             (.you, if withPerm.isEmpty then .anyObject else ObjectPred.andAll withPerm)
         else none
       if let some (caster, sp) := casterPred? then
+        let kwLow := lower (stripTrailingPeriod (cleanClause kwStr))
+        if kwLow == "emerge. the emerge cost is equal to its mana cost" ||
+            kwLow == "emerge. the emerge cost is equal to their mana costs" then
+          return some #[.ruleModifying cond? (.play (.grantEmerge caster sp none none))]
+        if let some afterEf := dropPrefixCI? kwStr "emerge from " then
+          if let some (qStr, tailStr) := splitFirstCI? afterEf ". " then
+            let tLow := lower (stripTrailingPeriod (cleanClause tailStr))
+            if tLow == "the emerge cost is equal to its mana cost" ||
+                tLow == "the emerge cost is equal to their mana costs" then
+              if let some qual := parseEmergeQuality? qStr then
+                return some #[.ruleModifying cond? (.play (.grantEmerge caster sp (some qual) none))]
         if let some kw := parseKeywordAbility kwStr then
           return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false))]
   return none
@@ -687,6 +698,17 @@ open Mtg.Engine.OracleNorm
               if basePred == .anyObject then .colorCount .ge 1
               else ObjectPred.andAll #[basePred, .colorCount .ge 1]
             else basePred
+          let kwLow := lower (stripTrailingPeriod (cleanClause kwStr))
+          if kwLow == "emerge. the emerge cost is equal to its mana cost" ||
+              kwLow == "emerge. the emerge cost is equal to their mana costs" then
+            return some #[.ruleModifying cond? (.play (.grantEmerge .you fullPred none none))]
+          if let some afterEf := dropPrefixCI? kwStr "emerge from " then
+            if let some (qStr, tailStr) := splitFirstCI? afterEf ". " then
+              let tLow := lower (stripTrailingPeriod (cleanClause tailStr))
+              if tLow == "the emerge cost is equal to its mana cost" ||
+                  tLow == "the emerge cost is equal to their mana costs" then
+                if let some qual := parseEmergeQuality? qStr then
+                  return some #[.ruleModifying cond? (.play (.grantEmerge .you fullPred (some qual) none))]
           if let some kw := parseKeywordAbility kwStr then
             return some #[.ruleModifying cond? (.play (.grantKeywordToSpells .you fullPred kw false))]
   return none

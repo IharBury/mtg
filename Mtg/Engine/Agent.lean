@@ -513,9 +513,24 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
             | none => true
             | some propAlt =>
               let spellAlt := (gAlt.findObject? propAlt.spellId).getD propAlt.original
-              nonManaOk gAlt propAlt &&
-                gAlt.canPaySpellCostFromSources p spellAlt propAlt.cost
-                  (fromHand := propAlt.original.zone == .hand p) (prop? := some propAlt)
+              if choice == .emerge then
+                let emOpts := g.proposalEmergeOptions prop spell rawFace
+                emOpts.any fun opt =>
+                  let sacs := g.eligibleEmergeSacrifices p prop.spellId opt.fromQuality?
+                  sacs.any fun sac =>
+                    let propProbe : ProposedSpell :=
+                      { propAlt with
+                        emergeCost? := some opt
+                        altCostSpec? := some opt.cost
+                        emergeSacrificeId? := some sac.id }
+                    let (_, reducedCost) := propProbe.effectiveFaceAndCost gAlt spellAlt
+                    nonManaOk gAlt propProbe &&
+                      gAlt.canPaySpellCostFromSources p spellAlt reducedCost
+                        (fromHand := propAlt.original.zone == .hand p) (prop? := some propProbe)
+              else
+                nonManaOk gAlt propAlt &&
+                  gAlt.canPaySpellCostFromSources p spellAlt propAlt.cost
+                    (fromHand := propAlt.original.zone == .hand p) (prop? := some propAlt)
         !frontAffordable && altAffordable
     some (.announceAlternativeCast preferAlt)
 
