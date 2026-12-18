@@ -148,6 +148,16 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     | _ => pure ()
   return g'
 
+/-- CR 108.2b / 111.1 / 111.6 / 111.13 / 707.10a: True when `o` matches a graveyard
+replacement's `"a card"` (`includeTokens = false`) or `"a card or token"`
+(`includeTokens = true`) subject. A non-token copy of a spell on the stack is
+neither a card nor a token. -/
+private def matchesGraveyardCardOrToken (o : GameObject) (includeTokens : Bool) : Bool :=
+  if o.printed.isToken then includeTokens
+  else
+    !o.isCopy && o.abilityEffect.isNone && o.triggeredAbility.isNone &&
+      (o.zone != .command || !o.printed.types.isEmpty)
+
 /-- Run the CR 616.1 replacement loop for `old` moving from `old.zone` to
 `initialDest` (CR 614.1a / 614.5 / 614.6 / 616.1). -/
 def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
@@ -379,7 +389,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                           !notControlledByYou ||
                             !((old.zone == .battlefield || old.zone == .stack) &&
                                 board.controllerOf old == some srcCtrl)
-                        if (includeTokens || !old.printed.isToken) && notCtrlOk &&
+                        if matchesGraveyardCardOrToken old includeTokens && notCtrlOk &&
                             EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner &&
                             (cardPred == .anyObject || EvalExpr.evalObjectPred board env (.live old) cardPred) then
                           some withCtr?
@@ -521,7 +531,8 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                 if spec.id.kind != .exileInstantSorceryInstead &&
                     spec.id.kind != .untilEotExileIfDies &&
                     (tid.isNone || tid == some old.id) &&
-                    (includeTokens || !old.printed.isToken) &&
+                    (if tid.isSome then (includeTokens || !old.printed.isToken)
+                     else matchesGraveyardCardOrToken old includeTokens) &&
                     (match curDest with
                      | .graveyard gyOwner => ownerOnly?.all (· == gyOwner)
                      | _ => false) && curDest != .exile then

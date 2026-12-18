@@ -48,9 +48,10 @@ covering **CR 702.27** (**CR 702.27a**) and related rules interactions:
    - Two identical `Buyback {2}` instances (all 4 accept/decline subsets) and two distinct instances
    - *Sprout Swarm* (`Convoke` + `Buyback {3}`): Convoke helps pay combined `{4}{G}` total cost
    - *Haze of Rage* (`Buyback {2}` + `Storm`) and *Reiterate* (`Buyback {3}`): spell copies copy
-     `wasBuybackPaid` (CR 707.10), move to their owner's hand on resolution via CR 702.27a (and
-     compete at CR 616.1e against *Rest in Peace* and Omen), then cease to exist via CR 704.5e /
-     CR 707.10a SBAs
+     `wasBuybackPaid` (CR 707.10), move to their owner's hand on resolution via CR 702.27a
+     (ignoring *Rest in Peace*'s "card or token" replacement per CR 108.2b / 111.1 / 111.13 while
+     still competing at CR 616.1e against Omen per CR 721.3c–d), then cease to exist via
+     CR 704.5e / CR 707.10a SBAs
    - CR 601.2f cost reduction (`-{1}`) & cost increase (`+{1}`) applying to combined cost
    - CR 118.9d alternative costs + Buyback: `"without paying its mana cost"`, Escape (returns to
      hand), Madness (returns to hand), Flashback (CR 702.34a), Jump-start (CR 702.133a),
@@ -1292,9 +1293,11 @@ private def bbOmenBuybackCard : CardDef :=
     bbHandCountNamed ri9 ⟨0⟩ "Reiterate" == 1 &&
     bbHandCountNamed ri9 ⟨0⟩ "Searing Touch" == 1 &&
     bbGyCountNamed ri9 ⟨0⟩ "Searing Touch" == 0
-  -- 4d-ii. CR 616.1e replacement choices on bought-back spell copies (Rest in Peace & Omen):
+  -- 4d-ii. Bought-back spell copies with Rest in Peace (CR 108.2b / 111.1 / 111.13) & Omen (CR 721.3c–d):
   --     (a) Reiterate copy of bought-back Searing Touch with Rest in Peace on the battlefield:
-  --         pauses at CR 616.1e for the copy with .buybackReturnToHand vs .exileAllGraveyard!
+  --         a non-token spell copy is neither a card nor a token, so Rest in Peace does NOT apply;
+  --         Buyback puts the copy into its owner's hand with NO CR 616.1e prompt and CR 704.5e / 707.10a
+  --         ceases it from hand (while the original Searing Touch card still pauses for CR 616.1e!).
   let rcp0 := addPermanent bbMain bbRestInPeace ⟨1⟩ ⟨1⟩
   let (rcp1, rcpStId) := bbCastInHand rcp0 ⟨0⟩ bbSearingTouch
   let rcp2 := bbFinishCast (mustApply (mustApply rcp1 ⟨0⟩ .accept) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩
@@ -1303,19 +1306,17 @@ private def bbOmenBuybackCard : CardDef :=
   -- Resolve Reiterate (not bought back -> Rest in Peace exiles Reiterate; creates copy of bought-back Searing Touch)
   let rcp5 := mustApply (mustApply rcp4 ⟨0⟩ .pass) ⟨1⟩ .pass
   let rcp6 := if rcp5.pending != .none then mustApply rcp5 ⟨0⟩ .decline else rcp5
-  -- Resolve the copy of bought-back Searing Touch -> pauses at CR 616.1e choice!
-  let rcpCopyPause := mustApply (mustApply rcp6 ⟨0⟩ .pass) ⟨1⟩ .pass
-  let rcpCopyPausedOk :=
-    bbHasChoiceKind rcpCopyPause .buybackReturnToHand &&
-    bbHasChoiceKind rcpCopyPause .exileAllGraveyard
-  let rcpCopyHand := bbChooseRepl rcpCopyPause ⟨0⟩ .buybackReturnToHand
-  let rcpCopyExile := bbChooseRepl rcpCopyPause ⟨0⟩ .exileAllGraveyard
+  -- Resolve the copy of bought-back Searing Touch -> NO prompt; moves to hand via Buyback & ceases via CR 704.5e!
+  let rcpAfterCopy := mustApply (mustApply rcp6 ⟨0⟩ .pass) ⟨1⟩ .pass
+  -- Resolve the original Searing Touch card -> DOES pause at CR 616.1e (.buybackReturnToHand vs .exileAllGraveyard)!
+  let rcpOrigPause := mustApply (mustApply rcpAfterCopy ⟨0⟩ .pass) ⟨1⟩ .pass
   let copyRipOk :=
-    rcpCopyPausedOk &&
-    bbCopyMovedAndCeased rcpCopyHand "Searing Touch" (.hand ⟨0⟩) &&
-    bbHandCountNamed rcpCopyHand ⟨0⟩ "Searing Touch" == 0 &&
-    bbCopyMovedAndCeased rcpCopyExile "Searing Touch" .exile &&
-    bbExileCountNamed rcpCopyExile "Searing Touch" == 0
+    rcpAfterCopy.pending == .none &&
+    bbCopyMovedAndCeased rcpAfterCopy "Searing Touch" (.hand ⟨0⟩) &&
+    bbHandCountNamed rcpAfterCopy ⟨0⟩ "Searing Touch" == 0 &&
+    bbExileCountNamed rcpAfterCopy "Searing Touch" == 0 &&
+    bbHasChoiceKind rcpOrigPause .buybackReturnToHand &&
+    bbHasChoiceKind rcpOrigPause .exileAllGraveyard
   --     (b) Reiterate copy of bought-back Omen spell (CR 721.3c–d + CR 702.27a + CR 707.10):
   --         pauses at CR 616.1e for the copy with .buybackReturnToHand vs .omenShuffle!
   let ocp1 := addToHand (bbEveryColor bbMain ⟨0⟩ 10) bbOmenBuybackCard ⟨0⟩
