@@ -560,8 +560,7 @@ jobs:
 
   # Stage 2b (Windows): build all `#guard` test, ruling, and demo-check suites
   # and run native Oracle round-trip and scripted example-game replays in
-  # parallel with `windows-proofs` (keeping the shorter shard off the critical
-  # path while overlapping the ~25–35s native checks behind `windows-proofs`).
+  # parallel with `windows-proofs`.
   windows-tests:
     name: build-tests (windows-latest)
     needs: windows-core
