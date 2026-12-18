@@ -38,7 +38,7 @@ covering **CR 701.56** (sole subrule **CR 701.56a**):
      counters, or a creature with `+1/+1` counters only), exiled card with Suspend and 0
      time counters (official *The Wedding of River Song* MV 0 ruling), exiled card with
      time counters that does NOT have Suspend (CR 702.62b), face-down exiled card
-     (CR 406.3 / 702.62a), Suspend card in hand/graveyard, opponent's permanent with time
+     (CR 406.3a / 702.62b), Suspend card in hand/graveyard, opponent's permanent with time
      counters, opponent's suspended card in exile, your owned permanent controlled by an
      opponent (Layer 2), and phased-out permanent you control (CR 702.26b); while an
      opponent-owned permanent YOU control via Layer 2 IS eligible
@@ -480,7 +480,7 @@ private def ttProliferateSpell : CardDef :=
   --  * suspGranted: P0's exiled non-suspend card GRANTED suspend in Layer 6, 2 time counters (ELIGIBLE!)
   --  * exileNoSuspend: P0's exiled card with 2 time counters, NO suspend (INELIGIBLE, CR 702.62b!)
   --  * suspZero: P0's exiled card with suspend and 0 time counters (INELIGIBLE, MV-0 ruling!)
-  --  * suspFaceDown: P0's face-down exiled card with suspend and 2 time counters (INELIGIBLE, CR 406.3!)
+  --  * suspFaceDown: P0's face-down exiled card with suspend and 2 time counters (INELIGIBLE, CR 406.3a / 702.62b!)
   --  * suspOpp: P1's suspended card with 2 time counters (INELIGIBLE for P0!)
   let (g0, permA) := ttAddPerm g0 ttPlainCreature ⟨0⟩ ⟨0⟩ (timeCounters := 2)
   let (g0, permC) := ttAddPerm g0 ttPlainCreature ⟨0⟩ ⟨0⟩ (timeCounters := 3)

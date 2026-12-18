@@ -154,7 +154,7 @@ namespace Game
 
 /-! ### 2. CR 702.62b Suspended Card & CR 701.56a Eligibility Contracts -/
 
-/-- Exact characterization of `Game.isSuspendedCard` (CR 702.62b / 406.3 / 111.7 / 707.10). -/
+/-- Exact characterization of `Game.isSuspendedCard` (CR 702.62b / 406.3a / 111.6 / 108.2b / 707.10a). -/
 theorem isSuspendedCard_iff (g : Game) (o : GameObject) :
     g.isSuspendedCard o = true ↔
       o.zone = .exile ∧ o.status.faceDown = false ∧ o.printed.isToken = false ∧
@@ -182,21 +182,23 @@ theorem isSuspendedCard_false_of_non_exile (g : Game) (o : GameObject) (hz : o.z
     · exact absurd (beq_iff_eq.mp h) hz
   simp [hne]
 
-/-- CR 406.3 / 702.62a: A face-down exiled card is not a suspended card. -/
+/-- CR 406.3a / 702.62b: A face-down exiled card has no characteristics (so it does not have suspend)
+and is not a suspended card. -/
 theorem isSuspendedCard_false_of_faceDown (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = true) :
     g.isSuspendedCard o = false := by
   unfold isSuspendedCard
   simp [hfd]
 
-/-- CR 111.7 / 702.62b: A token is not a suspended card. -/
+/-- CR 111.6 / 108.2b / 702.62b: A token is not a card and therefore is not a suspended card. -/
 theorem isSuspendedCard_false_of_token (g : Game) (o : GameObject)
     (htok : o.printed.isToken = true) :
     g.isSuspendedCard o = false := by
   unfold isSuspendedCard
   simp [htok]
 
-/-- CR 707.10 / 702.62b: A copy is not a suspended card. -/
+/-- CR 707.10a / 702.62b: A copy of a card in any zone other than the stack or the battlefield
+ceases to exist and cannot be a suspended card in exile. -/
 theorem isSuspendedCard_false_of_copy (g : Game) (o : GameObject)
     (hcp : o.isCopy = true) :
     g.isSuspendedCard o = false := by
