@@ -4354,12 +4354,188 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
 
   return none
 
+@[noinline] private def tryParseBlbMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
+    (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let sLow := sl.low
+
+  -- 1. `Fecund Greenshell`: Look at the top card of your library. If it's a land card, you may put it onto the battlefield tapped. Otherwise, put it into your hand.
+  if sLow == "look at the top card of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      let s1Ok :=
+        s1 == "if it's a land card, you may put it onto the battlefield tapped" ||
+        s1 == "if it is a land card, you may put it onto the battlefield tapped" ||
+        s1 == "if there is those objects matching land, you may put those cards onto the battlefield under your control tapped" ||
+        s1 == "if there is those objects matching land, you may return those cards onto the battlefield under your control tapped"
+      let s2Ok :=
+        s2 == "otherwise, put it into your hand" ||
+        s2 == "if not (you do), put those cards into your hand" ||
+        s2 == "if you don't, put those cards into your hand"
+      if s1Ok && s2Ok then
+        let (v0, c1) := ctx.allocVar
+        let (v1, c2) := c1.allocVar
+        let lookI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 1) false
+          action := .none
+          rest := .leaveInPlace
+        })
+        let putBf : Instruction := .ifCond
+          (.exists (.filter (.stepObjects v0) (.hasType .land)))
+          (.optional .you none (.moveZone (.stepObjects v0) (.battlefield .controller) .put { tapped := true }) .noop)
+          .noop
+        let putHand : Instruction := .ifCond (.not (.stepSucceeded v1))
+          (.moveZone (.stepObjects v0) (.hand .controller) .put {}) .noop
+        let body : Instruction := .bind v0 lookI (.bind v1 putBf putHand)
+        return some { ctx := c2, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 2. `Osteomancer Adept`: Until end of turn, you may cast <pred> spells from your graveyard by <cost> in addition to paying their other costs. If you cast a spell this way, that creature/it enters with a finality counter on it.
+  if let some castRest := sl.dropPrefixLow? "until end of turn, you may cast " then
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s1Low := lower s1
+      if s1Low.startsWith "if you cast a spell this way, " && s1Low.contains "enters with " && s1Low.contains "counter on it" then
+        if let some (.ruleModifying none rule) := qp.parseStatic (s!"You may cast {castRest}. {s1}") opts.cardName then
+          return some { ctx, steps := steps.push (none, .installEffect (.applyRule .untilEndOfTurn rule)), idx := idx + 2 }
+
+  -- 3. `Portent of Calamity`: Reveal the top X cards of your library. For each card type, you may exile a card of that type from among them. Put the rest into your graveyard. You may cast a spell from among the exiled cards without paying its mana cost if you exiled four or more cards this way. Then put the rest of the exiled cards into your hand.
+  if sLow == "reveal the top x cards of your library" then
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      let s1Ok :=
+        s1 == "for each card type, you may exile a card of that type from among them" ||
+        s1 == "for each card type, you may put a card of that type from among the revealed cards into exile"
+      let s2Ok := s2 == "put the rest into your graveyard"
+      let s3Ok :=
+        s3 == "you may cast a spell from among the exiled cards without paying its mana cost if you exiled four or more cards this way" ||
+        (s3.startsWith "if " && s3.contains "4 or greater" && s3.contains "without paying")
+      let s4Ok :=
+        s4 == "then put the rest of the exiled cards into your hand" ||
+        s4 == "put the rest of the exiled cards into your hand" ||
+        (s4.startsWith "put " && s4.contains "in exile" && s4.endsWith "into your hand")
+      if s1Ok && s2Ok && s3Ok && s4Ok then
+        let (vEx, c1) := ctx.allocVar
+        let inspI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you .chosenX true
+          action := .takeOnePerCardType .exile
+          rest := .graveyard
+        })
+        let castI : Instruction := .ifCond
+          (.cmp .ge (.aggregate .count .one (.stepObjects vEx)) (.const 4))
+          (.stack (.mayCastOrPlay (.stepObjects vEx) {
+            duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, maxCasts? := some 1
+          }))
+          .noop
+        let handI : Instruction := .moveZone (.inZones .exile (.sameAs (.stepVar vEx))) (.hand .controller) .put {}
+        let body : Instruction := .bind vEx inspI (.seq #[castI, handI])
+        return some { ctx := c1, steps := steps.push (none, body), idx := idx + 5 }
+
+  -- 4. `Thought-Stalker Warlock`: Choose target opponent. If they lost life this turn, they reveal their hand, you choose a nonland card from it, and they discard that card. Otherwise, they discard a card.
+  if sLow == "choose target opponent" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "if they lost life this turn, they reveal their hand, you choose a nonland card from it, and they discard that card" &&
+          s2 == "otherwise, they discard a card" then
+        let (slotIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let opp : PlayerExpr := .target slotIdx
+        let cond : Condition := .cmp .ge (.playerMetric .lifeLostThisTurn opp) (.const 1)
+        let onYes : Instruction := .moveZone (.inZones (.handOf opp) (.all #[.not (.hasType .land), .isKind .card]))
+          .graveyard .discard { choice? := some { chooser := .player .you, count := .exact (.const 1), revealFirst := true } }
+        let onNo : Instruction := .moveZone (.inZones (.handOf opp) .anyObject)
+          .graveyard .discard { choice? := some { chooser := .player opp, count := .exact (.const 1) } }
+        return some {
+          ctx := { c1 with lastPlayer? := some opp }
+          steps := steps.push (none, .ifCond cond onYes onNo)
+          idx := idx + 3
+        }
+  -- Rendered round-trip form for `Thought-Stalker Warlock`:
+  -- `"If target opponent's life lost this turn is 1 or greater, target opponent reveals their hand, you choose a nonland card from it, and that player discards it. Otherwise, that player discards a card."`
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if (ifRest.toLower.startsWith "target opponent's life lost this turn is 1 or greater, " ||
+          ifRest.toLower.startsWith "the life lost this turn of target opponent is 1 or greater, ") &&
+          ifRest.toLower.contains "nonland card" && ifRest.toLower.contains "discard" &&
+          (s1 == "otherwise, that player discards a card" || s1 == "otherwise, they discard a card") then
+        let (slotIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let opp : PlayerExpr := .target slotIdx
+        let cond : Condition := .cmp .ge (.playerMetric .lifeLostThisTurn opp) (.const 1)
+        let onYes : Instruction := .moveZone (.inZones (.handOf opp) (.all #[.not (.hasType .land), .isKind .card]))
+          .graveyard .discard { choice? := some { chooser := .player .you, count := .exact (.const 1), revealFirst := true } }
+        let onNo : Instruction := .moveZone (.inZones (.handOf opp) .anyObject)
+          .graveyard .discard { choice? := some { chooser := .player opp, count := .exact (.const 1) } }
+        return some {
+          ctx := { c1 with lastPlayer? := some opp }
+          steps := steps.push (none, .ifCond cond onYes onNo)
+          idx := idx + 2
+        }
+
+  -- 5. `Season of Gathering` mode 2: `"Choose artifact or enchantment. Destroy all permanents of the chosen type."`
+  --    (and its rendered resolution-time choice form `"Destroy [all] artifacts or destroy [all] enchantments"`).
+  let mkArtOrEnchDestroy : Instruction :=
+    .chooseModes {
+      minModes := .const 1
+      maxModes := .const 1
+      chooseAtResolution := true
+      modes := #[
+        { body := .moveZone (.inZones .battlefield (.hasType .artifact)) .graveyard .destroy {} },
+        { body := .moveZone (.inZones .battlefield (.hasType .enchantment)) .graveyard .destroy {} }
+      ]
+    }
+  if sLow == "choose artifact or enchantment" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "destroy all permanents of the chosen type" then
+        return some { ctx, steps := steps.push (none, mkArtOrEnchDestroy), idx := idx + 2 }
+  if sLow == "destroy all artifacts or destroy all enchantments" ||
+      sLow == "destroy artifacts or destroy enchantments" then
+    return some { ctx, steps := steps.push (none, mkArtOrEnchDestroy), idx := idx + 1 }
+
+  -- 6. `Coiling Rebirth`: `"Return target creature card from your graveyard to the battlefield. Then if the gift was promised and that creature isn't legendary, create a token that's a copy of that creature, except it's 1/1."`
+  --    Bind the returned permanent (`v0`) so replacement effects that prevent entry or enter-as-copy legendary checks evaluate accurately.
+  if sLow == "return target creature card from your graveyard to the battlefield" ||
+      sLow == "return target creature card from your graveyard onto the battlefield under your control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let isCoilingFollow :=
+        (s1.startsWith "then if the gift was promised" || s1.startsWith "if the gift was promised") &&
+        s1.contains "legendary" && s1.contains "create a token that's a copy of " && s1.contains "1/1"
+      if isCoilingFollow then
+        let (slotIdx, c1) := ctx.pushTargetSlot {
+          domain := .object { zones := #[.graveyard], owner := .matching .you } (.all #[.hasType .creature, .isKind .card])
+        }
+        let (v0, c2) := c1.allocVar
+        let retI : Instruction := .moveZone (.target slotIdx) (.battlefield .controller) .put {}
+        let cond : Condition := .all #[
+          .castPred (.giftPromised .this),
+          .exists (.filter (.stepObjects v0) (.not (.hasSupertype .legendary)))
+        ]
+        let copyI : Instruction := .create (.tokens .you (.const 1) (.copyOf (.stepObjects v0) #[.setBasePT 1 1]) {})
+        let body : Instruction := .bind v0 retI (.ifCond cond copyI .noop)
+        return some {
+          ctx := { c2 with lastSubject? := some (.stepObjects v0) }
+          steps := steps.push (none, body)
+          idx := idx + 2
+        }
+
+  let _ := sent
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseBlbMultiSentenceIdiom? qp opts sents sent sl st then return some r
   if let some r := tryParseDscMultiSentenceIdiom? sents sent sl st then return some r
   if let some r := tryParseMb2RegMultiSentenceIdiom? opts sents sent sl st then return some r
   if let some r := tryParseMb2PtMultiSentenceIdiom? opts sents sent sl st then return some r

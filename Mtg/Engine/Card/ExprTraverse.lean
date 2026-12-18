@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .jumpStartPaid _ | .cleaveBracketRemoved _ _
+    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .jumpStartPaid _ | .offspringPaid _ | .cleaveBracketRemoved _ _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -348,7 +348,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .sacrificedPermanent p
   | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ | .castOrCopySpell p
   | .playedLand p _
-  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p
+  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p
   | .turnedFaceUp p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
@@ -706,7 +706,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .facedDilemma n => .facedDilemma n
   | .exerted p => .exerted (tr.mapObjectPred p)
   | .cardExiled p => .cardExiled (tr.mapObjectPred p)
-  | .cardLeftGraveyard p => .cardLeftGraveyard (tr.mapObjectPred p)
+  | .cardLeftGraveyard p n => .cardLeftGraveyard (tr.mapObjectPred p) n
   | .putCounter p => .putCounter (tr.mapObjectPred p)
   | .bent k => .bent k
   | .turnedFaceUp p => .turnedFaceUp (tr.mapObjectPred p)

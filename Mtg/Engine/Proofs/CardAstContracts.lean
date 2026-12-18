@@ -843,18 +843,21 @@ theorem matchesTag_prowl (c : CostSpec) :
     ParamKeywordTag.prowl.oracleName = "prowl" :=
   ⟨rfl, rfl⟩
 
-/-- `KeywordAbility.prowl` uses rank `174`, strictly above `surge` (`173`), `scavenge` (`172`),
-`freerunning` (`170`), `spectacle` (`160`), and every `CountedKeyword` rank (`118 + offset < 150`). -/
+/-- `KeywordAbility.prowl` uses rank `175`, strictly above `offspring` (`174`), `surge` (`173`),
+`scavenge` (`172`), `freerunning` (`170`), `spectacle` (`160`), and every `CountedKeyword` rank
+(`118 + offset < 150`). -/
 theorem prowl_displayOrder_disjoint (m : Nat) (c c' : CostSpec)
     (k : CountedKeyword) :
-    (KeywordAbility.prowl c).displayOrder = 174 ∧
+    (KeywordAbility.prowl c).displayOrder = 175 ∧
+    (KeywordAbility.offspring c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
     (KeywordAbility.surge c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
     (KeywordAbility.scavenge c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
     (KeywordAbility.freerunning c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
     (KeywordAbility.spectacle c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
     (KeywordAbility.counted k m).displayOrder < (KeywordAbility.prowl c).displayOrder := by
   refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
-    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder], ?_⟩
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
   simp only [KeywordAbility.displayOrder]
   have hlt : k.displayOffset < 32 := by cases k <;> decide
   omega

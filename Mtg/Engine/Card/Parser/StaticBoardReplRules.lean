@@ -989,6 +989,9 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
               match CounterKind.ofPrefix kWords with
               | some (k, consumed) => if consumed == kWords.length then some (some k) else none
               | none => none
+          if lower (cleanClause scopeStr) == "a permanent or player" || lower (cleanClause scopeStr) == "a permanent or a player" then
+            if let some k? := kOpt? then
+              return some #[.replacement none (.modifyCountersPut { zones := .battlefield, pred := .anyObject } k? none 0 2 true (includePlayers := true))]
           match parseNounPhrase scopeStr, kOpt? with
           | some np, some k? =>
             return some #[.replacement none (.modifyCountersPut np.filter k? none 0 2 true)]
@@ -1005,6 +1008,9 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
               match CounterKind.ofPrefix kWords with
               | some (k, consumed) => if consumed == kWords.length then some (some k) else none
               | none => none
+          if lower (cleanClause scopeStr) == "a permanent or player" || lower (cleanClause scopeStr) == "a permanent or a player" then
+            if let some k? := kOpt? then
+              return some #[.replacement none (.modifyCountersPut { zones := .battlefield, pred := .anyObject } k? (some .you) 0 2 (includePlayers := true))]
           match parseNounPhrase scopeStr, kOpt? with
           | some np, some k? =>
             return some #[.replacement none (.modifyCountersPut np.filter k? (some .you) 0 2)]

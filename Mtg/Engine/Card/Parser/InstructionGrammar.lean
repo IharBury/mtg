@@ -27,6 +27,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     fun r o => parseCompositionalEffect qp r o
   if raw.trimAscii.copy.startsWith "+ " then
     return tryParseSpreeEffect? raw opts recParse
+  if raw.contains "\n{P}" then
+    if let some pawEff := tryParsePawprintEffect? raw opts recParse then
+      return some pawEff
   if raw.trimAscii.copy.startsWith "•" || raw.contains "\n•" then
     if let some tieredEff := tryParseTieredEffect? raw opts recParse then
       return some tieredEff
@@ -163,7 +166,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           (sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt
             nl.contains "milled this way" || nl.contains "exiled this way" || nl.contains "discarded this way" ||
-              nl.contains "put into a graveyard this way" || nl.contains "destroyed this way" ||
+              nl.contains "put into a graveyard this way" || nl.contains "put into your graveyard this way" ||
+                nl.contains "destroyed this way" ||
               nl.contains "those objects" || nl.contains "those cards")
       let (v?, ctx2a) :=
         if preserveExileVar then

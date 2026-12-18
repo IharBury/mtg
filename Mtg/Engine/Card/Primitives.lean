@@ -206,6 +206,7 @@ inductive CostKind where
   | exert               -- CR 701.43a–b (exerting a permanent as a cost)
   | blight              -- CR 701.68a (putting -1/-1 counters on a creature you control)
   | conspire            -- CR 702.78a (tapping two untapped creatures sharing a color with a spell)
+  | forage              -- CR 701.61a (exiling three cards from graveyard or sacrificing a Food)
 deriving DecidableEq, Inhabited, BEq
 
 /-- The four bending mechanics from *Avatar: The Last Airbender* (CR 701.65–67 / 702.189). -/

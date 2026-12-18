@@ -461,6 +461,36 @@ structure ProposedSpell where
   proposal check (rank 4, e.g. `Kicker {X}` or in-window `Warp {X}`), so `announceX` resumes at
   `.afterAdditionalCost` instead of `.afterX` (CR 601.2b / 107.3a). -/
   lateChooseX : Bool := false
+  /-- Number of offspring instances announced & paid on this spell (CR 702.175a–b). -/
+  timesOffspring : Nat := 0
+  /-- All offspring instances on this spell have been announced (CR 702.175a–b). -/
+  offspringAnnounced : Bool := false
+  /-- Next offspring instance index being announced (when multiple instances exist, CR 702.175b). -/
+  offspringPendingIdx : Nat := 0
+  /-- Additional `CostSpec`s paid for announced offspring instances (CR 702.175a / 601.2f). -/
+  offspringPaidSpecs : Array CostSpec := #[]
+  /-- Colored/general mana announced for a choice additional cost (e.g. Feed the Cycle `{B}`). -/
+  additionalChoiceMana : ManaCost := ManaCost.empty
+  /-- Deferred forage additional cost announced at CR 601.2b and paid at CR 601.2h (e.g. Feed the Cycle). -/
+  needsForage : Bool := false
 deriving Inhabited, BEq
+
+/-- Exact instance identity for an Offspring ability (CR 702.175b).
+Distinguishes printed occurrences, own continuous static abilities, CR 400.7b static
+spell-keyword grants (by source permanent and per-source index), peer continuous static
+grants, and CR 400.7a active layered / one-shot next-spell grants (by effect ID and index),
+so distinct Offspring instances never share payments even when their costs are identical. -/
+inductive OffspringOrigin where
+  /-- The `idx`-th printed `.offspring` keyword on the object's base face. -/
+  | printed (idx : Nat)
+  /-- The `kwIdx`-th `.offspring` keyword from the object's own `abIdx`-th continuous static ability. -/
+  | selfStatic (abIdx : Nat) (kwIdx : Nat)
+  /-- The `idx`-th `.offspring` keyword granted by `srcId`'s `StaticPlayRule.grantKeywordToSpells` (CR 400.7b). -/
+  | staticSpellGrant (srcId : ObjectId) (idx : Nat)
+  /-- The `kwIdx`-th `.offspring` keyword granted by `srcId`'s `abIdx`-th continuous static ability. -/
+  | staticContinuousGrant (srcId : ObjectId) (abIdx : Nat) (kwIdx : Nat)
+  /-- The `idx`-th `.offspring` keyword granted by active effect `eid` (layered or next-spell, CR 400.7a). -/
+  | effectGrant (eid : EffectId) (idx : Nat)
+deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

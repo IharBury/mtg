@@ -56,7 +56,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
   if let some (altPart, condPart) := sl.splitFirstLow? " instead if " then
     if let some cond := parseInstrCondition? condPart cardName (some ctx) then
       let altRes? : Option (Instruction × TargetSpec) :=
-        if !(lower altPart).contains "target " then
+        if !(lower altPart).contains "target" then
           (parseSingleClause qp { ctx with lastActionVar? := none } altPart).map (fun (i, _, _) => (i, .none))
             |>.orElse fun _ =>
               if hsteps : 0 < steps.size then
@@ -115,7 +115,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           | _, _ => none
         let altRes? : Option (Instruction × TargetSpec) :=
           thoseTokensInstead?.orElse fun _ =>
-          if !(lower insteadBody).contains "target " then
+          if !(lower insteadBody).contains "target" then
             (parseSingleClause qp { ctx with lastActionVar? := none } insteadBody).map fun (i, _, _) => (i, .none)
           else
             (recParse insteadBody { cardName, isTrigger := opts.isTrigger }).map fun e => (e.body, e.targets)
@@ -230,7 +230,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                         | _ => pure ()
                     return found
                 else none
-              if thenSents.size == 1 && !(lower thenJoined).contains "target " then
+              if thenSents.size == 1 && !(lower thenJoined).contains "target" then
                 (parseSingleClause qp { ctx with lastActionVar? := chosenTypeVar? } thenJoined).map fun (i, _, _) => (i, .none)
               else
                 (recParse thenJoined { cardName, isTrigger := opts.isTrigger, initLastActionVar? := chosenTypeVar? }).map fun e => (e.body, e.targets)
@@ -381,12 +381,25 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 tr.mapCostSpec cost0Raw
               else cost0Raw
             | _ => cost0Raw
+        let (cost0, ctxWithCostSlots) : CostSpec × DiscourseCtx := Id.run do
+          let mut cCur := ctx
+          let mut items' : Array CostItem := #[]
+          for it in cost0.items do
+            match it with
+            | .havePlayerDraw (.target _) cnt =>
+              let pf : PlayerFilter :=
+                if (lower mayBody).contains "target opponent" then .opponent else .any
+              let (slotIdx, cNext) := cCur.pushTargetSlot { domain := .player pf }
+              cCur := cNext
+              items' := items'.push (.havePlayerDraw (.target slotIdx) cnt)
+            | other => items' := items'.push other
+          ({ cost0 with items := items' }, cCur)
         let hasSac := cost0.items.any fun | .sacrifice .. | .blight .. => true | _ => false
         let (vSac?, ctxForYes) :=
           if hasSac then
-            let (v, c) := ctx.allocVar
+            let (v, c) := ctxWithCostSlots.allocVar
             (some v, c)
-          else (none, ctx)
+          else (none, ctxWithCostSlots)
         let ctxForYes1 := match mayBoundX? with | some xv => { ctxForYes with boundX? := some xv } | none => ctxForYes
         -- Multi-sentence library inspection inside `"you may pay <cost>. If you do, look at / reveal ..."` (`Trail of Crumbs`)
         if fLow.startsWith "look at " || fLow.startsWith "reveal " then
@@ -418,6 +431,12 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 (s2Low.contains "don't untap" || s2Low.contains "doesn't untap") then
               if let some (fInstr, _, ctx2) := parseSingleClause qp ctxBase s2 then
                 onYesFinal := flattenInstrSeq #[onYes, fInstr]; ctxNext := ctx2; extraConsumed := 1
+            else if s2Low == "you may choose new targets for the copy" || s2Low == "you may choose new targets for the copies" then
+              match onYes with
+              | .stack (.copyStackObject obj cnt _ copier? ch1 nonLeg em ft gk) =>
+                onYesFinal := .stack (.copyStackObject obj cnt true copier? ch1 nonLeg em ft gk)
+                extraConsumed := 1
+              | _ => pure ()
           let (v?, ctxA) := if bYes then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
           return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYesFinal onNo maxTimes), idx := idx + 2 + extraConsumed }
     if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then

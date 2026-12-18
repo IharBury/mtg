@@ -29,18 +29,24 @@ def hasUniqueManaPayment (g : Game) : Bool :=
     else if !g.tapPreservesPostManaCosts p prop #[] then false
     else
       let canConvokeOrImprovise : Bool :=
-        prop.kind == .spell && prop.cost.includesManaPayment &&
-          match g.findObject? prop.spellId with
-          | none => false
-          | some spell =>
-            let hasConvoke := KeywordAbility.hasConvoke (g.currentKeywords spell)
-            let hasImprovise := g.spellHasImprovise (g.baseCard spell) p (spellObj? := some spell)
-            (hasConvoke || hasImprovise) &&
-              (g.permanentsOf p).any (fun o =>
-                !o.status.tapped && !prop.teamworkCreatures.contains o.id &&
-                  ((hasConvoke && g.isCreature o &&
-                      (prop.cost.convokePayOne (g.colors o)).isSome) ||
-                    (hasImprovise && g.isArtifact o && prop.cost.genericCount > 0)))
+        prop.cost.includesManaPayment &&
+          if prop.kind == .activatedAbility && prop.activation.any (·.convokeCreatures) then
+            (g.permanentsOf p).any (fun o =>
+              !o.status.tapped && g.isCreature o &&
+                (prop.cost.convokePayOne (ColorSet.ofList Color.all)).isSome)
+          else
+            prop.kind == .spell &&
+              match g.findObject? prop.spellId with
+              | none => false
+              | some spell =>
+                let hasConvoke := KeywordAbility.hasConvoke (g.currentKeywords spell)
+                let hasImprovise := g.spellHasImprovise (g.baseCard spell) p (spellObj? := some spell)
+                (hasConvoke || hasImprovise) &&
+                  (g.permanentsOf p).any (fun o =>
+                    !o.status.tapped && !prop.teamworkCreatures.contains o.id &&
+                      ((hasConvoke && g.isCreature o &&
+                          (prop.cost.convokePayOne (g.colors o)).isSome) ||
+                        (hasImprovise && g.isArtifact o && prop.cost.genericCount > 0)))
       if canConvokeOrImprovise then false
       else
         let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}

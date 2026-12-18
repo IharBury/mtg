@@ -345,6 +345,14 @@ private structure GrantPlayPeelState where
       if let some ac := parseCostSpec costStr then
         st := { st with spec := { st.spec with altCost? := some ac } }; s := b
 
+  -- Peel `"by discarding <cost> rather than paying its/their mana cost(s)"` (`The Infamous Cruelclaw`)
+  if let some (b, discTail) := splitFirstUnquotedCI? s " by discarding " then
+    if let some costStr := (dropSuffixCI? discTail " rather than paying their mana costs").orElse
+        (fun _ => (dropSuffixCI? discTail " rather than paying its mana cost").orElse
+          (fun _ => dropSuffixCI? discTail " rather than paying their mana cost")) then
+      if let some ac := parseCostSpec ("discard " ++ costStr) then
+        st := { st with spec := { st.spec with altCost? := some ac } }; s := b
+
   -- Peel trailing `" if that spell's/its mana value is equal to or less than <V>"` (`Commander Spock`)
   -- or `" if <cond>"` (`Flameshape`: `"you may play them if you control a Wizard"`)
   if let some (b, cStr) := splitLastUnquotedCI? s " if " then

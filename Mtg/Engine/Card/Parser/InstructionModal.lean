@@ -273,6 +273,41 @@ def tryParseTieredEffect? (raw : String) (opts : EffectParseOpts)
     }
   }
 
+/-- Parse CR 700.2i pawprint `{P}` modal spells (`"Choose up to five {P} worth of modes.
+You may choose the same mode more than once.\n{P} — ...\n{P}{P} — ...\n{P}{P}{P} — ..."`). -/
+def tryParsePawprintEffect? (raw : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
+  let lines := raw.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+  let first :: rest := lines | return none
+  if rest.isEmpty || !rest.all (·.startsWith "{P}") then return none
+  let fLow := lower first
+  let some (_, afterUpTo) := splitFirstCI? fLow "choose up to " | return none
+  let some (nStr, _) := splitFirstCI? afterUpTo " {p} worth of modes" | return none
+  let some budget := parseNatWord? nStr.trimAscii.copy | return none
+  let allowRepeat := fLow.contains "you may choose the same mode more than once"
+  let mut modes : Array Effect := #[]
+  let mut modePawprints : Array Nat := #[]
+  for line in rest do
+    let some (pipsStr, modeStr) := splitFirstCI? line "—" | return none
+    let pipsClean := pipsStr.trimAscii.copy
+    let cost := (pipsClean.splitOn "{P}").length - 1
+    if cost == 0 || String.join (List.replicate cost "{P}") != pipsClean then return none
+    let some mEff := recParse modeStr opts | return none
+    modes := modes.push mEff
+    modePawprints := modePawprints.push cost
+  if modes.isEmpty then return none
+  return some {
+    targets := .none
+    body := .chooseModes {
+      minModes := .const 0
+      maxModes := .const (Int.ofNat budget)
+      allowRepeat
+      pawprintBudget? := some budget
+      modePawprints
+      modes
+    }
+  }
+
 /-- Parse a CR 701.55 villainous choice clause:
 `"<who> faces a villainous choice — <mode1>, or <mode2>"`. -/
 def tryParseVillainousChoice? (cleaned : String) (opts : EffectParseOpts)

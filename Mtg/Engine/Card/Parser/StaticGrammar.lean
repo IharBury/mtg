@@ -246,15 +246,19 @@ open Mtg.Engine.OracleNorm
         match splitFirstCI? zStr " by " with
         | some (zp, byPart) =>
           match (dropSuffixCI? byPart " in addition to paying their other costs").orElse
-              (fun _ => dropSuffixCI? byPart " in addition to paying its other costs") with
+              (fun _ => (dropSuffixCI? byPart " in addition to paying its other costs").orElse
+              (fun _ => (dropSuffixCI? byPart " in addition to their other costs").orElse
+              (fun _ => dropSuffixCI? byPart " in addition to its other costs"))) with
           | some costPart0 =>
             let costPart :=
-              (dropPrefixCI? costPart0 "removing ").map ("remove " ++ ·)
-              |>.orElse (fun _ => (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·))
-              |>.orElse (fun _ => (dropPrefixCI? costPart0 "sacrificing ").map ("sacrifice " ++ ·))
-              |>.orElse (fun _ => (dropPrefixCI? costPart0 "exiling ").map ("exile " ++ ·))
-              |>.orElse (fun _ => (dropPrefixCI? costPart0 "paying ").map ("pay " ++ ·))
-              |>.getD costPart0
+              if lower costPart0 == "foraging" then "forage"
+              else
+                (dropPrefixCI? costPart0 "removing ").map ("remove " ++ ·)
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·))
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "sacrificing ").map ("sacrifice " ++ ·))
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "exiling ").map ("exile " ++ ·))
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "paying ").map ("pay " ++ ·))
+                |>.getD costPart0
             match parseCostSpec costPart with
             | some ec => (zp, some ec)
             | none => (zStr, none)

@@ -120,15 +120,29 @@ def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
     let isBfSacPick := pick.isBfSacRemoval
     let isNonBfPick := pick.isNonBfRemoval
     let cands := costPickStepCands g p picks cfg idx hidx used tappedIds
-    if cands.size < pick.count then acc
-    else
-      searchCombinations cands pick.count acc isDone fun picked curAcc =>
+    match pick with
+    | .custom .forage =>
+      let foodCands := cands.filter (fun cid => (g.findObject? cid).any (·.isOnBattlefield))
+      let gyCands := cands.filter (fun cid => (g.findObject? cid).any (!·.isOnBattlefield))
+      let stepPicked (picked : Array ObjectId) (curAcc : α) : α :=
         let nextFirst := if idx == 0 then picked else firstSlice
-        let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
-        let nextRem :=
-          if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
         searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
-          (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
+          (idx + 1) (used ++ picked) tappedIds (removedIds ++ picked) nextFirst curAcc
+      let acc1 :=
+        if foodCands.size ≥ 1 then searchCombinations foodCands 1 acc isDone stepPicked
+        else acc
+      if isDone acc1 || gyCands.size < 3 then acc1
+      else searchCombinations gyCands 3 acc1 isDone stepPicked
+    | _ =>
+      if cands.size < pick.count then acc
+      else
+        searchCombinations cands pick.count acc isDone fun picked curAcc =>
+          let nextFirst := if idx == 0 then picked else firstSlice
+          let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+          let nextRem :=
+            if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+          searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+            (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
   else
     onComplete firstSlice tappedIds removedIds acc
 termination_by picks.size - idx
@@ -160,15 +174,29 @@ def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
       let isBfSacPick := pick.isBfSacRemoval
       let isNonBfPick := pick.isNonBfRemoval
       let cands := costPickStepCands g p picks cfg idx hidx used tappedIds
-      if cands.size < pick.count then acc
-      else
-        searchCombinations cands pick.count acc isDone fun picked curAcc =>
+      match pick with
+      | .custom .forage =>
+        let foodCands := cands.filter (fun cid => (g.findObject? cid).any (·.isOnBattlefield))
+        let gyCands := cands.filter (fun cid => (g.findObject? cid).any (!·.isOnBattlefield))
+        let stepPicked (picked : Array ObjectId) (curAcc : α) : α :=
           let nextFirst := if idx == 0 then picked else firstSlice
-          let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
-          let nextRem :=
-            if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
           searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
-            (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
+            (idx + 1) (used ++ picked) tappedIds (removedIds ++ picked) nextFirst curAcc
+        let acc1 :=
+          if foodCands.size ≥ 1 then searchCombinations foodCands 1 acc isDone stepPicked
+          else acc
+        if isDone acc1 || gyCands.size < 3 then acc1
+        else searchCombinations gyCands 3 acc1 isDone stepPicked
+      | _ =>
+        if cands.size < pick.count then acc
+        else
+          searchCombinations cands pick.count acc isDone fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+            let nextRem :=
+              if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc
   else
     onComplete firstSlice tappedIds removedIds acc
 termination_by picks.size - idx

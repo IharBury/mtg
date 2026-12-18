@@ -551,13 +551,21 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
         let xformS := if mods.enterTransformed then " transformed" else ""
         s!", then return it {printDestZone ctx targets (.battlefield u)}{tapAtk}{xformS}"
-      | .atNextEndStep tap u tappedIf? =>
+      | .atNextEndStep tap u tappedIf? enterCounters =>
+        let ctrS :=
+          if enterCounters.isEmpty then ""
+          else
+            let ctrPhrases := enterCounters.toList.map fun (k, v) =>
+              match printCountInt v with
+              | some n => k.countersPhrase n
+              | none => s!"{printVal ctx v} {k.oracleName} counters"
+            s!" with {String.intercalate " and " ctrPhrases} on it"
         let tifS := match tappedIf? with
           | some p =>
             let pS := toOracleStr p { ctx with plural := false, capitalize := false }
             s!". If {indefinite pS} {pS} enters this way, it enters tapped"
           | none => ""
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""} at the beginning of the next end step{tifS}"
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{ctrS} at the beginning of the next end step{tifS}"
       | .atNextEndStepUnlessPays cs tap u =>
         s!". At the beginning of the next end step, you may pay {cs.toNotation}. If you don't, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
       | .returnThenExileAtEndStep tap u =>
@@ -688,14 +696,19 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         | none => s!"{printMoveChoice ctx targets ch} from {subj}"
       else s!"{printMoveChoice ctx targets ch} from {subj}"
     | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
-  else if ch.chooser == .controller && ch.count == .exact (.const 1) && ch.filter?.isSome &&
+  else if ch.chooser == .controller && ch.count == .exact (.const 1) &&
       ch.groupConstraint?.isNone && !ch.invertSelection && !ch.atRandom && !ch.revealFirst &&
       ch.onePerType.isEmpty && ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
-      (match objs with | .stepObjects _ => true | _ => false) then
-    let fPred := ch.filter?.getD .anyObject
+      ((ch.filter?.isSome && match objs with | .stepObjects _ => true | _ => false) ||
+       (ch.filter?.isNone && match objs with | .filter (.stepObjects _) _ => true | _ => false)) then
+    let (baseSubj, fPred) :=
+      match objs, ch.filter? with
+      | .filter base p, none => (printObjRef ctx targets base anaphor0, p)
+      | _, some p => (subj, p)
+      | _, none => (subj, .anyObject)
     let pS := toOracleStr fPred { ctx with plural := false, capitalize := false }
     let noun := if pS.endsWith " card" then pS else s!"{pS} card"
-    s!"{indefinite noun} {noun} from among {subj}"
+    s!"{indefinite noun} {noun} from among {baseSubj}"
   else if !ch.onePerType.isEmpty && !ch.invertSelection && ch.chooser == .controller &&
       ch.filter?.isNone && ch.groupConstraint?.isNone && !ch.atRandom && !ch.revealFirst &&
       ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
@@ -1126,7 +1139,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
     | _ => srcS
   let actS :=
     match spec.action with
-    | .takeMatching pred cnt dest mods rev rand sec? split? gc? attachEq? =>
+    | .takeMatching pred cnt dest mods rev rand sec? split? gc? attachEq? altDest? =>
       let revS := if rev then "reveal it and " else ""
       let randS := if rand then " at random" else ""
       let sfx := printMoveSuffix ctx targets mods
@@ -1164,11 +1177,18 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | none => ""
       let whatS := renderTakeWhat pred cnt
       let firstS :=
-        match split? with
-        | none => s!"{revS}put {whatS}{gcS} from among them{randS} {printDestZone ctx targets dest}{sfx}{attachEqS}"
-        | some (sp, sd, sm) =>
-          let spS := toOracleStr sp { ctx with capitalize := false }
-          s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
+        match altDest? with
+        | some (ac, ad, am) =>
+          let condS := toOracleStr ac { ctx with capitalize := false }
+          let altDestS := s!"{printDestZone ctx targets ad}{printMoveSuffix ctx targets am}"
+          let mainDestS := s!"{printDestZone ctx targets dest}{sfx}"
+          s!"you may reveal {whatS}{gcS} from among them. You may put it {altDestS} if {condS}. If you don't put it {altDestS}, put it {mainDestS}{attachEqS}"
+        | none =>
+          match split? with
+          | none => s!"{revS}put {whatS}{gcS} from among them{randS} {printDestZone ctx targets dest}{sfx}{attachEqS}"
+          | some (sp, sd, sm) =>
+            let spS := toOracleStr sp { ctx with capitalize := false }
+            s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
       match sec? with
       | none => firstS
       | some (p2, c2, d2, m2) =>

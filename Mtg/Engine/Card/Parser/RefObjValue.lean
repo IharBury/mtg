@@ -249,10 +249,14 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       l == "this card's power" || l == "the power of the card you exiled" then
     return some (.objectStat .power .this)
   if l == "the sacrificed creature's power" then
-    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
+    let obj := match ctx.lastActionVar? with
+      | some v => if ctx.lastActionWasSacrifice then .stepObjects v else .costPaidObjects
+      | none => .costPaidObjects
     return some (.objectStat .power obj)
   if l == "the sacrificed creature's toughness" || l == "sacrificed creature's toughness" then
-    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
+    let obj := match ctx.lastActionVar? with
+      | some v => if ctx.lastActionWasSacrifice then .stepObjects v else .costPaidObjects
+      | none => .costPaidObjects
     return some (.objectStat .toughness obj)
   if l == "those exiled cards's power" ||
       l == "the power of the chosen creature or card" ||

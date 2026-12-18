@@ -305,6 +305,9 @@ private def thisWaySuffixes : Array String := #[
   " that was put into a graveyard this way",
   " that were put into a graveyard this way",
   " put into a graveyard this way",
+  " that was put into your graveyard this way",
+  " that were put into your graveyard this way",
+  " put into your graveyard this way",
   " destroyed this way",
   " exiled this way",
   " milled this way",
@@ -673,8 +676,24 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
       l == "this card in your graveyard" || l == "this permanent from your graveyard" then
     return some (.this, ctx)
   -- Set difference (`"<A> other than <B>"`, e.g. `"Wizard token you control other than those cards"`)
+  -- When `<A>` contains `"target "` and `<B>` is `"that creature"`/`"that permanent"`, apply `.otherThan .triggerSubject`
+  -- directly to the target domain (e.g. `Pawpatch Recruit`) before pushing the target slot so `bStr` isn't captured by `<A>`.
   if let some (aStr, bStr) := sl.splitFirstLow? " other than " then
     let bLow := lower bStr
+    if (lower aStr).contains "target " && (bLow == "that creature" || bLow == "that permanent") then
+      if let some slot0 := parseTargetSlot aStr then
+        let exclRef : ObjectRef :=
+          match ctx.lastSubject? with
+          | some (.target i) => .target i
+          | some (.stepObjects v) => .stepVar v
+          | _ => .triggerSubject
+        let dom' :=
+          match slot0.domain with
+          | .object zs (.all ps) => .object zs (ObjectPred.andAll (rankObjectPreds (ps.push (.otherThan exclRef))))
+          | .object zs p => .object zs (ObjectPred.andAll (rankObjectPreds #[p, .otherThan exclRef]))
+          | other => other
+        let (idx, ctx1) := ctx.pushTargetSlot { slot0 with domain := dom' }
+        return some (.target idx, { ctx1 with lastTargetSlot? := some idx, lastSubject? := some (.target idx) })
     if bLow == "those cards" || bLow == "it" || bLow == "them" || bLow == "that token" || bLow == "that creature" ||
         bLow.startsWith "the objects from step " then
       let aCtx :=

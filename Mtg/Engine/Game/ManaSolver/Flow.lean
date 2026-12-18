@@ -721,7 +721,32 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
-  g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
+  let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
+  if g.canPayFromSources pool cost sources spend (prop? := prop?) then true
+  else if !isTurnFaceUp && ab.convokeCreatures then
+    let srcIds := sources.map (·.1.id)
+    let tapCands := (g.permanentsOf p).filter fun perm =>
+      !perm.status.tapped && g.isCreature perm &&
+        !excludeIds.contains perm.id &&
+        !(ab.cost.tap && perm.id == o.id)
+    let freeCands := tapCands.filter fun perm => !srcIds.contains perm.id
+    let dorkCands := tapCands.filter fun perm => srcIds.contains perm.id
+    let allColors := ColorSet.ofList Color.all
+    let c0 := freeCands.foldl (fun c _ => (c.convokePayOne allColors).getD c) cost
+    if g.canPayFromSources pool c0 sources spend (prop? := prop?) then true
+    else
+      let rec tryDorks (rem : List GameObject) (curCost : ManaCost)
+          (curSrcs : List (GameObject × Array ManaType)) : Bool :=
+        match rem with
+        | [] => false
+        | d :: rest =>
+          match curCost.convokePayOne allColors with
+          | none => false
+          | some c' =>
+            let s' := curSrcs.filter (fun (src, _) => src.id != d.id)
+            g.canPayFromSources pool c' s' spend (prop? := prop?) || tryDorks rest c' s'
+      tryDorks dorkCands.toList c0 sources
+  else false
 
 /-- Whether `p` can pay Room unlock cost `cost` from their current mana pool plus
 plain tap mana sources (CR 106.1,6 / 116.2m / 709.5). -/

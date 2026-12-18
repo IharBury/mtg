@@ -303,8 +303,12 @@ structure ModalSpec where
   randomUnless? : Option Condition := none
   /-- True when the mode(s) are always chosen at random (CR 700.2, e.g. Summon: Magus Sisters, Umaro). -/
   atRandom : Bool := false
-  /-- Per-mode additional costs for Spree spells (CR 702.172a; empty for non-Spree modal effects). -/
+  /-- Per-mode additional costs for Spree / Tiered spells (CR 702.172a / 702.183a; empty otherwise). -/
   modeCosts : Array CostSpec := #[]
+  /-- CR 700.2i pawprint `{P}` budget (`some 5` on Season spells; `none` for non-pawprint modal spells). -/
+  pawprintBudget? : Option Nat := none
+  /-- CR 700.2i per-mode pawprint `{P}` weights parallel to `modes` (empty for non-pawprint modal spells). -/
+  modePawprints : Array Nat := #[]
   /-- True when the controller may choose zero modes instead of `minModes..maxModes` (e.g. Shadrix Silverquill: "you may choose two"). -/
   optional : Bool := false
   /-- True when each chosen mode must target a different player/object (e.g. Shadrix Silverquill: "Each mode must target a different player"). -/
@@ -383,6 +387,9 @@ structure ActivatedAbility where
   xCantBeZero : Bool := false
   /-- True when this activated ability can't be copied (e.g. Gogo, Master of Mimicry). -/
   cantBeCopied : Bool := false
+  /-- True when untapped creatures you control may be tapped to pay `{1}` each of this ability's
+  activation mana cost (e.g. Heirloom Epic). -/
+  convokeCreatures : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/

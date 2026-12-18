@@ -871,13 +871,50 @@ private theorem searchDisjointPicksGo_preserves {α : Type} (g : Game) (p : Play
         · exact hacc
       · dsimp only
         split
-        · exact hacc
-        · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
-          intro picked curAcc _ hsub _ hcur
-          exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
-            honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
-            (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
-            hcur
+        · rename_i hforage
+          have hstep : ∀ (picked : Array ObjectId) (curAcc : α),
+              (∀ x ∈ picked, x ∈ costPickStepCands g p picks cfg idx hidx used tappedIds) →
+              P curAcc →
+              P (searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) tappedIds (removedIds ++ picked)
+                (if idx == 0 then picked else firstSlice) curAcc) := by
+            intro picked curAcc hsub hcur
+            have hinv' := disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub
+            simp only [hforage, CostPick.isTapPick, CostPick.isBfSacRemoval, CostPick.isNonBfRemoval,
+              Bool.false_eq_true, ↓reduceIte] at hinv'
+            exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+              honComplete (idx + 1) (used ++ picked) tappedIds (removedIds ++ picked)
+              (if idx == 0 then picked else firstSlice) curAcc hinv' hcur
+          have hgy : ∀ a, P a →
+              P (if isDone a || (Array.filter (fun cid => (g.findObject? cid).any (!·.isOnBattlefield))
+                  (costPickStepCands g p picks cfg idx hidx used tappedIds)).size < 3 then a
+                else searchCombinations
+                  (Array.filter (fun cid => (g.findObject? cid).any (!·.isOnBattlefield))
+                    (costPickStepCands g p picks cfg idx hidx used tappedIds))
+                  3 a isDone (fun picked curAcc =>
+                    searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                      (idx + 1) (used ++ picked) tappedIds (removedIds ++ picked)
+                      (if idx == 0 then picked else firstSlice) curAcc)) := by
+            intro a ha
+            split
+            · exact ha
+            · apply searchCombinations_size_and_subset _ _ a isDone _ P ha
+              intro picked curAcc _ hsub _ hcur
+              exact hstep picked curAcc (fun x hx => (Array.mem_filter.mp (hsub x hx)).1) hcur
+          apply hgy
+          split
+          · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
+            intro picked curAcc _ hsub _ hcur
+            exact hstep picked curAcc (fun x hx => (Array.mem_filter.mp (hsub x hx)).1) hcur
+          · exact hacc
+        · split
+          · exact hacc
+          · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
+            intro picked curAcc _ hsub _ hcur
+            exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+              honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
+              (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
+              hcur
     · exact honComplete firstSlice tappedIds removedIds acc
         hinv.2.2.2.2.2.2 hinv.2.2.2.1 hinv.2.2.2.2.1 hinv.2.2.2.2.2.1 hacc
 termination_by picks.size - idx

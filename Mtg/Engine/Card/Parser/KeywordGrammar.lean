@@ -179,6 +179,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("sneak", KeywordAbility.sneak),
       ("beam me up", KeywordAbility.beamMeUp),
       ("squad", KeywordAbility.squad),
+      ("offspring", KeywordAbility.offspring),
       ("multikicker", KeywordAbility.multikicker),
       ("replicate", KeywordAbility.replicate),
       ("evoke", KeywordAbility.evoke),

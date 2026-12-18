@@ -2009,7 +2009,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
     let hasQuotedKw := ks.any fun
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let kwText :=
       if hasQuotedKw then renderKeywordsAndWards ks
@@ -2258,6 +2258,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       match rule with
       | .play (.lookAtTopOfLibrary ..) => true
       | .play (.mayPlayFrom (payLifeInsteadOfMana := true) ..) => true
+      | .play (.mayPlayFrom (extraCost? := some _) ..) => true
       | .combat (.attacksEachCombatIfAble _ _ _ (some _)) => true
       | .combat (.attackTax ..) => true
       | .costMod _ (.increaseGeneric _) _ => true
@@ -2353,6 +2354,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"when {clauseS} this turn{interS}, {effS}"
     else if spec.duration == .untilEndOfTurn then
       s!"until end of turn, {patS}{interS}, {effS}"
+    else if spec.duration == .untilEndOfNextTurnOf .you then
+      s!"until the end of your next turn, {patS}{interS}, {effS}"
     else if durS.isEmpty then s!"{patS}{interS}, {effS}"
     else s!"{patS} {durS}{interS}, {effS}"
   let fullBase := if choosePfx.isEmpty then base else s!"{choosePfx}{capitalizeAscii base}"
@@ -2542,6 +2545,17 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       let parts : List String := Id.run do
         let mut out : List String := []
         let mut seen := anaphor0
+        if let some (Instruction.ifCond cond t .noop) := steps[0]? then
+          let isCastPred := match cond with
+            | .castPred _ => true
+            | _ => false
+          if isCastPred then
+            for sIdx in instrMentionedSlots t do
+              if !seen.contains sIdx then
+                if let some sl := targets.slots[sIdx]? then
+                  if sl.onlyIf?.isNone then
+                    out := out ++ [s!"choose {printSlotRef targets sIdx "target creature"}"]
+                    seen := mergeSlots seen #[sIdx]
         for st in steps do
           let s := recPrint { ctx with capitalize := false } targets st seen
           if !s.isEmpty then out := out ++ [s]
@@ -2680,9 +2694,31 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           let seenAfterT := mergeSlots anaphorAfterCond (instrMentionedSlots t)
           let eS := renderScoped targets e seenAfterT
           s!"if {condS}, {tS}. Otherwise, {eS}"
+      | .cmp .ge (.playerMetric .lifeLostThisTurn (.target i)) (.const 1),
+        .moveZone (.inZones (.handOf (.target i1)) (.all #[.not (.hasType .land), .isKind .card])) .graveyard .discard
+          { choice? := some { chooser := .player .you, count := .exact (.const 1), revealFirst := true, .. }, .. },
+        .moveZone (.inZones (.handOf (.target i2)) .anyObject) .graveyard .discard
+          { choice? := some { chooser := .player (.target i3), count := .exact (.const 1), .. }, .. } =>
+        if i == i1 && i == i2 && i == i3 && !anaphor0.contains i then
+          s!"choose {printSlotRef targets i "target opponent"}. If they lost life this turn, they reveal their hand, you choose a nonland card from it, and they discard that card. Otherwise, they discard a card"
+        else
+          let tS := renderScoped tTargets t anaphorAfterCond
+          let seenAfterT := mergeSlots anaphorAfterCond (instrMentionedSlots t)
+          let eS := renderScoped targets e seenAfterT
+          s!"if {condS}, {tS}. Otherwise, {eS}"
       | _, _, .noop =>
-        let tS := renderScoped tTargets t anaphorAfterCond
-        s!"if {condS}, {tS}"
+        let leadSlot? : Option Nat :=
+          if condS.contains "target's power" || condS.contains "target's toughness" then
+            (condMentionedSlots cond).find? (fun sIdx => !anaphor0.contains sIdx && (targets.slots[sIdx]?).isSome)
+          else none
+        match leadSlot? with
+        | some sIdx =>
+          let seenCh := mergeSlots anaphorAfterCond #[sIdx]
+          let tS := renderScoped tTargets t seenCh
+          s!"choose {printSlotRef targets sIdx "target creature"}. If {condS}, {tS}"
+        | none =>
+          let tS := renderScoped tTargets t anaphorAfterCond
+          s!"if {condS}, {tS}"
       | _, _, _ =>
         match cond with
         | .castPred _ =>
@@ -2765,6 +2801,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       let costPhrase :=
         match cs.items.toList with
         | [.mana _] => s!"pay {cs.toInlinePhrase}"
+        | [.havePlayerDraw (.target i) cnt] =>
+          let pS := if anaphEff.contains i then "that player" else printSlotRef targets i "target opponent"
+          let cS := match printCountInt cnt with | some n => cardPhrase n | none => s!"{printVal ctx cnt} cards"
+          s!"have {pS} draw {cS}"
         | _ =>
           let s := cs.toInlinePhrase
           if s.startsWith "{" then s!"pay {s}" else s
@@ -3192,16 +3232,46 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       else recPrint { ctx with capitalize := false } targets body anaphor0
     | .eachPlayer _, .seq _ =>
       printScopedSemiCore h ctx targets body anaphor0
+    | .eachPlayer pf false, .unlessPays (.stepPlayers v1) cost (.life (.lose (.stepPlayers v2) amt)) =>
+      if v == v1 && v == v2 then
+        let whoS :=
+          if pf == .opponent then "each opponent"
+          else if pf == .any then "each player"
+          else s!"each {toOracleStr pf { ctx with capitalize := false }}"
+        let cStr := cost.toInlinePhrase
+        let conjThird (seg : String) : String :=
+          let t := lowerFirstAscii seg.trimAscii.copy
+          let verbs : List (String × String) := [
+            ("sacrifice ", "sacrifices "), ("discard ", "discards "), ("pay ", "pays "),
+            ("exile ", "exiles "), ("tap ", "taps "), ("return ", "returns "),
+            ("remove ", "removes "), ("mill ", "mills ")
+          ]
+          match verbs.find? (fun (a, _) => t.startsWith a) with
+          | some (a, b) => b ++ (t.drop a.length).copy
+          | none => s!"pays {t}"
+        let lowC := lowerFirstAscii cStr
+        let payS :=
+          if cStr.startsWith "{" then s!"pays {cStr}"
+          else if lowC.startsWith "pay " then s!"pays {(lowC.drop 4).copy}"
+          else String.intercalate " or " ((lowC.splitOn " or ").map fun (orSeg : String) =>
+            String.intercalate ", " ((orSeg.splitOn ", ").map conjThird))
+        s!"{whoS} loses {printVal ctx amt} life unless that player {payS}"
+      else recPrint { ctx with capitalize := false } targets body anaphor0
     | _, _ =>
       recPrint { ctx with capitalize := false } targets body anaphor0
-  match iter with
-  | .repeatTimes (.const n) =>
+  match iter, body with
+  | .eachPlayer _ false, .unlessPays (.stepPlayers v1) _ (.life (.lose (.stepPlayers v2) _)) =>
+    if v == v1 && v == v2 then applyCap ctx bodyS
+    else applyCap ctx s!"{pref}, {bodyS}"
+  | .repeatTimes (.counterCount (some k) obj), _ =>
+    applyCap ctx s!"for each {k.oracleName} counter on {printObjRef ctx targets obj anaphor0}, {bodyS}"
+  | .repeatTimes (.const n), _ =>
     if n >= 2 then
       let more := n.toNat - 1
       let moreS := if more == 1 then "once" else s!"{englishNumber more} more times"
       applyCap ctx s!"{bodyS}. Repeat this process {moreS}"
     else applyCap ctx s!"{pref}, {bodyS}"
-  | _ => applyCap ctx s!"{pref}, {bodyS}"
+  | _, _ => applyCap ctx s!"{pref}, {bodyS}"
 
 partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec) (i : Instruction)
     (anaphor0 : Array Nat := #[]) : String :=
@@ -3516,7 +3586,20 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
               s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast (List.cons_ne_nil _ _)}"
           s!"{uS} unless {payerS} {joined}"
         else
+          let uS := recPrint { ctx with capitalize := false } targets ifUnpaid anaphor0
+          let seenAfterU := mergeSlots anaphor0 (instrMentionedSlots ifUnpaid)
+          let payerS' := printPlayerRef ctx targets payer seenAfterU
           let cStr := cost.toInlinePhrase
+          let conjThird (seg : String) : String :=
+            let t := lowerFirstAscii seg.trimAscii.copy
+            let verbs : List (String × String) := [
+              ("sacrifice ", "sacrifices "), ("discard ", "discards "), ("pay ", "pays "),
+              ("exile ", "exiles "), ("tap ", "taps "), ("return ", "returns "),
+              ("remove ", "removes "), ("mill ", "mills ")
+            ]
+            match verbs.find? (fun (a, _) => t.startsWith a) with
+            | some (a, b) => b ++ (t.drop a.length).copy
+            | none => s!"pays {t}"
           let payS :=
             match cost.items.toList with
             | [.sacrifice (.count (.const 1)) (.filter (.sameAs (.target _)))] =>
@@ -3528,8 +3611,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
               else
                 let lowC := lowerFirstAscii cStr
                 if lowC.startsWith "pay " then s!"pays {(lowC.drop 4).copy}"
+                else if lowC.contains " or " || lowC.startsWith "sacrifice " || lowC.startsWith "discard " ||
+                    lowC.startsWith "exile " || lowC.startsWith "tap " || lowC.startsWith "return " ||
+                    lowC.startsWith "remove " || lowC.startsWith "mill " then
+                  String.intercalate " or " ((lowC.splitOn " or ").map fun (orSeg : String) =>
+                    String.intercalate ", " ((orSeg.splitOn ", ").map conjThird))
                 else s!"pays {cost.toNotation}"
-          s!"{uS} unless {payerS} {payS}"
+          s!"{uS} unless {payerS'} {payS}"
       applyCap ctx base
   | .chooseModes spec =>
     if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 then
@@ -3559,19 +3647,30 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           let m1 := recPrint { ctx with capitalize := false } (spec.modes[1]'(by omega)).targets (spec.modes[1]'(by omega)).body anaphor0
           applyCap ctx s!"{m0} or {m1}"
     else
-      let header0 := ModalSpec.modalHeader ctx spec
-      let header :=
-        match spec.alwaysEffect? with
-        | some ae =>
-          let aeS := recPrint { ctx with capitalize := false } targets ae anaphor0
-          if header0.endsWith " —" then s!"{(header0.dropEnd 2).copy} and {aeS} —"
-          else s!"{header0} and {aeS}"
-        | none => header0
-      let modeLines := spec.modes.toList.map fun m =>
-        let txt := recPrint { ctx with capitalize := true } m.targets m.body #[]
-        let txt := if txt.endsWith "." then txt else s!"{txt}."
-        s!"• {txt}"
-      String.intercalate " " (header :: modeLines)
+      match spec.pawprintBudget? with
+      | some budget =>
+        let header := s!"Choose up to {englishNumber budget} \{P} worth of modes. You may choose the same mode more than once."
+        let modeLines := spec.modes.toList.zipIdx.map fun (m, idx) =>
+          let cost := spec.modePawprints[idx]?.getD 1
+          let pips := String.join (List.replicate cost "{P}")
+          let txt := recPrint { ctx with capitalize := true } m.targets m.body #[]
+          let txt := if txt.endsWith "." then txt else s!"{txt}."
+          s!"{pips} — {txt}"
+        String.intercalate "\n" (header :: modeLines)
+      | none =>
+        let header0 := ModalSpec.modalHeader ctx spec
+        let header :=
+          match spec.alwaysEffect? with
+          | some ae =>
+            let aeS := recPrint { ctx with capitalize := false } targets ae anaphor0
+            if header0.endsWith " —" then s!"{(header0.dropEnd 2).copy} and {aeS} —"
+            else s!"{header0} and {aeS}"
+          | none => header0
+        let modeLines := spec.modes.toList.map fun m =>
+          let txt := recPrint { ctx with capitalize := true } m.targets m.body #[]
+          let txt := if txt.endsWith "." then txt else s!"{txt}."
+          s!"• {txt}"
+        String.intercalate " " (header :: modeLines)
   | .forEach iter v body =>
     printForEachCore h recPrint ctx targets iter v body anaphor0
   | .repeatWhile cond vLoop step optional =>

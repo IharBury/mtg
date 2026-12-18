@@ -336,7 +336,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               | .endStepGraveReturn _ _ | .atNextStep .end _ =>
                 let obj? : Option GameObject :=
                   match dt.kind with
-                  | .endStepReturn oid _ _ _ | .endStepReturnUnlessPays oid _ _ _
+                  | .endStepReturn oid _ _ _ _ | .endStepReturnUnlessPays oid _ _ _
                   | .endStepExile oid | .warpExile oid | .dashReturnToHand oid | .endStepDestroy oid | .endStepSacrifice oid
                   | .endStepSacrificeUnless oid _
                   | .endStepGraveReturn oid _ => post.findObject? oid

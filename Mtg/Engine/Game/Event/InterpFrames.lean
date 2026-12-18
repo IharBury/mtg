@@ -146,6 +146,7 @@ inductive PostStep where
   | finishExileUntilNextEndStep (controller : PlayerId) (fromId : ObjectId) (cause : EventCause)
       (tapped : Bool := false) (underController : Option PlayerId := none)
       (tappedIfPred? : Option ObjectPred := none)
+      (enterCounters : Array (CounterKind × Nat) := #[])
   | finishExileUntilNextEndStepUnlessPays (controller : PlayerId) (fromId : ObjectId) (cost : CostSpec)
       (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
   | logGiftTreasureGiven (recipient : PlayerId)

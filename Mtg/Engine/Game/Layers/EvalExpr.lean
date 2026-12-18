@@ -131,6 +131,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && (prop.chosenAltCast == some .webSlinging || prop.webSlingingAnnounced)
          | none => false)
+  | .offspringPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.timesOffspring st.events oid > 0 ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.timesOffspring > 0
+         | none => false)
   | .wasForetold ref =>
     (resolveRefViewsWith ops g env ref).any fun v =>
       match v.id? with
@@ -457,14 +463,32 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
             (anyPlayer || pids.contains after.owner) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki after) pred
         | _ => false
-    | .cardLeftGraveyard pred =>
-      anyEventOnTurn fun i e =>
-        match e.change with
-        | .rules (.zone (.moved before _ (.graveyard gyOwner) toZ ..)) =>
-          toZ != .graveyard gyOwner && !before.token && !before.isCopy &&
-            (anyPlayer || pids.contains gyOwner) &&
-            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
-        | _ => false
+    | .cardLeftGraveyard pred minCount =>
+      let need := max 1 minCount
+      if need <= 1 then
+        anyEventOnTurn fun i e =>
+          match e.change with
+          | .rules (.zone (.moved before _ (.graveyard gyOwner) toZ ..)) =>
+            toZ != .graveyard gyOwner && !before.token && !before.isCopy &&
+              (anyPlayer || pids.contains gyOwner) &&
+              evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
+          | _ => false
+      else
+        let hi' := min hi st.events.size
+        let cnt : Nat := Id.run do
+          let mut n := 0
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == targetTurn then
+              match e.change with
+              | .rules (.zone (.moved before _ (.graveyard gyOwner) toZ ..)) =>
+                if toZ != .graveyard gyOwner && !before.token && !before.isCopy &&
+                    (anyPlayer || pids.contains gyOwner) &&
+                    evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred then
+                  n := n + 1
+              | _ => pure ()
+          return n
+        cnt >= need
     | .putCounter pred =>
       anyEventOnTurn fun i e =>
         e.countersPutInEvent.any fun (obj, _, n, actor) =>

@@ -121,7 +121,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .entersBackFaceUp oid => .entersBackFaceUp (oid.map ro)
   | .asEntersAttachAura oid hid => .asEntersAttachAura (ro oid) (ro hid)
   | .entersWithExtraCounters oid k a => .entersWithExtraCounters (oid.map ro) k a
-  | .modifyCountersPut oid k a m sc? bp? eo => .modifyCountersPut (oid.map ro) k a m sc? bp? eo
+  | .modifyCountersPut oid k a m sc? bp? eo ip => .modifyCountersPut (oid.map ro) k a m sc? bp? eo ip
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
   | .reboundExile oid p => .reboundExile (ro oid) p
   | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
@@ -259,7 +259,7 @@ def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
 
 def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
     DelayedTriggerKind → DelayedTriggerKind
-  | .endStepReturn oid t u p => .endStepReturn (ro oid) t u p
+  | .endStepReturn oid t u p ecs => .endStepReturn (ro oid) t u p ecs
   | .endStepReturnUnlessPays oid cs t u => .endStepReturnUnlessPays (ro oid) cs t u
   | .endStepExile oid => .endStepExile (ro oid)
   | .endStepDestroy oid => .endStepDestroy (ro oid)

@@ -110,6 +110,8 @@ inductive CounterKind where
   | nest
   | slumber
   | coin
+  | flood
+  | supply
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -212,6 +214,8 @@ def oracleName : CounterKind → String
   | .nest => "nest"
   | .slumber => "slumber"
   | .coin => "coin"
+  | .flood => "flood"
+  | .supply => "supply"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -220,7 +224,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation, .feeding, .bait, .divinity, .fellowship, .incubation, .revival, .stash, .wish, .minusTwoMinusOne, .level, .soot, .primeval, .basePowerFour, .baseToughnessFour, .milk, .release, .possession, .rev, .nest, .slumber, .coin
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation, .feeding, .bait, .divinity, .fellowship, .incubation, .revival, .stash, .wish, .minusTwoMinusOne, .level, .soot, .primeval, .basePowerFour, .baseToughnessFour, .milk, .release, .possession, .rev, .nest, .slumber, .coin, .flood, .supply
 ]
 
 private def words (s : String) : List String :=

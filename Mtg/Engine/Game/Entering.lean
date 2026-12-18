@@ -69,7 +69,11 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
             let origTs := g.effectTimestamp eid pos
             g.createEffect
               (.layered (.objects #[spell.id])
-                (.abilities { keywords := #[kw], timestampOverride? := some origTs } .none)
+                (.abilities {
+                  keywords := #[kw]
+                  timestampOverride? := some origTs
+                  sourceEffectId? := some eid
+                } .none)
                 effDur)
               (cause := some (.gameRule .spellCast))
           else g

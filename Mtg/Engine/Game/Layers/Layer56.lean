@@ -35,6 +35,11 @@ def retainsPrintedAbilities (g : Game) (o : GameObject) : Bool :=
 def currentKeywords (g : Game) (o : GameObject) : Array KeywordAbility :=
   (evalLayer6Aux g false .keywords 2 o).kw
 
+/-- Surviving `(OffspringOrigin, CostSpec)` instances on `o` after Layer 6 evaluation
+(CR 702.175b). -/
+def currentOffspringInstances (g : Game) (o : GameObject) : Array (OffspringOrigin × CostSpec) :=
+  (evalLayer6Aux g false .keywords 2 o).offspringInstances
+
 @[inline] def effectiveKeywords (g : Game) (o : GameObject) : Array KeywordAbility :=
   g.currentKeywords o
 

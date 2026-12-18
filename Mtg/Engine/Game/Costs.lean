@@ -157,6 +157,12 @@ def foldSelfSpellCostMods (g : Game) (selfEnv : EvalEnv)
         | .reduceGeneric amt | .reduceGenericMin amt _ =>
           if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds) else (inc, red, mreds)
         | .reduceMana mc => (inc, red, mreds.push mc)
+        | .reduceColorOrGeneric col amt =>
+          if !amt.mentionsTarget then
+            let n := (EvalExpr.evalValue g selfEnv amt).toNat
+            if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) })
+            else (inc, red, mreds)
+          else (inc, red, mreds)
         | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
       else (inc, red, mreds)
     | _ => (inc, red, mreds)) (0, 0, (#[] : Array ManaCost))
@@ -224,6 +230,12 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
               if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds, omni)
               else (inc, red, mreds, omni)
             | .reduceMana mc => (inc, red, mreds.push mc, omni)
+            | .reduceColorOrGeneric col amt =>
+              if !amt.mentionsTarget then
+                let n := (EvalExpr.evalValue g env amt).toNat
+                if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, omni)
+                else (inc, red, mreds, omni)
+              else (inc, red, mreds, omni)
             | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, omni)
           else (inc, red, mreds, omni)
         | _ =>
@@ -415,6 +427,10 @@ def unlockDoorCostMods (g : Game) (p : PlayerId) : Nat × Nat × Array ManaCost 
             | .reduceGeneric amt | .reduceGenericMin amt _ =>
               (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds)
             | .reduceMana mc => (inc, red, mreds.push mc)
+            | .reduceColorOrGeneric col amt =>
+              let n := (EvalExpr.evalValue g env amt).toNat
+              if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) })
+              else (inc, red, mreds)
             | _ => (inc, red, mreds)
           else (inc, red, mreds)
         | _ => (inc, red, mreds)) (inc, red, mreds)) (0, 0, #[])

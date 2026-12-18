@@ -710,6 +710,12 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
         if let some (cnt2, w2) := parseDiscardPhrase? rhs then
           return some (CostSpec.ofItems #[.discard cnt1 w1, .discard cnt2 w2])
 
+  if let some rest := dropPrefixCI? s "pay " then
+    if let some (lhs, rhs) := splitFirstCI? rest " and " then
+      if let some c1 := parseCostItem ("pay " ++ lhs) then
+        if let some c2 := parseCostItem ("pay " ++ rhs) then
+          return some (CostSpec.ofItems #[c1, c2])
+
   let parts := (s.splitOn ",").map (fun p => p.trimAscii.copy) |>.filter (!·.isEmpty)
   if parts.length ≥ 2 then
     let mut items : Array CostItem := #[]

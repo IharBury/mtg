@@ -1394,7 +1394,8 @@ frames—independent of the combat damage amount and reading only `ctx` and `g.s
 theorem execPlayer_poisonous_living (g : Game) (ctx : InterpCtx) (d : PlayerId) (n : Nat)
     (hn : n > 0)
     (heval : EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d])
-    (hlive : g.stillInGame d = true) :
+    (hlive : g.stillInGame d = true)
+    (hmod : g.modifyPlayerCountersToPut d .poison n (some ctx.controller) (interpCause g ctx) = n) :
     execPlayer g ctx
       (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat n))) =
       let cause := interpCause g ctx
@@ -1413,9 +1414,8 @@ theorem execPlayer_poisonous_living (g : Game) (ctx : InterpCtx) (d : PlayerId) 
     simp [hlive]
   rw [hfilt]
   rw [← Array.foldl_toList]
-  have hemp : (#[d] : Array PlayerId).isEmpty = false := rfl
-  simp only [List.foldl_cons, List.foldl_nil, Array.size_singleton,
-    Nat.mul_one, hemp, Bool.not_false]
+  simp only [List.foldl_cons, List.foldl_nil, hmod, hne0, Bool.false_eq_true, ↓reduceIte,
+    Nat.zero_add, decide_eq_true_eq.mpr hn]
 
 /-- CR 702.70a: Under the live-player filter (`g.stillInGame`), resolving `Poisonous n` (`n > 0`)
 when the damaged player `d` has already lost or left the game (`g.stillInGame d = false`) records

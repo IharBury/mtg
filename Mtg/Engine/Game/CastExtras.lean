@@ -89,7 +89,17 @@ def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none
 
 /-- Give the promised gift to `to` before an instant or sorcery's other effects (CR 702.174d–j;
 702.174j is the instant/sorcery spell ability, 702.174d–i define the six gift kinds). -/
-def givePromisedGift (g : Game) (to : PlayerId) (kind : GiftKind := .treasure) : Game :=
+def givePromisedGift (g : Game) (to : PlayerId) (kind : GiftKind := .treasure)
+    (giver? : Option PlayerId := none) : Game :=
+  -- CR 702.174c / Ruling 9412: record `gaveGift` upon spell resolution even if the
+  -- chosen opponent has already left the game (CR 800.4) so "whenever you give a gift"
+  -- still triggers while the gift effect itself no-ops.
+  let g :=
+    match giver? with
+    | some giver =>
+      g.record (GameEvent.gaveGift g.turnNumber giver to
+        (cause := some (g.resolvingOrRuleCause giver)))
+    | none => g
   if !g.stillInGame to then g
   else
     match kind with
@@ -1070,18 +1080,20 @@ def pickTeamworkCreatures (g : Game) (p : PlayerId) (need : Nat) : Array ObjectI
 to `.exile` completes. -/
 def finishExileUntilNextEndStep (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
     (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
-    (tappedIfPred? : Option ObjectPred := none) : Game :=
+    (tappedIfPred? : Option ObjectPred := none)
+    (enterCounters : Array (CounterKind × Nat) := #[]) : Game :=
   (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let g := g.registerDelayedTrigger
       { controller := ctrl, source := some moved
-        kind := .endStepReturn moved.id tapped underController tappedIfPred?, cause }
+        kind := .endStepReturn moved.id tapped underController tappedIfPred? enterCounters, cause }
     g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step") g
 
 /-- Exile `o` and return it at the beginning of the next end step. -/
 def exileUntilNextEndStep (g : Game) (o : GameObject)
     (cause : Option EventCause := none) (tapped : Bool := false)
     (underController : Option PlayerId := none)
-    (tappedIfPred? : Option ObjectPred := none) : Game :=
+    (tappedIfPred? : Option ObjectPred := none)
+    (enterCounters : Array (CounterKind × Nat) := #[]) : Game :=
   let curCtrl := g.controllerOf o
   let (g, cause) :=
     match cause with
@@ -1091,9 +1103,9 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
   let (g, _) := g.move o.id .exile none (cause := some cause)
   if let .chooseReplacement .. := g.pending then
     g.chainWork
-      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred?))
+      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters))
   else
-    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred?
+    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters
 
 /-- Finish registering `.endStepReturnUnlessPays` for `exileUntilNextEndStepUnlessPays`
 once `g.move` to `.exile` completes (Koya, Death from Above). -/

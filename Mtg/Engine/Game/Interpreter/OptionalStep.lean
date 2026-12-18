@@ -124,10 +124,11 @@ namespace Game
     Game × InterpState :=
   if !g.stillInGame chooser then (g, { ctx, queue, pc, stack })
   else
-    let exileCost : CostSpec :=
-      CostSpec.ofItem (.exile (.exact 3) .yourGraveyard (.filter .anyObject))
-    let sacFoodCost : CostSpec :=
-      CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasSubtype (.literal .food))))
+    let forageCost : CostSpec := CostSpec.ofItem .forage
+    let exileForageCost : CostSpec :=
+      { items := #[.forage, .exile (.exact 3) .yourGraveyard (.filter .anyObject)] }
+    let sacFoodForageCost : CostSpec :=
+      { items := #[.forage, .sacrifice (.exact 1) (.filter (.hasSubtype (.literal .food)))] }
     let exilePick : CostPick := .custom (.exile (.exact 3) .yourGraveyard (.filter .anyObject))
     let sacFoodPick : CostPick := .custom (.sacrifice (.exact 1) (.filter (.hasSubtype (.literal .food))))
     let canExile := (g.costPickCandidates chooser ctx.sourceId exilePick).size ≥ 3
@@ -139,13 +140,13 @@ namespace Game
         (g1, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
       else (g1, { ctx, queue, pc, stack })
     else if canExile && !canSacFood then
-      stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser exileCost onYes onNo maxTimes #[exilePick]
+      stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser forageCost onYes onNo maxTimes #[exilePick]
     else if !canExile && canSacFood then
-      stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser sacFoodCost onYes onNo maxTimes #[sacFoodPick]
+      stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser forageCost onYes onNo maxTimes #[sacFoodPick]
     else
       let branches : Array Instruction := #[
-        .optional whoExpr (some exileCost) onYes onNo maxTimes,
-        .optional whoExpr (some sacFoodCost) onYes onNo maxTimes,
+        .optional whoExpr (some exileForageCost) onYes onNo maxTimes,
+        .optional whoExpr (some sacFoodForageCost) onYes onNo maxTimes,
         onNo
       ]
       let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
@@ -395,6 +396,11 @@ namespace Game
     stepInterpOptionalBehold g ctx queue pc stack chooser sub onYes onNo
   | [.forage] =>
     stepInterpOptionalForage g ctx queue pc stack whoExpr chooser onYes onNo maxTimes
+  | [.forage, subItem] =>
+    match optionalCostPickOfItem? subItem with
+    | some pick =>
+      stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser (CostSpec.ofItem .forage) onYes onNo maxTimes #[pick]
+    | none => (g, { ctx, queue, pc, stack })
   | [.mana mc] =>
     stepInterpOptionalManaCost g ctx queue pc stack whoExpr chooser cost mc onYes onNo maxTimes
   | [.payAnyMana col] =>

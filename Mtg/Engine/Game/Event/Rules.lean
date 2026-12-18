@@ -215,6 +215,13 @@ inductive PlayerEvent where
   /-- `player` abandoned face-up command-zone scheme `schemeId` (CR 701.33a / 314.5).
   Turns `schemeId` face down in `.command`. -/
   | schemeAbandoned (player : PlayerId) (schemeId : ObjectId)
+  /-- `player` spent mana to cast a spell this turn, moving their cumulative turn total
+  from `prevSpent` to `newSpent` (CR 700.14 Expend). -/
+  | expended (player : PlayerId) (prevSpent newSpent : Nat)
+  /-- `player` foraged (exiled three cards from their graveyard or sacrificed a Food; CR 701.61). -/
+  | foraged (player : PlayerId)
+  /-- `player` gave a promised gift to `recipient` (CR 702.174c). -/
+  | gaveGift (player : PlayerId) (recipient : PlayerId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/

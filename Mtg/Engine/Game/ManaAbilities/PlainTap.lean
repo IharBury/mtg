@@ -378,6 +378,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
   | .putCounters (.const 1) .minusZeroMinusOne .self => true
   | .returnToHand (.count (.const n)) (.filter _) => n > 0
   | .unattach (.count (.const n)) _ _ => n > 0
+  | .forage => true
   | .or choices =>
     !choices.isEmpty &&
       choices.all fun cs =>

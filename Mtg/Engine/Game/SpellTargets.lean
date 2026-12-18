@@ -142,25 +142,44 @@ def combineTriggerModes (modes : Array Effect) (chosen : Array Nat)
       targets
       body := .seq shiftedBodies }
 
-/-- The targets a kicked spell announces instead (CR 702.33g / 601.2c): applies
-any `TargetSlot.altDomainIf?` conditioned on `CastContextPred.wasKicked .this`
-(widening count to `.anyNumber` when the kicked domain equals the unkicked domain,
-e.g. The Eagles Are Coming!, or switching domains, e.g. Galadriel's Dismissal). -/
+/-- Apply kicked or gift-promised target-domain / target-count overrides to `e`
+(CR 702.33g / 702.174m / 601.2c). -/
+def applyCastContextTargetMods (e : Effect) (kicked giftPromised : Bool) : Effect :=
+  if !kicked && !giftPromised then e
+  else
+    let predActive (c : Condition) : Bool :=
+      match c with
+      | .castPred (.wasKicked .this) => kicked
+      | .castPred (.giftPromised .this) => giftPromised
+      | _ => false
+    { e with
+      targets := { e.targets with
+        slots := e.targets.slots.map fun sl =>
+          let sl1 :=
+            match sl.altDomainIf? with
+            | some (cond, altDom) =>
+              if predActive cond then
+                let altCount : CountRange :=
+                  if cond == Condition.castPred (.wasKicked .this) && altDom == sl.domain then .anyNumber
+                  else sl.count
+                { sl with domain := altDom, count := altCount, altDomainIf? := none }
+              else sl
+            | none => sl
+          let sl2 :=
+            match sl1.altCountIf? with
+            | some (cond, altCnt) =>
+              if predActive cond then { sl1 with count := altCnt, altCountIf? := none }
+              else sl1
+            | none => sl1
+          match sl2.onlyIf? with
+          | some cond =>
+            if predActive cond then { sl2 with onlyIf? := none }
+            else sl2
+          | none => sl2 } }
+
+/-- The targets a kicked spell announces instead (CR 702.33g / 601.2c). -/
 def kickedSpellEffect (e : Effect) : Effect :=
-  { e with
-    targets := { e.targets with
-      slots := e.targets.slots.map fun sl =>
-        let sl1 :=
-          match sl.altDomainIf? with
-          | some (Condition.castPred (.wasKicked .this), altDom) =>
-            let altCount : CountRange :=
-              if altDom == sl.domain then .anyNumber else sl.count
-            { sl with domain := altDom, count := altCount, altDomainIf? := none }
-          | _ => sl
-        match sl1.altCountIf? with
-        | some (Condition.castPred (.wasKicked .this), altCnt) =>
-          { sl1 with count := altCnt, altCountIf? := none }
-        | _ => sl1 } }
+  applyCastContextTargetMods e true false
 
 /-- Modes of `spell` after Layer 1 copy, Layer 3 text-changing effects, and
 `eachOpponent` target expansion (CR 612 / 613.1c / 700.2). -/
@@ -177,7 +196,7 @@ def evalSpellModes (g : Game) (p : PlayerId) (spell : GameObject) : Array Effect
 after Layer 1 copy and Layer 3 text-changing effects (CR 612 / 613.1c).
 With `extra` modes, the combined effect of all of them. -/
 def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
-    (extra : Array Nat := #[]) (kicked : Bool := false) : Option Effect :=
+    (extra : Array Nat := #[]) (kicked : Bool := false) (giftPromised : Bool := false) : Option Effect :=
   let bc := g.baseCard o
   let tcs := g.evalLayer3 o
   let caster :=
@@ -187,7 +206,7 @@ def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
   let chosenX? :=
     if o.zone == .stack then o.chosenX.orElse (fun _ => g.chosenXOf? o.id) else none
   let evalEff (e : Effect) : Effect :=
-    let e' := if kicked then kickedSpellEffect e else e
+    let e' := applyCastContextTargetMods e kicked giftPromised
     let e'' := if tcs.isEmpty then e' else TextChange.applyEffect tcs e'
     let e3 := g.expandEachOpponentEffect caster e'' stackId (sourceId := o.sourceId.orElse (fun _ => some o.id))
     match chosenX? with
@@ -216,9 +235,11 @@ def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
 after Layer 1 copy and Layer 3 text-changing effects (CR 612 / 613.1c). -/
 def currentSpellEffect (g : Game) (o : GameObject) : Option Effect :=
   let kicked := g.wasKicked o.id
+  let giftProm := (g.giftPromisedTo? o.id).isSome ||
+    g.proposedSpell.any (fun p => p.spellId == o.id && p.giftTo.isSome)
   match g.stack.find? (fun e => e.objectId == o.id) with
-  | some e => g.spellEffectOf o e.chosenMode e.extraModes (kicked := kicked)
-  | none => g.spellEffectOf o none (kicked := kicked)
+  | some e => g.spellEffectOf o e.chosenMode e.extraModes (kicked := kicked) (giftPromised := giftProm)
+  | none => g.spellEffectOf o none (kicked := kicked) (giftPromised := giftProm)
 
 /-- Legal targets for card face `c`, using `chosenMode` when a modal mode has
 been announced (CR 115.1, 303.4, 601.2c). `none` on a modal card unions every
@@ -270,6 +291,23 @@ def kickedFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
         g.effectHasEnoughTargets p k' sourceId
   | _, _ => false
 
+/-- True when `c` has Gift and promising the gift gives a legal target set
+(e.g. *Into the Flood Maw*, *Long River's Pull*; CR 702.174m / 601.2b–c). -/
+def giftFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
+    (tcs : Array TextChange := #[]) (sourceId : Option ObjectId := none) : Bool :=
+  if !c.hasGift || c.isModal || (g.livingOpponents p).isEmpty then false
+  else
+    match c.spellEffect with
+    | some e =>
+      let ge := applyCastContextTargetMods e false true
+      if ge == e then false
+      else
+        let ge' := g.expandEachOpponentEffect p (if tcs.isEmpty then ge else TextChange.applyEffect tcs ge)
+          (sourceId := sourceId)
+        !ge'.requiresTarget || ge'.targets.allowsZero ||
+          g.effectHasEnoughTargets p ge' sourceId
+    | none => false
+
 /-- Whether `e` currently has enough legal targets, or does not require one
 (CR 601.2c / 602.2b / 115.3 / 115.5). -/
 def modeIsChoosable (g : Game) (p : PlayerId) (e : Effect)
@@ -308,10 +346,18 @@ mode. Spell-counter modes are skipped unless an opponent's spell is a legal
 target, so the demonstration agent does not counter its own spells. -/
 def defaultMode (g : Game) (p : PlayerId) (spell : GameObject) : Option Nat :=
   let chosen := g.chosenModesOf spell
-  let allowRepeat := (g.baseCard spell).modalSpec?.any (·.allowRepeat)
+  let ms? := (g.baseCard spell).modalSpec?
+  let allowRepeat := ms?.any (·.allowRepeat)
+  let pawBudgetOk (i : Nat) : Bool :=
+    match ms?.bind (·.pawprintBudget?) with
+    | none => true
+    | some budget =>
+      let costOf (idx : Nat) : Nat := (ms?.bind (·.modePawprints[idx]?)).getD 1
+      let spent := chosen.foldl (fun acc m => acc + costOf m) 0
+      spent + costOf i <= budget
   let legal :=
-    if allowRepeat then g.legalModes p spell
-    else (g.legalModes p spell).filter (!chosen.contains ·)
+    (if allowRepeat then g.legalModes p spell
+     else (g.legalModes p spell).filter (!chosen.contains ·)).filter pawBudgetOk
   let modes := g.evalSpellModes p spell
   let modeAt? (i : Nat) : Option Effect := modes[i]?
   let avoidOwnCounter (i : Nat) : Bool :=

@@ -448,6 +448,10 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
   if l == "for each of those colors, you may exile a card of that color from among the revealed cards" then
     return some (.exileOnePerControlledColor { duration := .untilEndOfTurn, landsAllowed := false }, c)
   -- `"For each card type, you may put a card of that type from among the revealed cards <dest>"` (`Atraxa, Grand Unifier`)
+  -- and `"For each card type, you may exile a card of that type from among them"` (`Portent of Calamity`)
+  if l == "for each card type, you may exile a card of that type from among them" ||
+      l == "for each card type, you may exile a card of that type from among the revealed cards" then
+    return some (.takeOnePerCardType .exile, c)
   if let some destPart := pDropPrefixCI? s "for each card type, you may put a card of that type from among the revealed cards " then
     if let some (d, _, c2) := parseDestZoneWithMods? c destPart then
       return some (.takeOnePerCardType (adjustInspectDest byRevealer destPart d), c2)
@@ -1076,6 +1080,32 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
                     handledSplitReveal := true
                   | _, _ => pure ()
                 | _, _ => pure ()
+    -- Three-sentence conditional-alt-destination reveal (`Whiskervale Forerunner`):
+    -- `"You may reveal <what> from among them. You may put it <altDest> if <cond>. If you don't [put it ...], put it <dest>."`
+    if !handledSplitReveal then
+      if h3 : idx + consumed + 2 < sents.size then
+        let sRev := pClean (sents[idx + consumed]'(by omega))
+        let sAlt := pClean (sents[idx + consumed + 1]'(by omega))
+        let sFall := pClean sents[idx + consumed + 2]
+        if let some revRest0 := pDropPrefixCI? sRev "you may reveal " then
+          if let some whatPart := pDropSuffixCI? revRest0 " from among them" then
+            if let some altRest := pDropPrefixCI? sAlt "you may put it " then
+              if let some (altDestStr, condStr) := pSplitFirstCI? altRest " if " then
+                if let some (_, fallDestStr) := pSplitFirstCI? sFall ", put it " then
+                  let (cnt0, fRaw0) := (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
+                  let cnt := match cnt0 with | .exact v => .upTo v | other => other
+                  let fRaw := ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
+                    (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
+                  let rawPred := (parseNounPhrase fRaw).map (·.filter.pred)
+                    |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                    |>.getD .anyObject
+                  match parseCondition condStr, parseDestZoneWithMods? ctx1 altDestStr, parseDestZoneWithMods? ctx1 fallDestStr with
+                  | some cond, some (ad, am, _), some (d, m, c3) =>
+                    action := .takeMatching (stripCardKindPred rawPred) cnt d m true false none none none none (some (cond, ad, am))
+                    ctx1 := c3
+                    consumed := consumed + 3
+                    handledSplitReveal := true
+                  | _, _, _ => pure ()
     -- Alternating opponent picks (`Memories Returning`):
     -- `"Put one of them <d1>. Then choose an opponent. They put one [of them] <d2>. Then you put one [of them] <d3>. Then they put one [of them] <d4>.[ Put the other/rest <d5>.]"`
     if !handledSplitReveal then

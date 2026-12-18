@@ -388,6 +388,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   match r with
   | .onlyForSpells .isCommander rs =>
     s!"Spend this mana only to cast your commander{riderText rs}."
+  | .onlyForSpells (.and (.hasType ty) (.or (.manaValueAtLeast n) .hasXInManaCost)) rs =>
+    s!"Spend this mana only to cast {ty.oracleWord} spells with mana value {n} or greater or {ty.oracleWord} spells with \{X} in their mana costs{riderText rs}."
   | .onlyForSpells (.or (.manaValueAtLeast n) .hasXInManaCost) rs =>
     s!"Spend this mana only to cast spells with mana value {n} or greater or spells with \{X} in their mana costs{riderText rs}."
   | .onlyForSpells (.manaValueAtLeast n) rs =>
@@ -785,6 +787,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .mobilizeX amt => s!"mobilize X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
     | .levelUp cost => formatCostKeyword "level up" cost
     | .scavenge cost => formatCostKeyword "scavenge" cost
+    | .offspring cost => formatCostKeyword "offspring" cost
     | .playtest pk =>
       match pk with
       | .equipmentSwap cost => formatCostKeyword "equipment swap" cost

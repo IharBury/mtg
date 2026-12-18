@@ -320,6 +320,10 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
       | none => true
     perm && hostId?.isSome && o.attachedTo == hostId? &&
       EvalExpr.evalObjectPred g env (.live o) pred && mvOk
+  | .forage =>
+    (o.isOnBattlefield && g.controlledBy o p && !(sacrificeOrExileSource && sourceId == some o.id) &&
+      !g.cantSacrificeObject p o && g.hasSubtype o .food) ||
+    (o.zone == .graveyard p && !(exileGraveyardSource && sourceId == some o.id) && isDiscardableCard o)
   | .or choices =>
     choices.attach.any fun ⟨c, hc⟩ =>
       c.items.attach.any fun ⟨sub, hsub⟩ =>

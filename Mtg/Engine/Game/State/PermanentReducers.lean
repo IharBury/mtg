@@ -591,5 +591,62 @@ theorem applyPermanentDesignationEvent_other_preserves_suspected (g : Game)
       · exact ⟨rfl, rfl, rfl, rfl⟩
   · split <;> exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
 
+/-- CR 702.112a–b: Applying `PermanentEvent.designation object .renowned gained`
+updates solely `status.renowned := gained` on the matching object and leaves `g`
+unchanged when `object.id` is absent. -/
+theorem applyPermanentDesignationEvent_renowned (g : Game) (object : EventObject)
+    (gained : Bool) (evIdx? : Option Nat) :
+    applyPermanentDesignationEvent g object .renowned gained evIdx? =
+      match h : findEventObjectIdx? g object.id with
+      | some i =>
+        have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+        let o := g.objects[i]
+        g.setObjectAt i { o with status := { o.status with renowned := gained } } hi rfl rfl
+      | none => g := by
+  unfold applyPermanentDesignationEvent
+  split <;> rfl
+
+/-- CR 702.112b: Any non-`.renowned` `PermanentDesignation` event preserves
+`g.objects.size` and every object's `id`, `zone`, and `status.renowned`. -/
+theorem applyPermanentDesignationEvent_other_preserves_renowned (g : Game)
+    (object : EventObject) (d : PermanentDesignation) (hd : d ≠ .renowned)
+    (gained : Bool) (evIdx? : Option Nat) :
+    (applyPermanentDesignationEvent g object d gained evIdx?).objects.size = g.objects.size ∧
+    ∀ (k : Nat) (hk : k < g.objects.size)
+      (hk' : k < (applyPermanentDesignationEvent g object d gained evIdx?).objects.size),
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').id = (g.objects[k]'hk).id ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').zone = (g.objects[k]'hk).zone ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').status.renowned =
+        (g.objects[k]'hk).status.renowned := by
+  have hst : ∀ (st : Status), (applyPermanentStatusDesignation st d gained evIdx?).renowned = st.renowned := by
+    intro st
+    cases d with
+    | renowned => exact absurd rfl hd
+    | goaded _ _ => rfl
+    | prepared | harnessed | saddled | solved | suspected | monstrous _ | classLevel _ | echoUnpaid | ringBearer => rfl
+  have hmod : ∀ (p : PlayerId) (f : Player → Player), (g.modifyPlayer p f).objects = g.objects := by
+    intro p f; unfold Game.modifyPlayer; split <;> rfl
+  unfold applyPermanentDesignationEvent
+  split
+  · cases d with
+    | ringBearer =>
+      dsimp only
+      split
+      · split
+        · refine ⟨by rw [hmod], fun k hk hk' => ?_⟩
+          simp [hmod]
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+      · split
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+    | renowned => exact absurd rfl hd
+    | _ =>
+      refine ⟨by simp [Game.setObjectAt], fun k hk hk' => ?_⟩
+      simp only [Game.setObjectAt, Array.getElem_set]
+      split
+      · rename_i heq; subst heq; exact ⟨rfl, rfl, hst _⟩
+      · exact ⟨rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+
 end Game
 end Mtg.Engine

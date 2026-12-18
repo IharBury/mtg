@@ -243,6 +243,7 @@ private structure PredPartAcc where
   | .storm => s!"the number of spells cast before {objS} this turn"
   | .casualty => s!"the number of times {objS}'s casualty cost was paid"
   | .conspire => s!"the number of times {objS}'s conspire cost was paid"
+  | .offspring => s!"the number of times {objS}'s offspring cost was paid"
 
 @[noinline] private def printValueStepMetric : StepMetric → String
   | .movedCount => "the number of cards moved this way"
@@ -317,6 +318,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
   | .metric .handSize .gt (.playerMetric .handSize .you) => "has more cards in hand than you"
+  | .metric .handSize .le (.const 1) => "has one or fewer cards in hand"
   | .metric m op rhs =>
     let rhsS := printValueExpr { ctx with capitalize := false } rhs
     let mS :=
@@ -434,6 +436,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     some "in any zone other than the battlefield or the stack"
   else if zs == ZoneSetSpec.allZones then
     some "in any zone"
+  else if zs.zones == #[.exile, .graveyard] && zs.owner == .matching .you then
+    some "in exile and in your graveyard"
   else
     let ownerPrefix : String :=
       match zs.owner with
@@ -453,6 +457,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with superMods := acc.superMods ++ ["historic"] }
   else if ps == #[.combatRole .attacking, .combatRole .blocking] then
     { acc with preMods := acc.preMods ++ ["attacking or blocking"] }
+  else if ps == #[.combatRole .attacking, .tapped true] then
+    { acc with preMods := acc.preMods ++ ["attacking or tapped"] }
+  else if ps == #[.combatRole .attacking, .combatRole .blocking, .tapped true] then
+    { acc with preMods := acc.preMods ++ ["attacking, blocking, or tapped"] }
   else if let some (op0, rhs0, base0) :=
       (match ps.toList with
        | .stat _ op0 rhs0 base0 :: rest =>
@@ -1120,6 +1128,15 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
         let pS := printPlayerFilter { ctx with capitalize := false } pf
         s!"{pS}'s graveyard from {pS}'s hand or library"
     s!"the number of {predS} that were put into {gyS} this turn"
+  | .countTurnEvents .exiledFromBattlefield who pred =>
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => " under your control"
+      | { relation := .opponent, pred := .any } => " under your opponents' control"
+      | { relation := .anyPlayer, pred := .any } => ""
+      | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
+    s!"the number of {predS} that were exiled{whoS} this turn"
   | .spellChosenX obj =>
     s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
@@ -1306,13 +1323,18 @@ where
       else
         let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .exile
         s!"{indefinite noun} {noun} was put into exile {whenS}"
-    | .cardLeftGraveyard pred =>
+    | .cardLeftGraveyard pred minCnt =>
       let gyS :=
         match who with
         | { relation := .you, pred := .any } => "your graveyard"
         | { relation := .anyPlayer, pred := .any } => "a graveyard"
         | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s graveyard"
-      if pred == .isKind .card || pred == .all #[] then
+      if minCnt > 1 then
+        let noun :=
+          if pred == .isKind .card || pred == .all #[] then "cards"
+          else printObjectPredParts { ctx with plural := true, capitalize := false } pred .yourGraveyard
+        s!"{englishNumber minCnt} or more {noun} left {gyS} {whenS}"
+      else if pred == .isKind .card || pred == .all #[] then
         s!"a card left {gyS} {whenS}"
       else
         let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .yourGraveyard
@@ -1382,6 +1404,10 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that spell was cast using its jump-start ability"
     | _ => "this spell was cast using its jump-start ability"
+  | .offspringPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that permanent's offspring cost was paid"
+    | _ => "its offspring cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1608,6 +1634,24 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is solved"
   | .all #[.exists .this, .forAll .this (.hasDesignation .harnessed)] =>
     s!"{ctx.selfRef} is harnessed"
+  | .any #[
+      .all #[.exists (.filter .triggerSubject (.hasType .instant)),
+             .not (.exists (.filter (.spellsCastThisTurn { relation := .you, pred := .any } true) (.hasType .instant)))],
+      .all #[.exists (.filter .triggerSubject (.hasType .sorcery)),
+             .not (.exists (.filter (.spellsCastThisTurn { relation := .you, pred := .any } true) (.hasType .sorcery)))],
+      .all #[.exists (.filter .triggerSubject (.all #[.otherThan .this, .hasSubtype (.literal sub)])),
+             .not (.exists (.filter (.spellsCastThisTurn { relation := .you, pred := .any } true) (.all #[.otherThan .this, .hasSubtype (.literal sub')])))]] =>
+    if sub == sub' then
+      s!"it's the first instant spell, the first sorcery spell, or the first {sub.englishName} spell other than {ctx.selfRef} you've cast this turn"
+    else
+      String.intercalate " or " ([
+        Condition.all #[.exists (.filter .triggerSubject (.hasType .instant)),
+          .not (.exists (.filter (.spellsCastThisTurn { relation := .you, pred := .any } true) (.hasType .instant)))],
+        .all #[.exists (.filter .triggerSubject (.hasType .sorcery)),
+          .not (.exists (.filter (.spellsCastThisTurn { relation := .you, pred := .any } true) (.hasType .sorcery)))],
+        .all #[.exists (.filter .triggerSubject (.all #[.otherThan .this, .hasSubtype (.literal sub)])),
+          .not (.exists (.filter (.spellsCastThisTurn { relation := .you, pred := .any } true) (.all #[.otherThan .this, .hasSubtype (.literal sub')])))]
+      ].map (printCondition { ctx with capitalize := false }))
   | .all #[.exists .this, .forAll .this (.hasDesignation .monstrous)] =>
     s!"{ctx.selfRef} is monstrous"
   | .all #[.exists .this, .forAll .this (.hasDesignation .renowned)] =>

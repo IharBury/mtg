@@ -379,6 +379,15 @@ open Mtg.Engine.OracleNorm
         .installEffect (.applyContinuous dur (.inZones .battlefield (.controlledBy .you))
           (.grantKeywords #[.hexproof (some q)]))
       ], false, ctx)
+  if let some rest := sl.dropPrefixLow? "you and permanents you control gain hexproof" then
+    let (core, dur?) := peelTrailingDuration ("x " ++ rest) (some ctx)
+    if cleanClause core == "x" then
+      let dur := dur?.getD .untilEndOfTurn
+      return some (.seq #[
+        .installEffect (.applyRule dur (.player (.hexproof .you none))),
+        .installEffect (.applyContinuous dur (.inZones .battlefield (.controlledBy .you))
+          (.grantKeywords #[.hexproof none]))
+      ], false, ctx)
   if sl.low == "you can't lose the game this turn and your opponents can't win the game this turn" then
     return some (.seq #[
       .installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseGame .you))),

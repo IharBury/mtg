@@ -2097,6 +2097,29 @@ theorem execPermanent_setDesignation_suspected (g : Game) (ctx : InterpCtx)
           else g.logMsg s!"{g.name o} is no longer suspected") g,
        none, #[]) := rfl
 
+/-- CR 702.112a–b / CR 110.1 / CR 702.26b: Executing `PermanentOp.setDesignation objs .renowned value`
+filters resolved live objects to phased-in battlefield permanents (`isOnBattlefield`), re-checks the
+current object on the battlefield (`g.findObject? o.id`), skips any object that is no longer phased in
+on the battlefield or whose `status.renowned` already equals `value`, and otherwise records
+`GameEvent.designation ... { g.snapshot cur with renowned := value } .renowned value` (logging
+`"<name> becomes renowned"` when `value = true`). -/
+theorem execPermanent_setDesignation_renowned (g : Game) (ctx : InterpCtx)
+    (objs : ObjectExpr) (value : Bool) :
+    execPermanent g ctx (.setDesignation objs .renowned value) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      (live.foldl (fun g o =>
+        match g.findObject? o.id with
+        | none => g
+        | some cur =>
+          if !cur.isOnBattlefield || value == cur.status.renowned then g
+          else
+            let snap := { g.snapshot cur with renowned := value }
+            let g := g.record (GameEvent.designation g.turnNumber snap .renowned value (cause := cause))
+            if value then g.logMsg s!"{g.name cur} becomes renowned" else g) g,
+       none, #[]) := rfl
+
 /-- CR 110.1: Executing `PermanentOp.modifyCounters (.put .plusOnePlusOne (.const n) false) .this none`
 resolves `.this` and filters to live phased-in battlefield permanents (`isOnBattlefield`), logging
 `"The triggered ability's source is no longer in play. No counter is put."` with zero events when

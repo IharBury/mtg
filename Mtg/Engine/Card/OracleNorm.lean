@@ -240,7 +240,7 @@ def stripAbilityWord (s : String) : String :=
         hLow == "unearth" || hLow == "miracle" || hLow == "escalate" || hLow == "entwine" ||
         hLow == "echo" || hLow == "cumulative upkeep" || hLow == "encore" || hLow == "bestow" || hLow == "partner" ||
         hLow == "outlast" || hLow == "warp" || hLow == "transfigure" || hLow == "transmute" ||
-        hLow == "scavenge" || hLow == "freerunning" || hLow == "surge" || hLow == "prowl" ||
+        hLow == "scavenge" || hLow == "freerunning" || hLow == "surge" || hLow == "offspring" || hLow == "prowl" ||
         hLow.endsWith "cycling" || hLow.startsWith "reinforce "
       let known :=
         h == "Power-up" || h == "Street Justice" || h == "Legal Justice" ||
@@ -257,7 +257,7 @@ def stripAbilityWord (s : String) : String :=
         h == "Mental Organism" || h == "Tyrannosaurus Rex" ||
         h == "Ferocious" || h == "Alliance" || h == "Boast" ||
         h == "Threshold"
-      if h.isEmpty || isKeywordDash || (h.contains ' ' && !known) then s
+      if h.isEmpty || isKeywordDash || h.contains '{' || (h.contains ' ' && !known) then s
       else (String.intercalate "—" rest).trimAscii.copy
   | [] => s
 

@@ -552,13 +552,16 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               stack := #[.afterExileImmediateReturn dstP o.id tapped mods' false cause] }), none)
           else
             (finishExileImmediateReturn g ctx dstP o.id tapped mods' false cause, none)
-      | some (.atNextEndStep tapped under tappedIfPred?) =>
+      | some (.atNextEndStep tapped under tappedIfPred? enterCounters) =>
         let under? :=
           match under with
           | .owner => none
           | _ => some (resolveDestPlayer g env o under)
+        let evalCtrs : Array (CounterKind × Nat) := enterCounters.filterMap fun (ck, vExpr) =>
+          let n := (EvalExpr.evalValue g env vExpr).toNat
+          if n > 0 then some (ck, n) else none
         (g.exileUntilNextEndStep o (cause := some cause) (tapped := tapped)
-          (underController := under?) (tappedIfPred? := tappedIfPred?), none)
+          (underController := under?) (tappedIfPred? := tappedIfPred?) (enterCounters := evalCtrs), none)
       | some (.atNextEndStepUnlessPays cost tapped under) =>
         let under? :=
           match under with
@@ -860,7 +863,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         g.beginResolutionChoice beneficiary
           (.castDuringResolution {
             eligible
-            withoutPaying := permSpec.freeCast
+            withoutPaying := permSpec.freeCast && permSpec.altCost?.isNone
             exileInstantSorceryInstead := permSpec.exileOnResolveInstead
             maxManaValue? := maxMv?.map Int.ofNat
             acceptSingle := eligible.size == 1 && (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
@@ -872,6 +875,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
             anyMana := permSpec.anyManaColor
             extraGenericCost := permSpec.extraGenericCost
+            altCostSpec? := permSpec.altCost?
             grantCreatureHasteAndEndStepSacrifice := permSpec.grantCreatureHasteAndEndStepSacrifice
             ceaseCopiesOnFinish
             prompt

@@ -231,7 +231,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
   let isModalHeader :=
     low.startsWith "choose " || low.contains "choose one" || low.contains "choose two" ||
     low.contains "choose three" || low.contains "choose up to" || low.contains "choose both" ||
-    low.contains "villainous choice" || h.startsWith "+"
+    low.contains "villainous choice" || h.startsWith "+" || h.startsWith "{P}"
   let isKeywordDash :=
     low == "ward" || low == "flashback" || low == "harmonize" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
@@ -241,7 +241,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "eternalize" || low == "embalm" || low == "bestow" ||
     low == "partner" || low == "outlast" || low == "warp" ||
     low == "ninjutsu" || low == "blitz" || low == "transfigure" || low == "transmute" ||
-    low == "scavenge" || low == "freerunning" || low == "surge" || low == "prowl" ||
+    low == "scavenge" || low == "freerunning" || low == "surge" || low == "offspring" || low == "prowl" ||
     low == "madness" || low == "emerge" || low == "disturb" || low == "level up" ||
     low == "equipment swap" || low == "shackle" || low == "library ninjutsu" ||
     low == "multicleave" || low == "assist kicker" || low == "flashforward" ||
