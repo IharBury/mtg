@@ -40,6 +40,14 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("gain all creature types", .addAllCreatureTypes),
     ("is all creature types", .addAllCreatureTypes),
     ("are all creature types", .addAllCreatureTypes),
+    ("is every creature type", .addAllCreatureTypes),
+    ("are every creature type", .addAllCreatureTypes),
+    ("is every basic land type in addition to its other types", .addAllBasicLandTypes),
+    ("are every basic land type in addition to their other types", .addAllBasicLandTypes),
+    ("are every basic land type in addition to its other types", .addAllBasicLandTypes),
+    ("is every land type in addition to its other types", .addAllLandTypes),
+    ("are every land type in addition to their other types", .addAllLandTypes),
+    ("are every land type in addition to its other types", .addAllLandTypes),
     ("gains all basic land types", .modifyTypes { mode := .add, subtypes := #[.plains, .island, .swamp, .mountain, .forest] }),
     ("gain all basic land types", .modifyTypes { mode := .add, subtypes := #[.plains, .island, .swamp, .mountain, .forest] }),
     ("loses all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
@@ -542,27 +550,30 @@ partial def parseContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
   for (sepLow, verbWord) in compoundModVerbSeps do
     if let some (lhs, rhs) := sl.splitFirstLow? sepLow then
       let rhsFull := verbWord ++ " " ++ rhs
-      match parseContinuousModAtom? qp ctx lhs, parseContinuousMod? qp ctx rhsFull with
-      | some (m1, _), some (m2, c2) =>
-        let rawItems : Array ContinuousModification :=
-          match m1, m2 with
-          | .all a, .all b => a ++ b
-          | .all a, b => a.push b
-          | a, .all b => #[a] ++ b
-          | a, b => #[a, b]
-        -- CR 613.7: `"is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities"`
-        -- or `"has defender and loses all other abilities"` loses existing abilities before gaining granted abilities in Layer 6.
-        let orderedItems : Array ContinuousModification :=
-          if rawItems.any (· == .loseAllAbilities) &&
-              (rawItems.any (fun | .grantActivated _ => true | _ => false) ||
-               (sl.low.contains "all other abilities" &&
-                rawItems.any (fun | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => true | _ => false))) then
-            let nonGrants := rawItems.filter (fun | .grantActivated _ | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => false | _ => true)
-            let grants := rawItems.filter (fun | .grantActivated _ | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => true | _ => false)
-            nonGrants ++ grants
-          else rawItems
-        return some (.all orderedItems, c2)
-      | _, _ => pure ()
+      match parseContinuousModAtom? qp ctx lhs with
+      | some (m1, c1) =>
+        match parseContinuousMod? qp c1 rhsFull with
+        | some (m2, c2) =>
+          let rawItems : Array ContinuousModification :=
+            match m1, m2 with
+            | .all a, .all b => a ++ b
+            | .all a, b => a.push b
+            | a, .all b => #[a] ++ b
+            | a, b => #[a, b]
+          -- CR 613.7: `"is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities"`
+          -- or `"has defender and loses all other abilities"` loses existing abilities before gaining granted abilities in Layer 6.
+          let orderedItems : Array ContinuousModification :=
+            if rawItems.any (· == .loseAllAbilities) &&
+                (rawItems.any (fun | .grantActivated _ => true | _ => false) ||
+                 (sl.low.contains "all other abilities" &&
+                  rawItems.any (fun | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => true | _ => false))) then
+              let nonGrants := rawItems.filter (fun | .grantActivated _ | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => false | _ => true)
+              let grants := rawItems.filter (fun | .grantActivated _ | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => true | _ => false)
+              nonGrants ++ grants
+            else rawItems
+          return some (.all orderedItems, c2)
+        | none => pure ()
+      | none => pure ()
   return none
 
 end Mtg.Engine.Parser

@@ -115,6 +115,42 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         (fun _ => ncSl.dropSuffixLow? " you cast can be cast without paying its mana cost") then
       let pred := parseSpellRulePred spellPart
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.costMod (.spells .you pred none none #[.battlefield]) .alternativeFree true)), false, ctx)
+    if let some (spellPart, costPart) := (ncSl.splitFirstLow? " you cast this turn costs ").orElse
+        (fun _ => (ncSl.splitFirstLow? " you cast this turn cost ").orElse
+          (fun _ => (ncSl.splitFirstLow? " you cast costs ").orElse
+            (fun _ => ncSl.splitFirstLow? " you cast cost "))) then
+      let pred := parseSpellRulePred spellPart
+      if let some (amtPart, eachPart) := splitFirstUnquotedCI? costPart " less to cast for each " then
+        let baseAmt : ValueExpr := match parseManaCost? amtPart with
+          | some mc => .const (Int.ofNat mc.genericCount)
+          | none => (parseValueWithCtx ctx amtPart).getD (.const 1)
+        let eLow := lower (cleanClause eachPart)
+        let mult? : Option ValueExpr :=
+          if eLow == "counter removed this way" || eLow == "counters removed this way" ||
+              eLow == "counter modified this way" || eLow == "counters modified this way" then
+            some (match ctx.lastActionVar? with | some v => .stepMetric .countersChanged v | none => .eventAmount)
+          else (parseValueWithCtx ctx ("for each " ++ eachPart)).orElse fun _ => parseValueWithCtx ctx eachPart
+        if let some mult := mult? then
+          let total := if baseAmt == .const 1 then mult else .binary .mul baseAmt mult
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+            (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric total) true)), false, ctx)
+      if let some amtStr0 := dropSuffixCI? costPart " less to cast" then
+        let amtStr := amtStr0.trimAscii.copy
+        if let some mc := parseManaCost? amtStr then
+          let cmod : CostModification :=
+            if mc.symbols.any (· == .x) then .reduceGeneric .chosenX
+            else if mc.genericCount > 0 && mc.symbols.all (fun | .generic _ => true | _ => false) then
+              .reduceGeneric (.const (Int.ofNat mc.genericCount))
+            else .reduceMana mc
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+            (.costMod (.spells .you pred none none #[.battlefield]) cmod true)), false, ctx)
+        let unwrapped :=
+          if amtStr.startsWith "{" && amtStr.endsWith "}" then
+            ((amtStr.drop 1).copy.dropEnd 1).copy.trimAscii.copy
+          else amtStr
+        if let some v := parseValueWithCtx ctx unwrapped then
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+            (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric v) true)), false, ctx)
   if let some nextFlashRest := sl.dropPrefixLow? "you may cast the next " then
     let (nfCore, dur?) := peelTrailingDuration nextFlashRest (some ctx)
     if let some spellPart := (dropSuffixCI? nfCore " you cast as though it had flash").orElse
@@ -821,8 +857,14 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     let cbl := lower cbSubj
     if !cbl.contains "target " && !DiscourseCtx.isSelfPhrase cbl && (ctx.resolveObjectAnaphor? cbSubj).isNone then
       if let some np := parseNounPhrase cbSubj then
+        let flt : ObjectFilter :=
+          match ctx.lastActionVar? with
+          | some v =>
+            let pred' := ({ onParityRef := fun | .chosenOnSource => .fromStep v | pr => pr } : ExprTransform).mapObjectPred np.filter.pred
+            { np.filter with pred := pred' }
+          | none => np.filter
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
-          (.combat (.cantBlock (.matching np.filter) none))), false, ctx)
+          (.combat (.cantBlock (.matching flt) none))), false, ctx)
   -- Illusionist's Gambit: `"<obj> attacks/attack that combat if able"`
   if let some objStr := (cndSl.dropSuffixLow? " attacks that combat if able").orElse
       (fun _ => cndSl.dropSuffixLow? " attack that combat if able") then

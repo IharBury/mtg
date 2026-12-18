@@ -261,6 +261,7 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           isCommander := o.isCommander || prop.original.isCommander
           manaValue := g.objectManaValue o
           spellIsColorless := (g.colors o).isColorless
+          spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
           spellHasFreerunning := !(g.freerunningCosts o).isEmpty
           hasXInManaCost := hasX
           costContainsX := hasX || prop.cost.containsX }

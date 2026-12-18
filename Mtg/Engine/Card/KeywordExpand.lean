@@ -1469,6 +1469,30 @@ def expand : KeywordAbility → ExpandedKeyword
         timing := .sorcery
         tag? := some .levelUp
         effect := { body := .permanent (.modifyCounters (.put .level (.const 1)) .this) } }] }
+  -- CR 702.151a: Reconfigure [cost] represents two sorcery-speed activated abilities:
+  -- "[Cost]: Attach this permanent to another target creature you control. Activate only as a sorcery."
+  -- and "[Cost]: Unattach this permanent. Activate only if this permanent is attached to a creature and only as a sorcery."
+  -- (Not an equip ability; CR 702.151b's Layer-4 noncreature effect is applied intrinsically in Layer4.)
+  | .reconfigure cost =>
+    let branches : Array CostSpec :=
+      match cost.items.toList with
+      | [.or alts] => if alts.isEmpty then #[cost] else alts
+      | _ => #[cost]
+    let attaches : Array ActivatedAbility := branches.map fun c =>
+      { cost := c
+        timing := .sorcery
+        tag? := some .reconfigureAttach
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield
+            (.all #[.otherThan .this, .hasType .creature, .controlledBy .you]))
+          body := .permanent (.attach .this (.target 0)) } }
+    let unattaches : Array ActivatedAbility := branches.map fun c =>
+      { cost := c
+        timing := .sorcery
+        tag? := some .reconfigureUnattach
+        condition? := some (.exists (.filter .attachedHost (.hasType .creature)))
+        effect := { body := .permanent (.unattach .this) } }
+    { activatedAbilities := attaches ++ unattaches }
   -- MB2 playtest keyword expansions
   | .simple (.playtest pk) => expandSimplePlaytest pk
   | .playtest pk => expandPlaytestKeyword pk

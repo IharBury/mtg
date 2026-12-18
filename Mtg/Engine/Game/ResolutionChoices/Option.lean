@@ -183,13 +183,15 @@ namespace Game
             (g.createTreasureTokens p n).finishResolutionChoice
     match answer with
     | .mode idx =>
-      let some sub := types[idx]? | throw "No such creature type"
+      let some sub := types[idx]? | throw "No such subtype"
       return applySubtype g sub
     | .name t =>
       let some sub := CardSubtype.ofOracle? t |
-        throw (if mustBeInList then "Choose an existing creature type" else "Choose a creature type")
-      if !sub.isCreatureType then throw "Choose an existing creature type"
-      if mustBeInList && !types.contains sub then throw "Choose an existing creature type"
+        throw (if mustBeInList then "Choose a valid listed subtype" else "Choose a creature type")
+      if mustBeInList then
+        if !types.contains sub then throw "Choose a valid listed subtype"
+      else
+        if !sub.isCreatureType then throw "Choose an existing creature type"
       return applySubtype g sub
     | .decline =>
       if types.isEmpty then return g.finishResolutionChoice

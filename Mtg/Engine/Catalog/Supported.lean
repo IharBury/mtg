@@ -49,6 +49,7 @@ import Mtg.Engine.Catalog.DuskmournCommander
 import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.AssassinsCreed
+import Mtg.Engine.Catalog.ModernHorizons3Commander
 
 /-!
 # Supported catalog
@@ -116,5 +117,6 @@ open Catalog
     ++ Catalog.bloomburrowCards
     ++ Catalog.bloomburrowCommanderCards
     ++ Catalog.assassinsCreedCards
+    ++ Catalog.modernHorizons3CommanderCards
 
 end Mtg.Engine

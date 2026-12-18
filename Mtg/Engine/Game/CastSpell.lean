@@ -478,7 +478,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     if fromTop then
       let checkLibObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       g.staticPlayFromZoneGrantsHaste p checkLibObj .library
-    else if card.zone == .graveyard p && res.gyOpts == #[.normalStatic] && res.origPerm.isNone then
+    else if card.zone == .graveyard card.owner && res.gyOpts == #[.normalStatic] && res.origPerm.isNone then
       let checkGyObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       let checkGyObj :=
         if !asAdventure && !asOmen && !asBackFace && !isSplitCast &&

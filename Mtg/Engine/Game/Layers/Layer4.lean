@@ -49,6 +49,12 @@ deriving Inhabited
 @[inline] def isBestowAura (o : GameObject) : Bool :=
   o.status.bestowed && (o.zone == .stack || (o.zone == .battlefield && o.attachedTo.isSome))
 
+/-- True when `o` is an Equipment with Reconfigure currently attached to a permanent on the
+battlefield (CR 702.151b: while attached, it isn't a creature — Layer 4 from Layer 1a keywords). -/
+@[inline] def isReconfiguredAttached (g : Game) (o : GameObject) (hasCopy : Bool := true) : Bool :=
+  o.isOnBattlefield && o.attachedTo.isSome && !o.status.faceDown &&
+    (g.fastBaseCard hasCopy o).keywords.any (fun | .reconfigure _ => true | _ => false)
+
 private def applyOwnNonBfL4 (zoneKind : ZoneKind)
     (acc : Array CardType × Array CardSubtype × Array Supertype) (ab : StaticAbility) :
     Array CardType × Array CardSubtype × Array Supertype :=
@@ -89,10 +95,17 @@ def evalLayer4NonBattlefield (g : Game) (o : GameObject) : Layer4Result :=
     !isFaceDownMasked o &&
       (bc.hasSimpleKeyword .changeling ||
         mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false))
-  let subs0 :=
+  let hasAllNonbasicLandTypesCda :=
+    !isFaceDownMasked o &&
+      mappedOwnL4.any (fun | .characteristicDefining .allNonbasicLandTypes => true | _ => false)
+  let subs0a :=
     if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
       pushDedup initSubs1 CardSubtype.allCreatureSubtypes
     else initSubs1
+  let subs0 :=
+    if hasAllNonbasicLandTypesCda && initTypes.contains .land then
+      pushDedup subs0a CardSubtype.allNonbasicLandSubtypes
+    else subs0a
   let subs :=
     if initTypes.contains .creature || initTypes.contains .kindred then subs0
     else subs0.filter CardSubtype.isNoncreature
@@ -740,10 +753,17 @@ battlefield permanent `o`. -/
   let hasAllCreatureTypesCda :=
     bc.hasSimpleKeyword .changeling ||
       mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false)
-  let initSubs :=
+  let hasAllNonbasicLandTypesCda :=
+    !o.status.faceDown &&
+      mappedOwnL4.any (fun | .characteristicDefining .allNonbasicLandTypes => true | _ => false)
+  let initSubsA :=
     if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
       pushDedup initSubs1 CardSubtype.allCreatureSubtypes
     else initSubs1
+  let initSubs :=
+    if hasAllNonbasicLandTypesCda && initTypes.contains .land then
+      pushDedup initSubsA CardSubtype.allNonbasicLandSubtypes
+    else initSubsA
   let bf := g.battlefield
   let cmds := g.zoneObjects .command
   -- CR 613.8 (Urborg + Magus of the Moon / Blood Moon): if a CR 305.7 basic-land-type-setting
@@ -809,10 +829,22 @@ battlefield permanent `o`. -/
           scope := .staticScope src srcCtrl (some .isYourTurn) StaticAbility.scopeSelf
           mod := KeywordAbility.livingMetalTypeMod
         })
+      -- CR 702.151b: Reconfigure — "As long as a permanent with reconfigure is attached to a
+      -- creature, it isn't a creature." Applies in Layer 4 from Layer 1a copiable keywords with
+      -- the attachment timestamp (persists if abilities are lost in Layer 6; superseded by a
+      -- later Layer 4 animation effect, which then causes SBA CR 704.5n unattachment).
+      if !isEmb && src.id == o.id && o.attachedTo.isSome && !o.status.faceDown &&
+          srcBc.keywords.any (fun | .reconfigure _ => true | _ => false) then
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        acc := acc.push (.attach o, {
+          idx := acc.size, ts := (0, 0)
+          scope := .staticScope src srcCtrl none StaticAbility.scopeSelf
+          mod := { mode := .add, removeTypes := #[.creature], removeAllCreatureTypes := true }
+        })
       if !srcBc.staticAbilities.isEmpty then
         let hasL4Mod := srcBc.staticAbilities.any fun
           | .continuous _ _ mod =>
-            modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .copyLinkedCreatureStatsAndTypes _ => true | _ => false) mod
+            modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .addAllBasicLandTypes | .addAllLandTypes | .copyLinkedCreatureStatsAndTypes _ => true | _ => false) mod
           | _ => false
         if hasL4Mod then
           let srcTcs :=
@@ -877,6 +909,18 @@ battlefield permanent `o`. -/
                       idx := acc.size, ts := (0, 0)
                       scope := .staticScope src srcCtrl cond? sc
                       mod := { mode := .add, removeAllLandTypes := true }
+                    })
+                  | .addAllBasicLandTypes =>
+                    acc := acc.push (tsSrc, {
+                      idx := acc.size, ts := (0, 0)
+                      scope := .staticScope src srcCtrl cond? sc
+                      mod := { mode := .addDedup, subtypes := CardSubtype.basicLandSubtypes }
+                    })
+                  | .addAllLandTypes =>
+                    acc := acc.push (tsSrc, {
+                      idx := acc.size, ts := (0, 0)
+                      scope := .staticScope src srcCtrl cond? sc
+                      mod := { mode := .addDedup, subtypes := CardSubtype.allLandSubtypes }
                     })
                   | .copyLinkedCreatureStatsAndTypes keepSubs =>
                     let lastEx? : Option GameObject :=
@@ -977,7 +1021,9 @@ def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer
           let ts :=
             match src with
             | .base => (g.baseCardWithTs o).2
-            | .attach att => maxTs (g.attachmentTimestamp att o.id) (g.baseCardWithTs att).2
+            | .attach att =>
+              let targetId := if att.id == o.id then att.attachedTo.getD o.id else o.id
+              maxTs (g.attachmentTimestamp att targetId) (g.baseCardWithTs att).2
             | .peer p => (g.baseCardWithTs p).2
             | .emblem emb => g.objectEntryTimestamp emb
             | .eff eid pos => g.effectTimestamp eid pos
@@ -1072,6 +1118,8 @@ def types (g : Game) (o : GameObject) : Array CardType :=
     else bc.types
   else
     let ls := g.layerSummary
+    if g.isReconfiguredAttached o ls.hasCopy then (g.evalLayer4Full o (some ls)).types
+    else
     let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, s) =>
       match s with
       | .layered _ (.types ..) d => g.durationActive d
@@ -1185,6 +1233,7 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
         !isFaceDownMasked o &&
           bc.staticAbilities.any fun
             | .characteristicDefining .allCreatureTypes => true
+            | .characteristicDefining .allNonbasicLandTypes => true
             | .characteristicDefining (.setTypes tm) => !tm.subtypes.isEmpty
             | .continuous (some (.not (.exists (.inZones z (.sameAs .this))))) sc mod =>
               z == .battlefield && sc.pred == .sameAs .this && sc.zones.zones.contains o.zone.kind &&
@@ -1198,11 +1247,14 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
         mod.flatten.any fun
           | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType
           | .setChosenBasicLandType | .loseAllLandTypes
+          | .addAllBasicLandTypes | .addAllLandTypes
           | .copyLinkedCreatureStatsAndTypes _ => true
           | .modifyTypes tm =>
             !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty || tm.removeAllCreatureTypes || tm.removeAllLandTypes
           | _ => false
-      if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling &&
+      if !g.isReconfiguredAttached o ls.hasCopy &&
+          bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling &&
+          !(bc.staticAbilities.any fun | .characteristicDefining .allNonbasicLandTypes => true | _ => false) &&
           !(ls.hasType && g.activeEffects.any (fun (_, sp) =>
             match sp with | .layered _ (.types ..) d => g.durationActive d | _ => false)) &&
           !g.hasAnyL4StaticMatching o modChangesSubs ls.hasCopy then

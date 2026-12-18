@@ -670,11 +670,12 @@ def canPlayFaceDownFromOrigin (g : Game) (p : PlayerId) (orig : GameObject)
             g.canPayLife p ec.payLife &&
               g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true)) &&
           pm.filter?.all (fun pred => EvalExpr.evalObjectPred g { controller := p } (.live fdProbe) pred)) ||
-      (orig.zone == .graveyard p && orig.owner == p && isDiscardableCard orig &&
+      (isDiscardableCard orig &&
         (g.controlsStaticPlayFromZone p fdProbe .graveyard ||
-          ((g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).any fun (ec, _) =>
-            g.canPayLife p ec.payLife &&
-              g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true))))
+          (orig.zone == .graveyard p && orig.owner == p &&
+            ((g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).any fun (ec, _) =>
+              g.canPayLife p ec.payLife &&
+                g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true)))))
   else true
 
 /-- Whether `p` may begin to cast `o` face down via Morph or Disguise (CR 702.37a–c / 702.168a–b / 708.2). -/
@@ -809,51 +810,52 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
       ((g.staticPlayFromZoneExtraCost? p checkObj .graveyard).any fun (ec, _) =>
         g.costPicksPayable p none (costPicksOfCostSpec ec)) then
     out := out.push .normalStatic
-  for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
-    let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }
-    let extraPicks := costPicksOfCostSpec nonDiscCs
-    let fbBeholdOk := cs.items.all fun
-      | .behold sub cnt _ => g.beholdCandidateCount p sub (some o.id) ≥ cnt
-      | _ => true
-    if (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
-        g.canPayLife p cs.payLife && fbBeholdOk &&
-        (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
-      out := out.push (.flashback cs)
-  for cs in g.playableHarmonizeCosts o rawFace hadHarmonizePerm do
-    let extraPicks := costPicksOfCostSpec cs
-    let hBeholdOk := cs.items.all fun
-      | .behold sub cnt _ => g.beholdCandidateCount p sub (some o.id) ≥ cnt
-      | _ => true
-    if g.canPayLife p cs.payLife && hBeholdOk &&
-        (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
-      out := out.push (.harmonize cs)
-  for cs in g.playableEscapeCosts p o rawFace do
-    if g.escapeCostPayable p o.id rawFace cs then
-      out := out.push (.escape cs)
-  for cs in g.playableMayhemCosts p o rawFace do
-    if g.canPayLife p cs.payLife then
-      out := out.push (.mayhem cs)
-  for cs in g.selfGraveyardExtraCosts p o rawFace do
-    let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-    let discPred? := discardPredOfCostSpec? cs
-    if (!needsDisc || !(g.discardableHandIdsMatching p discPred? (some o.id)).isEmpty) &&
-        g.canPayLife p cs.payLife then
-      out := out.push (.selfGraveyardExtra cs)
-  for cs in g.selfGraveyardAltCosts p o rawFace do
-    if g.canPayStaticAltCostNonMana p o.id cs then
-      out := out.push (.selfGraveyardAlt cs)
-  for cs in g.playableGraveyardWarpCosts p o rawFace do
-    if g.canPayStaticAltCostNonMana p o.id cs then
-      out := out.push (.warp cs)
-  for cs in g.playableGraveyardBlitzCosts p o rawFace do
-    if g.canPayStaticAltCostNonMana p o.id cs then
-      out := out.push (.blitz cs)
-  if rawFace.otherFace.any (!·.isLand) then
-    for cs in rawFace.disturbCosts do
+  if o.owner == p then
+    for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
+      let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }
+      let extraPicks := costPicksOfCostSpec nonDiscCs
+      let fbBeholdOk := cs.items.all fun
+        | .behold sub cnt _ => g.beholdCandidateCount p sub (some o.id) ≥ cnt
+        | _ => true
+      if (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
+          g.canPayLife p cs.payLife && fbBeholdOk &&
+          (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
+        out := out.push (.flashback cs)
+    for cs in g.playableHarmonizeCosts o rawFace hadHarmonizePerm do
+      let extraPicks := costPicksOfCostSpec cs
+      let hBeholdOk := cs.items.all fun
+        | .behold sub cnt _ => g.beholdCandidateCount p sub (some o.id) ≥ cnt
+        | _ => true
+      if g.canPayLife p cs.payLife && hBeholdOk &&
+          (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
+        out := out.push (.harmonize cs)
+    for cs in g.playableEscapeCosts p o rawFace do
+      if g.escapeCostPayable p o.id rawFace cs then
+        out := out.push (.escape cs)
+    for cs in g.playableMayhemCosts p o rawFace do
+      if g.canPayLife p cs.payLife then
+        out := out.push (.mayhem cs)
+    for cs in g.selfGraveyardExtraCosts p o rawFace do
+      let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+      let discPred? := discardPredOfCostSpec? cs
+      if (!needsDisc || !(g.discardableHandIdsMatching p discPred? (some o.id)).isEmpty) &&
+          g.canPayLife p cs.payLife then
+        out := out.push (.selfGraveyardExtra cs)
+    for cs in g.selfGraveyardAltCosts p o rawFace do
       if g.canPayStaticAltCostNonMana p o.id cs then
-        out := out.push (.disturb cs)
-  if g.canCastWithJumpStart p o rawFace then
-    out := out.push .jumpStart
+        out := out.push (.selfGraveyardAlt cs)
+    for cs in g.playableGraveyardWarpCosts p o rawFace do
+      if g.canPayStaticAltCostNonMana p o.id cs then
+        out := out.push (.warp cs)
+    for cs in g.playableGraveyardBlitzCosts p o rawFace do
+      if g.canPayStaticAltCostNonMana p o.id cs then
+        out := out.push (.blitz cs)
+    if rawFace.otherFace.any (!·.isLand) then
+      for cs in rawFace.disturbCosts do
+        if g.canPayStaticAltCostNonMana p o.id cs then
+          out := out.push (.disturb cs)
+    if g.canCastWithJumpStart p o rawFace then
+      out := out.push .jumpStart
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -1218,6 +1220,7 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
         isCommander := o.isCommander
         manaValue := g.objectManaValue o
         spellIsColorless := (g.colors o).isColorless
+        spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
         hasXInManaCost := hasX
         costContainsX := hasX }
   g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)
@@ -2356,7 +2359,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
                   (redAcc + (EvalExpr.evalValue g spellEnv amt).toNat, manaRedAcc, incAcc, manaIncAcc)
                 else (redAcc, manaRedAcc, incAcc, manaIncAcc)
-              | .costModifier cond? .thisSpell (.reduceMana mc) =>
+              | .costModifier cond? .thisSpell (.reduceMana mc _) =>
                 if cond?.any Condition.mentionsTarget &&
                     cond?.all (EvalExpr.evalCondition g spellEnv) then
                   (redAcc, manaRedAcc.push mc, incAcc, manaIncAcc)

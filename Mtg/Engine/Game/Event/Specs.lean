@@ -370,6 +370,7 @@ inductive ReplacementKind where
   | madnessDiscard (object : ObjectId)
   /-- CR 310.9a / 310.12a Battle: choose `protector` as `object` enters the battlefield. -/
   | asEntersChooseProtector (object : ObjectId) (protector : PlayerId)
+  | asEntersChoosePlayer (object : ObjectId) (player : PlayerId)
   /-- CR 701.32 / 614.1a (Plots That Span Centuries): next time `player` would set a scheme in
   motion, set `count` schemes in motion instead. -/
   | setSchemeMultiple (player : PlayerId) (count : Nat)
@@ -652,6 +653,7 @@ inductive PlayerRule where
   | nextSpellCantBeCountered
   | nextSpellHasKeyword (filter : ObjectPred) (kw : KeywordAbility)
   | nextSpellHasFlash (filter : ObjectPred)
+  | nextSpellCostLess (filter : ObjectPred) (n : Nat)
   | cantAttackJaces (jaceController : PlayerId)
   | cantAttackPlayer (target : Option PlayerId := none)
   | assignCombatDamageEqualToughness

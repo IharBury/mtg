@@ -96,6 +96,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .oddOrEven => "odd or even"
   | .numberRange lo hi => s!"a number between {lo} and {hi}"
   | .opponent => "an opponent"
+  | .player => "a player"
   | .namedAnchors opts => String.intercalate " or " opts.toList
   | .anyNumber => "a number"
 
@@ -498,7 +499,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
       parts := parts ++ ["and attacking"]
   | false, none => pure ()
   if mods.goaded then parts := parts ++ ["goaded"]
-  if mods.enterFaceDown then parts := parts ++ ["face down"]
+  if mods.enterFaceDown && mods.controllerMayLookAt then parts := parts ++ ["face down and look at it"]
+  else if mods.enterFaceDown then parts := parts ++ ["face down"]
   if mods.mayEnterFaceDown then parts := parts ++ ["face up or face down"]
   if mods.enterFaceDownAsForestLand then parts := parts ++ ["face down. It's a Forest land"]
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
@@ -846,7 +848,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         let whoS := printPlayerRef ctx targets w anaphor0
         let verb := if w == .you then "return" else "returns"
         let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
-        let cardS := if pS.endsWith " card" then pS else s!"{pS} card"
+        let cardS := if pS == "card" || pS.endsWith " card" then pS else s!"{pS} card"
         s!"{whoS} {verb} {indefinite cardS} {cardS} from their graveyard to their hand{sfx}"
       else
         s!"return {printMoveChoice ctx targets ch} from {subj} to {printPossessivePlayer ctx targets w anaphor0} hand{sfx}"

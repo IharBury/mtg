@@ -31,6 +31,7 @@ import Mtg.Engine.Tests.DuskmournCommander
 import Mtg.Engine.Tests.Bloomburrow
 import Mtg.Engine.Tests.BloomburrowCommander
 import Mtg.Engine.Tests.AssassinsCreed
+import Mtg.Engine.Tests.ModernHorizons3Commander
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

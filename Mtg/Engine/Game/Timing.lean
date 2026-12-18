@@ -220,6 +220,7 @@ return `some (color, lifeAmount)`. -/
 def symbolLifeSubstitute? (g : Game) (p : PlayerId) (sym : ManaSymbol) : Option (Color × Nat) :=
   match sym with
   | .colored c => (g.lifeCostForColoredMana? p c).map (c, ·)
+  | .colorlessHybrid c => (g.lifeCostForColoredMana? p c).map (c, ·)
   | .twobrid c => (g.lifeCostForColoredMana? p c).map (c, ·)
   | .hybrid c1 c2 =>
     match g.lifeCostForColoredMana? p c1, g.lifeCostForColoredMana? p c2 with
@@ -824,38 +825,71 @@ private def anyControlledPlayRule (g : Game) (p : PlayerId)
           | .play pr => pred src env pr
           | _ => false
 
-/-- Available `(muldrothaSourceId, permanentCardType)` slots for `p` to play or cast `o`
-with `cardTypes` from their graveyard via a per-permanent-type static permission
-(`Muldrotha, the Gravetide`). Playing a land only uses `.land`; casting a permanent spell
-uses any unused non-land permanent type on `cardTypes`. -/
+/-- True when `o`'s graveyard owner matches `zoneOwner?` (`none` means only `p`'s own
+graveyard; `some pf` allows matching graveyard owners such as `.any` for Coram). -/
+private def playFromZoneOwnerMatches (g : Game) (env : EvalEnv) (p : PlayerId)
+    (o : GameObject) (zk : ZoneKind) (zoneOwner? : Option PlayerFilter) : Bool :=
+  if zk != .graveyard then true
+  else
+    match o.zone with
+    | .graveyard zOwner =>
+      match zoneOwner? with
+      | none => zOwner == p && o.owner == p
+      | some pf => EvalExpr.matchesPlayerFilter g env pf zOwner
+    | _ => false
+
+/-- Available `(sourceId, slotCardType)` slots for `p` to play or cast `o`
+with `cardTypes` from a graveyard via a per-permanent-type (`Muldrotha, the Gravetide`)
+or once-land-and-once-spell (`Coram, the Undertaker`) static permission.
+For per-permanent-type, playing a land uses `.land` and casting a permanent spell uses any
+unused non-land permanent type; for once-land-and-once-spell, playing a land uses `.land`
+and casting any spell uses `.instant`. -/
 def availableMuldrothaSlotsFor (g : Game) (p : PlayerId) (o : GameObject)
     (cardTypes : Array CardType) : Array (ObjectId × CardType) := Id.run do
-  let eligibleTypes : Array CardType :=
+  let permEligible : Array CardType :=
     if cardTypes.contains .land then #[.land]
     else cardTypes.filter (fun ct => ct.isPermanentType && ct != .land)
-  if eligibleTypes.isEmpty then return #[]
+  let coramEligible : Array CardType :=
+    if cardTypes.contains .land then #[.land] else #[.instant]
   let mut out : Array (ObjectId × CardType) := #[]
   for src in g.battlefieldAndEmblems do
     let srcCtrl := (g.controllerOf src).getD src.owner
     if g.stillInGame srcCtrl && g.isOnActiveTeam srcCtrl then
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-      let matchesRule := (g.staticAbilities src).any fun ab =>
-        ab.anyRule fun cond? r =>
-          cond?.all (EvalExpr.evalCondition g env) &&
+      let mut slotTypes : Array CardType := #[]
+      for ab in g.staticAbilities src do
+        let rulePairs : Array (Option Condition × RuleModification) :=
+          match ab with
+          | .ruleModifying cond? rm => rm.flatten.map (cond?, ·)
+          | .continuous cond? _ mod =>
+            mod.flatten.foldl (fun acc m =>
+              match m with
+              | .applyRule rm => acc ++ rm.flatten.map (cond?, ·)
+              | _ => acc) #[]
+          | _ => #[]
+        for (cond?, r) in rulePairs do
+          if cond?.all (EvalExpr.evalCondition g env) then
             match r with
             | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
                 (landsAllowed := landsAllowed) (linkedExile := false) (secondZone? := z2?)
-                (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
-                (thisCardOnly := false) (asSneak := false)
-                (perPermanentTypeEachTurn := true) ..) =>
-              (z == .graveyard || z2? == some .graveyard) &&
-                EvalExpr.matchesPlayerFilter g env who p &&
-                (!cardTypes.contains .land || landsAllowed) &&
-                EvalExpr.evalObjectPred g env (.live o) pred
-            | _ => false
-      if matchesRule then
+                (zoneOwner? := zo?) (asBeamMeUp := false) (extraCost? := none)
+                (altCost? := none) (thisCardOnly := false) (asSneak := false)
+                (perPermanentTypeEachTurn := perPerm)
+                (onceLandAndOnceSpellEachTurn := onceLS) ..) =>
+              if (perPerm || onceLS) &&
+                  (z == .graveyard || z2? == some .graveyard) &&
+                  playFromZoneOwnerMatches g env p o .graveyard zo? &&
+                  EvalExpr.matchesPlayerFilter g env who p &&
+                  (!cardTypes.contains .land || landsAllowed) &&
+                  EvalExpr.evalObjectPred g env (.live o) pred then
+                let elig := if perPerm then permEligible else coramEligible
+                for ct in elig do
+                  if !slotTypes.contains ct then
+                    slotTypes := slotTypes.push ct
+            | _ => pure ()
+      if !slotTypes.isEmpty then
         let used := g.muldrothaUsedTypesThisTurn p src.id
-        for ct in eligibleTypes do
+        for ct in slotTypes do
           if !used.contains ct && !out.contains (src.id, ct) then
             out := out.push (src.id, ct)
   return out
@@ -896,10 +930,14 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
     match pr with
     | .mayPlayFrom (who := who) (fromZone := z) (pred := pred) (landsAllowed := landsAllowed)
         (linkedExile := false) (onceEachTurn := onceEachTurn) (secondZone? := z2?)
-        (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
+        (zoneOwner? := zo?) (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
         (thisCardOnly := false) (asSneak := false)
-        (perPermanentTypeEachTurn := perPermType) (payLifeInsteadOfMana := false) .. =>
+        (duringYourTurnOnly := duringYourTurn)
+        (perPermanentTypeEachTurn := perPermType) (payLifeInsteadOfMana := false)
+        (onceLandAndOnceSpellEachTurn := onceLandAndSpell) .. =>
       (z == zk || z2? == some zk) &&
+        playFromZoneOwnerMatches g env p o zk zo? &&
+        (!duringYourTurn || g.isOnActiveTeam env.controller) &&
         (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
         (!perPermType ||
           (zk == .graveyard && g.isOnActiveTeam env.controller &&
@@ -909,6 +947,10 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
               else cts.filter (fun ct => ct.isPermanentType && ct != .land)
             let used := g.muldrothaUsedTypesThisTurn p src.id
             eligible.any (!used.contains ·))) &&
+        (!onceLandAndSpell ||
+          (zk == .graveyard && g.isOnActiveTeam env.controller &&
+            let slot := if g.isLand o then CardType.land else CardType.instant
+            !(g.muldrothaUsedTypesThisTurn p src.id).contains slot)) &&
         EvalExpr.matchesPlayerFilter g env who p &&
         (!g.isLand o || landsAllowed) &&
         (EvalExpr.evalObjectPred g env (.live o) pred ||
@@ -1034,12 +1076,16 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
             | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
                 (landsAllowed := landsAllowed) (linkedExile := false)
                 (onceEachTurn := onceEachTurn) (secondZone? := z2?)
-                (enterCounter? := enterCtr?) (asBeamMeUp := false)
+                (enterCounter? := enterCtr?) (asBeamMeUp := false) (zoneOwner? := zo?)
                 (extraCost? := none) (altCost? := none) (thisCardOnly := false)
                 (grantDieExileGainLife? := grantDie?) (asSneak := false)
                 (enterCounterCreaturesOnly := enterCtrCreaturesOnly)
-                (perPermanentTypeEachTurn := false) ..) =>
+                (duringYourTurnOnly := duringYourTurn)
+                (perPermanentTypeEachTurn := false)
+                (onceLandAndOnceSpellEachTurn := false) ..) =>
               if (z == zk || z2? == some zk) &&
+                  playFromZoneOwnerMatches g env p o zk zo? &&
+                  (!duringYourTurn || g.isOnActiveTeam srcCtrl) &&
                   (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
                   EvalExpr.matchesPlayerFilter g env who p &&
                   (!g.isLand o || landsAllowed) &&
@@ -1728,7 +1774,12 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let hasExplicitGyPerm :=
     (match o.zone with | .graveyard _ => true | _ => false) &&
       isDiscardableCard o && !((g.playPermissionsFor p o).filter (·.fromGraveyard)).isEmpty
-  hasExplicitGyPerm ||
+  let hasAnyGyStaticPerm :=
+    (match o.zone with | .graveyard _ => true | _ => false) && isDiscardableCard o &&
+      (g.controlsStaticPlayFromZone p o .graveyard ||
+        (kwFace.morphCost?.isSome &&
+          g.controlsStaticPlayFromZone p (g.morphFaceDownProbe o) .graveyard))
+  hasExplicitGyPerm || hasAnyGyStaticPerm ||
     (o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     (hasPlayableFb ||
       hasPlayableHarmonize ||
@@ -1835,19 +1886,19 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           perm.altCost?.isNone &&
           perm.extraCost?.isNone)
 
-/-- Whether `p` may play `o` as a land from their graveyard (CR 305.9). Excludes flashback. -/
+/-- Whether `p` may play `o` as a land from a graveyard (CR 305.9). Excludes flashback. -/
 def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isDiscardableCard o && g.isLand o &&
     (((match o.zone with | .graveyard _ => true | _ => false) &&
-        (g.playPermissionsFor p o).any (fun perm =>
+        ((g.playPermissionsFor p o).any (fun perm =>
           perm.fromGraveyard && perm.player == p && perm.landsAllowed &&
             !perm.withoutManaCost && !perm.payLifeEqualManaValue &&
-            !perm.waterbendManaValue && perm.altCost?.isNone && perm.prepareSource.isNone)) ||
+            !perm.waterbendManaValue && perm.altCost?.isNone && perm.prepareSource.isNone) ||
+          g.controlsStaticPlayFromZone p o .graveyard)) ||
       (o.zone == .graveyard p && o.owner == p &&
         (g.controlsPlayLandsFromGraveyard p ||
           g.mayPlayLandWithMayhem p o ||
-          g.hasSelfStaticPlayFromZone p o (g.baseCard o) .graveyard (landsOnly := true) ||
-          g.controlsStaticPlayFromZone p o .graveyard)))
+          g.hasSelfStaticPlayFromZone p o (g.baseCard o) .graveyard (landsOnly := true))))
 
 /-- Whether `p` may play `o` as a land from the top of their library (CR 305.9).
 Excludes cast-only creature permissions such as Elven Chorus. -/

@@ -57,6 +57,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("choose an opponent", (.player (.choose .you .opponent), true)),
     ("choose an opponent at random", (.player (.choose .you .opponentAtRandom), true)),
     ("choose odd or even", (.player (.choose .you .oddOrEven), true)),
+    ("choose a nonbasic land type", (.player (.choose .you .nonbasicLandType), true)),
     ("choose a player with the most life or tied for most life", (.player (.choose .you .playerWithMostLife), true)),
     ("you may play an additional land this turn", (.installEffect (.applyRule .untilEndOfTurn (.player (.additionalLands .you 1))), false)),
     ("the \"legend rule\" doesn't apply to permanents you control this turn", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
@@ -360,6 +361,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some swRest := sl.dropPrefixLow? "switch " then
     let (swCore, dur?) := peelTrailingDuration swRest (some ctx)
     let swSl := LowerSlice.of swCore
+    if let some objStr0 := swSl.dropPrefixLow? "the power and toughness of " then
+      let objStr := (dropPrefixCI? objStr0 "each of ").getD objStr0
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .switchPT), false, ctx1)
     if let some objStr0 := (swSl.dropSuffixLow? "'s power and toughness").orElse
         (fun _ => swSl.dropSuffixLow? " power and toughness") then
       let objStr := if lower objStr0 == "its" then "it" else objStr0
@@ -624,9 +629,18 @@ private def rebindManaTriggerTr : AstTransform := {
         let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
         (c1, some idx)
       else (ctx, none)
-    -- Discourse-aware dynamic mana when referencing a bound step var (`Fire Lord Ozai`: `"add an amount of {R} equal to the sacrificed creature's power"` / `"add those objects's power {R}"`)
-    if ctxAdd.lastActionVar?.isSome then
+    -- Discourse-aware dynamic mana when referencing a bound step var (`Fire Lord Ozai`, `Coalition Relic`)
+    if let some vStep := ctxAdd.lastActionVar? then
       if let some addTail := dropPrefixCI? addNorm "add " then
+        if let some eachStr := (dropPrefixCI? addTail "one mana of any color for each ").orElse
+            (fun _ => dropPrefixCI? addTail "1 mana of any color for each ") then
+          let eLow := lower (cleanClause eachStr)
+          if eLow.contains "counter" && (eLow.endsWith " removed this way" || eLow.endsWith " modified this way") then
+            return some (.player (.addMana .you { spec := .combination .anyColor (.stepMetric .countersChanged vStep) }), false, ctxAdd)
+        if let some valStr := (dropSuffixCI? addTail " mana in any combination of any color").orElse
+            (fun _ => dropSuffixCI? addTail " mana in any combination of colors") then
+          if let some v := parseValueWithCtx ctxAdd valStr then
+            return some (.player (.addMana .you { spec := .combination .anyColor v }), false, ctxAdd)
         if let some restAmt := dropPrefixCI? addTail "an amount of " then
           if let some (symStr, valStr) := splitFirstCI? restAmt " equal to " then
             if let some ts := parseManaTypeSeq? symStr then
@@ -1151,6 +1165,15 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
               | _ => { relation := .anyPlayer, pred := .matchesExpr who }
             return some (.forEach (.eachPlayer pf) vLoop (Instruction.mill v (.stepPlayers vLoop)), true, { ctx2 with lastPlayer? := some who })
         if let some v := parseValueWithCtx { ctx1 with lastPlayer? := some who } eqStr then
+          return some (Instruction.mill v who, true, { ctx1 with lastPlayer? := some who })
+    if let some eachStr := (dropPrefixCI? tail "a card for each ").orElse (fun _ => dropPrefixCI? tail "one card for each ") then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let mult? : Option ValueExpr :=
+          (parseValueWithCtx ctx1 ("for each " ++ eachStr)).orElse fun _ =>
+          ((parseNounPhrase eachStr).map fun np =>
+            ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)).orElse fun _ =>
+          parseValueWithCtx ctx1 eachStr
+        if let some v := mult? then
           return some (Instruction.mill v who, true, { ctx1 with lastPlayer? := some who })
     if let some nStr := (dropSuffixCI? tail " cards").orElse (fun _ => dropSuffixCI? tail " card") then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then

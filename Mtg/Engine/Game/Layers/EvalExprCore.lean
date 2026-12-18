@@ -1253,6 +1253,8 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     match v with
     | .live o => o.status.hostedAt.any (resolveRefIdsWith ops g env ref).contains
     | .lki _ => false
+  | .hasNonbasicLandType =>
+    (viewSubtypes st v).any CardSubtype.isNonbasicLandType
   | _ => false
 
 @[noinline] private def evalAttachedToHostIds (st : Game) (v : ObjectView)
@@ -1380,6 +1382,20 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
                 | .permanent eo | .battle eo => eo.id == some oid
                 | .player _ => false
           | _ => false) lo hi
+  | .wasDealtExcessDamageThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.damage (.dealt pkts)) =>
+          pkts.any fun pkt =>
+            pkt.excess > 0 &&
+              match pkt.recipient with
+              | .permanent eo | .battle eo => eo.id == some oid
+              | .player _ => false
+        | _ => false) lo hi
   | .wasDealtDamageByThisThisTurn =>
     match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
     | some oid, some srcId =>
@@ -1737,6 +1753,8 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
         if h2 : powers.size ≥ 2 then
           Int.ofNat (powers[0] - powers[1]).natAbs
         else 0
+  | .playersWhoLostCount =>
+    Int.ofNat (st.players.filter (·.lost)).size
   | _ => 0
 
 private def evalObjectStatViews (ops : CharacteristicOps) (st : Game)
@@ -2083,6 +2101,17 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
     | none => 0
   | _ => 0
 
+/-- Extract `(allowAnyTarget, battlefieldPreds)` from a `TargetDomain` without
+mutually recursing with `evalObjectPredFuel`. -/
+private def collectBattlefieldTargetPreds : TargetDomain → Bool × Array ObjectPred
+  | .anyTarget => (true, #[])
+  | .object zs pred => (false, if zs.zones.contains .battlefield then #[pred] else #[])
+  | .anyOf ds =>
+    ds.foldl (fun (a, ps) d =>
+      let (a', ps') := collectBattlefieldTargetPreds d
+      (a || a', ps ++ ps')) (false, #[])
+  | _ => (false, #[])
+
 /-! ### Core Unified Mutual Evaluators (Structural Fuel) -/
 
 mutual
@@ -2424,6 +2453,115 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | some (.live so) => so.status.removedCleaveBrackets.contains idx
         | _ => false
       if removed then true else evalObjectPredFuel ops g env v inner hoist fuel
+    | .couldBeTargetedByTriggerSpell otherOpponentOnly =>
+      match v with
+      | .lki _ => false
+      | .live cand =>
+        if !cand.isOnBattlefield || cand.status.phasedOut then false
+        else
+          let spellView? : Option ObjectView :=
+            match env.triggerSubjectId with
+            | some sid =>
+              match st.findObject? sid with
+              | some so =>
+                if so.zone == .stack then some (.live so)
+                else (env.triggerSubjectSnapshot.map ObjectView.lki).orElse fun _ => some (.live so)
+              | none => env.triggerSubjectSnapshot.map ObjectView.lki
+            | none => (ops.triggerSubjectObj?.map ObjectView.live).orElse fun _ => env.triggerSubjectSnapshot.map ObjectView.lki
+          match spellView? with
+          | none => false
+          | some spellV =>
+            let spellId? := spellV.id?
+            let spellCtrl : PlayerId := (viewController? st spellV).getD env.controller
+            let origTargets : Array Target :=
+              match spellId? with
+              | some sid =>
+                ((st.stackEntry? sid).map (·.targets)).orElse
+                  (fun _ => GameEvent.lastKnownTargetsOf? st.events sid) |>.getD #[]
+              | none => #[]
+            let origTgtCtrl? : Option PlayerId :=
+              match origTargets[0]? with
+              | some (Target.permanent tid) =>
+                match st.findObject? tid with
+                | some to => if to.isOnBattlefield then st.controllerOf to else
+                  (st.events.findSomeRev? fun e =>
+                    match e.change with
+                    | .rules (.zone (.moved before _ .battlefield ..)) =>
+                      if before.id == some tid then before.controller.orElse (fun _ => some before.owner) else none
+                    | _ => none).orElse fun _ => st.controllerOf to
+                | none =>
+                  st.events.findSomeRev? fun e =>
+                    match e.change with
+                    | .rules (.zone (.moved before _ .battlefield ..)) =>
+                      if before.id == some tid then before.controller.orElse (fun _ => some before.owner) else none
+                    | _ => none
+              | _ => none
+            let oppOk : Bool :=
+              if !otherOpponentOnly then true
+              else
+                match st.controllerOf cand with
+                | some cp => st.isLivingOpponentOf env.controller cp && origTgtCtrl? != some cp
+                | none => false
+            if !oppOk then false
+            else if origTargets.contains (.permanent cand.id) then false
+            else
+              let spellBc : CardDef :=
+                match spellV with
+                | .live so => st.baseCard so
+                | .lki eo => eo.copiable.getD (eo.printed.getD eo.toCardDef)
+              let spellMode? : Option Nat :=
+                spellId?.bind st.stackEntry? |>.bind (·.chosenMode)
+              let spellEff : Effect :=
+                match spellMode?.bind (fun m => spellBc.modes[m]?) with
+                | some eff => eff
+                | none => spellBc.spellEffect.getD default
+              let spellTcs : Array TextChange :=
+                match spellV with
+                | .live so => st.evalLayer3 so
+                | .lki _ => #[]
+              let effSpec := (if spellTcs.isEmpty then spellEff else HasTextChange.applyTextChanges spellTcs spellEff).effectiveTargetSpec
+              let spellEnv : EvalEnv := { env with controller := spellCtrl, sourceId := spellId? }
+              let (allowAnyTgt, domainPreds) :=
+                match effSpec.slots[0]? with
+                | some slot => collectBattlefieldTargetPreds slot.domain
+                | none => (false, #[])
+              let domainOk : Bool :=
+                (allowAnyTgt &&
+                  ((viewTypes st (.live cand)).contains .creature ||
+                    (viewTypes st (.live cand)).contains .planeswalker ||
+                    (viewTypes st (.live cand)).contains .battle)) ||
+                domainPreds.any (fun pred => evalObjectPredFuel ops g spellEnv (.live cand) pred {} fuel)
+              if !domainOk then false
+              else
+                let kws : Array KeywordAbility := match ops.kwOf? with | some f => f st cand | none => #[]
+                let candCtrl? := st.controllerOf cand
+                let spellIsOpp : Bool := candCtrl?.any (fun cp => cp != spellCtrl && !st.areTeammates cp spellCtrl)
+                let spellCols : ColorSet := viewColorsWith ops st spellV
+                let spellTypes : Array CardType := viewTypes st spellV
+                let spellSubs : Array CardSubtype := viewSubtypes st spellV
+                let blockedByKw : Bool := kws.any fun
+                  | .simple .shroud => true
+                  | .hexproof none => spellIsOpp
+                  | .hexproof (some qf) =>
+                    spellIsOpp &&
+                      match qf with
+                      | .color (.literal c) => spellCols.contains c
+                      | .multicolored => spellCols.count >= 2
+                      | .cardType t => spellTypes.contains t
+                      | .subtype (.literal s) => spellSubs.contains s
+                      | _ => false
+                  | .protection pq =>
+                    match pq with
+                    | .everything => true
+                    | .allColors => !spellCols.isColorless
+                    | .colorless => spellCols.isColorless
+                    | .color (.literal c) => spellCols.contains c
+                    | .cardType t => spellTypes.contains t
+                    | .subtype (.literal s) => spellSubs.contains s
+                    | .opponents => spellIsOpp
+                    | _ => false
+                  | _ => false
+                !blockedByKw
     | other => evalObjectPredLeaf ops g env st v hoist other
 
 def evalInZonesFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -2627,6 +2765,29 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                   | some c => pids.contains c
                   | none => pids.contains pkt.source.owner
                 if pkt.amount > 0 && recOk && srcCtrlOk then a + pkt.amount else a) acc
+            | _ => acc) lo hi
+          Int.ofNat total
+      | .excessDamageDealtThisTurn recExpr =>
+        let rawRecIds := (evalObjectsFuel ops g env recExpr fuel).filterMap ObjectView.id?
+        let recIds : Array ObjectId :=
+          if !rawRecIds.isEmpty then rawRecIds
+          else if recExpr == .triggerSubject then
+            match env.triggerSubjectId with | some sid => #[sid] | none => #[]
+          else if recExpr == .this then
+            match env.sourceId with | some sid => #[sid] | none => #[]
+          else #[]
+        if recIds.isEmpty then 0
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let total : Nat := GameEvent.foldTurnRange st.events st.turnNumber 0 (fun acc e =>
+            match e.change with
+            | .rules (.damage (.dealt pkts)) =>
+              pkts.foldl (fun a pkt =>
+                let recOk :=
+                  match pkt.recipient with
+                  | .permanent eo | .battle eo => eo.id.any recIds.contains
+                  | .player _ => false
+                if pkt.excess > 0 && recOk then a + pkt.excess else a) acc
             | _ => acc) lo hi
           Int.ofNat total
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)

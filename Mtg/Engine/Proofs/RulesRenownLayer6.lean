@@ -2010,15 +2010,16 @@ private theorem evalLayer4Prepare_clean_pending_empty_rn (g : Game) (o : GameObj
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false)
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hbasic : g.hasActiveBasicLandSetEffect (some {}) = false :=
-    hasActiveBasicLandSetEffect_clean_false_rn g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2⟩) hcmd heff
+    hasActiveBasicLandSetEffect_clean_false_rn g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2.2⟩) hcmd heff
   unfold evalLayer4Prepare
   dsimp only
   rw [hls, hcmd]
@@ -2030,13 +2031,23 @@ private theorem evalLayer4Prepare_clean_pending_empty_rn (g : Game) (o : GameObj
       rw [← Array.forIn_toList]; rfl
     cases hfd : o.status.faceDown
     · simp only [fastBaseCard, hfd, hnotRoom, hostat, holm, Bool.false_or, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self, hempty]
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, hempty]
+      rw [show (o.printed.keywords.any _) = false from by
+        rw [Array.any_eq_false]; intro i hi
+        have h := Array.any_eq_false.mp horec i hi
+        cases hk : o.printed.keywords[i] <;> (rw [hk] at h; exact h)]
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, hempty, ite_self]
     · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hempty]
   · intro src hsrc
-    rcases hbf src hsrc with ⟨hsSt, hsLm, hsNr⟩
+    rcases hbf src hsrc with ⟨hsSt, hsLm, hsRec, hsNr⟩
     cases hfd : src.status.faceDown
     · simp only [fastBaseCard, hfd, hsNr, hsSt, hsLm, Bool.false_or, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self]
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true]
+      rw [show (src.printed.keywords.any _) = false from by
+        rw [Array.any_eq_false]; intro i hi
+        have h := Array.any_eq_false.mp hsRec i hi
+        cases hk : src.printed.keywords[i] <;> (rw [hk] at h; exact h)]
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, ite_self]
       rfl
     · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       rfl
@@ -2063,9 +2074,10 @@ theorem evalLayer4Full_clean_renowned_indep (g : Game) (o : GameObject) (b : Boo
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false)
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4Full { o with status := { o.status with renowned := b } } (some g.layerSummary) =
@@ -2083,9 +2095,9 @@ theorem evalLayer4Full_clean_renowned_indep (g : Game) (o : GameObject) (b : Boo
       exact evalLayer4NonBattlefieldWithPeers_renowned_indep g o b
     · simp only [hbfOn]
       have hp' : (g.evalLayer4Prepare o' (some g.layerSummary)).pending = #[] :=
-        evalLayer4Prepare_clean_pending_empty_rn g o' hostat hnotRoom holm hbf hcmd heff
+        evalLayer4Prepare_clean_pending_empty_rn g o' hostat hnotRoom holm horec hbf hcmd heff
       have hp : (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] :=
-        evalLayer4Prepare_clean_pending_empty_rn g o hostat hnotRoom holm hbf hcmd heff
+        evalLayer4Prepare_clean_pending_empty_rn g o hostat hnotRoom holm horec hbf hcmd heff
       rcases evalLayer4Prepare_init_congr_rn g o' o (some g.layerSummary)
           (fastBaseCard_renowned_indep g _ o b) (evalLayer3_renowned_indep g o b) rfl rfl rfl with ⟨ht, hsub, hsup⟩
       unfold evalLayer4Finish
@@ -2099,14 +2111,15 @@ theorem evalLayer4_clean_renowned_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false)
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4 { o with status := { o.status with renowned := b } } = g.evalLayer4 o := by
   unfold evalLayer4
-  have h1 := evalLayer4Full_clean_renowned_indep g o b hostat hnotRoom holm hbf hcmd heff
+  have h1 := evalLayer4Full_clean_renowned_indep g o b hostat hnotRoom holm horec hbf hcmd heff
   have h2 : g.evalLayer4Full { o with status := { o.status with renowned := b } } none =
       g.evalLayer4Full { o with status := { o.status with renowned := b } } (some g.layerSummary) := by
     unfold evalLayer4Full
@@ -2121,14 +2134,15 @@ theorem evalLayer4_clean_renowned_indep (g : Game) (o : GameObject) (b : Bool)
   rw [h2, h3, h1]
 
 /-- CR 702.112b / CR 613.1f: On a clean board (`battlefield = #[]`, empty command zone,
-empty graveyards, empty `activeEffects`) with no static abilities or living metal on `o`,
-toggling `o.status.renowned` leaves `evalLayer6Fast` and `evalLayer6` (keywords, static
+empty graveyards, empty `activeEffects`) with no static abilities, living metal, or reconfigure on
+`o`, toggling `o.status.renowned` leaves `evalLayer6Fast` and `evalLayer6` (keywords, static
 abilities, triggered abilities, activated abilities, ward costs, and mana grants) completely
 unchanged—renowned confers zero intrinsic abilities. -/
 theorem evalLayer6Fast_clean_renowned_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : g.battlefield = #[])
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
@@ -2136,15 +2150,16 @@ theorem evalLayer6Fast_clean_renowned_indep (g : Game) (o : GameObject) (b : Boo
     g.evalLayer6Fast { o with status := { o.status with renowned := b } } = g.evalLayer6Fast o := by
   have hbfAll : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false := by
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false := by
     intro src hsrc; rw [hbf] at hsrc; simp at hsrc
   exact evalLayer6Aux_clean_renowned_indep g false .full 2 o b hostat hnotRoom hbf hcmd hgy heff
-    (evalLayer4Full_clean_renowned_indep g o b hostat hnotRoom holm hbfAll hcmd heff)
+    (evalLayer4Full_clean_renowned_indep g o b hostat hnotRoom holm horec hbfAll hcmd heff)
 
 theorem evalLayer6_clean_renowned_indep (g : Game) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
     (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+    (horec : o.printed.hasReconfigure = false)
     (hbf : g.battlefield = #[])
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
@@ -2152,10 +2167,10 @@ theorem evalLayer6_clean_renowned_indep (g : Game) (o : GameObject) (b : Bool)
     g.evalLayer6 { o with status := { o.status with renowned := b } } = g.evalLayer6 o := by
   have hbfAll : ∀ src ∈ g.battlefield,
       src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
-      src.printed.isRoomCard = false := by
+      src.printed.hasReconfigure = false ∧ src.printed.isRoomCard = false := by
     intro src hsrc; rw [hbf] at hsrc; simp at hsrc
   exact evalLayer6Aux_clean_renowned_indep g true .full 2 o b hostat hnotRoom hbf hcmd hgy heff
-    (evalLayer4Full_clean_renowned_indep g o b hostat hnotRoom holm hbfAll hcmd heff)
+    (evalLayer4Full_clean_renowned_indep g o b hostat hnotRoom holm horec hbfAll hcmd heff)
 
 /-- CR 702.112b / CR 613.1f: Installing a Layer 6 ability-removal continuous effect
 (`AbilityRemoval.all` or `AbilityRemoval.loseKeywords`) via `Game.applyChange` preserves

@@ -1113,6 +1113,11 @@ def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : Count
                   let effOk := !effOnly || isEffectPut cause
                   if kindOk && putterOk && effOk && (addCnt > 0 || multFactor > 1) then
                     cur := cur * multFactor + addCnt
+                | .modifyPlayerCounters whoPf k? addCnt multFactor =>
+                  let whoOk := g.matchStaticPlayerFilterFull o oCtrl whoPf targetPlayer
+                  let kindOk := match k? with | none => true | some k => k == kind
+                  if whoOk && kindOk && (addCnt > 0 || multFactor > 1) then
+                    cur := cur * multFactor + addCnt
                 | _ => pure ()
           | _ => pure ()
     for (_, eff) in g.activeEffects do

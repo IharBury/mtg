@@ -77,6 +77,10 @@ inductive ActivationMechanicTag where
   | equipmentSwap
   /-- MB2 Library ninjutsu `[cost]` (Panglacial Shinobi). -/
   | libraryNinjutsu
+  /-- Reconfigure attach ability (CR 702.151a; NOT an equip ability). -/
+  | reconfigureAttach
+  /-- Reconfigure unattach ability (CR 702.151a; NOT an equip ability). -/
+  | reconfigureUnattach
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
@@ -100,6 +104,8 @@ inductive CdaSpec where
   | setTypes (mod : TypeSetMod)
   /-- Layer 4 (CR 702.73a): this card is every creature type in all zones. -/
   | allCreatureTypes
+  /-- Layer 4 (CR 604.3 / 205.3i): this card is every nonbasic land type in all zones (Planar Nexus). -/
+  | allNonbasicLandTypes
   /-- Layer 5 (CR 613.1e): defines colors in all zones. -/
   | setColors (colors : ColorSet)
   /-- MB2 Omnipresent Impostor: this card has all card names in all zones. -/
@@ -269,6 +275,7 @@ inductive StaticPlayRule where
       (entersTapped : Bool := false)
       (grantHaste : Bool := false)
       (onlyLifeLossMana : Bool := false)
+      (onceLandAndOnceSpellEachTurn : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost). -/
@@ -579,9 +586,9 @@ inductive CostModification where
   `minRemainingMana` mana (CR 118.7a / 602.2b, e.g. Training Grounds). -/
   | reduceGenericMin (amount : ValueExpr) (minRemainingMana : Nat)
   /-- Reduce colored and/or generic mana cost by `cost` (CR 601.2f / 118.7b, e.g. Brush Off `{1}{U}`).
-  When `canReduceGeneric := true` (CR 118.7b/c, e.g. Aang, Master of Elements), excess colored
-  reduction reduces generic mana as well. -/
-  | reduceMana (cost : ManaCost)
+  When `coloredOnly := true` (CR 118.7d, e.g. Morophon, the Boundless), reduces only the amount of
+  colored mana paid and never reduces generic or colorless mana. -/
+  | reduceMana (cost : ManaCost) (coloredOnly : Bool := false)
   /-- Reduce `color` mana (and generic mana with any excess, CR 118.7b–c) by `amount`
   (e.g. Eluge, the Shoreless Sea: `"costs {U} (or {1}) less to cast for each ..."`). -/
   | reduceColorOrGeneric (color : Color) (amount : ValueExpr)
@@ -685,6 +692,7 @@ inductive AsEntersChoiceKind where
   | numberRange (lo hi : Nat)
   | anyNumber
   | opponent
+  | player
 deriving DecidableEq, Inhabited, BEq
 
 /-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum < 100 Ctors) -/
@@ -745,6 +753,7 @@ inductive NamedCardToken where
   | urabraskHereticPraetor
   | vorinclexMonstrousRaider
   | ebonPraetor
+  | tarmogoyf
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named non-token card created by conjure effects (MBA / MB2). -/
@@ -1003,6 +1012,8 @@ structure MoveMods where
   mayEnterFaceDown : Bool := false
   /-- Enters face down as a colorless Forest land with no other types or abilities (CR 708.2, e.g. Yedora, Grave Gardener). -/
   enterFaceDownAsForestLand : Bool := false
+  /-- Exiling effect's controller may look at the face-down exiled card(s) any time (CR 406.3 / Ugin, the Ineffable). -/
+  controllerMayLookAt : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -1224,6 +1235,9 @@ inductive PermanentOp where
   /-- CR 708.5 / 708.8: Reveal face-down permanent(s) in `objs`; if a printed creature card (when `creatureCardOnly`),
   controller may turn it face up (e.g. Hauntwoods Shrieker). -/
   | revealAndMayTurnFaceUp (objs : ObjectExpr) (creatureCardOnly : Bool := true)
+  /-- CR 122.1: Remove all counters from the permanent or player targeted at `slot` (e.g. Mutated Cultist).
+  Binds `stepMetric .countersChanged` to the total number of counters removed. -/
+  | removeAllCountersFromTarget (slot : Nat := 0)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary`. -/
@@ -1379,6 +1393,7 @@ inductive ResolutionChoiceKind where
   | player
   | opponentAtRandom (pred : PlayerPred := .any)
   | numberRange (lo hi : Nat)
+  | nonbasicLandType
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726). -/
@@ -1553,6 +1568,9 @@ inductive PlayerOp where
   /-- CR 701.58: Exile `objs` and the top `topLibCount` cards of your library in a face-down pile,
   shuffle that pile, then cloak those cards (entering tapped when `enterTapped`; e.g. Become Anonymous). -/
   | exileAndCloakPile (objs : ObjectExpr) (topLibCount : ValueExpr) (enterTapped : Bool := true)
+  /-- Selective Obliteration: each player in APNAP order chooses a color, then exile each permanent
+  unless it's colorless or it's only the color its controller chose. -/
+  | selectiveObliteration
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1629,6 +1647,14 @@ inductive StackOp where
       (atRandom : Bool := false) (freeCast : Bool := false) (mustCast : Bool := false)
   /-- MB2 The Many Deeds of Belzenlok: copy the chapter `chapter` ability of Saga card `sagaObj`. -/
   | copySagaChapter (sagaObj : ObjectExpr) (chapter : Nat)
+  /-- Ulalek, Fused Atrocity: copy all spells you control, then copy all other activated and
+  triggered abilities you control (never copying this resolving trigger or mana abilities);
+  you may choose new targets for the copies (CR 707.10). -/
+  | copyAllSpellsThenOtherAbilities
+  /-- Tempt with Mayhem: each opponent in turn order (starting with next opponent or active player
+  if an opponent) may copy `targetSpell` and may choose new targets; then controller copies it once
+  plus once for each opponent who copied it this way and may choose new targets (CR 707.10). -/
+  | temptingOfferCopySpell (targetSpell : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (5 constructors). -/

@@ -383,6 +383,7 @@ def renderCda (ctx : PrintCtx) : CdaSpec → String
     let combined := String.intercalate " " ([subStr, typStr].filter (!·.isEmpty))
     s!"This card is {indefinite combined} {combined}."
   | .allCreatureTypes => "This card is every creature type."
+  | .allNonbasicLandTypes => "This land is every nonbasic land type."
   | .allCardNames => "This card has every card name."
   | .setColors cs =>
     if cs.isColorless then "This card is colorless."
@@ -584,10 +585,13 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | .offspring cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .reconfigure cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -616,6 +620,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .reinforce _ => "reinforce" | .transfigure => "transfigure" | .transmute => "transmute" | .scavenge => "scavenge"
   | .levelUp => "level up" | .shackle => "shackle" | .host => "host"
   | .equipmentSwap => "equipment swap" | .libraryNinjutsu => "library ninjutsu"
+  | .reconfigureAttach | .reconfigureUnattach => "reconfigure"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=
@@ -871,10 +876,14 @@ def activationTagWord : ActivationMechanicTag → String
     (asFlash : Bool := false) (duringYourTurnOnly : Bool := false)
     (castAnyTypeMana : Bool := false) (payLifeInsteadOfMana : Bool := false)
     (asWarp : Bool := false) (asBlitz : Bool := false) (entersTapped : Bool := false)
-    (grantHaste : Bool := false) (onlyLifeLossMana : Bool := false) : String :=
+    (grantHaste : Bool := false) (onlyLifeLossMana : Bool := false)
+    (onceLandAndOnceSpellEachTurn : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  if asBlitz then
+  if onceLandAndOnceSpellEachTurn && z == .graveyard && lands && duringYourTurnOnly &&
+      zo? == some .any && p == .history .putIntoGraveyardFromLibraryThisTurn then
+    fin "during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn"
+  else if asBlitz then
     let fromS := match z with
       | .graveyard => "your graveyard"
       | .exile => "exile"
@@ -905,7 +914,7 @@ def activationTagWord : ActivationMechanicTag → String
   else if payLifeInsteadOfMana && z == .library && lands && p == .anyObject && !linked && !once && z2?.isNone && zo?.isNone then
     fin "you may play cards from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost"
   else
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !entersTapped && !grantHaste && !onlyLifeLossMana
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .graveyard && lands && (match p with | .hasSubtype (.literal _) => true | _ => false) then
@@ -1070,6 +1079,7 @@ def activationTagWord : ActivationMechanicTag → String
             if p == .anyObject then (if lands then "cards" else "spells")
             else if !lands && p == .hasType .creature then "creature spells"
             else if !lands && p == .all #[.hasType .creature, .hasSubtype .chosenOnSource] then "creature spells of the chosen type"
+            else if !lands && p == .any #[.hasType .artifact, .colorCount .eq 0] then "artifact spells and colorless spells"
             else if !lands && (match p with | .any #[.hasSubtype (.literal _), .not (.hasType .creature)] => true | _ => false) then
               match p with
               | .any #[.hasSubtype (.literal sub), .not (.hasType .creature)] => s!"{sub.englishName} spells and noncreature spells"
@@ -1168,8 +1178,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn
   | .castAsThoughFlash _ p ts nth nextOnly extraCost? =>
     if ts then
       match extraCost? with
@@ -1918,7 +1928,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .reduceGenericMin v minMana =>
     let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
     fin s!"{subjS} cost \{{printVal ctx v}} less{castSfx}. This effect can't reduce the mana in that cost to less than {minWord}"
-  | .reduceMana m => fin s!"{subjS} cost {m} less{castSfx}"
+  | .reduceMana m false => fin s!"{subjS} cost {m} less{castSfx}"
+  | .reduceMana m true => fin s!"{subjS} cost {m} less{castSfx}. This effect reduces only the amount of colored mana you pay"
   | .reduceColorOrGeneric c v =>
     let sym := toString (ManaSymbol.colored c)
     fin s!"{subjS} cost {sym} (or \{1}) less{castSfx} for each {printVal ctx v}"
@@ -2125,13 +2136,14 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     match cond? with
     | some c => s!"If {renderConditionClause ctx c}, you may {costStr} rather than pay this spell's mana cost."
     | none => s!"You may {costStr} rather than pay this spell's mana cost."
-  | .reduceMana m =>
+  | .reduceMana m coloredOnly =>
     let condClause :=
       match cond? with
       | none => ""
       | some .isYourTurn => " during your turn"
       | some c => s!" if {renderConditionClause ctx c}"
-    s!"This spell costs {m} less to cast{condClause}."
+    let colSfx := if coloredOnly then " This effect reduces only the amount of colored mana you pay." else ""
+    s!"This spell costs {m} less to cast{condClause}.{colSfx}"
   | .reduceColorOrGeneric c amt =>
     let sym := toString (ManaSymbol.colored c)
     let condClause :=
@@ -2238,14 +2250,14 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | _ => ""
   else
   let dir := match mod with
-    | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ | .reduceColorOrGeneric _ _ => "less"
+    | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ _ | .reduceColorOrGeneric _ _ => "less"
     | .increaseGeneric _ | .increaseManaPerExtraTarget _ => "more"
     | .alternativeFree => "free"
     | .alternativeCost _ => "alternative"
   let (amtSym, whereClause) :=
     match mod with
     | .reduceGeneric (.const n) | .reduceGenericMin (.const n) _ | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
-    | .reduceMana m | .increaseManaPerExtraTarget m => (toString m, "")
+    | .reduceMana m _ | .increaseManaPerExtraTarget m => (toString m, "")
     | .reduceColorOrGeneric c (.aggregate .count .one (.inZones zs pred)) =>
       let sym := toString (ManaSymbol.colored c)
       let fS := toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }
@@ -2290,12 +2302,16 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, none, .isKind .ofChosenCardType =>
       if caster == PlayerFilter.any && fromZ?.isNone then ("Spells of the chosen type", false)
       else (s!"Spells {whoS}{fromZS} of the chosen type", false)
+    | none, none, .hasSubtype .chosenOnSource =>
+      if caster == PlayerFilter.any && fromZ?.isNone then ("Spells of the chosen type", false)
+      else (s!"Spells of the chosen type {whoS}{fromZS}", false)
     | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
       (s!"Other {s} spells {whoS}{fromZS}", false)
     | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
     | none, none, .hasType t => (s!"{t} spells {whoS}{fromZS}", false)
     | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
     | none, none, .hasColor (.literal c) => (s!"{c.englishName} spells {whoS}{fromZS}", false)
+    | none, none, .colorCount .eq 0 => (s!"Colorless spells {whoS}{fromZS}", false)
     | none, none, .attachedTo .this false => ("Enchanted card", true)
     | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}{fromZS}", false)
     | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
@@ -2334,6 +2350,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | .reduceGenericMin _ minMana =>
       let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
       s!" This effect can't reduce the mana in that cost to less than {minWord}."
+    | .reduceMana _ true =>
+      " This effect reduces only the amount of colored mana you pay."
     | _ => ""
   let core := s!"{subj} {verb} {amtSym} {dir} to cast{whereClause}{eminSuffix}.{minSuffix}"
   s!"{eminPrefix}{wrapCostModCond ctx cond? core}"
@@ -2391,7 +2409,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | .reduceGenericMin v minMana =>
         let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
         s!"{verb} \{X} less to activate, where X is {toOracleStr v { ctx with capitalize := false }}. This effect can't reduce the mana in that cost to less than {minWord}."
-      | .reduceMana m => s!"{verb} {m} less to activate."
+      | .reduceMana m _ => s!"{verb} {m} less to activate."
       | .reduceColorOrGeneric c v =>
         let sym := toString (ManaSymbol.colored c)
         s!"{verb} {sym} (or \{1}) less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
@@ -2421,7 +2439,7 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | .reduceGeneric v => s!"cost \{X} less, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .increaseGeneric (.const n) => s!"cost \{{n.toNat}} more."
       | .increaseGeneric v => s!"cost \{X} more, where X is {toOracleStr v { ctx with capitalize := false }}."
-      | .reduceMana m => s!"cost {m} less."
+      | .reduceMana m _ => s!"cost {m} less."
       | .alternativeFree => "may be paid as {0}."
       | _ => "cost {1} less."
     wrapCostModCond ctx cond? s!"Unlock costs {whoS} {tail}"

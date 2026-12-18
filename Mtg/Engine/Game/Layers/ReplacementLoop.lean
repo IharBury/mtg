@@ -167,6 +167,13 @@ def supertypeSpellCostLessThisTurn (g : Game) (p : PlayerId) : Array (Supertype 
       if q == p && g.durationActive d then some (st, n) else none
     | _ => none
 
+def nextSpellCostLessThisTurn (g : Game) (p : PlayerId) : Array (ObjectPred × Nat) :=
+  g.activeEffects.filterMap fun (_, s) =>
+    match s with
+    | .playerRule q (.nextSpellCostLess pred n) d =>
+      if q == p && g.durationActive d then some (pred, n) else none
+    | _ => none
+
 def jaceLoyaltyAtInstantSpeed (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
@@ -606,7 +613,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. => .choose616e
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
   | .modifyCountersPut _ k add mult _ _ _ _ => .modifyCountersPut k add mult

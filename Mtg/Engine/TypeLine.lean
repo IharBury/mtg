@@ -1449,6 +1449,27 @@ def basicLandManaColor? (sub : CardSubtype) : Option Color :=
 def isBasicLandType (sub : CardSubtype) : Bool :=
   sub.basicLandManaColor?.isSome
 
+/-- True when `sub` is a nonbasic land type (CR 205.3i, e.g. Cave, Desert, Gate, Urza's). -/
+def isNonbasicLandType (sub : CardSubtype) : Bool :=
+  sub.kind == .land && !sub.isBasicLandType
+
+/-- The five basic land types (CR 205.3i / 305.6). -/
+def basicLandSubtypes : Array CardSubtype :=
+  #[plains, island, swamp, mountain, forest]
+
+/-- Every official CR 205.3i land subtype (the five basic land types plus all official
+nonbasic land types; excludes MB2 playtest-only land subtypes). -/
+def allLandSubtypes : Array CardSubtype :=
+  subtypeEntries.filterMap fun e =>
+    if e.kind == .land && e.name != "Omenpath" && e.name != "Ulamog's" then
+      some e.subtype
+    else none
+
+/-- Every official CR 205.3i nonbasic land subtype (Cave, Desert, Gate, Lair, Locus,
+Mine, Planet, Power-Plant, Sphere, Tower, Town, Urza's; CR 205.3i). -/
+def allNonbasicLandSubtypes : Array CardSubtype :=
+  allLandSubtypes.filter (!·.isBasicLandType)
+
 /-- Whether `sub` is correlated with at least one card type in `ts` (CR 205.3d). -/
 def isCorrelatedWith (ts : Array CardType) (sub : CardSubtype) : Bool :=
   match sub.kind with

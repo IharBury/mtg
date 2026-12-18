@@ -121,6 +121,10 @@ inductive StaticReplacementSpec where
   | modifyCountersPut (scope : ObjectFilter) (kind? : Option CounterKind := none)
       (byPlayer? : Option PlayerFilter := none) (addCount : Nat := 1) (multFactor : Nat := 1)
       (effectOnly : Bool := false) (divFactor : Nat := 1) (includePlayers : Bool := false)
+  /-- CR 122.6 / 614.1a: If a player matching `who` would get one or more counters (of `kind?`,
+  or any kind when `none`), they get `multFactor * n + addCount` instead (e.g. Aether Refinery). -/
+  | modifyPlayerCounters (who : PlayerFilter := .you) (kind? : Option CounterKind := none)
+      (addCount : Nat := 0) (multFactor : Nat := 2)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
@@ -283,6 +287,11 @@ inductive CreateOp where
   /-- Create multiple distinct token specs simultaneously in one token-creation event
   (CR 111 / 614.6, e.g. Triplicate Titan creating three different 3/3 Golems at once). -/
   | multiTokens (who : PlayerExpr) (counts : Array ValueExpr) (specs : Array TokenSpec) (mods : EnterMods := {})
+  /-- Benthic Anomaly: for each opponent, choose a creature that player controls; create a token
+  that's a copy of one of those creatures, except its power is the total power of those creatures,
+  its toughness is the total toughness of those creatures, and it's a colorless Eldrazi creature
+  (retaining supertypes, CR 707.9b). -/
+  | benthicAnomalyCopy
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where
@@ -427,6 +436,12 @@ inductive ContinuousModification where
   | setChosenBasicLandType
   /-- CR 205.3i / 305.7 / 613.1d: Remove all land subtypes while retaining the Land card type (e.g. Ultima, Origin of Oblivion). -/
   | loseAllLandTypes
+  /-- CR 205.3i / 305.6 / 613.1d: Affected lands gain all five basic land types (Plains, Island,
+  Swamp, Mountain, Forest) in addition to their other types (Dryad of the Ilysian Grove). -/
+  | addAllBasicLandTypes
+  /-- CR 205.3i / 305.6 / 613.1d: Affected lands gain every land type (all basic and nonbasic land
+  types) in addition to their other types (Omo, Queen of Vesuva). -/
+  | addAllLandTypes
   | modifyColors (mod : ColorSetMod)
   | grantKeywords (keywords : Array KeywordAbility) (keepSourceAura : Bool := false)
   /-- CR 702.128a / 613.1f: Target creature card in graveyard gains embalm until end of turn,

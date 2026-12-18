@@ -97,6 +97,13 @@ open Mtg.Engine.OracleNorm
     some (.attachedTo .triggerSubject)
   else if low == "was dealt damage this turn" || low == "were dealt damage this turn" then
     some (.history .wasDealtDamageThisTurn)
+  else if low == "was dealt excess damage this turn" || low == "were dealt excess damage this turn" then
+    some (.history .wasDealtExcessDamageThisTurn)
+  else if low == "has a nonbasic land type" || low == "have a nonbasic land type" ||
+      low == "had a nonbasic land type" then
+    some .hasNonbasicLandType
+  else if low == "that spell could target" then
+    some (.couldBeTargetedByTriggerSpell false)
   else if low == "was dealt damage by this creature this turn" ||
       low == "was dealt damage by this permanent this turn" ||
       low == "dealt damage by this creature this turn" ||
@@ -231,7 +238,9 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" hosted at this realm", .hostedAt .this),
   (" hosted at this enchantment", .hostedAt .this),
   (" enchanted player controls", .controlledBy (.ofExpr .enchantedPlayer)),
-  (" enchanted opponent controls", .controlledBy (.ofExpr .enchantedPlayer))
+  (" enchanted opponent controls", .controlledBy (.ofExpr .enchantedPlayer)),
+  (" another opponent controls that spell could target", .couldBeTargetedByTriggerSpell true),
+  (" that spell could target", .couldBeTargetedByTriggerSpell false)
 ]
 
 @[noinline] private def peelNounTrailingStepA?
@@ -464,7 +473,7 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     (parseStatKind? rest).map (.statParity · .odd)
   else if let some rest := sl.dropPrefixLow? "even " then
     (parseStatKind? rest).map (.statParity · .even)
-  else if let some pre := sl.dropSuffixLow? " of the chosen quality" then
+  else if let some pre := (sl.dropSuffixLow? " of the chosen quality").orElse (fun _ => sl.dropSuffixLow? " of that quality") then
     (parseStatKind? pre).map (.statParity · .chosenOnSource)
   else if low == "the chosen name" || low == "that name" then
     some (.named .chosenOnSource)

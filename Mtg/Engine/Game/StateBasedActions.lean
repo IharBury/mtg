@@ -595,7 +595,8 @@ def runSingleSbaPassWith (g : Game)
         | .continuous _ _ mod =>
           modAnyLeaf (fun
             | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType
-            | .setChosenBasicLandType | .loseAllLandTypes => true
+            | .setChosenBasicLandType | .loseAllLandTypes
+            | .addAllBasicLandTypes | .addAllLandTypes => true
             | .grantStatic sas => !sas.isEmpty
             | _ => false) mod
         | _ => false
@@ -614,6 +615,7 @@ def runSingleSbaPassWith (g : Game)
               !o.status.faceDown && !isBestowAura o && o.status.chosenCardType.isNone &&
               !o.printed.hasSimpleKeyword .changeling &&
               !o.printed.hasSimpleKeyword (.mechanic .livingMetal) &&
+              !(o.attachedTo.isSome && o.printed.hasReconfigure) &&
               !o.printed.staticAbilities.any (fun | .characteristicDefining _ => true | _ => false) then
             let ts := o.printed.types
             let subs :=

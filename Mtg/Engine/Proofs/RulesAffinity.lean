@@ -291,22 +291,24 @@ theorem affinityFilterReduction_hasType_you_pos_of_mem (g : Game) (selfEnv : Eva
 /-! ### 6. CR 702.41a–b — `foldSelfSpellCostMods`, `KeywordAbility.expandAll`, Cumulativity & Explicit Static-Wording Equivalence -/
 
 private def selfCostModStepAf (g : Game) (selfEnv : EvalEnv)
-    (acc : Nat × Nat × Array ManaCost) (ab : StaticAbility) : Nat × Nat × Array ManaCost :=
+    (acc : Nat × Nat × Array ManaCost × Array ManaCost) (ab : StaticAbility) :
+    Nat × Nat × Array ManaCost × Array ManaCost :=
   match ab with
   | .costModifier cond? .thisSpell mod =>
     if !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv) then
       match mod with
       | .increaseGeneric amt =>
-        if !amt.mentionsTarget then (acc.1 + (EvalExpr.evalValue g selfEnv amt).toNat, acc.2.1, acc.2.2)
+        if !amt.mentionsTarget then (acc.1 + (EvalExpr.evalValue g selfEnv amt).toNat, acc.2.1, acc.2.2.1, acc.2.2.2)
         else acc
       | .reduceGeneric amt | .reduceGenericMin amt _ =>
-        if !amt.mentionsTarget then (acc.1, acc.2.1 + (EvalExpr.evalValue g selfEnv amt).toNat, acc.2.2)
+        if !amt.mentionsTarget then (acc.1, acc.2.1 + (EvalExpr.evalValue g selfEnv amt).toNat, acc.2.2.1, acc.2.2.2)
         else acc
-      | .reduceMana mc => (acc.1, acc.2.1, acc.2.2.push mc)
+      | .reduceMana mc false => (acc.1, acc.2.1, acc.2.2.1.push mc, acc.2.2.2)
+      | .reduceMana mc true => (acc.1, acc.2.1, acc.2.2.1, acc.2.2.2.push mc)
       | .reduceColorOrGeneric col amt =>
         if !amt.mentionsTarget then
           let n := (EvalExpr.evalValue g selfEnv amt).toNat
-          if n > 0 then (acc.1, acc.2.1, acc.2.2.push { symbols := Array.replicate n (.colored col) })
+          if n > 0 then (acc.1, acc.2.1, acc.2.2.1.push { symbols := Array.replicate n (.colored col) }, acc.2.2.2)
           else acc
         else acc
       | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => acc
@@ -314,10 +316,11 @@ private def selfCostModStepAf (g : Game) (selfEnv : EvalEnv)
   | _ => acc
 
 private theorem selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv)
-    (i0 r0 : Nat) (m0 : Array ManaCost) (acc : Nat × Nat × Array ManaCost) (ab : StaticAbility) :
-    selfCostModStepAf g selfEnv (i0 + acc.1, r0 + acc.2.1, m0 ++ acc.2.2) ab =
+    (i0 r0 : Nat) (m0 cm0 : Array ManaCost)
+    (acc : Nat × Nat × Array ManaCost × Array ManaCost) (ab : StaticAbility) :
+    selfCostModStepAf g selfEnv (i0 + acc.1, r0 + acc.2.1, m0 ++ acc.2.2.1, cm0 ++ acc.2.2.2) ab =
       let res := selfCostModStepAf g selfEnv acc ab
-      (i0 + res.1, r0 + res.2.1, m0 ++ res.2.2) := by
+      (i0 + res.1, r0 + res.2.1, m0 ++ res.2.2.1, cm0 ++ res.2.2.2) := by
   cases ab with
   | costModifier cond? tgt mod =>
     cases tgt with
@@ -334,8 +337,8 @@ private theorem selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv)
           by_cases hm : (!amt.mentionsTarget) = true <;> simp [hm, Nat.add_assoc]
         | reduceGenericMin amt _ =>
           by_cases hm : (!amt.mentionsTarget) = true <;> simp [hm, Nat.add_assoc]
-        | reduceMana mc =>
-          simp only [Array.append_push]
+        | reduceMana mc colOnly =>
+          cases colOnly <;> simp only [Array.append_push]
         | reduceColorOrGeneric col amt =>
           by_cases hm : (!amt.mentionsTarget) = true
           · simp only [hm, ↓reduceIte]
@@ -347,11 +350,11 @@ private theorem selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv)
   | _ => rfl
 
 private theorem list_foldl_selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv)
-    (xs : List StaticAbility) (i0 r0 : Nat) (m0 : Array ManaCost)
-    (acc : Nat × Nat × Array ManaCost) :
-    xs.foldl (selfCostModStepAf g selfEnv) (i0 + acc.1, r0 + acc.2.1, m0 ++ acc.2.2) =
+    (xs : List StaticAbility) (i0 r0 : Nat) (m0 cm0 : Array ManaCost)
+    (acc : Nat × Nat × Array ManaCost × Array ManaCost) :
+    xs.foldl (selfCostModStepAf g selfEnv) (i0 + acc.1, r0 + acc.2.1, m0 ++ acc.2.2.1, cm0 ++ acc.2.2.2) =
       let res := xs.foldl (selfCostModStepAf g selfEnv) acc
-      (i0 + res.1, r0 + res.2.1, m0 ++ res.2.2) := by
+      (i0 + res.1, r0 + res.2.1, m0 ++ res.2.2.1, cm0 ++ res.2.2.2) := by
   induction xs generalizing acc with
   | nil => rfl
   | cons ab rest ih =>
@@ -361,7 +364,7 @@ private theorem list_foldl_selfCostModStepAf_shift (g : Game) (selfEnv : EvalEnv
 private theorem foldSelfSpellCostMods_eq_list_af (g : Game) (selfEnv : EvalEnv)
     (statics : Array StaticAbility) :
     foldSelfSpellCostMods g selfEnv statics =
-      statics.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[]) := by
+      statics.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[], #[]) := by
   unfold foldSelfSpellCostMods
   rw [← Array.foldl_toList]
   rfl
@@ -371,14 +374,15 @@ private theorem foldSelfSpellCostMods_append_af (g : Game) (selfEnv : EvalEnv)
     foldSelfSpellCostMods g selfEnv (a ++ b) =
       let ra := foldSelfSpellCostMods g selfEnv a
       let rb := foldSelfSpellCostMods g selfEnv b
-      (ra.1 + rb.1, ra.2.1 + rb.2.1, ra.2.2 ++ rb.2.2) := by
+      (ra.1 + rb.1, ra.2.1 + rb.2.1, ra.2.2.1 ++ rb.2.2.1, ra.2.2.2 ++ rb.2.2.2) := by
   rw [foldSelfSpellCostMods_eq_list_af, foldSelfSpellCostMods_eq_list_af,
     foldSelfSpellCostMods_eq_list_af, Array.toList_append, List.foldl_append]
   have hshift := list_foldl_selfCostModStepAf_shift g selfEnv b.toList
-    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[])).1
-    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[])).2.1
-    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[])).2.2
-    (0, 0, #[])
+    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[], #[])).1
+    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[], #[])).2.1
+    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[], #[])).2.2.1
+    (a.toList.foldl (selfCostModStepAf g selfEnv) (0, 0, #[], #[])).2.2.2
+    (0, 0, #[], #[])
   simpa using hshift
 
 /-- CR 702.41a: A single target-free `KeywordAbility.affinityCostMod forWhat` contributes `0`
@@ -387,7 +391,7 @@ reductions in `foldSelfSpellCostMods`. -/
 theorem foldSelfSpellCostMods_affinityCostMod (g : Game) (selfEnv : EvalEnv)
     (forWhat : ObjectFilter) (hnt : forWhat.mentionsTarget = false) :
     foldSelfSpellCostMods g selfEnv #[KeywordAbility.affinityCostMod forWhat] =
-      (0, affinityFilterReduction g selfEnv forWhat, #[]) := by
+      (0, affinityFilterReduction g selfEnv forWhat, #[], #[]) := by
   rw [foldSelfSpellCostMods_eq_list_af]
   simp only [List.foldl_cons, List.foldl_nil]
   unfold selfCostModStepAf KeywordAbility.affinityCostMod
@@ -403,7 +407,7 @@ theorem foldSelfSpellCostMods_push_affinityCostMod (g : Game) (selfEnv : EvalEnv
     (statics : Array StaticAbility) :
     foldSelfSpellCostMods g selfEnv (statics.push (KeywordAbility.affinityCostMod forWhat)) =
       let r := foldSelfSpellCostMods g selfEnv statics
-      (r.1, r.2.1 + affinityFilterReduction g selfEnv forWhat, r.2.2) := by
+      (r.1, r.2.1 + affinityFilterReduction g selfEnv forWhat, r.2.2.1, r.2.2.2) := by
   have hpush : statics.push (KeywordAbility.affinityCostMod forWhat) =
       statics ++ #[KeywordAbility.affinityCostMod forWhat] := by simp
   rw [hpush, foldSelfSpellCostMods_append_af,
@@ -416,7 +420,7 @@ and `#[]` colored mana reductions. -/
 theorem foldSelfSpellCostMods_replicate_affinityCostMod (g : Game) (selfEnv : EvalEnv)
     (forWhat : ObjectFilter) (hnt : forWhat.mentionsTarget = false) (k : Nat) :
     foldSelfSpellCostMods g selfEnv (Array.replicate k (KeywordAbility.affinityCostMod forWhat)) =
-      (0, k * affinityFilterReduction g selfEnv forWhat, #[]) := by
+      (0, k * affinityFilterReduction g selfEnv forWhat, #[], #[]) := by
   induction k with
   | zero => simp [foldSelfSpellCostMods]
   | succ m ih =>
@@ -431,7 +435,7 @@ theorem foldSelfSpellCostMods_expandAll_replicate_affinity (g : Game) (selfEnv :
     (forWhat : ObjectFilter) (hnt : forWhat.mentionsTarget = false) (k : Nat) :
     foldSelfSpellCostMods g selfEnv
         (KeywordAbility.expandAll (Array.replicate k (.affinity forWhat))).staticAbilities =
-      (0, k * affinityFilterReduction g selfEnv forWhat, #[]) := by
+      (0, k * affinityFilterReduction g selfEnv forWhat, #[], #[]) := by
   rw [KeywordAbility.expandAll_replicate_affinity_staticAbilities]
   exact foldSelfSpellCostMods_replicate_affinityCostMod g selfEnv forWhat hnt k
 
@@ -453,11 +457,11 @@ filter `f ∈ fs`, with `0` increase and `#[]` colored mana reductions. -/
 theorem foldSelfSpellCostMods_map_affinityCostMod (g : Game) (selfEnv : EvalEnv)
     (fs : Array ObjectFilter) (hnt : ∀ f ∈ fs, f.mentionsTarget = false) :
     foldSelfSpellCostMods g selfEnv (fs.map KeywordAbility.affinityCostMod) =
-      (0, fs.foldl (fun acc f => acc + affinityFilterReduction g selfEnv f) 0, #[]) := by
+      (0, fs.foldl (fun acc f => acc + affinityFilterReduction g selfEnv f) 0, #[], #[]) := by
   suffices ∀ (xs : List ObjectFilter),
       (∀ f ∈ xs, f.mentionsTarget = false) →
       foldSelfSpellCostMods g selfEnv (xs.toArray.map KeywordAbility.affinityCostMod) =
-        (0, xs.foldl (fun acc f => acc + affinityFilterReduction g selfEnv f) 0, #[]) by
+        (0, xs.foldl (fun acc f => acc + affinityFilterReduction g selfEnv f) 0, #[], #[]) by
     have h := this fs.toList (fun f hf => hnt f (Array.mem_toList_iff.mp hf))
     simpa [← Array.foldl_toList] using h
   intro xs
@@ -484,7 +488,7 @@ theorem foldSelfSpellCostMods_expandAll_map_affinity (g : Game) (selfEnv : EvalE
     (fs : Array ObjectFilter) (hnt : ∀ f ∈ fs, f.mentionsTarget = false) :
     foldSelfSpellCostMods g selfEnv
         (KeywordAbility.expandAll (fs.map KeywordAbility.affinity)).staticAbilities =
-      (0, fs.foldl (fun acc f => acc + affinityFilterReduction g selfEnv f) 0, #[]) := by
+      (0, fs.foldl (fun acc f => acc + affinityFilterReduction g selfEnv f) 0, #[], #[]) := by
   rw [KeywordAbility.expandAll_map_affinity_staticAbilities]
   exact foldSelfSpellCostMods_map_affinityCostMod g selfEnv fs hnt
 
@@ -495,7 +499,7 @@ theorem foldSelfSpellCostMods_expandAll_two_affinity (g : Game) (selfEnv : EvalE
     (f1 f2 : ObjectFilter) (hnt1 : f1.mentionsTarget = false) (hnt2 : f2.mentionsTarget = false) :
     foldSelfSpellCostMods g selfEnv
         (KeywordAbility.expandAll #[.affinity f1, .affinity f2]).staticAbilities =
-      (0, affinityFilterReduction g selfEnv f1 + affinityFilterReduction g selfEnv f2, #[]) := by
+      (0, affinityFilterReduction g selfEnv f1 + affinityFilterReduction g selfEnv f2, #[], #[]) := by
   have hmap : (#[.affinity f1, .affinity f2] : Array KeywordAbility) =
       #[f1, f2].map KeywordAbility.affinity := by simp
   rw [hmap, foldSelfSpellCostMods_expandAll_map_affinity]
@@ -516,7 +520,7 @@ theorem foldSelfSpellCostMods_expandAll_push_affinity (g : Game) (selfEnv : Eval
     foldSelfSpellCostMods g selfEnv
         (KeywordAbility.expandAll (ks.push (.affinity forWhat))).staticAbilities =
       let r := foldSelfSpellCostMods g selfEnv (KeywordAbility.expandAll ks).staticAbilities
-      (r.1, r.2.1 + affinityFilterReduction g selfEnv forWhat, r.2.2) := by
+      (r.1, r.2.1 + affinityFilterReduction g selfEnv forWhat, r.2.2.1, r.2.2.2) := by
   rw [KeywordAbility.expandAll_push_affinity_staticAbilities]
   exact foldSelfSpellCostMods_push_affinityCostMod g selfEnv forWhat hnt _
 
@@ -529,7 +533,7 @@ theorem foldSelfSpellCostMods_expandAll_add_affinity (g : Game) (selfEnv : EvalE
     foldSelfSpellCostMods g selfEnv
         (KeywordAbility.expandAll (KeywordAbility.add ks (.affinity forWhat))).staticAbilities =
       let r := foldSelfSpellCostMods g selfEnv (KeywordAbility.expandAll ks).staticAbilities
-      (r.1, r.2.1 + affinityFilterReduction g selfEnv forWhat, r.2.2) := by
+      (r.1, r.2.1 + affinityFilterReduction g selfEnv forWhat, r.2.2.1, r.2.2.2) := by
   rw [KeywordAbility.add_affinity]
   exact foldSelfSpellCostMods_expandAll_push_affinity g selfEnv forWhat hnt ks
 
@@ -932,16 +936,17 @@ theorem evalSpellCostMods_peer_ignores_affinityCostMod (g : Game) (card : GameOb
       (g.staticAbilities spellObj ++ (KeywordAbility.expandAll faceKws).staticAbilities)
     (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).increase = selfMods.1 ∧
     (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).reduction = selfMods.2.1 ∧
-    (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).manaReds = selfMods.2.2 ∧
+    (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).manaReds = selfMods.2.2.1 ∧
+    (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).coloredOnlyManaReds = selfMods.2.2.2 ∧
     (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).omnipresent = false := by
   unfold evalSpellCostMods
   dsimp only
-  rw [array_foldl_const_af (g.battlefield ++ g.zoneObjects .command) _ (0, 0, (#[] : Array ManaCost), false)]
+  rw [array_foldl_const_af (g.battlefield ++ g.zoneObjects .command) _ (0, 0, (#[] : Array ManaCost), (#[] : Array ManaCost), false)]
   · dsimp only [affinityEvalSpellObj, affinityEvalSelfEnv]
     cases g.proposedSpell <;> simp
   · intro o ho
     dsimp only
-    apply array_foldl_const_af (g.staticAbilities o) _ (0, 0, (#[] : Array ManaCost), false)
+    apply array_foldl_const_af (g.staticAbilities o) _ (0, 0, (#[] : Array ManaCost), (#[] : Array ManaCost), false)
     intro ab hab
     rcases hpeers o ho ab hab with ⟨f, heq⟩
     subst heq
@@ -954,7 +959,7 @@ no other static abilities (`g.staticAbilities spellObj = #[]`), and the spell's 
 on the stack (`faceKws`) equal `fs.map KeywordAbility.affinity` (covering both identical and
 distinct Affinity filters), `evalSpellCostMods` computes `increase = 0`,
 `reduction = fs.foldl (fun acc f => acc + affinityFilterReduction g (affinityEvalSelfEnv g card caster) f) 0`,
-`manaReds = #[]`, `freeSelf = false`, and `omnipresent = false`. -/
+`manaReds = #[]`, `coloredOnlyManaReds = #[]`, `freeSelf = false`, and `omnipresent = false`. -/
 theorem evalSpellCostMods_affinity_exact (g : Game) (card : GameObject) (face : CardDef)
     (caster : PlayerId) (checkFreeAlt checkOmni : Bool) (fs : Array ObjectFilter)
     (hnt : ∀ f ∈ fs, f.mentionsTarget = false)
@@ -970,10 +975,11 @@ theorem evalSpellCostMods_affinity_exact (g : Game) (card : GameObject) (face : 
         reduction := fs.foldl (fun acc f =>
           acc + affinityFilterReduction g (affinityEvalSelfEnv g card caster) f) 0
         manaReds := #[]
+        coloredOnlyManaReds := #[]
         freeSelf := false
         omnipresent := false } := by
   have hp := evalSpellCostMods_peer_ignores_affinityCostMod g card face caster checkFreeAlt checkOmni hpeers
-  rcases hp with ⟨hinc, hred, hmreds, homni⟩
+  rcases hp with ⟨hinc, hred, hmreds, hcmreds, homni⟩
   have hfree : (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).freeSelf = false := by
     unfold evalSpellCostMods
     change (checkFreeAlt && (g.staticAbilities (affinityEvalSpellObj card face caster)).any _) = false
@@ -986,15 +992,15 @@ theorem evalSpellCostMods_affinity_exact (g : Game) (card : GameObject) (face : 
             (g.staticSpellKeywordGrants caster (affinityEvalSpellObj card face caster) ++
               g.matchingNextSpellKeywords caster (affinityEvalSpellObj card face caster)))).staticAbilities) =
       (0, fs.foldl (fun acc f =>
-        acc + affinityFilterReduction g (affinityEvalSelfEnv g card caster) f) 0, #[]) := by
+        acc + affinityFilterReduction g (affinityEvalSelfEnv g card caster) f) 0, #[], #[]) := by
     rw [hstat, hkw, Array.empty_append,
       foldSelfSpellCostMods_expandAll_map_affinity g _ fs hnt]
   cases hmod : g.evalSpellCostMods card face caster checkFreeAlt checkOmni with
-  | mk inc red mr fs' om =>
-    rw [hmod] at hinc hred hmreds homni hfree
-    dsimp only at hinc hred hmreds homni hfree
-    rw [hself] at hinc hred hmreds
-    subst hinc hred hmreds homni hfree
+  | mk inc red mr cmr fs' om =>
+    rw [hmod] at hinc hred hmreds hcmreds homni hfree
+    dsimp only at hinc hred hmreds hcmreds homni hfree
+    rw [hself] at hinc hred hmreds hcmreds
+    subst hinc hred hmreds hcmreds homni hfree
     rfl
 
 /-- CR 702.41a–b (Exact `evalSpellCostMods` for `k` identical Affinity instances):
@@ -1142,8 +1148,8 @@ theorem evalSpellCostMods_affinity_eq_explicit_static (g : Game) (card : GameObj
       g.evalSpellCostMods card face2 caster checkFreeAlt checkOmni := by
   have hp1 := evalSpellCostMods_peer_ignores_affinityCostMod g card face1 caster checkFreeAlt checkOmni hpeers
   have hp2 := evalSpellCostMods_peer_ignores_affinityCostMod g card face2 caster checkFreeAlt checkOmni hpeers
-  rcases hp1 with ⟨hi1, hr1, hm1, ho1⟩
-  rcases hp2 with ⟨hi2, hr2, hm2, ho2⟩
+  rcases hp1 with ⟨hi1, hr1, hm1, hcm1, ho1⟩
+  rcases hp2 with ⟨hi2, hr2, hm2, hcm2, ho2⟩
   let selfEnv := affinityEvalSelfEnv g card caster
   have hfoldEq :
       foldSelfSpellCostMods g selfEnv
@@ -1177,11 +1183,11 @@ theorem evalSpellCostMods_affinity_eq_explicit_static (g : Game) (card : GameObj
     simp [hnotFree]
   cases hm1e : g.evalSpellCostMods card face1 caster checkFreeAlt checkOmni
   cases hm2e : g.evalSpellCostMods card face2 caster checkFreeAlt checkOmni
-  rw [hm1e] at hi1 hr1 hm1 ho1 hfsEq
-  rw [hm2e] at hi2 hr2 hm2 ho2 hfsEq
-  dsimp only at hi1 hr1 hm1 ho1 hi2 hr2 hm2 ho2 hfsEq
-  rw [hfoldEq] at hi1 hr1 hm1
-  rw [hi1.trans hi2.symm, hr1.trans hr2.symm, hm1.trans hm2.symm, hfsEq, ho1.trans ho2.symm]
+  rw [hm1e] at hi1 hr1 hm1 hcm1 ho1 hfsEq
+  rw [hm2e] at hi2 hr2 hm2 hcm2 ho2 hfsEq
+  dsimp only at hi1 hr1 hm1 hcm1 ho1 hi2 hr2 hm2 hcm2 ho2 hfsEq
+  rw [hfoldEq] at hi1 hr1 hm1 hcm1
+  rw [hi1.trans hi2.symm, hr1.trans hr2.symm, hm1.trans hm2.symm, hcm1.trans hcm2.symm, hfsEq, ho1.trans ho2.symm]
 
 /-- CR 708.2 / CR 708.4 / CR 702.41a (Face-down cast receives zero printed Affinity reduction):
 On a clean board (empty battlefield, command zone, and active continuous effects; no counters
@@ -1295,7 +1301,7 @@ private theorem reduceGeneric_go_zero_af (syms : List ManaSymbol) :
   | cons s rest ih =>
     cases s with
     | generic g => unfold reduceGeneric.go; simp [ih]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
     | phyrexianColorless | snow | landDrop | legendary | x =>
       unfold reduceGeneric.go; simp [ih]
 
@@ -1365,7 +1371,7 @@ private theorem reduceGeneric_go_add_af (syms : List ManaSymbol) (a b : Nat) :
                 simp only [hab0b, Bool.false_eq_true, ↓reduceIte, hgab, hrem3Ne0,
                   List.singleton_append, reduceGeneric_go_zero_af]
               rw [h1, h2, hdiff]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
     | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, ih]
 
@@ -1400,7 +1406,7 @@ private theorem genericCount_eq_list_af (cost : ManaCost) :
     | generic g =>
       simp only [List.foldl_cons, listGenericCountAf]
       rw [ih (init + g)]; omega
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
     | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [List.foldl_cons, listGenericCountAf]
       exact ih init
@@ -1426,7 +1432,7 @@ private theorem listGenericCount_reduceGeneric_go_af (syms : List ManaSymbol) (l
           simp only [hge, ↓reduceIte, hne, Bool.false_eq_true, List.singleton_append,
             listGenericCountAf]
           have h := ih 0; omega
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
     | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listGenericCountAf]
       exact ih left
@@ -1458,7 +1464,7 @@ private theorem list_filter_notNumericGeneric_reduceGeneric_go_af (syms : List M
       · split
         · simp only [List.filter_cons, isNotNumericGenericAf]; exact ih (left - g)
         · dsimp only; split <;> simp [isNotNumericGenericAf, ih 0]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
     | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, List.filter_cons, isNotNumericGenericAf, ih left]
 
@@ -1548,9 +1554,10 @@ theorem applyCastCostReductions_affinity_exact (g : Game) (card : GameObject) (f
           face caster)) =
       fs.map KeywordAbility.affinity)
     (hnoTurn :
-      let cda := g.faceCdaCharacteristics
-        (if card.controller.isSome then card else { card with controller := some caster }) face
-      thisTurnSpellCostReduction g caster cda.1 cda.2.1 = 0) :
+      let cardForCaster :=
+        if card.controller.isSome then card else { card with controller := some caster }
+      let cda := g.faceCdaCharacteristics cardForCaster face
+      thisTurnSpellCostReduction g caster cda.1 cda.2.1 (some cardForCaster) = 0) :
     let cardForCaster :=
       if card.controller.isSome then card else { card with controller := some caster }
     g.applyCastCostReductions card face start (some caster) =
@@ -1582,13 +1589,14 @@ private theorem playManaCost_direct_eq_af (g : Game) (card : GameObject) (face :
       else 0
     let tax := mods.increase + cmdTax + g.spellCostIncreaseByRule caster
     let effInc := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
-    let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
+    let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some card)
     let omnipresent := checkOmni && mods.omnipresent
     let freeSelf := checkFreeAlt && !omnipresent && mods.freeSelf
     let baseStart := if omnipresent || freeSelf then ManaCost.empty else face.manaCost
     let withInc := baseStart.addCost effInc
     let withX := match card.chosenX with | none => withInc | some x => withInc.substituteX x
-    let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) withX
+    let afterColOnly := mods.coloredOnlyManaReds.foldl (fun acc r => acc.reduceColoredOnly r) withX
+    let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
     g.playManaCost card face increase none (some false) explicitAltCost false (some false) =
       ManaCost.afterReduction face.manaCost (afterManaReds.reduceGeneric totalRed) := by
   have hstart : g.playCostStart card face (some false) (some false) = face.manaCost := rfl
@@ -1622,7 +1630,7 @@ theorem playManaCost_affinity_exact (g : Game) (card : GameObject) (face : CardD
         g.matchingNextSpellKeywords caster (affinityEvalSpellObj card face caster)) =
       fs.map KeywordAbility.affinity)
     (hnoTurn : let (ft, fsup, _) := g.faceCdaCharacteristics card face
-      thisTurnSpellCostReduction g caster ft fsup = 0)
+      thisTurnSpellCostReduction g caster ft fsup (some card) = 0)
     (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
@@ -1663,7 +1671,7 @@ theorem playManaCost_affinity_altCost (g : Game) (card : GameObject) (altFace : 
         g.matchingNextSpellKeywords caster (affinityEvalSpellObj card altFace caster)) =
       fs.map KeywordAbility.affinity)
     (hnoTurn : let (ft, fsup, _) := g.faceCdaCharacteristics card altFace
-      thisTurnSpellCostReduction g caster ft fsup = 0)
+      thisTurnSpellCostReduction g caster ft fsup (some card) = 0)
     (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then

@@ -269,6 +269,7 @@ def replaceDamage (g : Game) (n : Int)
   let mut initCause := cause
   let effSrc? : Option GameObject :=
     src?.orElse (fun _ => g.damageSourceObjFromSnapshot? srcEvent?)
+      |>.orElse (fun _ => if srcEvent.id.isSome then g.damageSourceObjFromSnapshot? (some srcEvent) else none)
   let srcView? : Option ObjectView :=
     effSrc?.map fun src =>
       if src.isLkiSnapshot then .lki (g.snapshot src) else .live src
@@ -1113,7 +1114,7 @@ wither/infect, attributed to the source's controller or owner when controllerles
 mark creature damage, remove planeswalker loyalty / battle defense counters, and emit `msg`. -/
 def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (combat : Bool) (dmgCause : EventCause) (msg : String)
-    (infect : Bool := false) : Game :=
+    (infect : Bool := false) (deathtouch : Bool := false) : Game :=
   let g :=
     if amt > 0 then
       let hasHealsOther : Bool :=
@@ -1128,7 +1129,26 @@ def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
           g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := dmgCause))
         else g
       let o := (g.findObject? o.id).getD o
-      let happened := GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+      -- CR 120.10: Excess damage is the amount greater than the highest of lethal
+      -- damage (creature), loyalty counters (planeswalker), and defense counters (battle).
+      let hasDt := deathtouch || srcEvent.keywords.contains (.simple .deathtouch)
+      let isC := g.isCreature o
+      let isPw := g.isPlaneswalker o
+      let isBat := g.isBattle o
+      let excess :=
+        if isC || isPw || isBat then
+          let creatureLethal :=
+            if isC then
+              if g.deathtouchDealtSinceLastSba o.id then 0
+              else
+                let rem := (g.toughness o - o.status.damage).toNat
+                if hasDt then Nat.min rem 1 else rem
+            else 0
+          let loyalty := if isPw then o.status.loyaltyCounters else 0
+          let defense := if isBat then o.status.counterCount .defense else 0
+          amt - Nat.max creatureLethal (Nat.max loyalty defense)
+        else 0
+      let happened := GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause) (excess := excess)
       let g := g.record happened
       let g :=
         if g.isCreature o then
@@ -1291,7 +1311,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       match g.findObject? o.id with
       | some marked =>
         if marked.isOnBattlefield then
-          g.applyMarkedDamage marked srcEvent amt combat dmgCause msg (infect := srcHasInfect)
+          g.applyMarkedDamage marked srcEvent amt combat dmgCause msg (infect := srcHasInfect) (deathtouch := deathtouch)
         else g
       | none => g
   else
@@ -1301,7 +1321,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
         g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount rep.cause fallbackCtrl
       else g
     let amt := if rep.amount > 0 then rep.amount.toNat else 0
-    g.applyMarkedDamage o srcEvent amt combat dmgCause msg (infect := srcHasInfect)
+    g.applyMarkedDamage o srcEvent amt combat dmgCause msg (infect := srcHasInfect) (deathtouch := deathtouch)
 
 /-- Increase `p`'s life total (CR 119.3), running the CR 616.1 replacement loop
 for any active `.modifyLifeGain` replacement effects. Gaining 0 life does

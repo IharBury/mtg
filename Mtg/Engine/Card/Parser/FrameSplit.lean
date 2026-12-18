@@ -56,7 +56,8 @@ def parseManaSymbol (s : String) : Option (ManaSymbol × String) :=
             if b == "P" then some (.phyrexian ca, after)
             else none
           | none, some cb =>
-            if a.all Char.isDigit && !a.isEmpty then some (.twobrid cb, after)
+            if a == "C" then some (.colorlessHybrid cb, after)
+            else if a.all Char.isDigit && !a.isEmpty then some (.twobrid cb, after)
             else none
           | _, _ => none
         | _ =>
@@ -372,9 +373,29 @@ def splitAllHalves (lines : List String) : List String × List (List String) :=
 def splitOmen (lines : List String) : List String × Option (List String) :=
   splitMarked "//OMEN//" lines
 
+/-- `N` or `X` as a printed planeswalker loyalty value (CR 209.1). -/
+def parseLoyaltyValue (tok : String) : Option (Bool × Nat) :=
+  let tok := tok.trimAscii.copy
+  if tok == "X" || tok == "x" then some (true, 0)
+  else (parseUnsignedNat tok).map (false, ·)
+
+/-- `Loyalty: N` or `Loyalty: X` (any case), the labeled form of the corner number (CR 209.1). -/
+def parseLoyaltyLabelWithX (line : String) : Option (Bool × Nat) :=
+  prefixRest line "Loyalty:" |>.bind parseLoyaltyValue
+
 /-- `Loyalty: N` (any case), the labeled form of the corner number (CR 209.1). -/
 def parseLoyaltyLabel (line : String) : Option Nat :=
   prefixRest line "Loyalty:" |>.bind parseUnsignedNat
+
+/-- Split labeled loyalty values from the other lines, keeping order. -/
+def partitionLoyaltyWithX (lines : List String) : List (Bool × Nat) × List String :=
+  let rec go : List String → List (Bool × Nat) → List String → List (Bool × Nat) × List String
+    | [], labels, rules => (labels.reverse, rules.reverse)
+    | line :: rest, labels, rules =>
+      match parseLoyaltyLabelWithX line with
+      | some v => go rest (v :: labels) rules
+      | none => go rest labels (line :: rules)
+  go lines [] []
 
 /-- Split labeled loyalty numbers from the other lines, keeping order. -/
 def partitionLoyalty (lines : List String) : List Nat × List String :=
@@ -385,6 +406,26 @@ def partitionLoyalty (lines : List String) : List Nat × List String :=
       | some n => go rest (n :: labels) rules
       | none => go rest labels (line :: rules)
   go lines [] []
+
+/-- A bare corner loyalty (`N` or `X`) at the start or end of `rules` (CR 209.1). -/
+def takeCornerLoyaltyWithX (name : String) (rules : List String) :
+    Except String (Option (Bool × Nat) × List String) :=
+  match rules with
+  | [] => .ok (none, [])
+  | [only] =>
+    match parseLoyaltyValue only with
+    | some v => .ok (some v, [])
+    | none => .ok (none, rules)
+  | first :: rest =>
+    match rest.getLast? with
+    | none => .ok (none, rules)
+    | some last =>
+      let middle := rest.dropLast
+      match parseLoyaltyValue first, parseLoyaltyValue last with
+      | some _, some _ => .error s!"{name} has more than one loyalty number"
+      | some v, none => .ok (some v, rest)
+      | none, some v => .ok (some v, first :: middle)
+      | none, none => .ok (none, rules)
 
 /-- A bare corner number at the start or end of `rules` (CR 209.1). -/
 def takeCornerLoyalty (name : String) (rules : List String) :
@@ -406,22 +447,29 @@ def takeCornerLoyalty (name : String) (rules : List String) :
       | none, some n => .ok (some n, first :: middle)
       | none, none => .ok (none, rules)
 
-/-- Printed loyalty of a planeswalker, and the rules lines that remain (CR 209.1). -/
-def detachLoyalty (name : String) (isPlaneswalker : Bool) (lines : List String) :
-    Except String (Option Int × List String) :=
-  if !isPlaneswalker then .ok (none, lines)
+/-- Printed loyalty of a planeswalker (supporting `Loyalty: X`), and the rules lines that remain (CR 209.1). -/
+def detachLoyaltyWithX (name : String) (isPlaneswalker : Bool) (lines : List String) :
+    Except String (Option Int × Bool × List String) :=
+  if !isPlaneswalker then .ok (none, false, lines)
   else
-    let (labels, rules) := partitionLoyalty lines
+    let (labels, rules) := partitionLoyaltyWithX lines
     if labels.length > 1 then .error s!"{name} has more than one loyalty number"
     else
-      match takeCornerLoyalty name rules with
+      match takeCornerLoyaltyWithX name rules with
       | .error e => .error e
       | .ok (corner, rules) =>
         match labels, corner with
-        | [n], none => .ok (some (n : Int), rules)
-        | [], some n => .ok (some (n : Int), rules)
-        | [], none => .ok (none, rules)
+        | [(isX, n)], none => .ok (some (n : Int), isX, rules)
+        | [], some (isX, n) => .ok (some (n : Int), isX, rules)
+        | [], none => .ok (none, false, rules)
         | _, _ => .error s!"{name} has more than one loyalty number"
+
+/-- Printed loyalty of a planeswalker, and the rules lines that remain (CR 209.1). -/
+def detachLoyalty (name : String) (isPlaneswalker : Bool) (lines : List String) :
+    Except String (Option Int × List String) :=
+  match detachLoyaltyWithX name isPlaneswalker lines with
+  | .error e => .error e
+  | .ok (l, _, rules) => .ok (l, rules)
 
 /-- `Defense: N` (any case), the labeled form of the corner number (CR 210.1). -/
 def parseDefenseLabel (line : String) : Option Nat :=
@@ -737,9 +785,9 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
         let (rules, prep) := splitPrepare rules
         let (rules, spls) := splitAllHalves rules
         let (rules, omen) := splitOmen rules
-        match detachLoyalty base.name base.isPlaneswalker rules with
+        match detachLoyaltyWithX base.name base.isPlaneswalker rules with
         | .error e => .error e
-        | .ok (loyalty, rules) =>
+        | .ok (loyalty, loyaltyIsX, rules) =>
         match detachDefense base.name base.isBattle rules with
         | .error e => .error e
         | .ok (defense, rules) =>
@@ -749,6 +797,7 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
         let (base, rules) := takeExtras base rules
         let base := { base with
           loyalty := loyalty
+          loyaltyIsX := loyaltyIsX
           defense := defense
           handModifier := handModifier
           lifeModifier := lifeModifier }

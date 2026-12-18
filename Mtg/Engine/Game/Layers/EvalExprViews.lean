@@ -818,6 +818,7 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | some pl => if pl.hasCommander then Int.ofNat pl.commanderColorIdentity.count else 0
     | none => 0
   | .counterCount k => Int.ofNat ((pl?.map (·.counterCount k)).getD 0)
+  | .countersLostThisTurn k => Int.ofNat (GameEvent.playerCountersRemoved st.events st.turnNumber p k lo hi)
   | .one => 1
 
 /-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once

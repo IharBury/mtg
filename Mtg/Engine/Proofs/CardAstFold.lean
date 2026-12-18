@@ -212,7 +212,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
   | transfigure c | transmute c | eternalize c | embalm c
-  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c =>
+  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c =>
     exact foldCostSpec_rel h _ c
   | emerge c q? =>
     apply step_if h.expr.trans _ (foldCostSpec_rel h _ c)
@@ -409,7 +409,8 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
   | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
   | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute | scavenge
-  | levelUp | shackle | host | equipmentSwap | libraryNinjutsu =>
+  | levelUp | shackle | host | equipmentSwap | libraryNinjutsu
+  | reconfigureAttach | reconfigureUnattach =>
     exact h.expr.refl acc
 
 theorem foldActivationCostReduction_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -425,7 +426,7 @@ theorem foldCdaSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | setPT p? t? =>
     exact h.expr.trans _ _ _ (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) acc p?)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ t?)
-  | setTypes _ | allCreatureTypes | setColors _ | allCardNames => exact h.expr.refl acc
+  | setTypes _ | allCreatureTypes | allNonbasicLandTypes | setColors _ | allCardNames => exact h.expr.refl acc
 
 theorem foldStaticSubject_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (s : StaticSubject) :
@@ -848,7 +849,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ n)
   | putCounterPerColor pred _ _ => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | cumulativeUpkeep cs => exact foldCostSpec_rel h acc cs
-  | exploit => exact h.expr.refl acc
+  | exploit | removeAllCountersFromTarget _ => exact h.expr.refl acc
   | pairSoulbond subj? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) acc subj?
   | indicate o | writeTypeToBuddyList o | swapEquipmentWithHand o
@@ -992,7 +993,7 @@ theorem foldResolutionChoiceKind_rel {α : Type} {f : AstFold α} {R : α → α
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ r?)
   | opponentAtRandom pred => exact ExprFold.foldPlayerPred_rel h.expr acc pred
-  | creatureType _ | color | colorOrColorless | oddOrEven | playerWithMostLife | cardName | landCardName | opponent | player | numberRange _ _ => exact h.expr.refl acc
+  | creatureType _ | color | colorOrColorless | oddOrEven | playerWithMostLife | cardName | landCardName | opponent | player | numberRange _ _ | nonbasicLandType => exact h.expr.refl acc
 
 theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PlayerOp) :
@@ -1066,7 +1067,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc flt) (foldDestZoneSpec_rel h _ dest)
     exact step_if h.expr.trans h1 (foldMoveMods_rel h _ mods)
   | crossOutDigitAndCheckWin o | putOnePerCardTypeFromHand o => exact ExprFold.foldObjectExpr_rel h.expr acc o
-  | planeswalk | chooseRandomDigits _ | passTheBall | schemeAction _ => exact h.expr.refl acc
+  | planeswalk | chooseRandomDigits _ | passTheBall | schemeAction _ | selectiveObliteration => exact h.expr.refl acc
 
 theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : TurnOp) :
@@ -1102,8 +1103,8 @@ theorem foldStackOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ c)
   | mayCastOrPlay o p =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (foldGrantPlayPermSpec_rel h _ p)
-  | createNamedCopyAndMayCast _ _ _ _ => exact h.expr.refl acc
-  | copySagaChapter o _ => exact ExprFold.foldObjectExpr_rel h.expr acc o
+  | createNamedCopyAndMayCast _ _ _ _ | copyAllSpellsThenOtherAbilities => exact h.expr.refl acc
+  | copySagaChapter o _ | temptingOfferCopySpell o => exact ExprFold.foldObjectExpr_rel h.expr acc o
 
 theorem foldForEachSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (fe : ForEachSpec) :
@@ -1177,7 +1178,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
     have h1 := step_sc h (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ maxCnt)
-  | multiplyTappedMana w _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | multiplyTappedMana w _ | modifyPlayerCounters w _ _ _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | exileIfNotCast sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | replaceTappedMana p _ | preventDamageFrom p _ | asEntersExileAsBackFace _ p _ _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc p
@@ -1389,6 +1390,7 @@ theorem foldCreateOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
         have := Array.sizeOf_lt_of_mem hs; simp only [CreateOp.multiTokens.sizeOf_spec]; omega
       foldTokenSpec_rel h a s))
     exact step_if h.expr.trans h2 (foldEnterMods_rel h _ mods)
+  | .benthicAnomalyCopy => unfold foldCreateOp; exact h.expr.refl acc
 termination_by sizeOf op
 
 theorem foldDelayedTriggerSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

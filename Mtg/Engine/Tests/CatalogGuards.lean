@@ -47,6 +47,7 @@ import Mtg.Engine.Catalog.DuskmournCommander
 import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.AssassinsCreed
+import Mtg.Engine.Catalog.ModernHorizons3Commander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1220,5 +1221,48 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := fallOfTheFirstCivilization; c.hasSubtype .saga && c.modellingError?.isNone) &&
   (let c := theAesirEscapeValhalla; c.hasSubtype .saga && c.modellingError?.isNone) &&
   (let c := brotherhoodHeadquarters; c.types == #[.land] && c.modellingError?.isNone)
+
+/-! ### Modern Horizons 3 Commander (M3C) spot checks -/
+
+#guard #[
+  (aetherRefinery, "Aether Refinery"),
+  (azlaskTheSwellingScourge, "Azlask, the Swelling Scourge"),
+  (barrowgoyf, "Barrowgoyf"),
+  (benthicAnomaly, "Benthic Anomaly"),
+  (blasterHulk, "Blaster Hulk"),
+  (caythFamedMechanist, "Cayth, Famed Mechanist"),
+  (coramTheUndertaker, "Coram, the Undertaker"),
+  (corruptedCrossroads, "Corrupted Crossroads"),
+  (desertWarfare, "Desert Warfare"),
+  (disaTheRestless, "Disa the Restless"),
+  (dryadOfTheIlysianGrove, "Dryad of the Ilysian Grove"),
+  (exterminatorMagmarch, "Exterminator Magmarch"),
+  (jyotiMoagAncient, "Jyoti, Moag Ancient"),
+  (marchFromVelisVel, "March from Velis Vel"),
+  (morophonTheBoundless, "Morophon, the Boundless"),
+  (mutatedCultist, "Mutated Cultist"),
+  (nissaStewardOfElements, "Nissa, Steward of Elements"),
+  (omoQueenOfVesuva, "Omo, Queen of Vesuva"),
+  (overclockedElectromancer, "Overclocked Electromancer"),
+  (planarNexus, "Planar Nexus"),
+  (rampantFrogantua, "Rampant Frogantua"),
+  (razorfieldRipper, "Razorfield Ripper"),
+  (satyaAetherfluxGenius, "Satya, Aetherflux Genius"),
+  (sawhornNemesis, "Sawhorn Nemesis"),
+  (selectiveObliteration, "Selective Obliteration"),
+  (sunkenPalace, "Sunken Palace"),
+  (temptWithMayhem, "Tempt with Mayhem"),
+  (uginTheIneffable, "Ugin, the Ineffable"),
+  (ulalekFusedAtrocity, "Ulalek, Fused Atrocity"),
+  (wonderscapeSage, "Wonderscape Sage")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := ulalekFusedAtrocity; c.hasSimpleKeyword (.mechanic .devoid) && c.manaCost.manaValue == 5 && c.modellingError?.isNone) &&
+  (let c := razorfieldRipper; c.keywords.any (fun | .reconfigure _ => true | _ => false) && c.hasSubtype .equipment && c.isCreature && c.modellingError?.isNone) &&
+  (let c := nissaStewardOfElements; c.loyaltyIsX && c.hasType .planeswalker && c.modellingError?.isNone) &&
+  (let c := findFinality; c.name == "Find" && c.combinedName == "Find // Finality" && c.splitFace.isSome && c.manaValue == 8 && c.modellingError?.isNone) &&
+  (let c := planarNexus; c.types == #[.land] && c.modellingError?.isNone) &&
+  (let c := morophonTheBoundless; KeywordAbility.hasChangeling c.keywords && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

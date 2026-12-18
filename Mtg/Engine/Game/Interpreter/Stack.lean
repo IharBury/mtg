@@ -584,6 +584,38 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | none =>
           g.logMsg s!"{g.playerName ctx.controller} copies chapter {chapter} of {bc.name}"
     (g1, none)
+  | .copyAllSpellsThenOtherAbilities =>
+    -- Ulalek, Fused Atrocity (M3C): copy all spells you control on the stack first,
+    -- then copy all other activated and triggered abilities you control (excluding the
+    -- currently resolving ability itself), and allow choosing new targets for the copies.
+    if !g.stillInGame ctx.controller then (g, none)
+    else
+      let selfResolvingId? := g.resolvingAbility <|> g.resolvingSpell
+      let ctrlSpells : Array GameObject :=
+        g.stack.filterMap fun se =>
+          if se.controller == ctx.controller then
+            (g.findObject? se.objectId).filter fun o =>
+              o.zone == .stack && o.abilityEffect.isNone && o.triggeredAbility.isNone
+          else none
+      let ctrlAbilities : Array GameObject :=
+        g.stack.filterMap fun se =>
+          if se.controller == ctx.controller && some se.objectId != selfResolvingId? then
+            (g.findObject? se.objectId).filter fun o =>
+              o.zone == .stack && (o.abilityEffect.isSome || o.triggeredAbility.isSome)
+          else none
+      let (g1, spellCopies) := ctrlSpells.foldl (fun (acc : Game × Array ObjectId) sp =>
+        let (gCur, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller sp 1 cause
+        (gCur, acc.2 ++ cs)) (g, #[])
+      let (g2, allTargeted) := ctrlAbilities.foldl (fun (acc : Game × Array ObjectId) ab =>
+        let (gCur, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller ab 1 cause
+        (gCur, acc.2 ++ cs)) (g1, spellCopies)
+      let g3 :=
+        if allTargeted.isEmpty then g2
+        else
+          g2.beginResolutionChoice ctx.controller (.retargetStackObjects allTargeted 0 #[] true)
+            s!"{g2.playerName ctx.controller} may choose new targets for the copies"
+      (g3, none)
+  | .temptingOfferCopySpell _ => (g, none)
 
 def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -656,6 +688,14 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
           else
             (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause nonlegendary enterMods? grantKeywordsToBoth, none, #[])
         else (g, none, #[])
+  | .temptingOfferCopySpell tgtExpr =>
+    -- Tempt with Mayhem (M3C): starting with the next opponent in APNAP order, each opponent
+    -- may copy target instant/sorcery spell; then controller copies it 1 + accepted times.
+    match (resolveLiveObjects g env tgtExpr).find? (·.zone == .stack) with
+    | none => (g, none, #[])
+    | some spell =>
+      let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+      (g, none, #[.ext (.temptingOfferCopySpellStep spell.id opps 0 0 cause none)])
   | _ =>
     let (g1, ov?) := execStackNoPause g ctx env cause op
     (g1, ov?, #[])

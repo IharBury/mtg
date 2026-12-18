@@ -179,7 +179,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c | .surge c | .prowl c
     | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c
-    | .madness c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c =>
+    | .madness c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c | .reconfigure c =>
       f.foldCostSpec acc c
     | .emerge c q? =>
       let acc := f.foldOption f.expr.foldObjectPred acc q?
@@ -348,7 +348,8 @@ def foldActivationMechanicTag {α : Type} (f : AstFold α) (acc : α) : Activati
   | .equip pred? => f.foldOption f.expr.foldObjectPred acc pred?
   | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .saddle _ | .station | .loyalty | .outlast
   | .ninjutsu | .commanderNinjutsu | .reinforce _ | .transfigure | .transmute | .scavenge
-  | .levelUp | .shackle | .host | .equipmentSwap | .libraryNinjutsu => acc
+  | .levelUp | .shackle | .host | .equipmentSwap | .libraryNinjutsu
+  | .reconfigureAttach | .reconfigureUnattach => acc
 
 def foldActivationCostReduction {α : Type} (f : AstFold α) (acc : α)
     (r : ActivationCostReduction) : α :=
@@ -359,7 +360,7 @@ def foldCdaSpec {α : Type} (f : AstFold α) (acc : α) : CdaSpec → α
   | .setPT p? t? =>
     let acc := f.foldOption f.expr.foldValueExpr acc p?
     f.foldOption f.expr.foldValueExpr acc t?
-  | .setTypes _ | .allCreatureTypes | .setColors _ | .allCardNames => acc
+  | .setTypes _ | .allCreatureTypes | .allNonbasicLandTypes | .setColors _ | .allCardNames => acc
 
 def foldStaticSubject {α : Type} (f : AstFold α) (acc : α) : StaticSubject → α
   | .self => acc
@@ -408,7 +409,7 @@ def foldRulebreakerSpec {α : Type} (f : AstFold α) (acc : α) : RulebreakerSpe
 def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule → α
   | .lookAtTopOfLibrary w _ | .cascadeMayPutLandTapped w | .lookAtOpponentsFaceDown w =>
     f.expr.foldPlayerFilter acc w
-  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     let acc := f.foldOption f.expr.foldPlayerFilter acc zo?
@@ -550,7 +551,7 @@ def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec 
 
 def foldCostModification {α : Type} (f : AstFold α) (acc : α) : CostModification → α
   | .reduceGeneric v | .reduceGenericMin v _ | .increaseGeneric v | .reduceColorOrGeneric _ v => f.expr.foldValueExpr acc v
-  | .reduceMana _ | .alternativeFree | .increaseManaPerExtraTarget _ => acc
+  | .reduceMana _ _ | .alternativeFree | .increaseManaPerExtraTarget _ => acc
   | .alternativeCost cs => f.foldCostSpec acc cs
 
 def foldPlaytestRuleMod {α : Type} (f : AstFold α) (acc : α) : PlaytestRuleMod → α
@@ -747,6 +748,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
   | .indicate o | .writeTypeToBuddyList o | .swapEquipmentWithHand o
   | .changeRoomDoor o _ | .revealAndMayTurnFaceUp o _ =>
     f.expr.foldObjectExpr acc o
+  | .removeAllCountersFromTarget _ => acc
   | .spellEntersWithCounters o _ cnt? =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldValueExpr acc cnt?
@@ -856,7 +858,7 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
     let acc := f.foldArray f.foldKeywordAbility acc ks
     f.foldOption f.expr.foldObjectExpr acc r?
   | .opponentAtRandom p => f.expr.foldPlayerPred acc p
-  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent | .player | .numberRange _ _ => acc
+  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent | .player | .numberRange _ _ | .nonbasicLandType => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ | .scry w a | .surveil w a | .fateseal w a | .amass w _ a | .discover w a
@@ -949,6 +951,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .exileAndCloakPile objs topCnt _ =>
     let acc := f.expr.foldObjectExpr acc objs
     if f.sc acc then acc else f.expr.foldValueExpr acc topCnt
+  | .selectiveObliteration => acc
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ =>
@@ -981,7 +984,8 @@ def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
     let acc := f.expr.foldObjectExpr acc o
     if f.sc acc then acc else f.foldGrantPlayPermSpec acc p
   | .createNamedCopyAndMayCast _ _ _ _ => acc
-  | .copySagaChapter o _ => f.expr.foldObjectExpr acc o
+  | .copySagaChapter o _ | .temptingOfferCopySpell o => f.expr.foldObjectExpr acc o
+  | .copyAllSpellsThenOtherAbilities => acc
 
 def foldForEachSpec {α : Type} (f : AstFold α) (acc : α) : ForEachSpec → α
   | .eachPlayer pf _ => f.expr.foldPlayerFilter acc pf
@@ -1035,6 +1039,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .modifyCountersPut sc _ byP? _ _ _ _ _ =>
     let acc := f.expr.foldObjectFilter acc sc
     f.foldOption f.expr.foldPlayerFilter acc byP?
+  | .modifyPlayerCounters w _ _ _ => f.expr.foldPlayerFilter acc w
   | .preventDamage subj amt? srcPred? _ _ _ _ _ _ _ =>
     let acc := f.foldStaticSubject acc subj
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
@@ -1206,6 +1211,7 @@ def foldCreateOp {α : Type} (f : AstFold α) (acc : α) (op : CreateOp) : α :=
     let acc := if f.sc acc then acc else f.foldArray f.expr.foldValueExpr acc counts
     let acc := if f.sc acc then acc else f.foldArrayAttach specs acc (fun a s _ => foldTokenSpec f a s)
     if f.sc acc then acc else f.foldEnterMods acc mods
+  | .benthicAnomalyCopy => acc
 termination_by sizeOf op
 
 def foldDelayedTriggerSpec {α : Type} (f : AstFold α) (acc : α)

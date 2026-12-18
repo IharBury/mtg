@@ -377,6 +377,38 @@ private theorem anyReplacement_eq_false_of_no_heal_wi (ab : StaticAbility)
     · exact hp cond? sp heq
   | _ => rfl
 
+private def damageExcessWi (g : Game) (o : GameObject) (srcEvent : EventObject)
+    (amt : Nat) (deathtouch : Bool := false) : Nat :=
+  let hasDt := deathtouch || srcEvent.keywords.contains (.simple .deathtouch)
+  let isC := g.isCreature o
+  let isPw := g.isPlaneswalker o
+  let isBat := g.isBattle o
+  if isC || isPw || isBat then
+    let creatureLethal :=
+      if isC then
+        if g.deathtouchDealtSinceLastSba o.id then 0
+        else
+          let rem := (g.toughness o - o.status.damage).toNat
+          if hasDt then Nat.min rem 1 else rem
+      else 0
+    let loyalty := if isPw then o.status.loyaltyCounters else 0
+    let defense := if isBat then o.status.counterCount .defense else 0
+    amt - Nat.max creatureLethal (Nat.max loyalty defense)
+  else 0
+
+private theorem damageExcessWi_eq (g : Game) (o : GameObject) (srcEvent : EventObject) (amt : Nat) :
+    (if (g.isCreature o || g.isPlaneswalker o || g.isBattle o) = true then
+      amt - Nat.max
+        (if g.isCreature o = true then
+          if g.deathtouchDealtSinceLastSba o.id = true then 0
+          else if (false || srcEvent.keywords.contains (.simple .deathtouch)) = true then
+            Nat.min (g.toughness o - o.status.damage).toNat 1
+          else (g.toughness o - o.status.damage).toNat
+        else 0)
+        (Nat.max (if g.isPlaneswalker o = true then o.status.loyaltyCounters else 0)
+             (if g.isBattle o = true then o.status.counterCount .defense else 0))
+     else 0) = damageExcessWi g o srcEvent amt := rfl
+
 /-- CR 702.80a / 120.3c / 120.3h: When the damaged permanent `o` is NOT a creature (for example, a
 noncreature planeswalker or a battle), `Game.applyMarkedDamage` behaves identically with `infect = true`
 (wither/infect) and `infect = false`—wither never places `-1 / -1` counters on noncreature permanents
@@ -388,7 +420,8 @@ theorem applyMarkedDamage_nonCreature_independent_of_wither (g : Game) (o : Game
       ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hnonCr :
-      (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).isCreature o = false) :
+      (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))).isCreature o = false) :
     g.applyMarkedDamage o srcEvent amt combat dmgCause msg true =
       g.applyMarkedDamage o srcEvent amt combat dmgCause msg false := by
   unfold applyMarkedDamage
@@ -398,7 +431,9 @@ theorem applyMarkedDamage_nonCreature_independent_of_wither (g : Game) (o : Game
       anyReplacement_eq_false_of_no_heal_wi ab _
         (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
         (hnoHeal ab hab))]
-    simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some, hnonCr]
+    simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+    rw [damageExcessWi_eq, hnonCr]
+    simp only [Bool.false_eq_true, ↓reduceIte]
   · simp [hpos]
 
 /-- CR 702.80a / 120.3d / 108.4a: For a creature permanent `o` with `amt > 0`, no
@@ -414,10 +449,12 @@ theorem applyMarkedDamage_wither_creature_eq (g : Game) (o : GameObject) (srcEve
       ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hcr :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       g1.isCreature o = true)
     (hnotPwB :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
@@ -426,7 +463,8 @@ theorem applyMarkedDamage_wither_creature_eq (g : Game) (o : GameObject) (srcEve
         (cur.isOnBattlefield && g2.isBattle cur) = false)) :
     let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
     g.applyMarkedDamage o srcEvent amt combat dmgCause "" true =
-      (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).recordPutCounters
+      (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))).recordPutCounters
         o.id .minusOneMinusOne amt (byPlayer := putter) (cause := some dmgCause) := by
   unfold applyMarkedDamage
   have hmsg : ("" : String).isEmpty = true := rfl
@@ -435,8 +473,11 @@ theorem applyMarkedDamage_wither_creature_eq (g : Game) (o : GameObject) (srcEve
     anyReplacement_eq_false_of_no_heal_wi ab _
       (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
       (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some, hcr]
-  cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).recordPutCounters
+  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  rw [damageExcessWi_eq]
+  simp only [hcr, ↓reduceIte]
+  cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+      (excess := damageExcessWi g o srcEvent amt))).recordPutCounters
       o.id .minusOneMinusOne amt
       (byPlayer := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner))
       (cause := some dmgCause)).findObject? o.id with
@@ -459,17 +500,20 @@ theorem applyMarkedDamage_wither_creature_otherZone_owner_eq (g : Game) (o : Gam
       ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hcr :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       g1.isCreature o = true)
     (hnotPwB :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := some srcEvent.owner) (cause := some dmgCause)
       (∀ cur, g2.findObject? o.id = some cur →
         (cur.isOnBattlefield && g2.isPlaneswalker cur) = false ∧
         (cur.isOnBattlefield && g2.isBattle cur) = false)) :
     g.applyMarkedDamage o srcEvent amt combat dmgCause "" true =
-      (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).recordPutCounters
+      (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))).recordPutCounters
         o.id .minusOneMinusOne amt (byPlayer := some srcEvent.owner) (cause := some dmgCause) := by
   have hput : srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner) =
       some srcEvent.owner := by
@@ -490,16 +534,19 @@ theorem applyMarkedDamage_nonWither_creature_eq (g : Game) (o : GameObject) (src
       ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hcr :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       g1.isCreature o = true)
     (hnotPwB :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let g2 := g1.record (GameEvent.damageMarked g1.turnNumber o.id amt (cause := dmgCause))
       (∀ cur, g2.findObject? o.id = some cur →
         (cur.isOnBattlefield && g2.isPlaneswalker cur) = false ∧
         (cur.isOnBattlefield && g2.isBattle cur) = false)) :
     g.applyMarkedDamage o srcEvent amt combat dmgCause "" false =
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       g1.record (GameEvent.damageMarked g1.turnNumber o.id amt (cause := dmgCause)) := by
   unfold applyMarkedDamage
   have hmsg : ("" : String).isEmpty = true := rfl
@@ -508,9 +555,13 @@ theorem applyMarkedDamage_nonWither_creature_eq (g : Game) (o : GameObject) (src
     anyReplacement_eq_false_of_no_heal_wi ab _
       (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
       (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some, hcr]
-  cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).record
-      (GameEvent.damageMarked (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).turnNumber
+  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  rw [damageExcessWi_eq]
+  simp only [hcr, ↓reduceIte]
+  cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+      (excess := damageExcessWi g o srcEvent amt))).record
+      (GameEvent.damageMarked (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))).turnNumber
         o.id amt (cause := dmgCause))).findObject? o.id with
   | none => rfl
   | some cur =>
@@ -528,25 +579,29 @@ theorem applyMarkedDamage_wither_creature_planeswalker_removes_loyalty (g : Game
       ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hcr :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       g1.isCreature o = true)
     (cur : GameObject)
     (hf2 :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
       g2.findObject? o.id = some cur)
     (hcurBf : cur.isOnBattlefield = true)
     (hcurPw :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
       g2.isPlaneswalker cur = true)
     (hloyPos : min amt (cur.status.counterCount .loyalty) > 0)
     (hnotBattle :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
@@ -555,7 +610,8 @@ theorem applyMarkedDamage_wither_creature_planeswalker_removes_loyalty (g : Game
       ∀ curB, g3.findObject? o.id = some curB → (curB.isOnBattlefield && g3.isBattle curB) = false) :
     let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
     g.applyMarkedDamage o srcEvent amt combat dmgCause "" true =
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
       g2.recordRemoveCounters cur.id .loyalty (min amt (cur.status.counterCount .loyalty))
@@ -567,9 +623,11 @@ theorem applyMarkedDamage_wither_creature_planeswalker_removes_loyalty (g : Game
     anyReplacement_eq_false_of_no_heal_wi ab _
       (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
       (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some, hcr]
-  simp only [hf2, hcurBf, hcurPw, Bool.and_self, hloyPos, ↓reduceIte]
-  cases hf3 : (((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))).recordPutCounters
+  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  rw [damageExcessWi_eq]
+  simp only [hcr, ↓reduceIte, hf2, hcurBf, hcurPw, Bool.and_self, hloyPos]
+  cases hf3 : (((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+      (excess := damageExcessWi g o srcEvent amt))).recordPutCounters
       o.id .minusOneMinusOne amt
       (byPlayer := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner))
       (cause := some dmgCause)).recordRemoveCounters cur.id .loyalty
@@ -589,24 +647,28 @@ theorem applyMarkedDamage_wither_creature_battle_removes_defense (g : Game) (o :
       ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
     (hfind : g.findObject? o.id = some o)
     (hcr :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       g1.isCreature o = true)
     (cur : GameObject)
     (hf2 :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
       g2.findObject? o.id = some cur)
     (hcurBf : cur.isOnBattlefield = true)
     (hnotPw :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
       g2.isPlaneswalker cur = false)
     (hcurBattle :
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
@@ -614,7 +676,8 @@ theorem applyMarkedDamage_wither_creature_battle_removes_defense (g : Game) (o :
     (hdefPos : min amt (cur.status.counterCount .defense) > 0) :
     let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
     g.applyMarkedDamage o srcEvent amt combat dmgCause "" true =
-      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause))
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessWi g o srcEvent amt))
       let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
         (byPlayer := putter) (cause := some dmgCause)
       g2.recordRemoveCounters cur.id .defense (min amt (cur.status.counterCount .defense))
@@ -626,8 +689,9 @@ theorem applyMarkedDamage_wither_creature_battle_removes_defense (g : Game) (o :
     anyReplacement_eq_false_of_no_heal_wi ab _
       (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
       (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some, hcr]
-  simp only [hf2, hcurBf, hnotPw, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  rw [damageExcessWi_eq]
+  simp only [hcr, ↓reduceIte, hf2, hcurBf, hnotPw, Bool.and_false, Bool.false_eq_true]
   simp only [hcurBattle, Bool.and_self, hdefPos, ↓reduceIte]
 
 /-- CR 101.2 / 120.3d / 702.80a: When a creature cannot have `-1 / -1` counters put on it
@@ -770,7 +834,7 @@ theorem markDamageOn_wither_calls_applyMarkedDamage (g : Game) (o : GameObject) 
             (fallbackCtrl := resolvedSrc?.bind g.controllerOf)
         let oCur := (g.findObject? o.id).getD o
         let amt := if rep.amount > 0 then rep.amount.toNat else 0
-        g.applyMarkedDamage oCur srcEvent amt combat dmgCause msg (infect := true) := by
+        g.applyMarkedDamage oCur srcEvent amt combat dmgCause msg (infect := true) (deathtouch := deathtouch) := by
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,

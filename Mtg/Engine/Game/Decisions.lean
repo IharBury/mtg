@@ -1303,6 +1303,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     g.logMsg s!"{g.playerName chooser} chooses {nv}"
   | .asEntersChooseProtector prot =>
     g.logMsg s!"{g.playerName chooser} chooses {g.playerName prot} as protector"
+  | .asEntersChoosePlayer chosenP =>
+    g.logMsg s!"{g.playerName chooser} chooses {g.playerName chosenP}"
   | .entersWithSagaLoreChoice ch =>
     g.logMsg s!"{g.playerName chooser} chooses {ch} lore counter(s) (read ahead)"
   | .entersAsCopy =>

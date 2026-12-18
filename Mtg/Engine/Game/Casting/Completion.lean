@@ -911,6 +911,21 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
           | _ => none
         matchingFlashIds.foldl (fun g eid => g.expireEffectById eid (cause := some (.gameRule .spellCast))) g
       else g
+    -- Mutated Cultist: consume matching next-spell-cost-less effects on the very next matching spell cast.
+    let g :=
+      if !GameEvent.isUncastStackCopy g.events spell.id then
+        let matchingCostIds := g.activeEffects.filterMap fun (eid, eff) =>
+          match eff with
+          | .playerRule q (.nextSpellCostLess spellPred _) d =>
+            if q == p && g.durationActive d &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g { controller := p } (.live spell) spellPred) then
+              some eid
+            else none
+          | _ => none
+        matchingCostIds.foldl (fun g eid => g.expireEffectById eid (cause := some (.gameRule .spellCast))) g
+      else g
     let g := g.putCastTriggersOnStack p spell
     -- Study Hall: "When you spend this mana to cast your commander, scry X, where X is
     -- the number of times it's been cast from the command zone this game" (CR 603.7 / 903.8).
@@ -930,6 +945,23 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             g.putTriggeredAbilityOnStack p fakeSrc scryAb "triggered ability"
               (eventCause := some (.gameRule .triggeredAbility))) g
         else g
+      else g
+    -- Sunken Palace: "When you spend this mana to cast a spell or activate an ability,
+    -- copy that spell or ability. You may choose new targets for the copy." (CR 106.6 / 603.7).
+    let g :=
+      let sunkenUnits := GameEvent.riderManaUnitCountSpentOn g.events spell.id .copySpellOrAbility
+      if sunkenUnits > 0 then
+        let copyAb : TriggeredAbility :=
+          { word := .when
+            pattern := .castSpell .you .anyObject
+            effect := { body := .stack (.copyStackObject .triggerSubject (.const 1) true none false false none none true #[] none) } }
+        let fakeSrc : GameObject :=
+          { id := noSourceSentinelId, owner := p, controller := some p, zone := .battlefield,
+            printed := { name := "Sunken Palace" } }
+        (List.range sunkenUnits).foldl (fun g _ =>
+          g.putTriggeredAbilityOnStack p fakeSrc copyAb "triggered ability"
+            (cause := some spell) (causeId := some spell.id)
+            (eventCause := some (.gameRule .triggeredAbility))) g
       else g
     let liveCmds := g.objects.filter (fun o => o.owner == p && o.isCommander)
     let cmdTypes :=
@@ -1021,6 +1053,26 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
       else
         g.record actEv
     let g := g.logMsg s!"{g.playerName p} activates {sourceName}"
+    -- Sunken Palace: "When you spend this mana to cast a spell or activate an ability,
+    -- copy that spell or ability. You may choose new targets for the copy." (CR 106.6 / 603.7).
+    let g :=
+      if abilityObjId != noSourceSentinelId then
+        let sunkenUnits := GameEvent.riderManaUnitCountSpentOnActivation g.events abilityObjId .copySpellOrAbility
+        if sunkenUnits > 0 then
+          let copyAb : TriggeredAbility :=
+            { word := .when
+              pattern := .activateAbility .you .anyObject
+              effect := { body := .stack (.copyStackObject .triggerSubject (.const 1) true none false false none none true #[] none) } }
+          let fakeSrc : GameObject :=
+            { id := noSourceSentinelId, owner := p, controller := some p, zone := .battlefield,
+              printed := { name := "Sunken Palace" } }
+          let abObj? := g.findObject? abilityObjId
+          (List.range sunkenUnits).foldl (fun g _ =>
+            g.putTriggeredAbilityOnStack p fakeSrc copyAb "triggered ability"
+              (cause := abObj?) (causeId := some abilityObjId)
+              (eventCause := some (.gameRule .triggeredAbility))) g
+        else g
+      else g
     g.ensureControlOwnerAndDrainIfIdleWith drain p
 
 /-- Turn face-down permanent `id` face up and reconcile control/linked-exile

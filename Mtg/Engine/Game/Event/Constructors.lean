@@ -79,15 +79,16 @@ def life (turn : Nat) (player : PlayerId) (amount : Nat)
     else .lost player amount fromDamage combat
   rules turn (.life ev) cause
 
-/-- Damage was dealt to an object (CR 120.3 / 120.4b). -/
+/-- Damage was dealt to an object (CR 120.3 / 120.4b / 120.10). -/
 def damaged (turn : Nat) (source : EventObject) (object : EventObject)
     (amount : Nat) (combat : Bool := false)
-    (cause : EventCause) : GameEvent :=
+    (cause : EventCause) (excess : Nat := 0) : GameEvent :=
   rules turn (.damage (.dealt #[{
     source := source
     recipient := .permanent object
     amount := amount
-    combat := combat }])) cause
+    combat := combat
+    excess := excess }])) cause
 
 /-- Damage was dealt to a player (CR 120.3a / 120.4b). -/
 def damagedPlayer (turn : Nat) (source : EventObject) (player : PlayerId)

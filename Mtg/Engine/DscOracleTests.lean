@@ -59,7 +59,7 @@ Live `Game` checks in `Part2` exercise official Gatherer DSC rulings across:
 namespace Mtg.Engine.DscRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 9801
+#guard uniqueOracleRulingCount == 10078
 #guard uniqueDscOracleRulingCount == 710
 #guard uniqueDscOracleRulings.all (fun r => (dscRuling r.id).id == r.id)
 #guard uniqueDscOracleRulings.all (fun r => r.sets.any (· == "dsc"))

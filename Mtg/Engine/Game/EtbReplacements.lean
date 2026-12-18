@@ -549,6 +549,22 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               affectedPlayer := ctrl
               kind := .asEntersChooseCreatureType cur.id sub
             }
+      | .asEntersChoose .player =>
+        if cur.status.chosenPlayer.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChoosePlayer _ => true | _ => false) then
+          let pls := board.livingPlayers
+          if !pls.isEmpty then
+            pushedInteractive616e := true
+            for pl in pls do
+              specs := specs.push {
+                id := { kind := .asEntersChoosePlayer pl.id, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .asEntersChoosePlayer cur.id pl.id
+              }
       | .asEntersChoose .oddOrEven =>
         if cur.status.chosenOdd.isNone &&
             !curApplied.any (fun rid =>
@@ -831,15 +847,19 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
   -- 616.1e / 614.12: printed enters-with-counters replacements
   if !cur.status.faceDown then
     if board.isPlaneswalker curBf then
-      if let some loy := bc.loyalty then
-        if loy > 0 then
-          specs := specs.push {
-            id := { kind := .entersWithLoyalty, object := some cur.id }
-            source := some cur.id
-            controller := some ctrl
-            affectedPlayer := ctrl
-            kind := .entersWithCountersSelf cur.id .loyalty loy.toNat
-          }
+      let loyOpt : Option Nat :=
+        if bc.loyaltyIsX then
+          let xVal := (cur.chosenX.orElse (fun _ => originStackId?.bind (GameEvent.chosenXOf? g.events))).getD 0
+          if xVal > 0 then some xVal else none
+        else bc.loyalty.bind fun l => if l > 0 then some l.toNat else none
+      if let some loy := loyOpt then
+        specs := specs.push {
+          id := { kind := .entersWithLoyalty, object := some cur.id }
+          source := some cur.id
+          controller := some ctrl
+          affectedPlayer := ctrl
+          kind := .entersWithCountersSelf cur.id .loyalty loy
+        }
     if board.isBattle curBf then
       if let some defn := bc.defense then
         if defn > 0 then
@@ -1361,6 +1381,8 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
   | .asEntersChooseProtector _ prot =>
     ({ st with cur := { cur with status := { cur.status with protector := some prot } } }, #[], false)
+  | .asEntersChoosePlayer _ pl =>
+    ({ st with cur := { cur with status := { cur.status with chosenPlayer := some pl } } }, #[], false)
   | _ => (st, #[], false)
 
 @[noinline] private def applyEtbEntersAsCopy (st : EtbLoopState)
@@ -1581,7 +1603,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. =>
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
   | .entersBackFaceUp .. | .asEntersAttachAura .. =>

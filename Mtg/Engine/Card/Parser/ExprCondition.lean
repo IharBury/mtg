@@ -213,6 +213,17 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it attacked this turn" || l == "that creature attacked this turn" || l == "that permanent attacked this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.all #[.exists subj, .forAll subj (.history .attackedThisTurn)])
+  if l == "it was dealt excess damage this turn" || l == "that creature was dealt excess damage this turn" ||
+      l == "that permanent was dealt excess damage this turn" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.all #[.exists subj, .forAll subj (.history .wasDealtExcessDamageThisTurn)])
+  if l == "that land had a nonbasic land type" || l == "that land has a nonbasic land type" ||
+      l == "that permanent had a nonbasic land type" then
+    return some (.exists (.filter .costPaidObjects .hasNonbasicLandType))
+  if l == "that land didn't have a nonbasic land type" || l == "that land did not have a nonbasic land type" then
+    return some (.not (.exists (.filter .costPaidObjects .hasNonbasicLandType)))
+  if l == "another opponent controls one or more nonland permanents that spell could target" then
+    return some (.exists (.inZones .battlefield (.all #[.not (.hasType .land), .couldBeTargetedByTriggerSpell true])))
   if l == "it was dealt damage this turn" || l == "that creature was dealt damage this turn" || l == "that permanent was dealt damage this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.all #[.exists subj, .forAll subj (.history .wasDealtDamageThisTurn)])

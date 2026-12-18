@@ -159,6 +159,8 @@ inductive ObjectHistoryPred where
   | playedFromHand
   /-- This permanent was put onto the battlefield by the resolving ability itself (e.g. Kodama of the East Tree). -/
   | enteredByThisAbility
+  /-- This permanent was dealt excess damage this turn (CR 120.10, e.g. Overclocked Electromancer). -/
+  | wasDealtExcessDamageThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/
@@ -226,6 +228,12 @@ inductive ObjectPred where
   | hostedAt (ref : ObjectRef)
   /-- MB2 Multicleave: requires `pred` unless square-bracketed segment `idx` was removed while casting. -/
   | unlessBracketRemoved (idx : Nat) (pred : ObjectPred)
+  /-- This object has at least one nonbasic land type (CR 205.3i, e.g. Wonderscape Sage). -/
+  | hasNonbasicLandType
+  /-- This permanent could legally be targeted by the triggering spell (`triggerSubject`, via LKI
+  if it left the stack); when `otherOpponentOnly := true`, also requires its controller to be an
+  opponent other than the controller of the triggering spell's original target (Exterminator Magmarch). -/
+  | couldBeTargetedByTriggerSpell (otherOpponentOnly : Bool := true)
 
 /-- Zone-scoped object predicate (used by continuous effects, filters, and noun phrases). -/
 structure ObjectFilter where
@@ -309,6 +317,10 @@ inductive ValueExpr where
   | distinctUnlockedDoorNames (who : PlayerFilter)
   /-- Total damage dealt to `recipient` this turn by sources `byController` controlled (CR 120, e.g. Grothama). -/
   | damageDealtToByPlayerThisTurn (recipient : ObjectExpr) (byController : PlayerExpr)
+  /-- Number of players in the game who have lost the game (e.g. Rampant Frogantua). -/
+  | playersWhoLostCount
+  /-- Total excess damage dealt to `obj` this turn (CR 120.10, e.g. Overclocked Electromancer). -/
+  | excessDamageDealtThisTurn (obj : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end

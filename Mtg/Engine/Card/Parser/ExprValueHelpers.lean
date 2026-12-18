@@ -65,6 +65,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("that permanent's mana value", .objectStat .manaValue .triggerSubject),
     ("target's mana value", .objectStat .manaValue (.target 0)),
     ("the amount of {e} paid this way", .eventAmount),
+    ("the amount of {e} you have", .playerMetric (.counterCount .energy) .you),
+    ("for each {e} you've paid or lost this turn", .playerMetric (.countersLostThisTurn .energy) .you),
+    ("the amount of {e} you've paid or lost this turn", .playerMetric (.countersLostThisTurn .energy) .you),
+    ("the number of energy counters you've paid or lost this turn", .playerMetric (.countersLostThisTurn .energy) .you),
+    ("for each player who has lost the game", .playersWhoLostCount),
+    ("the number of players who have lost the game", .playersWhoLostCount),
     ("the amount of mana they paid", .eventAmount),
     ("that amount", .eventAmount),
     ("the number of creatures in that band", .aggregate .count .one .triggerBand),
@@ -303,6 +309,10 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   if let some objStr := sl.dropPrefixLow? "the value of x of " then
     if let some obj := parseObj objStr then
       return some (.spellChosenX obj)
+  if let some rest := sl.dropPrefixLow? "the excess damage dealt to " then
+    if let some objStr := dropSuffixCI? rest " this turn" then
+      if let some obj := parseObj objStr then
+        return some (.excessDamageDealtThisTurn obj)
   -- Player counter counts (`the number of <kind> counters you have`, `for each <kind> counter you have`).
   if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
     if let some (kindPart, whoPart) := (splitFirstCI? rest " counters ").orElse

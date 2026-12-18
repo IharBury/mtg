@@ -43,6 +43,152 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               let (_, ctx1) := ctx.pushTargetSlot slot
               return some { st with ctx := { ctx1 with lastSubject? := some .allTargets }, idx := idx + 1 }
 
+  -- 2a0a0b1. `Tempt with Mayhem` (must run before `2a0a0c` single-slot target introducer):
+  if sLow == "choose target instant or sorcery spell" then
+    if h3 : idx + 3 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3Low := lower (cleanClause (sents[idx + 3]'(by omega)))
+      if s1Low == "each opponent may copy that spell and may choose new targets for the copy they control" &&
+          s2Low == "you copy that spell once plus an additional time for each opponent who copied the spell this way" &&
+          s3Low == "you may choose new targets for the copies you control" then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .stack (.all #[.isSpell, .any #[.hasType .instant, .hasType .sorcery]])
+        }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .stack (.temptingOfferCopySpell (.target slotIdx)))
+          idx := idx + 4
+        }
+
+  -- 2a0a0b2. `Benthic Anomaly`:
+  if sLow == "for each opponent, choose a creature that player controls" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "create a token that's a copy of one of those creatures, except its power is equal to the total power of those creatures, its toughness is equal to the total toughness of those creatures, and it's a colorless eldrazi creature" then
+        return some {
+          st with
+          steps := steps.push (none, .create .benthicAnomalyCopy)
+          idx := idx + 2
+        }
+
+  -- 2a0a0b3. `Selective Obliteration`:
+  if sLow == "each player chooses a color" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "then exile each permanent unless it's colorless or it's only the color its controller chose" ||
+          s1Low == "exile each permanent unless it's colorless or it's only the color its controller chose" then
+        return some {
+          st with
+          steps := steps.push (none, .player .selectiveObliteration)
+          idx := idx + 2
+        }
+
+  -- 2a0a0b4. `Ulalek, Fused Atrocity`:
+  if sLow == "you may pay {c}{c}" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1Low == "if you do, copy all spells you control, then copy all other activated and triggered abilities you control" &&
+          s2Low == "you may choose new targets for the copies" then
+        let ccCost := CostSpec.ofItem (.mana { symbols := #[.colorless, .colorless] })
+        return some {
+          st with
+          steps := steps.push (none, .optional .you (some ccCost) (.stack .copyAllSpellsThenOtherAbilities) .noop)
+          idx := idx + 3
+        }
+  if sLow == "copy all spells you control, then copy all other activated and triggered abilities you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "you may choose new targets for the copies" then
+        return some {
+          st with
+          steps := steps.push (none, .stack .copyAllSpellsThenOtherAbilities)
+          idx := idx + 2
+        }
+
+  -- 2a0a0b5. `Ugin, the Ineffable` (+1):
+  if sLow == "exile the top card of your library face down and look at it" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1Low == "create a 2/2 colorless spirit creature token" &&
+          (s2Low.startsWith "when " || s2Low.startsWith "whenever ") &&
+          (s2Low.contains "leaves the battlefield" || s2Low.contains "leave the battlefield") &&
+          s2Low.contains ", put " &&
+          s2Low.endsWith " into your hand" then
+        let (vEx, ctx1) := ctx.allocVar
+        let (vTok, ctx2) := ctx1.allocVar
+        let spiritSpec : TokenSpec := .custom {
+          name? := some "Spirit"
+          colors := ColorSet.empty
+          types := #[.creature]
+          subtypes := #[.spirit]
+          power? := some (.const 2)
+          toughness? := some (.const 2)
+          abilities := #[]
+        }
+        let exStep : Instruction :=
+          .moveZone (.topOfLibrary .you (.const 1)) .exile .exile { enterFaceDown := true, controllerMayLookAt := true }
+        let tokStep : Instruction :=
+          .create (.tokens .you (.const 1) spiritSpec {})
+        let delStep : Instruction :=
+          .installEffect (.createDelayedTrigger {
+            pattern := .permanentLeaves (.sameAs (.stepVar vTok))
+            duration := .indefinite
+            effect := { body := .moveZone (.stepObjects vEx) (.hand .controller) .put {} }
+            oneShot := true
+          })
+        return some {
+          ctx := ctx2
+          steps := steps.push (some vEx, exStep) |>.push (some vTok, tokStep) |>.push (none, delStep)
+          idx := idx + 3
+        }
+
+  -- 2a0a0b6. `Exterminator Magmarch` (post-intervening-if body; intervening `if` is parsed in `TriggerGrammar`):
+  if sLow == "choose one of those permanents" ||
+      sLow == "choose a nonland permanent another opponent controls that spell could target" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if (s1Low == "copy that spell" || s1Low == "copy that object" || s1Low == "copy it") &&
+          s2Low.startsWith "the copy targets " then
+        let (vCh, ctx1) := ctx.allocVar
+        let pool : ObjectExpr :=
+          .inZones .battlefield (.all #[.not (.hasType .land), .couldBeTargetedByTriggerSpell true])
+        let body : Instruction :=
+          .bind vCh (.player (.chooseObjects .you pool (.exact (.const 1))))
+            (.stack (.copyStackObject .triggerSubject (.const 1) false (fixedTarget? := some (.stepObjects vCh))))
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 2a0a0b7. `Suffer the Past` (2 target slots: target player + X target cards from that player's graveyard; single life-loss & life-gain events):
+  if sLow == "exile x target cards from target player's graveyard" then
+    let mkSuffer (c0 : DiscourseCtx) (stSteps : Array (Option VarId × Instruction)) (nextIdx : Nat) : EffectLoopState :=
+      let (slotP, c1) := c0.pushTargetSlot { domain := .player .any }
+      let (slotC, c2) := c1.pushTargetSlot {
+        count := .exactX
+        domain := .object { zones := #[.graveyard], owner := .ofPlayer (.target slotP) } (.isKind .card)
+      }
+      let (vEx, c3) := c2.allocVar
+      {
+        ctx := { c3 with lastPlayer? := some (.target slotP), lastSubject? := some (.target slotC) }
+        steps := stSteps.push (some vEx, .moveZone (.target slotC) .exile .exile {})
+          |>.push (none, .life (.lose (.target slotP) (.stepMetric .movedCount vEx)))
+          |>.push (none, .life (.gain .you (.stepMetric .movedCount vEx)))
+        idx := nextIdx
+      }
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "for each card exiled this way, that player loses 1 life and you gain 1 life" then
+        return some (mkSuffer ctx steps (idx + 2))
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if (s1Low == "that player loses life equal to the number of cards moved this way" ||
+          s1Low == "target player loses life equal to the number of cards moved this way") &&
+          s2Low == "you gain life equal to the number of cards moved this way" then
+        return some (mkSuffer ctx steps (idx + 3))
+
   -- 2a0a0c. Single-slot target introducer (`Swallowed by Leviathan`: `"Choose target spell."`)
   if let some tgtStr := sl.dropPrefixLow? "choose " then
     if (lower tgtStr).startsWith "target " && !(lower tgtStr).contains " and " && idx + 1 < sents.size then

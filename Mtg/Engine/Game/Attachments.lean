@@ -15,14 +15,17 @@ namespace Game
 def canAttachEquipmentTo (g : Game) (eq host : GameObject) : Bool :=
   eq.isOnBattlefield && host.isOnBattlefield && eq.id != host.id &&
     g.isEquipment eq && g.isCreature host &&
-    !g.isCreature eq && !g.isBattle eq &&
+    (!g.isCreature eq || KeywordAbility.hasReconfigure (g.currentKeywords eq)) && !g.isBattle eq &&
     !g.protectedFrom host eq
 
 /-- Whether `src` can legally be attached to `host` on the battlefield
-(CR 301.5c / 303.4 / 701.3a–b / 702.16d / 702.26b). -/
+(CR 301.5c / 303.4 / 701.3a–b / 702.16d / 702.26b / 702.151b). -/
 def canAttachSourceTo (g : Game) (src host : GameObject) : Bool :=
   src.isOnBattlefield && host.isOnBattlefield && src.id != host.id &&
-    if g.isCreature src || g.isBattle src then false
+    if g.isBattle src then false
+    else if g.isCreature src then
+      g.isEquipment src && KeywordAbility.hasReconfigure (g.currentKeywords src) &&
+        g.isCreature host && !g.protectedFrom host src
     else if g.isAura src then g.auraObjCanEnchant host src
     else if g.isEquipment src then g.isCreature host && !g.protectedFrom host src
     else false

@@ -755,7 +755,9 @@ private theorem parseManaSymbol_extract_after (s out : String) (sym : ManaSymbol
                       · cases h
                     · split at h
                       · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
-                      · cases h
+                      · split at h
+                        · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
+                        · cases h
                     · cases h
                   · split at h
                     · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm

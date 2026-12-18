@@ -306,7 +306,20 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
             | some (cntR, restObj) => (some { chooser := .controller, count := cntR }, restObj)
             | none => (none, onTarget0)
           else (none, onTarget0)
-    if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
+    let resolvedTarget? : Option (ObjectExpr × DiscourseCtx) :=
+      (parseObjWithCtx ctx onTarget).orElse fun _ =>
+        match splitFirstUnquotedCI? onTarget " and " with
+        | some (t1, t2) =>
+          if (lower t1).contains "target " && (lower t2).contains "target " then
+            match parseObjWithCtx ctx t1 with
+            | some (o1, c1) =>
+              match parseObjWithCtx c1 t2 with
+              | some (o2, c2) => some (.union #[o1, o2], c2)
+              | none => none
+            | none => none
+          else none
+        | none => none
+    if let some (obj, ctx1) := resolvedTarget? then
       let (finalCnt, ctxOut) := resolvePutCountersCount ctx1 baseCnt divEvery? eachMult?
       let otLow := lower onTarget
       let ch? : Option MoveChoiceSpec :=
@@ -404,7 +417,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | _, _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
       else if let some np := parseNounPhrase eachStr then
         ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-      else (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
+      else (parseValueWithCtx c ("for each " ++ eachStr)).orElse (fun _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr)) |>.getD (.const 1)
     if baseCnt == .const 1 then mult else .binary .mul baseCnt mult
 
 @[noinline] private def parseCreateLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
@@ -596,6 +609,20 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           | _ => (obj0, ch?)
         else (obj0, ch?)
       if lower ctrPart == "all counters" then
+        let targetsMayBePlayer : Bool :=
+          match obj0 with
+          | .target slotIdx =>
+            ctx1.slots[slotIdx]?.any fun sl =>
+              match sl.domain with
+              | .player _ => true
+              | .anyOf ds => ds.any (fun | .player _ => true | _ => false)
+              | _ => false
+          | _ => false
+        if targetsMayBePlayer then
+          match obj0 with
+          | .target slotIdx =>
+            return some (.permanent (.removeAllCountersFromTarget slotIdx), true, ctx1)
+          | _ => pure ()
         let (obj, ch) := refinePool none
         return some (.permanent (.modifyCounters (.remove none .anyNumber true) obj ch), true, ctx1)
       if let some allRest := dropPrefixCI? ctrPart "all " then
@@ -614,6 +641,10 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
         let (obj, ch) := refinePool kind?
         return some (.permanent (.modifyCounters (.remove kind? cntR) obj ch), true, ctx1)
+    else if lower ctrPart == "all counters" then
+      if let some slot := parseTargetSlot fromPart then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot slot
+        return some (.permanent (.removeAllCountersFromTarget slotIdx), true, ctx1)
   return none
 
 @[noinline] private def parseTapUntapAttachLead? (ctx : DiscourseCtx) (sl : LowerSlice)
@@ -913,6 +944,16 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
 def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (objStr, entersTail) := (sl.splitFirstLow? " enters with ").orElse (fun _ => sl.splitFirstLow? " enter with ") then
+    if let some (ctrOnPart, eachStr) := splitFirstUnquotedCI? entersTail " for each " then
+      if let some ctrPart0 := (dropSuffixCI? ctrOnPart " on it").orElse (fun _ => dropSuffixCI? ctrOnPart " on them") then
+        let withoutAdd := (ctrPart0.replace " additional " " ").replace "Additional " "" |>.trimAscii.copy
+        let withoutAdd := (dropPrefixCI? withoutAdd "an additional ").map ("a " ++ ·)
+          |>.orElse (fun _ => (dropPrefixCI? withoutAdd "additional ").map id) |>.getD withoutAdd
+        if let some (k, baseAmt) := parseCounterSpec? withoutAdd then
+          if let some mult := (parseValueWithCtx ctx ("for each " ++ eachStr)).orElse (fun _ => parseValueWithCtx ctx eachStr) then
+            if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+              let total := if baseAmt == .const 1 then mult else .binary .mul baseAmt mult
+              return some (.permanent (.spellEntersWithCounters obj #[k] (some total)), false, ctx1)
     if let some ctrPart0 := (dropSuffixCI? entersTail " on it").orElse (fun _ => dropSuffixCI? entersTail " on them") then
       let cLow := lower ctrPart0
       if cLow.contains "additional " then
@@ -923,6 +964,17 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
           if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
             let cntOpt? := if amt == .const 1 then none else some amt
             return some (.permanent (.spellEntersWithCounters obj #[k] cntOpt?), false, ctx1)
+        if let some preCtrs := (dropSuffixCI? withoutAdd " counters").orElse (fun _ => dropSuffixCI? withoutAdd " counter") then
+          let ws := splitWordsRaw preCtrs
+          for kLen in #[2, 1] do
+            if ws.size > kLen then
+              let kWords := (ws.extract (ws.size - kLen) ws.size).toList.map lower
+              if let some (k, consumed) := CounterKind.ofPrefix kWords then
+                if consumed == kLen then
+                  let valStr := String.intercalate " " (ws.extract 0 (ws.size - kLen)).toList
+                  if let some amt := parseValueWithCtx ctx valStr then
+                    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+                      return some (.permanent (.spellEntersWithCounters obj #[k] (some amt)), false, ctx1)
   if let some objStr := (sl.dropSuffixLow? " explores again").orElse
       (fun _ => (sl.dropSuffixLow? " explore again").orElse
         (fun _ => (sl.dropSuffixLow? " explores").orElse (fun _ => sl.dropSuffixLow? " explore"))) then

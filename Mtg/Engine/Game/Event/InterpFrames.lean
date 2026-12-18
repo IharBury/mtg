@@ -551,6 +551,22 @@ inductive InterpContExt where
       (players : Array PlayerId) (idx : Nat) (drawers : Array PlayerId)
       (phase : Nat) (drawsBefore : Nat) (cause : EventCause)
       (answer? : Option Bool := none)
+  /-- Selective Obliteration (M3C): ask each living player in APNAP order to choose a color,
+  then simultaneously exile every battlefield permanent that is neither colorless nor
+  strictly monocolored of its controller's chosen color. -/
+  | selectiveObliterationStep (order : Array PlayerId) (idx : Nat)
+      (chosen : Array (PlayerId × Color)) (cause : EventCause)
+      (delivered? : Option Color := none)
+  /-- Benthic Anomaly (M3C): for each living opponent controlling a creature, controller chooses one;
+  if one or more creatures were chosen, controller chooses one of them to copy with total P/T and
+  colorless Eldrazi creature overrides (CR 707.9b/d). -/
+  | benthicAnomalyStep (opps : Array PlayerId) (idx : Nat)
+      (picked : Array ObjectId) (pickingTemplate : Bool) (cause : EventCause)
+      (chosen? : Option (Array ObjectId) := none)
+  /-- Tempt with Mayhem (M3C): starting with the next opponent in APNAP order, each opponent may copy
+  target instant/sorcery spell (and choose new targets); then controller copies it `1 + accepted` times. -/
+  | temptingOfferCopySpellStep (spellId : ObjectId) (opps : Array PlayerId) (idx : Nat)
+      (accepted : Nat) (cause : EventCause) (answer? : Option Bool := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
