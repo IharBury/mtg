@@ -275,7 +275,7 @@ private def maskAddRuleSpecAf (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .continuousEffect _ | .delayedTrigger _ => m
 
 private def maskStepSpecAf (m : BatchEventMask) (e : GameEvent) : BatchEventMask :=
-  let m := if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m
+  let m := if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then { m with hasCounters := true } else m
   match e.change with
   | .engine _ => m
   | .rules r => maskAddRuleSpecAf m r
@@ -403,7 +403,7 @@ theorem batchEventMask_ofBatch_hasZoneLeave_iff (batch : Array GameEvent) (hcl :
     have hstep : (maskStepSpecAf m e).hasZoneLeave = true ↔
         m.hasZoneLeave = true ∨ ∃ r, e.change = .rules r ∧ isZoneLeaveRulesEvent r := by
       unfold maskStepSpecAf
-      have hm : (if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m).hasZoneLeave =
+      have hm : (if !e.countersPutInEvent.isEmpty || !e.playerCountersPutInEvent.isEmpty then { m with hasCounters := true } else m).hasZoneLeave =
           m.hasZoneLeave := by
         split <;> rfl
       cases hch : e.change with
@@ -1005,10 +1005,11 @@ source. -/
 theorem extraTriggerCopies_nonBattlefield_zero_af (g : Game) (controller : PlayerId)
     (source : GameObject) (causeEv? : Option GameEvent) (matchedPat? : Option TriggerPattern)
     (hnotBf : source.isOnBattlefield = false)
-    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false) :
+    (hnotEmb : (source.zone == .command && (g.baseCard source).types.isEmpty) = false)
+    (hnotSpell : (source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone) = false) :
     g.extraTriggerCopies controller source causeEv? matchedPat? = 0 :=
   TriggerCombatShared.extraTriggerCopies_nonBattlefield_nonEmblem g controller source causeEv?
-    matchedPat? hnotBf hnotEmb
+    matchedPat? hnotBf hnotEmb hnotSpell
 
 /-- CR 603.2d / CR 702.135a: An attack-trigger-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.attackedWith pred minCount thisCombatOnly)) incEmb)`)
