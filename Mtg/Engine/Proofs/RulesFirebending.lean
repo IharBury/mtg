@@ -26,7 +26,7 @@ proves the complete CR 702.189a–b runtime semantics (`Game/TriggerMatch/Patter
 `Mana.lean`):
 
 - **CR 702.189a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 /
-  CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening,
+  CR 509.1g–h / CR 509.3d / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening,
   `BatchEventMask`, and `"attacks"` pattern matching)**:
   - Both `(firebendingTrigger n).pattern` and `(firebendingXTrigger amount).pattern` flatten via
     `flattenDisjuncts` to the single unconditional (`whenConds = #[]`), non-look-back
@@ -38,8 +38,8 @@ proves the complete CR 702.189a–b runtime semantics (`Game/TriggerMatch/Patter
     `.rules (.combat (.attackersDeclared _ _))` event—so `becameAttacking` (CR 508.3a / 508.4:
     creatures put onto the battlefield attacking without being declared as attackers never trigger
     Firebending), `blockersDeclared` (CR 509.1g), `becameBlocked` (CR 509.1h), `addedBlockers`
-    (CR 509.3c), `remainedUnblocked` (CR 509.1h), and `removedFromCombat` (CR 506.4) never pass
-    the batch mask.
+    (CR 509.3d / CR 508.3a), `remainedUnblocked` (CR 509.1h), and `removedFromCombat` (CR 506.4)
+    never pass the batch mask.
   - Exact `evalTriggerPred` evaluation of `.sameAs .this` (`src.id == target.id`) and exact
     `matchCombatPattern` / `matchAtomicPattern` characterizations for `.attacks (.sameAs .this)`:
     fires once whenever `src` is declared as an attacker—whether attacking a player, a
@@ -59,7 +59,7 @@ proves the complete CR 702.189a–b runtime semantics (`Game/TriggerMatch/Patter
   - CR 800.4d `enqueueWaitingTriggers` drops waiting triggers whose controller has left the game;
     CR 110.1 / 702.26b `battlefield` excludes phased-out permanents; and `applyCombatEvent`
     reducers establish/clear `status.attacking`.
-- **CR 702.189a–b / CR 106.1 / CR 106.4 / CR 106.6 / CR 107.1b / CR 107.3 / CR 113.7a /
+- **CR 702.189a–b / CR 106.1 / CR 106.4 / CR 106.6 / CR 107.1b / CR 107.3 / CR 109.5 / CR 113.7a /
   CR 400.7 / CR 608.2h / CR 800.4a (`evalManaSpec`, `execPlayer`, `execAddManaLoop` &
   `addManaUnits` resolution)**:
   - Exact `Game.evalManaSpec` evaluation: `(firebendingManaSpec n).spec` evaluates to
@@ -106,16 +106,18 @@ proves the complete CR 702.189a–b runtime semantics (`Game/TriggerMatch/Patter
       `endingCombat = true` (CR 725.1 / 725.2 early end-of-turn / end-of-combat-phase): unkept
       firebending mana (`keepUntilEndOfTurn = false`) is recorded in `.manaEmptied` and emptied
       completely (`units = #[]`, `red = 0`).
-- **CR 702.189b / CR 603.2 / CR 603.2c / CR 603.10 (`"Whenever a player firebends"` watcher
-  triggers & turn-history queries)**:
+- **CR 702.189b / CR 102.2–102.3 / CR 109.5 / CR 603.2 / CR 603.2c / CR 603.10 / CR 810.5
+  (`"Whenever a player firebends"` watcher triggers & turn-history queries)**:
   - `applyPlayerEvent` / `applyChange` on `.bent p .firebend` is a pure history/trigger no-op
     preserving all players, mana pools, objects, and continuous effects.
   - `TriggerPattern.bend who kinds` has `usesLookBack = false`, `isAttackTrigger = false`,
     `outerWhenConds = #[]`, and `patternCouldMatchMask = m.hasPlayerAction`; a singleton
     `GameEvent.bent turn p .firebend cause` sets `hasPlayerAction = true` and matches
     `matchAtomicPattern` iff `kinds.contains .firebend` and `matchTriggerPlayerFilter` accepts `p`
-    (firing for `"whenever you firebend"` and `"whenever you bend"`, rejecting other bending
-    kinds, other players including 2HG teammates, departed players, and non-bend events).
+    (firing for `"whenever you firebend"` and `"whenever you bend"` iff `p == srcCtrl` per
+    CR 109.5 and `post.stillInGame p = true`, while rejecting other bending kinds, opponents per
+    CR 102.2, Two-Headed Giant teammates per CR 102.3 / CR 810.5, departed players, and non-bend
+    events).
   - `EvalExpr.evalEventPatternOnTurnWith` on `.bent .firebend` evaluates to `true` after
     `GameEvent.bent g.turnNumber p .firebend cause` is recorded for `p` on the current turn.
 -/
@@ -225,7 +227,7 @@ private theorem array_singleton_contains_objId_fb (a b : ObjectId) :
 
 namespace Game
 
-/-! ### 5. CR 702.189a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
+/-! ### 5. CR 702.189a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.3d / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
 
 /-- CR 702.189a / CR 603.2: `(firebendingTrigger n).pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(.attacks (.sameAs .this), #[])`. -/
@@ -376,8 +378,10 @@ theorem batchEventMask_ofBatch_becameBlocked_no_firebending (turn : Nat) (eo : E
     patternCouldMatchMask m (.attacks (.sameAs .this)) = false :=
   ⟨rfl, rfl⟩
 
-/-- CR 509.3c / CR 702.189a: A singleton `addedBlockers` batch leaves `hasAttack = false` and
-never passes `patternCouldMatchMask` for Firebending. -/
+/-- CR 509.3d / CR 508.3a / CR 702.189a: A singleton `addedBlockers` batch (an already-blocked
+attacker gaining another blocker) leaves `hasAttack = false` and never passes
+`patternCouldMatchMask` for Firebending (only declared attackers trigger Firebending per
+CR 508.3a). -/
 theorem batchEventMask_ofBatch_addedBlockers_no_firebending (turn : Nat) (eo : EventObject)
     (newBlks : Array ObjectId) (prevCnt totCnt : Nat) (cause : EventCause) (hcl : Bool) :
     let m := BatchEventMask.ofBatch
@@ -1237,7 +1241,7 @@ theorem applyCombatEvent_removedFromCombat_clears_attacking_fb (g : Game)
   · simp [Game.setObjectAt, Status.attacking]
   · simp [Game.setObjectAt]
 
-/-! ### 7. CR 702.189a–b / CR 106.1 / CR 106.4 / CR 106.6 / CR 107.1b / CR 107.3 / CR 113.7a / CR 400.7 / CR 608.2h / CR 800.4a — `evalManaSpec`, `execPlayer`, `execAddManaLoop` & `addManaUnits` Resolution -/
+/-! ### 7. CR 702.189a–b / CR 106.1 / CR 106.4 / CR 106.6 / CR 107.1b / CR 107.3 / CR 109.5 / CR 113.7a / CR 400.7 / CR 608.2h / CR 800.4a — `evalManaSpec`, `execPlayer`, `execAddManaLoop` & `addManaUnits` Resolution -/
 
 private theorem evalValueWith_const_fb (ops : EvalExpr.CharacteristicOps) (g : Game) (env : EvalEnv)
     (k : Int) :
@@ -1349,8 +1353,9 @@ theorem evalValue_objectStat_power_this_lki_fb (g : Game) (env : EvalEnv)
   unfold EvalExpr.viewStatWith?
   simp only [hcrea, ↓reduceIte]
 
-/-- Evaluating `PlayerExpr.you` when `env.lookBackState? = none` returns `#[env.controller]` iff
-`g.stillInGame env.controller = true`, and `#[]` otherwise (CR 800.4a). -/
+/-- CR 109.5: Evaluating `PlayerExpr.you` when `env.lookBackState? = none` returns
+`#[env.controller]` (the controller of the source) when `g.stillInGame env.controller = true`, and
+`#[]` otherwise (the shared live-player `stillInGame` guard). -/
 theorem evalPlayer_you_fb (g : Game) (env : EvalEnv) (hlb : env.lookBackState? = none) :
     EvalExpr.evalPlayer g env .you =
       if g.stillInGame env.controller then #[env.controller] else #[] := by
@@ -2451,7 +2456,7 @@ theorem emptyManaPools_endingCombat_clears_firebending (g : Game) (pl : Player)
       rw [hnoEot u (Array.mem_toList_iff.mp hu)]; simp)
   simp only [hfilt, hfbNe, Bool.false_eq_true, ↓reduceIte]
 
-/-! ### 9. CR 702.189b / CR 603.2 / CR 603.2c / CR 603.10 — `"Whenever a Player Firebends"` Watcher Triggers & Turn History -/
+/-! ### 9. CR 702.189b / CR 102.2–102.3 / CR 109.5 / CR 603.2 / CR 603.2c / CR 603.10 / CR 810.5 — `"Whenever a Player Firebends"` Watcher Triggers & Turn History -/
 
 /-- CR 702.189b: `applyPlayerEvent` on `.bent p k` is a pure history/trigger event leaving `g`
 identically unchanged (preserving all players, mana pools, objects, and continuous effects). -/
@@ -2555,10 +2560,12 @@ private theorem matchTriggerPlayerFilter_you_fb (g : Game) (src : GameObject)
   | some mc =>
     exact matchesPlayerFilterWith_you_fb _ g _ p rfl
 
-/-- CR 702.189b / CR 102.2 / CR 102.3 / CR 810.5: Exact characterization of `"Whenever you
+/-- CR 702.189b / CR 109.5 / CR 102.2 / CR 102.3 / CR 810.5: Exact characterization of `"Whenever you
 firebend"` (`.bend .you #[.firebend]`) on a singleton `GameEvent.bent turn p .firebend cause`:
-triggers iff `p = srcCtrl` and `post.stillInGame p = true` (excluding opponents, Two-Headed Giant
-teammates, and departed players). -/
+triggers iff `p == srcCtrl` (CR 109.5: `"you"` is the controller of the source when the ability
+triggered) and `post.stillInGame p = true` (the shared live-player `stillInGame` guard, excluding
+opponents per CR 102.2, Two-Headed Giant teammates per CR 102.3 / CR 810.5, and departed
+players). -/
 theorem matchAtomicPattern_bend_you_firebend (pre : GameSnapshot) (post : Game) (board : Game)
     (turn : Nat) (p : PlayerId) (cause : EventCause)
     (src : GameObject) (srcCtrl : PlayerId) (ab : TriggeredAbility)
@@ -2576,7 +2583,7 @@ theorem matchAtomicPattern_bend_you_firebend (pre : GameSnapshot) (post : Game) 
     rw [Array.contains, ← Array.any_toList]; decide
   rw [hcont, Bool.true_and, matchTriggerPlayerFilter_you_fb]
 
-/-- CR 702.189b: `"Whenever you bend"` (`.bend .you #[.waterbend, .earthbend, .firebend, .airbend]`)
+/-- CR 702.189b / CR 109.5: `"Whenever you bend"` (`.bend .you #[.waterbend, .earthbend, .firebend, .airbend]`)
 also triggers when `srcCtrl` firebends (`post.stillInGame srcCtrl = true`). -/
 theorem matchAtomicPattern_bend_you_anyBend_firebend (pre : GameSnapshot) (post : Game)
     (board : Game) (turn : Nat) (cause : EventCause)
