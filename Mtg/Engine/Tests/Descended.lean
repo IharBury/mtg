@@ -49,14 +49,14 @@ descended this turn"*):
      persistence after leaving the graveyard (exiled / bounced / reanimated /
      shuffled away), and turn-boundary reset (including `"last turn"`)
 3. **Exclusions & Special Card/Zone Rules**:
-   - CR 111.6 tokens (creature tokens, Treasure tokens), CR 707.10a/f spell
-     copies (countered permanent spell copy on stack, resolved permanent spell
-     copy dying as a token, countered instant spell copy), and physical *Clone*
-     copying a creature or token dying (`1`)
+   - CR 108.2b / 111.6 tokens (creature tokens, Treasure tokens), CR 108.2 /
+     707.10 non-card spell copies (countered permanent or instant spell copy on
+     stack), CR 707.10f / 111.6 resolved permanent-spell copy dying as a token,
+     and physical *Clone* copying a creature or token dying (`1`)
    - CR 614.1 / 614.6 replacement effects (*Rest in Peace*, finality counter,
      *Path to Exile*), CR 400.3 stolen opponent permanent dying (owner descends,
      controller does not)
-   - CR 708.2 face-down manifested/cloaked Instant (`0`) vs. Creature/Land (`1`)
+   - CR 708.2a / 708.9 face-down manifested/cloaked Instant (`0`) vs. Creature/Land (`1`)
    - CR 712.6a MDFC back-face lands dying: *Sink into Stupor // Soporific
      Springs* (`0`) vs. *Witch Enchanter // Witch-Blessed Meadow* (`1`)
    - CR 716.4 / 721.4 Adventurer & Omen cards (countered on stack → `1`;
@@ -893,7 +893,7 @@ private def dTestOmen : CardDef :=
   let tokensOk :=
     !gTok2.descendedThisTurn ⟨0⟩ && gTok2.timesDescendedThisTurn ⟨0⟩ == 0 &&
     !gTr1.descendedThisTurn ⟨0⟩ && gTr1.timesDescendedThisTurn ⟨0⟩ == 0
-  -- (b) CR 707.10a/f Permanent spell copy:
+  -- (b) CR 108.2 / 707.10 non-card spell copies & CR 707.10f / 111.6 resolved permanent-spell copy token:
   --     (i) countered on stack -> 0; (ii) resolved onto battlefield (as token) then destroyed -> 0;
   --     (iii) countered instant spell copy -> 0
   let gCp0 := descEveryColor (descEveryColor descMain ⟨0⟩ 12) ⟨1⟩ 12
@@ -975,7 +975,7 @@ private def dTestOmen : CardDef :=
   let ownershipOk :=
     !gOwn1.descendedThisTurn ⟨0⟩ && gOwn1.timesDescendedThisTurn ⟨0⟩ == 0 &&
     gOwn1.descendedThisTurn ⟨1⟩ && gOwn1.timesDescendedThisTurn ⟨1⟩ == 1
-  -- (f) CR 708.2 Face-down manifested/cloaked Instant (0) vs. Creature/Land (1) dying
+  -- (f) CR 708.2a / 708.9 Face-down manifested/cloaked Instant (0) vs. Creature/Land (1) dying
   let gFd0 := descEveryColor descMain ⟨0⟩ 12
   let (gFd0, fdInst) := descAddPerm gFd0 dPlainInstant ⟨0⟩ ⟨0⟩ (faceDown := true) (manifested := true)
   let (gFd0, fdCre) := descAddPerm gFd0 dPlainCreature ⟨0⟩ ⟨0⟩ (faceDown := true) (manifested := true)

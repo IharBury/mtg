@@ -950,8 +950,9 @@ def planeswalker (o : EventObject) : Bool :=
 def instantOrSorcery (o : EventObject) : Bool :=
   o.types.any CardType.isInstantOrSorcery
 
-/-- True when `o` represents a permanent card (not a token or non-card copy, and
-having at least one permanent card type; CR 108.2b / 110.4a / 111.6 / 707.10a). -/
+/-- True when `o` represents a permanent card: not a token (CR 108.2b / 111.6),
+not a non-card spell or card copy (CR 108.2 / 707.10), and having at least one
+permanent card type (CR 110.4a). -/
 def isPermanentCard (o : EventObject) : Bool :=
   !o.token && !o.isCopy && o.types.any CardType.isPermanentType
 

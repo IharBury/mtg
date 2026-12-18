@@ -15,10 +15,10 @@ turn.' In both cases, no permanent cards put into the player's graveyard that
 turn are required to still be in that graveyard."*):
 
 - **Card AST, `ExprFold`, `ExprTransform`, & Layer-3 `HasTextChange` (CR 612.2 / 613.1c)**:
-  - `descended_applyTextChanges`, `timesDescendedThisTurn_applyTextChanges`,
+  - `descended_applyTextChanges`, `timesDescendedThisTurn_applyTextChanges_empty`,
     `eventOccurredThisTurn_descended_applyTextChanges`, `foldEventPattern_descended`,
     `mapEventPattern_descended`, `id_mapEventPattern_descended`.
-- **CR 110.4a / 108.2b / 111.6 / 707.10a Permanent Card Characterizations (`EventObject.isPermanentCard`)**:
+- **CR 108.2 / 108.2b / 110.4a / 111.6 / 707.10 Permanent Card Characterizations (`EventObject.isPermanentCard`)**:
   - `EventObject.isPermanentCard_iff`, `EventObject.isPermanentCard_false_of_token`,
     `EventObject.isPermanentCard_false_of_isCopy`, `EventObject.isPermanentCard_false_of_empty_types`,
     `EventObject.isPermanentCard_false_of_instant`, `EventObject.isPermanentCard_false_of_sorcery`,
@@ -50,6 +50,7 @@ turn are required to still be in that graveyard."*):
     `evalEventPatternOnTurnWith_descended_any`,
     `evalEventHistoryWith_descendedThisTurn_you`,
     `matchPlayerFilterL4_timesDescendedThisTurn_you`,
+    `matchPlayerFilterL4_not_timesDescendedThisTurn_you`,
     `evalCondL4_timesDescendedThisTurn_ge_one`,
     `evalCondL4_descendedThisTurn_you`.
 -/
@@ -114,10 +115,10 @@ theorem mapEventPattern_descended (tr : ExprTransform) (n : Nat) :
 theorem id_mapEventPattern_descended (n : Nat) :
     ({} : ExprTransform).mapEventPattern (.descended n) = .descended n := rfl
 
-/-! ### 2. CR 110.4a / 108.2b / 111.6 / 707.10a `EventObject.isPermanentCard` -/
+/-! ### 2. CR 108.2 / 108.2b / 110.4a / 111.6 / 707.10 `EventObject.isPermanentCard` -/
 
-/-- Exact characterization of `EventObject.isPermanentCard`: neither a token (CR 111.6)
-nor a non-card copy (CR 108.2b / 707.10a), with at least one CR 110.4a permanent type. -/
+/-- Exact characterization of `EventObject.isPermanentCard`: neither a token (CR 108.2b / 111.6)
+nor a non-card spell or card copy (CR 108.2 / 707.10), with at least one CR 110.4a permanent type. -/
 theorem EventObject.isPermanentCard_iff (eo : EventObject) :
     eo.isPermanentCard = true ↔
       eo.token = false ∧ eo.isCopy = false ∧ ∃ t ∈ eo.types, t.isPermanentType = true := by
@@ -135,7 +136,7 @@ theorem EventObject.isPermanentCard_false_of_token (eo : EventObject) (htok : eo
     eo.isPermanentCard = false := by
   simp [EventObject.isPermanentCard, htok]
 
-/-- CR 108.2b / 707.10a: A non-card spell or card copy is never a permanent card. -/
+/-- CR 108.2 / 707.10: A non-card spell or card copy is never a permanent card. -/
 theorem EventObject.isPermanentCard_false_of_isCopy (eo : EventObject) (hcopy : eo.isCopy = true) :
     eo.isPermanentCard = false := by
   simp [EventObject.isPermanentCard, hcopy]
@@ -276,7 +277,7 @@ theorem isPermanentCardToGraveyardFor_false_of_token (turn : Nat) (p : PlayerId)
   simp [isPermanentCardToGraveyardFor, GameEvent.change,
     EventObject.isPermanentCard_false_of_token after htok]
 
-/-- CR 108.2b / 707.10a: A non-card copy put into a graveyard does not count as descending. -/
+/-- CR 108.2 / 707.10: A non-card copy put into a graveyard does not count as descending. -/
 theorem isPermanentCardToGraveyardFor_false_of_copy (turn : Nat) (p : PlayerId)
     (before after : EventObject) (fromZone : Zone) (verb : ZoneVerb)
     (actor : Option PlayerId) (entersWith : CounterBag) (libPos : Option LibraryPosition)
@@ -895,6 +896,16 @@ theorem matchPlayerFilterL4_timesDescendedThisTurn_you (g : Game) (srcCtrl : Pla
   change decide ((Int.ofNat (g.timesDescendedThisTurn srcCtrl)) ≥ (1 : Int)) = true ↔ _
   simp only [decide_eq_true_eq, ge_iff_le, Int.ofNat_eq_natCast]
   omega
+
+/-- CR 700.11: Negated Layer-4 player-filter matching (`"who didn't descend this turn"`)
+agrees identically with `!g.descendedThisTurn srcCtrl`. -/
+theorem matchPlayerFilterL4_not_timesDescendedThisTurn_you (g : Game) (srcCtrl : PlayerId) :
+    g.matchPlayerFilterL4 srcCtrl
+        { relation := .you, pred := .not (.metric .timesDescendedThisTurn .ge (.const 1)) } srcCtrl =
+      !g.descendedThisTurn srcCtrl := by
+  rw [← matchPlayerFilterL4_timesDescendedThisTurn_you]
+  unfold Game.matchPlayerFilterL4
+  simp only [beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 700.11: Layer-4 condition evaluation on `.cmp .ge (.playerMetric .timesDescendedThisTurn .you) (.const 1)`
 agrees identically with `g.descendedThisTurn srcCtrl`. -/
