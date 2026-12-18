@@ -925,7 +925,7 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     String.intercalate " " ((if mainBody.isEmpty then [] else [mainBody]) ++ extraSentences)
   wrapContinuousCondition ctx sc cond? body
 
-@[noinline] private def renderPrefixedSelfGrant? (h : PrintOracleHooks) (ctx : PrintCtx)
+@[noinline] def renderPrefixedSelfGrant? (h : PrintOracleHooks) (ctx : PrintCtx)
     (prefixStr : String) (mod : ContinuousModification) : Option String :=
   let flat := mod.flatten
   let allGrants := !flat.isEmpty && flat.all fun
@@ -1106,7 +1106,7 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
       String.intercalate "\n" (hdr :: ptLines ++ abLines)
     else renderContinuousRegularCore h ctx cond? sc mod
   | some (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
-    if sc == StaticAbility.scopeSelf then
+    if StaticAbility.isScopeSelf sc then
       (renderPrefixedSelfGrant? h ctx "∞" mod).getD (renderContinuousRegularCore h ctx cond? sc mod)
     else renderContinuousRegularCore h ctx cond? sc mod
   | some (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>

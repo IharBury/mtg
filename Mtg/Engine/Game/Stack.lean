@@ -80,6 +80,7 @@ inductive AlternativeCastChoice where
   | spectacle
   | freerunning
   | surge
+  | prowl
   | emerge
   | disturb
 deriving DecidableEq, Inhabited, BEq
@@ -419,6 +420,10 @@ structure ProposedSpell where
   surgeAnnounced : Bool := false
   /-- Available Surge `CostSpec` options when multiple surge abilities apply (CR 702.117a / 601.2b). -/
   surgeCostOptions : Array CostSpec := #[]
+  /-- Prowl alternative cost has been announced (chosen or declined, CR 702.76a). -/
+  prowlAnnounced : Bool := false
+  /-- Available Prowl `CostSpec` options when multiple prowl abilities apply (CR 702.76a / 601.2b). -/
+  prowlCostOptions : Array CostSpec := #[]
   /-- Next symbol index in `cost.symbols` to inspect for colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth). -/
   lifeSubCursor : Nat := 0
   /-- If this cast becomes a creature entering the battlefield, grant haste and an end-step sacrifice trigger (Strago and Relm). -/

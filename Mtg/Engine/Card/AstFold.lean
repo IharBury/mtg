@@ -177,7 +177,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .evoke c | .escape c | .overload c | .webSlinging c
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
-    | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c | .surge c
+    | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c | .surge c | .prowl c
     | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c
     | .madness c | .emerge c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c =>
       f.foldCostSpec acc c

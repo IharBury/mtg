@@ -239,6 +239,14 @@ def surgeCosts (c : CardDef) : Array CostSpec :=
 def hasSurge (c : CardDef) : Bool :=
   KeywordAbility.hasSurge c.keywords
 
+/-- All printed Prowl `CostSpec`s on `c` (CR 702.76a). -/
+def prowlCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.prowlCosts c.keywords
+
+/-- True when `c` has any printed Prowl keyword ability (CR 702.76a). -/
+def hasProwl (c : CardDef) : Bool :=
+  KeywordAbility.hasProwl c.keywords
+
 /-- Printed Teamwork power threshold, if any (CR 702.194). -/
 def teamwork (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .teamwork n => some n | _ => none

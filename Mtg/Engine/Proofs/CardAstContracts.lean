@@ -836,6 +836,50 @@ theorem expand_surge (c : CostSpec) :
     (KeywordAbility.expand (.surge c)).spellInstructions = #[] :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Keyword-tag matching and canonical Oracle name for `Prowl [cost]`
+(CR 702.76a: `"with prowl"` / `"without prowl"`). -/
+theorem matchesTag_prowl (c : CostSpec) :
+    (KeywordAbility.prowl c).matchesTag (.param .prowl) = true ∧
+    ParamKeywordTag.prowl.oracleName = "prowl" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.prowl` uses rank `175`, strictly above `offspring` (`174`), `surge` (`173`),
+`scavenge` (`172`), `freerunning` (`170`), `spectacle` (`160`), and every `CountedKeyword` rank
+(`118 + offset < 150`). -/
+theorem prowl_displayOrder_disjoint (m : Nat) (c c' : CostSpec)
+    (k : CountedKeyword) :
+    (KeywordAbility.prowl c).displayOrder = 175 ∧
+    (KeywordAbility.offspring c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
+    (KeywordAbility.surge c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
+    (KeywordAbility.scavenge c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
+    (KeywordAbility.freerunning c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
+    (KeywordAbility.spectacle c').displayOrder < (KeywordAbility.prowl c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.prowl c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Prowl [cost]`. -/
+theorem grantedKeyword?_ne_prowl (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.prowl c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.prowl c) rfl
+
+/-- CR 702.76a: `Prowl [cost]` expands purely to a single stack alternative casting cost
+(with no static, triggered, activated, special-action, additional-cost, or spell-instruction
+components) and its `KeywordAbility.expand` alternative cost carries `cost` and `.prowl`. -/
+theorem expand_prowl (c : CostSpec) :
+    (KeywordAbility.expand (.prowl c)).alternativeCosts.size = 1 ∧
+    (KeywordAbility.expand (.prowl c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.prowl c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.prowl c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.prowl c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.prowl c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.prowl c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl

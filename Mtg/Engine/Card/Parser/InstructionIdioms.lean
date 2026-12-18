@@ -1533,43 +1533,57 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
   -- (plus optional 4th sentence `"If an instant or sorcery card is exiled this way, ..."` on `Taster of Wares`)
   if sl.endsWithLow " reveals their hand" ||
       sLow.contains " reveals a number of cards from their hand equal to " ||
-      sLow.contains " reveals x cards from their hand, where x is " then
+      sLow.contains " reveals x cards from their hand, where x is " ||
+      (sLow.contains " reveals " && sLow.endsWith " cards from their hand") then
     if h2 : idx + 2 < sents.size then
       let s1 := cleanClause sents[idx + 1]
       let s2 := lower (cleanClause sents[idx + 2])
-      let isDiscard := s2.contains "discards that card" || s2.contains "discard that card" || s2.contains "discards it"
-      let isExile := s2.contains "exile that card" || s2.contains "exiles that card" || s2.contains "exiles it"
+      let isDiscard :=
+        s2.contains "discards that card" || s2.contains "discard that card" ||
+        s2.contains "discards it" || s2.contains "discards those cards" ||
+        s2.contains "discard those cards"
+      let isExile :=
+        s2.contains "exile that card" || s2.contains "exiles that card" ||
+        s2.contains "exiles it" || s2.contains "exiles those cards" ||
+        s2.contains "exile those cards"
       let s1Low := lower s1
       let isOptChoose := s1Low.startsWith "you may choose " && s2.startsWith "if you do, "
       if (s1Low.startsWith "you choose " || isOptChoose) && (isDiscard || isExile) then
-        let revNumSplit? :=
-          (sl.splitFirstLow? " reveals a number of cards from their hand equal to ").orElse fun _ =>
-          sl.splitFirstLow? " reveals x cards from their hand, where x is "
-        if let some (whoStr, eqStr) := revNumSplit? then
+        let revNumSplit? : Option (String × String × Bool) :=
+          ((sl.splitFirstLow? " reveals a number of cards from their hand equal to ").map fun (a, b) => (a, b, false)).orElse fun _ =>
+          ((sl.splitFirstLow? " reveals x cards from their hand, where x is ").map fun (a, b) => (a, b, false)).orElse fun _ =>
+            (sl.dropSuffixLow? " cards from their hand").bind fun pre =>
+              ((LowerSlice.of pre).splitFirstLow? " reveals ").map fun (a, b) => (a, b, true)
+        if let some (whoStr, eqStr, isFixedCount) := revNumSplit? then
           if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
             if let some cnt := parseValueWithCtx ctx1 eqStr then
-              let (vRev, ctx2) := ctx1.allocVar
-              let revealStep : Instruction :=
-                .player (.reveal who (.inZones (.handOf who) .anyObject) (some (.exact cnt)))
-              let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
-              let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1) }
-              let moveStep : Instruction :=
-                .moveZone (.stepObjects vRev) dest verb { choice? := some ch }
-              if isExile then
-                if h3 : idx + 3 < sents.size then
-                  let s3 := cleanClause sents[idx + 3]
-                  if let some ifRest := dropPrefixCI? s3 "if " then
-                    if let some (cPart, playPart) := splitFirstUnquotedCI? ifRest ", " then
-                      let (vEx, ctx3) := ctx2.allocVar
-                      if let some cond := parseInstrCondition? cPart "" (some ctx3) then
-                        if let some (_, gpp, ctx4) := parseGrantPlayPermClause? ctx3 playPart then
-                          let afterEx : Instruction := .ifCond cond (.stack (.mayCastOrPlay (.stepObjects vEx) gpp)) .noop
-                          return some {
-                            ctx := ctx4
-                            steps := steps.push (none, .bind vRev revealStep (.bind vEx moveStep afterEx))
-                            idx := idx + 4
-                          }
-              return some { ctx := ctx2, steps := steps.push (none, .bind vRev revealStep moveStep), idx := idx + 3 }
+              let chooseCnt? : Option ValueExpr :=
+                match (dropPrefixCI? s1 "you choose ").bind (fun r => dropSuffixCI? r " of them") with
+                | some nStr => parseValueWithCtx ctx1 nStr
+                | none => if isFixedCount then none else some (.const 1)
+              if let some chooseCnt := chooseCnt? then
+                let (vRev, ctx2) := ctx1.allocVar
+                let revealStep : Instruction :=
+                  .player (.reveal who (.inZones (.handOf who) .anyObject) (some (.exact cnt)))
+                let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
+                let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact chooseCnt }
+                let moveStep : Instruction :=
+                  .moveZone (.stepObjects vRev) dest verb { choice? := some ch }
+                if isExile then
+                  if h3 : idx + 3 < sents.size then
+                    let s3 := cleanClause sents[idx + 3]
+                    if let some ifRest := dropPrefixCI? s3 "if " then
+                      if let some (cPart, playPart) := splitFirstUnquotedCI? ifRest ", " then
+                        let (vEx, ctx3) := ctx2.allocVar
+                        if let some cond := parseInstrCondition? cPart "" (some ctx3) then
+                          if let some (_, gpp, ctx4) := parseGrantPlayPermClause? ctx3 playPart then
+                            let afterEx : Instruction := .ifCond cond (.stack (.mayCastOrPlay (.stepObjects vEx) gpp)) .noop
+                            return some {
+                              ctx := ctx4
+                              steps := steps.push (none, .bind vRev revealStep (.bind vEx moveStep afterEx))
+                              idx := idx + 4
+                            }
+                return some { ctx := ctx2, steps := steps.push (none, .bind vRev revealStep moveStep), idx := idx + 3 }
         let whoStr := (sl.dropSuffixLow? " reveals their hand").getD ""
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
           let pfxChoose := if isOptChoose then "you may choose " else "you choose "

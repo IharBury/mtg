@@ -861,5 +861,40 @@ def teamCastAnotherSpellThisTurn (events : Array GameEvent) (turn : Nat)
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
   anyTurnRange events turn (satisfiesSurgeOnEvent team excludeSpellId?) lo hi
 
+/-- True when damage packet `pkt` satisfies the CR 702.76a Prowl condition for caster `p`
+and a spell whose evaluated subtypes on the stack are `spellSubtypes`: positive combat
+damage dealt to a player by a source that, at the time it dealt that damage, was under `p`'s
+control and had any of `spellSubtypes`'s creature types (CR 702.76a / 120.8 / 205.3m).
+Non-creature subtypes (such as land, artifact, enchantment, or spell subtypes) are excluded
+via `CardSubtype.isCreatureType`. -/
+def isProwlQualifyingPacket (p : PlayerId) (spellSubtypes : Array CardSubtype)
+    (pkt : DamagePacket) : Bool :=
+  pkt.combat && pkt.amount > 0 &&
+    (match pkt.recipient with | .player _ => true | _ => false) &&
+    pkt.source.controller == some p &&
+    spellSubtypes.any fun s => s.isCreatureType && pkt.source.hasSubtype s
+
+/-- True when event `e` contains a combat-damage packet satisfying CR 702.76a for `p`
+and `spellSubtypes`. -/
+def satisfiesProwlOnEvent (p : PlayerId) (spellSubtypes : Array CardSubtype)
+    (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.damage (.dealt pkts)) => pkts.any (isProwlQualifyingPacket p spellSubtypes)
+  | _ => false
+
+/-- Whether a player was dealt combat damage on `turn` by a source that, at the time it dealt
+that damage, was under `p`'s control and had any of `spellSubtypes`'s creature types
+(CR 702.76a / CR 120.8 / CR 205.3m / CR 800.4i). Excludes noncombat damage, zero/prevented
+damage, damage dealt to permanents or battles, damage dealt by sources controlled by other
+players (including Two-Headed Giant teammates per CR 102.3 / 810.5), and matches on
+non-creature subtypes, while retaining damage dealt to players who subsequently left the game
+during `turn` and damage dealt by sources that later died, changed control, or lost creature
+types. -/
+def dealtCombatDamageToPlayerBySharedCreatureTypeThisTurn
+    (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (spellSubtypes : Array CardSubtype)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (satisfiesProwlOnEvent p spellSubtypes) lo hi
+
 end GameEvent
 end Mtg.Engine

@@ -134,6 +134,7 @@ inductive PlayerMetric where
   | opponentsAttackedThisTurn
   | opponentsAttackedThisCombat
   | opponentsDealtCombatDamageThisTurn
+  | damageDealtToOpponentsThisTurn
   | speed
   | startingDeckSize
   | startingLife
@@ -1067,6 +1068,7 @@ inductive ParamKeywordTag where
   | splice
   | freerunning
   | surge
+  | prowl
   | levelUp
   | scavenge
   | offspring
@@ -1141,6 +1143,7 @@ def oracleName : ParamKeywordTag → String
   | .splice => "splice"
   | .freerunning => "freerunning"
   | .surge => "surge"
+  | .prowl => "prowl"
   | .levelUp => "level up"
   | .scavenge => "scavenge"
   | .offspring => "offspring"
@@ -1213,6 +1216,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "splice" => some .splice
   | "freerunning" => some .freerunning
   | "surge" => some .surge
+  | "prowl" => some .prowl
   | "level up" => some .levelUp
   | "scavenge" => some .scavenge
   | "offspring" => some .offspring
@@ -1319,6 +1323,7 @@ inductive CastContextPred where
   | harmonizePaid (obj : ObjectRef := .this)
   | freerunningPaid (obj : ObjectRef := .this)
   | surgePaid (obj : ObjectRef := .this)
+  | prowlPaid (obj : ObjectRef := .this)
   | jumpStartPaid (obj : ObjectRef := .this)
   | offspringPaid (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
@@ -1353,6 +1358,7 @@ def objRef : CastContextPred → ObjectRef
   | .harmonizePaid obj => obj
   | .freerunningPaid obj => obj
   | .surgePaid obj => obj
+  | .prowlPaid obj => obj
   | .jumpStartPaid obj => obj
   | .offspringPaid obj => obj
   | .cleaveBracketRemoved _ obj => obj
@@ -1383,6 +1389,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .harmonizePaid obj => .harmonizePaid (f obj)
   | .freerunningPaid obj => .freerunningPaid (f obj)
   | .surgePaid obj => .surgePaid (f obj)
+  | .prowlPaid obj => .prowlPaid (f obj)
   | .jumpStartPaid obj => .jumpStartPaid (f obj)
   | .offspringPaid obj => .offspringPaid (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)

@@ -801,6 +801,9 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
   | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
   | .opponentsDealtCombatDamageThisTurn => Int.ofNat (st.opponentsDealtCombatDamageThisTurn p)
+  | .damageDealtToOpponentsThisTurn =>
+    Int.ofNat (GameEvent.damageDealtToPlayersThisTurn st.events st.turnNumber
+      (fun q => q != p && !st.areTeammates p q) lo hi)
   | .speed => Int.ofNat ((pl?.map (·.speedValue)).getD 0)
   | .startingDeckSize => Int.ofNat ((pl?.map (·.startingDeckSize)).getD 0)
   | .startingLife => (pl?.map (·.startingLife)).getD 0

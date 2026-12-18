@@ -172,6 +172,17 @@ def spellSurgeCosts (kwFace : CardDef) : Array CostSpec :=
 def spellSurgeCost? (kwFace : CardDef) : Option CostSpec :=
   (spellSurgeCosts kwFace)[0]?
 
+/-- All distinct printed or granted Prowl alternative costs on `kwFace` (CR 702.76a / 601.2b). -/
+def spellProwlCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .prowl cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- First printed or granted Prowl alternative cost on `kwFace`, if any (CR 702.76a). -/
+def spellProwlCost? (kwFace : CardDef) : Option CostSpec :=
+  (spellProwlCosts kwFace)[0]?
+
 /-- Every Entwine `CostSpec` instance on `kwFace` in order, preserving multiplicity because each
 instance is an independent optional additional cost (CR 702.42a / 113.2c / 601.2b). -/
 def spellEntwineCosts (kwFace : CardDef) : Array CostSpec :=
@@ -246,6 +257,19 @@ any `spellCast` event for that exact spell object is excluded. -/
 def surgeConditionMet (g : Game) (p : PlayerId)
     (excludeSpellId? : Option ObjectId := none) : Bool :=
   GameEvent.teamCastAnotherSpellThisTurn g.events g.turnNumber (g.teamMembers p) excludeSpellId?
+
+/-- Whether a player was dealt combat damage this turn by a source that, at the time it dealt
+that damage, was under `p`'s control and had any of `spellSubtypes`'s creature types
+(CR 702.76a / 120.8 / 205.3m / 800.4i). -/
+def prowlConditionMetForSubtypes (g : Game) (p : PlayerId)
+    (spellSubtypes : Array CardSubtype) : Bool :=
+  GameEvent.dealtCombatDamageToPlayerBySharedCreatureTypeThisTurn
+    g.events g.turnNumber p spellSubtypes
+
+/-- Whether the CR 702.76a Prowl condition is met for caster `p` and spell `spellObj`, using
+`spellObj`'s Layer-4 evaluated subtypes on the stack (CR 702.76a / 205.3m / 613.1c–d / 702.73a). -/
+def prowlConditionMet (g : Game) (p : PlayerId) (spellObj : GameObject) : Bool :=
+  g.prowlConditionMetForSubtypes p (g.subtypes spellObj)
 
 /-- Printed or granted Evoke alternative cost on `kwFace`, if any (CR 702.74a). -/
 def spellEvokeCost? (kwFace : CardDef) : Option CostSpec :=
@@ -779,7 +803,18 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
       let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords o)
       let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
       (spellSurgeCosts { face with keywords := KeywordAbility.merge kws granted }).any
-        (g.canPayStaticAltCostNonMana p checkId))
+        (g.canPayStaticAltCostNonMana p checkId)) ||
+    (let spellObj : GameObject :=
+       { o with
+         zone := .stack
+         controller := some p
+         printed := face
+         status := { o.status with faceDown := (face.name == "") } }
+     let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords o)
+     let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
+     let prCosts := spellProwlCosts { face with keywords := KeywordAbility.merge kws granted }
+     !prCosts.isEmpty && g.prowlConditionMet p spellObj &&
+       prCosts.any (g.canPayStaticAltCostNonMana p checkId))
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
@@ -1420,6 +1455,31 @@ def proposalCanChooseSurge (g : Game) (prop : ProposedSpell) : Bool :=
     | none => false
     | some spell => !(g.proposalSurgeCosts prop spell (g.baseCard spell)).isEmpty
 
+/-- Legal distinct Prowl costs available for `prop` at CR 601.2b (CR 702.76a / 118.9a). -/
+def proposalProwlCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if !g.prowlConditionMet prop.caster spell then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellProwlCosts kwFace).filter fun cs =>
+      let altMana := g.entwineExtraMana prop cs (chosenX? := spell.chosenX)
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := altMana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Prowl at CR 601.2b (CR 702.76a / 118.9a). -/
+def proposalCanChooseProwl (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.prowlAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      g.prowlConditionMet prop.caster spell &&
+        !(g.proposalProwlCosts prop spell (g.baseCard spell)).isEmpty
+
 /-- Whether `prop` may legally offer choosing Overload at CR 601.2b (CR 702.96a / 118.9a). -/
 def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.overloadAnnounced && prop.chosenAltCast.isNone &&
@@ -1651,7 +1711,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (extraGenericReduction := sacMv)
         (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
-  | some .freerunning | some .surge =>
+  | some .freerunning | some .surge | some .prowl =>
     let altMana :=
       (prop.altCostSpec?.map (g.entwineExtraMana prop · (chosenX? := chosenX? <|> spell.chosenX))).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }

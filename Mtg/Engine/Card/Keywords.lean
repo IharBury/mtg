@@ -311,6 +311,10 @@ inductive KeywordAbility where
   /-- Surge `[cost]` (CR 702.117a): stack static alternative casting cost payable if you or one of
   your teammates has cast another spell this turn. -/
   | surge (cost : CostSpec)
+  /-- Prowl `[cost]` (CR 702.76a): stack static alternative casting cost payable if a player was
+  dealt combat damage this turn by a source that, at the time it dealt that damage, was under your
+  control and had any of this spell's creature types. -/
+  | prowl (cost : CostSpec)
   /-- Reinforce `count?`—`[cost]` (CR 702.77a–b; `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`,
   e.g. Swell of Courage): `"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`
   Functions only while the card is in a player's hand, while continuing to exist as an activated ability
@@ -529,6 +533,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
   | .surge _, .param .surge => true
+  | .prowl _, .param .prowl => true
   | .levelUp _, .param .levelUp => true
   | .scavenge _, .param .scavenge => true
   | .offspring _, .param .offspring => true
@@ -649,6 +654,7 @@ def displayOrder : KeywordAbility → Nat
   | .scavenge _ => 172
   | .surge _ => 173
   | .offspring _ => 174
+  | .prowl _ => 175
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -902,6 +908,14 @@ def surgeCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasSurge (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .surge _ => true | _ => false
 
+/-- All prowl `CostSpec`s in `ks` (CR 702.76a). -/
+def prowlCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .prowl c => some c | _ => none
+
+/-- True when `ks` contains any Prowl keyword ability (CR 702.76a). -/
+def hasProwl (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .prowl _ => true | _ => false
+
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -1093,6 +1107,7 @@ def offspring (cost : CostSpec) : KeywordAbility := .offspring cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
+def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 
