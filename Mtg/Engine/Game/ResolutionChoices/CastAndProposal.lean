@@ -1081,15 +1081,21 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       throw s!"{g.playerName opp} can't gain life (CR 119.7)"
     let hasAltGainLife := prop.altCostSpec?.any fun cs =>
       cs.items.any fun | .havePlayerGainLife .. => true | _ => false
+    let hasEntGainLife := prop.entwinePendingCostSpec?.any fun cs =>
+      cs.items.any fun | .havePlayerGainLife .. => true | _ => false
     let (propChange, costRole) : ProposalChange × String :=
       if hasAltGainLife then
         let strippedAlt := prop.altCostSpec?.map fun cs =>
           cs.eraseFirstItem fun | .havePlayerGainLife .. => true | _ => false
         (.altCostSpec strippedAlt, "an alternative cost")
-      else
+      else if hasEntGainLife then
         let strippedEnt := prop.entwinePendingCostSpec?.map fun cs =>
           cs.eraseFirstItem fun | .havePlayerGainLife .. => true | _ => false
         (.entwinePendingCostSpec strippedEnt, "an additional cost")
+      else
+        let strippedEsc := prop.escalatePendingCostSpec?.map fun cs =>
+          cs.eraseFirstItem fun | .havePlayerGainLife .. => true | _ => false
+        (.escalatePendingCostSpec strippedEsc, "an additional cost")
     let g := g.changes #[.pending .none, .proposal propChange]
     let g := g.withProposalAction .costAction fun g0 =>
       (g0.gainLife opp amt (cause := some (.costPayment .life prop.caster (some prop.spellId))))

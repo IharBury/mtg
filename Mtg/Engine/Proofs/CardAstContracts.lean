@@ -1659,6 +1659,53 @@ theorem costSpec_containsX_entwine :
     CostItem.containsX, CostCountSpec.containsX, ValueExpr.usesChosenX,
     ManaCost.containsX, ManaCost.ofGeneric]
 
+/-! ### CR 702.120 (Escalate) AST, Expansion & Cost-Helper Contracts -/
+
+/-- CR 702.120a / 113.2c / 601.2f–h: Each `Escalate [cost]` instance is an independent static
+additional cost per mode chosen beyond the first, so multiple instances (including identical
+ones) are cumulative under `KeywordAbility.merge`. -/
+theorem escalate_isCumulative (c : CostSpec) :
+    (Keyword.escalate c).isCumulative = true ∧
+    KeywordAbility.merge #[Keyword.escalate c] #[Keyword.escalate c] =
+      #[Keyword.escalate c, Keyword.escalate c] :=
+  ⟨rfl, rfl⟩
+
+/-- CR 702.120a: `KeywordAbility.expand (.escalate c)` lowers exclusively to an optional
+additional cost tagged `.escalate`, with no static, triggered, activated, special-action,
+alternative-cost, or spell-instruction components. -/
+theorem expand_escalate (c : CostSpec) :
+    (KeywordAbility.expand (.escalate c)).additionalCosts =
+      #[AdditionalCostSpec.opt c (some .escalate)] ∧
+    (KeywordAbility.expand (.escalate c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.escalate c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.escalate c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.escalate c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.escalate c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.escalate c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.120a / 113.2c: `escalateCosts` and `hasEscalate` extract every `.escalate` cost from
+a keyword array in order, preserving multiplicity. -/
+theorem escalateCosts_and_hasEscalate (c1 c2 : CostSpec) :
+    KeywordAbility.escalateCosts #[] = #[] ∧
+    KeywordAbility.hasEscalate #[] = false ∧
+    KeywordAbility.escalateCosts #[.escalate c1] = #[c1] ∧
+    KeywordAbility.hasEscalate #[.escalate c1] = true ∧
+    KeywordAbility.escalateCosts #[.escalate c1, .escalate c2] = #[c1, c2] :=
+  ⟨rfl, by simp [KeywordAbility.hasEscalate], rfl, by simp [KeywordAbility.hasEscalate], rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Escalate`
+(`"with escalate"` / `"without escalate"` / `loseKeywords`). -/
+theorem matchesTag_escalate (c : CostSpec) :
+    (Keyword.escalate c).matchesTag (.param .escalate) = true ∧
+    ParamKeywordTag.escalate.oracleName = "escalate" :=
+  ⟨rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Escalate`. -/
+theorem grantedKeyword?_ne_escalate (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (Keyword.escalate c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.escalate c) rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

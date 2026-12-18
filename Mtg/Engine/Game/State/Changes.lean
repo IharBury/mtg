@@ -320,6 +320,9 @@ namespace ProposedSpell
   | .splicedCardIds ids => { p with splicedCardIds := ids }
   | .splicedCostSpecs cs => { p with splicedCostSpecs := cs }
   | .escalateDiscardIds ids => { p with escalateDiscardIds := ids }
+  | .escalateCostSpecs v => { p with escalateCostSpecs := v }
+  | .escalatePendingCostSpec v => { p with escalatePendingCostSpec? := v }
+  | .escalatePayLife n => { p with escalatePayLife := n }
   | .madnessCast v => { p with madnessCast := v }
   | .lateChooseX v => { p with lateChooseX := v }
   | .timesOffspring n => { p with timesOffspring := n }
@@ -409,7 +412,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .chosenCostObjects _ | .chooseObjectCostDone _
   | .emergeAnnounced _ | .emergeCost _ | .emergeCostOptions _ | .emergeSacrificeId _
   | .disturbCost _ | .castingDisturb _ | .spliceAnnounced _
-  | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _ | .madnessCast _
+  | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _
+  | .escalateCostSpecs _ | .escalatePendingCostSpec _ | .escalatePayLife _ | .madnessCast _
   | .lateChooseX _ | .timesOffspring _ | .offspringAnnounced _
   | .offspringPendingIdx _ | .offspringPaidSpecs _
   | .additionalChoiceMana _ | .needsForage _ =>

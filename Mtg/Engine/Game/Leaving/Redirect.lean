@@ -375,13 +375,11 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       let extra := match spec.policy with | .range lo _ _ _ => lo | _ => 1
       let tapPred? : Option ObjectPred :=
         (g.findObject? spellId).bind fun sp =>
-          let kws :=
+          let escSpecs :=
             match g.proposedSpell with
-            | some prop => g.proposedSpellKeywords prop sp
-            | none => (g.baseCard sp).keywords
-          kws.findSome? fun
-            | .escalate cs => cs.items.findSome? (fun | .tapObjects _ pred => some pred | _ => none)
-            | _ => none
+            | some prop => g.proposalEscalateCosts prop sp
+            | none => KeywordAbility.escalateCosts (g.baseCard sp).keywords
+          soleEscalateTapPred? escSpecs
       let env : EvalEnv := { controller := q, sourceId := some spellId }
       let liveIds := (g.liveObjectCandidates q spec).filter fun id =>
         (g.findObject? id).any fun o =>

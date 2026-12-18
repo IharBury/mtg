@@ -37,6 +37,7 @@ import Mtg.Engine.Tests.Fateseal
 import Mtg.Engine.Tests.Surge
 import Mtg.Engine.Tests.Prowl
 import Mtg.Engine.Tests.Emerge
+import Mtg.Engine.Tests.Escalate
 
 /-!
 # Engine Test Fixtures
