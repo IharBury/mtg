@@ -656,7 +656,8 @@ theorem extractContinuousL6_infinity_unharnessed_none (g : Game) (src : GameObje
     have hcond : g.evalStaticCondL5 src srcCtrl TriggeredAbility.condSourceHarnessed
         (fun _ => true) none peerKwOf? none peerHasKwExtra? = false := by
       rw [evalStaticCondL5_condSourceHarnessed, hunhar]
-    simp [condMentionsKeyword_condSourceHarnessed, hcond]
+    simp only [Option.any_some, Option.all_some, condMentionsKeyword_condSourceHarnessed, hcond,
+      Bool.false_or, Bool.not_false, ↓reduceIte]
 
 /-- CR 702.186b / CR 701.64b: Whenever `extractContinuousL6` produces a `Layer6Delta` for
 `infinityStatic mod`, the target must be `src` itself, phased in on the battlefield, and
@@ -714,7 +715,10 @@ theorem extractContinuousL6_infinity_harnessed_eq_unconditional (g : Game) (o : 
     have hcond : g.evalStaticCondL5 o oCtrl TriggeredAbility.condSourceHarnessed
         (fun _ => true) none peerKwOf? none peerHasKwExtra? = true := by
       rw [evalStaticCondL5_condSourceHarnessed, hhar]
-    simp [condMentionsKeyword_condSourceHarnessed, hcond]
+    simp only [Option.any_some, Option.all_some, Option.any_none, Option.all_none,
+      condMentionsKeyword_condSourceHarnessed, hcond,
+      Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rfl
 
 private theorem flatten_grantKeywords (ks : Array KeywordAbility) (keep : Bool) :
     (ContinuousModification.grantKeywords ks keep).flatten = #[.grantKeywords ks keep] := by
@@ -884,12 +888,14 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
     rw [evalStaticCondL5_condSourceHarnessed, hhar]
   have hne : (o.id != o.id) = false := by
     simp [bne, objectId_beq_self_inf]
-  simp only [his, hsc, condMentionsKeyword_condSourceHarnessed, hcond, hne,
-    Bool.true_or, Bool.or_true, Bool.and_true,
-    Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    Option.any_some, Option.all_some, Option.isNone_some]
-  dsimp only [StaticAbility.scopeSelf]
-  simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  conv =>
+    lhs
+    simp only [his, hsc, condMentionsKeyword_condSourceHarnessed, hcond, hne,
+      Bool.true_or, Bool.or_true, Bool.and_true,
+      Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      Option.any_some, Option.all_some, Option.isNone_some]
+    dsimp only [StaticAbility.scopeSelf]
+    simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
   rfl
 
 /-- CR 702.186a–b / CR 613.1f: On a harnessed battlefield permanent `o`,
@@ -1718,7 +1724,8 @@ private theorem appendLayer6BoardPending_singleton_self (g : Game) (hasCopy : Bo
       pushDeltaObj pending0 = pending0 := by
   have hne : (o.id != o.id) = false := by simp [bne, objectId_beq_self_inf]
   unfold appendLayer6BoardPending
-  simp [hbfOn, hoAtt, hemb, hgy, hne]
+  simp only [hbfOn, hoAtt, hemb, hgy, hne, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    forIn_singleton_id, forIn_empty_id, id_bind_eq, id_pure_eq, Id.run]
 
 /-- Helper: on a single-permanent battlefield `g.battlefield = #[o]` with clean command zone
 and `activeEffects`, `cantHaveForbiddenKeywords` is `#[]` whenever `o`'s `infinityStatic mod`
@@ -1738,7 +1745,16 @@ private theorem cantHaveForbiddenKeywords_singleton_infinity_empty (g : Game)
   cases hbfOn : o.isOnBattlefield with
   | false => simp
   | true =>
-    simp [hls, hbf, hcmd, hfd, fastBaseCard, hnotRoom, hostat, hnoCant, staticHasCantHaveKeywords_infinity]
+    have hfb := fastBaseCard_false_notRoom g o hfd hnotRoom
+    have hany1 : (#[infinityStatic mod].any fun a =>
+        staticTransitivelyGrants staticHasCantHaveKeywords 3 a) = false := by
+      rw [← Array.any_toList]; simp [hnoCant]
+    have hany2 : (#[infinityStatic mod].any fun a => staticHasCantHaveKeywords a) = false := by
+      rw [← Array.any_toList]; simp [staticHasCantHaveKeywords_infinity]
+    simp only [hls, hbf, hcmd, hfd, hfb, hostat, hany1, hany2,
+      Bool.not_false, Bool.not_true, Bool.false_eq_true, Bool.true_and, ↓reduceIte,
+      forIn_singleton_id, forIn_empty_id, array_singleton_isEmpty,
+      id_bind_eq, id_pure_eq, Id.run]
 
 /-- Core `evalLayer6Prepare` reduction on a single-permanent battlefield `g.battlefield = #[o]`
 where `o` is a face-up non-Room permanent with `o.printed.staticAbilities = #[infinityStatic mod]`.

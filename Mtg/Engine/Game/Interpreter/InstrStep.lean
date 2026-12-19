@@ -1056,5 +1056,37 @@ theorem stepInterpInstr_moveZone_exile (g : Game) (ctx : InterpCtx) (queue : Arr
         (g1, { ctx, queue := #[], pc := 0, stack }, false)
       else (g1, { ctx, queue, pc, stack }, false) := rfl
 
+/-- CR 702.182a: Stepping `.bind v (.create op) body` in `stepInterpInstr` allocates a fresh
+`EffectId`, advances `g.nextEffectId`, pushes `.bindClose v startIdx id body none` (above any
+remaining `.seqRest`), sets `ctx.oneShotEffectId := id`, and queues `#[.create op]`. -/
+theorem stepInterpInstr_bind_create (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
+    (pc : Nat) (stack : Array InterpCont) (v : VarId) (op : CreateOp) (body : Instruction) :
+    stepInterpInstr g ctx queue pc stack (.bind v (.create op) body) =
+      let id : EffectId := ⟨max 1 g.nextEffectId⟩
+      let g1 := g.change (.nextEffectId (id.raw + 1))
+      let startIdx := g1.events.size
+      let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+      let stack := stack.push (.bindClose v startIdx id body none)
+      let ctx := { ctx with oneShotEffectId := id }
+      (g1, { ctx, queue := #[.create op], pc := 0, stack }, false) := by
+  unfold stepInterpInstr stepInterpBind
+  simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- CR 702.182a / CR 701.3a–b: Stepping `.permanent (.attach attExpr toExpr chooseFromPool)` in
+`stepInterpInstr` delegates directly to `execPermanent g ctx (.attach attExpr toExpr chooseFromPool)`
+and pushes any returned continuations when non-empty. -/
+theorem stepInterpInstr_permanent_attach (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
+    (pc : Nat) (stack : Array InterpCont) (attExpr toExpr : ObjectExpr) (chooseFromPool : Bool) :
+    stepInterpInstr g ctx queue pc stack (.permanent (.attach attExpr toExpr chooseFromPool)) =
+      let (g1, ov?, conts) := execPermanent g ctx (.attach attExpr toExpr chooseFromPool)
+      let (g2, stack) :=
+        match ov? with
+        | some ov => deliverStepOutcomeOverride g1 stack ov
+        | none => (g1, stack)
+      if !conts.isEmpty then
+        let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
+        (g2, { ctx, queue := #[], pc := 0, stack }, false)
+      else (g2, { ctx, queue, pc, stack }, false) := rfl
+
 end Game
 end Mtg.Engine
