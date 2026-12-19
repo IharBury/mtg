@@ -28,10 +28,11 @@ def isPermanentToGraveyard (e : GameEvent) : Bool :=
   | _ => false
 
 /-- True when `e` puts a permanent card into `p`'s graveyard from anywhere
-(CR 700.11 / 110.4a / 108.2b / 111.6 / 400.3 / 707.10a / 713.8e).
+(CR 700.11 / 110.4a / 400.3 / 713.8e).
 Counts both front-face permanent cards emitted when a melded permanent splits
-into its owner's graveyard (CR 713.8e), while excluding tokens, non-card copies,
-non-permanent cards, and same-graveyard no-ops. -/
+into its owner's graveyard (CR 713.8e), while excluding tokens (CR 108.2b /
+111.6), non-card copies (CR 108.2 / 707.10), non-permanent cards (CR 110.4a),
+and same-graveyard no-ops. -/
 def isPermanentCardToGraveyardFor (p : PlayerId) (e : GameEvent) : Bool :=
   match e.change with
   | .rules (.zone (.moved _ after fromZone (.graveyard gyOwner) _ _ _ _ _)) =>
