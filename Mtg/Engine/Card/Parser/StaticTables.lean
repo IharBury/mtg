@@ -26,6 +26,7 @@ open Mtg.Engine.OracleNorm
 private def exactStaticScopeMap : Std.HashMap String ObjectFilter :=
   Std.HashMap.ofList [
     ("equipped creature", ObjectFilter.equippedCreature),
+    ("fortified land", ObjectFilter.fortifiedLand),
     ("enchanted creature", ObjectFilter.enchantedCreature),
     ("enchanted permanent", ObjectFilter.enchantedPermanent),
     ("enchanted land", ObjectFilter.enchantedPermanent),
@@ -176,9 +177,11 @@ def peelStaticCond (raw cardName : String) : Option Condition × String :=
   else if let some (body, cStr0) := sl.splitLastLow? " as long as " then
     let bLow := lower body
     let cStr :=
-      if bLow.startsWith "equipped creature" || bLow.startsWith "enchanted creature" || bLow.startsWith "enchanted permanent" then
+      if bLow.startsWith "equipped creature" || bLow.startsWith "fortified land" ||
+          bLow.startsWith "enchanted creature" || bLow.startsWith "enchanted permanent" then
         let hostPfx :=
           if bLow.startsWith "equipped creature" then "equipped creature"
+          else if bLow.startsWith "fortified land" then "fortified land"
           else if bLow.startsWith "enchanted creature" then "enchanted creature"
           else "enchanted permanent"
         if let some r := dropPrefixCI? cStr0 "its " then s!"{hostPfx}'s {r}"

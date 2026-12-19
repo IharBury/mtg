@@ -212,7 +212,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
   | transfigure c | transmute c | eternalize c | embalm c
-  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c | plot c | recover c =>
+  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c | plot c | recover c | fortify c =>
     exact foldCostSpec_rel h _ c
   | emerge c q? =>
     apply step_if h.expr.trans _ (foldCostSpec_rel h _ c)
@@ -413,7 +413,7 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
     R acc (f.foldActivationMechanicTag acc t) := by
   cases t with
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
-  | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
+  | fortify | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
   | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute | scavenge
   | levelUp | shackle | host | equipmentSwap | libraryNinjutsu
   | reconfigureAttach | reconfigureUnattach =>

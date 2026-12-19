@@ -266,6 +266,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .plot c => .plot (tr.mapCostSpec c)
   | .cleave c => .cleave (tr.mapCostSpec c)
   | .recover c => .recover (tr.mapCostSpec c)
+  | .fortify c => .fortify (tr.mapCostSpec c)
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
@@ -442,6 +443,7 @@ def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPattern
 
 def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → ActivationMechanicTag
   | .equip pred? => .equip (pred?.map tr.expr.mapObjectPred)
+  | .fortify => .fortify
   | .cycling sub? => .cycling sub?
   | .boast => .boast
   | .powerUp => .powerUp

@@ -949,14 +949,15 @@ theorem runSingleSbaPassWith_preserves_coreInv {g : Game}
     (runSweep : Game → Array SbaGraveyardMove → Array GameObject →
       Array SbaGraveyardMove → Array SbaGraveyardMove → Array ObjectId →
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
-      Array (ObjectId × ObjectId) → Array (PlayerId × String × Array ObjectId) →
+      Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
+      Array (PlayerId × String × Array ObjectId) →
       Bool → Game × (Bool × Bool))
     (hflush : ∀ st : Game, st.CoreInv → (flushLinkedExile st).CoreInv)
     (hsweep : ∀ st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
       st.CoreInv →
       (runSweep st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed).1.CoreInv)
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed).1.CoreInv)
     (hinv : g.CoreInv) :
     (g.runSingleSbaPassWith flushLinkedExile runSweep).1.CoreInv := by
   unfold runSingleSbaPassWith
@@ -1028,21 +1029,22 @@ theorem runSingleSbaPassWith_preserves_coreInv {g : Game}
     | none =>
       dsimp only
       refine ite_fst_coreInv hs4inv ?_
-      exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ hs4inv
+      exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ _ hs4inv
 
 theorem runSingleSbaPassWith_hooks_preserves_coreInv {g : Game}
     (hooks : MovementHooks)
     (runSweep : Game → Array SbaGraveyardMove → Array GameObject →
       Array SbaGraveyardMove → Array SbaGraveyardMove → Array ObjectId →
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
-      Array (ObjectId × ObjectId) → Array (PlayerId × String × Array ObjectId) →
+      Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
+      Array (PlayerId × String × Array ObjectId) →
       Bool → Game × (Bool × Bool))
     (hhooks : hooks.PreservesCoreInv)
     (hsweep : ∀ st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
       st.CoreInv →
       (runSweep st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed).1.CoreInv)
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed).1.CoreInv)
     (hinv : g.CoreInv) :
     (g.runSingleSbaPassWith (fun st => hooks.flushQueuedLinkedExile st false) runSweep).1.CoreInv :=
   runSingleSbaPassWith_preserves_coreInv _ runSweep

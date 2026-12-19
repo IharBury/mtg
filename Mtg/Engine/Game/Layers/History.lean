@@ -1307,7 +1307,7 @@ def abilityActivationsSinceEntered (g : Game) (id : ObjectId) (idx : Nat)
           match kind with
           | .nonMana _ _ pu _ _ ex _ =>
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
-          | .mana _ pu ex =>
+          | .mana _ pu ex _ =>
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
     | _ => n) 0
 
@@ -1344,7 +1344,7 @@ def powerUpActivations (g : Game) (id : ObjectId) : Nat :=
     | .rules (.zone (.created obj _)) =>
       if obj.zone == .battlefield && obj.id == some id then 0 else n
     | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ true ..)))
-    | .rules (.cast (.abilityActivated _ src _ (.mana _ true _))) =>
+    | .rules (.cast (.abilityActivated _ src _ (.mana _ true _ _))) =>
       if src.id == some id then n + 1 else n
     | _ => n) 0
 
@@ -1361,7 +1361,7 @@ def exhaustUsed (g : Game) (id : ObjectId) : Bool :=
     | .rules (.zone (.created obj _)) =>
       if obj.zone == .battlefield && obj.id == some id then false else used
     | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ _ true _)))
-    | .rules (.cast (.abilityActivated _ src _ (.mana _ _ true))) =>
+    | .rules (.cast (.abilityActivated _ src _ (.mana _ _ true _))) =>
       used || src.id == some id
     | _ => used) false
 

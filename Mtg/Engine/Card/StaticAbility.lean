@@ -56,6 +56,9 @@ def scopeSelf : ObjectFilter :=
 /-- Canonical battlefield filter matching the creature equipped by this Equipment. -/
 abbrev scopeEquippedCreature : ObjectFilter := ObjectFilter.equippedCreature
 
+/-- Canonical battlefield filter matching the land fortified by this Fortification (CR 301.6). -/
+abbrev scopeFortifiedLand : ObjectFilter := ObjectFilter.fortifiedLand
+
 /-- Canonical battlefield filter matching the creature enchanted by this Aura. -/
 abbrev scopeEnchantedCreature : ObjectFilter := ObjectFilter.enchantedCreature
 
@@ -689,19 +692,48 @@ def isStationStriation (ab : StaticAbility) : Bool :=
 
 /-- True when `scope` is the canonical equipped-creature filter. -/
 def isScopeEquippedCreature (sc : ObjectFilter) : Bool :=
-  sc == scopeEquippedCreature
+  match sc with
+  | { zones := { zones := #[.battlefield], owner := .any }
+      pred := .all #[.hasType .creature, .hasAttachment {
+        zones := { zones := #[.battlefield], owner := .any }
+        pred := .all #[.sameAs .this, .hasSubtype (.literal s)] }] } =>
+    s == .equipment
+  | _ => false
+
+/-- True when `scope` is the canonical fortified-land filter (CR 301.6). -/
+def isScopeFortifiedLand (sc : ObjectFilter) : Bool :=
+  match sc with
+  | { zones := { zones := #[.battlefield], owner := .any }
+      pred := .all #[.hasType .land, .hasAttachment {
+        zones := { zones := #[.battlefield], owner := .any }
+        pred := .all #[.sameAs .this, .hasSubtype (.literal s)] }] } =>
+    s == .fortification
+  | _ => false
 
 /-- True when `scope` is the canonical enchanted-creature filter. -/
 def isScopeEnchantedCreature (sc : ObjectFilter) : Bool :=
-  sc == scopeEnchantedCreature
+  match sc with
+  | { zones := { zones := #[.battlefield], owner := .any }
+      pred := .all #[.hasType .creature, .hasAttachment {
+        zones := { zones := #[.battlefield], owner := .any }
+        pred := .all #[.sameAs .this, .hasSubtype (.literal s)] }] } =>
+    s == .aura
+  | _ => false
 
 /-- True when `scope` is the canonical enchanted-permanent filter. -/
 def isScopeEnchantedPermanent (sc : ObjectFilter) : Bool :=
-  sc == scopeEnchantedPermanent
+  match sc with
+  | { zones := { zones := #[.battlefield], owner := .any }
+      pred := .hasAttachment {
+        zones := { zones := #[.battlefield], owner := .any }
+        pred := .all #[.sameAs .this, .hasSubtype (.literal s)] } } =>
+    s == .aura
+  | _ => false
 
-/-- True when `scope` targets the attached host of an Aura or Equipment. -/
+/-- True when `scope` targets the attached host of an Aura, Equipment, or Fortification. -/
 def isAttachedHostScope (sc : ObjectFilter) : Bool :=
-  isScopeEquippedCreature sc || isScopeEnchantedCreature sc || isScopeEnchantedPermanent sc
+  isScopeEquippedCreature sc || isScopeFortifiedLand sc ||
+    isScopeEnchantedCreature sc || isScopeEnchantedPermanent sc
 
 end StaticAbility
 

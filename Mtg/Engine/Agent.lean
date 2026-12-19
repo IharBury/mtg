@@ -835,8 +835,8 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     g.canActivate p o ab (idx? := some idx) &&
     -- Don't pay life that would reduce the player to 0 or less.
     (ab.cost.payLife == 0 || (g.findPlayer? p).any (·.life > (ab.cost.payLife : Int))) &&
-    -- Don't spend mana re-equipping a creature that is already equipped.
-    !(ab.isEquip && o.attachedTo.isSome) &&
+    -- Don't spend mana re-equipping or re-fortifying an already-attached permanent.
+    !((ab.isEquip || ab.isFortify) && o.attachedTo.isSome) &&
     -- Spend {4}{T} on Rogue's Passage only after attackers are declared.
     !(ab.effect == Effect.targetCantBeBlockedThisTurn &&
       !(g.permanentsOf p).any (fun c => g.isCreature c && c.status.attacking)) &&
