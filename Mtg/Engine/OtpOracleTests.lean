@@ -270,16 +270,20 @@ private def testSolRingOtp : CardDef :=
 
 #guard
   -- 10776 & 10820: Fierce Retribution without Cleave cannot target a non-attacking creature;
-  -- with Cleave ({5}{W}), `[attacking]` is removed, it targets & destroys the non-attacking Bear,
-  -- and its mana value on the stack remains 2!
+  -- declining Cleave reverses the cast back to hand (CR 601.2c / 601.2e). With Cleave ({5}{W}),
+  -- `[attacking]` is removed, it targets & destroys the non-attacking Bear, and its mana value
+  -- on the stack remains 2!
   let g0 := addPermanent otpMain grizzlyBears ⟨1⟩ ⟨1⟩
   let g0 := withWhiteMana (addToHand (g0.addMana ⟨0⟩ .colorless 5) fierceRetribution ⟨0⟩) ⟨0⟩ 1
   let fr := handCardNamed g0 ⟨0⟩ "Fierce Retribution"
   let bear := namedPermanent g0 "Grizzly Bears"
   let gProp := mustApply g0 ⟨0⟩ (.cast fr.id)
-  -- Declining Cleave leaves `[attacking]` intact, so targeting non-attacking Bear must fail!
+  let offeredCleave := gProp.pending == .chooseAlternativeCast ⟨0⟩ .cleave
+  -- Declining Cleave leaves `[attacking]` intact, so the cast reverses cleanly back to hand!
   let gDecl := mustApply gProp ⟨0⟩ (.announceAlternativeCast false)
-  let nonAtkIllegal := match gDecl.apply ⟨0⟩ (.target (.permanent bear.id)) with | .error _ => true | .ok _ => false
+  let declReversed :=
+    gDecl.proposedSpell.isNone && gDecl.pending == .none && gDecl.stack.isEmpty &&
+      (gDecl.findObject? fr.id).any (·.zone == .hand ⟨0⟩)
   -- Choosing Cleave removes `[attacking]`, allows targeting Bear, keeps MV = 2 on the stack, and destroys Bear!
   let gCleaved := mustApply gProp ⟨0⟩ (.announceAlternativeCast true)
   let gTargeted := mustApply gCleaved ⟨0⟩ (.target (.permanent bear.id))
@@ -289,20 +293,74 @@ private def testSolRingOtp : CardDef :=
     | some so => gPaid.objectManaValue so == 2 && GameEvent.castWithCleave gPaid.events so.id
     | none => false
   let gDone := Idle.settle gPaid 40
-  nonAtkIllegal && stackMvOk && !hasPermanentOtp gDone ⟨1⟩ "Grizzly Bears"
+  offeredCleave && declReversed && stackMvOk && !hasPermanentOtp gDone ⟨1⟩ "Grizzly Bears"
 
 #guard
-  -- 10803 & 10850: Cannot combine Cleave with an alternative "cast without paying its mana cost" permission.
+  -- 10803 & 10850: Cannot combine Cleave with an alternative "cast without paying its mana cost"
+  -- permission (CR 118.9a / 601.2c / 601.2e).
+  -- (a) With only a non-attacking creature in play, the uncleaved spell has no legal target:
+  --     `canCast` is false, `.cast` is rejected cleanly, and a started free resolution cast is
+  --     reversed (card remains in exile, no pending proposal or stack entry).
   let g0 := addPermanent otpMain grizzlyBears ⟨1⟩ ⟨1⟩
   let (g0, frObj) := g0.allocObject fierceRetribution ⟨0⟩ .exile none
   let g0 := g0.createEffect (.playPermission frObj.id {
     player := ⟨0⟩, withoutManaCost := true, landsAllowed := false, whileExiled := true
   } 0 (.whileInZone frObj.id .exile))
   let g0 := withWhiteMana (g0.addMana ⟨0⟩ .colorless 5) ⟨0⟩ 1
-  -- Since there is no attacking creature and Cleave cannot be combined with freeCast, casting fails/cannot offer Cleave!
-  match g0.apply ⟨0⟩ (.cast frObj.id) with
-  | .error _ => true
-  | .ok g1 => g1.pending != .chooseAlternativeCast ⟨0⟩ .cleave
+  let freeCastRejected :=
+    !g0.canCast ⟨0⟩ frObj &&
+    match g0.apply ⟨0⟩ (.cast frObj.id) with
+    | .error _ => true
+    | .ok _ => false
+  let gRes := g0.castAsPartOfResolution ⟨0⟩ frObj.id (withoutManaCost := true)
+  let freeResReversed :=
+    gRes.proposedSpell.isNone && gRes.pending == .none && gRes.stack.isEmpty &&
+      (gRes.findObject? frObj.id).any (·.zone == .exile)
+  -- (b) With an attacking creature and a non-attacking creature in play, the free cast succeeds
+  --     without offering Cleave, rejects the non-attacking creature, and destroys the attacker.
+  let gAtk0 := addPermanent (addPermanent otpMain hillGiant ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let gAtk0 := readyBfOtp gAtk0
+  let giant := namedPermanent gAtk0 "Hill Giant"
+  let bearAtk := namedPermanent gAtk0 "Grizzly Bears"
+  let gAtk1 := skipToPending gAtk0 .declareAttackers 40
+  let gAtk2 := mustApply gAtk1 ⟨0⟩ (.declareAttackers #[giant.id])
+  let (gAtk2, frAtkObj) := gAtk2.allocObject fierceRetribution ⟨0⟩ .exile none
+  let gAtk2 := gAtk2.createEffect (.playPermission frAtkObj.id {
+    player := ⟨0⟩, withoutManaCost := true, landsAllowed := false, whileExiled := true
+  } 0 (.whileInZone frAtkObj.id .exile))
+  let gAtk2 := withWhiteMana (gAtk2.addMana ⟨0⟩ .colorless 5) ⟨0⟩ 1
+  let gAtkCast := mustApply gAtk2 ⟨0⟩ (.cast frAtkObj.id)
+  let noCleaveOffered := gAtkCast.pending == .chooseTargets ⟨0⟩
+  let nonAtkRejected :=
+    match gAtkCast.apply ⟨0⟩ (.target (.permanent bearAtk.id)) with
+    | .error _ => true
+    | .ok _ => false
+  let gAtkPaid := mustApply gAtkCast ⟨0⟩ (.target (.permanent giant.id))
+  let gAtkDone := Idle.settle gAtkPaid 40
+  let freeAtkOk :=
+    gAtk2.canCast ⟨0⟩ frAtkObj && noCleaveOffered && nonAtkRejected &&
+      gAtkPaid.stack.size == 1 && gAtkPaid.proposedSpell.isNone &&
+      !hasPermanentOtp gAtkDone ⟨0⟩ "Hill Giant" && hasPermanentOtp gAtkDone ⟨1⟩ "Grizzly Bears"
+  -- (c) Accepting an optional static "without paying its mana cost" alternative cost (Omniscience)
+  --     on a board with only a non-attacking Bear skips Cleave and reverses back to hand; declining
+  --     Omniscience still offers Cleave.
+  let omniDef : CardDef := {
+    name := "Omni OTP Test"
+    types := #[.enchantment]
+    staticAbilities := #[.costModifier none (.spells .you .anyObject) .alternativeFree]
+  }
+  let gOmni0 := addPermanent (addPermanent otpMain omniDef ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let gOmni0 := withWhiteMana (addToHand (gOmni0.addMana ⟨0⟩ .colorless 5) fierceRetribution ⟨0⟩) ⟨0⟩ 1
+  let frOmni := handCardNamed gOmni0 ⟨0⟩ "Fierce Retribution"
+  let gOmniProp := mustApply gOmni0 ⟨0⟩ (.cast frOmni.id)
+  let gOmniFree := mustApply gOmniProp ⟨0⟩ (.announceAlternativeCast true)
+  let omniFreeReversed :=
+    gOmniProp.pending == .chooseAlternativeCast ⟨0⟩ .costSpec &&
+      gOmniFree.proposedSpell.isNone && gOmniFree.pending == .none && gOmniFree.stack.isEmpty &&
+      (gOmniFree.findObject? frOmni.id).any (·.zone == .hand ⟨0⟩)
+  let gOmniDecl := mustApply gOmniProp ⟨0⟩ (.announceAlternativeCast false)
+  let omniDeclOffersCleave := gOmniDecl.pending == .chooseAlternativeCast ⟨0⟩ .cleave
+  freeCastRejected && freeResReversed && freeAtkOk && omniFreeReversed && omniDeclOffersCleave
 
 /-! ### 2. Commandeer (10781, 10822, 10861) — Steal Spell, Retarget & Steal Permanent Spell -/
 

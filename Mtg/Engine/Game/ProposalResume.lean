@@ -2481,7 +2481,11 @@ private def ProposalStage.rank : ProposalStage → Nat
         (g.legalProposedTargets p spell).isEmpty ||
           (g.currentSpellEffect spell).any (fun eff =>
             eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
-    if (prop.resolutionCast || stage != .entry) && prop.kind == .spell && noLegal && !zeroOk then
+    let altCastTargetDrift :=
+      prop.alternativeCost || prop.chosenAltCast.isSome ||
+        (spellCleaveCost? kwFace).isSome || (spellOverloadCost? kwFace).isSome
+    if (prop.resolutionCast || stage != .entry || altCastTargetDrift) &&
+        prop.kind == .spell && noLegal && !zeroOk then
       (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
         (extraLog := some s!"{face.name} has no legal target and can't be cast")
     else

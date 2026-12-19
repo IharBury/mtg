@@ -62,6 +62,21 @@ private def testArtifactOtpT : CardDef :=
   !hasPermanentOtpT gDone ⟨1⟩ "Grizzly Bears" &&
     !hasPermanentOtpT gReplayed ⟨1⟩ "Grizzly Bears"
 
+/-! ### Game.replayEvents determinism across Cleave free-cast & decline reversal (CR 601.2c / 601.2e) -/
+
+#guard
+  let g0 := addPermanent otpTestMain grizzlyBears ⟨1⟩ ⟨1⟩
+  let (g0, frObj) := g0.allocObject fierceRetribution ⟨0⟩ .exile none
+  let g0 := g0.createEffect (.playPermission frObj.id {
+    player := ⟨0⟩, withoutManaCost := true, landsAllowed := false, whileExiled := true
+  } 0 (.whileInZone frObj.id .exile))
+  let gRes := g0.castAsPartOfResolution ⟨0⟩ frObj.id (withoutManaCost := true)
+  let gResRep := g0.replayEvents (gRes.events.extract g0.events.size gRes.events.size)
+  gRes.proposedSpell.isNone && gRes.pending == .none && gRes.stack.isEmpty &&
+    (gRes.findObject? frObj.id).any (·.zone == .exile) &&
+    gResRep.proposedSpell.isNone && gResRep.pending == .none && gResRep.stack.isEmpty &&
+    (gResRep.findObject? frObj.id).any (·.zone == .exile)
+
 /-! ### Game.replayEvents determinism across Commandeer stack control theft -/
 
 #guard
