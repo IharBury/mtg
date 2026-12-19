@@ -133,6 +133,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if let some nStr := sl.dropPrefixLow? "toxic " then
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then
+    if let some pre := dropSuffixCI? nStr ". activate only once each turn" then
+      if let some n := parseNatWord? pre then return some (.crew n true)
     if let some n := parseNatWord? nStr then return some (.crew n)
   if let some nStr := sl.dropPrefixLow? "devour land " then
     if let some n := parseNatWord? nStr then return some (.counted .devourLand n)
@@ -163,6 +165,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if let some forStr := sl.dropPrefixLow? "affinity for " then
     let cleanFor := stripTrailingPeriod forStr
     let lowFor := lower cleanFor
+    if lowFor == "outlaws" || lowFor == "outlaw" then
+      return some (.affinity { zones := .battlefield, pred := .all #[.isKind .outlaw, .controlledBy .you] })
     if let some ct := CardType.ofOracle? lowFor then
       return some (.affinity { zones := .battlefield, pred := .all #[.hasType ct, .controlledBy .you] })
     if let some sub := CardSubtype.ofOracle? cleanFor then
@@ -271,6 +275,7 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       ("embalm", KeywordAbility.embalm),
       ("bestow", KeywordAbility.bestow),
       ("foretell", KeywordAbility.foretell),
+      ("plot", KeywordAbility.plot),
       ("outlast", KeywordAbility.outlast),
       ("warp", KeywordAbility.warp),
       ("commander ninjutsu", KeywordAbility.commanderNinjutsu),

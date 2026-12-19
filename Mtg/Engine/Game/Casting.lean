@@ -912,14 +912,20 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).findSome? fun ab =>
           match ab with
-          | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) mod =>
+          | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) mod =>
+            let fromZOk :=
+              match fromZone?, secondFromZone? with
+              | none, none => true
+              | some z1, none => origZoneKind == z1
+              | none, some z2 => origZoneKind == z2
+              | some z1, some z2 => origZoneKind == z1 || origZoneKind == z2
             if activeZones.contains o.zone.kind &&
                 EvalExpr.matchesPlayerFilter g env casterFilter p &&
                 (!duringYourTurnOnly ||
                   (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
                 (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
                 notFrom?.all (fun zk => origZoneKind != zk) &&
-                fromZone?.all (fun zk => origZoneKind == zk) &&
+                fromZOk &&
                 nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
                 cond?.all (EvalExpr.evalCondition g env) &&
                 EvalExpr.evalObjectPred g env spellView spellPred then
@@ -2089,6 +2095,19 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
   if Game.isNoManaCostSuspendCard face && sneakCost.isNone &&
       !g.hasNoManaCostAltCast p card face effPerms (checkId := checkId) (origZoneKind := card.zone.kind) then
     throw s!"{face.name} has no mana cost and cannot be cast without an alternative cost (CR 118.6)"
+  let requiresSorceryByPerm :=
+    match origPermOverride with
+    | some pm => pm.sorcerySpeedOnly
+    | none => !perms.isEmpty && perms.all (·.sorcerySpeedOnly)
+  if requiresSorceryByPerm then
+    let sorceryOk :=
+      match excludeIdOverride with
+      | some sid =>
+        !g.over && !(g.stack.any (·.objectId != sid)) &&
+          g.step.isMainPhase && g.activePlayer == p && g.priority == p
+      | none => g.asSorcery? p
+    if !sorceryOk then
+      throw s!"You can cast plotted {face.name} only any time you could cast a sorcery (CR 702.170d)"
   let anyIgnoreTiming :=
     !g.castSpellsOnlyAsSorcery p &&
       match origPermOverride with
@@ -2537,6 +2556,37 @@ def lockInTargetCostReduction (g : Game) : Game :=
                           acc + (EvalExpr.evalValue g bEnv amt).toNat
                         else acc
                     | _ => acc) acc) 0
+        let nBfSpellLifeInc : Nat :=
+          if prop.activation.isSome then 0
+          else
+            g.battlefieldAndEmblems.foldl (fun acc bObj =>
+              let bCtrl := (g.controllerOf bObj).getD bObj.owner
+              if !g.stillInGame bCtrl then acc
+              else
+                let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                (g.staticAbilities bObj).foldl (fun acc sab =>
+                  match sab with
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseLife amt) =>
+                    let fromZOk :=
+                      match fromZone?, secondFromZone? with
+                      | none, none => true
+                      | some z1, none => prop.original.zone.kind == z1
+                      | none, some z2 => prop.original.zone.kind == z2
+                      | some z1, some z2 => prop.original.zone.kind == z1 || prop.original.zone.kind == z2
+                    if activeZones.contains bObj.zone.kind &&
+                        EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
+                        (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
+                        fromZOk &&
+                        nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&
+                        cond?.all (EvalExpr.evalCondition g bEnv) &&
+                        EvalExpr.evalObjectPred g bEnv (.live spell) spellPred then
+                      acc + (EvalExpr.evalValue g bEnv amt).toNat
+                    else acc
+                  | _ => acc) acc) 0
+        let g :=
+          if nBfSpellLifeInc == 0 then g
+          else g.changeProposal (.payLife (prop.payLife + nBfSpellLifeInc))
         let g :=
           if nSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
           else

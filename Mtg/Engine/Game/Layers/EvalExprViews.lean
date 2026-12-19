@@ -37,6 +37,7 @@ def ofInterpCtx (g : Game) (ctx : InterpCtx) : EvalEnv :=
     triggerSubjectId := ctx.triggerSubjectId
     triggerSubjectIds := ctx.triggerSubjectIds
     triggerSubjectSnapshot := ctx.triggerSubjectSnapshot
+    triggerAttachmentId? := ctx.triggerAttachmentId?
     triggerPlayers := ctx.triggerPlayers
     chosenX := ctx.chosenX
     eventAmount := ctx.lastKnownPower.getD (Int.ofNat ctx.chosenX)

@@ -955,6 +955,11 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .prowlCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a prowl cost (CR 702.76a): {String.intercalate ", " opts}"
+  | .plotCost cardId options =>
+    let cName := ((g.findObject? cardId).map g.name).getD "the card"
+    let opts := renderIndexed options fun (mc, life) =>
+      if life > 0 then s!"{mc.toNotation} + pay {life} life" else mc.toNotation
+    s!"choose a plot cost for {cName} (CR 702.170a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"

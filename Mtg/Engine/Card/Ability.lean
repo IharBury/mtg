@@ -164,9 +164,11 @@ inductive StaticReplacementSpec where
   | unspentManaBecomesColorless (who : PlayerFilter := .you) (color? : Option Color := none)
   /-- CR 702.34a: If this card would leave the stack, exile it instead of putting it anywhere else. -/
   | exileOnLeaveStack
-  /-- CR 614.1a: Exile `spell` (optionally with `withCounter?`) instead of putting it into its
+  /-- CR 614.1a: Exile `spell` (optionally with `withCounter?`, and becoming plotted when
+  `becomesPlotted := true`, e.g. Lilah, Undefeated Slickshot) instead of putting it into its
   owner's graveyard as it resolves (does not apply if countered or self-exiled; e.g. Goliath Daydreamer). -/
   | exileSpellOnResolve (spell : ObjectExpr) (withCounter? : Option CounterKind := none)
+      (becomesPlotted : Bool := false)
   /-- CR 614.1a: If `subject` would be put into a graveyard from anywhere, reveal it (when `reveal`)
   and shuffle it into its owner's library instead (e.g. Nexus of Fate). -/
   | shuffleIntoLibraryInsteadOfGraveyard (subject : StaticSubject := .self) (reveal : Bool := true)

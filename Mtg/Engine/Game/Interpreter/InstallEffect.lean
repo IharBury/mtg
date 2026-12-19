@@ -220,8 +220,10 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       if tm.types.contains .creature && g.isEquipment o then
         match o.attachedTo with
         | some hostId =>
-          (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
+          let preUn := g
+          let g := (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
             |>.logMsg s!"{g.name o} becomes unattached"
+          g.expireWhileAttachedEffects o.id none (cause := some cause) (preState? := some preUn)
         | none => g
       else g
     let g := g.createEffect (.layered (.objects #[o.id])
@@ -279,6 +281,24 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     (o : GameObject) (dur : EffectDuration) (srcExpr : ObjectExpr) (mods : Array CopyModification)
     (cause : EventCause) : Game :=
   let srcViews : Array ObjectView := EvalExpr.evalObjects g env srcExpr
+  let liveChoiceIds : Array ObjectId :=
+    if srcViews.size ≥ 2 then
+      srcViews.filterMap fun
+        | .live s => some s.id
+        | .lki _ => none
+    else #[]
+  if liveChoiceIds.size ≥ 2 && g.stillInGame ctx.controller then
+    let g := g.beginResolutionChoice ctx.controller
+      (.chooseObjects {
+        candidates := liveChoiceIds
+        prompt := s!"choose an object for {g.name o} to become a copy of"
+        policy := .range 1 1 false
+        defaultPick := .first 1
+        action := .resumeInterp
+      })
+      s!"{g.playerName ctx.controller} chooses an object for {g.name o} to become a copy of"
+    g.pushTopInterpCont (.onObjectsChoice (.becomeCopyOfChosen o.id dur mods cause)) ctx.controller
+  else
   let src? : Option GameObject :=
     match (srcViews[0]? : Option ObjectView) with
     | some (ObjectView.live src) => some src
@@ -926,7 +946,7 @@ termination_by p => sizeOf p
     | .spells who _ _ _ _, .alternativeFree =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g
-    | .spells who .anyObject none none _ none false false, .increaseGeneric amtExpr =>
+    | .spells who .anyObject none none _ none false false none, .increaseGeneric amtExpr =>
       let n := (EvalExpr.evalValue g env amtExpr).toNat
       if n == 0 then g
       else
@@ -1006,6 +1026,9 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     (g.findObject? sid).any (·.isOnBattlefield)
   | .whileTapped sid =>
     (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped)
+  | .whileAttached att host =>
+    (g.findObject? att).any (fun a => a.isOnBattlefield && a.attachedTo == some host) &&
+      (g.findObject? host).any (·.isOnBattlefield)
   | .whileControlledBy sid p =>
     g.stillInGame p &&
       (g.findObject? sid).any (fun o =>
@@ -1063,7 +1086,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       }
       (g.createEffect (.replacement rspec dur) (cause := some cause)).logMsg
         s!"If a card would be put into {g.playerName p}'s graveyard from anywhere, exile it instead") g
-  | .exileSpellOnResolve spellExpr withCtr? =>
+  | .exileSpellOnResolve spellExpr withCtr? becomesPlotted =>
     let objs := resolveLiveObjects g env spellExpr
     objs.foldl (fun g o =>
       let rspec : ReplacementSpec := {
@@ -1076,7 +1099,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         source := ctx.sourceId
         controller := some ctx.controller
         affectedPlayer := o.owner
-        kind := .exileSpellOnResolve o.id withCtr?
+        kind := .exileSpellOnResolve o.id withCtr? becomesPlotted
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)) g
   | .preventDamage _ none _ true _ _ _ false _ _ | .preventDamageToPlayer _ none true .. => g
@@ -1481,7 +1504,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
     else none
-  | .activateAbility .you pred .manaAbility _ _ =>
+  | .activateAbility .you pred .manaAbility _ _ _ _ =>
     if pred == .all #[.hasSubtype (.literal .mountain), .controlledBy .you] &&
         !spec.oneShot && spec.duration == .untilEndOfTurn &&
         spec.interveningIf?.isNone &&

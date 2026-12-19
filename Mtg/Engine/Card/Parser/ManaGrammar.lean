@@ -557,7 +557,9 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
 
   if lowS == "one mana of any color" || lowS == "one mana of any one color" then
     return some (.oneOf .anyColor (.const 1))
-  if lowS == "one mana of any type that land produced" || lowS == "one mana of any type that permanent produced" then
+  if lowS == "one mana of any type that land produced" || lowS == "one mana of any type that permanent produced" ||
+      lowS == "one mana of any type that artifact token produced" || lowS == "one mana of any type that token produced" ||
+      lowS == "one mana of any type that creature produced" then
     return some (.oneOf .typesProducedByTrigger (.const 1))
   if lowS == "that much mana of any one color" || lowS == "that much mana of any color" then
     return some (.oneOf .anyColor .eventAmount)

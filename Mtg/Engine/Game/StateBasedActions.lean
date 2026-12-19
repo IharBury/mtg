@@ -304,8 +304,11 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               -- turns back into an enchantment creature instead of going to its owner's graveyard.
               match o.attachedTo with
               | some hostId =>
+                let preUn := g
                 g := g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
                   (cause := .stateBased .illegalAura))
+                g := g.expireWhileAttachedEffects o.id none
+                  (cause := some (.stateBased .illegalAura)) (preState? := some preUn)
               | none =>
                 g := g.change (.object o.id (.bestowed false))
               g := g.logMsg s!"{g.name o} becomes unattached and is a creature again (CR 702.103f)"
@@ -325,8 +328,11 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
     match g.findObject? eqId with
     | some o =>
       if o.isOnBattlefield && o.attachedTo == some hostId then
+        let preUn := g
         g := g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
           (cause := .stateBased .illegalEquipmentOrFortification))
+        g := g.expireWhileAttachedEffects o.id none
+          (cause := some (.stateBased .illegalEquipmentOrFortification)) (preState? := some preUn)
         g := g.logMsg s!"{g.name o} becomes unattached (CR 704.5n)"
         changed := true
     | none => pure ()
@@ -335,8 +341,11 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
     match g.findObject? attId with
     | some o =>
       if o.isOnBattlefield && o.attachedTo == some hostId then
+        let preUn := g
         g := g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
           (cause := .stateBased .illegalCreatureAttachment))
+        g := g.expireWhileAttachedEffects o.id none
+          (cause := some (.stateBased .illegalCreatureAttachment)) (preState? := some preUn)
         g := g.logMsg s!"{g.name o} becomes unattached (CR 704.5p)"
         changed := true
     | none => pure ()

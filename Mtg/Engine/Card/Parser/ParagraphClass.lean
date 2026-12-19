@@ -349,6 +349,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`,
   -- `"<This> can be your commander."`, `"If ~ would be put into a graveyard from anywhere, ..."`)
   if isSpell then
+    let normSpellLow := pLower (replaceCardNameOutsideQuotes body c.name "this spell")
     let looksLikeSpellStatic :=
       bLow.startsWith "this spell costs " ||
       bLow.startsWith "x can't be greater than " ||
@@ -357,6 +358,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       bLow.startsWith "you can't cast this spell" ||
       bLow.startsWith "cast this spell only " ||
       bLow.startsWith "you may cast this spell as though it had flash" ||
+      normSpellLow.startsWith "this spell has flash " ||
       bLow.endsWith " can be your commander." ||
       bLow.endsWith " can be your commander" ||
       (bLow.contains "you may cast this spell without paying its mana cost") ||

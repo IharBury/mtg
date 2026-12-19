@@ -1406,6 +1406,16 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 isDiscardableCard o &&
                   (g.currentKeywords o).any (fun | .foretell _ => true | _ => false)) &&
                 g.canPayFromSources pool (ManaCost.ofGeneric 2) (g.manaSources p).toList (spend := spend)
+          let canPlot : Bool :=
+            g.asSorcery? p &&
+              let pool : ManaPool := (pl?.map Player.manaPool).getD {}
+              let spend := g.withSpendAsAnyColor p {}
+              let libTop := match pl?.bind (·.library.back?) |>.bind g.findObject? with | some t => #[t] | none => #[]
+              (handObjs ++ libTop).any fun o =>
+                (g.plotActionCosts p o).any fun (mc, lifeCost) =>
+                  (lifeCost == 0 || g.canPayLife p lifeCost) &&
+                    (!mc.includesManaPayment ||
+                      g.canPayFromSources pool mc (g.manaSources p).toList (spend := spend))
           let canCompanion : Bool :=
             g.asSorcery? p &&
               pl?.any (fun pl =>
@@ -1419,7 +1429,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   match g.unlockDoorManaCost? p o rightDoor with
                   | some mc => g.canPayUnlockDoorCostFromSources p mc
                   | none => false
-          if canSuspend || canForetell || canCompanion || canUnlockRoomDoor then true
+          if canSuspend || canForetell || canPlot || canCompanion || canUnlockRoomDoor then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
             let cmdObjs := (g.zoneObjects .command).filter (fun o => o.owner == p && !(g.baseCard o).types.isEmpty)

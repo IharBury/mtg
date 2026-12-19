@@ -988,26 +988,58 @@ def stepEachOpponentChooseDistinctToBattlefield (g : Game) (controller : PlayerI
   return g.enterBattlefieldBatch controller uniq
     (entryLog := .enters) (cause := some cause)
 
-/-- Snort / Ruin Grinder: in APNAP order, each eligible player decides whether to discard their
-hand (even if empty, Snort ruling) and draw `drawCount` cards; all YES players then discard
-simultaneously and draw `drawCount` cards, returning those YES players in `StepOutcome.players`. -/
+/-- Snort / Ruin Grinder / Step Between Worlds (`shuffleHandGraveyard := true`, ruling 10498):
+in APNAP order, each eligible player decides whether to discard their hand (or shuffle their
+hand and graveyard into their library, even if both are empty) and draw `drawCount` cards;
+all YES players then act together and draw `drawCount` cards, returning those YES players in
+`StepOutcome.players`. -/
 def stepEachMayDiscardHandAndDraw (g : Game) (drawCount : Nat)
     (remainingPlayers : Array PlayerId) (choseYes : Array PlayerId)
-    (cause : EventCause) : Game × Option StepOutcome := Id.run do
+    (cause : EventCause) (shuffleHandGraveyard : Bool := false) : Game × Option StepOutcome := Id.run do
   for i in [0:remainingPlayers.size] do
     if let some p := remainingPlayers[i]? then
       if g.stillInGame p then
         let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let prompt :=
+          if shuffleHandGraveyard then
+            s!"{g.playerName p} may shuffle their hand and graveyard into their library and draw {drawCount} cards"
+          else
+            s!"{g.playerName p} may discard their hand and draw {drawCount} cards"
         let g1 := g.beginResolutionChoice p
-          (.chooseOption (.eachMayDiscardHandAndDraw drawCount tail choseYes cause))
-          s!"{g.playerName p} may discard their hand and draw {drawCount} cards"
+          (.chooseOption (.eachMayDiscardHandAndDraw drawCount tail choseYes cause shuffleHandGraveyard))
+          prompt
         return (g1, none)
   let yesLiving := choseYes.filter g.stillInGame
   if yesLiving.isEmpty then
     return (g, some { players := #[], succeeded := false })
+  let mut g := g
+  if shuffleHandGraveyard then
+    g := g.withBatch (some cause) fun g => Id.run do
+      let mut g := g
+      for q in yesLiving do
+        if let some pl := g.findPlayer? q then
+          let moveIds := pl.hand ++ pl.graveyard
+          for cid in moveIds do
+            if (g.findObject? cid).isSome then
+              let (g', _) := g.move cid (.library q) none (verb := some .shuffleIntoLibrary)
+                (actor := some q) (cause := some cause)
+              g := g'
+          g := g.logMsg s!"{pl.name} shuffles their hand and graveyard ({moveIds.size} card(s)) into their library"
+      return g
+    for q in yesLiving do
+      if g.stillInGame q && !g.over then
+        g := g.shuffleThen q .none
+    if drawCount > 0 then
+      for q in yesLiving do
+        if g.stillInGame q && !g.over then
+          if g.pending != .none then
+            g := g.chainWork (.draw q drawCount (some cause))
+          else
+            g := g.draw q drawCount (cause := some cause)
+    return (g, some { players := yesLiving, succeeded := true })
   let pairs : Array (PlayerId × ObjectId) :=
     yesLiving.foldl (fun acc q => acc ++ (g.discardableHandIds q).map (q, ·)) #[]
-  let mut g :=
+  g :=
     if pairs.isEmpty then g
     else g.withBatch (some cause) fun g =>
       g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
@@ -1019,6 +1051,57 @@ def stepEachMayDiscardHandAndDraw (g : Game) (drawCount : Nat)
       if g.stillInGame q && !g.over then
         g := g.draw q drawCount (cause := some cause)
   return (g, some { players := yesLiving, succeeded := true })
+
+/-- Hollow Marauder (OTJ ruling 10732): in APNAP order, each still-legal target opponent with
+cards in hand secretly chooses a card in hand; once all have chosen, all chosen cards are
+discarded simultaneously, and `controller` draws a card for each still-legal target opponent
+who did not discard a card matching `pred` (including opponents with empty hands). -/
+def stepEachDiscardThenDrawIfNot (g : Game) (controller : PlayerId) (pred : ObjectPred)
+    (allTargets remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × ObjectId))
+    (cause : EventCause) : Game × Option StepOutcome := Id.run do
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let handCands := g.discardableHandIds p
+        if !handCands.isEmpty then
+          let g1 := g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := handCands
+              prompt := "choose a card in your hand to discard"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .eachDiscardThenDrawIfNot controller pred allTargets tail chosen cause
+              acceptDiscardAlias := true
+            })
+            s!"{g.playerName p} chooses a card to discard"
+          return (g1, none)
+  let (g1, (discIds, matchedPlayers)) := g.withBatchReturn (some cause) fun g => Id.run do
+    let mut g := g
+    let mut ids : Array ObjectId := #[]
+    let mut matched : Array PlayerId := #[]
+    for (p, oid) in chosen do
+      if let some cur := g.findObject? oid then
+        if cur.zone == .hand cur.owner && cur.owner == p && isDiscardableCard cur then
+          let nm := g.name cur
+          let matchesPred := EvalExpr.evalObjectPred g { controller := p } (.live cur) pred
+          let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .discard)
+            (actor := some p) (cause := some cause)
+          g := g'.logMsg s!"{g.playerName p} discards {nm}"
+          if (g.followMovedToZone? oid (· != .hand p)).isSome then
+            ids := ids.push oid
+            if matchesPred && !matched.contains p then
+              matched := matched.push p
+    return (g, (ids, matched))
+  let drawCount := (allTargets.filter fun q => g1.stillInGame q && !matchedPlayers.contains q).size
+  let g2 :=
+    if drawCount > 0 && g1.stillInGame controller && !g1.over then
+      if g1.pending != .none then
+        g1.chainWork (.draw controller drawCount (some cause))
+      else
+        g1.draw controller drawCount (cause := some cause)
+    else g1
+  return (g2, some { objects := discIds, movedCount := discIds.size, succeeded := !discIds.isEmpty })
 
 /-- Winnowing: for each living player in `remainingPlayers` who controls at least one
 permanent matching `filter`, have `chooser` pick one; once all players have been chosen for,
@@ -3261,7 +3344,15 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .eachMayDiscardHandAndDraw drawCount opponentsOnly =>
     let pids := g.apnapOrder.filter fun q =>
       g.stillInGame q && (!opponentsOnly || g.isLivingOpponentOf ctx.controller q)
-    let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount pids #[] cause
+    let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount pids #[] cause false
+    (g1, out?, #[])
+  | .eachMayShuffleHandGraveyardDraw drawCount =>
+    let pids := g.apnapOrder.filter g.stillInGame
+    let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount pids #[] cause true
+    (g1, out?, #[])
+  | .eachDiscardThenDrawIfNot targetPlayers pred =>
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env targetPlayers)
+    let (g1, out?) := g.stepEachDiscardThenDrawIfNot ctx.controller pred pids pids #[] cause
     (g1, out?, #[])
   | .chooseLinkedObject srcExpr filter =>
     match (resolveLiveObjects g env srcExpr)[0]? with

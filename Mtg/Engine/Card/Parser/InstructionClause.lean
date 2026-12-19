@@ -278,7 +278,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
              let subj :=
                if iterLow0 == "of those cards" then
                  ctx.lastActionVar?.map ObjectExpr.stepObjects |>.orElse (fun _ => ctx.lastSubject?) |>.getD .allTargets
-               else ctx.lastSubject?.getD .allTargets
+               else ctx.lastSubject?.getD (if ctx.isTrigger && ctx.slots.isEmpty then .triggerSubject else .allTargets)
              some (ForEachSpec.eachObject subj, { ctx1 with lastSubject? := some (.stepObjects v) })
            else if iterLow0 == "other opponent" || iterLow0 == "an opponent who does not (is the defending player)" ||
                iterLow0 == "opponent who does not (is the defending player)" then

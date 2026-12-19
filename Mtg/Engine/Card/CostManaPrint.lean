@@ -697,6 +697,8 @@ def isInlineKeyword : KeywordAbility → Bool
       | .hasSubtype (.literal sub) => pluralizeName sub.englishName
       | .all #[.hasType t, .controlledBy .you]
       | .hasType t => pluralizeName t.englishName.toLower
+      | .all #[.isKind .outlaw, .controlledBy .you]
+      | .isKind .outlaw => "outlaws"
       | other => ToOracle.toOracle { ctx with capitalize := false } other
     s!"affinity for {what}"
   | .equip pred cost =>
@@ -762,7 +764,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .disguise cost => formatCostKeyword "disguise" cost
     | .impending n cost => s!"impending {n}—{cost.toNotation}"
     | .sneak cost => s!"sneak {cost.toNotation}"
-    | .crew n => s!"crew {n}"
+    | .crew n false => s!"crew {n}"
+    | .crew n true => s!"crew {n}. Activate only once each turn."
     | .teamwork n => s!"teamwork {n}"
     | .beamMeUp cost => formatCostKeyword "beam me up" cost
     | .squad cost => formatCostKeyword "squad" cost
@@ -823,6 +826,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .annihilatorX amt => s!"annihilator X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
     | .prototype mc p t =>
       s!"prototype {mc} — {p}/{t}"
+    | .plot cost => formatCostKeyword "plot" cost
     | .levelUp cost => formatCostKeyword "level up" cost
     | .scavenge cost => formatCostKeyword "scavenge" cost
     | .offspring cost => formatCostKeyword "offspring" cost

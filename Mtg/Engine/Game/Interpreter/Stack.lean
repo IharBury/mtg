@@ -351,8 +351,10 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           | some o =>
             if !isDiscardableCard o then g
             else
-              (g.createEffect (.flashbackUntilEot o.id) (cause := some cause)).logMsg
-                s!"{g.name o} gains flashback until end of turn"
+              let g' := g.createEffect (.flashbackUntilEot o.id permSpec.altCost?) (cause := some cause)
+              match permSpec.altCost? with
+              | some cs => g'.logMsg s!"{g.name o} gains flashback {cs.mana} until end of turn"
+              | none => g'.logMsg s!"{g.name o} gains flashback until end of turn"
           | none => g) g
       else if permSpec.asHarmonize then
         eligible.foldl (fun g id =>

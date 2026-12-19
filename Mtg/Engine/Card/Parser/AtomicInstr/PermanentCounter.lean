@@ -40,6 +40,18 @@ open Mtg.Engine.OracleNorm
         (ValueExpr.playerMetric .cardsDiscardedThisTurn .you, ctx1)
       else if eLow == "card in your hand" || eLow == "cards in your hand" then
         (ValueExpr.playerMetric .handSize .you, ctx1)
+      else if eLow == "spell you've cast this turn other than the first" ||
+          eLow == "spell you cast this turn other than the first" ||
+          eLow == "spells you've cast this turn other than the first" then
+        (.binary .max (.const 0) (.binary .sub (.playerMetric .spellsCastThisTurn .you) (.const 1)), ctx1)
+      else if eLow.endsWith " that entered the battlefield under your control this turn" ||
+          eLow.endsWith " that entered under your control this turn" then
+        let v0 := (parseValueWithCtx ctx1 ("the number of " ++ eachStr)).getD (.const 1)
+        let v :=
+          if ctx1.isTrigger && !ctx1.isSelfTrigger then
+            ({ onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p } : ExprTransform).mapValueExpr v0
+          else v0
+        (v, ctx1)
       else
         match splitFirstUnquotedCI? eachStr " counter on " with
         | some (kPart, srcPart) =>
@@ -65,7 +77,10 @@ open Mtg.Engine.OracleNorm
                       | p => p } : ExprTransform).mapObjectPred np.filter.pred
                 else np.filter.pred
               (ValueExpr.aggregate .count .one (.inZones np.filter.zones pred), ctx1)
-            else ((parseValueWithCtx ctx1 eachStr).getD (.const 1), ctx1)
+            else
+              let v := (parseValueWithCtx ctx1 ("the number of " ++ eachStr)).orElse
+                (fun _ => parseValueWithCtx ctx1 eachStr) |>.getD (.const 1)
+              (v, ctx1)
     (if baseCnt == .const 1 then mult else .binary .mul baseCnt mult, cMult)
 
 @[noinline] private def parsePutCounterSpecWithCtx? (ctx : DiscourseCtx) (ctrPart0 : String) :
@@ -74,7 +89,16 @@ open Mtg.Engine.OracleNorm
     (dropPrefixCI? ctrPart0 "an additional ").map ("a " ++ ·)
     |>.orElse (fun _ => (dropPrefixCI? ctrPart0 "additional ").map ("a " ++ ·))
     |>.getD (ctrPart0.replace " additional " " ")
-  (parseCounterSpec? ctrPart).orElse fun _ => Id.run do
+  let rebindTurnCount (k : CounterKind) (v0 : ValueExpr) : CounterKind × ValueExpr :=
+    let v :=
+      if ctx.isTrigger && !ctx.isSelfTrigger then
+        match v0 with
+        | .countTurnEvents .. =>
+          ({ onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p } : ExprTransform).mapValueExpr v0
+        | _ => v0
+      else v0
+    (k, v)
+  ((parseCounterSpec? ctrPart).map fun (k, v) => rebindTurnCount k v).orElse fun _ => Id.run do
     let cNoWord := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ""
     if cNoWord.isEmpty then return none
     let cws := splitWordsRaw cNoWord
@@ -88,7 +112,14 @@ open Mtg.Engine.OracleNorm
             let cntLow := lower (cleanClause cntStr)
             if cntLow == "that number of" && ctx.isTrigger && !ctx.isSelfTrigger then
               return some (k, .counterCount none .triggerSubject)
-            if let some v := parseValueWithCtx ctx cntStr then
+            if let some v0 := parseValueWithCtx ctx cntStr then
+              let v :=
+                if ctx.isTrigger && !ctx.isSelfTrigger then
+                  match v0 with
+                  | .countTurnEvents .. =>
+                    ({ onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p } : ExprTransform).mapValueExpr v0
+                  | _ => v0
+                else v0
               return some (k, v)
     return none
 
@@ -330,7 +361,7 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
           else none
       let lastSubj' :=
         match obj with
-        | .this | .target _ | .attachedHost => some obj
+        | .this | .target _ | .attachedHost | .inZones _ _ => some obj
         | _ => ctxOut.lastSubject?
       return some (.permanent (.modifyCounters (.put kind finalCnt isUpToCtr) obj ch?), true, { ctxOut with lastCounterKind? := some kind, lastSubject? := lastSubj' })
   if let some srcRaw := dropPrefixCI? ctrPart0 "counters matching " then

@@ -351,14 +351,20 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
           | _ => false) ||
         (match ab with
-         | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) (.alternativeCost cs true) =>
+         | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) (.alternativeCost cs true) =>
            let origZk := card?.map (·.zone.kind)
+           let fromZOk :=
+             match fromZone?, secondFromZone? with
+             | none, none => true
+             | some z1, none => origZk == some z1
+             | none, some z2 => origZk == some z2
+             | some z1, some z2 => origZk == some z1 || origZk == some z2
            activeZones.contains o.zone.kind &&
              EvalExpr.matchesPlayerFilter g env casterFilter p &&
              (!duringYourTurnOnly || (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
              (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
              notFrom?.all (fun zk => origZk != some zk) &&
-             fromZone?.all (fun zk => origZk == some zk) &&
+             fromZOk &&
              cond?.all (EvalExpr.evalCondition g env) &&
              EvalExpr.evalObjectPred g env spellView spellPred &&
              nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
@@ -571,13 +577,19 @@ def spellFlashAltCostOnly? (g : Game) (p : PlayerId) (card : GameObject) (face :
           let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
           (g.staticAbilities o).findSome? fun ab =>
             match ab with
-            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) (.alternativeCost cs true) =>
+            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) (.alternativeCost cs true) =>
+              let fromZOk :=
+                match fromZone?, secondFromZone? with
+                | none, none => true
+                | some z1, none => card.zone.kind == z1
+                | none, some z2 => card.zone.kind == z2
+                | some z1, some z2 => card.zone.kind == z1 || card.zone.kind == z2
               if activeZones.contains o.zone.kind &&
                   EvalExpr.matchesPlayerFilter g env casterFilter p &&
                   (!duringYourTurnOnly || (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
                   (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
                   notFrom?.all (fun zk => card.zone.kind != zk) &&
-                  fromZone?.all (fun zk => card.zone.kind == zk) &&
+                  fromZOk &&
                   cond?.all (EvalExpr.evalCondition g env) &&
                   EvalExpr.evalObjectPred g env spellView spellPred &&
                   nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
@@ -792,16 +804,30 @@ def selectPlayPermission? (g : Game) (p : PlayerId) (o : GameObject)
           (card? := some o)
           (requirePriority := opts.requirePriority))
     let forcedSorcery := g.castSpellsOnlyAsSorcery p
+    let sorceryTimingOk : Bool :=
+      match opts.excludeStackId with
+      | some sid =>
+        !g.over && !(g.stack.any (·.objectId != sid)) &&
+          g.step.isMainPhase && g.activePlayer == p && (!opts.requirePriority || g.priority == p)
+      | none =>
+        if !opts.requirePriority then
+          !g.over && !(g.stack.any (·.objectId != o.id)) &&
+            g.step.isMainPhase && g.activePlayer == p
+        else if opts.ignorePending then
+          !g.over && g.stack.isEmpty &&
+            g.step.isMainPhase && g.activePlayer == p && g.priority == p
+        else g.asSorcery? p
+    let permTimingOk (pm : PlayPermission) : Bool :=
+      if pm.sorcerySpeedOnly then sorceryTimingOk
+      else (!forcedSorcery && pm.ignoreTiming) || baseTimingOk
     let p3 :=
       match opts.timingMode with
       | .none => p2
       | .preferLegal =>
-        if baseTimingOk || forcedSorcery then p2
-        else
-          let ign := p2.filter (·.ignoreTiming)
-          if ign.isEmpty then p2 else ign
+        let legal := p2.filter permTimingOk
+        if !legal.isEmpty then legal else p2
       | .requireLegal =>
-        p2.filter (fun pm => (!forcedSorcery && pm.ignoreTiming) || baseTimingOk)
+        p2.filter permTimingOk
     let p4 :=
       if opts.strictPaidImprovement then
         p3.filter fun pm =>
@@ -1891,10 +1917,9 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       !(g.staticGrantedFlashbackCosts p o bc).isEmpty ||
       bc.adventure.any (fun adv => !(g.staticGrantedFlashbackCosts p o adv.toCardDef).isEmpty) ||
       bc.omenFace.any (fun om => !(g.staticGrantedFlashbackCosts p o om.toCardDef).isEmpty) ||
-      (g.flashbackUntilEot o &&
-        (!bc.manaCost.symbols.isEmpty ||
-          bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty) ||
-          bc.omenFace.any (fun om => !om.manaCost.symbols.isEmpty)))
+      !(g.grantedFlashbackCosts o bc).isEmpty ||
+        bc.adventure.any (fun adv => !(g.grantedFlashbackCosts o adv.toCardDef).isEmpty) ||
+        bc.omenFace.any (fun om => !(g.grantedFlashbackCosts o om.toCardDef).isEmpty)
   let hasPlayableHarmonize :=
     kwFace.harmonizeCosts.any (fun cs => !cs.items.isEmpty) ||
       (g.harmonizeUntilEot o &&

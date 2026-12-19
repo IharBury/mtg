@@ -61,6 +61,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
             match d with
             | .whileSourceOnBattlefield src
             | .whileTapped src
+            | .whileAttached src _
             | .untilSourceLeaves src
             | .whileSourceHasCounter src _
             | .whileInZone src _ => out.contains src
@@ -82,16 +83,19 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
         match e with
         | .gameRule (.commandEmblem _) (.whileSourceOnBattlefield src)
         | .gameRule (.commandEmblem _) (.whileTapped src)
+        | .gameRule (.commandEmblem _) (.whileAttached src _)
         | .gameRule (.commandEmblem _) (.untilSourceLeaves src)
         | .gameRule (.commandEmblem _) (.whileSourceHasCounter src _)
         | .gameRule (.commandEmblem _) (.whileInZone src _)
         | .layered _ (.control _) (.whileSourceOnBattlefield src)
         | .layered _ (.control _) (.whileTapped src)
+        | .layered _ (.control _) (.whileAttached src _)
         | .layered _ (.control _) (.untilSourceLeaves src)
         | .layered _ (.control _) (.whileSourceHasCounter src _)
         | .layered _ (.control _) (.whileInZone src _)
         | .layered _ (.copy _) (.whileSourceOnBattlefield src)
         | .layered _ (.copy _) (.whileTapped src)
+        | .layered _ (.copy _) (.whileAttached src _)
         | .layered _ (.copy _) (.untilSourceLeaves src)
         | .layered _ (.copy _) (.whileSourceHasCounter src _)
         | .layered _ (.copy _) (.whileInZone src _) =>
@@ -141,18 +145,21 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
               match e with
               | .gameRule (.commandEmblem _) (.whileSourceOnBattlefield src)
               | .gameRule (.commandEmblem _) (.whileTapped src)
+              | .gameRule (.commandEmblem _) (.whileAttached src _)
               | .gameRule (.commandEmblem _) (.untilSourceLeaves src)
               | .gameRule (.commandEmblem _) (.whileSourceHasCounter src _)
               | .gameRule (.commandEmblem _) (.whileInZone src _)
               | .gameRule (.commandEmblem _) (.whileControlledBy src _)
               | .layered _ (.control _) (.whileSourceOnBattlefield src)
               | .layered _ (.control _) (.whileTapped src)
+              | .layered _ (.control _) (.whileAttached src _)
               | .layered _ (.control _) (.untilSourceLeaves src)
               | .layered _ (.control _) (.whileSourceHasCounter src _)
               | .layered _ (.control _) (.whileInZone src _)
               | .layered _ (.control _) (.whileControlledBy src _)
               | .layered _ (.copy _) (.whileSourceOnBattlefield src)
               | .layered _ (.copy _) (.whileTapped src)
+              | .layered _ (.copy _) (.whileAttached src _)
               | .layered _ (.copy _) (.untilSourceLeaves src)
               | .layered _ (.copy _) (.whileSourceHasCounter src _)
               | .layered _ (.copy _) (.whileInZone src _)
@@ -192,6 +199,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
         match e with
         | .layered _ (.control _) (.whileSourceOnBattlefield src)
         | .layered _ (.control _) (.whileTapped src)
+        | .layered _ (.control _) (.whileAttached src _)
         | .layered _ (.control _) (.untilSourceLeaves src)
         | .layered _ (.control _) (.whileSourceHasCounter src _) =>
           if cmdInitSeeds.contains src then some eid else none
@@ -216,6 +224,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
         match e with
         | .layered _ (.copy _) (.whileSourceOnBattlefield src)
         | .layered _ (.copy _) (.whileTapped src)
+        | .layered _ (.copy _) (.whileAttached src _)
         | .layered _ (.copy _) (.untilSourceLeaves src)
         | .layered _ (.copy _) (.whileSourceHasCounter src _) =>
           if cmdInitSeeds.contains src then some eid else none
@@ -282,7 +291,7 @@ def effectExpiresWithLeavingObj (g : Game) (oid : ObjectId) (z : Zone)
   effectObject? e == some oid ||
     (match e.duration with
      | .whileInZone did dz => did == oid && (z == dz || !(g.findObject? did).any (·.zone == dz))
-     | .whileSourceOnBattlefield s | .whileTapped s | .untilSourceLeaves s | .whileSourceHasCounter s _ =>
+     | .whileSourceOnBattlefield s | .whileTapped s | .whileAttached s _ | .untilSourceLeaves s | .whileSourceHasCounter s _ =>
        z == .command && s == oid
      | .whileControlledBy s _ =>
        (z == .command || z == .stack) && s == oid
@@ -1201,7 +1210,7 @@ def expireLeavingObjectEffectsWithLogsWith (g : Game) (hooks : MovementHooks) (o
   let matchesWhileSrc (d : EffectDuration) : Bool :=
     includeWhileSource && old.zone == .battlefield &&
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
       | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         src == old.id
       | _ => false

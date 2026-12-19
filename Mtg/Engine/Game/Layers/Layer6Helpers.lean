@@ -511,7 +511,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .demonstrate => zk == .stack
     | .cycling _ _ | .reinforce _ _ | .transmute _ | .ninjutsu _ => zk == .hand
     | .commanderNinjutsu _ => zk == .hand || zk == .command
-    | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
+    | .suspend _ _ | .foretell _ | .plot _ => zk == .hand || zk == .exile || zk == .library
     | .miracle _ => zk == .hand || zk == .stack
     | .flashback _ | .harmonize _ | .escape _ | .mayhem _ | .beamMeUp _
     | .simple (.mechanic .retrace) | .simple (.mechanic .aftermath)
@@ -558,7 +558,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
         match tgt with
         | .thisSpell => isCastableZoneKind zk
         | .spells _ _ _ _ activeZones .. => activeZones.contains zk
-        | .abilities .. | .unlockDoors .. => false
+        | .abilities .. | .unlockDoors .. | .plotFromHand _ => false
       | .ruleModifying _ rule =>
         rule.flatten.any fun
           | .play (.mayPlayFrom (fromZone := z) (pred := pred) (secondZone? := z2?)

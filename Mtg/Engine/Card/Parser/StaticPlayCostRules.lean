@@ -225,6 +225,14 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
           if let (some tgtExpr, some k) := (tgtExpr?, firstGenericBraceNat? amtPart) then
             let cm := if isMore then CostModification.increaseGeneric (.const (Int.ofNat k)) else .reduceGeneric (.const (Int.ofNat k))
             return some (some #[.costModifier none (.spells caster (.targets (.object tgtExpr))) cm])
+        else if let some lifeRest := dropPrefixCI? costPart "an additional " then
+          if let some amtStr := dropSuffixCI? lifeRest " life to cast" then
+            let objNorm := cleanClause (replaceCardNameOutsideQuotes objPart cardName "this permanent")
+            let tgtExpr? : Option ObjectExpr :=
+              if isSelfObjectPhrase objNorm then some .this
+              else (parseNounPhrase objNorm).map (·.filter.toExpr)
+            if let (some tgtExpr, some v) := (tgtExpr?, parseValueExpr amtStr) then
+              return some (some #[.costModifier none (.spells caster (.targets (.object tgtExpr))) (.increaseLife v)])
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
     let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then
@@ -275,6 +283,10 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
     if let some amtStr := dropSuffixCI? rest " less" then
       if let some k := firstGenericBraceNat? amtStr then
         return some (some #[.costModifier none (.unlockDoors .you) (.reduceGeneric (.const (Int.ofNat k)))])
+  if let some rest := sl.dropPrefixLow? "plotting cards from your hand costs " then
+    if let some amtStr := dropSuffixCI? rest " less" then
+      if let some k := firstGenericBraceNat? amtStr then
+        return some (some #[.costModifier none (.plotFromHand .you) (.reduceGeneric (.const (Int.ofNat k)))])
   if selfLow.contains "from anywhere other than your hand cost" then
     let some k := firstGenericBraceNat? cleaned | return some none
     return some (some #[StaticAbility.costReductionNotFromHand k])
@@ -402,6 +414,34 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     if let some condStr := dropSuffixCI? ifRest ", you may cast this spell as though it had flash" then
       if let some cond := parseStaticCondition? condStr cardName then
         return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]
+  if let some condStr := (sl.dropPrefixLow? "this spell has flash as long as ").orElse
+      (fun _ => (sl.dropPrefixLow? "this spell has flash if ").orElse
+        (fun _ => (sl.dropPrefixLow? "this permanent has flash as long as ").orElse
+          (fun _ => sl.dropPrefixLow? "this permanent has flash if "))) then
+    if let some cond := parseStaticCondition? condStr cardName then
+      return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]
+  if selfLow == "the top card of your library has plot. the plot cost is equal to its mana cost" then
+    return some #[.ruleModifying none (.play (.grantPlotTopOfLibrary .you))]
+  if let some plotRest := sl.dropPrefixLow? "you may plot " then
+    if let some (cardPart, zPart) := splitFirstCI? plotRest " from " then
+      let z? : Option ZoneKind :=
+        match lower (cleanClause zPart) with
+        | "the top of your library" | "top of your library" => some .library
+        | "your graveyard" => some .graveyard
+        | "exile" => some .exile
+        | "your hand" => some .hand
+        | _ => none
+      let pred? : Option ObjectPred :=
+        let cl := lower (cleanClause cardPart)
+        if cl == "cards" || cl == "a card" then some .anyObject
+        else if cl == "nonland cards" || cl == "a nonland card" then some (.not (.hasType .land))
+        else (parseNounPhrase cardPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let (some z, some pred) := (z?, pred?) then
+        return some #[.ruleModifying none (.play (.mayPlotFrom .you z pred))]
   if let some rest := sl.dropPrefixLow? "as long as there are " then
     if let some (numStr, tail) :=
         splitFirstCI? rest " or more cards in your graveyard, you may cast the exiled card" then

@@ -115,7 +115,7 @@ private theorem recordEventFlags_sets (ix : StateIndex) (e : GameEvent) :
         | permission _ perm _ =>
           cases perm with
           | playFromExile _ _ => exact ⟨bot, bot, bot, bot, fun _ => rfl, bot, bot⟩
-          | flashback _ => exact ⟨bot, bot, bot, bot, bot, fun _ => rfl, bot⟩
+          | flashback _ _ => exact ⟨bot, bot, bot, bot, bot, fun _ => rfl, bot⟩
           | harmonize _ => exact ⟨bot, bot, bot, bot, bot, bot, fun _ => rfl⟩
           | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
         | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩

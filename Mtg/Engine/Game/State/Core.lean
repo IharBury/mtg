@@ -20,6 +20,12 @@ structure QueuedMainExtraCombat where
   untapAllControlled : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
+/-- One extra phase queued after the current phase in LIFO order (CR 500.8, e.g. Obeka + extra combat). -/
+inductive ExtraAfterPhaseKind where
+  | combat
+  | upkeepOnlyBeginning
+deriving DecidableEq, Inhabited, BEq
+
 /-- Core game state shared between `Game` and `ProposalCheckpoint` so
 CR 734.1 checkpoints capture and restore authoritative state without field
 duplication or manual marshaling. -/
@@ -138,6 +144,11 @@ structure CoreGameState where
   extraCombatUntapAllControlled : Bool := false
   /-- Extra steps queued after the current step in LIFO order (CR 500.9, e.g. Paradox Haze). -/
   pendingExtraSteps : Array Step := #[]
+  /-- Extra phases queued after the current combat phase in LIFO order (CR 500.8, e.g. Obeka + extra combat). -/
+  pendingAfterPhaseStack : Array ExtraAfterPhaseKind := #[]
+  /-- True while executing an upkeep-only additional beginning phase (CR 500.8, Obeka),
+  so its upkeep step ends the beginning phase directly without entering a draw step. -/
+  inUpkeepOnlyBeginningPhase : Bool := false
 deriving Inhabited, BEq
 
 /-- Pre-proposal game checkpoint for CR 734.1 reversal, paired with the length
@@ -1018,6 +1029,9 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
     (g.players[p.idx]?).any (fun pl => !pl.lost && !pl.leftTheGame && pl.counterCount k > 0)
   | .whilePlayerIsMonarch p =>
     (g.players[p.idx]?).any (fun pl => !pl.lost && !pl.leftTheGame && pl.isMonarch)
+  | .whileAttached att host =>
+    (g.findObject? att).any (fun o => o.isOnBattlefield && o.attachedTo == some host) &&
+      (g.findObject? host).any (·.isOnBattlefield)
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
   | _ => true

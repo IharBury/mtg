@@ -42,7 +42,7 @@ private def replayInLibraryObjs (objs : Array GameObject) (cid : ObjectId) : Boo
 private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
   | .layered (.objects #[id]) _ _ => some id
   | .permission _ (.playFromExile id _) _
-  | .permission _ (.flashback id) _
+  | .permission _ (.flashback id _) _
   | .permission _ (.harmonize id) _
   | .permission _ (.colorlessGrant id _) _ => some id
   | .gameRule (.cantUntap id _) _
@@ -80,6 +80,7 @@ private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
          | .whileInZone wid _
          | .whileSourceOnBattlefield wid
          | .whileTapped wid
+         | .whileAttached wid _
          | .untilSourceLeaves wid
          | .whileSourceHasCounter wid _
          | .whileControlledBy wid _ => wid == origId
@@ -657,6 +658,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .unpaired a b => .unpaired (ro a) (ro b)
       | .exploited exp sac c => .exploited (remapProposalEventObj ro exp) (remapProposalEventObj ro sac) c
       | .protectorChanged b prot? => .protectorChanged (remapProposalEventObj ro b) prot?
+      | .becamePlotted eo actor => .becamePlotted (remapProposalEventObj ro eo) actor
     (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
   | .damage de =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause

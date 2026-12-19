@@ -427,6 +427,14 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                   steps := steps.push (none, .optional .you (some cost0) putI .noop maxTimes)
                   idx := idx + 3
                 }
+    -- `Jace Reawakened` / `Kellan Joins Up`: `"You may exile <X> from your hand. If you do, it becomes plotted."`
+    if fLow == "it becomes plotted" || fLow == "that card becomes plotted" then
+      if let some (.moveZone obj .exile .exile mods, _, ctx1) := parseSingleClause qp ctx mayBody then
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .optional .you none (.moveZone obj .exile .exile { mods with becomesPlotted := true }) .noop maxTimes)
+          idx := idx + 2
+        }
     -- `"You may look at the top X cards of your library... If you do, put one of those cards ..."` (`Cream of the Crop`)
     if (mbLow.startsWith "look at " || mbLow.startsWith "reveal ") && fLow.startsWith "put " then
       let fakeSents : Array String := #[mayBody, followStr] ++ sents.extract (idx + 2) sents.size
@@ -810,7 +818,11 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
                   } then
                     if effE.targets.slots.isEmpty then
                       return some { ctx := ctx1, steps := steps.push (none, .ifCond cond tInstr effE.body), idx := idx + 3 }
-              if let some (eInstr, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+              if let some (eInstr0, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+                let eInstr :=
+                  match tInstr, eInstr0 with
+                  | .life (.lose _ v), .life (.lose who .eventAmount) => .life (.lose who v)
+                  | _, other => other
                 return some { ctx := ctx2, steps := steps.push (none, .ifCond cond tInstr eInstr), idx := idx + 2 }
   let nextIsOtherwise := sents[idx + 1]?.any fun nxt => (lower (cleanClause nxt)).startsWith "otherwise, "
   if !sl.startsWithLow "if " && !sl.startsWithLow "at the beginning of " && !sl.low.contains " on it if it's " &&
@@ -891,7 +903,11 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
                   | some (ei, ctx2, cons) =>
                     eInstr := ei; ctxOut := ctx2; consumed := cons
                   | none =>
-                    if let some (ei, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+                    if let some (ei0, _, ctx2) := parseSingleClause qp ctx1 elseStr then
+                      let ei :=
+                        match tInstr, ei0 with
+                        | .life (.lose _ v), .life (.lose who .eventAmount) => .life (.lose who v)
+                        | _, other => other
                       eInstr := ei; ctxOut := ctx2; consumed := 2
             let (v?, ctxA) := if bT then let (v, c) := ctxOut.allocVar; (some v, c) else (none, ctxOut)
             let ifInstr : Instruction :=

@@ -198,10 +198,12 @@ theorem patternCouldMatchMask_afterlife (m : BatchEventMask) (n : Nat) :
 private def maskAddZoneSpecAf (m : BatchEventMask) : ZoneEvent → BatchEventMask
   | .created obj _ =>
     if obj.zone == .battlefield && !obj.phasedOut then
-      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
+      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true,
+               hasAttach := m.hasAttach || obj.attachedTo.isSome }
     else m
-  | .moved before _ fromZ toZ verb _ _ _ _ =>
+  | .moved before after fromZ toZ verb _ _ _ _ =>
     let isEnter := fromZ != .battlefield && toZ == .battlefield
+    let isAttach := isEnter && !after.phasedOut && after.attachedTo.isSome
     let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
     let isSac := isLeave && verb == .sacrifice
     let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
@@ -212,6 +214,7 @@ private def maskAddZoneSpecAf (m : BatchEventMask) : ZoneEvent → BatchEventMas
       hasZoneMove := true
       hasZoneEnter := m.hasZoneEnter || isEnter
       hasZoneLeave := m.hasZoneLeave || isLeave
+      hasAttach := m.hasAttach || isAttach
       hasSacrifice := m.hasSacrifice || isSac
       hasDraw := m.hasDraw || isDraw
       hasDiscard := m.hasDiscard || isDisc
@@ -233,7 +236,9 @@ private def maskAddPermanentSpecAf (m : BatchEventMask) : PermanentEvent → Bat
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
-  | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
+  | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
+  | .attached _ _ none => { m with hasAttach := true }
+  | .becamePlotted .. => { m with hasPlotted := true }
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
@@ -324,10 +329,7 @@ def isZoneLeaveRulesEvent : RulesEvent → Prop
 private theorem maskAddPermanentSpecAf_preserves_hasZoneLeave (m : BatchEventMask)
     (p : PermanentEvent) : (maskAddPermanentSpecAf m p).hasZoneLeave = m.hasZoneLeave := by
   cases p with
-  | attached _ _ prev =>
-    cases prev with
-    | none => rfl
-    | some _ => dsimp only [maskAddPermanentSpecAf]; split <;> rfl
+  | attached _ _ prev => cases prev <;> rfl
   | _ => rfl
 
 private theorem maskAddPlayerSpecAf_preserves_hasZoneLeave (m : BatchEventMask)

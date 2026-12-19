@@ -964,7 +964,7 @@ namespace Game
   let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.flashback]))
   let g :=
     if prop.hadFlashbackPerm then
-      g.createEffect (.flashbackUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
+      g.createEffect (.flashbackUntilEot prop.spellId (some cs)) (cause := some (.gameRule .spellCast))
     else g
   let spell' := (g.findObject? prop.spellId).getD spell
   let fbBehold? := cs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
@@ -1785,6 +1785,15 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionSurgeCost g p options answer
   | .prowlCost options =>
     answerChooseOptionProwlCost g p options answer
+  | .plotCost cardId options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose a plot cost (CR 702.170a)"
+      | some (mc, lc) => (g.change (.pending .none)).completePlotCard p cardId mc lc
+    | .decline =>
+      .ok ((g.change (.pending .none)).logMsg s!"{g.playerName p} declines to plot")
+    | _ => .error "Choose a plot cost (mode) or decline"
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>
@@ -1962,20 +1971,25 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           g.finishSearchAfterPlace p none (.battlefield tapped) after shufflesLibrary #[] (some cause) (some libOwner)
       .ok g.finishResolutionChoice
     | _ => .error "Choose hand (0) or battlefield (1)"
-  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause =>
+  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause shuffleGy =>
     let chosenYes? : Option Bool :=
       match answer with
       | .accept | .mode 0 => some true
       | .decline | .mode 1 => some false
       | _ => none
     match chosenYes? with
-    | none => .error "Choose whether to discard your hand (accept/mode 0, or decline/mode 1)"
+    | none =>
+      if shuffleGy then
+        .error "Choose whether to shuffle your hand and graveyard into your library (accept/mode 0, or decline/mode 1)"
+      else
+        .error "Choose whether to discard your hand (accept/mode 0, or decline/mode 1)"
     | some yes =>
+      let actDesc := if shuffleGy then "shuffle their hand and graveyard into their library" else "discard their hand"
       let g := g.logMsg
-        (if yes then s!"{g.playerName p} chooses to discard their hand"
-         else s!"{g.playerName p} declines to discard their hand")
+        (if yes then s!"{g.playerName p} chooses to {actDesc}"
+         else s!"{g.playerName p} declines to {actDesc}")
       let choseYes' := if yes then choseYes.push p else choseYes
-      let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount rem choseYes' cause
+      let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount rem choseYes' cause shuffleGy
       let g2 := match out? with
         | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
         | none => g1

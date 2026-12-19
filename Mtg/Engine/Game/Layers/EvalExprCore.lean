@@ -971,6 +971,11 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     | .lki eo => (eo.copiable.orElse (fun _ => eo.printed)).any hasSacC
   | .familiar =>
     (viewTypes st v).contains .creature && (viewSubtypes st v).any (fun s => s.englishName == "Familiar")
+  | .outlaw =>
+    -- CR 700.12a / CR 612.2: Outlaws are Assassins, Mercenaries, Pirates, Rogues, and Warlocks.
+    let subs := viewSubtypes st v
+    subs.any fun s =>
+      s == .assassin || s == .mercenary || s == .pirate || s == .rogue || s == .warlock
   | .ofChosenCardType =>
     match (sourceViewWith? ops g env).bind viewChosenCardType? with
     | some ct => (viewTypes st v).contains ct
@@ -1571,6 +1576,13 @@ first-time when evaluated right after the triggering counter placement). -/
   | .target slot => resolveRefViewsWith ops g env (.target slot)
   | .attachedHost => resolveRefViewsWith ops g env .attachedHost
   | .triggerSubject => resolveRefViewsWith ops g env .triggerSubject
+  | .triggerAttachment =>
+    match env.triggerAttachmentId? with
+    | some aid =>
+      match resolveObjectView? g env aid with
+      | some v => #[v]
+      | none => #[]
+    | none => #[]
   | .stepObjects v => resolveRefViewsWith ops g env (.stepVar v)
   | .allTargets =>
     dedupViews (env.targetSlots.foldl (fun acc slot =>
@@ -1894,25 +1906,26 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
 @[noinline] private def evalManaSpentViews (st : Game) (env : EvalEnv)
     (views : Array ObjectView) (objsExpr : ObjectExpr) (distinctColors : Bool)
     (fromArtifactOnly : Bool := false) : Int :=
-  let oid? :=
-    (views[0]?.bind ObjectView.id?).orElse fun _ =>
-      match objsExpr with
-      | .triggerSubject => env.triggerSubjectId
-      | .this => env.sourceId
-      | _ => none
-  match oid? with
-  | some oid =>
-    let units0 := manaUnitsSpentOn st.events oid
-    let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
-    if distinctColors then
-      let cols := units.foldl (fun acc u =>
-        match u.mana with
-        | .colored c => pushUnique acc c
-        | .colorless => acc) #[]
-      Int.ofNat cols.size
+  let oids0 := views.filterMap ObjectView.id?
+  let oids : Array ObjectId :=
+    if !oids0.isEmpty then oids0
     else
-      Int.ofNat units.size
-  | none => 0
+      match objsExpr with
+      | .triggerSubject =>
+        if !env.triggerSubjectIds.isEmpty then env.triggerSubjectIds
+        else match env.triggerSubjectId with | some oid => #[oid] | none => #[]
+      | .this => match env.sourceId with | some oid => #[oid] | none => #[]
+      | _ => #[]
+  let units0 := oids.foldl (fun acc oid => acc ++ manaUnitsSpentOn st.events oid) #[]
+  let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+  if distinctColors then
+    let cols := units.foldl (fun acc u =>
+      match u.mana with
+      | .colored c => pushUnique acc c
+      | .colorless => acc) #[]
+    Int.ofNat cols.size
+  else
+    Int.ofNat units.size
 
 @[noinline] private def evalCastCountViews (st : Game) (env : EvalEnv)
     (views : Array ObjectView) (objsExpr : ObjectExpr) (kind : CastCountKind) : Int :=
@@ -2384,6 +2397,31 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             match e.change, e.cause? with
             | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
               eo.id.any crewerIds.contains && (forObj == oid || crewAbilityIds.contains forObj)
+            | _, _ => false) lo hi
+    | .saddledThisTurn mountExpr =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let mountIds := (evalObjectsFuel ops g env mountExpr fuel).filterMap ObjectView.id?
+        if mountIds.isEmpty then false
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let saddleAbilityIds : Array ObjectId := Id.run do
+            let mut acc : Array ObjectId := #[]
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
+                  if srcSnap.id.any mountIds.contains then
+                    acc := pushUnique acc aid
+                | _ => pure ()
+            return acc
+          GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+            match e.change, e.cause? with
+            | .rules (.permanent (.tapped eo _)), some (.costPayment .saddle _ (some forObj)) =>
+              eo.id == some oid && (mountIds.contains forObj || saddleAbilityIds.contains forObj)
             | _, _ => false) lo hi
     | other => evalObjectHistoryPredLeaf ops env st v other
 

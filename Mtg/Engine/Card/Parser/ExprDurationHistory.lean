@@ -158,19 +158,28 @@ open Mtg.Engine.OracleNorm
     return some (wrap .any (.castSpell .anyObject none (warpedOnly := true)))
 
   if let some (whoStr, npStr0) := bSl.splitFirstLow? " cast " false then
-    let (npStr, notFromZ?) : String × Option ZoneKind :=
+    let (npStr, notFromZ?, fromZ?) : String × Option ZoneKind × Option ZoneKind :=
       match (dropSuffixCI? npStr0 " from anywhere other than your hand").orElse
           (fun _ => dropSuffixCI? npStr0 " from anywhere other than their hand") with
-      | some pre => (pre, some .hand)
-      | none => (npStr0, none)
+      | some pre => (pre, some .hand, none)
+      | none =>
+        match (dropSuffixCI? npStr0 " from your hand").orElse
+            (fun _ => dropSuffixCI? npStr0 " from their hand") with
+        | some pre => (pre, none, some .hand)
+        | none => (npStr0, none, none)
     match parsePlayerFilter? whoStr, parseNounPhrase npStr with
     | some pf, some np =>
       let sp := match np.filter.pred with
         | .isKind .spell => .anyObject
         | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
         | other => other
-      return some (wrap pf (.castSpell sp notFromZ?))
+      return some (wrap pf (.castSpell sp notFromZ? false fromZ?))
     | _, _ => pure ()
+
+  if let some whoStr := (bSl.dropSuffixLow? " committed a crime").orElse
+      (fun _ => (bSl.dropSuffixLow? " commit a crime").orElse (fun _ => bSl.dropSuffixLow? " commits a crime")) then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf .committedCrime)
 
   if let some (whoStr, npStr0) := bSl.splitFirstLow? " played " false then
     let (npStr, notFromZ?) : String × Option ZoneKind :=
@@ -389,6 +398,22 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
       return (parseObjectExpr? objStr).map DurationExpr.whileTapped
     if let some objStr := rSl.dropSuffixLow? " remains exiled" then
       return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .exile)
+    if let some (attStr, hostStr) := (rSl.splitFirstLow? " remains attached to " false).orElse
+        (fun _ => rSl.splitFirstLow? " is attached to " false) then
+      let att? : Option ObjectExpr :=
+        if isSelfObjectPhrase attStr then some .this
+        else if let some a := parseSimpleObjectExpr? attStr then some a
+        else
+          let al := lower (cleanClause attStr)
+          if al == "that aura" || al == "that equipment" || al == "that attachment" then some .triggerAttachment
+          else parseObjectExpr? attStr
+      let host? : Option ObjectExpr :=
+        let hl := lower (cleanClause hostStr)
+        if hl == "it" || hl == "that creature" || hl == "that permanent" || hl == "that object" then some .triggerSubject
+        else parseObjectExpr? hostStr
+      match att?, host? with
+      | some att, some host => return some (.whileAttached att host)
+      | _, _ => pure ()
     if let some (objStr, zStr) := rSl.splitLastLow? " remains in " false then
       match parseObjectExpr? objStr, parseZoneKind? zStr with
       | some obj, some z => return some (.whileInZone obj z)

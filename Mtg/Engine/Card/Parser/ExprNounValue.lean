@@ -77,6 +77,9 @@ open Mtg.Engine.OracleNorm
   else if low == "crewed it this turn" || low == "crewed this vehicle this turn" ||
       low == "crewed this permanent this turn" then
     some (.history (.crewedThisTurn .this))
+  else if low == "saddled it this turn" || low == "saddled this creature this turn" ||
+      low == "saddled this mount this turn" || low == "saddled this permanent this turn" then
+    some (.history (.saddledThisTurn .this))
   else if low == "'s attacking alone" || low == "is attacking alone" then
     some (.combatRole .attackingAlone)
   else if low == "'s attacking one of your opponents" || low == "is attacking one of your opponents" ||
@@ -718,6 +721,21 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
         | other => other
       if cleanPred == .anyObject then .spellsCastThisTurn .you
       else .filter (.spellsCastThisTurn .you) cleanPred
+  else if sl.low == "spells they've cast this turn" || sl.low == "spells they cast this turn" ||
+      sl.low == "spells that player has cast this turn" || sl.low == "spells that player cast this turn" then
+    some (.spellsCastThisTurn .thatPlayer)
+  else if let some pre := ((sl.dropSuffixLow? " spells they've cast this turn").orElse
+      (fun _ => (sl.dropSuffixLow? " spells they cast this turn").orElse
+      (fun _ => (sl.dropSuffixLow? " spells that player has cast this turn").orElse
+      (fun _ => sl.dropSuffixLow? " spells that player cast this turn")))).filter
+        (fun p => !(lower p).endsWith " and") then
+    (parseNounPhrase (pre ++ " spells")).map fun np =>
+      let cleanPred := match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+      if cleanPred == .anyObject then .spellsCastThisTurn .thatPlayer
+      else .filter (.spellsCastThisTurn .thatPlayer) cleanPred
   else if let some preAtt := (sl.dropSuffixLow? " that was attached to it").orElse
       (fun _ => sl.dropSuffixLow? " that were attached to it") then
     (parseNounPhrase preAtt).map fun np =>

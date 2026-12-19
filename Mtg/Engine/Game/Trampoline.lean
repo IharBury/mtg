@@ -618,5 +618,35 @@ def finishWardAndDrain (g : Game) : Game :=
   let g := g.afterWardResolved
   g.runUntilIdleOrPrompt 0
 
+/-- Complete plotting `id` as `p` by paying `(manaCost, lifeCost)` and exiling `id` face up as a
+plotted card (CR 702.170a / 116.2k). Shared by `Game.plotCard` and `OptionChoiceKind.plotCost`. -/
+def completePlotCard (g : Game) (p : PlayerId) (id : ObjectId)
+    (manaCost : ManaCost) (lifeCost : Nat) : Except String Game := do
+  let some o := g.findObject? id | throw "no such object"
+  let bc := g.baseCard o
+  let some pl := g.findPlayer? p | throw "no such player"
+  if lifeCost > 0 && !g.canPayLife p lifeCost then
+    throw s!"{pl.name} cannot pay {lifeCost} life to plot {bc.name}"
+  let cause := EventCause.specialAction .plot p
+  let mut g := g
+  if manaCost.includesManaPayment then
+    let spend := g.withSpendAsAnyColor p {}
+    let some (_, spentUnits) := pl.manaPool.payUnits? manaCost spend
+      | throw s!"{pl.name} cannot pay {manaCost} to plot {bc.name}; add mana first"
+    g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+      (forObject := some id) (cause := some cause))
+  if lifeCost > 0 then
+    g ← g.payLifeCost p lifeCost (forObject := some id) (cause := some cause)
+  let g'' := g.withBatch (some cause) fun g =>
+    let (g', newId) := g.move id .exile none
+      (verb := some .exile) (actor := some p) (faceDown? := some false) (cause := some cause)
+    match g'.findObject? newId with
+    | some newObj =>
+      g'.record (GameEvent.becamePlotted g.turnNumber (g'.snapshot newObj)
+        (actor := some p) (cause := cause))
+    | none => g'
+  return (g''.change (.consecutivePasses 0)).logMsg
+    s!"{pl.name} plots {bc.name} (CR 702.170a)"
+
 end Game
 end Mtg.Engine

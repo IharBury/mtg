@@ -1036,8 +1036,12 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             return some #[.replacement none (.modifyCountersPut np.filter k? none 0 2 true)]
           | _, _ => pure ()
       let isYouWould := preLow.startsWith "you would put one or more"
-      if isYouWould && afterLow.contains "twice that many" then
-        if let some (scopeStr, _) := splitFirstCI? afterOn ", put twice that many" then
+      if isYouWould && (afterLow.contains "twice that many" || afterLow.contains "that many plus one") then
+        let isPlusOne := afterLow.contains "that many plus one"
+        let splitRes? :=
+          if isPlusOne then splitFirstCI? afterOn ", put that many plus one"
+          else splitFirstCI? afterOn ", put twice that many"
+        if let some (scopeStr, _) := splitRes? then
           let kindStr := ((dropPrefixCI? preOn "you would put one or more ").orElse fun _ =>
             dropPrefixCI? preOn "you would put one or more") |>.getD "" |>.trimAscii.copy
           let kOpt? : Option (Option CounterKind) :=
@@ -1047,12 +1051,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
               match CounterKind.ofPrefix kWords with
               | some (k, consumed) => if consumed == kWords.length then some (some k) else none
               | none => none
+          let (addAmt, multAmt) : Nat × Nat := if isPlusOne then (1, 1) else (0, 2)
           if lower (cleanClause scopeStr) == "a permanent or player" || lower (cleanClause scopeStr) == "a permanent or a player" then
             if let some k? := kOpt? then
-              return some #[.replacement none (.modifyCountersPut { zones := .battlefield, pred := .anyObject } k? (some .you) 0 2 (includePlayers := true))]
+              return some #[.replacement none (.modifyCountersPut { zones := .battlefield, pred := .anyObject } k? (some .you) addAmt multAmt (includePlayers := true))]
           match parseNounPhrase scopeStr, kOpt? with
           | some np, some k? =>
-            return some #[.replacement none (.modifyCountersPut np.filter k? (some .you) 0 2)]
+            return some #[.replacement none (.modifyCountersPut np.filter k? (some .you) addAmt multAmt)]
           | _, _ => pure ()
     if let some (prePut, afterPut) := splitFirstCI? rest " would be put on " then
       let preLow := lower prePut
@@ -1354,6 +1359,19 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
             if let some (cntVal0, some kind) := parseFlexCounterCount? trimmed then
               let cntVal := match whereX?, cntVal0 with | some wv, .chosenX => wv | _, v => v
               return some #[.replacement (some cond) (.entersWithCounters .self kind cntVal false)]
+            -- Dust Animus: `"If <cond>, this creature enters with two +1/+1 counters and a lifelink counter on it."`
+            if trimmed.contains " and " then
+              let segs := (trimmed.splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+              let mut specs : Array StaticReplacementSpec := #[]
+              let mut ok : Bool := decide (segs.length >= 2)
+              for seg in segs do
+                match parseFlexCounterCount? seg with
+                | some (v0, some k) =>
+                  let v := match whereX?, v0 with | some wv, .chosenX => wv | _, x => x
+                  specs := specs.push (.entersWithCounters .self k v false)
+                | _ => ok := false
+              if ok then
+                return some #[.replacement (some cond) (.all specs)]
   if let some (head, afterEsc) := sl.splitFirstLow? " escapes with " false then
     if isSelfObjectPhrase head then
       let trimmed := (dropSuffixCI? afterEsc " on it").getD afterEsc
@@ -1400,6 +1418,24 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
             if consumed == kWords.length then
               return some (pushExtra (wrapWithCond kind v))
           | _, _ => pure ()
+      -- Sheriff of Safe Passage: `"enters with a +1/+1 counter on it plus an additional +1/+1 counter on it for each other creature you control"`
+      if let some (part1, part2) := splitFirstCI? afterWith0 " on it plus " then
+        if let some (addCtrPart, eachStr) := splitFirstCI? part2 " on it for each " then
+          let addNorm := (dropPrefixCI? addCtrPart "an additional ").map ("a " ++ ·)
+            |>.orElse (fun _ =>
+              match splitFirstCI? addCtrPart " additional " with
+              | some (nStr, rest) => some (nStr ++ " " ++ rest)
+              | none => none)
+            |>.getD addCtrPart
+          let val? := (parseValueExpr ("for each " ++ eachStr)).orElse
+            (fun _ => (parseValueExpr ("the number of " ++ eachStr)).orElse
+              (fun _ => parseValueExpr eachStr))
+          match parseFlexCounterCount? part1, parseFlexCounterCount? addNorm, val? with
+          | some (v1, some k1), some (v2, some k2), some eachV =>
+            if k1 == k2 then
+              let term2 := if v2 == .const 1 then eachV else .binary .mul v2 eachV
+              return some (pushExtra (wrapWithCond k1 (.binary .add v1 term2)))
+          | _, _, _ => pure ()
       let (afterWith, whereX?) : String × Option ValueExpr :=
         match splitFirstCI? afterWith0 ", where x is " with
         | some (a, b) => (a, parseValueExpr b)

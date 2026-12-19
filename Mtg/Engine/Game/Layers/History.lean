@@ -652,6 +652,30 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
   | .whileTapped src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
       g.objectTappedAt src evIdx
+  | .whileAttached att host =>
+    (g.objectZoneAndPhasedOutAt? att evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
+      (g.objectZoneAndPhasedOutAt? host evIdx).any (fun (z, ph) => z == .battlefield && !ph) &&
+      (let bound := min evIdx g.events.size
+       Id.run do
+         let mut curAtt : Option ObjectId := none
+         for h : i in [0:bound] do
+           let ch := (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change
+           match ch with
+           | .rules (.permanent (.attached eo hId _)) =>
+             if eo.id == some att then curAtt := some hId
+           | .rules (.permanent (.unattached eo _)) =>
+             if eo.id == some att then curAtt := none
+           | .rules (.zone (.moved before after _ toZ ..)) =>
+             if before.id == some att && after.id != some att then curAtt := none
+             if after.id == some att then curAtt := if toZ == .battlefield then after.attachedTo else none
+           | .rules (.zone (.created eo _)) =>
+             if eo.id == some att then curAtt := if eo.zone == .battlefield then eo.attachedTo else none
+           | .rules (.zone (.ceasedToExist eo)) =>
+             if eo.id == some att then curAtt := none
+           | .engine (.materializeObject obj _ _) =>
+             if obj.id == att then curAtt := if obj.zone == .battlefield then obj.attachedTo else none
+           | _ => pure ()
+         return curAtt == some host)
   | .untilSourceLeaves src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, _) => z == .battlefield)
   | .untilControllersNextUntap oid =>
@@ -703,6 +727,27 @@ across `[startIdx, endIdx)` in `g.events`. -/
           if before.id == some src then return false
         | .engine (.materializeObject obj _ _) =>
           if obj.id == src && (obj.zone != .battlefield || obj.status.phasedOut || !obj.status.tapped) then
+            return false
+        | _ => pure ()
+      return true
+  | .whileAttached att host =>
+    Id.run do
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+        | .rules (.permanent (.unattached eo _)) =>
+          if eo.id == some att then return false
+        | .rules (.permanent (.attached eo hId _)) =>
+          if eo.id == some att && hId != host then return false
+        | .rules (.permanent (.phasedOut eo _)) =>
+          if eo.id == some att || eo.id == some host then return false
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some att || eo.id == some host then return false
+        | .rules (.zone (.moved before ..)) =>
+          if before.id == some att || before.id == some host then return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == att && (obj.zone != .battlefield || obj.status.phasedOut || obj.attachedTo != some host) then
+            return false
+          if obj.id == host && (obj.zone != .battlefield || obj.status.phasedOut) then
             return false
         | _ => pure ()
       return true

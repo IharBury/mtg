@@ -110,16 +110,53 @@ def preparedCopyOf? (g : Game) (srcId : ObjectId) : Option GameObject :=
 def flashbackUntilEot (g : Game) (o : GameObject) : Bool :=
   let hasAny := g.activeEffects.any fun (_, s) =>
     match s with
-    | .permission _ (.flashback _) _ => true
+    | .permission _ (.flashback _ _) _ => true
     | _ => false
   if !hasAny then false
   else
     let originId := GameEvent.castOriginIdOf g.events o.id
     g.activeEffects.any fun (_, s) =>
       match s with
-      | .permission _ (.flashback id) d =>
+      | .permission _ (.flashback id _) d =>
         g.durationActive d && (id == o.id || id == originId)
       | _ => false
+
+/-- Flashback `CostSpec`s granted to `o` (`face`) by active `PlayPermissionSpec.flashback`
+continuous effects (CR 702.34a / 611.2a). An explicit `some cs` grants `cs` (e.g. *Archmage's
+Newt* saddled flashback `{0}`, payable even if `face` has no mana cost); `none` grants
+`face.manaCost` when payable (CR 118.6). Also recovers origin-zone grants when `o` is on the stack. -/
+def grantedFlashbackCosts (g : Game) (o : GameObject) (face : CardDef) : Array CostSpec := Id.run do
+  let pushCost (out : Array CostSpec) (cost? : Option CostSpec) : Array CostSpec :=
+    match cost? with
+    | some cs => if !cs.items.isEmpty && !out.contains cs then out.push cs else out
+    | none =>
+      if !face.manaCost.symbols.isEmpty then
+        let permCs := CostSpec.ofMana face.manaCost
+        if !out.contains permCs then out.push permCs else out
+      else out
+  let mut out : Array CostSpec := #[]
+  let originId := GameEvent.castOriginIdOf g.events o.id
+  for (_, s) in g.activeEffects do
+    match s with
+    | .permission _ (.flashback id cost?) d =>
+      if g.durationActive d && (id == o.id || id == originId) then
+        out := pushCost out cost?
+    | _ => pure ()
+  if out.isEmpty && (g.stateIndex.indexedEventsSize != g.events.size || g.stateIndex.hasFlashbackPerm) then
+    if originId != o.id || (g.findObject? o.id).isNone then
+      let expiredOtherwise (eid : EffectId) : Bool :=
+        g.events.any fun x =>
+          match x.change, x.cause? with
+          | .rules (.continuousEffect (.expired ..)), some (.gameRule .leavingZone) => false
+          | .rules (.continuousEffect (.expired xid _)), _ => xid == eid
+          | _, _ => false
+      for e in g.events do
+        match e.change with
+        | .rules (.continuousEffect (.created eid (.permission _ (.flashback id cost?) d))) =>
+          if (id == originId || id == o.id) && g.durationActive d && !expiredOtherwise eid then
+            out := pushCost out cost?
+        | _ => pure ()
+  return out
 
 /-- Whether `o` (or the graveyard card it was cast from, CR 400.7) has a flashback
 permission whose duration is still active (CR 611.2a / 702.34a). Once the card moves
@@ -142,7 +179,7 @@ def hasFlashbackPermission (g : Game) (o : GameObject) : Bool :=
           | _, _ => false
       g.events.any fun e =>
         match e.change with
-        | .rules (.continuousEffect (.created eid (.permission _ (.flashback id) d))) =>
+        | .rules (.continuousEffect (.created eid (.permission _ (.flashback id _) d))) =>
           (id == originId || id == o.id) && g.durationActive d && !expiredOtherwise eid
         | _ => false
 
@@ -160,7 +197,7 @@ def castViaFlashback (g : Game) (o : GameObject) : Bool :=
       (o.zone == .stack &&
         g.activeEffects.any fun (_, s) =>
           match s with
-          | .permission _ (.flashback id) d => id == o.id && g.durationActive d
+          | .permission _ (.flashback id _) d => id == o.id && g.durationActive d
           | _ => false))
 
 /-- CR 702.127a: True when `o` is a non-copy spell with Aftermath that was cast
@@ -448,13 +485,13 @@ def controlUntilSourceLeaves (g : Game) (o : GameObject) : Option ObjectId :=
     match s with
     | .layered (.objects ids) (.control _) d =>
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
       | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         if g.durationActive d && ids.contains o.id then some src else acc
       | _ => acc
     | .layered _ (.control _) d =>
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
       | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         if g.durationActive d && applied.contains eid then some src else acc
       | _ => acc
@@ -500,7 +537,7 @@ def copyUntilSourceLeaves (g : Game) (o : GameObject) : Option ObjectId :=
       match s with
       | .layered (.objects #[id]) (.copy _) d =>
         match d with
-        | .untilSourceLeaves src | .whileSourceOnBattlefield src | .whileTapped src
+        | .untilSourceLeaves src | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _
         | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
           if id == o.id && g.durationActive d then some src else acc
         | _ => acc

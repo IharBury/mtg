@@ -74,7 +74,8 @@ Bloomburrow Commander (BLC) live in `Mtg.Engine.Catalog.BloomburrowCommander`.
 Cards from Magic: The Gathering—Assassin's Creed (ACR) live in
 `Mtg.Engine.Catalog.AssassinsCreed`. Cards from Modern Horizons 3 Commander (M3C)
 live in `Mtg.Engine.Catalog.ModernHorizons3Commander`. Cards from Modern Horizons
-3 (MH3) live in `Mtg.Engine.Catalog.ModernHorizons3`.
+3 (MH3) live in `Mtg.Engine.Catalog.ModernHorizons3`. Cards from Outlaws of
+Thunder Junction (OTJ) live in `Mtg.Engine.Catalog.OutlawsOfThunderJunction`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

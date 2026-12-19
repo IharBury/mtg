@@ -253,6 +253,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           grantorId? := spec.grantorId?
           triggerCauseId := spec.triggerCauseId
           triggerCauseIds := spec.triggerCauseIds
+          triggerCauseAttachmentId? := spec.triggerCauseAttachmentId?
           triggerCauseController := spec.triggerCauseController
           triggerCausePlayers := spec.triggerCausePlayers
           triggerCausePower := spec.triggerCausePower
@@ -266,6 +267,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           delayedTrigger := spec.delayedTrigger
           delayedStepEnv := spec.delayedStepEnv
           triggerLkiObjects := spec.triggerLkiObjects
+          triggerAttachmentId? := spec.triggerCauseAttachmentId?
           lastKnownPower := spec.lastKnownPower
           lastKnownToughness := spec.lastKnownToughness }
       let g := g.putObject fresh

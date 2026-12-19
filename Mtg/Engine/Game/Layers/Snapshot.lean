@@ -184,6 +184,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     adventurerCard := o.adventurerCard
     chosenX := o.chosenX
     castTimeMaxPower := o.castTimeMaxPower
+    castTimeControlledSubtypes := o.castTimeControlledSubtypes
     retainsPrintedAbilities := some l6.retainsBase
     prowessCount := if o.isOnBattlefield || o.isLkiSnapshot then l6.prowessCount else 0
     ironFistTapGrants := l6.ironFistCount

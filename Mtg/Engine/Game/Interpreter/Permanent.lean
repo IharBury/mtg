@@ -1216,7 +1216,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         | none => (g, #[])
         | some soleHost =>
           if legalHosts.size == 1 then
-            (g.attachSourceTo att soleHost, #[])
+            (g.attachSourceToWithExpiry att soleHost, #[])
           else if !g.stillInGame chooser then (g, #[])
           else
             let hostIds := legalHosts.map (·.id)
@@ -1261,7 +1261,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         (atts.foldl (fun g att =>
           match g.findObject? att.id, g.findObject? host.id with
           | some liveAtt, some liveHost =>
-            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
+            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceToWithExpiry liveAtt liveHost else g
           | _, _ => g) g, #[])
 
 /-- CR 701.42a–c / 713: Exile `src` and `partner`; if both arrive in exile and are
@@ -1408,8 +1408,10 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (live.foldl (fun g o =>
       match o.attachedTo with
       | some hostId =>
-        (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
+        let preUn := g
+        let g := (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
           |>.logMsg s!"{g.name o} becomes unattached"
+        g.expireWhileAttachedEffects o.id none (cause := some cause) (preState? := some preUn)
       | none =>
         match o.attachedToPlayer with
         | some hostP =>
@@ -2305,7 +2307,7 @@ theorem execPermanent_train (g : Game) (ctx : InterpCtx) (objExpr : ObjectExpr) 
 /-- CR 701.3a–b / CR 301.5c / CR 702.182a: Executing `PermanentOp.attach .this (.stepObjects v) true`
 resolves the bound step-object pool and `.this` to live phased-in battlefield permanents
 (`isOnBattlefield`), filters the host pool by `Game.canAttachSourceTo att ·`, attaches immediately
-via `Game.attachSourceTo` when exactly one legal host exists, prompts the Equipment's controller
+via `Game.attachSourceToWithExpiry` when exactly one legal host exists, prompts the Equipment's controller
 (or `ctx.controller` for non-Equipment) via `Pending.chooseObjects` + `.attachObjectToChosen att.id`
 when multiple legal hosts exist and the chooser is still in the game, and safely no-ops otherwise. -/
 theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) (v : VarId) :
@@ -2327,7 +2329,7 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
           | none => (g, none, #[])
           | some soleHost =>
             if legalHosts.size == 1 then
-              (g.attachSourceTo att soleHost, none, #[])
+              (g.attachSourceToWithExpiry att soleHost, none, #[])
             else if !g.stillInGame chooser then (g, none, #[])
             else
               let hostIds := legalHosts.map (·.id)
@@ -2361,7 +2363,7 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
           | none => (g, #[])
           | some soleHost =>
             if legalHosts.size == 1 then
-              (g.attachSourceTo att soleHost, #[])
+              (g.attachSourceToWithExpiry att soleHost, #[])
             else if !g.stillInGame chooser then (g, #[])
             else
               let hostIds := legalHosts.map (·.id)

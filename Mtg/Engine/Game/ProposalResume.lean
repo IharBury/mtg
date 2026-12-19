@@ -2751,7 +2751,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       else g
     let g :=
       if spec.hadFlashbackPerm && spec.isFlashbackCast then
-        g.createEffect (.flashbackUntilEot newId) (cause := some (.gameRule .spellCast))
+        g.createEffect (.flashbackUntilEot newId spec.flashbackCostSpec?) (cause := some (.gameRule .spellCast))
       else g
     let g :=
       if spec.hadHarmonizePerm && spec.isHarmonizeCast then

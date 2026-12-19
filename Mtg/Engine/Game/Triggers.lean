@@ -126,7 +126,8 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (isReflexive : Bool := false)
     (sourceTransformCount? : Option Nat := none)
     (grantorId? : Option ObjectId := none)
-    (causedByAttack : Bool := false) : Game :=
+    (causedByAttack : Bool := false)
+    (causeAttachmentId? : Option ObjectId := none) : Game :=
   if !g.stillInGame controller then g
   else
     let srcIdOpt : Option ObjectId :=
@@ -178,6 +179,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       lastKnownToughness := lastKnownToughness
       triggerCauseId := (cause.map (·.id)).orElse (fun _ => causeId)
       triggerCauseIds := causeIds
+      triggerCauseAttachmentId? := causeAttachmentId?
       triggerCauseController := causeController.orElse (fun _ => cause.bind g.controllerOf)
       triggerCausePlayers := causePlayers
       triggerCausePower := cause.bind (fun c =>
@@ -327,7 +329,8 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (isReflexive : Bool := false)
     (sourceTransformCount? : Option Nat := none)
     (grantorId? : Option ObjectId := none)
-    (causedByAttack : Bool := false) : Game :=
+    (causedByAttack : Bool := false)
+    (causeAttachmentId? : Option ObjectId := none) : Game :=
   let srcMonX? : Option Nat :=
     (if source.id == noSourceSentinelId then none else g.monstrosityXOf? source.id).orElse
       (fun _ => source.status.monstrosityX)
@@ -355,6 +358,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
       (sourceTransformCount? := sourceTransformCount?)
       (grantorId? := grantorId?)
       (causedByAttack := causedByAttack)
+      (causeAttachmentId? := causeAttachmentId?)
 
 /-- Put `ab` on the stack for `pattern`, using that pattern's label and CR 603.3d check. -/
 def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
@@ -373,7 +377,8 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (isReflexive : Bool := false)
     (sourceTransformCount? : Option Nat := none)
     (grantorId? : Option ObjectId := none)
-    (causedByAttack : Bool := false) : Game :=
+    (causedByAttack : Bool := false)
+    (causeAttachmentId? : Option ObjectId := none) : Game :=
   if !g.stillInGame controller then g
   else
     let label :=
@@ -393,6 +398,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (sourceTransformCount? := sourceTransformCount?)
         (grantorId? := grantorId?)
         (causedByAttack := causedByAttack)
+        (causeAttachmentId? := causeAttachmentId?)
     else
       g.putTriggeredAbilityOnStack controller source ab label
         lastKnownPower lastKnownToughness (cause := cause) (causeId := causeId)
@@ -407,6 +413,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (sourceTransformCount? := sourceTransformCount?)
         (grantorId? := grantorId?)
         (causedByAttack := causedByAttack)
+        (causeAttachmentId? := causeAttachmentId?)
 
 /-- Add `n` lore counters via `putCountersCore`, including Doc Samson's
 +1 replacement (CR 614.1a / MSH 517), emitting a single `n'`-counter `.lore`
@@ -603,6 +610,7 @@ def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
     w.controller == wt.controller && w.source.id == wt.source.id &&
       w.ability == wt.ability && w.pattern == wt.pattern &&
       w.causeId == wt.causeId && w.causeIds == wt.causeIds &&
+      w.causeAttachmentId? == wt.causeAttachmentId? &&
       w.causeController == wt.causeController &&
       w.causePlayers == wt.causePlayers &&
       w.delayedTrigger == wt.delayedTrigger &&
@@ -636,6 +644,7 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
       (sourceTransformCount? := wt.sourceTransformCount?)
       (grantorId? := wt.grantorId?)
       (causedByAttack := wt.causedByAttack)
+      (causeAttachmentId? := wt.causeAttachmentId?)
   if wt.checked then (put g).promptTriggerTargetsIfNeeded
   else
     if wt.ability.onceEachTurn && g.loggedTriggeredThisTurn wt.source.id wt.ability then g

@@ -368,12 +368,13 @@ namespace PrintOracle
   | .exileOnLeaveStack =>
     if isStatic then "If this spell would leave the stack, exile it instead of putting it anywhere else."
     else "if this spell would leave the stack, exile it instead"
-  | .exileSpellOnResolve sp wc? =>
+  | .exileSpellOnResolve sp wc? becomesPlotted =>
     let spS := printObjRef ctx targets sp anaphor0
     let ctrS := match wc? with
       | some k => s!" with {k.countersPhrase 1} on it"
       | none => ""
-    fin s!"exile {spS}{ctrS} instead of putting it into its owner's graveyard as it resolves"
+    let plotS := if becomesPlotted then ". If you do, it becomes plotted" else ""
+    fin s!"exile {spS}{ctrS} instead of putting it into its owner's graveyard as it resolves{plotS}"
   | .shuffleIntoLibraryInsteadOfGraveyard subj rev =>
     let subjS := if subj == .self then ctx.selfRef else printReplSubject ctx targets anaphor0 subj
     let revS := if rev then s!"reveal {subjS} and " else ""
@@ -744,6 +745,8 @@ namespace PrintOracle
         fin s!"if one or more {kS}counters would be put on {onTargetS}, put {timesPhrase mult} that many{eachS}{onItS} instead"
     else if k?.isNone && add == 1 && mult == 1 then
       fin s!"if one or more counters would be put on {onTargetS}, that many plus one of each of those kinds of counters are put on it instead"
+    else if bp? == some .you && add == 1 && mult == 1 && !includePlayers then
+      fin s!"if you would put one or more {kS}counters on {onTargetS}, put that many plus one {kS}counters on it instead"
     else
       let addS := if add == 1 then "one" else englishNumber add
       fin s!"if one or more {kS}counters would be put on {onTargetS}, that many plus {addS} {kS}counters are put on it instead"
@@ -1423,6 +1426,12 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
   | .lose who amt =>
     let lifePhrase :=
       match amt with
+      | .binary .divCeil (.playerMetric .life w2) (.const 2) =>
+        let poss := if who == PlayerExpr.you then "your" else "their"
+        if w2 == who then s!"half {poss} life, rounded up" else s!"life equal to {printVal ctx amt}"
+      | .binary .divFloor (.playerMetric .life w2) (.const 2) =>
+        let poss := if who == PlayerExpr.you then "your" else "their"
+        if w2 == who then s!"half {poss} life, rounded down" else s!"life equal to {printVal ctx amt}"
       | .stepMetric .lifeChanged _ => "that much life"
       | .const _ | .chosenX | .eventAmount | .counterCount _ _ => s!"{printVal ctx amt} life"
       | _ => s!"life equal to {printVal ctx amt}"
@@ -1967,6 +1976,17 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     let poss := if who == .you then "your" else "their"
     let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
     applyCap ctx s!"{whoPfx}{revVerb} a card from {poss} hand or the top card of {poss} library. If you reveal {indefinite pS} {pS} card this way, put it onto the battlefield"
+  | .eachMayShuffleHandGraveyardDraw drawCount =>
+    let cardW := if drawCount == 1 then "a card" else s!"{englishNumber drawCount} cards"
+    applyCap ctx s!"each player may shuffle their hand and graveyard into their library. Each player who does draws {cardW}"
+  | .eachDiscardThenDrawIfNot who qualifyingPred =>
+    let whoS := printPlayerRef ctx targets who anaphor0
+    let predS := toOracleStr qualifyingPred { ctx with plural := false, capitalize := false }
+    let cardS :=
+      if predS.contains "card" then s!"{indefinite predS} {predS}"
+      else if predS.startsWith "with " then s!"a card {predS}"
+      else s!"{indefinite predS} {predS} card"
+    applyCap ctx s!"{whoS} each discard a card. For each of those opponents who didn't discard {cardS}, draw a card"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2006,8 +2026,20 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     let phName := ph.englishName
     let phSuf := if phName.endsWith "phase" then "" else " phase"
     applyCap ctx s!"{if afterCur then "after this phase, " else ""}there is an additional {phName}{phSuf}"
-  | .extraStep st afterCur =>
-    applyCap ctx s!"{if afterCur then "after this step, " else ""}there is an additional {st.englishName}"
+  | .extraStep st afterCur count afterPhase =>
+    if afterPhase then
+      let cntS := match printCountInt count with
+        | some 1 => "an additional"
+        | some n => s!"{englishNumber n} additional"
+        | none =>
+          if count == ValueExpr.eventAmount then "that many additional"
+          else s!"{printVal ctx count} additional"
+      let stepWord :=
+        if count == ValueExpr.const 1 then st.englishName
+        else s!"{st.englishName}s"
+      applyCap ctx s!"you get {cntS} {stepWord} after this phase"
+    else
+      applyCap ctx s!"{if afterCur then "after this step, " else ""}there is an additional {st.englishName}"
   | .endPhase ph =>
     applyCap ctx s!"end the {ph.englishName}"
   | .endTurn =>
@@ -3424,6 +3456,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | .eachPlayer pf sim =>
       let whoS := toOracleStr pf { ctx with capitalize := false }
       if sim then s!"for each {whoS} simultaneously" else s!"for each {whoS}"
+    | .eachObject .triggerSubject => "for each of them"
     | .eachObject o => s!"for each {printObjRef { ctx with plural := false } targets o anaphor0}"
     | .chosenObjects ch o cnt =>
       let whoS := printPlayerRef ctx targets ch anaphor0
@@ -3500,6 +3533,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     else applyCap ctx s!"{pref}, {bodyS}"
   | .repeatTimes (.counterCount (some k) obj), _ =>
     applyCap ctx s!"for each {k.oracleName} counter on {printObjRef ctx targets obj anaphor0}, {bodyS}"
+  | .repeatTimes (.binary .add .chosenX (.const 1)), _ =>
+    applyCap ctx s!"{bodyS}. Repeat this process X more times"
   | .repeatTimes (.const n), _ =>
     if n >= 2 then
       let more := n.toNat - 1
