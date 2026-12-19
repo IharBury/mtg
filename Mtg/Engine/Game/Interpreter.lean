@@ -179,6 +179,7 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
     (effectiveSkipped : Array Nat) : InterpCtx :=
   let trigSubj? := g.resolvingAbilityObject?.bind (·.triggerCauseId)
   let trigSubjs := (g.resolvingAbilityObject?.map (·.triggerCauseIds)).getD #[]
+  let trigAtt? := g.resolvingAbilityObject?.bind (·.triggerCauseAttachmentId?)
   let trigCtrl? := g.resolvingAbilityObject?.bind (·.triggerCauseController)
   let trigCausePlayers := (g.resolvingAbilityObject?.map (·.triggerCausePlayers)).getD #[]
   let trigSubjCtrl? :=
@@ -205,6 +206,7 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
     triggerSubjectId := trigSubj?
     triggerSubjectIds := trigSubjs
     triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
+    triggerAttachmentId? := trigAtt?
     triggerPlayers := trigPlayers
     chosenX := resolvedX
     castFromGraveyard

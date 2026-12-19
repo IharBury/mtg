@@ -255,6 +255,13 @@ inductive TriggerPattern where
   | phasesOut (subject : ObjectPred)
   /-- An attachment becomes unattached (CR 603.10c). -/
   | becomesUnattached (attachment : ObjectPred) (fromHost : ObjectPred := .anyObject)
+  /-- An attachment becomes attached to a matching permanent (CR 701.3 / 303.4, e.g. Assimilation Aegis,
+  Eriette, the Beguiler). When `hostMvLeAttachmentMv := true`, requires the host permanent's mana value
+  to be less than or equal to the attachment's mana value. -/
+  | becomesAttached (attachment : ObjectPred) (toHost : ObjectPred := .anyObject)
+      (hostMvLeAttachmentMv : Bool := false)
+  /-- A matching card becomes plotted (CR 702.170b, e.g. Aloe Alchemist, Longhorn Sharpshooter). -/
+  | becomesPlotted (subject : ObjectPred := .sameAs .this)
   /-- A player loses control of a permanent (CR 603.10d), optionally restricting to `newController?` gaining control. -/
   | controlLost (subject : ObjectPred) (formerController : PlayerFilter := .you)
       (newController? : Option PlayerFilter := none)
@@ -300,8 +307,10 @@ inductive TriggerPattern where
   (CR 509.3d / 702.25a Flanking). Triggers once per matching blocking creature with
   `triggerSubject` bound to that blocking creature. -/
   | becomesBlockedBy (attacker : ObjectPred) (blocker : ObjectPred)
-  /-- A matching permanent gains a designation (e.g. `"When this Class becomes level 2"`, CR 717.2a). -/
+  /-- A matching permanent gains a designation (e.g. `"When this Class becomes level 2"`, CR 717.2a;
+  `"becomes saddled for the first time each turn"`, Stubborn Burrowfiend). -/
   | becomesDesignation (subject : ObjectPred) (tag : PermanentDesignationTag)
+      (firstTimeEachTurn : Bool := false)
   /-- A matching creature saddles a Mount or crews a Vehicle (CR 702.171 / 702.122,
   e.g. Canyon Vaulter, Reckless Velocitaur). Binds `triggerSubject` to the Mount or Vehicle. -/
   | saddlesOrCrews (crewMember : ObjectPred) (targetPred : ObjectPred := .any #[.hasSubtype (.literal .mount), .hasSubtype (.literal .vehicle)])
@@ -316,11 +325,12 @@ inductive TriggerPattern where
   When `actor?` is `some who`, restricts to a player matching `who` turning it face up
   (e.g. Growing Dread: `"Whenever you turn a permanent face up"`). -/
   | turnedFaceUp (subject : ObjectPred) (actor? : Option PlayerFilter := none)
-  /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
+  /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). When `equalToToughness := true`
+  (Taii Wakeen, Perfect Shot), requires damage dealt to that creature in this event to equal its toughness. -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
       (duringYourTurn : Bool := false) (exactAmount? : Option Nat := none)
-      (minAmount? : Option Nat := none)
+      (minAmount? : Option Nat := none) (equalToToughness : Bool := false)
   /-- A player gains life (CR 119). -/
   | gainLife (who : PlayerFilter)
   /-- A player loses life (CR 119). When `duringTheirTurnOnly`, restricts to life lost during that
@@ -341,6 +351,7 @@ inductive TriggerPattern where
       (onlySingleTarget : Bool := false)
       (requireTargets : Bool := false)
       (notOwnedByCaster : Bool := false)
+      (otherThanFirst : Bool := false)
   /-- A player copies a matching spell on the stack (CR 707.10, e.g. Kalamax, Archmage Emeritus). -/
   | copySpell (copier : PlayerFilter) (spell : ObjectPred := .anyObject)
   /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/
@@ -348,10 +359,12 @@ inductive TriggerPattern where
       (fromZone? : Option ZoneKind := none) (notFromZone? : Option ZoneKind := none)
   /-- A player activates an ability of a matching source (CR 602 / 605.1b).
   When `permanentOnly := true` (e.g. Wizened Mentor), requires the source to be a permanent on the battlefield.
-  When `fromZone? := some z` (e.g. Neerdiv, Devious Diver), requires the source to be in zone `z`. -/
+  When `fromZone? := some z` (e.g. Neerdiv, Devious Diver), requires the source to be in zone `z`.
+  When `targets? := some rf` (e.g. Ertha Jo, Frontier Mentor), requires the activated ability to target a matching recipient. -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
       (permanentOnly : Bool := false) (fromZone? : Option ZoneKind := none)
+      (targets? : Option RecipientFilter := none)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2).
   When `firstTimeEachTurn := true` (Valiant, BLB), matches only the first time that
   permanent became the target of a spell or ability controlled by `byController` this turn. -/
@@ -363,6 +376,7 @@ inductive TriggerPattern where
   /-- A player performs a keyword/resource action (scry, surveil, proliferate, Ring,
   mana added, loses the game per CR 603.10f, faces a dilemma, random action, or searches their library). -/
   | playerAction (who : PlayerFilter) (action : PlayerActionTrigger)
+      (duringYourTurn : Bool := false)
   /-- A player performs one of the specified bending actions (CR 701.65–67 / 702.189). -/
   | bend (who : PlayerFilter) (kinds : Array BendingKind)
   /-- Beginning of a step on a matching player's turn (CR 500 / 603.1).
@@ -433,7 +447,7 @@ def usesLookBack : TriggerPattern → Bool
   | .becomesUnattached _ _ => true
   | .controlLost _ _ _ => true
   | .spellCountered _ => true
-  | .playerAction _ .losesGame => true
+  | .playerAction _ .losesGame _ => true
   | .whenCond inner _ => inner.usesLookBack
   | .or a b => a.usesLookBack || b.usesLookBack
   | _ => false
@@ -442,9 +456,9 @@ def usesLookBack : TriggerPattern → Bool
 from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
-  | .activateAbility _ _ .manaAbility false _ none => true
-  | .activateAbility _ _ (.tappedForMana _) false _ none => true
-  | .playerAction _ .manaAdded => true
+  | .activateAbility _ _ .manaAbility false _ none none => true
+  | .activateAbility _ _ (.tappedForMana _) false _ none none => true
+  | .playerAction _ .manaAdded _ => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
     a.triggersOnActivatedManaAbilityOrManaAdded &&
@@ -501,7 +515,8 @@ def defaultWord : TriggerPattern → TriggerWord
   | .putCounters none (some .plan) (.sameAs .this) _
   | .lastCounterRemoved _ (.sameAs .this)
   | .championed _ (.sameAs .this)
-  | .becomesDesignation (.sameAs .this) _
+  | .becomesDesignation (.sameAs .this) _ _
+  | .becomesPlotted (.sameAs .this)
   | .unlockThisDoor
   | .setSchemeInMotion true _
   | .stateCondition _ => .when
@@ -558,12 +573,15 @@ def label : TriggerPattern → String
   | .evolves _ => "evolve trigger"
   | .trains _ => "train trigger"
   | .phasesOut _ => "phases-out trigger"
-  | .becomesDesignation _ (.classLevel n) => s!"level-{n} trigger"
-  | .becomesDesignation _ .monstrous => "becomes-monstrous trigger"
-  | .becomesDesignation _ .renowned => "becomes-renowned trigger"
-  | .becomesDesignation _ _ => "designation trigger"
+  | .becomesDesignation _ (.classLevel n) _ => s!"level-{n} trigger"
+  | .becomesDesignation _ .monstrous _ => "becomes-monstrous trigger"
+  | .becomesDesignation _ .renowned _ => "becomes-renowned trigger"
+  | .becomesDesignation _ .saddled _ => "becomes-saddled trigger"
+  | .becomesDesignation _ _ _ => "designation trigger"
   | .saddlesOrCrews _ _ _ => "saddle-or-crew trigger"
   | .becomesUnattached _ _ => "unattach trigger"
+  | .becomesAttached _ _ _ => "attach trigger"
+  | .becomesPlotted _ => "becomes-plotted trigger"
   | .controlLost _ _ _ => "control-lost trigger"
   | .putCounters _ (some .lore) (.sameAs .this) _ => "saga chapter"
   | .putCounters _ (some .plan) (.sameAs .this) _ => "plan trigger"
@@ -578,10 +596,10 @@ def label : TriggerPattern → String
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ | .blocksCreature _ _ => "blocks trigger"
   | .becomesBlocked _ _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
-  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ => "noncombat-damage trigger"
-  | .damageDealt _ (.object _) _ _ _ _ _ => "dealt-damage trigger"
-  | .damageDealt _ _ true _ _ _ _ => "combat-damage trigger"
-  | .damageDealt _ _ _ _ _ _ _ => "damage trigger"
+  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ _ => "noncombat-damage trigger"
+  | .damageDealt _ (.object _) _ _ _ _ _ _ => "dealt-damage trigger"
+  | .damageDealt _ _ true _ _ _ _ _ => "combat-damage trigger"
+  | .damageDealt _ _ _ _ _ _ _ _ => "damage trigger"
   | .gainLife _ => "gain-life trigger"
   | .loseLife _ _ _ _ _ => "lose-life trigger"
   | .castSpell _ (.sameAs .this) .. => "cast trigger"
@@ -589,29 +607,29 @@ def label : TriggerPattern → String
   | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
   | .playLand _ _ _ _ => "play-land trigger"
-  | .activateAbility _ _ (.loyalty _) _ _ _ => "loyalty trigger"
-  | .activateAbility _ _ _ _ _ _ => "activate-ability trigger"
+  | .activateAbility _ _ (.loyalty _) _ _ _ _ => "loyalty trigger"
+  | .activateAbility _ _ _ _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ _ => "you-target trigger"
   | .becomesTarget _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"
-  | .playerAction _ .scry => "scry trigger"
-  | .playerAction _ .surveil => "surveil trigger"
-  | .playerAction _ .proliferate => "proliferate trigger"
-  | .playerAction _ .timeTravel => "time-travel trigger"
-  | .playerAction _ .ringTempts => "Ring-tempts trigger"
-  | .playerAction _ .chooseRingBearer => "Ring-bearer trigger"
-  | .playerAction _ .manaAdded => "mana trigger"
-  | .playerAction _ .losesGame => "player-loses trigger"
-  | .playerAction _ .faceDilemma => "face-dilemma trigger"
-  | .playerAction _ .randomAction => "random-action trigger"
-  | .playerAction _ .searchOwnLibrary => "search-library trigger"
-  | .playerAction _ .commitCrime => "commit-crime trigger"
-  | .playerAction _ .becomesMonarch => "becomes-monarch trigger"
-  | .playerAction _ .winCoinFlip => "win-coin-flip trigger"
-  | .playerAction _ .manifestDread => "manifest-dread trigger"
-  | .playerAction _ (.expend n) => s!"expend-{n} trigger"
-  | .playerAction _ .forage => "forage trigger"
-  | .playerAction _ .giveGift => "give-gift trigger"
+  | .playerAction _ .scry _ => "scry trigger"
+  | .playerAction _ .surveil _ => "surveil trigger"
+  | .playerAction _ .proliferate _ => "proliferate trigger"
+  | .playerAction _ .timeTravel _ => "time-travel trigger"
+  | .playerAction _ .ringTempts _ => "Ring-tempts trigger"
+  | .playerAction _ .chooseRingBearer _ => "Ring-bearer trigger"
+  | .playerAction _ .manaAdded _ => "mana trigger"
+  | .playerAction _ .losesGame _ => "player-loses trigger"
+  | .playerAction _ .faceDilemma _ => "face-dilemma trigger"
+  | .playerAction _ .randomAction _ => "random-action trigger"
+  | .playerAction _ .searchOwnLibrary _ => "search-library trigger"
+  | .playerAction _ .commitCrime _ => "commit-crime trigger"
+  | .playerAction _ .becomesMonarch _ => "becomes-monarch trigger"
+  | .playerAction _ .winCoinFlip _ => "win-coin-flip trigger"
+  | .playerAction _ .manifestDread _ => "manifest-dread trigger"
+  | .playerAction _ (.expend n) _ => s!"expend-{n} trigger"
+  | .playerAction _ .forage _ => "forage trigger"
+  | .playerAction _ .giveGift _ => "give-gift trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

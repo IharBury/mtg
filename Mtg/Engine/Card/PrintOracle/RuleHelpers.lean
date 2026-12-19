@@ -111,6 +111,8 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
       { selfRef := "this", capitalize := false }
     | .becomesTarget (.object (.sameAs .this)) .. =>
       { selfRef := "this creature", capitalize := false }
+    | .becomesPlotted (.sameAs .this) =>
+      { selfRef := "this card", capitalize := false }
     | _ => { selfRef := "this permanent", capitalize := false }
   let w := word.toOracleStr
   s!"{w} {p.renderClause ctx grouping limit}"
@@ -148,7 +150,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     if p == p' then
       some s!"{w} {renderPredSubj p} dies or is put into exile"
     else none
-  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false false false,
+  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false false false false,
     .zoneChange (.all ps) fromZ toZ verb? actor? none =>
     if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       match ps.toList with
@@ -1408,6 +1410,21 @@ def activationTagWord : ActivationMechanicTag → String
       if cs.isManaOnly && !cs.isEmpty then s!"warp {cs.manaCost}"
       else s!"warp—{cs.toNotation}"
     fin s!"{what} in your hand have {warpS}"
+  | .grantPlotTopOfLibrary w =>
+    let poss := if w == PlayerFilter.you then "your" else s!"{ruleModPlayerRef ctx targets anaphor0 w}'s"
+    fin s!"the top card of {poss} library has plot. The plot cost is equal to its mana cost"
+  | .mayPlotFrom w fromZone cardPred =>
+    let whoS := if w == PlayerFilter.you then "you" else ruleModPlayerRef ctx targets anaphor0 w
+    let zoneS := match fromZone with
+      | .library => if w == PlayerFilter.you then "the top of your library" else "the top of their library"
+      | .graveyard => if w == PlayerFilter.you then "your graveyard" else "their graveyard"
+      | .exile => "exile"
+      | z => z.englishName
+    let what :=
+      if cardPred == .anyObject then "cards"
+      else if cardPred == .not (.hasType .land) then "nonland cards"
+      else s!"{toOracleStr cardPred { ctx with plural := false, capitalize := false }} cards"
+    fin s!"{whoS} may plot {what} from {zoneS}"
   | .castRestriction .isYourTurn =>
     fin "cast this spell only during your turn"
   | .castRestriction (.beforeStep st) =>
@@ -1916,7 +1933,7 @@ def activationTagWord : ActivationMechanicTag → String
   let subjS :=
     match appliesTo with
     | .thisSpell => "this spell"
-    | .spells who p nth notFrom _ fromZ? yourTurn once =>
+    | .spells who p nth notFrom _ fromZ? yourTurn once secondFromZ? =>
       let pS :=
         match p with
         | .anyObject => ""
@@ -1935,7 +1952,15 @@ def activationTagWord : ActivationMechanicTag → String
       let pSp := if pS.isEmpty then "" else s!"{pS} "
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       let nfS := match notFrom with | some z => s!" not from {z.englishName}" | none => ""
-      let fzS := match fromZ? with | some z => s!" from {z.englishName}" | none => ""
+      let fzS :=
+        match fromZ?, secondFromZ? with
+        | some .graveyard, some .exile =>
+          if who == PlayerFilter.you then " from your graveyard or from exile"
+          else " from graveyards or from exile"
+        | some z1, some z2 => s!" from {z1.englishName} or from {z2.englishName}"
+        | some z, none => s!" from {z.englishName}"
+        | none, some z2 => s!" from {z2.englishName}"
+        | none, none => ""
       let turnS :=
         if dur? == some DurationExpr.untilEndOfTurn then " this turn"
         else if yourTurn then " during each of your turns"
@@ -1950,7 +1975,10 @@ def activationTagWord : ActivationMechanicTag → String
     | .unlockDoors who =>
       if who == PlayerFilter.you then "unlock costs you pay"
       else s!"unlock costs {toOracleStr who { ctx with capitalize := false }} pays"
-  let castSfx := match appliesTo with | .unlockDoors _ => "" | _ => " to cast"
+    | .plotFromHand who =>
+      if who == PlayerFilter.you then "plotting cards from your hand"
+      else s!"plotting cards from {toOracleStr who { ctx with capitalize := false }}'s hand"
+  let castSfx := match appliesTo with | .unlockDoors _ | .plotFromHand _ => "" | _ => " to cast"
   match mod with
   | .reduceGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} less{castSfx}"
   | .reduceGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} less{castSfx}"
@@ -1972,6 +2000,7 @@ def activationTagWord : ActivationMechanicTag → String
     let flashS := if asFlash then ". If you cast a spell this way, you may cast it as though it had flash" else ""
     fin s!"you may {lowerFirstAscii cs.toNotation} rather than pay {subjS}'s mana cost{flashS}"
   | .increaseManaPerExtraTarget mc => fin s!"{subjS} cost {mc} more{castSfx} for each target beyond the first"
+  | .increaseLife v => fin s!"{subjS} cost an additional {printVal ctx v} life{castSfx}"
 
 @[noinline] private def printPlaytestRuleMod (ctx : PrintCtx) (isStatic : Bool)
     (pr : PlaytestRuleMod) : String :=
@@ -2225,6 +2254,13 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       | none => ""
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {amtSym} more to cast{condClause}{whereClause}."
+  | .increaseLife amt =>
+    let amtS := toOracleStr amt { ctx with capitalize := false }
+    let condClause :=
+      match cond? with
+      | none => ""
+      | some c => s!" if {renderConditionClause ctx c}"
+    s!"This spell costs an additional {amtS} life to cast{condClause}."
   | .increaseManaPerExtraTarget mc =>
     let condClause :=
       match cond? with
@@ -2235,7 +2271,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
 @[noinline] private def renderSpellsCostMod (ctx : PrintCtx) (cond? : Option Condition)
     (caster : PlayerFilter) (pred : ObjectPred) (nth? : Option Nat)
     (notFrom? : Option ZoneKind) (az : Array ZoneKind) (fromZ? : Option ZoneKind)
-    (yourTurn once : Bool) (mod : CostModification) : String :=
+    (yourTurn once : Bool) (secondFromZ? : Option ZoneKind) (mod : CostModification) : String :=
   if once && yourTurn && fromZ? == some .exile && mod == .alternativeFree &&
       pred == .anyObject && caster == .you && nth?.isNone && notFrom?.isNone &&
       az == #[.battlefield] then
@@ -2301,12 +2337,13 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   else
   let dir := match mod with
     | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ _ | .reduceColorOrGeneric _ _ => "less"
-    | .increaseGeneric _ | .increaseManaPerExtraTarget _ => "more"
+    | .increaseGeneric _ | .increaseLife _ | .increaseManaPerExtraTarget _ => "more"
     | .alternativeFree => "free"
     | .alternativeCost _ _ => "alternative"
   let (amtSym, whereClause) :=
     match mod with
     | .reduceGeneric (.const n) | .reduceGenericMin (.const n) _ | .increaseGeneric (.const n) => (s!"\{{n.toNat}}", "")
+    | .increaseLife v => (s!"an additional {toOracleStr v { ctx with capitalize := false }} life", "")
     | .reduceMana m _ | .increaseManaPerExtraTarget m => (toString m, "")
     | .reduceColorOrGeneric c (.aggregate .count .one (.inZones zs pred)) =>
       let sym := toString (ManaSymbol.colored c)
@@ -2331,10 +2368,18 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | { relation := .opponent, pred := .any } => "your opponents cast"
     | pf => s!"{toOracleStr pf { ctx with capitalize := false }} casts"
   let isEminence := az.contains .command
-  let fromZS := match fromZ? with
-    | some .graveyard => if caster == PlayerFilter.you then " from your graveyard" else " from a graveyard"
-    | some z => s!" from {z.englishName}"
-    | none => ""
+  let fromZS :=
+    let fmtZone (z : ZoneKind) : String :=
+      match z with
+      | .graveyard => if caster == PlayerFilter.you then "from your graveyard" else "from graveyards"
+      | .exile => "from exile"
+      | .hand => if caster == PlayerFilter.you then "from your hand" else "from their hand"
+      | _ => s!"from {z.englishName}"
+    match fromZ?, secondFromZ? with
+    | some z1, some z2 => s!" {fmtZone z1} or {fmtZone z2}"
+    | some .graveyard, none => if caster == PlayerFilter.you then " from your graveyard" else " from a graveyard"
+    | some z, none => s!" from {z.englishName}"
+    | none, _ => ""
   let turnS := if yourTurn then "during each of your turns" else "each turn"
   let (subj, isSing) :=
     match nth?, notFrom?, pred with
@@ -2413,7 +2458,10 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | .reduceMana _ true =>
       " This effect reduces only the amount of colored mana you pay."
     | _ => ""
-  let core := s!"{subj} {verb} {amtSym} {dir} to cast{whereClause}{eminSuffix}.{minSuffix}"
+  let core :=
+    match mod with
+    | .increaseLife _ => s!"{subj} {verb} {amtSym} to cast{whereClause}{eminSuffix}.{minSuffix}"
+    | _ => s!"{subj} {verb} {amtSym} {dir} to cast{whereClause}{eminSuffix}.{minSuffix}"
   s!"{eminPrefix}{wrapCostModCond ctx cond? core}"
 
 @[noinline] private def renderAbilitiesCostMod (ctx : PrintCtx) (cond? : Option Condition)
@@ -2475,6 +2523,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
         s!"{verb} {sym} (or \{1}) less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .increaseGeneric (.const n) => s!"{verb} \{{n.toNat}} more to activate."
       | .increaseGeneric v => s!"{verb} \{X} more to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .increaseLife v => s!"{verb} an additional {toOracleStr v { ctx with capitalize := false }} life to activate."
       | .alternativeFree =>
         if isSing then "may be activated without paying its activation cost."
         else "may be activated without paying their activation costs."
@@ -2488,8 +2537,8 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
     (mod : CostModification) : String :=
   match tgt with
   | .thisSpell => renderThisSpellCostMod ctx cond? mod
-  | .spells caster pred nth? notFrom? az fromZ? yourTurn once =>
-    renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once mod
+  | .spells caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? =>
+    renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? mod
   | .abilities _ tag? sc tgt? nth? dyt =>
     renderAbilitiesCostMod ctx cond? tag? sc tgt? nth? dyt mod
   | .unlockDoors who =>
@@ -2503,6 +2552,15 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | .alternativeFree => "may be paid as {0}."
       | _ => "cost {1} less."
     wrapCostModCond ctx cond? s!"Unlock costs {whoS} {tail}"
+  | .plotFromHand who =>
+    let poss := if who == PlayerFilter.you then "your" else s!"{toOracleStr who { ctx with capitalize := false }}'s"
+    let tail := match mod with
+      | .reduceGeneric (.const n) => s!"costs \{{n.toNat}} less."
+      | .reduceGeneric v => s!"costs \{X} less, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .increaseGeneric (.const n) => s!"costs \{{n.toNat}} more."
+      | .increaseGeneric v => s!"costs \{X} more, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | _ => "costs {1} less."
+    wrapCostModCond ctx cond? s!"Plotting cards from {poss} hand {tail}"
 
 def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
   match slot.domain with

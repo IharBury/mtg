@@ -169,6 +169,12 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             (cause := some cause)
         else g
       let g :=
+        if mods.becomesPlotted && !moved.printed.isToken && !moved.isCopy then
+          (g.record (GameEvent.becamePlotted g.turnNumber (g.snapshot moved)
+            (actor := some ctx.controller) (cause := cause))).logMsg
+            s!"{g.name moved} becomes plotted"
+        else g
+      let g :=
         if mods.controllerMayLookAt && moved.status.faceDown then
           (g.record (GameEvent.lookedAt g.turnNumber ctx.controller #[moved.id] (cause := some cause))).logMsg
             s!"{g.playerName ctx.controller} looks at the face-down exiled card"
@@ -229,6 +235,7 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   if mods.enterFaceDown then em := em.push .faceDown
   if mods.enterFaceDownAsForestLand then em := em.push .faceDownForest
   if mods.assimilateOnEnter then em := em.push .assimilate
+  if mods.enterAsPredefined? == some .treasure then em := em.push .onlyTreasureArtifact
   if let some tm := mods.enterTypeMod? then
     if tm.mode == .set && tm.types == #[.artifact] then
       pure ()

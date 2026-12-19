@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, and MH3 against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, and OTJ against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 11753),
+    ("supportedCatalogCards", supportedCatalogCards.size, 12029),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -175,7 +175,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("bloomburrowCommanderCards", bloomburrowCommanderCards.size, 312),
     ("assassinsCreedCards", assassinsCreedCards.size, 138),
     ("modernHorizons3CommanderCards", modernHorizons3CommanderCards.size, 320),
-    ("modernHorizons3Cards", modernHorizons3Cards.size, 309)
+    ("modernHorizons3Cards", modernHorizons3Cards.size, 309),
+    ("outlawsOfThunderJunctionCards", outlawsOfThunderJunctionCards.size, 276)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -611,6 +612,16 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Ulamog, the Defiler").isSome &&
       (supportedCard? "Kozilek, the Broken Reality").isSome &&
       (supportedCard? "Phlage, Titan of Fire's Fury").isSome &&
+      (supportedCard? "Aven Interrupter").isSome &&
+      (supportedCard? "Doc Aurlock, Grizzled Genius").isSome &&
+      (supportedCard? "Fblthp, Lost on the Range").isSome &&
+      (supportedCard? "Jace Reawakened").isSome &&
+      (supportedCard? "Obeka, Splitter of Seconds").isSome &&
+      (supportedCard? "Eriette, the Beguiler").isSome &&
+      (supportedCard? "Assimilation Aegis").isSome &&
+      (supportedCard? "Vraska, the Silencer").isSome &&
+      (supportedCard? "Step Between Worlds").isSome &&
+      (supportedCard? "Slickshot Show-Off").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -672,7 +683,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("BLC", bloomburrowCommanderCards),
     ("ACR", assassinsCreedCards),
     ("M3C", modernHorizons3CommanderCards),
-    ("MH3", modernHorizons3Cards)
+    ("MH3", modernHorizons3Cards),
+    ("OTJ", outlawsOfThunderJunctionCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -761,7 +773,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "blc", setLabel := "BLC", catalogLabel := "bloomburrowCommanderCards", rulings := uniqueBlcOracleRulings, cards := bloomburrowCommanderCards, expCards := 196, expAssocs := 733, splitSlash := true },
     { setCode := "acr", setLabel := "ACR", catalogLabel := "assassinsCreedCards", rulings := uniqueAcrOracleRulings, cards := assassinsCreedCards, expCards := 89, expAssocs := 300 },
     { setCode := "m3c", setLabel := "M3C", catalogLabel := "modernHorizons3CommanderCards", rulings := uniqueM3cOracleRulings, cards := modernHorizons3CommanderCards, expCards := 233, expAssocs := 1117, splitSlash := true },
-    { setCode := "mh3", setLabel := "MH3", catalogLabel := "modernHorizons3Cards", rulings := uniqueMh3OracleRulings, cards := modernHorizons3Cards, expCards := 241, expAssocs := 1486, splitSlash := true }
+    { setCode := "mh3", setLabel := "MH3", catalogLabel := "modernHorizons3Cards", rulings := uniqueMh3OracleRulings, cards := modernHorizons3Cards, expCards := 241, expAssocs := 1486, splitSlash := true },
+    { setCode := "otj", setLabel := "OTJ", catalogLabel := "outlawsOfThunderJunctionCards", rulings := uniqueOtjOracleRulings, cards := outlawsOfThunderJunctionCards, expCards := 217, expAssocs := 1118 }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

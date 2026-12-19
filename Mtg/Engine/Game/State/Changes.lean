@@ -48,6 +48,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .exiledBy v => { o with exiledBy := v }
   | .chosenX v => { o with chosenX := v }
   | .castTimeMaxPower v => { o with castTimeMaxPower := v }
+  | .castTimeControlledSubtypes v => { o with castTimeControlledSubtypes := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
   | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
@@ -58,6 +59,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .blocking attackers => { o with status := { o.status with blocking := attackers } }
   | .blocked v => { o with status := { o.status with blocked := v } }
   | .warpedTurn v => { o with status := { o.status with warpedTurn := v } }
+  | .plottedTurn v => { o with status := { o.status with plottedTurn := v } }
   | .chosenPlayer v => { o with status := { o.status with chosenPlayer := v } }
   | .meldCards v => { o with meldCards := v }
   | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }

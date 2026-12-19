@@ -126,6 +126,7 @@ private def targetingTriggerEnv (g : Game) (caster : PlayerId)
   let stackObj? := effStackId?.bind g.findObject?
   let trigSubj? := stackObj?.bind (·.triggerCauseId)
   let trigSubjs := (stackObj?.map (·.triggerCauseIds)).getD #[]
+  let trigAtt? := stackObj?.bind (·.triggerCauseAttachmentId?)
   let trigCtrl? := stackObj?.bind (·.triggerCauseController)
   let trigCausePlayers := (stackObj?.map (·.triggerCausePlayers)).getD #[]
   let trigSubjCtrl? :=
@@ -143,6 +144,7 @@ private def targetingTriggerEnv (g : Game) (caster : PlayerId)
     triggerSubjectId := trigSubj?
     triggerSubjectIds := trigSubjs
     triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
+    triggerAttachmentId? := trigAtt?
     triggerPlayers := trigPlayers
     chosenX }
 

@@ -49,6 +49,7 @@ import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.AssassinsCreed
 import Mtg.Engine.Catalog.ModernHorizons3Commander
 import Mtg.Engine.Catalog.ModernHorizons3
+import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1336,5 +1337,53 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := ulamogTheDefiler; c.staticAbilities.any (fun | .continuous _ _ (.grantKeywords kws) => kws.any (fun | .annihilatorX _ => true | _ => false) | _ => false) && c.modellingError?.isNone) &&
   (let c := wastescapeBattlemage; (c.keywords.filter (fun | .kicker _ => true | _ => false)).size == 2 && c.modellingError?.isNone) &&
   (let c := detectivesPhoenix; c.keywords.any (fun | .bestow _ => true | _ => false) && c.modellingError?.isNone)
+
+/-! ### Outlaws of Thunder Junction (`OutlawsOfThunderJunction.lean`) -/
+
+#guard [
+  (aloeAlchemist, "Aloe Alchemist"),
+  (archmagesNewt, "Archmage's Newt"),
+  (assimilationAegis, "Assimilation Aegis"),
+  (avenInterrupter, "Aven Interrupter"),
+  (boundingFelidar, "Bounding Felidar"),
+  (breechesTheBlastmaker, "Breeches, the Blastmaker"),
+  (calamityGallopingInferno, "Calamity, Galloping Inferno"),
+  (docAurlockGrizzledGenius, "Doc Aurlock, Grizzled Genius"),
+  (erietteTheBeguiler, "Eriette, the Beguiler"),
+  (erthaJoFrontierMentor, "Ertha Jo, Frontier Mentor"),
+  (fblthpLostOnTheRange, "Fblthp, Lost on the Range"),
+  (fortuneLoyalSteed, "Fortune, Loyal Steed"),
+  (geralfTheFleshwright, "Geralf, the Fleshwright"),
+  (hollowMarauder, "Hollow Marauder"),
+  (jaceReawakened, "Jace Reawakened"),
+  (kellanJoinsUp, "Kellan Joins Up"),
+  (kellanTheKid, "Kellan, the Kid"),
+  (lilahUndefeatedSlickshot, "Lilah, Undefeated Slickshot"),
+  (longhornSharpshooter, "Longhorn Sharpshooter"),
+  (makeYourOwnLuck, "Make Your Own Luck"),
+  (obekaSplitterOfSeconds, "Obeka, Splitter of Seconds"),
+  (outlawStitcher, "Outlaw Stitcher"),
+  (rakishCrew, "Rakish Crew"),
+  (rushOfDread, "Rush of Dread"),
+  (satoruTheInfiltrator, "Satoru, the Infiltrator"),
+  (shootTheSheriff, "Shoot the Sheriff"),
+  (slickshotShowOff, "Slickshot Show-Off"),
+  (steerClear, "Steer Clear"),
+  (stepBetweenWorlds, "Step Between Worlds"),
+  (taiiWakeenPerfectShot, "Taii Wakeen, Perfect Shot"),
+  (terrorOfThePeaks, "Terror of the Peaks"),
+  (theGitrogRavenousRide, "The Gitrog, Ravenous Ride"),
+  (vraskaTheSilencer, "Vraska, the Silencer")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := slickshotShowOff; c.keywords.any (fun | .plot _ => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := stepBetweenWorlds; c.keywords.any (fun | .plot _ => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := jaceReawakened; c.isPlaneswalker && c.modellingError?.isNone) &&
+  (let c := fblthpLostOnTheRange; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := docAurlockGrizzledGenius; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := obekaSplitterOfSeconds; !c.triggeredAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := erietteTheBeguiler; !c.triggeredAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := vraskaTheSilencer; !c.triggeredAbilities.isEmpty && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

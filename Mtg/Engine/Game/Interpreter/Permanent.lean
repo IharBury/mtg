@@ -1214,7 +1214,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         | none => (g, #[])
         | some soleHost =>
           if legalHosts.size == 1 then
-            (g.attachSourceTo att soleHost, #[])
+            (g.attachSourceToWithExpiry att soleHost, #[])
           else if !g.stillInGame chooser then (g, #[])
           else
             let hostIds := legalHosts.map (·.id)
@@ -1259,7 +1259,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         (atts.foldl (fun g att =>
           match g.findObject? att.id, g.findObject? host.id with
           | some liveAtt, some liveHost =>
-            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
+            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceToWithExpiry liveAtt liveHost else g
           | _, _ => g) g, #[])
 
 /-- CR 701.42a–c / 713: Exile `src` and `partner`; if both arrive in exile and are
@@ -1406,8 +1406,10 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (live.foldl (fun g o =>
       match o.attachedTo with
       | some hostId =>
-        (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
+        let preUn := g
+        let g := (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
           |>.logMsg s!"{g.name o} becomes unattached"
+        g.expireWhileAttachedEffects o.id none (cause := some cause) (preState? := some preUn)
       | none =>
         match o.attachedToPlayer with
         | some hostP =>

@@ -55,6 +55,7 @@ private def exileUntilLeavesSuffixes : Array String := #[
   " until this permanent leaves the battlefield",
   " until this creature leaves the battlefield",
   " until this vehicle leaves the battlefield",
+  " until this equipment leaves the battlefield",
   " until this aura leaves the battlefield",
   " until this artifact leaves the battlefield",
   " until this enchantment leaves the battlefield",
@@ -569,6 +570,13 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   -- Dragon's Smile: `"exile <N> card(s) from the top of <player>'s library"`
   -- Archaic's Agony / Neriv: `"exile [a number of ]cards from the top of <player>'s library equal to <val>"`
+  -- Rakdos, the Muscle: `"exile cards equal to <val> from the top of <player>'s library"`
+  if let some restEq := oSl.dropPrefixLow? "cards equal to " then
+    if let some (valStr, libStr) := splitFirstUnquotedCI? restEq " from the top of " then
+      let whoRaw := ((dropSuffixCI? libStr " libraries").orElse fun _ => dropSuffixCI? libStr " library") |>.getD libStr
+      if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        if let some cnt := parseValueWithCtx ctx1 valStr then
+          return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   if let some restTop := (oSl.dropPrefixLow? "a number of cards from the top of ").orElse
       (fun _ => oSl.dropPrefixLow? "cards from the top of ") then
     if let some (whoRaw, valStr) := splitFirstUnquotedCI? restTop " library equal to " then

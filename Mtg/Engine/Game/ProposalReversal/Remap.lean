@@ -130,7 +130,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .omenShuffle oid => .omenShuffle (ro oid)
   | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
     .exileInsteadOfGraveyard (oid.map ro) w wc? ownerOnly includeTokens
-  | .exileSpellOnResolve oid wc? => .exileSpellOnResolve (ro oid) wc?
+  | .exileSpellOnResolve oid wc? bp => .exileSpellOnResolve (ro oid) wc? bp
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
@@ -173,6 +173,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
 def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration
   | .whileSourceOnBattlefield s => .whileSourceOnBattlefield (ro s)
   | .whileTapped s => .whileTapped (ro s)
+  | .whileAttached a h => .whileAttached (ro a) (ro h)
   | .untilSourceLeaves s => .untilSourceLeaves (ro s)
   | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
   | .whileControlledBy s p => .whileControlledBy (ro s) p

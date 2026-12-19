@@ -1962,20 +1962,25 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           g.finishSearchAfterPlace p none (.battlefield tapped) after shufflesLibrary #[] (some cause) (some libOwner)
       .ok g.finishResolutionChoice
     | _ => .error "Choose hand (0) or battlefield (1)"
-  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause =>
+  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause shuffleGy =>
     let chosenYes? : Option Bool :=
       match answer with
       | .accept | .mode 0 => some true
       | .decline | .mode 1 => some false
       | _ => none
     match chosenYes? with
-    | none => .error "Choose whether to discard your hand (accept/mode 0, or decline/mode 1)"
+    | none =>
+      if shuffleGy then
+        .error "Choose whether to shuffle your hand and graveyard into your library (accept/mode 0, or decline/mode 1)"
+      else
+        .error "Choose whether to discard your hand (accept/mode 0, or decline/mode 1)"
     | some yes =>
+      let actDesc := if shuffleGy then "shuffle their hand and graveyard into their library" else "discard their hand"
       let g := g.logMsg
-        (if yes then s!"{g.playerName p} chooses to discard their hand"
-         else s!"{g.playerName p} declines to discard their hand")
+        (if yes then s!"{g.playerName p} chooses to {actDesc}"
+         else s!"{g.playerName p} declines to {actDesc}")
       let choseYes' := if yes then choseYes.push p else choseYes
-      let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount rem choseYes' cause
+      let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount rem choseYes' cause shuffleGy
       let g2 := match out? with
         | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
         | none => g1

@@ -59,6 +59,8 @@ structure ZoneMoveReplacementResult where
   madnessDiscard : Option (PlayerId × Array CostSpec) := none
   /-- Counters to put on the card in exile when a replacement exiles it with counters (Dauthi Voidwalker). -/
   exileCounters : Array CounterKind := #[]
+  /-- True when an exile-spell-on-resolve replacement also plots the exiled card (Lilah, Undefeated Slickshot). -/
+  exileBecomesPlotted : Bool := false
   /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
   exileGainLife : Array (PlayerId × Nat) := #[]
   /-- Direct non-reflexive token-creation side effects bundled with an exile-instead-of-dying
@@ -152,6 +154,10 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     | .assimilate =>
       let borgLayer : LayerEffect := .types .setAndKeepNoncreatureSubtypes #[.artifact, .creature] #[.borg] #[]
       g' := addEff g' (.layered (.objects #[newId]) borgLayer .indefinite) baseCause
+    | .onlyTreasureArtifact =>
+      g' := addEff g' (.layered (.objects #[newId]) (.types .set #[.artifact] #[.treasure] #[]) .indefinite) baseCause
+      g' := addEff g' (.layered (.objects #[newId])
+        (.abilities { activatedAbilities := #[ActivatedAbility.manaTapSacrificeAnyColor] } .none) .indefinite) baseCause
     | .typeMod tm =>
       let typeLayer : LayerEffect :=
         .types tm.mode tm.types tm.subtypes tm.supertypes
@@ -554,7 +560,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileIfLeavesBattlefield tid =>
                 if tid == old.id && old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
-              | .exileSpellOnResolve tid _ =>
+              | .exileSpellOnResolve tid _ _ =>
                 if verb == some .resolve && tid == old.id && !old.isCopy &&
                     proposed.watches .wouldEnterGraveyardFromStack && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
@@ -619,7 +625,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             finalityExile := st.finalityExile || isFinality
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
-        | .exileSpellOnResolve _ withCtr? =>
+        | .exileSpellOnResolve _ withCtr? becomesPlotted =>
           let exCtrs :=
             match withCtr? with
             | some k => st.exileCounters.push k
@@ -628,6 +634,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             dest := .exile
             exileInstead := true
             exileCounters := exCtrs
+            exileBecomesPlotted := st.exileBecomesPlotted || becomesPlotted
             cause := curCause }
         | .reboundExile _ rbCtrl =>
           { st with
@@ -1239,6 +1246,17 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
               (cause := resolvedFinalCause))
           else g
         | none => g) g
+    else g
+  let g :=
+    if dest == .exile && moveRep.exileBecomesPlotted then
+      match g.findObject? newId with
+      | some cur =>
+        if cur.zone == .exile && !cur.printed.isToken && !cur.isCopy then
+          (g.record (GameEvent.becamePlotted g.turnNumber (g.snapshot cur)
+            (actor := some cur.owner)
+            (cause := resolvedFinalCause))).logMsg s!"{g.name cur} becomes plotted"
+        else g
+      | none => g
     else g
   let g :=
     match moveRep.reboundController? with

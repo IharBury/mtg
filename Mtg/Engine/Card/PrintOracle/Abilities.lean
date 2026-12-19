@@ -621,11 +621,11 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     s!"If this creature was kicked, it enters with {cnt} on it."
-  | some (.castPred (.wasKicked .this)), .all xs =>
-    let isKickedCombo := !xs.isEmpty && xs.all fun
+  | some cond, .all xs =>
+    let isEnterCombo := !xs.isEmpty && xs.all fun
       | .entersWithCounters .self _ _ false | .entersWithKeywords _ => true
       | _ => false
-    if isKickedCombo then
+    if isEnterCombo then
       let ctrParts : List String := xs.toList.filterMap fun
         | .entersWithCounters .self k v false =>
           some (match printCountInt v with
@@ -643,11 +643,19 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         | false, true => ctrClause
         | true, false => (kwClause.drop 5).copy
         | true, true => ""
-      s!"If this creature was kicked, it enters with {joined}."
+      match cond with
+      | .castPred (.wasKicked .this) =>
+        s!"If this creature was kicked, it enters with {joined}."
+      | _ =>
+        s!"If {renderConditionClause ctx cond}, {ctx.selfRef} enters with {joined}."
     else
       let flat := spec.flatten
       let body := String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
-      s!"As long as this spell was kicked, {lowerFirstAscii body}"
+      match cond with
+      | .castPred (.wasKicked .this) =>
+        s!"As long as this spell was kicked, {lowerFirstAscii body}"
+      | _ =>
+        s!"As long as {renderConditionClause ctx cond}, {lowerFirstAscii body}"
   | some (.castPred (.webSlingingPaid .this)), .entersWithCounters .self k (.objectStat .manaValue .costPaidObjects) false =>
     s!"If this creature was cast using web-slinging, it enters with X {k.oracleName} counters on it, where X is the mana value of the returned creature."
   | some c@(.turnHistory _), .entersWithCounters .self k v false =>

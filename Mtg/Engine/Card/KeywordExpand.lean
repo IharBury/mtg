@@ -53,6 +53,9 @@ inductive SpecialActionSpec where
   /-- Companion special action (CR 702.139a / 116.2g): once per game as a sorcery,
   pay `{3}` to put your revealed companion from outside the game into your hand. -/
   | companionToHand (req : CompanionRequirement)
+  /-- Plot from hand special action (CR 702.170a / 116.2k): during your main phase while the
+  stack is empty, pay `cost` and exile this card face up from your hand; it becomes plotted. -/
+  | plotFromHand (cost : CostSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Result of expanding one or more `KeywordAbility` values directly into unified
@@ -621,8 +624,8 @@ def expand : KeywordAbility → ExpandedKeyword
       staticAbilities := #[
         .replacement (some (.castPred (.sneakPaid .this))) .entersTappedAndAttackingSameDefender] }
   -- CR 702.122a: Crew N (activated ability)
-  | .crew power =>
-    { activatedAbilities := #[ActivatedAbility.crewAbility power] }
+  | .crew power onceEachTurn =>
+    { activatedAbilities := #[ActivatedAbility.crewAbility power onceEachTurn] }
   -- CR 702.171a: Saddle N (sorcery-speed activated ability)
   | .counted .saddle power =>
     { activatedAbilities := #[ActivatedAbility.saddleAbility power] }
@@ -1044,6 +1047,10 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.139a: Companion (special action from outside the game for {3} as a sorcery)
   | .companion req =>
     { specialActions := #[.companionToHand req] }
+  -- CR 702.170a / 116.2k: Plot [cost] (special action from hand as a sorcery; later-turn
+  -- sorcery-speed free cast from exile is granted by the plotted status per CR 702.170d)
+  | .plot cost =>
+    { specialActions := #[.plotFromHand cost] }
   -- CR 702.70a–b: Poisonous N (whenever this creature deals combat damage to a player,
   -- that player gets N poison counters; cumulative per CR 702.70b)
   | .counted .poisonous count =>

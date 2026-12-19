@@ -30,6 +30,7 @@ inductive ObjectChange where
   | exiledBy (v : Option ObjectId)
   | chosenX (v : Option Nat)
   | castTimeMaxPower (v : Option Int)
+  | castTimeControlledSubtypes (v : Array CardSubtype)
   | chosenName (v : Option String)
   | chosenCreatureType (v : Option CardSubtype)
   | spellCopyEnterMods (v : Option EnterMods)
@@ -40,6 +41,7 @@ inductive ObjectChange where
   | blocking (attackers : Array ObjectId)
   | blocked (v : Bool)
   | warpedTurn (v : Option Nat)
+  | plottedTurn (v : Option Nat)
   | chosenPlayer (v : Option PlayerId)
   | meldCards (v : Option (CardDef × CardDef))
   | abilityCantBeCopied (v : Bool)
@@ -298,8 +300,9 @@ inductive ReplacementKind where
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
       (withCounter? : Option CounterKind := none)
       (ownerOnly : Option PlayerId := none) (includeTokens : Bool := true)
-  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; does not apply if countered). -/
+  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; Lilah sets `becomesPlotted := true`; does not apply if countered). -/
   | exileSpellOnResolve (object : ObjectId) (withCounter? : Option CounterKind := none)
+      (becomesPlotted : Bool := false)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
   | shieldCounterDestroy (object : ObjectId)
   /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
@@ -546,6 +549,8 @@ inductive EffectDuration where
   | whilePlayerIsMonarch (player : PlayerId)
   /-- Lasts for as long as `controller` controls `src` on the battlefield (CR 611.2b). -/
   | whileControlledBy (src : ObjectId) (controller : PlayerId)
+  /-- Lasts for as long as `attachment` remains attached to `host` on the battlefield (CR 611.2b, Eriette / Assimilation Aegis). -/
+  | whileAttached (attachment host : ObjectId)
   /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
   | whileInZone (obj : ObjectId) (z : Zone)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
@@ -562,7 +567,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
-  | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite | .perpetual => false
+  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .indefinite | .perpetual => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
 @[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool

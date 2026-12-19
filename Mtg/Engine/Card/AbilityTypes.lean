@@ -334,6 +334,12 @@ inductive StaticPlayRule where
   | grantSneak (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- Each card matching `cardPred` in `who`'s hand has warp `cost` (CR 702.185a, e.g. Tannuk, Steadfast Second). -/
   | grantWarp (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
+  /-- CR 702.170f: The top card of `who`'s library has plot; its plot cost is equal to its mana cost
+  (e.g. Fblthp, Lost on the Range). -/
+  | grantPlotTopOfLibrary (who : PlayerFilter := .you)
+  /-- CR 702.170f: `who` may plot cards matching `cardPred` from `fromZone` (e.g. Fblthp:
+  `"You may plot nonland cards from the top of your library."`). -/
+  | mayPlotFrom (who : PlayerFilter := .you) (fromZone : ZoneKind) (cardPred : ObjectPred := .anyObject)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand (optionally only when not the starting player),
@@ -576,6 +582,7 @@ inductive CostTargetSpec where
       (fromZone? : Option ZoneKind := none)
       (duringYourTurnOnly : Bool := false)
       (onceEachTurn : Bool := false)
+      (secondFromZone? : Option ZoneKind := none)
   /-- Activated abilities matching `tag?` on sources matching `sourceScope`. -/
   | abilities (activator : PlayerFilter := .you)
       (tag? : Option ActivationMechanicTag := none)
@@ -585,6 +592,8 @@ inductive CostTargetSpec where
       (duringYourTurnOnly : Bool := false)
   /-- Unlock costs paid by `who` to unlock locked doors of Rooms (CR 709.5e, e.g. Inquisitive Glimmer). -/
   | unlockDoors (who : PlayerFilter := .you)
+  /-- CR 702.170e: Special-action plot costs paid by `who` to plot cards from their hand (e.g. Doc Aurlock). -/
+  | plotFromHand (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
@@ -605,6 +614,8 @@ inductive CostModification where
   | reduceColorOrGeneric (color : Color) (amount : ValueExpr)
   /-- Increase generic mana cost by `amount` (CR 601.2f). -/
   | increaseGeneric (amount : ValueExpr)
+  /-- Increase cost by an additional `amount` life (CR 601.2f, e.g. Terror of the Peaks). -/
+  | increaseLife (amount : ValueExpr)
   /-- Alternative cost `{0}` — cast or activate without paying mana / equip cost (CR 118.9). -/
   | alternativeFree
   /-- Alternative cost `cost` paid rather than the spell's mana cost (CR 118.9). When `asFlash`
@@ -1029,6 +1040,9 @@ structure MoveMods where
   enterFaceDownAsForestLand : Bool := false
   /-- Exiling effect's controller may look at the face-down exiled card(s) any time (CR 406.3 / Ugin, the Ineffable). -/
   controllerMayLookAt : Bool := false
+  /-- CR 702.170d: Cards exiled by this instruction become plotted (owner may cast them as a sorcery
+  on a later turn without paying their mana cost; e.g. Aven Interrupter, Jace Reawakened, Kellan Joins Up, Make Your Own Luck). -/
+  becomesPlotted : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -1602,6 +1616,14 @@ inductive PlayerOp where
   /-- Eladamri, Korvecdal: `who` chooses either to reveal a card from their hand or the top card
   of their library; if the revealed card matches `pred`, put it onto the battlefield under `who`'s control. -/
   | revealHandOrTopAndPut (who : PlayerExpr) (pred : ObjectPred)
+  /-- Step Between Worlds: in APNAP order each player chooses whether to shuffle their hand and
+  graveyard into their library (even if empty); all opting players then simultaneously shuffle their
+  hand and graveyard into their library and draw `drawCount` cards. -/
+  | eachMayShuffleHandGraveyardDraw (drawCount : Nat := 7)
+  /-- Hollow Marauder: in APNAP order each player in `who` secretly chooses a card in hand (if able);
+  all chosen cards are discarded simultaneously; then controller draws a card for each player in `who`
+  who didn't discard a card matching `qualifyingPred`. -/
+  | eachDiscardThenDrawIfNot (who : PlayerExpr) (qualifyingPred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1627,7 +1649,8 @@ inductive TurnOp where
       (untapAllControlledAtStart : Bool := false)
       (mainOnly : Bool := false)
       (count : Nat := 1)
-  | extraStep (step : Step) (afterCurrent : Bool := true)
+  | extraStep (step : Step) (afterCurrent : Bool := true) (count : ValueExpr := .const 1)
+      (afterPhase : Bool := false)
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/
   | endPhase (phase : Phase)

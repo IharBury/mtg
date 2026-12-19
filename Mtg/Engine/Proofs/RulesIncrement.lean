@@ -185,7 +185,9 @@ theorem evalValueWith_manaSpent_triggerSubject (ops : CharacteristicOps) (g : Ga
     simp [hspell]
   rw [hst, hviews]
   unfold evalValueFromObjViews
-  rfl
+  change Int.ofNat (#[] ++ manaUnitsSpentOn g.events spellObj.id).size =
+    Int.ofNat (manaUnitsSpentOn g.events spellObj.id).size
+  simp
 
 /-- CR 702.191a / CR 107.1b: Evaluating `ValueExpr.objectStat .power .this` on a live non-LKI
 creature `src` (`g.isCreature src = true`, `src.isLkiSnapshot = false`) with

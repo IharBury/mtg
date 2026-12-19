@@ -454,6 +454,29 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       if let some objStr := dropSuffixCI? restAll sfx then
         if let some objs := opts.parseObj? objStr then
           return some (.allShare objs ch)
+  if l == "no other creature has greater power" || l == "target has the greatest power among all creatures" then
+    let subj := opts.lastSubject?.getD (.target 0)
+    return some (.forAll subj (.greatestStatAmongControllers .power true .creature))
+  if let some whatStr0 := (slI.dropSuffixLow? " is sacrificed this way").orElse
+      (fun _ => slI.dropSuffixLow? " was sacrificed this way") then
+    let whatStr := (dropPrefixCI? whatStr0 "at least one ").getD whatStr0
+    if let some np := parseNounPhrase whatStr then
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | other => other
+      let src := match opts.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .costPaidObjects
+      return some (.exists (.filter src pred))
+  if let some whatStr0 := (slI.dropSuffixLow? " is returned this way").orElse
+      (fun _ => slI.dropSuffixLow? " was returned this way") then
+    let whatStr := (dropPrefixCI? whatStr0 "at least one ").getD whatStr0
+    if let some np := parseNounPhrase whatStr then
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | other => other
+      if pred == .anyObject then return some (.exists (.stepObjects stepVar))
+      else return some (.exists (.filter (.stepObjects stepVar) pred))
   if let some whatStr0 := (slI.dropSuffixLow? " is discarded this way").orElse
       (fun _ => (slI.dropSuffixLow? " was discarded this way").orElse
       (fun _ => (slI.dropSuffixLow? " is destroyed this way").orElse
@@ -478,14 +501,12 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       match opts.parseObj? oStr, parseNounPhrase pStr with
       | some obj, some np => return some (.exists (.filter obj np.filter.pred))
       | _, _ => pure ()
-  if let some tail := slI.dropPrefixLow? "its mana value was " then
+  if let some tail := (slI.dropPrefixLow? "its mana value was ").orElse
+      (fun _ => (slI.dropPrefixLow? "it had mana value ").orElse
+        (fun _ => slI.dropPrefixLow? "it has mana value ")) then
     let obj := opts.lastSubject?.getD .this
-    if let some nStr := dropSuffixCI? tail " or less" then
-      if let some n := parseNatWord? nStr then
-        return some (.cmp .le (.objectStat .manaValue obj) (.const (Int.ofNat n)))
-    if let some nStr := dropSuffixCI? tail " or greater" then
-      if let some n := parseNatWord? nStr then
-        return some (.cmp .ge (.objectStat .manaValue obj) (.const (Int.ofNat n)))
+    if let some (op, v) := parseCmpBound? tail then
+      return some (.cmp op (.objectStat .manaValue obj) v)
   if let some (oStr, tail) := slI.splitFirstLow? "'s mana value was " then
     if let some nStr := dropSuffixCI? tail " or less" then
       match opts.parseObj? oStr, parseNatWord? nStr with

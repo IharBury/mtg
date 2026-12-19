@@ -1235,16 +1235,16 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveCards != cardIds then
         (g, .resolutionChoice q (.chooseOption (.searchHandOrBattlefield liveCards tapped libOwner shufflesLibrary after cause)))
       else (g, pending)
-  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause =>
+  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause shuffleGy =>
     let livingRem := rem.filter g.stillInGame
     let livingYes := choseYes.filter g.stillInGame
     if q == p then
       match livingRem[0]? with
       | some nextP =>
-        (g, .resolutionChoice nextP (.chooseOption (.eachMayDiscardHandAndDraw drawCount (livingRem.extract 1 livingRem.size) livingYes cause)))
+        (g, .resolutionChoice nextP (.chooseOption (.eachMayDiscardHandAndDraw drawCount (livingRem.extract 1 livingRem.size) livingYes cause shuffleGy)))
       | none => (clearPendingAndLocal g clearProp, .none)
     else if livingRem != rem || livingYes != choseYes then
-      (g, .resolutionChoice q (.chooseOption (.eachMayDiscardHandAndDraw drawCount livingRem livingYes cause)))
+      (g, .resolutionChoice q (.chooseOption (.eachMayDiscardHandAndDraw drawCount livingRem livingYes cause shuffleGy)))
     else (g, pending)
   | .drawUpTo maxCards rem cause prompt =>
     let livingRem := rem.filter g.stillInGame

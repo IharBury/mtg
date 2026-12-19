@@ -51,6 +51,8 @@ structure EvalEnvOf (Snap : Type) where
   eventIdx? : Option Nat := none
   /-- Permanent that granted the current stack ability (`ObjectExpr.grantor`). -/
   grantorId? : Option ObjectId := none
+  /-- Specific attachment object ID from a `becomesAttached` trigger (`ObjectExpr.triggerAttachment`). -/
+  triggerAttachmentId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Snapshot-free `EvalEnv` stored inside serializable `Pending` / `WorkStep`
@@ -539,6 +541,12 @@ inductive ObjectChoiceAction where
   or a matching permanent they control to sacrifice, then all chosen actions happen simultaneously. -/
   | eachDiscardOrSacrifice (cardPred permPred : ObjectPred) (remaining : Array PlayerId)
       (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Hollow Marauder (OTJ ruling 10732): each target opponent in APNAP order chooses a card in hand
+  secretly, all chosen cards are discarded simultaneously, then `controller` draws a card for each
+  target opponent who didn't discard a card matching `pred`. -/
+  | eachDiscardThenDrawIfNot (controller : PlayerId) (pred : ObjectPred)
+      (allTargets remaining : Array PlayerId) (chosen : Array (PlayerId × ObjectId))
+      (cause : EventCause)
   /-- The Legend of Yangchen Ch I: starting with `controller`, each player chooses up to `maxPerPlayer`
   matching permanents controlled by `controller`'s opponents, then all chosen permanents are exiled simultaneously. -/
   | eachPlayerChooseExile (controller : PlayerId) (filter : ObjectPred) (maxPerPlayer : Nat)
@@ -812,10 +820,11 @@ inductive OptionChoiceKind where
   /-- Choose whether to put searched card(s) into hand (0) or onto the battlefield (1) (e.g. Scholar of New Horizons). -/
   | searchHandOrBattlefield (cardIds : Array ObjectId) (tapped : Bool) (libOwner : PlayerId)
       (shufflesLibrary : Bool) (after : Option Instruction) (cause : EventCause)
-  /-- Snort / Ruin Grinder: in APNAP order, each eligible player chooses whether to discard their hand
-  (even if empty) and draw `drawCount` cards; all YES players then discard and draw together. -/
+  /-- Snort / Ruin Grinder / Step Between Worlds (`shuffleHandGraveyard := true`, ruling 10498):
+  in APNAP order, each eligible player chooses whether to discard their hand (or shuffle their hand
+  and graveyard into their library) and draw `drawCount` cards; all YES players then act together. -/
   | eachMayDiscardHandAndDraw (drawCount : Nat) (remaining : Array PlayerId)
-      (choseYes : Array PlayerId) (cause : EventCause)
+      (choseYes : Array PlayerId) (cause : EventCause) (shuffleHandGraveyard : Bool := false)
   /-- CR 121 (Arcane Denial): choose how many cards `0..maxCards` to draw. -/
   | drawUpTo (maxCards : Nat) (remaining : Array PlayerId) (cause : EventCause)
       (prompt : String := "choose how many cards to draw")

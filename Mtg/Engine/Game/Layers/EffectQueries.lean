@@ -448,13 +448,13 @@ def controlUntilSourceLeaves (g : Game) (o : GameObject) : Option ObjectId :=
     match s with
     | .layered (.objects ids) (.control _) d =>
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
       | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         if g.durationActive d && ids.contains o.id then some src else acc
       | _ => acc
     | .layered _ (.control _) d =>
       match d with
-      | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+      | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
       | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
         if g.durationActive d && applied.contains eid then some src else acc
       | _ => acc
@@ -500,7 +500,7 @@ def copyUntilSourceLeaves (g : Game) (o : GameObject) : Option ObjectId :=
       match s with
       | .layered (.objects #[id]) (.copy _) d =>
         match d with
-        | .untilSourceLeaves src | .whileSourceOnBattlefield src | .whileTapped src
+        | .untilSourceLeaves src | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _
         | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
           if id == o.id && g.durationActive d then some src else acc
         | _ => acc

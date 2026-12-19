@@ -368,6 +368,7 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "mana" => applyManaAbility g p args
   | "cast" => applyCast g p args
   | "foretell" => applyObjectCommand g p args "usage: foretell <id>" Action.foretell
+  | "plot" => applyObjectCommand g p args "usage: plot <id>" (fun id => Action.plot id false)
   | "companion" =>
     match commandTokens args with
     | [] => g.apply p .companionToHand

@@ -488,6 +488,16 @@ def mh3Ruling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.Mh3RulingTests
 
+namespace Mtg.Engine.OtjRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def otjRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.OtjRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

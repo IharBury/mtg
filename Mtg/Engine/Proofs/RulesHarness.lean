@@ -674,7 +674,8 @@ private theorem matchPermanentStatePattern_becomesDesignation_harnessed_eq_foldl
           | true =>
             dsimp only
             split
-            · split <;> rfl
+            · simp only [Bool.not_false, ↓reduceIte, Bool.true_and]
+              split <;> rfl
             · rfl
         | _ => rfl
       | _ => rfl

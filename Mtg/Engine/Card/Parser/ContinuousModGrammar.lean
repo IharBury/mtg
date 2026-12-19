@@ -134,7 +134,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
 
 @[noinline] private def parseContinuousModGets? (ctx : DiscourseCtx) (ptRest0 : String) :
     Option (ContinuousModification × DiscourseCtx) := Id.run do
-  let ptRest1 := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
+  let ptRest0' := (dropPrefixCI? ptRest0 "an additional ").getD ptRest0
+  let ptRest1 := (dropPrefixCI? ptRest0' "until end of turn ").getD ptRest0'
   let ptRest := (dropSuffixCI? ptRest1 " until end of turn").getD ptRest1
   if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
     let (pv, tv) :=

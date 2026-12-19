@@ -614,6 +614,11 @@ theorem applyPermanentEvent_preserves_suspected (g : Game) (e : PermanentEvent)
     split
     · exact preservesSuspected_setObjectAt rfl rfl
     · exact PreservesSuspected.refl g
+  | becamePlotted _ _ =>
+    dsimp only
+    split
+    · exact preservesSuspected_setObjectAt rfl rfl
+    · exact PreservesSuspected.refl g
   | counters target kind delta _ =>
     exact applyPermanentCounterEvent_preserves_suspected g target kind delta evIdx?
   | attached _ _ _ | unattached _ _ | attachedToPlayer _ _ _ _ | unattachedFromPlayer _ _ =>
@@ -811,13 +816,13 @@ private theorem applyTurnStepPhaseEvent_objects_sus (g : Game) (e : TurnEvent) :
   unfold applyTurnStepPhaseEvent
   cases e <;> first
     | rfl
-    | (dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> rfl)))
+    | (dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> first | rfl | (split <;> rfl))))
 
 private theorem applyTurnExtraAndDayNightEvent_objects_sus (g : Game) (e : TurnEvent) :
     (g.applyTurnExtraAndDayNightEvent e).objects = g.objects := by
   unfold applyTurnExtraAndDayNightEvent
   cases e with
-  | extraStepAdded _ _ => dsimp only; split <;> first | rfl | (split <;> rfl)
+  | extraStepAdded _ _ => dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> rfl))
   | dayNightChanged _ => rfl
   | extraPhaseAdded _ afterPhase _ _ _ _ _ =>
     dsimp only
@@ -841,7 +846,7 @@ theorem applyTurnEvent_preserves_suspected (g : Game) (e : TurnEvent) :
     apply PreservesSuspected.of_objects_eq
     unfold applyPhaseBeganEvent
     dsimp only
-    (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try rfl)
+    (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try rfl)
   | extraTurnAdded _ _ _ =>
     apply PreservesSuspected.of_objects_eq
     unfold applyExtraTurnAddedEvent

@@ -374,16 +374,21 @@ open Mtg.Engine.OracleNorm
           match dropSuffixCI? subjPart " of the chosen type" with
           | some pre => (pre, true)
           | none => (subjPart, false)
-        let (subjMain, fromZone?) : String × Option ZoneKind :=
-          match dropSuffixCI? subjMain0 " from your graveyard" with
-          | some pre => (pre, some .graveyard)
+        let (subjMain, fromZone?, secondFromZone?) : String × Option ZoneKind × Option ZoneKind :=
+          match (dropSuffixCI? subjMain0 " from your graveyard or from exile").orElse
+              (fun _ => (dropSuffixCI? subjMain0 " from graveyards or from exile").orElse
+                (fun _ => dropSuffixCI? subjMain0 " from a graveyard or from exile")) with
+          | some pre => (pre, some .graveyard, some .exile)
           | none =>
-            match dropSuffixCI? subjMain0 " from a graveyard" with
-            | some pre => (pre, some .graveyard)
+            match dropSuffixCI? subjMain0 " from your graveyard" with
+            | some pre => (pre, some .graveyard, none)
             | none =>
-              match dropSuffixCI? subjMain0 " from exile" with
-              | some pre => (pre, some .exile)
-              | none => (subjMain0, none)
+              match dropSuffixCI? subjMain0 " from a graveyard" with
+              | some pre => (pre, some .graveyard, none)
+              | none =>
+                match dropSuffixCI? subjMain0 " from exile" with
+                | some pre => (pre, some .exile, none)
+                | none => (subjMain0, none, none)
         let sSl := LowerSlice.of subjMain
         let (caster?, predStr?, trailingPred?) : Option PlayerFilter × Option String × Option ObjectPred :=
           if sSl.low == "spells you cast" then (some .you, some "", none)
@@ -507,7 +512,7 @@ open Mtg.Engine.OracleNorm
             let sp1 := match trailingPred? with
               | some tp => if sp == .anyObject then tp else ObjectPred.andAll #[sp, tp]
               | none => sp
-            let baseAb := StaticAbility.costModifier cond? (.spells caster sp1 (fromZone? := fromZone?)) cm
+            let baseAb := StaticAbility.costModifier cond? (.spells caster sp1 (fromZone? := fromZone?) (secondFromZone? := secondFromZone?)) cm
             if alsoCantBeCountered then
               let uncPred :=
                 if sp1 == .anyObject then .controlledBy caster

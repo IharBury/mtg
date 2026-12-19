@@ -194,6 +194,18 @@ def foretellPlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option 
     | none => none
   else none
 
+/-- Synthetic `PlayPermission` when `o` is a plotted card in exile that its owner may cast
+as a sorcery on a later turn without paying its mana cost (CR 702.170d). -/
+def plotPlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option PlayPermission :=
+  if o.zone == .exile && o.owner == p &&
+      o.status.plottedTurn.any (· < g.turnNumber) && g.stillInGame p then
+    some { player := p
+           whileExiled := true
+           landsAllowed := false
+           withoutManaCost := true
+           sorcerySpeedOnly := true }
+  else none
+
 /-- Shared resolver for active or pre-departure `.playFromExile` permissions on `o`,
 optionally restricted to `onlyPlayer?` (`some p` for `playPermissionsFor`, `none`
 for `activePlayPermissions`). -/
@@ -202,13 +214,13 @@ private def resolvePlayPermissions (g : Game) (o : GameObject)
   let foretellPerms : Array PlayPermission :=
     match onlyPlayer? with
     | some p =>
-      match g.foretellPlayPermission? p o with
-      | some pm => #[pm]
-      | none => #[]
+      let fp := match g.foretellPlayPermission? p o with | some pm => #[pm] | none => #[]
+      let pp := match g.plotPlayPermission? p o with | some pm => #[pm] | none => #[]
+      fp ++ pp
     | none =>
-      match g.foretellPlayPermission? (o.status.foretoldBy.getD o.owner) o with
-      | some pm => #[pm]
-      | none => #[]
+      let fp := match g.foretellPlayPermission? (o.status.foretoldBy.getD o.owner) o with | some pm => #[pm] | none => #[]
+      let pp := match g.plotPlayPermission? o.owner o with | some pm => #[pm] | none => #[]
+      fp ++ pp
   if let some p := onlyPlayer? then
     if !g.stillInGame p then #[]
     else

@@ -227,8 +227,9 @@ inductive KeywordAbility where
   | impending (counters : Nat) (cost : CostSpec)
   /-- Sneak `[cost]` (CR 702.190). -/
   | sneak (cost : CostSpec)
-  /-- Crew `power` (CR 702.122). -/
-  | crew (power : Nat)
+  /-- Crew `power` (CR 702.122). When `onceEachTurn := true` (e.g. Luxurious Locomotive),
+  the crew activated ability can be activated only once each turn. -/
+  | crew (power : Nat) (onceEachTurn : Bool := false)
   /-- Teamwork `count` (CR 702.194). -/
   | teamwork (count : Nat)
   /-- Beam me up `[cost]` (CR 702.196). -/
@@ -385,6 +386,9 @@ inductive KeywordAbility where
   printed mana cost (and derived color/MV) and base P/T as its copiable values on the stack
   and battlefield, while retaining its name, types, subtypes, and abilities. -/
   | prototype (manaCost : ManaCost) (power toughness : Int)
+  /-- Plot `[cost]` (CR 702.170 / 116.2k): pay `[cost]` and exile this card face up from your
+  hand as a sorcery special action; cast it as a sorcery on a later turn without paying its mana cost. -/
+  | plot (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -530,7 +534,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .disguise _, .param .disguise => true
   | .impending _ _, .param .impending => true
   | .sneak _, .param .sneak => true
-  | .crew _, .param .crew => true
+  | .crew _ _, .param .crew => true
   | .teamwork _, .param .teamwork => true
   | .beamMeUp _, .param .beamMeUp => true
   | .squad _, .param .squad => true
@@ -585,6 +589,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .offspring _, .param .offspring => true
   | .reconfigure _, .param .reconfigure => true
   | .prototype _ _ _, .param .prototype => true
+  | .plot _, .param .plot => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -650,7 +655,7 @@ def displayOrder : KeywordAbility → Nat
   | .disguise _ => 176
   | .impending _ _ => 90
   | .sneak _ => 91
-  | .crew _ => 92
+  | .crew _ _ => 92
   | .teamwork _ => 93
   | .beamMeUp _ => 94
   | .squad _ => 95
@@ -709,6 +714,7 @@ def displayOrder : KeywordAbility → Nat
   | .buyback _ => 176
   | .reconfigure _ => 177
   | .prototype _ _ _ => 178
+  | .plot _ => 179
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -925,6 +931,14 @@ def warpCosts (ks : Array KeywordAbility) : Array CostSpec :=
 /-- True when `ks` contains any Warp keyword ability (CR 702.185a). -/
 def hasWarp (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .warp _ => true | _ => false
+
+/-- All plot `CostSpec`s in `ks` (CR 702.170a). -/
+def plotCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .plot c => some c | _ => none
+
+/-- True when `ks` contains any Plot keyword ability (CR 702.170a). -/
+def hasPlot (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .plot _ => true | _ => false
 
 /-- All ninjutsu `CostSpec`s in `ks` (CR 702.49a). -/
 def ninjutsuCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1203,6 +1217,7 @@ def offspring (cost : CostSpec) : KeywordAbility := .offspring cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def escalate (cost : CostSpec) : KeywordAbility := .escalate cost
 def buyback (cost : CostSpec) : KeywordAbility := .buyback cost
+def plot (cost : CostSpec) : KeywordAbility := .plot cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost

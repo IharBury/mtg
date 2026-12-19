@@ -165,7 +165,7 @@ def foldSelfSpellCostMods (g : Game) (selfEnv : EvalEnv)
             if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds)
             else (inc, red, mreds, cmreds)
           else (inc, red, mreds, cmreds)
-        | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds)
+        | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ | .increaseLife _ => (inc, red, mreds, cmreds)
       else (inc, red, mreds, cmreds)
     | _ => (inc, red, mreds, cmreds)) (0, 0, (#[] : Array ManaCost), (#[] : Array ManaCost))
 
@@ -215,12 +215,18 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).foldl (fun (inc, red, mreds, cmreds, omni) ab =>
         match ab with
-        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _) mod =>
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) mod =>
+          let fromZOk :=
+            match fromZone?, secondFromZone? with
+            | none, none => true
+            | some z1, none => card.zone.kind == z1
+            | none, some z2 => card.zone.kind == z2
+            | some z1, some z2 => card.zone.kind == z1 || card.zone.kind == z2
           if inGame && activeZones.contains o.zone.kind &&
               EvalExpr.matchesPlayerFilter g env casterFilter caster &&
               (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               notFrom?.all (fun zk => card.zone.kind != zk) &&
-              fromZone?.all (fun zk => card.zone.kind == zk) &&
+              fromZOk &&
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn caster env spellPred + 1 == n) &&
               cond?.all (EvalExpr.evalCondition g env) &&
               EvalExpr.evalObjectPred g env spellView spellPred then
@@ -239,7 +245,7 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
                 if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds, omni)
                 else (inc, red, mreds, cmreds, omni)
               else (inc, red, mreds, cmreds, omni)
-            | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds, omni)
+            | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ | .increaseLife _ => (inc, red, mreds, cmreds, omni)
           else (inc, red, mreds, cmreds, omni)
         | _ =>
           if checkOmnipresent && !omni && isBfOrEmblem then
@@ -470,6 +476,102 @@ def unlockDoorManaCost? (g : Game) (p : PlayerId) (o : GameObject) (rightDoor : 
             let increased := if inc > 0 then door.manaCost.addGeneric inc else door.manaCost
             let afterMana := mreds.foldl (fun acc r => acc.reduceByCost r) increased
             some (ManaCost.afterReduction door.manaCost (afterMana.reduceGeneric red))
+
+/-- Generic increases, generic reductions, and mana reductions applying to plotting cards
+from `p`'s hand (CR 702.170a, e.g. Doc Aurlock, Grizzled Genius). Does NOT apply when
+plotting from the top of the library (Fblthp). -/
+def plotFromHandCostMods (g : Game) (p : PlayerId) : Nat × Nat × Array ManaCost :=
+  g.battlefieldAndEmblems.foldl (fun (inc, red, mreds) src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if !g.stillInGame srcCtrl then (inc, red, mreds)
+    else
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      (g.staticAbilities src).foldl (fun (inc, red, mreds) ab =>
+        match ab with
+        | .costModifier cond? (.plotFromHand who) mod =>
+          if EvalExpr.matchesPlayerFilter g env who p &&
+              cond?.all (EvalExpr.evalCondition g env) then
+            match mod with
+            | .increaseGeneric amt => (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds)
+            | .reduceGeneric amt | .reduceGenericMin amt _ =>
+              (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds)
+            | .reduceMana mc _ => (inc, red, mreds.push mc)
+            | .reduceColorOrGeneric col amt =>
+              let n := (EvalExpr.evalValue g env amt).toNat
+              if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) })
+              else (inc, red, mreds)
+            | _ => (inc, red, mreds)
+          else (inc, red, mreds)
+        | _ => (inc, red, mreds)) (inc, red, mreds)) (0, 0, #[])
+
+/-- Whether `p` controls an active static ability permitting plotting `o` from its current zone
+(`StaticPlayRule.mayPlotFrom`, e.g. Fblthp, Lost on the Range). -/
+def mayPlotFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if !g.stillInGame srcCtrl then false
+    else
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .play (.mayPlotFrom who fromZ pred) =>
+            fromZ == zk &&
+              EvalExpr.matchesPlayerFilter g env who p &&
+              cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.evalObjectPred g env (.live o) pred
+          | _ => false
+
+/-- Whether `p` controls an active `StaticPlayRule.grantPlotTopOfLibrary` granting plot (with
+plot cost equal to mana cost) to the top card of `p`'s library (Fblthp, Lost on the Range). -/
+def topOfLibraryHasGrantedPlot (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  o.zone == .library p && (g.findPlayer? p).bind (·.library.back?) == some o.id &&
+    g.battlefieldAndEmblems.any fun src =>
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if !g.stillInGame srcCtrl then false
+      else
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        (g.staticAbilities src).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .play (.grantPlotTopOfLibrary who) =>
+              EvalExpr.matchesPlayerFilter g env who p &&
+                cond?.all (EvalExpr.evalCondition g env)
+            | _ => false
+
+/-- Effective `(manaCost, payLife)` to plot card `o` as `p` (CR 702.170a / 116.2k / Fblthp / Doc Aurlock),
+or `none` if `o` cannot be plotted from its current zone. -/
+def plotActionCost? (g : Game) (p : PlayerId) (o : GameObject)
+    (useLibraryPlotCost : Bool := false) : Option (ManaCost × Nat) :=
+  let bc := g.baseCard o
+  let printedPlot? : Option CostSpec :=
+    (g.currentKeywords o).findSome? (fun | .plot cs => some cs | _ => none)
+  let fromHand := o.zone == .hand p && isDiscardableCard o
+  let fromTopLib :=
+    o.zone == .library p && (g.findPlayer? p).bind (·.library.back?) == some o.id &&
+      g.mayPlotFromZone p o .library
+  let baseCost? : Option CostSpec :=
+    if fromHand && !useLibraryPlotCost then printedPlot?
+    else if fromTopLib then
+      if useLibraryPlotCost then
+        if g.topOfLibraryHasGrantedPlot p o && !bc.manaCost.symbols.isEmpty then
+          some (CostSpec.ofMana bc.manaCost)
+        else none
+      else
+        printedPlot?.orElse fun _ =>
+          if g.topOfLibraryHasGrantedPlot p o && !bc.manaCost.symbols.isEmpty then
+            some (CostSpec.ofMana bc.manaCost)
+          else none
+    else none
+  baseCost?.map fun cs =>
+    let rawMana := cs.mana
+    if fromHand then
+      let (inc, red, mreds) := g.plotFromHandCostMods p
+      let increased := if inc > 0 then rawMana.addGeneric inc else rawMana
+      let afterMana := mreds.foldl (fun acc r => acc.reduceByCost r) increased
+      (ManaCost.afterReduction rawMana (afterMana.reduceGeneric red), cs.payLife)
+    else
+      (rawMana, cs.payLife)
 
 end Game
 end Mtg.Engine

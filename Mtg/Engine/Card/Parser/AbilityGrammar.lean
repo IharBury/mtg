@@ -254,6 +254,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .evolves (.sameAs .this) => true
   | .trains (.sameAs .this) => true
   | .becomesDesignation (.sameAs .this) _ => true
+  | .becomesPlotted (.sameAs .this) => true
   | .phasesOut (.sameAs .this) => true
   | .becomesTarget (.object (.sameAs .this)) .. => true
   | .damageDealt (.sameAs .this) (.object _) .. => false

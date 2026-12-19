@@ -1083,6 +1083,7 @@ inductive ParamKeywordTag where
   | offspring
   | reconfigure
   | prototype
+  | plot
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1162,6 +1163,7 @@ def oracleName : ParamKeywordTag → String
   | .offspring => "offspring"
   | .reconfigure => "reconfigure"
   | .prototype => "prototype"
+  | .plot => "plot"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1239,6 +1241,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "offspring" => some .offspring
   | "reconfigure" => some .reconfigure
   | "prototype" => some .prototype
+  | "plot" => some .plot
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1348,6 +1351,8 @@ inductive CastContextPred where
   | emergePaid (obj : ObjectRef := .this)
   | jumpStartPaid (obj : ObjectRef := .this)
   | offspringPaid (obj : ObjectRef := .this)
+  /-- True when the spell's controller controlled a permanent with `subtype` as casting finished (CR 601.2i, e.g. Steer Clear). -/
+  | controlledSubtypeWhenCast (subtype : CardSubtype) (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
   | cleaveBracketRemoved (idx : Nat) (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1385,6 +1390,7 @@ def objRef : CastContextPred → ObjectRef
   | .emergePaid obj => obj
   | .jumpStartPaid obj => obj
   | .offspringPaid obj => obj
+  | .controlledSubtypeWhenCast _ obj => obj
   | .cleaveBracketRemoved _ obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
@@ -1418,6 +1424,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .emergePaid obj => .emergePaid (f obj)
   | .jumpStartPaid obj => .jumpStartPaid (f obj)
   | .offspringPaid obj => .offspringPaid (f obj)
+  | .controlledSubtypeWhenCast sub obj => .controlledSubtypeWhenCast sub (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
 
 end CastContextPred
@@ -1464,6 +1471,8 @@ inductive ObjectCategory where
   | hasSacrificeAddColorless
   /-- A Bat, Bird, Cat, Dragon, Faerie, Fox, Frog, Imp, Lizard, or Spider, or a creature with `"Familiar"` in its name (MB2 Chea). -/
   | familiar
+  /-- CR 700.12a: An Assassin, Mercenary, Pirate, Rogue, or Warlock (immune to Layer 3 creature-type text-changing effects per CR 612.2). -/
+  | outlaw
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

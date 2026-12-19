@@ -606,6 +606,23 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .becomesUntapped subj => s!"{subjPhrase ctx subj} becomes untapped"
   | .phasesOut subj => s!"{subjPhrase ctx subj} phases out"
   | .becomesUnattached att _ => s!"{subjPhrase ctx att} becomes unattached"
+  | .becomesAttached att host mvLe =>
+    let attS := subjPhrase ctx att
+    let hostS := subjPhrase ctx host
+    let mvS :=
+      if mvLe then
+        let isAuraPred : Bool :=
+          match att with
+          | .hasSubtype (.literal s) => s == .aura
+          | .all ps => ps.any fun p => match p with | .hasSubtype (.literal s) => s == .aura | _ => false
+          | _ => false
+        let refS := if isAuraPred then "that Aura" else "that attachment"
+        s!" with mana value less than or equal to {refS}'s mana value"
+      else ""
+    s!"{attS} becomes attached to {hostS}{mvS}"
+  | .becomesPlotted subj =>
+    let subjS := if subj == .sameAs .this then "this card" else subjPhrase ctx subj
+    s!"{subjS} becomes plotted"
   | .controlLost subj _ (some nc) =>
     s!"{playerClause ctx nc} gains control of {subjPhrase ctx subj} from you"
   | .controlLost subj _ none => s!"you lose control of {subjPhrase ctx subj}"
@@ -769,7 +786,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} train"
     else
       s!"{subjPhrase ctx s} trains"
-  | .becomesDesignation s tag =>
+  | .becomesDesignation s tag firstTime =>
     let tagS := match tag with
       | .classLevel n => s!"level {n}"
       | .solved => "solved"
@@ -782,16 +799,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | .ringBearer => "the Ring-bearer"
       | .echoUnpaid => "echo unpaid"
       | .renowned => "renowned"
+    let ftS := if firstTime then " for the first time each turn" else ""
     if grouping == .oncePerBatch then
-      s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}"
+      s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}{ftS}"
     else
-      s!"{subjPhrase ctx s} becomes {tagS}"
-  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? =>
+      s!"{subjPhrase ctx s} becomes {tagS}{ftS}"
+  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? eqTough =>
     let dmg :=
       if combatOnly then "combat damage"
       else if noncombatOnly then "noncombat damage"
       else "damage"
     let turnS := if duringYourTurn then " during your turn" else ""
+    let eqToughS := if eqTough then " equal to that creature's toughness" else ""
     if let (some n, .perSourceInBatch) := (exactAmt?, grouping) then
       let srcS :=
         if src == .controlledBy .you then "a source you control"
@@ -805,7 +824,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | none, none => dmg
       match src, rec with
       | .anyObject, .object objFilter =>
-        s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {amtS}{turnS}"
+        s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {amtS}{turnS}{eqToughS}"
       | .anyObject, .player pf =>
         if grouping == .oncePerBatch then
           let who := if pf == .opponent then "one or more of your opponents" else s!"one or more {playerClause ctx pf}"
@@ -821,8 +840,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         let v := if batch then "deal" else "deals"
         match rec with
         | .any =>
-          if exactAmt?.isNone then s!"{s} {v} {amtS}{turnS}"
-          else s!"{s} {v} {amtS} to a player or permanent{turnS}"
+          if exactAmt?.isNone then s!"{s} {v} {amtS}{turnS}{eqToughS}"
+          else s!"{s} {v} {amtS} to a player or permanent{turnS}{eqToughS}"
         | .player pf =>
           let recS :=
             if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.opponent then "your opponents"
@@ -831,10 +850,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           s!"{s} {v} {amtS} to {recS}{turnS}"
         | .object f =>
           let recS := subjPhrase ctx f.pred (zone := f.zones)
-          s!"{s} {v} {amtS} to {recS}{turnS}"
+          s!"{s} {v} {amtS} to {recS}{turnS}{eqToughS}"
         | .playerOrObject pf f =>
           let objS := ToOracle.toOracle { ctx with capitalize := false } f
-          s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}"
+          s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}{eqToughS}"
   | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
   | .loseLife who exactAmt? (some fromCtrl) duringTheirTurn firstTime =>
     let amtS := match exactAmt? with | some n => s!"exactly {n} life" | none => "life"
@@ -866,7 +885,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | _ => ""
 
 @[noinline] private def renderCastActivateClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence) : TriggerPattern → String
-  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX notFromZ? onlySingleTgt requireTargets notOwnedByCaster =>
+  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX notFromZ? onlySingleTgt requireTargets notOwnedByCaster otherThanFirst =>
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
     if sp == .sameAs .this then s!"{w} {v} this spell"
@@ -979,7 +998,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         if notOwnedByCaster then
           if caster == PlayerFilter.you then " you don't own" else " they don't own"
         else ""
-      s!"{w} {v} {spS}{notOwnedS}{xS}{manaSymS}{fromS}{tgtS}{manaS}"
+      let otherThanFirstS :=
+        if otherThanFirst then
+          if caster == PlayerFilter.you then " other than your first spell that turn"
+          else " other than their first spell that turn"
+        else ""
+      s!"{w} {v} {spS}{notOwnedS}{xS}{manaSymS}{fromS}{tgtS}{otherThanFirstS}{manaS}"
   | .copySpell copier sp =>
     let w := playerClause ctx copier
     let v := pluralVerb copier "copies" "copy"
@@ -1014,11 +1038,19 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | none, some z => s!" from anywhere other than {z.englishName}"
       | none, none => ""
     s!"{w} {v} {landS}{fromS}"
-  | .activateAbility act src kind hasX permOnly fromZone? =>
+  | .activateAbility act src kind hasX permOnly fromZone? targets? =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
     let xS := if hasX then " with {X} in its activation cost" else ""
     let permS := if permOnly then " of a permanent" else ""
+    let tgtS :=
+      match targets? with
+      | none => ""
+      | some (.object f) => s!" that targets {subjPhrase ctx f.pred (zone := f.zones)}"
+      | some (.player pf) => s!" that targets {playerClause ctx pf}"
+      | some (.playerOrObject pf f) =>
+        s!" that targets {subjPhrase ctx f.pred (zone := f.zones)} or {playerClause ctx pf}"
+      | some .any => " that has a target"
     let (srcClean, inYourGy) : ObjectPred × Bool :=
       if fromZone? == some .graveyard then
         match src with
@@ -1064,8 +1096,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability"
       else s!"{w} {v} an ability{xS} of {srcOfS}{onBfS}, if it isn't a mana ability"
     | .any =>
-      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}"
-      else s!"{w} {v} an ability{xS} of {srcOfS}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}{tgtS}"
+      else s!"{w} {v} an ability{xS} of {srcOfS}{tgtS}"
   | .becomesTarget subj byCtrl srcKind firstTime =>
     let what :=
       match srcKind with
@@ -1092,37 +1124,39 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | _ => ""
 
 @[noinline] private def renderStepAndPlayerClause (ctx : PrintCtx) : TriggerPattern → String
-  | .playerAction who act =>
+  | .playerAction who act duringYourTurn =>
     let w := playerClause ctx who
-    match act with
-    | .scry => s!"{w} {pluralVerb who "scries" "scry"}"
-    | .surveil => s!"{w} {pluralVerb who "surveils" "surveil"}"
-    | .proliferate => s!"{w} {pluralVerb who "proliferates" "proliferate"}"
-    | .timeTravel => s!"{w} {pluralVerb who "time travels" "time travel"}"
-    | .ringTempts => "the Ring tempts you"
-    | .chooseRingBearer => s!"{w} {pluralVerb who "chooses" "choose"} a creature as your Ring-bearer"
-    | .manaAdded => s!"{w} {pluralVerb who "adds" "add"} mana"
-    | .losesGame => s!"{w} {pluralVerb who "loses" "lose"} the game"
-    | .faceDilemma => s!"{w} {pluralVerb who "faces" "face"} a dilemma"
-    | .randomAction =>
-      s!"{w} {pluralVerb who "discards" "discard"} one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
-    | .searchOwnLibrary =>
-      let poss := if who == .you then "your" else "their"
-      s!"{w} {pluralVerb who "searches" "search"} {poss} library"
-    | .commitCrime =>
-      s!"{w} {pluralVerb who "commits" "commit"} a crime"
-    | .becomesMonarch =>
-      s!"{w} {pluralVerb who "becomes" "become"} the monarch"
-    | .winCoinFlip =>
-      s!"{w} {pluralVerb who "wins" "win"} a coin flip"
-    | .manifestDread =>
-      s!"{w} {pluralVerb who "manifests" "manifest"} dread"
-    | .expend n =>
-      s!"{w} {pluralVerb who "expends" "expend"} {n}"
-    | .forage =>
-      s!"{w} {pluralVerb who "forages" "forage"}"
-    | .giveGift =>
-      s!"{w} {pluralVerb who "gives" "give"} a gift"
+    let dytS := if duringYourTurn then " during your turn" else ""
+    let base := match act with
+      | .scry => s!"{w} {pluralVerb who "scries" "scry"}"
+      | .surveil => s!"{w} {pluralVerb who "surveils" "surveil"}"
+      | .proliferate => s!"{w} {pluralVerb who "proliferates" "proliferate"}"
+      | .timeTravel => s!"{w} {pluralVerb who "time travels" "time travel"}"
+      | .ringTempts => "the Ring tempts you"
+      | .chooseRingBearer => s!"{w} {pluralVerb who "chooses" "choose"} a creature as your Ring-bearer"
+      | .manaAdded => s!"{w} {pluralVerb who "adds" "add"} mana"
+      | .losesGame => s!"{w} {pluralVerb who "loses" "lose"} the game"
+      | .faceDilemma => s!"{w} {pluralVerb who "faces" "face"} a dilemma"
+      | .randomAction =>
+        s!"{w} {pluralVerb who "discards" "discard"} one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
+      | .searchOwnLibrary =>
+        let poss := if who == PlayerFilter.you then "your" else "their"
+        s!"{w} {pluralVerb who "searches" "search"} {poss} library"
+      | .commitCrime =>
+        s!"{w} {pluralVerb who "commits" "commit"} a crime"
+      | .becomesMonarch =>
+        s!"{w} {pluralVerb who "becomes" "become"} the monarch"
+      | .winCoinFlip =>
+        s!"{w} {pluralVerb who "wins" "win"} a coin flip"
+      | .manifestDread =>
+        s!"{w} {pluralVerb who "manifests" "manifest"} dread"
+      | .expend n =>
+        s!"{w} {pluralVerb who "expends" "expend"} {n}"
+      | .forage =>
+        s!"{w} {pluralVerb who "forages" "forage"}"
+      | .giveGift =>
+        s!"{w} {pluralVerb who "gives" "give"} a gift"
+    s!"{base}{dytS}"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
     let eachTurnSfx := if firstOnly then " each turn" else ""
@@ -1238,6 +1272,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.zoneChange ..) | pat@(.createTokens ..) | pat@(.sacrifice ..)
   | pat@(.drawCard ..) | pat@(.discard ..) | pat@(.becomesTapped ..)
   | pat@(.becomesUntapped ..) | pat@(.phasesOut ..) | pat@(.becomesUnattached ..)
+  | pat@(.becomesAttached ..) | pat@(.becomesPlotted ..)
   | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
   | pat@(.championed ..) =>
     renderZoneAndCardClause ctx grouping limit pat

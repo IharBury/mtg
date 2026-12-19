@@ -325,6 +325,8 @@ structure InterpCtx where
   grantorId? : Option ObjectId := none
   /-- Objects paid for an optional resolution-time cost (e.g. Myr Battlesphere tapping X Myr). -/
   costPaidObjects : Array ObjectId := #[]
+  /-- Specific attachment object ID carried from a `becomesAttached` trigger (`ObjectExpr.triggerAttachment`). -/
+  triggerAttachmentId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
@@ -444,6 +446,10 @@ inductive InterpObjectsAction where
   | trialOfAgonyPick (c0 c1 : ObjectId) (dmg : Nat) (cause : EventCause)
   /-- Zimone, Mystery Unraveler: turn the chosen face-down permanent(s) face up. -/
   | turnFaceUpChosen (cause : EventCause)
+  /-- Assimilation Aegis: when multiple creature cards are exiled with the source, choose one for
+  `targetId` to become a copy of for `dur`. -/
+  | becomeCopyOfChosen (targetId : ObjectId) (dur : EffectDuration)
+      (mods : Array CopyModification) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/

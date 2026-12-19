@@ -1011,10 +1011,22 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
         else
           (g.change (.player p (.skipAllCombatNextTurn true))).logMsg
             s!"{g.playerName p} skips all combat phases of their next turn") g
-  | .extraStep step _ =>
+  | .extraStep step _ count afterPhase =>
     let cause := interpCause g ctx
-    let g := g.record (GameEvent.extraStepAdded g.turnNumber step .afterCurrent (cause := cause))
-    g.logMsg s!"After this step, there is an additional {step.englishName}"
+    let n := (EvalExpr.evalValue g env count).toNat
+    if n == 0 then g
+    else
+      let anchor : StepAnchor := if afterPhase then .afterCurrentPhase else .afterCurrent
+      let g := Id.run do
+        let mut g := g
+        for _ in [0:n] do
+          g := g.record (GameEvent.extraStepAdded g.turnNumber step anchor (cause := cause))
+        return g
+      let whereStr := if afterPhase then "after this phase" else "after this step"
+      if n == 1 then
+        g.logMsg s!"{whereStr.capitalize}, there is an additional {step.englishName}"
+      else
+        g.logMsg s!"{whereStr.capitalize}, there are {n} additional {step.englishName}s"
   | .extraPhase .beginning _ _ =>
     let cause := interpCause g ctx
     let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .beginning .current (cause := cause))

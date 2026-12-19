@@ -129,8 +129,12 @@ private structure PredPartAcc where
     if acc.ctrlSuffix == ["you own", "you control"] || acc.ctrlSuffix == ["you control", "you own"] then
       ["you own and control"]
     else acc.ctrlSuffix
+  let subtypeParts :=
+    if headNoun.isEmpty && ctx.plural then
+      acc.subtypeMods.map fun s => if s == "outlaw" then "outlaws" else s
+    else acc.subtypeMods
   let parts :=
-    acc.preMods ++ acc.colorMods ++ acc.nonTypeMods ++ acc.superMods ++ acc.subtypeMods ++
+    acc.preMods ++ acc.colorMods ++ acc.nonTypeMods ++ acc.superMods ++ subtypeParts ++
       headNoun ++ ctrlParts ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ acc.thatClauses
   String.intercalate " " (parts.filter (!·.isEmpty))
 
@@ -609,6 +613,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .crewedThisTurn v =>
       let vS := if v == .this then "it" else printObjectExpr { ctx with capitalize := false } v
       s!"that crewed {vS} this turn"
+    | .saddledThisTurn v =>
+      let vS := if v == .this then "it" else printObjectExpr { ctx with capitalize := false } v
+      s!"that saddled {vS} this turn"
     | .wasCrewedByThisTurn v =>
       let vS := if v == .this then "this permanent" else printObjectExpr { ctx with capitalize := false } v
       s!"crewed by {vS} this turn"
@@ -629,6 +636,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
   | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s!"non-{s.englishName}"] }
+  | .isKind .outlaw => { acc with preMods := acc.preMods ++ ["non-outlaw"] }
   | .hasType t => { acc with nonTypeMods := acc.nonTypeMods ++ [s!"non{t.oracleWord}"] }
   | .controlledBy { relation := .you, pred := .any } =>
     { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you don't control"] }
@@ -888,6 +896,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .hasNonKeywordAbility => { acc with withClauses := acc.withClauses ++ ["an ability that isn't a keyword ability"] }
   | .isKind .hasSacrificeAddColorless => { acc with withClauses := acc.withClauses ++ ["\"Sacrifice this permanent: Add {C}.\""] }
   | .isKind .familiar => { acc with thatClauses := acc.thatClauses ++ ["that's familiar"] }
+  | .isKind .outlaw => { acc with subtypeMods := acc.subtypeMods ++ ["outlaw"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1010,6 +1019,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     | .const 1 => s!"the bottom card of {whoS} library"
     | _ => s!"the bottom {printValueExpr { ctx with capitalize := false } cnt} cards of {whoS} library"
   | .triggerBand => "the other creatures in that band"
+  | .triggerAttachment => "that attachment"
   | .extremum dir m among =>
     let adj := match dir with | .max => "greatest" | .min => "least"
     s!"{printObjectExpr { ctx with plural := false, capitalize := false } among} with the {adj} {m.oracleWord}"
@@ -1303,17 +1313,21 @@ where
       let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
       if who == PlayerFilter.any then s!"{englishNumber n} or more {noun} attacked {w}"
       else s!"{whoS} attacked with {englishNumber n} or more {noun} {w}"
-    | .castSpell pred notFromZ? warpedOnly =>
-      if warpedOnly && pred == .anyObject && notFromZ?.isNone then
+    | .castSpell pred notFromZ? warpedOnly fromZ? =>
+      if warpedOnly && pred == .anyObject && notFromZ?.isNone && fromZ?.isNone then
         if who == PlayerFilter.any then s!"a spell was warped {whenS}"
         else s!"{whoS} warped a spell {whenS}"
       else
         let noun := (printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack).replace " on the stack" ""
         let fromS :=
-          match notFromZ? with
-          | some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
-          | some z => s!" from anywhere other than {renderZonePhrase z}"
-          | none => ""
+          match fromZ?, notFromZ? with
+          | some .hand, _ => if who == PlayerFilter.you then " from your hand" else " from their hand"
+          | some .graveyard, _ => if who == PlayerFilter.you then " from your graveyard" else " from a graveyard"
+          | some .exile, _ => " from exile"
+          | some z, _ => s!" from {renderZonePhrase z}"
+          | none, some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
+          | none, some z => s!" from anywhere other than {renderZonePhrase z}"
+          | none, none => ""
         let warpS := if warpedOnly then " for its warp cost" else ""
         s!"{whoS} cast {indefinite noun} {noun}{fromS}{warpS} {whenS}"
     | .castOrCopySpell pred =>
@@ -1406,6 +1420,7 @@ where
           s!"{indefinite noun} {noun}"
       if who == .any then s!"{objS} was turned face up {whenS}"
       else s!"{whoS} turned {objS} face up {whenS}"
+    | .committedCrime => s!"{whoS} committed a crime {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -1458,6 +1473,8 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that permanent's offspring cost was paid"
     | _ => "its offspring cost was paid"
+  | .controlledSubtypeWhenCast sub _ =>
+    s!"you controlled {indefinite sub.englishName} {sub.englishName} as you cast this spell"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1722,6 +1739,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is monstrous"
   | .all #[.exists .this, .forAll .this (.hasDesignation .renowned)] =>
     s!"{ctx.selfRef} is renowned"
+  | .all #[.exists .this, .forAll .this (.hasDesignation .saddled)] =>
+    s!"{ctx.selfRef} is saddled"
   | .all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)] =>
     if i == j then "it's renowned"
     else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)].map (printCondition { ctx with capitalize := false }))
@@ -1729,6 +1748,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is level {n} or greater"
   | .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]] =>
     "it's your main phase"
+  | .all #[.isYourTurn, .duringPhase .combat] =>
+    "it's your combat phase"
   | .all #[.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .waterbend)),
            .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .earthbend)),
            .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .firebend)),
@@ -1777,6 +1798,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} isn't monstrous"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .renowned)]) =>
     s!"{ctx.selfRef} isn't renowned"
+  | .not (.all #[.exists .this, .forAll .this (.hasDesignation .saddled)]) =>
+    s!"{ctx.selfRef} isn't saddled"
   | .not (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)]) =>
     if i == j then "it isn't renowned"
     else s!"not ({printCondition { ctx with capitalize := false } (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)])})"
@@ -1788,6 +1811,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you haven't added mana with this ability this turn"
   | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } .activatedExhaust)) =>
     "you haven't activated an exhaust ability this turn"
+  | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.castSpell (.all #[]) none false (some .hand)))) =>
+    "you haven't cast a spell from your hand this turn"
   | .not (.exists (.filter .costPaidObjects .hasNonbasicLandType)) =>
     "that land didn't have a nonbasic land type"
   | .not (.exists (.filter .triggerSubject .wasCast)) =>
@@ -1849,6 +1874,10 @@ instance : ToOracle DurationExpr where
       | .whilePlayerIsMonarch .you => "for as long as you're the monarch"
       | .whilePlayerIsMonarch who =>
         s!"for as long as {printPlayerExpr { ctx with capitalize := false } who} is the monarch"
+      | .whileAttached att host =>
+        let attS := if att == .this then ctx.selfRef else printObjectExpr { ctx with capitalize := false } att
+        let hostS := if host == .target 0 || host == .triggerSubject then "it" else printObjectExpr { ctx with capitalize := false } host
+        s!"for as long as {attS} remains attached to {hostS}"
       | .untilControllerPaysToEnd cost =>
         s!"until you pay {cost} to end this effect"
       | .duringNextCombat => "during that combat"

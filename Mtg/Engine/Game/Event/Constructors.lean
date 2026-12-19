@@ -228,6 +228,11 @@ def evolved (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.evolved object controller)) cause
 
+/-- `object` became plotted in exile (CR 702.170a / 702.170e). -/
+def becamePlotted (turn : Nat) (object : EventObject) (actor : Option PlayerId := none)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.becamePlotted object actor)) cause
+
 /-- `object` trained under `controller`'s control (CR 702.149c). -/
 def trained (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=

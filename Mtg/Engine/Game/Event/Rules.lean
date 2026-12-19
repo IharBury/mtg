@@ -57,6 +57,8 @@ inductive PermanentEvent where
   | unpaired (a b : ObjectId)                                                -- 702.95e (Soulbond)
   | exploited (exploiter : EventObject) (sacrificed : EventObject) (controller : PlayerId) -- 702.110a–b (Exploit)
   | protectorChanged (battle : EventObject) (protector : Option PlayerId)    -- 310.9 / 310.12a (Battle)
+  /-- CR 702.170a / 702.170e: `object` became plotted in exile. -/
+  | becamePlotted (object : EventObject) (actor : Option PlayerId := none)
 deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/
@@ -290,6 +292,7 @@ structure StackTriggerSpec where
   lastKnownToughness : Option Int := none
   triggerCauseId : Option ObjectId := none
   triggerCauseIds : Array ObjectId := #[]
+  triggerCauseAttachmentId? : Option ObjectId := none
   triggerCauseController : Option PlayerId := none
   triggerCausePlayers : Array PlayerId := #[]
   triggerCausePower : Option Int := none

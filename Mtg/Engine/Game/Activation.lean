@@ -479,6 +479,42 @@ def foretellCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
   return (g''.change (.consecutivePasses 0)).logMsg
     s!"{pl.name} foretells a card face down (CR 702.143a)"
 
+/-- Pay a card's plot cost and exile it face up as a plotted card at sorcery speed as a
+special action (CR 702.170a / 116.2k). Does not use the stack. Supports plotting from hand
+(with `CostTargetSpec.plotFromHand` discounts such as Doc Aurlock) and from the top of the
+library when permitted (e.g. Fblthp, Lost on the Range). -/
+def plotCard (g : Game) (p : PlayerId) (id : ObjectId)
+    (useLibraryPlotCost : Bool := false) : Except String Game := do
+  if !g.asSorcery? p then
+    throw "You can only plot a card any time you could cast a sorcery (CR 702.170a)"
+  let some o := g.findObject? id | throw "no such object"
+  let bc := g.baseCard o
+  let some (manaCost, lifeCost) := g.plotActionCost? p o useLibraryPlotCost
+    | throw s!"{bc.name} cannot be plotted from its current zone (CR 702.170a)"
+  let some pl := g.findPlayer? p | throw "no such player"
+  if lifeCost > 0 && !g.canPayLife p lifeCost then
+    throw s!"{pl.name} cannot pay {lifeCost} life to plot {bc.name}"
+  let cause := EventCause.specialAction .plot p
+  let mut g := g
+  if manaCost.includesManaPayment then
+    let spend := g.withSpendAsAnyColor p {}
+    let some (_, spentUnits) := pl.manaPool.payUnits? manaCost spend
+      | throw s!"{pl.name} cannot pay {manaCost} to plot {bc.name}; add mana first"
+    g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+      (forObject := some id) (cause := some cause))
+  if lifeCost > 0 then
+    g ← g.payLifeCost p lifeCost (forObject := some id) (cause := some cause)
+  let g'' := g.withBatch (some cause) fun g =>
+    let (g', newId) := g.move id .exile none
+      (verb := some .exile) (actor := some p) (faceDown? := some false) (cause := some cause)
+    match g'.findObject? newId with
+    | some newObj =>
+      g'.record (GameEvent.becamePlotted g.turnNumber (g'.snapshot newObj)
+        (actor := some p) (cause := cause))
+    | none => g'
+  return (g''.change (.consecutivePasses 0)).logMsg
+    s!"{pl.name} plots {bc.name} (CR 702.170a)"
+
 /-- Pay `{3}` at sorcery speed to put `p`'s revealed companion from outside the game into `p`'s
 hand as a special action (CR 702.139a / 116.2g). Does not use the stack; once per game. -/
 def putCompanionIntoHand (g : Game) (p : PlayerId) : Except String Game := do

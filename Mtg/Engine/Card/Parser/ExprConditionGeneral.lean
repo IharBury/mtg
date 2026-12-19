@@ -157,9 +157,26 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this card is in the command zone or on the battlefield", .exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))),
     ("you haven't added mana with this ability this turn", .not (.turnHistory .thisAbilityAddedManaThisTurn)),
     ("you've added mana with this ability this turn", .turnHistory .thisAbilityAddedManaThisTurn),
+    ("this creature is saddled", Condition.thisMatches (.hasDesignation .saddled)),
+    ("this permanent is saddled", Condition.thisMatches (.hasDesignation .saddled)),
+    ("this mount is saddled", Condition.thisMatches (.hasDesignation .saddled)),
+    ("it is saddled", Condition.thisMatches (.hasDesignation .saddled)),
+    ("it's saddled", Condition.thisMatches (.hasDesignation .saddled)),
+    ("this creature isn't saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("this creature is not saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("this permanent isn't saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("this permanent is not saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("this mount isn't saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("it isn't saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("it is not saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("it's not saddled", .not (Condition.thisMatches (.hasDesignation .saddled))),
+    ("it's your combat phase", .all #[.isYourTurn, .duringPhase .combat]),
+    ("it is your combat phase", .all #[.isYourTurn, .duringPhase .combat]),
     ("this spacecraft isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this permanent isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this artifact isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("this enchantment isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
+    ("this enchantment is not a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this land isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("it isn't a creature", .not (.exists (.filter .this (.hasType .creature)))),
     ("this permanent is a creature", .exists (.filter .this (.hasType .creature))),
@@ -238,9 +255,16 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("your library has no cards in it", .cmp .eq (.playerMetric .librarySize .you) (.const 0)),
     ("you didn't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
     ("you haven't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("you haven't cast a spell from your hand this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject none false (some .hand))))),
+    ("you didn't cast a spell from your hand this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject none false (some .hand))))),
+    ("you have not cast a spell from your hand this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject none false (some .hand))))),
+    ("you've committed a crime this turn", .turnHistory (.eventOccurredThisTurn .you .committedCrime)),
+    ("you committed a crime this turn", .turnHistory (.eventOccurredThisTurn .you .committedCrime)),
+    ("you have committed a crime this turn", .turnHistory (.eventOccurredThisTurn .you .committedCrime)),
     ("you've cast a spell this turn", .turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject))),
     ("you cast a spell this turn", .turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject))),
     ("it wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
+    ("none of them were cast", .not (.exists (.filter .triggerSubject .wasCast))),
     ("that creature wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
     ("that permanent wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
     ("that object wasn't cast", .not (.exists (.filter .triggerSubject .wasCast))),
@@ -588,6 +612,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature escaped", .castPred (.escapePaid .this)),
     ("this permanent escaped", .castPred (.escapePaid .this)),
     ("no mana was spent to cast it", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
+    ("no mana was spent to cast them", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
     ("no mana was spent to cast that spell", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
     ("no mana was spent to cast that object", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
     ("that player attacked you during their last turn", .turnHistory .playerAttackedYouLastTurn),
@@ -1144,6 +1169,18 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
           if let some obj := obj? then
             return some (.cmp .ge (.counterCount kind? obj) (.const (Int.ofNat n)))
+  if let some (objStr, ctrRest) := (sl.splitFirstLow? " doesn't have " false).orElse
+      (fun _ => sl.splitFirstLow? " does not have " false) then
+    if let some core := (dropSuffixCI? ctrRest " on it").orElse (fun _ => some ctrRest) then
+      let ol := lower objStr
+      let isSelfOrIt := ol == "this" || ol == "it" || ol.startsWith "this "
+      if let some aRest := (dropPrefixCI? core "a ").orElse (fun _ => dropPrefixCI? core "an ") then
+        if (lower aRest).contains "counter" then
+          let cWords := (splitWords ((dropSuffixCI? aRest " counters").orElse (fun _ => dropSuffixCI? aRest " counter") |>.getD aRest)).toList.map lower
+          let kind? := (CounterKind.ofPrefix cWords).map Prod.fst
+          let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
+          if let some obj := obj? then
+            return some (.cmp .eq (.counterCount kind? obj) (.const 0))
   return none
 
 @[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do
@@ -1299,7 +1336,12 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
     return (parseGeneralCondition? rest).map Condition.not
   if let some rest := dropPrefixCI? s "if " then s := rest
   else if let some rest := dropPrefixCI? s "as long as " then s := rest
-  if let some pre := dropSuffixCI? s " as you cast this spell" then s := pre
+  if let some preCast := dropSuffixCI? s " as you cast this spell" then
+    if let some ctrlRest := dropPrefixCI? preCast "you controlled " then
+      let subStr := ((dropPrefixCI? ctrlRest "an ").orElse fun _ => dropPrefixCI? ctrlRest "a ") |>.getD ctrlRest
+      if let some sub := CardSubtype.ofOracle? (cleanClause subStr) then
+        return some (.castPred (.controlledSubtypeWhenCast sub .this))
+    s := preCast
 
   let sl := LowerSlice.of s
   if let some rest := sl.dropPrefixLow? "not (" then

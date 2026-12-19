@@ -415,10 +415,12 @@ private def maskAddRuleSpecFb (m : BatchEventMask) : RulesEvent → BatchEventMa
     match z with
     | .created obj _ =>
       if obj.zone == .battlefield && !obj.phasedOut then
-        { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
+        { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true,
+                 hasAttach := m.hasAttach || obj.attachedTo.isSome }
       else m
-    | .moved before _ fromZ toZ verb _ _ _ _ =>
+    | .moved before after fromZ toZ verb _ _ _ _ =>
       let isEnter := fromZ != .battlefield && toZ == .battlefield
+      let isAttach := isEnter && !after.phasedOut && after.attachedTo.isSome
       let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
       let isSac := isLeave && verb == .sacrifice
       let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
@@ -429,6 +431,7 @@ private def maskAddRuleSpecFb (m : BatchEventMask) : RulesEvent → BatchEventMa
         hasZoneMove := true
         hasZoneEnter := m.hasZoneEnter || isEnter
         hasZoneLeave := m.hasZoneLeave || isLeave
+        hasAttach := m.hasAttach || isAttach
         hasSacrifice := m.hasSacrifice || isSac
         hasDraw := m.hasDraw || isDraw
         hasDiscard := m.hasDiscard || isDisc
@@ -450,7 +453,9 @@ private def maskAddRuleSpecFb (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .exploited _ _ _ => { m with hasExploit := true }
     | .phasedOut _ _ => { m with hasPhaseOut := true }
     | .unattached _ _ => { m with hasUnattach := true }
-    | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
+    | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
+    | .attached _ _ none => { m with hasAttach := true }
+    | .becamePlotted .. => { m with hasPlotted := true }
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
     | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
@@ -521,11 +526,7 @@ private theorem maskAddRuleSpecFb_hasAttack (m : BatchEventMask) (r : RulesEvent
   | permanent p =>
     cases p with
     | attached _ _ prev =>
-      cases prev with
-      | none => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
-      | some _ =>
-        dsimp only [maskAddRuleSpecFb]
-        split <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
+      cases prev <;> exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
     | _ => exact hiff rfl (by rintro ⟨_, _, h⟩; cases h)
   | combat c =>
     cases c with
@@ -2858,7 +2859,7 @@ theorem evalEventPatternOnTurnWith_bent_firebend (ops : EvalExpr.CharacteristicO
       GameEvent.bent g.turnNumber env.controller .firebend cause) :
     EvalExpr.evalEventPatternOnTurnWith ops g env g.turnNumber .you (.bent .firebend) = true := by
   cases env with
-  | mk ctrl srcId srcSnap tSlots trSubjId trSubjIds trSubjSnap trPlayers cX evAmt cpObjs sEnv lb lkiObjs cPlayers evIdx grantor =>
+  | mk ctrl srcId srcSnap tSlots trSubjId trSubjIds trSubjSnap trPlayers cX evAmt cpObjs sEnv lb lkiObjs cPlayers evIdx grantor trigAtt =>
     dsimp only at hlb hidx hplId hliv hev ⊢
     subst hlb
     unfold EvalExpr.evalEventPatternOnTurnWith
@@ -2868,7 +2869,8 @@ theorem evalEventPatternOnTurnWith_bent_firebend (ops : EvalExpr.CharacteristicO
         triggerSubjectId := trSubjId, triggerSubjectIds := trSubjIds,
         triggerSubjectSnapshot := trSubjSnap, triggerPlayers := trPlayers, chosenX := cX,
         eventAmount := evAmt, costPaidObjects := cpObjs, stepEnv := sEnv, lookBackState? := none,
-        lkiObjects := lkiObjs, chosenPlayers := cPlayers, eventIdx? := evIdx, grantorId? := grantor }
+        lkiObjects := lkiObjs, chosenPlayers := cPlayers, eventIdx? := evIdx, grantorId? := grantor,
+        triggerAttachmentId? := trigAtt }
     have hpidsMem : ctrl ∈
         (if PlayerFilter.you.pred == .any then
           g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)

@@ -441,7 +441,7 @@ private def selfCostModStep (g : Game) (selfEnv : EvalEnv)
           if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds)
           else (inc, red, mreds, cmreds)
         else (inc, red, mreds, cmreds)
-      | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ => (inc, red, mreds, cmreds)
+      | .alternativeFree | .alternativeCost _ _ | .increaseManaPerExtraTarget _ | .increaseLife _ => (inc, red, mreds, cmreds)
     else (inc, red, mreds, cmreds)
   | _ => (inc, red, mreds, cmreds)
 
@@ -475,10 +475,12 @@ private theorem selfCostModStep_shift (g : Game) (selfEnv : EvalEnv)
         | alternativeFree => rfl
         | alternativeCost _ _ => rfl
         | increaseManaPerExtraTarget _ => rfl
+        | increaseLife _ => rfl
       · rfl
-    | spells _ _ _ _ _ _ _ _ => rfl
+    | spells _ _ _ _ _ _ _ _ _ => rfl
     | abilities _ _ _ _ _ _ => rfl
     | unlockDoors _ => rfl
+    | plotFromHand _ => rfl
   | characteristicDefining _ => rfl
   | continuous _ _ _ => rfl
   | ruleModifying _ _ => rfl

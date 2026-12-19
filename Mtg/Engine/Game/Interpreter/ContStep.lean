@@ -436,7 +436,7 @@ namespace Game
     match ids[0]?.bind g.findObject?, g.findObject? attId with
     | some liveHost, some liveAtt =>
       if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
-        g := g.attachSourceTo liveAtt liveHost
+        g := g.attachSourceToWithExpiry liveAtt liveHost
     | _, _ => pure ()
   | .meldWithChosen srcId res cause =>
     match g.findObject? srcId, ids[0]?.bind g.findObject? with
@@ -545,6 +545,15 @@ namespace Game
   | .turnFaceUpChosen cause =>
     if !ids.isEmpty then
       g := g.turnPermanentsFaceUp ctx.controller ids cause
+  | .becomeCopyOfChosen targetId dur mods cause =>
+    match g.findObject? targetId, ids[0]?.bind g.findObject? with
+    | some o, some src =>
+      if o.isOnBattlefield && g.durationActive dur then
+        let base := { g.copiableValues src with isToken := o.printed.isToken, otherFace := none }
+        let printed := mods.foldl (applyCopyModification (selfAbility? := none)) base
+        g := (g.createEffect (.layered (.objects #[o.id]) (.copy printed) dur) (cause := some cause)).logMsg
+          s!"{g.name o} becomes a copy of {g.name src}"
+    | _, _ => pure ()
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -2975,7 +2984,12 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       let isPayLifeCost := cost.items.any fun | .payLife _ => true | _ => false
       let isObjCost := cost.items.any fun | .exile .. | .sacrifice .. | .discard .. => true | _ => false
       let ctx :=
-        if isSacCost && !outcome.objects.isEmpty then { ctx with lastKnownPower := some outcome.sumPower }
+        if isSacCost && !outcome.objects.isEmpty then
+          { ctx with
+            lastKnownPower := some outcome.sumPower
+            costPaidObjects := if ctx.costPaidObjects.isEmpty then outcome.objects else ctx.costPaidObjects }
+        else if isObjCost && !outcome.objects.isEmpty && ctx.costPaidObjects.isEmpty then
+          { ctx with costPaidObjects := outcome.objects }
         else if isPayLifeCost && outcome.lifeChanged > 0 then { ctx with lastKnownPower := some outcome.lifeChanged }
         else ctx
       let ctx :=
