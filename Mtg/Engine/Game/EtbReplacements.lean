@@ -70,7 +70,7 @@ battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
 - `616.1g`: unified contained counter-putting replacements via
   `replaceCountersPutChoice` once per `CounterKind` on the combined entering
   counter bag after CR 616.1a–f modifications. -/
-private structure EtbLoopState where
+structure EtbLoopState where
   cur : GameObject
   rawCounters : CounterBag := #[]
   rawWeaverBonus : Nat := 0
@@ -156,7 +156,7 @@ def mkEtbStackCharBoard (g board : Game) (cur : GameObject)
 the CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
 `Ravenous` CR 702.156a, `Amplify N` CR 702.38a). Uses pre-entry `g` (not `board`) for static spell grants so the entering
 permanent cannot grant the keyword to its own stack spell, while preserving original CR 613.7a–b timestamps. -/
-private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
+def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
     (originStackId? : Option ObjectId) (kwPred : KeywordAbility → Bool) : Game :=
   match originStackId? with
   | none => board
@@ -872,9 +872,41 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
       instIdx := instIdx + 1
   return specs
 
+/-- Total `+1/+1` counters contributed by all Bloodthirst instances (`Bloodthirst N` per
+CR 702.54a, `Bloodthirst X` per CR 702.54b, summing additively across cumulative instances per
+CR 702.54c) given `oppDmg` damage dealt to opponents this turn. Returns `0` whenever `oppDmg = 0`. -/
+def bloodthirstCounterTotal (kws : Array KeywordAbility) (oppDmg : Nat) : Nat :=
+  if oppDmg == 0 then 0
+  else
+    kws.foldl (fun acc kw =>
+      match kw with
+      | .counted .bloodthirst n => acc + n
+      | .simple (.mechanic .bloodthirstX) => acc + oppDmg
+      | _ => acc) 0
+
+/-- CR 702.54a–c / 614.12 / 616.1e / 400.7a–b: Construct the Bloodthirst ETB counter
+replacement spec for `cur` entering as `curBf` under `ctrl`, or `none` when no opponent was
+dealt damage this turn or the total Bloodthirst counter count is `0`. -/
+def bloodthirstEtbReplacementSpec? (g board : Game) (cur curBf : GameObject)
+    (ctrl : PlayerId) (originStackId? : Option ObjectId) : Option ReplacementSpec :=
+  let oppDmg := g.opponentDamageDealtThisTurn ctrl
+  if oppDmg > 0 then
+    let bloodthirstBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isBloodthirst
+    let bloodthirstTotal := bloodthirstCounterTotal (bloodthirstBoard.currentKeywords curBf) oppDmg
+    if bloodthirstTotal > 0 then
+      some {
+        id := { kind := .entersWithBloodthirstCounters, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .plusOnePlusOne bloodthirstTotal
+      }
+    else none
+  else none
+
 /-- Collect CR 616.1e printed enters-with-counters (loyalty, printed counters,
 Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
-@[noinline] private def collectEtbSelfCountersAndCopy (g board : Game) (cur curBf : GameObject)
+@[noinline] def collectEtbSelfCountersAndCopy (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (flatSelfReps : Array StaticReplacementSpec)
     (curApplied : Array ReplacementId) (preBfOk : GameObject → Bool)
     (originStackId? : Option ObjectId) (specs : Array ReplacementSpec) :
@@ -1105,23 +1137,8 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
   -- Evaluated outside `!cur.status.faceDown` because Layer 6 (`currentKeywords`) masks printed
   -- keywords on face-down permanents per CR 708.2a while honoring Layer 6 grants (including
   -- CR 400.7a–b stack spell grants such as Bloodlord of Vaasgoth) on top of face-down permanents.
-  let oppDmg := g.opponentDamageDealtThisTurn ctrl
-  if oppDmg > 0 then
-    let bloodthirstBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isBloodthirst
-    let bloodthirstTotal : Nat :=
-      (bloodthirstBoard.currentKeywords curBf).foldl (fun acc kw =>
-        match kw with
-        | .counted .bloodthirst n => acc + n
-        | .simple (.mechanic .bloodthirstX) => acc + oppDmg
-        | _ => acc) 0
-    if bloodthirstTotal > 0 then
-      specs := specs.push {
-        id := { kind := .entersWithBloodthirstCounters, object := some cur.id }
-        source := some cur.id
-        controller := some ctrl
-        affectedPlayer := ctrl
-        kind := .entersWithCountersSelf cur.id .plusOnePlusOne bloodthirstTotal
-      }
+  if let some btSpec := bloodthirstEtbReplacementSpec? g board cur curBf ctrl originStackId? then
+    specs := specs.push btSpec
   -- CR 702.156a / 107.3m / 113.2c / 614.12 / 400.7a–b: Ravenous ("This permanent enters with X
   -- +1/+1 counters on it"; multiple instances each apply separately).
   -- Evaluated outside `!cur.status.faceDown` because Layer 6 (`currentKeywords`) masks printed
@@ -1621,7 +1638,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
       ({ st with stayInOriginNoAuraHost := true }, #[], true)
   | _ => (st, #[], false)
 
-@[noinline] private def applyEtbCandidateTapAndCounters (st : EtbLoopState)
+@[noinline] def applyEtbCandidateTapAndCounters (st : EtbLoopState)
     (spec : ReplacementSpec) (board : Game) :
     EtbLoopState × Array ReplacementId × Bool :=
   let cur := st.cur
@@ -1725,7 +1742,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
-@[noinline] private def applyEtbCandidate (g : Game) (st : EtbLoopState)
+@[noinline] def applyEtbCandidate (g : Game) (st : EtbLoopState)
     (chosen : ReplacementCandidate) (spec : ReplacementSpec) (board : Game)
     (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec) :
     EtbLoopState × Array ReplacementId × Bool :=
