@@ -405,7 +405,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _
   | activatedLoyalty | activatedExhaust | beheld _ | proliferated | facedDilemma _ | bent _
-  | descended _ | committedCrime => exact h.refl acc
+  | descended _ | committedCrime | searchedLibrary => exact h.refl acc
 
 theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (hp : EventHistoryPred) :

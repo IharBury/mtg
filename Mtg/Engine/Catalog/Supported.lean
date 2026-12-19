@@ -52,6 +52,7 @@ import Mtg.Engine.Catalog.AssassinsCreed
 import Mtg.Engine.Catalog.ModernHorizons3Commander
 import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.OutlawsOfThunderJunction
+import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 
 /-!
 # Supported catalog
@@ -122,5 +123,6 @@ open Catalog
     ++ Catalog.modernHorizons3CommanderCards
     ++ Catalog.modernHorizons3Cards
     ++ Catalog.outlawsOfThunderJunctionCards
+    ++ Catalog.outlawsOfThunderJunctionBreakingNewsCards
 
 end Mtg.Engine

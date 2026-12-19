@@ -122,7 +122,8 @@ def hasAlternateLegalTargetForSlot (g : Game) (c : ObjectId) (slotIdx : Nat)
         else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
       let actualPos := posIndices[slotIdx]?.getD slotIdx
       let stagedSlots := Game.targetSlotsForPosIndices spec posIndices baseStaged
-      let legal := g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots
+      let effCtrl := (g.controllerOf obj).getD e.controller
+      let legal := g.legalTargetsForSlot effCtrl (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots
       legal.any fun t =>
         t != curT &&
           (slotIdx + 1 < e.targets.size ||
@@ -183,7 +184,8 @@ def retargetStackObjectAtSlot (g : Game) (p : PlayerId) (targets : Array ObjectI
         else ((List.range totalPos).filter (fun s => !e.skippedOptionalSlots.contains s)).toArray
       let actualPos := posIndices[slotIdx]?.getD slotIdx
       let stagedSlots := Game.targetSlotsForPosIndices spec posIndices baseStaged
-      let slotLegal := (g.legalTargetsForSlot e.controller (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots).contains t
+      let effCtrl := (g.controllerOf obj).getD e.controller
+      let slotLegal := (g.legalTargetsForSlot effCtrl (spec.slotAtPos actualPos) selfSource selfStackId stagedSlots).contains t
       if !slotLegal then
         if strictErrors then throw "Illegal target (CR 601.2c)"
         else

@@ -1470,6 +1470,25 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       if eff' == eff then (eff, stepEnv)
       else (eff', stepEnv.push (freshVar, { objects := resolvedIds, succeeded := !resolvedIds.isEmpty }))
     | _, _ => (eff, stepEnv)
+  -- Freeze stack/resolution-time stat references in delayed mana-adding triggers
+  -- (e.g. Mana Drain: "At the beginning of your next main phase, add an amount of {C}
+  -- equal to that spell's mana value", CR 608.2h).
+  let eff : Effect :=
+    if !eff.targets.isEmpty then eff
+    else
+      match eff.body with
+      | .player (.addMana who mspec) =>
+        match mspec.spec with
+        | .sequence items =>
+          let items' := items.map fun (mt, vExpr) =>
+            match vExpr with
+            | .objectStat _ (.target _) | .objectBaseStat _ (.target _) | .chosenX =>
+              let n := EvalExpr.evalValue g env vExpr
+              (mt, ValueExpr.const (if n > 0 then n else 0))
+            | _ => (mt, vExpr)
+          { eff with body := .player (.addMana who { mspec with spec := .sequence items' }) }
+        | _ => eff
+      | _ => eff
   g.registerDelayedTrigger {
     controller := ctx.controller
     source := src
@@ -1666,6 +1685,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
             (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
         let stackValid : Bool :=
           match mod with
+          | .gainControl _ => true
           | .grantKeywords ks _ =>
             ks.any (fun k => k == .simple .sunburst || KeywordAbility.isStackTransferableEtbKeyword k)
           | _ => false

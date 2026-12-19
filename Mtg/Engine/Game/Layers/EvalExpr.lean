@@ -243,8 +243,13 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | none => false
   | .cleaveBracketRemoved idx ref =>
     (resolveRefViewsWith ops g env ref).any fun
-      | .live o => o.status.removedCleaveBrackets.contains idx
-      | .lki _ => false
+      | .live o =>
+        o.status.removedCleaveBrackets.contains idx ||
+          GameEvent.castWithCleave st.events o.id ||
+          (match st.proposedSpell with
+           | some prop => prop.spellId == o.id && prop.cleaved
+           | none => false)
+      | .lki eo => eo.id.any (GameEvent.castWithCleave st.events)
 
 /-- Players matching `who` for historical turn-event checks, recognizing players
 who later left the game when `who.pred == .any` (CR 800.4i / Ruling 226). -/
@@ -411,6 +416,11 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       anyEventOnTurn fun _ e =>
         match e.change with
         | .rules (.player (.committedCrime q)) => pids.contains q
+        | _ => false
+    | .searchedLibrary =>
+      anyEventOnTurn fun _ e =>
+        match e.change with
+        | .rules (.player (.searched q libOwner _)) => pids.contains q && libOwner == q
         | _ => false
     | .castOrCopySpell pred =>
       anyEventOnTurn fun i e =>

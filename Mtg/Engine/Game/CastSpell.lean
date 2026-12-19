@@ -341,7 +341,11 @@ private structure GyCastPermCheck where
       if gy.singleDisturbSpec?.isSome then { card with printed := valFace, status := { card.status with transformed := true } }
       else if gy.singleBestowSpec?.isSome then { card with status := { card.status with bestowed := true } }
       else card
-    g.validateFrontFaceCast p valCard valFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
+    let allowCleanAlt :=
+      !altCost && (origPerm.bind (·.prepareSource)).isNone && !asAdventure && !asOmen
+    g.validateFrontFaceCast p valCard valFace (sneakCost := sneakCost)
+      (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
+      (allowCleanAlt? := some allowCleanAlt)
   let fbOnly := gy.gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
   let (fbAnnounced, fbSpec?, needsFlashbackDiscard, discardCardPred?) :
       Bool × Option CostSpec × Bool × Option ObjectPred :=

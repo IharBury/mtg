@@ -629,6 +629,7 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
   let mut sawPluralHead := false
   let mut sawSpellHead := false
   let mut sawCardHead := false
+  let mut bracketIdx : Nat := 0
 
   let flushColors (ps : Array ObjectPred) (cs : Array Color) : Array ObjectPred × Array Color :=
     if cs.isEmpty then (ps, cs)
@@ -870,7 +871,15 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
           ((parseNonSubtype? rawTok).isSome || (parseNonCardType? rawTok).isSome)
       if !isSubtypeHere && !isOrChainMod then
         (preds, headChoices) := flushHeads preds headChoices
-      if let some (modPred, isPl) := nounModifierMap.get? tok then
+      if tok.startsWith "[" && tok.endsWith "]" && tok.length > 2 then
+        let innerTok := ((tok.drop 1).dropEnd 1).copy
+        if let some (modPred, isPl) := nounModifierMap.get? innerTok then
+          if isPl then sawPluralHead := true
+          preds := preds.push (.unlessBracketRemoved bracketIdx modPred)
+          bracketIdx := bracketIdx + 1
+          sawAnyNounOrMod := true; idx := idx + 1
+        else return none
+      else if let some (modPred, isPl) := nounModifierMap.get? tok then
         if isPl then sawPluralHead := true
         preds := preds.push modPred; sawAnyNounOrMod := true; idx := idx + 1
       else if let [pStr, tStr] := rawTok.splitOn "/" then

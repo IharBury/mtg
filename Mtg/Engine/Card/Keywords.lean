@@ -389,6 +389,9 @@ inductive KeywordAbility where
   /-- Plot `[cost]` (CR 702.170 / 116.2k): pay `[cost]` and exile this card face up from your
   hand as a sorcery special action; cast it as a sorcery on a later turn without paying its mana cost. -/
   | plot (cost : CostSpec)
+  /-- Cleave `[cost]` (CR 702.148a): alternative casting cost; if paid, remove all words in square
+  brackets from the spell's rules text while it's on the stack. -/
+  | cleave (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -590,6 +593,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .reconfigure _, .param .reconfigure => true
   | .prototype _ _ _, .param .prototype => true
   | .plot _, .param .plot => true
+  | .cleave _, .param .cleave => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -715,6 +719,7 @@ def displayOrder : KeywordAbility → Nat
   | .reconfigure _ => 177
   | .prototype _ _ _ => 178
   | .plot _ => 179
+  | .cleave _ => 180
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -939,6 +944,14 @@ def plotCosts (ks : Array KeywordAbility) : Array CostSpec :=
 /-- True when `ks` contains any Plot keyword ability (CR 702.170a). -/
 def hasPlot (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .plot _ => true | _ => false
+
+/-- All cleave `CostSpec`s in `ks` (CR 702.148a). -/
+def cleaveCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .cleave c => some c | _ => none
+
+/-- True when `ks` contains any Cleave keyword ability (CR 702.148a). -/
+def hasCleave (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .cleave _ => true | _ => false
 
 /-- All ninjutsu `CostSpec`s in `ks` (CR 702.49a). -/
 def ninjutsuCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1221,6 +1234,7 @@ def plot (cost : CostSpec) : KeywordAbility := .plot cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
+def cleave (cost : CostSpec) : KeywordAbility := .cleave cost
 def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : KeywordAbility :=
   .emerge cost fromQuality?
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=

@@ -181,6 +181,12 @@ open Mtg.Engine.OracleNorm
     if let some pf := parsePlayerFilter? whoStr then
       return some (wrap pf .committedCrime)
 
+  if let some whoStr := (bSl.dropSuffixLow? " searched their library").orElse
+      (fun _ => (bSl.dropSuffixLow? " searched his or her library").orElse
+        (fun _ => bSl.dropSuffixLow? " searched your library")) then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf .searchedLibrary)
+
   if let some (whoStr, npStr0) := bSl.splitFirstLow? " played " false then
     let (npStr, notFromZ?) : String × Option ZoneKind :=
       match (dropSuffixCI? npStr0 " from anywhere other than your hand").orElse

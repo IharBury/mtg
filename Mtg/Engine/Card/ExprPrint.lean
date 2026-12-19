@@ -1428,6 +1428,9 @@ where
       if who == .any then s!"{objS} was turned face up {whenS}"
       else s!"{whoS} turned {objS} face up {whenS}"
     | .committedCrime => s!"{whoS} committed a crime {whenS}"
+    | .searchedLibrary =>
+      if who == .you then s!"you searched your library {whenS}"
+      else s!"{whoS} searched their library {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"

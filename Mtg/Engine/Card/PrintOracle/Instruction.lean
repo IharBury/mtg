@@ -3807,6 +3807,24 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if v == v1 && vP == vP1 && vP == vP2 && vD == vD1 && zs == .handOf (.stepPlayers vP) then
           some "any number of target players each discard their hands. Each opponent draws cards equal to the number of cards that player discarded minus one. Then if you discarded a card this way, draw seven cards"
         else none
+      | .moveZone (.target sIdx) (.battlefield .controller) .put mPut,
+        .ifCond (.stepSucceeded v1)
+          (.queueReflexiveTrigger { effect := { targets := rTgts, body := .damage (.fight (.stepObjects v2) (.target 0) false) }, .. })
+          .noop =>
+        if v == v1 && v == v2 && mPut == {} && rTgts.slots.size == 1 then
+          let t0 := printObjRef ctx targets (.target sIdx) anaphor0
+          let r0 := printObjRef ctx rTgts (.target 0) #[]
+          some s!"return {t0} to the battlefield. When you do, it fights {r0}"
+        else none
+      | .moveZone (.target _) .graveyard .destroy mDest,
+        .bind vEx
+          (.forEach (.eachPlayer { relation := .anyPlayer, pred := .any } false) _
+            (.ifCond _ (.player (.inspectLibrary { source := .revealUntil _ (.any #[.hasType .artifact, .hasType .creature]) _ false, action := .moveAll .exile _, rest := .leaveInPlace, .. })) .noop))
+          (.seq #[.moveZone (.inZones zsEx (.sameAs (.stepVar vEx1))) (.battlefield .owner) .put mPut,
+                  .forEach (.eachPlayer { relation := .anyPlayer, pred := .any } false) _ (.ifCond _ (.player (.shuffle _)) .noop)]) =>
+        if vEx == vEx1 && zsEx == .exile && mDest == {} && mPut == {} then
+          some "destroy X target artifacts and/or creatures. For each permanent destroyed this way, its controller reveals cards from the top of their library until an artifact or creature card is revealed and exiles that card. Those players put the exiled cards onto the battlefield, then shuffle"
+        else none
       | _, _ => none
     match revealChooseMove? with
     | some s => applyCap ctx s

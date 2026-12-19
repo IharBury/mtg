@@ -434,6 +434,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "two nonland cards that share a color were milled this way" then
     let nonlandMilled : ObjectExpr := .filter (.stepObjects stepVar) (.not (.hasType .land))
     return some (.all #[.cmp .eq (.aggregate .count .one nonlandMilled) (.const 2), .allShare nonlandMilled .color])
+  if l == "two cards that share a color were milled this way" then
+    let milled : ObjectExpr := .stepObjects stepVar
+    return some (.all #[.cmp .eq (.aggregate .count .one milled) (.const 2), .allShare milled .color])
   if l == "two cards that share a card type were milled this way" then
     let milled : ObjectExpr := .stepObjects stepVar
     return some (.all #[.cmp .eq (.aggregate .count .one milled) (.const 2), .allShare milled .cardType])

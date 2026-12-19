@@ -187,9 +187,22 @@ open Mtg.Engine.OracleNorm
     if ol == "that object" || ol == "that spell" then some (.shares .subtype .triggerSubject)
     else (parseObj objStr).map (.shares .subtype)
   else if let some tgtStr := (sl.dropPrefixLow? "targets ").orElse (fun _ => sl.dropPrefixLow? "target ") then
-    match parsePlayerExpr? tgtStr with
-    | some p => some (.targets (.player p))
-    | none => (parseObj tgtStr).map fun o => .targets (.object o)
+    let splitEither? : Option ObjectPred :=
+      match splitFirstCI? tgtStr " or " with
+      | some (lhsT, rhsT) =>
+        match parsePlayerExpr? lhsT, parseObj rhsT with
+        | some p, some o => some (.targets (.either o p))
+        | _, _ =>
+          match parseObj lhsT, parsePlayerExpr? rhsT with
+          | some o, some p => some (.targets (.either o p))
+          | _, _ => none
+      | none => none
+    match splitEither? with
+    | some p => some p
+    | none =>
+      match parsePlayerExpr? tgtStr with
+      | some p => some (.targets (.player p))
+      | none => (parseObj tgtStr).map fun o => .targets (.object o)
   else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse (fun _ => (sl.dropPrefixLow? "is not ").orElse (fun _ => sl.dropPrefixLow? "isnt ")) then
     (parseNP innerStr).map fun np => .not np.filter.pred
   else if low == "'s paired with another creature" || low == "is paired with another creature" ||
@@ -315,17 +328,26 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
                " other than that creature or this"] do
     if let some pre := sl.dropSuffixLow? pfx then
       return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .this, .otherThan .chosenObject] ++ extraPreds)
+  if let some (lhs, rhs) := sl.splitLastLow? " [bracket " false then
+    if rhs.endsWith "]" then
+      let inner := (rhs.dropEnd 1).copy
+      if let some (idxStr, predStr) := splitFirstCI? inner " - " then
+        if let some bIdx := idxStr.trimAscii.copy.toNat? then
+          if let some np := parseNP predStr then
+            return some (lhs, zones, explicitZone, ctrlPreds, #[.unlessBracketRemoved bIdx np.filter.pred] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " not named " false then
     let rhsLow := lower rhs
     let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
     let hasZoneTail := !explicitZone && nounZoneSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
-    if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail then
+    let hasSameNameTail := rhsLow.contains " and all other " || rhsLow.contains " with the same name"
+    if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail && !hasSameNameTail then
       return some (lhs, zones, explicitZone, ctrlPreds, #[.not (.named (.literal rhs))] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " named " false then
     let rhsLow := lower rhs
     let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
     let hasZoneTail := !explicitZone && nounZoneSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
-    if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail then
+    let hasSameNameTail := rhsLow.contains " and all other " || rhsLow.contains " with the same name"
+    if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail && !hasSameNameTail then
       return some (lhs, zones, explicitZone, ctrlPreds, #[.named (.literal rhs)] ++ extraPreds)
   for (sfx, p) in fixedNounPredSuffixes do
     if let some pre := sl.dropSuffixLow? sfx then
@@ -360,6 +382,14 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
         rl != "creature" && rl != "creatures" then
       if let some atk := parseObj rhs then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.blockingObject atk)] ++ extraPreds)
+  if let some (lhs, rhs) := sl.splitLastLow? " blocked by " false then
+    let ll := lower lhs
+    let rl := lower rhs
+    if !ll.endsWith " or" && !ll.endsWith "target" && ll != "a" && ll != "an" &&
+        ll != "each" && ll != "all" && ll != "any" && ll != "other" && ll != "another" &&
+        rl != "creature" && rl != "creatures" then
+      if let some blk := parseObj rhs then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[.combatRole (.blockedByObject blk)] ++ extraPreds)
   return none
 
 @[noinline] private def peelNounTrailingStepB?

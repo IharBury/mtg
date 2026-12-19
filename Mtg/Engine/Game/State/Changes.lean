@@ -244,11 +244,13 @@ namespace ProposedSpell
   | .assistPaidGeneric n => { p with assistPaidGeneric := n }
   | .assistedBy v => { p with assistedBy? := v }
   | .overloadAnnounced v => { p with overloadAnnounced := v }
+  | .cleaveAnnounced v => { p with cleaveAnnounced := v }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMiscA (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .overloaded v => { p with overloaded := v }
+  | .cleaved v => { p with cleaved := v }
   | .delveDone v => { p with delveDone := v }
   | .delveExiled n => { p with delveExiled := n }
   | .altCostSourceId v => { p with altCostSourceId? := v }
@@ -347,7 +349,7 @@ namespace ProposedSpell
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
-  | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
+  | .overloaded _ | .cleaved _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
   | .entwineAnnounced _ | .entwined _ | .entwineNextIdx _ | .entwineCostSpecs _
   | .entwinePendingCostSpec _ | .entwinePayLife _ | .announcedUnattachId _
@@ -372,7 +374,7 @@ namespace ProposedSpell
   | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _ =>
     applyChangeTeamworkCore p c
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
-  | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _ =>
+  | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _ | .cleaveAnnounced _ =>
     applyChangeAssistCore p c
   | _ => applyChangeDelveAndMisc p c
 
@@ -401,8 +403,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _
   | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
-  | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _
-  | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
+  | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _ | .cleaveAnnounced _
+  | .overloaded _ | .cleaved _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
   | .entwineAnnounced _ | .entwined _ | .entwineNextIdx _ | .entwineCostSpecs _
   | .entwinePendingCostSpec _ | .entwinePayLife _ | .announcedUnattachId _

@@ -135,15 +135,31 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
         if !copies.isEmpty && copies.size == modeTexts.length then
           let freeCast := hdrLow.contains "without paying its mana cost"
           return some { targets := .none, body := .stack (.createNamedCopyAndMayCast copies true freeCast false) }
-      if hdrLow.contains "create a creature token with those characteristics" then
+      if hdrLow.contains "creature token with those characteristics" then
+        let colorPart : String :=
+          match splitFirstUnquotedCI? (cleanClause modalHdr) "create a " with
+          | some (_, afterCreate) =>
+            match dropSuffixCI? afterCreate "creature token with those characteristics" with
+            | some cStr => cStr.trimAscii.copy
+            | none => ""
+          | none => ""
         let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none
         let mut modes : Array Effect := #[]
         for mTxt in modeTexts do
           let mClean := cleanClause mTxt
+          let insertColors (pre : String) : String :=
+            if colorPart.isEmpty then pre
+            else
+              match pre.splitOn " " with
+              | first :: rest =>
+                if first.contains '/' then
+                  String.intercalate " " (first :: colorPart :: rest)
+                else s!"{colorPart} {pre}"
+              | [] => colorPart
           let withCreature :=
             match splitFirstUnquotedCI? mClean " with " with
-            | some (pre, post) => s!"Create a {pre} creature token with {post}"
-            | none => s!"Create a {mClean} creature token"
+            | some (pre, post) => s!"Create a {insertColors pre} creature token with {post}"
+            | none => s!"Create a {insertColors mClean} creature token"
           let some mEff := recParse withCreature mOpts | return none
           modes := modes.push mEff
         if !modes.isEmpty then

@@ -1301,6 +1301,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .evoke => "evoke (CR 702.74)"
       | .escape => "escape (CR 702.138)"
       | .overload => "overload (CR 702.96)"
+      | .cleave => "cleave (CR 702.148)"
       | .freeColorless => "alternative {0} cost (CR 118.9a)"
       | .webSlinging => "web-slinging (CR 702.188)"
       | .mayhem => "mayhem (CR 702.187)"

@@ -713,7 +713,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
           let effCtrl := (g.controllerOf obj).getD entry.controller
           let auraAsPerm := { obj with controller := some effCtrl }
           host.isOnBattlefield &&
-            g.canBeTargetedBy entry.controller host (some obj.id) &&
+            g.canBeTargetedBy effCtrl host (some obj.id) &&
             g.auraObjCanEnchant host auraAsPerm
         | none => false
       | Target.card tid =>
@@ -726,7 +726,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       | Target.player pid =>
         let effCtrl := (g.controllerOf obj).getD entry.controller
         let auraAsPerm := { obj with controller := some effCtrl }
-        g.playerCanBeTargetedBy entry.controller pid (some obj.id) &&
+        g.playerCanBeTargetedBy effCtrl pid (some obj.id) &&
           g.auraObjCanEnchantPlayer pid auraAsPerm
 
 @[noinline] private def overloadRewriteSpellEffect (isOverloaded : Bool) (eff : Effect) : Effect :=
@@ -802,6 +802,10 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
 
 @[noinline] private def resolveTopSpell (g : Game) (drain : TrampolineDrain)
     (entry : StackEntry) (obj : GameObject) (ctxSrc : Option ObjectId) : Game :=
+  -- CR 112.2 / 613.1b: a Layer-2 control-changing effect on a stack spell (e.g. Commandeer)
+  -- changes who controls the spell as it checks target legality, resolves, and enters.
+  let effCtrl := (g.controllerOf obj).getD entry.controller
+  let entry := { entry with controller := effCtrl }
   -- CR 608.2b / 608.3b: an instant, sorcery, or targeted Aura spell whose
   -- targets are all illegal doesn't resolve, so none of its effects happen
   -- (rulings 734 / 749). Each target is checked against its own non-skipped slot.

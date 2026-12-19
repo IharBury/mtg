@@ -662,6 +662,16 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                   if pids.contains q then return true
                 | _ => pure ()
             return false
+        | .searchedLibrary =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.player (.searched q libOwner _)) =>
+                  if pids.contains q && libOwner == q then return true
+                | _ => pure ()
+            return false
         | .castSpell pred notFromZ? warpedOnly fromZone? =>
           Id.run do
             for h : i in [lo:hi'] do

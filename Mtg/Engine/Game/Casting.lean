@@ -402,6 +402,12 @@ def spellOverloadCost? (kwFace : CardDef) : Option CostSpec :=
     | .overload cs => some cs
     | _ => none
 
+/-- Printed or granted Cleave alternative cost on `kwFace`, if any (CR 702.148a). -/
+def spellCleaveCost? (kwFace : CardDef) : Option CostSpec :=
+  kwFace.keywords.findSome? fun
+    | .cleave cs => some cs
+    | _ => none
+
 /-- Printed or granted Web-slinging alternative cost on `kwFace`, if any (CR 702.188a). -/
 def spellWebSlingingCost? (kwFace : CardDef) : Option CostSpec :=
   kwFace.keywords.findSome? fun
@@ -622,7 +628,7 @@ target-replacing kicker that may be chosen — enough kicked targets
 (CR 115.1 / 601.2b–c / 702.33d,g). -/
 def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     (tcs : Array TextChange := #[]) (sourceId : Option ObjectId := none)
-    (allowOverload : Bool := true) : Bool :=
+    (allowOverload : Bool := true) (allowCleave : Bool := true) : Bool :=
   let unkickedOk :=
     if c.isModal then
       c.modes.any (fun e =>
@@ -650,8 +656,25 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
       ((spellOverloadCost? c).isSome ||
         (sourceId.bind g.findObject?).any (fun o =>
           (g.currentKeywords o).any fun | .overload _ => true | _ => false))
+  let cleaveOk :=
+    allowCleave &&
+      ((spellCleaveCost? c).isSome ||
+        (sourceId.bind g.findObject?).any (fun o =>
+          (g.currentKeywords o).any fun | .cleave _ => true | _ => false)) &&
+      match c.spellEffect with
+      | some e =>
+        let tr : AstTransform := {
+          expr := { onObjectPred := fun | .unlessBracketRemoved _ _ => .anyObject | p => p }
+        }
+        let eCleave : Effect := {
+          targets := tr.mapTargetSpec e.targets
+          body := tr.mapInstruction e.body
+        }
+        let e' := if tcs.isEmpty then eCleave else TextChange.applyEffect tcs eCleave
+        !e'.requiresTarget || e'.allowsZeroTargets || g.effectHasEnoughTargets p e' sourceId
+      | none => false
   unkickedOk || g.kickedFaceHasLegalTarget p c tcs sourceId ||
-    g.giftFaceHasLegalTarget p c tcs sourceId || overloadOk
+    g.giftFaceHasLegalTarget p c tcs sourceId || overloadOk || cleaveOk
 
 /-- Characteristics of a face-down Morph spell on the stack (CR 702.37a / 708.2a). -/
 def morphSpellFace : CardDef :=
@@ -1021,6 +1044,61 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
        !(g.eligibleEmergeSacrifices p checkId opt.fromQuality?).isEmpty &&
          g.canPayStaticAltCostNonMana p checkId opt.cost)
 
+/-- Whether casting `o` (`face`) from its current zone (respecting any explicit
+`origPermOverride`, `sneakCost`, or `sneakAttacker`) can still legally announce a
+zone-agnostic alternative cost such as Overload or Cleave at CR 601.2b
+(CR 118.9a / 702.96a / 702.148a). -/
+def canAnnounceCleanSpellAlt (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
+    (origPermOverride : Option PlayPermission := none)
+    (sneakCost : Option ManaCost := none)
+    (sneakAttacker : Option ObjectId := none)
+    (excludeStackId : Option ObjectId := none) : Bool :=
+  if sneakCost.isSome || sneakAttacker.isSome then false
+  else
+    match origPermOverride with
+    | some pm => pm.isCleanAlt
+    | none =>
+      if o.zone == .hand p || o.zone == .command then
+        g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o) ||
+          (g.playPermissionsFor p o).any fun pm =>
+            pm.isCleanAlt && !pm.asAdventureOnly && !g.castSpellsOnlyAsSorcery p && pm.ignoreTiming
+      else if o.zone == .graveyard o.owner then
+        let gyOpts := g.legalGraveyardCastOptions p o face
+        let checkObj := if face == g.baseCard o then o else { o with printed := face }
+        let hasCleanExplicitGyPerm :=
+          let perms := (g.playPermissionsFor p o).filter (fun pm => pm.fromGraveyard && pm.isCleanAlt)
+          if g.isAdventureFace o (some face) then perms.any (!·.fromAdventure)
+          else perms.any (!·.asAdventureOnly)
+        let hasCleanStaticGy :=
+          g.controlsStaticPlayFromZone p checkObj .graveyard ||
+            g.hasSelfStaticPlayFromZone p o face .graveyard ||
+            ((g.staticPlayFromZoneExtraCost? p checkObj .graveyard).any fun (ec, _) =>
+              g.costPicksPayable p none (costPicksOfCostSpec ec))
+        hasCleanExplicitGyPerm || hasCleanStaticGy ||
+          gyOpts.any fun
+            | .selfGraveyardExtra _ | .jumpStart => true
+            | _ => false
+      else if o.zone == .exile then
+        let perms := g.playPermissionsFor p o
+        perms.any (fun pm =>
+          pm.isCleanAlt && !pm.asAdventureOnly &&
+            ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+              g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o)) &&
+            pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
+          (g.mayCastExiledBySource p o &&
+            g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o) &&
+            (g.exiledBySourcePlayPermission? p o).all PlayPermission.isCleanAlt)
+      else if o.zone == .library p then
+        (g.libraryTopPlayPermissionsFor p o).any (fun pm =>
+          pm.isCleanAlt && !pm.asAdventureOnly &&
+            ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+              g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o))) ||
+          (((g.isCreature o && g.controlsCastCreaturesFromTop p) ||
+            g.controlsStaticPlayFromZone p o .library) &&
+            g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o))
+      else
+        true
+
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc0 := g.baseCard o
@@ -1064,7 +1142,12 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   else if rawFace.requiresTarget then
     -- CR 601.2b–c / 702.33d,g: a target-replacing kicker may be chosen, so legal kicked
     -- targets (Galadriel's Dismissal's player) suffice when no unkicked target is legal.
-    rawFace.allowsZeroTargets || g.castFaceHasLegalTarget p rawFace (g.evalLayer3 o) (some o.id)
+    -- CR 118.9a / 702.96a / 702.148a: Overload/Cleave target relaxation applies only when
+    -- a clean alternative cost can still be announced from `o`'s zone.
+    let allowCleanAlt := g.canAnnounceCleanSpellAlt p o rawFace
+    rawFace.allowsZeroTargets ||
+      g.castFaceHasLegalTarget p rawFace (g.evalLayer3 o) (some o.id)
+        (allowOverload := allowCleanAlt) (allowCleave := allowCleanAlt)
   else rawFace.isPermanentCard || rawFace.spellEffect.isSome || rawFace.isModal
 
 /-- Whether `p` may begin to cast `o` (CR 601.3 / 702.37a). Having enough mana
@@ -1772,6 +1855,25 @@ def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
         | none => false
 
+/-- Whether `prop` may legally offer choosing Cleave at CR 601.2b (CR 702.148a / 118.9a). -/
+def proposalCanChooseCleave (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.cleaveAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        match spellCleaveCost? kwFace with
+        | some cs =>
+          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
+        | none => false
+
 /-- Whether `prop` may legally offer choosing Web-slinging at CR 601.2b (CR 702.188a / 118.9a).
 Per Ruling 2523, the creature to return need not already be tapped at CR 601.2b because the
 player may tap a mana creature during CR 601.2g and return that tapped creature during CR 601.2h. -/
@@ -2005,7 +2107,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (useImplicitPermissions := false)
         (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=
@@ -2072,7 +2174,8 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
     (sneakCost : Option ManaCost := none)
     (sneakAttacker : Option ObjectId := none)
     (origPermOverride : Option PlayPermission := none)
-    (excludeIdOverride : Option ObjectId := none) : Except String Unit := do
+    (excludeIdOverride : Option ObjectId := none)
+    (allowCleanAlt? : Option Bool := none) : Except String Unit := do
   let checkId := excludeIdOverride.getD card.id
   -- CR 601.3e / 716.3a: an Adventure is cast with only its alternative (Instant /
   -- Sorcery) characteristics, so a creature-only top-of-library permission (Elven Chorus)
@@ -2129,8 +2232,12 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
       g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
         (sourceId := some checkId))
     let reqTarget := eff?.map (·.requiresTarget) |>.getD face.requiresTarget
+    let allowCleanAlt :=
+      allowCleanAlt?.getD
+        (g.canAnnounceCleanSpellAlt p card face origPermOverride sneakCost sneakAttacker excludeIdOverride)
     if reqTarget && !face.allowsZeroTargets &&
-        !g.castFaceHasLegalTarget p face tcs (some checkId) then
+        !g.castFaceHasLegalTarget p face tcs (some checkId)
+          (allowOverload := allowCleanAlt) (allowCleave := allowCleanAlt) then
       throw s!"{face.name} requires a target"
   let gSac :=
     match sneakAttacker with
@@ -2185,7 +2292,8 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           (sourceId := some o.id))
       let reqTarget := eff?.map (·.requiresTarget) |>.getD face.requiresTarget
       if reqTarget then
-        face.allowsZeroTargets || g.castFaceHasLegalTarget p face tcs (some o.id)
+        face.allowsZeroTargets ||
+          g.castFaceHasLegalTarget p face tcs (some o.id) (allowOverload := false) (allowCleave := false)
       else true
 
 /-- Maximum generic mana reduction `p` can gain by tapping one untapped creature they control
@@ -2240,7 +2348,8 @@ def canCastOmen (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           (sourceId := some o.id))
       let reqTarget := eff?.map (·.requiresTarget) |>.getD face.requiresTarget
       if reqTarget then
-        face.allowsZeroTargets || g.castFaceHasLegalTarget p face tcs (some o.id)
+        face.allowsZeroTargets ||
+          g.castFaceHasLegalTarget p face tcs (some o.id) (allowOverload := false) (allowCleave := false)
       else true
 
 /-- Permanents `p` may sacrifice to pay “sacrifice another creature or artifact”. -/

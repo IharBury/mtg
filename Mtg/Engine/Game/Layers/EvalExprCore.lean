@@ -2475,10 +2475,22 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       evalSharesWith ops st v ch others
     | .history hp => evalObjectHistoryPredFuel ops g env st v hp fuel
     | .unlessBracketRemoved idx inner =>
-      let removed :=
+      let removed : Bool :=
         match sourceViewWith? ops g env with
-        | some (.live so) => so.status.removedCleaveBrackets.contains idx
-        | _ => false
+        | some (.live so) =>
+          so.status.removedCleaveBrackets.contains idx ||
+            GameEvent.castWithCleave st.events so.id ||
+            (match st.proposedSpell with
+             | some prop => prop.spellId == so.id && prop.cleaved
+             | none => false)
+        | some (.lki eo) =>
+          eo.id.any (GameEvent.castWithCleave st.events)
+        | none =>
+          env.sourceId.any fun sid =>
+            GameEvent.castWithCleave st.events sid ||
+              (match st.proposedSpell with
+               | some prop => prop.spellId == sid && prop.cleaved
+               | none => false)
       if removed then true else evalObjectPredFuel ops g env v inner hoist fuel
     | .couldBeTargetedByTriggerSpell otherOpponentOnly =>
       match v with
@@ -2604,7 +2616,15 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           let hoist :=
             if xs.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtxFuel ops g env pred fuel
             else {}
-          xs.filter (fun v => evalObjectPredFuel ops g env v pred hoist fuel)
+          let rec predChecksController : ObjectPred → Bool
+            | .controlledBy _ => true
+            | .all ps | .any ps => ps.any predChecksController
+            | .not p | .unlessBracketRemoved _ p => predChecksController p
+            | _ => false
+          let useMovedLki := objectExprUsesMovedLki inner && predChecksController pred
+          xs.filter fun v =>
+            let v' := if useMovedLki then lkiBeforeLeavingBattlefield st v else v
+            evalObjectPredFuel ops g env v' pred hoist fuel
       | other => evalObjectsLeaf ops g env st other
 
 def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

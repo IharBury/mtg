@@ -423,7 +423,7 @@ private def thisWaySuffixes : Array String := #[
       if let some baseObj := baseObj? then
         return some (.targetsOf baseObj, ctx)
   -- `"the sacrificed creature"` / `"the exiled card(s) ..."` / `"each chosen <noun>"`
-  if l == "the exiled card" && ctx.lastActionVar?.isNone && ctx.lastSubject?.isNone then
+  if (l == "the exiled card" || l == "the exiled cards") && ctx.lastActionVar?.isNone && ctx.lastSubject?.isNone then
     return some (.linkedExile .this, ctx)
   if l == "all permanent cards exiled this way" || l == "permanent cards exiled this way" then
     return some (.filter (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)) (.isKind .permanentCard), ctx)
@@ -823,36 +823,49 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
             if zs == np.filter.zones && pred == np.filter.pred then
               return some (.target i, { ctx with lastSubject? := some (.target i) })
           | _ => pure ()
-  -- Discourse-aware stat comparison suffix (`"each creature you control with power less than or equal to that land's power"` / `"creatures you control with power target's power or less"` / `"all creatures with power greater than or equal to the chosen number"`)
-  if !l.contains "target " || l.contains "target's " then
-    for (statW, sk) in #[(" with power ", StatKind.power), (" with toughness ", .toughness), (" with mana value ", .manaValue)] do
-      if let some (basePart, boundPart) := sl.splitLastLow? statW then
-        let bSl := LowerSlice.of boundPart
-        let cmpAndVal? : Option (CmpOp × String) :=
-          (bSl.dropPrefixLow? "less than or equal to ").map (.le, ·)
-          |>.orElse (fun _ => (bSl.dropPrefixLow? "greater than or equal to ").map (.ge, ·))
-          |>.orElse (fun _ => (bSl.dropPrefixLow? "less than ").map (.lt, ·))
-          |>.orElse (fun _ => (bSl.dropPrefixLow? "greater than ").map (.gt, ·))
-          |>.orElse (fun _ => (bSl.dropSuffixLow? " or less").map (.le, ·))
-          |>.orElse (fun _ => (bSl.dropSuffixLow? " or greater").map (.ge, ·))
-        if let some (op, valStr) := cmpAndVal? then
-          let vSl := LowerSlice.of valStr
-          let rhsStat? : Option ValueExpr := Id.run do
-            if vSl.low == "the chosen number" then
-              return some (.stepMetric .chosenNumber (ctx.lastActionVar?.getD ⟨0⟩))
-            for (sfx, rsk) in #[("'s power", StatKind.power), ("'s toughness", .toughness), ("'s mana value", .manaValue)] do
-              if let some objRaw := vSl.dropSuffixLow? sfx then
-                let obj? : Option ObjectExpr :=
-                  if lower objRaw == "target" then some (.target 0)
-                  else ctx.resolveObjectAnaphor? objRaw
-                if let some refObj := obj? then
-                  return some (.objectStat rsk refObj)
-            return none
-          if let some rhsV := rhsStat? then
-            if let some np := parseNounPhrase basePart then
-              if !np.isTarget then
-                let pred' := ObjectPred.andAll #[np.filter.pred, .stat sk op rhsV false]
-                return some (.inZones np.filter.zones pred', ctx)
+  -- Discourse-aware `"creatures that were blocked by <obj> this combat"` / `"creatures blocked by <obj>"` (`Ride Down`)
+  for sep in #[" that were blocked by ", " that was blocked by ", " blocked by "] do
+    if let some (basePart, rhsRaw) := sl.splitLastLow? sep then
+      let rhsClean := (dropSuffixCI? rhsRaw " this combat").getD rhsRaw
+      let obj? : Option ObjectExpr :=
+        if lower rhsClean == "target" then some (.target 0)
+        else ctx.resolveObjectAnaphor? rhsClean
+      if let some refObj := obj? then
+        if let some np := parseNounPhrase basePart then
+          if !np.isTarget then
+            let pred' := ObjectPred.andAll #[np.filter.pred, .combatRole (.blockedByObject refObj)]
+            return some (.inZones np.filter.zones pred', ctx)
+  -- Discourse-aware stat comparison suffix (`"each creature you control with power less than or equal to that land's power"` / `"creatures you control with power target's power or less"` / `"all creatures with power greater than target creature's power"` / `"all creatures with power greater than or equal to the chosen number"`)
+  for (statW, sk) in #[(" with power ", StatKind.power), (" with toughness ", .toughness), (" with mana value ", .manaValue)] do
+    if let some (basePart, boundPart) := sl.splitLastLow? statW then
+      let bSl := LowerSlice.of boundPart
+      let cmpAndVal? : Option (CmpOp × String) :=
+        (bSl.dropPrefixLow? "less than or equal to ").map (.le, ·)
+        |>.orElse (fun _ => (bSl.dropPrefixLow? "greater than or equal to ").map (.ge, ·))
+        |>.orElse (fun _ => (bSl.dropPrefixLow? "less than ").map (.lt, ·))
+        |>.orElse (fun _ => (bSl.dropPrefixLow? "greater than ").map (.gt, ·))
+        |>.orElse (fun _ => (bSl.dropSuffixLow? " or less").map (.le, ·))
+        |>.orElse (fun _ => (bSl.dropSuffixLow? " or greater").map (.ge, ·))
+      if let some (op, valStr) := cmpAndVal? then
+        let vSl := LowerSlice.of valStr
+        let (rhsStat?, ctx1) : Option ValueExpr × DiscourseCtx := Id.run do
+          if vSl.low == "the chosen number" then
+            return (some (.stepMetric .chosenNumber (ctx.lastActionVar?.getD ⟨0⟩)), ctx)
+          for (sfx, rsk) in #[("'s power", StatKind.power), ("'s toughness", .toughness), ("'s mana value", .manaValue)] do
+            if let some objRaw := vSl.dropSuffixLow? sfx then
+              if lower objRaw == "target" then
+                return (some (.objectStat rsk (.target 0)), ctx)
+              else if (lower objRaw).startsWith "target " then
+                if let some (refObj, c1) := parseObjTargetAndNounPhrase? ctx (LowerSlice.ofClean objRaw) then
+                  return (some (.objectStat rsk refObj), c1)
+              else if let some refObj := ctx.resolveObjectAnaphor? objRaw then
+                return (some (.objectStat rsk refObj), ctx)
+          return (none, ctx)
+        if let some rhsV := rhsStat? then
+          if let some np := parseNounPhrase basePart then
+            if !np.isTarget then
+              let pred' := ObjectPred.andAll #[np.filter.pred, .stat sk op rhsV false]
+              return some (.inZones np.filter.zones pred', ctx1)
   match parseObjTargetAndNounPhrase? ctx sl with
   | some res => return some res
   | none =>

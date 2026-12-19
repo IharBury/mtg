@@ -1021,6 +1021,7 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
     let origSlots := targetSlotsForPosIndices spec posIndices e.targets
     let candidateSlots := targetSlotsForPosIndices spec posIndices candidate
     if hpos : posIndices.size = candidate.size then
+      let effCtrl := (g.controllerOf obj).getD e.controller
       let slotsOk :=
         (List.finRange candidate.size).all fun idx =>
           let pos := posIndices[idx.val]'(by omega)
@@ -1029,7 +1030,7 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
           let slot := spec.slotAtPos pos
           (allowUnchangedIllegal && candT == origT &&
             !slotDependencyChanged slot origSlots candidateSlots) ||
-            (g.legalTargetsForSlot e.controller slot selfSource selfStackId candidateSlots).contains candT
+            (g.legalTargetsForSlot effCtrl slot selfSource selfStackId candidateSlots).contains candT
       let distinctOk :=
         if spec.isSingleSlot then
           candidate.toList.eraseDups.length == candidate.size
@@ -1050,7 +1051,7 @@ def validTargetArrayForEntry (g : Game) (e : StackEntry) (obj : GameObject)
                 if spec.isSingleSlot then candidate
                 else ((List.finRange candidate.size).filterMap fun idx =>
                   if grp.contains (posIndices[idx.val]'(by omega)) then some (candidate[idx.val]'idx.isLt) else none).toArray
-              g.satisfiesGroupConstraint e.controller selfSource gc picked
+              g.satisfiesGroupConstraint effCtrl selfSource gc picked
       slotsOk && distinctOk && relationOk
     else false
   else false

@@ -2063,6 +2063,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseOverload prop then
     openP (.chooseAlternativeCast p .overload)
       s!"{pName} may cast the spell for its overload cost (CR 702.96a / 601.2b)"
+  else if g.proposalCanChooseCleave prop then
+    openP (.chooseAlternativeCast p .cleave)
+      s!"{pName} may cast the spell for its cleave cost (CR 702.148a / 601.2b)"
   else if g.proposalCanChooseWebSlinging prop then
     openP (.chooseAlternativeCast p .webSlinging)
       s!"{pName} may cast the spell for its web-slinging cost (CR 702.188a / 601.2b)"
@@ -2478,7 +2481,11 @@ private def ProposalStage.rank : ProposalStage → Nat
         (g.legalProposedTargets p spell).isEmpty ||
           (g.currentSpellEffect spell).any (fun eff =>
             eff.requiresTarget && !g.effectHasEnoughTargets p eff (some spell.id))
-    if (prop.resolutionCast || stage != .entry) && prop.kind == .spell && noLegal && !zeroOk then
+    let altCastTargetDrift :=
+      prop.alternativeCost || prop.chosenAltCast.isSome ||
+        (spellCleaveCost? kwFace).isSome || (spellOverloadCost? kwFace).isSome
+    if (prop.resolutionCast || stage != .entry || altCastTargetDrift) &&
+        prop.kind == .spell && noLegal && !zeroOk then
       (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
         (extraLog := some s!"{face.name} has no legal target and can't be cast")
     else
