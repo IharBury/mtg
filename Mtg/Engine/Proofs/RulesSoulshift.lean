@@ -1838,7 +1838,18 @@ theorem hasSubtype_graveyard_noncreature_kindred_spirit (g : Game) (o : GameObje
     unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
       applyNonBfPeerCreatureSubtypeMods
     simp only [hlki, hnb, Bool.false_eq_true, Bool.not_false, ↓reduceIte, hl4Types, hnonCr]
-    exact Array.contains_iff_mem.mpr hl4Sp
+    apply Array.contains_iff_mem.mpr
+    by_cases hland : ((if (g.nonBfPeerAddedNonCreatureTypes o o.printed.types).isEmpty then
+        o.printed.types
+      else
+        (g.nonBfPeerAddedNonCreatureTypes o o.printed.types).foldl
+          (fun a x => if a.contains x then a else a.push x) o.printed.types).contains .land) = true
+    · simp only [hland, ↓reduceIte]
+      split
+      · exact hl4Sp
+      · exact mem_foldl_pushDedup_of_mem_acc_ss CardSubtype.spirit _ _ hl4Sp
+    · simp only [hland]
+      exact hl4Sp
   unfold hasSubtype
   simp only [hlki, hnotBestow, hnb, hfb, hsubsNonEmpty, Bool.false_eq_true, Bool.not_false,
     Bool.false_and, ↓reduceIte, hsubsCont]

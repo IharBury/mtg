@@ -804,6 +804,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{haveVerb} embalm. The embalm cost is equal to its mana cost"], [])
   | .grantScavengeEqualManaCost =>
     ([s!"{haveVerb} scavenge. The scavenge cost is equal to its mana cost"], [])
+  | .grantEncoreEqualManaValue =>
+    ([s!"{haveVerb} encore \{X}, where X is its mana value"], [])
   | .setChosenBasicLandType =>
     ([s!"{isVerb} the chosen type"], [])
   | .loseAllLandTypes =>
@@ -907,6 +909,17 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard then
     "Creatures you control are the chosen type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+  else if cond?.isNone && sc.zones.zones.contains .battlefield && sc.zones.zones.contains .graveyard &&
+      !sc.zones.zones.contains .stack && sc.pred == .all #[.hasType .land, .controlledBy .you] &&
+      (match flat.toList with
+       | [.modifyTypes tm] =>
+         tm.mode == .add && tm.types.isEmpty && tm.supertypes.isEmpty && tm.subtypes.size == 1 &&
+           tm.removeTypes.isEmpty && !tm.removeAllCreatureTypes
+       | _ => false) then
+    let subStr := match flat.toList with
+      | [.modifyTypes tm] => match tm.subtypes[0]? with | some s => pluralizeName s.englishName | none => ""
+      | _ => ""
+    s!"Lands you control and land cards you own that aren't on the battlefield are {subStr} in addition to their other types."
   else if cond?.isNone && sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard &&
       (match flat.toList with

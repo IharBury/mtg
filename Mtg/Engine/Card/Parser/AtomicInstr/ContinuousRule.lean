@@ -85,8 +85,10 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
   if let some nextRest := sl.dropPrefixLow? "the next " then
     -- Compound `"the next <pred1> spell and the next <pred2> spell you cast [this turn] have <kw>"`
     if let some (firstSpell, afterAndNext) := splitFirstUnquotedCI? nextRest " and the next " then
-      if let some (secondSpell, kwPart) := (splitFirstUnquotedCI? afterAndNext " you cast this turn have ").orElse
-          (fun _ => splitFirstUnquotedCI? afterAndNext " you cast have ") then
+      if let some (secondSpell, kwPart) := (splitFirstUnquotedCI? afterAndNext " you cast this turn each have ").orElse
+          (fun _ => (splitFirstUnquotedCI? afterAndNext " you cast this turn have ").orElse
+          (fun _ => (splitFirstUnquotedCI? afterAndNext " you cast each have ").orElse
+          (fun _ => splitFirstUnquotedCI? afterAndNext " you cast have "))) then
         if let some kw := parseKeywordAbility kwPart then
           let p1 := parseSpellRulePred firstSpell
           let p2 := parseSpellRulePred secondSpell
@@ -134,6 +136,13 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
           let total := if baseAmt == .const 1 then mult else .binary .mul baseAmt mult
           return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
             (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric total) true)), false, ctx)
+      if let some (amtPart, whereVal0) := splitFirstUnquotedCI? costPart " less to cast, where x is " then
+        let amtLow := lower (cleanClause amtPart)
+        if amtLow == "{x}" then
+          let whereVal := (dropSuffixCI? whereVal0 " as this ability resolves").getD whereVal0
+          if let some v := parseValueWithCtx ctx whereVal then
+            return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+              (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric v) true)), false, ctx)
       if let some amtStr0 := dropSuffixCI? costPart " less to cast" then
         let amtStr := amtStr0.trimAscii.copy
         if let some mc := parseManaCost? amtStr then
@@ -151,6 +160,17 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         if let some v := parseValueWithCtx ctx unwrapped then
           return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
             (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric v) true)), false, ctx)
+  if let some rthRest := sl.dropPrefixLow? "rather than pay the mana cost of the next " then
+    if let some (spellPart0, payTail) := splitFirstUnquotedCI? rthRest ", you may pay life equal to " then
+      let payLow := lower (cleanClause payTail)
+      if payLow == "that spell's mana value" || payLow == "its mana value" then
+        let spCore0 := (dropSuffixCI? spellPart0 " you cast this turn").orElse
+          (fun _ => dropSuffixCI? spellPart0 " you cast") |>.getD spellPart0
+        let spLow := lower (cleanClause spCore0)
+        let pred := if spLow == "spell" || spLow == "spells" then .anyObject else parseSpellRulePred spCore0
+        return some (.installEffect (.applyRule .untilEndOfTurn
+          (.costMod (.spells .you pred none none #[.battlefield])
+            (.alternativeCost (CostSpec.ofItem (.payLife (.objectStat .manaValue .this)))) true)), false, ctx)
   if let some nextFlashRest := sl.dropPrefixLow? "you may cast the next " then
     let (nfCore, dur?) := peelTrailingDuration nextFlashRest (some ctx)
     if let some spellPart := (dropSuffixCI? nfCore " you cast as though it had flash").orElse

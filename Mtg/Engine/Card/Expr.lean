@@ -173,6 +173,8 @@ inductive ObjectPred where
   | not (pred : ObjectPred)
   -- Layer 1–7d characteristics (CR 109.3 / 613) (9)
   | hasType (cardType : CardType)
+  /-- True when this object has the card type chosen in resolution step `var` (e.g. Winding Way). -/
+  | hasCardTypeFromStep (var : VarId)
   | hasSupertype (supertype : Supertype)
   | hasSubtype (subtype : SubtypeRef)
   | hasColor (color : ColorRef)
@@ -295,6 +297,7 @@ inductive ValueExpr where
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
   | manaSymbols (colors : ColorSet) (objs : ObjectExpr)
   | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false) (fromArtifactOnly : Bool := false)
+      (fromSubtype? : Option SubtypeRef := none)
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
@@ -393,6 +396,7 @@ inductive EventPattern where
   | lostLife (minAmount : Nat := 1)
   | dealtDamage (combatOnly : Bool := false) (noncombatOnly : Bool := false)
       (minAmount : Nat := 1) (sourcePred? : Option ObjectPred := none)
+      (toPlayerOnly : Bool := false)
   | activatedLoyalty
   | activatedExhaust
   | beheld (subtype : CardSubtype)

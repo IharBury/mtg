@@ -29,6 +29,8 @@ structure SpellManaOutcome where
   spentColorCount : Nat := 0
   explicitRiders : Array SpellRiderSpec := #[]
   copySpellOrAbilityCount : Nat := 0
+  onCastMayExileCount : Nat := 0
+  desertManaCount : Nat := 0
 deriving BEq, Inhabited
 
 /-- Summary of which `ManaSpentPred` / `ValueExpr.manaSpent` attributes are
@@ -245,6 +247,43 @@ def ancestryManaMatters (g : Game) (spend : ManaSpend)
             !g.ancestryManaSpentOn spell.id &&
             (g.subtypes spell).any (fun sub => sub.isCreatureType && cmdTypes.contains sub)
 
+/-- Whether spending mana with a `.onCastMayExileLinkedToSource` rider (e.g. *Forger's Foundry*)
+can occur and change the outcome of paying for `prop?` (CR 106.6). -/
+def onCastMayExileRiderMatters (g : Game) (spend : ManaSpend)
+    (prop? : Option ProposedSpell := none) : Bool :=
+  let matchesPred (pred : ManaObjectPred) : Bool :=
+    pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+  let hasMatchingRider (r : SpellRiderSpec) : Bool :=
+    match r with
+    | .onCastMayExileLinkedToSource pred => matchesPred pred
+    | _ => false
+  (spend.spell || prop?.any (·.kind == .spell)) &&
+    (g.players.any (fun pl => pl.manaPool.units.any (fun u => u.allRiders.any hasMatchingRider)) ||
+     g.battlefield.any fun o =>
+       (g.manaAbilityDefs o).any fun d =>
+         d.riders.any hasMatchingRider ||
+           d.restriction.any (fun r => r.riders.any hasMatchingRider) ||
+           d.modeChoices.any fun m =>
+             m.riders.any hasMatchingRider ||
+               m.restriction.any (fun r => r.riders.any hasMatchingRider))
+
+/-- Whether spending mana from a Desert source matters for the proposed spell (e.g. *Cataclysmic Prospecting*). -/
+def desertManaMatters (g : Game) (prop? : Option ProposedSpell := none) : Bool :=
+  match prop? with
+  | none => false
+  | some prop =>
+    prop.kind == .spell &&
+      match g.findObject? prop.spellId with
+      | none => false
+      | some spell =>
+        match g.currentSpellEffect spell with
+        | none => false
+        | some eff =>
+          ({ expr := { shortCircuit := id
+                       onValueExpr := fun v acc => acc || match v with
+                         | .manaSpent _ _ _ (some _) => true
+                         | _ => false } } : AstFold Bool).foldEffect false eff
+
 /-- Whether spending mana with a `.copySpellOrAbility` rider (e.g. *Sunken Palace*)
 can occur and change the outcome of paying for `prop?` (CR 106.6). -/
 def copySpellOrAbilityRiderMatters (g : Game) (spend : ManaSpend)
@@ -319,6 +358,19 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
     copySpellOrAbilityCount :=
       if spend.spell || prop?.any (fun pr => pr.kind == .spell || pr.kind == .activatedAbility) then
         (spentUnits.filter (·.hasRider .copySpellOrAbility)).size
+      else 0
+    onCastMayExileCount :=
+      if spend.spell || prop?.any (·.kind == .spell) then
+        (spentUnits.filter fun u => u.allRiders.any fun
+          | .onCastMayExileLinkedToSource pred =>
+            pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+          | _ => false).size
+      else 0
+    desertManaCount :=
+      if desertManaMatters g prop? then
+        (spentUnits.filter fun u =>
+          u.sourceSubtypes.contains .desert ||
+            u.source.any (fun sid => (g.findObject? sid).any (fun so => g.hasSubtype so .desert))).size
       else 0 }
 
 /-- Whether activating non-plain mana ability `d` on `o` can change the material
@@ -334,10 +386,12 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
   let crMatters := creatureSpellRiderMatters g spend (some prop)
   let ancMatters := ancestryManaMatters g spend (some prop)
   let copyMatters := copySpellOrAbilityRiderMatters g spend (some prop)
+  let exileMatters := onCastMayExileRiderMatters g spend (some prop)
+  let desertMatters := desertManaMatters g (some prop)
   let hasTwobrid := prop.cost.symbols.any (fun | .twobrid _ => true | _ => false)
   let p := (g.controllerOf o).getD o.owner
   let spendsPoolMana := (g.manaAbilityEffectiveCost p o d).includesManaPayment
-  let anyOutcomeMatters := cbcMatters || crMatters || ancMatters || copyMatters || !interest.isEmpty
+  let anyOutcomeMatters := cbcMatters || crMatters || ancMatters || copyMatters || exileMatters || desertMatters || !interest.isEmpty
   if spendsPoolMana && anyOutcomeMatters && !(((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)).units.isEmpty then
     true
   else
@@ -362,6 +416,11 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
       let isAnc := srcId?.any g.isAncestrySourceId ||
         (spend.isCommander && allRiders.contains .onCommanderCastScryCount)
       let hasCopyRider := allRiders.contains .copySpellOrAbility
+      let hasExileRider := allRiders.any fun
+        | .onCastMayExileLinkedToSource pred =>
+          pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+        | _ => false
+      let isDesertSrc := srcId?.any (fun sid => (g.findObject? sid).any (fun so => g.hasSubtype so .desert))
       let hasHybridOrTwobridDisplace :=
         prop.cost.symbols.any fun
           | .hybrid a b => prodTypes.contains (.colored a) || prodTypes.contains (.colored b)
@@ -375,6 +434,8 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         (hasHaste && !outcome0.gainsHaste && crMatters) ||
         (hasCounters && crMatters) ||
         (hasCopyRider && copyMatters) ||
+        (hasExileRider && exileMatters) ||
+        (isDesertSrc && desertMatters) ||
         (isTr && !outcome0.fromTreasure && interest.fromTreasure) ||
         (isArt && interest.fromArtifact) ||
         (isAnc && !outcome0.ancestryScry && ancMatters) ||
@@ -393,6 +454,8 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
            (outcome0.gainsHaste && !hasHaste && canDisplaceRiderTier) ||
            (outcome0.extraPlusOneCounters > 0 && !hasCounters && canDisplaceRiderTier) ||
            (outcome0.copySpellOrAbilityCount > 0 && !hasCopyRider && canDisplaceRiderTier) ||
+           (outcome0.onCastMayExileCount > 0 && !hasExileRider && canDisplaceRiderTier) ||
+           (outcome0.desertManaCount > 0 && !isDesertSrc) ||
            (outcome0.fromTreasure && !isTr && canDisplaceRiderTier) ||
            (outcome0.artifactManaCount > 0 && !isArt) ||
            (outcome0.ancestryScry && !isAnc) ||

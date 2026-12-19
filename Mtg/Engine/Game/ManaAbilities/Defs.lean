@@ -260,6 +260,7 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           subtypes := g.subtypes o
           isCommander := o.isCommander || prop.original.isCommander
           manaValue := g.objectManaValue o
+          spellNotOwnedByCaster := o.owner != prop.caster
           spellIsColorless := (g.colors o).isColorless
           spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
           spellHasFreerunning := !(g.freerunningCosts o).isEmpty

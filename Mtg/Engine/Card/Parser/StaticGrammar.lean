@@ -57,6 +57,23 @@ open Mtg.Engine.OracleNorm
       if let some pred := pred? then
         return some #[.continuous cond? { zones := .yourGraveyard, pred } .grantScavengeEqualManaCost]
 
+  -- Plural graveyard encore-equal-mana-value grant (`"Outlaw creature cards in your graveyard have encore {X}, where X is its mana value."`, `Graywater's Fixer`)
+  if let some (cardPart, afterEnc) := bSl.splitFirstLow? " in your graveyard have encore {x}" false then
+    let afLow := lower (cleanClause afterEnc)
+    if afLow.contains "where x is its mana value" || afLow.contains "where x is that card's mana value" ||
+        afLow.contains "where x is their mana value" then
+      let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+      let cLow := lower (cleanClause cBody)
+      let pred? : Option ObjectPred :=
+        if cLow == "card" || cLow == "cards" then some .anyObject
+        else (parseNounPhrase cBody).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some pred := pred? then
+        return some #[.continuous cond? { zones := .yourGraveyard, pred } .grantEncoreEqualManaValue]
+
   -- Hand warp grant (`"Artifact cards and red creature cards in your hand have warp {2}{R}"`, `Tannuk, Steadfast Second`)
   if let some (cardPart, warpCostStr0) := (bSl.splitFirstLow? " in your hand have warp " false).orElse
       (fun _ => (bSl.splitFirstLow? " in your hand has warp " false).orElse
@@ -163,9 +180,11 @@ open Mtg.Engine.OracleNorm
     return some #[.ruleModifying outCond? (.play (.mayPlayFrom .you .exile .anyObject
       (landsAllowed := true) (linkedExile := true) (duringYourTurnOnly := dyt)))]
 
-  -- `Titania, Nature's Force`: play subtype lands from your graveyard (`"You may play Forests from your graveyard."`)
+  -- `Titania, Nature's Force` / `Hazezon, Shaper of Sand`: play subtype lands from your graveyard
   if let some restPlayGy := bSl.dropPrefixLow? "you may play " then
-    if let some subStr := dropSuffixCI? restPlayGy " from your graveyard" then
+    if let some subStr0 := dropSuffixCI? restPlayGy " from your graveyard" then
+      let subStr :=
+        (dropSuffixCI? subStr0 " lands").orElse (fun _ => dropSuffixCI? subStr0 " land") |>.getD subStr0
       if let some sub := CardSubtype.ofOracle? subStr then
         return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .graveyard (.hasSubtype (.literal sub)) true))]
 
@@ -699,6 +718,20 @@ open Mtg.Engine.OracleNorm
              (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
           if let some cost := parseCostSpec costStr then
             return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } (.grantKeywords #[.scavenge cost])]
+    -- Graveyard encore-equal-mana-value grant (`"Each <pred> card in your graveyard has encore {X}, where X is its mana value."`, `Graywater's Fixer`)
+    if let some (cardPart, afterEnc) := splitFirstCI? restEach " in your graveyard has encore {x}" then
+      let afLow := lower (cleanClause afterEnc)
+      if afLow.contains "where x is its mana value" || afLow.contains "where x is that card's mana value" then
+        let cardPred? : Option ObjectPred :=
+          let cLow := lower (cleanClause cardPart)
+          if cLow == "card" then some .anyObject
+          else (parseNounPhrase cardPart).map fun np =>
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+        if let some cardPred := cardPred? then
+          return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } .grantEncoreEqualManaValue]
     if let some (subjStr, kwStr) := splitFirstCI? restEach " has " then
       if !kwStr.contains '"' then
         let (subjCore, oneOrMoreColors) :=
@@ -1543,6 +1576,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       let nWord := (splitWordsRaw excStr).getD 0 ""
       if let some n := parseNatWord? nWord then
         return some #[.ruleModifying cond? (.combat (.minBlockers subj n))]
+      if let some np := parseNounPhrase excStr then
+        return some #[.ruleModifying cond? (.combat (.cantBeBlockedBy subj (.not np.filter.pred)))]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't attack or block unless " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
@@ -1785,6 +1820,19 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           else parseCopyModifications? qp remExcClean cardName
         if let some copyMods := copyMods? then
           return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf exileCopied entersTapped modsOnlyIfEmbalmed)]
+  -- `The Mimeoplasm`: `"As <self> enters, you may exile two creature cards from graveyards. If you do, it enters as a copy of one of those cards with a number of additional +1/+1 counters on it equal to the power of the other card."`
+  if normSl.low.contains "enters, you may exile two " &&
+      normSl.low.contains "enters as a copy of one of those cards with a number of additional +1/+1 counters on it equal to the power of the other card" then
+    if let some (_, afterExTwo) := normSl.splitFirstLow? "you may exile two " then
+      if let some (fltStr, _) := splitFirstCI? afterExTwo ". " then
+        let fLow := lower (cleanClause fltStr)
+        let cardFlt? : Option ObjectFilter :=
+          if fLow == "creature cards from graveyards" || fLow == "creature cards in graveyards" ||
+              fLow == "creature cards in all graveyards" then
+            some { zones := .anyGraveyard, pred := .all #[.hasType .creature, .isKind .card] }
+          else (parseNounPhrase fltStr).map (·.filter)
+        if let some cardFlt := cardFlt? then
+          return some #[.replacement none (.asEntersExileTwoCopyAndCounters cardFlt)]
   return none
 
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
@@ -1957,6 +2005,15 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
       let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
       if let some np := parseNounPhrase srcClean then
         return some #[.continuous none scope (.copyActivatedFrom np.filter)]
+
+  -- 3h5. Graveyard encore-equal-mana-value grant (`"Each outlaw creature card in your graveyard has encore {X}, where X is its mana value."`, `Graywater's Fixer`)
+  if let some (scopeStr, afterEnc) := (b1Sl.splitFirstLow? " has encore {x}" false).orElse
+      (fun _ => b1Sl.splitFirstLow? " have encore {x}" false) then
+    let afLow := lower (cleanClause afterEnc)
+    if afLow.contains "where x is its mana value" || afLow.contains "where x is that card's mana value" ||
+        afLow.contains "where x is their mana value" then
+      if let some scope := parseStaticScope? scopeStr cardName then
+        return some #[.continuous cond? scope .grantEncoreEqualManaValue]
 
   -- 3i. General `cond?` + `<scope> <ContinuousMod>` fallback (with optional `", where x is <val>"`)
   let (bodyMain, staticBoundX?, boundXUsesAmongIt) : String × Option ValueExpr × Bool :=
@@ -2272,6 +2329,14 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
         let pred := if isOther then ObjectPred.all #[.otherThan .this, .hasType .creature, .controlledBy .you]
           else ObjectPred.all #[.hasType .creature, .controlledBy .you]
         return some #[.continuous none { zones := .allZones, pred } (.modifyTypes { mode := .add, subtypes := #[sub] })]
+  -- `Dune Chanter`: `"Lands you control and land cards you own that aren't on the battlefield are Deserts in addition to their other types."`
+  if let some preLandAdd := normSl.dropSuffixLow? " in addition to their other types" then
+    if let some subStr := dropPrefixCI? preLandAdd "lands you control and land cards you own that aren't on the battlefield are " then
+      if let some sub := CardSubtype.ofOracle? subStr then
+        return some #[.continuous none
+          { zones := { zones := #[.battlefield, .hand, .library, .graveyard, .exile, .command], owner := .any }
+            pred := .all #[.hasType .land, .controlledBy .you] }
+          (.modifyTypes { mode := .add, subtypes := #[sub] })]
   -- `Duplicant`: `"As long as a card exiled with this creature is a creature card, this creature has the power, toughness, and creature types of the last creature card exiled with it. It's still a Shapeshifter."`
   if normSl.low.contains "has the power, toughness, and creature types of the last creature card exiled with it" then
     if let some (_, afterEx) := normSl.splitFirstLow? "has the power, toughness, and creature types of the last creature card exiled with it" then

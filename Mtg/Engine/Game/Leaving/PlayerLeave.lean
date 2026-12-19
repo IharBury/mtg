@@ -42,6 +42,7 @@ def replacementChoiceValid (g : Game) (q : PlayerId) (choices : Array Replacemen
         | .amplifyReveal _ cid => (g.findObject? cid).isSome
         | .entersTappedAndAttacking (some tgt) => (g.legalEnteringAttackTargets q).contains tgt
         | .entersAsCopyCreatureUntilEot cid => (g.findObject? cid).isSome
+        | .mimeoplasmExileCopy c1 c2 => (g.findObject? c1).isSome && (g.findObject? c2).isSome
         | .asEntersAttachAura hid => (g.findObject? hid).any (·.isOnBattlefield)
         | _ => true
 

@@ -317,6 +317,34 @@ private def parsePutCostItem? (rest : String) : Option CostItem := Id.run do
         if let some cnt := nounQuantToCostCount np.quantifier then
           let z := if zones == .battlefield && np.filter.zones != .battlefield then np.filter.zones else zones
           return some (.putOnLibrary cnt z (.filter np.filter.pred) pos)
+  let gyObj? : Option String :=
+    (rSl.dropSuffixLow? " into that player's graveyard")
+    |>.orElse fun _ => rSl.dropSuffixLow? " into its owner's graveyard"
+    |>.orElse fun _ => rSl.dropSuffixLow? " into their owners' graveyards"
+    |>.orElse fun _ => rSl.dropSuffixLow? " into your graveyard"
+  if let some objPart := gyObj? then
+    let (objStr, zones) : String × ZoneSetSpec :=
+      if let some pre := dropSuffixCI? objPart " from exile" then (pre, .exile)
+      else if let some pre := dropSuffixCI? objPart " from your hand" then (pre, .yourHand)
+      else (objPart, .exile)
+    let oLow := lower (cleanClause objStr)
+    if let some countStr := (dropSuffixCI? oLow " an opponent owns").orElse fun _ =>
+        dropSuffixCI? oLow " your opponents own" then
+      let cLow := lower (cleanClause countStr)
+      let cnt? : Option CostCountSpec :=
+        if cLow == "a card" || cLow == "one card" then some (.exact 1)
+        else if let some nStr := dropSuffixCI? cLow " cards" then
+          (parseNatWord? nStr).map fun n => .exact n
+        else none
+      if let some cnt := cnt? then
+        return some (.putIntoGraveyard cnt { zones := zones.zones, owner := .matching .opponent } (.filter (.isKind .card)))
+    else if isSelfObjectPhrase objStr then
+      return some (.putIntoGraveyard (.exact 1) zones .self)
+    else if let some np := parseNounPhrase objStr then
+      if !np.isTarget then
+        if let some cnt := nounQuantToCostCount np.quantifier then
+          let z := if zones == .exile && np.filter.zones != .battlefield then np.filter.zones else zones
+          return some (.putIntoGraveyard cnt z (.filter np.filter.pred))
   return none
 
 private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
@@ -617,7 +645,7 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
         else if isSelfObjectPhrase fromStr then
           return some (.removeCounters cntSpec kind? .self)
         else if let some np := parseNounPhrase fromStr then
-          return some (.removeCounters cntSpec kind? (.filter np.filter.pred))
+          return some (.removeCounters cntSpec kind? (.filter np.filter.pred) np.filter.zones)
 
   if let some rest := sl.dropPrefixLow? "collect evidence " then
     if let some n := parseNatWord? rest then

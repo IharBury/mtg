@@ -74,6 +74,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("life your opponents have lost this turn", .playerMetric .lifeLostThisTurn (.matching .opponent .any)),
     ("for each instant and sorcery spell you've cast this turn",
       .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.any #[.hasType .instant, .hasType .sorcery]))),
+    ("for each other instant and sorcery spell you've cast this turn",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.all #[.otherThan .this, .any #[.hasType .instant, .hasType .sorcery]]))),
+    ("the number of other instant and sorcery spells you've cast this turn",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.all #[.otherThan .this, .any #[.hasType .instant, .hasType .sorcery]]))),
+    ("the number of spells you've cast this turn matching other instants or sorceries",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.all #[.otherThan .this, .any #[.hasType .instant, .hasType .sorcery]]))),
     ("the number of instant and sorcery spells you've cast this turn",
       .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.any #[.hasType .instant, .hasType .sorcery]))),
     ("the number of spells you've cast this turn matching instants or sorceries",
@@ -348,6 +354,19 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some objStr := dropSuffixCI? rest " this turn" then
       if let some obj := parseObj objStr then
         return some (.excessDamageDealtThisTurn obj)
+  -- Mana from a subtype spent to cast a spell (`Cataclysmic Prospecting`: `"for each mana from a Desert spent to cast this spell"`).
+  if let some manaRest := (sl.dropPrefixLow? "for each mana from ").orElse
+      (fun _ => sl.dropPrefixLow? "the amount of mana from ") then
+    if let some (subRaw0, objRaw) := (splitFirstCI? manaRest " spent to cast ").orElse
+        (fun _ => splitFirstCI? manaRest " source spent to cast ") then
+      let subRaw := ((dropPrefixCI? subRaw0 "an ").orElse fun _ => dropPrefixCI? subRaw0 "a ") |>.getD subRaw0
+      if let some sub := CardSubtype.ofOracle? subRaw then
+        let oLow := lower (cleanClause objRaw)
+        let obj? : Option ObjectExpr :=
+          if oLow == "this spell" || oLow == "it" || oLow == "this permanent" || oLow == "this creature" then some .this
+          else parseObj objRaw
+        if let some obj := obj? then
+          return some (.manaSpent obj false false (some (.literal sub)))
   -- Player counter counts (`the number of <kind> counters you have`, `for each <kind> counter you have`).
   if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
     if let some (kindPart, whoPart) := (splitFirstCI? rest " counters ").orElse

@@ -172,6 +172,9 @@ inductive ManaObjectPred where
   | isCommander
   | isColorless
   | manaValueAtLeast (n : Nat)
+  | manaValueAtMost (n : Nat)
+  | isOutlaw
+  | notOwnedByCaster
   | hasXInManaCost
   | hasFreerunning
   | hasDevoid
@@ -203,6 +206,10 @@ inductive SpellRiderSpec where
   /-- "When you spend this mana to cast a spell or activate an ability, copy that spell or
   ability. You may choose new targets for the copy." (Sunken Palace, CR 603.7 / 707.10). -/
   | copySpellOrAbility
+  /-- "When you spend this mana to cast a [pred] spell, you may exile that spell instead of
+  putting it into its owner's graveyard as it resolves" (linked to the mana's producing source;
+  CR 603.7 / 614.1a, e.g. Forger's Foundry). -/
+  | onCastMayExileLinkedToSource (pred : ManaObjectPred)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaObjectPred
@@ -234,12 +241,13 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaObjectPred → Man
   | .or a b => .or (a.resolveChosenSubtype chosen?) (b.resolveChosenSubtype chosen?)
   | other => other
 
-/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander, manaValue, hasXInManaCost, isColorless, hasFreerunning, hasDevoid)`. -/
+/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander, manaValue, hasXInManaCost, isColorless, hasFreerunning, hasDevoid, notOwnedByCaster)`. -/
 def satisfies (pred : ManaObjectPred) (types : Array CardType)
     (supertypes : Array Supertype) (subtypes : Array CardSubtype)
     (isCommander : Bool := false) (manaValue : Nat := 0)
     (hasXInManaCost : Bool := false) (isColorless : Bool := false)
-    (hasFreerunning : Bool := false) (hasDevoid : Bool := false) : Bool :=
+    (hasFreerunning : Bool := false) (hasDevoid : Bool := false)
+    (notOwnedByCaster : Bool := false) : Bool :=
   match pred with
   | .any => true
   | .hasType t => types.contains t
@@ -249,16 +257,21 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .isCommander => isCommander
   | .isColorless => isColorless
   | .manaValueAtLeast n => manaValue ≥ n
+  | .manaValueAtMost n => manaValue ≤ n
+  | .isOutlaw =>
+    subtypes.any fun s =>
+      s == .assassin || s == .mercenary || s == .pirate || s == .rogue || s == .warlock
+  | .notOwnedByCaster => notOwnedByCaster
   | .hasXInManaCost => hasXInManaCost
   | .hasFreerunning => hasFreerunning
   | .hasDevoid => hasDevoid
-  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid
+  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster
   | .and a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid &&
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster &&
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster
   | .or a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid ||
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster ||
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster
 
 /-- Short English modifier phrase for `pred` (used in `ManaSpendRestriction.label`). -/
 def label : ManaObjectPred → String
@@ -270,6 +283,9 @@ def label : ManaObjectPred → String
   | .isCommander => "commander"
   | .isColorless => "colorless"
   | .manaValueAtLeast n => s!"with mana value {n} or greater"
+  | .manaValueAtMost n => s!"with mana value {n} or less"
+  | .isOutlaw => "outlaw"
+  | .notOwnedByCaster => "you don't own"
   | .hasXInManaCost => "with {X} in their mana costs"
   | .hasFreerunning => "with freerunning"
   | .hasDevoid => "with devoid"
@@ -299,6 +315,10 @@ namespace SpellRiderSpec
 def resolveChosenSubtype (chosen? : Option CardSubtype) : SpellRiderSpec → SpellRiderSpec
   | .entersWithPlusOneCountersIf pred n =>
     .entersWithPlusOneCountersIf (pred.resolveChosenSubtype chosen?) n
+  | .gainsHasteIf pred =>
+    .gainsHasteIf (pred.resolveChosenSubtype chosen?)
+  | .onCastMayExileLinkedToSource pred =>
+    .onCastMayExileLinkedToSource (pred.resolveChosenSubtype chosen?)
   | other => other
 
 end SpellRiderSpec
@@ -328,6 +348,8 @@ structure ManaSpend where
   spellHasFreerunning : Bool := false
   /-- True when the spell being cast has the devoid keyword (CR 702.114a, e.g. Corrupted Crossroads). -/
   spellHasDevoid : Bool := false
+  /-- True when the spell being cast is not owned by the player casting it (e.g. Thieving Varmint). -/
+  spellNotOwnedByCaster : Bool := false
   /-- True when the cost being paid (spell or ability) contains `{X}` (Elementalist's Palette). -/
   costContainsX : Bool := false
   /-- Card types of the source of an activated ability being paid for. -/
@@ -368,13 +390,15 @@ def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[
     (castFromZone : Option ZoneKind := none) (isCommander : Bool := false)
     (manaValue : Nat := 0) (hasXInManaCost : Bool := false)
     (costContainsX : Bool := false) (isColorless : Bool := false)
-    (hasFreerunning : Bool := false) (hasDevoid : Bool := false) : ManaSpend :=
+    (hasFreerunning : Bool := false) (hasDevoid : Bool := false)
+    (notOwnedByCaster : Bool := false) : ManaSpend :=
   { spell := true
     fromHand := fromHand || castFromZone == some .hand
     castFromZone := castFromZone.orElse (fun _ => if fromHand then some .hand else none)
     supertypes, types, subtypes, isCommander, manaValue, spellIsColorless := isColorless, hasXInManaCost
     spellHasFreerunning := hasFreerunning
     spellHasDevoid := hasDevoid
+    spellNotOwnedByCaster := notOwnedByCaster
     costContainsX := costContainsX || hasXInManaCost }
 
 /-- Mana payment context for activating an ability (CR 106.6). -/
@@ -557,14 +581,14 @@ def isNarrow : ManaSpendRestriction → Bool
 def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
   match r with
   | .onlyForSpells pred _ =>
-    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid
+    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster
   | .onlyForAbilities pred =>
     pred.satisfies s
   | .onlyForSpellsOrAbilities spellPred abPred _ =>
-    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid) ||
+    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster) ||
       abPred.satisfies s
   | .cantSpendOnSpells pred =>
-    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid)
+    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster)
   | .notFromZone z =>
     if !s.spell then true
     else
@@ -576,19 +600,20 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
       (match z with
        | .hand => s.fromHand || s.castFromZone == some .hand
        | other => s.castFromZone == some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster
   | .onlyForSpellsNotFromZone z pred =>
     s.spell &&
       (match z with
        | .hand => !(s.fromHand || s.castFromZone == some .hand)
        | other => s.castFromZone != some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster
   | .onlyForCostsWithX => s.costContainsX
   | .cantPayGeneric => !s.forGeneric
 
 /-- Short human-readable label for a spending restriction (used in logs and pool notation). -/
 def label : ManaSpendRestriction → String
   | .onlyForSpells .isCommander _ => "your commander"
+  | .onlyForSpells .notOwnedByCaster _ => "spells you don't own"
   | .onlyForSpells pred _ => s!"{pred.label} spells"
   | .onlyForAbilities pred => pred.label
   | .onlyForSpellsOrAbilities (.hasSubtype s1) (.sourceMatches (.hasSubtype s2) _) _ =>

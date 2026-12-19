@@ -529,7 +529,7 @@ def expand : KeywordAbility → ExpandedKeyword
   | .cycling typeFilter? cost =>
     { activatedAbilities := #[cyclingActivatedAbility typeFilter? cost] }
   -- CR 702.33a: Kicker [cost] (optional additional cost)
-  | .kicker cost =>
+  | .kicker cost _ =>
     { additionalCosts := #[AdditionalCostSpec.opt cost (some .kicker)] }
   -- CR 702.33c: Multikicker [cost] (repeatable optional additional cost)
   | .multikicker cost =>

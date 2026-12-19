@@ -108,13 +108,13 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
   | tapObjects cnt flt | reveal cnt flt =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (ExprFold.foldObjectPred_rel h.expr _ flt)
   | payLife amt | payGenericValue amt | waterbend amt | mill amt | blight amt | haveSourceDealDamage amt => exact ExprFold.foldValueExpr_rel h.expr acc amt
-  | sacrifice cnt what | removeCounters cnt _ what | returnToHand cnt what =>
+  | sacrifice cnt what | returnToHand cnt what =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (foldSelfOrFilter_rel h _ what)
   | payPlayerCounters cnt _ =>
     exact foldCostCountSpec_rel h acc cnt
   | discard cnt what =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (foldDiscardCostTarget_rel h _ what)
-  | exile cnt zs what _ | putOnLibrary cnt zs what _ =>
+  | exile cnt zs what _ | putOnLibrary cnt zs what _ | putIntoGraveyard cnt zs what | removeCounters cnt _ what zs =>
     have h1 := step_sc h (foldCostCountSpec_rel h acc cnt) (ExprFold.foldZoneSetSpec_rel h.expr _ zs)
     exact step_if h.expr.trans h1 (foldSelfOrFilter_rel h _ what)
   | putCounters cnt _ tgt =>
@@ -1008,7 +1008,7 @@ theorem foldResolutionChoiceKind_rel {α : Type} {f : AstFold α} {R : α → α
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ r?)
   | opponentAtRandom pred => exact ExprFold.foldPlayerPred_rel h.expr acc pred
-  | creatureType _ | color | colorOrColorless | oddOrEven | playerWithMostLife | cardName | landCardName | opponent | player | numberRange _ _ | nonbasicLandType => exact h.expr.refl acc
+  | creatureType _ | color | colorOrColorless | oddOrEven | playerWithMostLife | cardName | landCardName | opponent | player | numberRange _ _ | nonbasicLandType | cardType _ => exact h.expr.refl acc
 
 theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PlayerOp) :
@@ -1043,7 +1043,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ tgt?)
   | explore o | airbend o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | chooseSubsetTotalPowerThenSacrificeRest _ => exact h.expr.refl acc
-  | eachPlayerChoosesThenExile flt _ _ _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
+  | eachPlayerChoosesThenExile flt _ _ _ | willOfTheCouncilExile flt => exact ExprFold.foldObjectPred_rel h.expr acc flt
   | chooseLinkedObject src flt =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldObjectPred_rel h.expr _ flt)
   | connive o a =>
@@ -1206,7 +1206,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
     have h1 := step_sc h (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ maxCnt)
   | multiplyTappedMana w _ | modifyPlayerCounters w _ _ _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
-  | exileIfNotCast sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | exileIfNotCast sc | asEntersExileTwoCopyAndCounters sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | replaceTappedMana p _ | preventDamageFrom p _ | asEntersExileAsBackFace _ p _ _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc p
   | entersWithKeywords kws =>
@@ -1522,11 +1522,10 @@ theorem foldInstruction_rel {α : Type} {f : AstFold α} {R : α → α → Prop
     exact step_if h.expr.trans (foldForEachSpec_rel h _ iter) (foldInstruction_rel h _ body)
   · rename_i cond _ step _
     exact step_if h.expr.trans (foldInstruction_rel h _ step) (ExprFold.foldCondition_rel h.expr _ cond)
-  · rename_i _ _ _ onA onB _
+  · rename_i _ _ _ onA onB _ voters _
     dsimp only
-    split
-    · exact h.expr.refl _
-    · exact step_if h.expr.trans (foldInstruction_rel h _ onA) (foldInstruction_rel h _ onB)
+    exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr _ voters)
+      (step_if h.expr.trans (foldInstruction_rel h _ onA) (foldInstruction_rel h _ onB))
   · exact foldInstructionLeaf_rel h _ _
 termination_by sizeOf instr
 

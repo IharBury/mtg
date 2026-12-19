@@ -165,6 +165,9 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "target opponent" => some (.target 0)
   | "that player" | "they" | "their" => some (.triggerPlayer .actor)
   | "its controller" => some (.triggerPlayer .controllerOfSubject)
+  | "each of its controller's opponents" | "each opponent of its controller"
+  | "each player who is an opponent of that object's controller" =>
+    some (.matching .anyPlayer (.isOpponentOf (.controllerOf .triggerSubject)))
   | "its owner" => some (.triggerPlayer .ownerOfSubject)
   | "each opponent" | "opponents" | "your opponents" => some (.matching .opponent .any)
   | "each player" | "players" => some (.matching .anyPlayer .any)
@@ -423,6 +426,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" you controlled", #[.controlledBy .you]),
   (" you control", #[.controlledBy .you]),
   (" an opponent controls", #[.controlledBy .opponent]),
+  (" that one of your opponents controls", #[.controlledBy .opponent]),
   (" your opponents control", #[.controlledBy .opponent]),
   (" opponents control", #[.controlledBy .opponent]),
   (" the defending player controls", #[.controlledBy .defendingPlayer]),

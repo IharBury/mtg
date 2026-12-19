@@ -214,6 +214,11 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let mult := ValueExpr.aggregate .count .one (.spellsCastThisTurn .you false)
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
+      if iterLow0.startsWith "mana from " then
+        if let some mult := parseValueExpr ("for each " ++ iterStr0) then
+          if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSub ctx bodyStr then
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.create (.tokens who total sp mods), bC, ctxC)
       if let some (ctrStr, onStr) := splitFirstCI? iterStr0 " counter on " then
         let onLow := lower (cleanClause onStr)
         if onLow == "it" || onLow == "this" || onLow.startsWith "this " then
@@ -613,7 +618,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               if obj == .this then { ctxPre with lastCounterKind? := some k, lastSubject? := some .this }
               else { ctxPre with lastCounterKind? := some k }
             | .cmp .lt (.playerMetric .poisonCounters _) (.const cap) => { ctxPre with diffThreshold? := some cap }
-            | .cmp _ v@(.manaSpent _ _) _ => { ctxPre with condValueRef? := some v }
+            | .cmp _ v@(.manaSpent _ _ _ _) _ => { ctxPre with condValueRef? := some v }
             | .cmp .gt a b => { ctxPre with lastCmpDiff? := some (a, b) }
             | .cmp .lt a b => { ctxPre with lastCmpDiff? := some (b, a) }
             | .playerPred (.stepPlayers v) .any => { ctxPre with lastPlayer? := some (.stepPlayers v) }
@@ -966,7 +971,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         let xVal :=
           if ctx.isTrigger && !ctx.isSelfTrigger && xLow.endsWith " to cast it" then
             match xVal0 with
-            | .manaSpent .this isColors => .manaSpent .triggerSubject isColors
+            | .manaSpent .this isColors fromArt fromSub => .manaSpent .triggerSubject isColors fromArt fromSub
             | other => other
           else xVal0
         let slots' := substSlotsX xVal ctxVal.slots

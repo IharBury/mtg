@@ -152,7 +152,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           match c.kind with
           | .entersUntappedPayLife _ | .entersUntappedBehold _ _
           | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _
-          | .unleashPlusOneCounter _ => true
+          | .mimeoplasmExileCopy _ _ | .unleashPlusOneCounter _ => true
           | .entersAsCopy => c.grantor.isSome
           | .artifactTokensBecome => choices.any (·.kind == .declineReplaceTokens)
           | _ => false) with
@@ -190,6 +190,13 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
             | .amplifyReveal _ cid => cid == tid
             | .entersRemovingAllCounters #[sid] => sid == tid
             | .entersExilingCardsForCounters #[sid] => sid == tid
+            | _ => false) with
+        | some id => g.chooseReplacement p id
+        | none => throw "Not time to choose permanents"
+      | #[copyId, powerId] =>
+        match choices.find? (fun c =>
+            match c.kind with
+            | .mimeoplasmExileCopy c1 c2 => c1 == copyId && c2 == powerId
             | _ => false) with
         | some id => g.chooseReplacement p id
         | none => throw "Not time to choose permanents"

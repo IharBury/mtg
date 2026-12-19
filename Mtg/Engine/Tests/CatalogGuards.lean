@@ -51,6 +51,7 @@ import Mtg.Engine.Catalog.ModernHorizons3Commander
 import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
+import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1441,5 +1442,74 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := fellTheMighty; c.spellEffect.any (fun e => e.targets.slots.size == 1) && c.modellingError?.isNone) &&
   (let c := surgicalExtraction; c.spellEffect.any (fun e => e.targets.slots.size == 1) && c.modellingError?.isNone) &&
   (let c := unlicensedHearse; c.hasSubtype .vehicle && c.modellingError?.isNone)
+
+/-! ### Outlaws of Thunder Junction Commander (`OutlawsOfThunderJunctionCommander.lean`) -/
+
+#guard [
+  (aetherbornMarauder, "Aetherborn Marauder"),
+  (angelicSellSword, "Angelic Sell-Sword"),
+  (arcaneBombardment, "Arcane Bombardment"),
+  (arcaneHeist, "Arcane Heist"),
+  (balefulMastery, "Baleful Mastery"),
+  (bladegriffPrototype, "Bladegriff Prototype"),
+  (bloodthirstyAdversary, "Bloodthirsty Adversary"),
+  (bountyBoard, "Bounty Board"),
+  (brainstealerDragon, "Brainstealer Dragon"),
+  (cataclysmicProspecting, "Cataclysmic Prospecting"),
+  (councilsJudgment, "Council's Judgment"),
+  (cracklingSpellslinger, "Crackling Spellslinger"),
+  (duneChanter, "Dune Chanter"),
+  (elementalEruption, "Elemental Eruption"),
+  (erisRoarOfTheStorm, "Eris, Roar of the Storm"),
+  (felixFiveBoots, "Felix Five-Boots"),
+  (finaleOfPromise, "Finale of Promise"),
+  (forgersFoundry, "Forger's Foundry"),
+  (gontiCannyAcquisitor, "Gonti, Canny Acquisitor"),
+  (graywatersFixer, "Graywater's Fixer"),
+  (heartlessConscription, "Heartless Conscription"),
+  (kazaRoilChaser, "Kaza, Roil Chaser"),
+  (kirriTalentedSprout, "Kirri, Talented Sprout"),
+  (lockAndLoad, "Lock and Load"),
+  (mariTheKillingQuill, "Mari, the Killing Quill"),
+  (marshlandBloodcaster, "Marshland Bloodcaster"),
+  (mistmeadowSkulk, "Mistmeadow Skulk"),
+  (nantukoCultivator, "Nantuko Cultivator"),
+  (oliviaOpulentOutlaw, "Olivia, Opulent Outlaw"),
+  (pyreticCharge, "Pyretic Charge"),
+  (rumbleweed, "Rumbleweed"),
+  (sandScout, "Sand Scout"),
+  (savvyTrader, "Savvy Trader"),
+  (seizeTheSpotlight, "Seize the Spotlight"),
+  (smirkingSpelljacker, "Smirking Spelljacker"),
+  (smolderingStagecoach, "Smoldering Stagecoach"),
+  (stellaLeeWildCard, "Stella Lee, Wild Card"),
+  (stolenGoods, "Stolen Goods"),
+  (theMimeoplasm, "The Mimeoplasm"),
+  (thievingSkydiver, "Thieving Skydiver"),
+  (thievingVarmint, "Thieving Varmint"),
+  (thunderclapDrake, "Thunderclap Drake"),
+  (towerWinder, "Tower Winder"),
+  (ukkimaStalkingShadow, "Ukkima, Stalking Shadow"),
+  (vengefulRegrowth, "Vengeful Regrowth"),
+  (vihaanGoldwaker, "Vihaan, Goldwaker"),
+  (voidAttendant, "Void Attendant"),
+  (weRideAtDawn, "We Ride at Dawn"),
+  (windingWay, "Winding Way"),
+  (yumaProudProtector, "Yuma, Proud Protector")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := arcaneHeist; c.hasSimpleKeyword (.mechanic .cipher) && c.modellingError?.isNone) &&
+  (let c := heavenEarth; c.name == "Heaven" && c.combinedName == "Heaven // Earth" && c.subFaces.any (fun h => h.name == "Earth") && c.modellingError?.isNone) &&
+  (let c := councilsJudgment; c.spellEffect.any (fun e => e.targets.slots.isEmpty) && c.modellingError?.isNone) &&
+  (let c := theMimeoplasm; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := balefulMastery; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := forgersFoundry; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := felixFiveBoots; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := duneChanter; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := graywatersFixer; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := thievingSkydiver; c.keywords.any (fun | .kicker _ true => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := stellaLeeWildCard; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := yumaProudProtector; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -814,6 +814,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ [s!"[bracket {idx} - {printObjectPredParts ctx inner zones}]"] }
   | .hasNonbasicLandType =>
     { acc with thatClauses := acc.thatClauses ++ ["that has a nonbasic land type"] }
+  | .hasCardTypeFromStep _ =>
+    { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .couldBeTargetedByTriggerSpell true =>
     { acc with thatClauses := acc.thatClauses ++ ["another opponent controls that spell could target"] }
   | .couldBeTargetedByTriggerSpell false =>
@@ -1046,7 +1048,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
   | .add, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
-  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false =>
+  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false none =>
     "the difference"
   | .sub, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} minus {printValueExpr { ctx with capitalize := false } b}"
@@ -1112,12 +1114,17 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     else
       let colNames := String.intercalate " and " (cols.toList.map Color.englishName)
       s!"the number of {colNames} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .manaSpent obj false false =>
+  | .manaSpent obj false false none =>
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj true false =>
+  | .manaSpent obj true false none =>
     s!"the number of colors of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj _ true =>
+  | .manaSpent obj _ true none =>
     s!"the amount of mana from an artifact source spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .manaSpent obj _ _ (some sr) =>
+    let subS := match sr with
+      | .literal s => s.englishName
+      | .chosenOnSource | .fromStep _ => "chosen type"
+    s!"the amount of mana from {indefinite subS} {subS} spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .castCount k obj =>
     printValueCastCount k (printObjectExpr { ctx with plural := false, capitalize := false } obj)
   | .stepMetric m _ => printValueStepMetric m
@@ -1362,7 +1369,7 @@ where
     | .gainedLife n => s!"{whoS} gained {n} or more life {whenS}"
     | .lostLife 1 => s!"{whoS} lost life {whenS}"
     | .lostLife n => s!"{whoS} lost {n} or more life {whenS}"
-    | .dealtDamage co nco minA sp? =>
+    | .dealtDamage co nco minA sp? _ =>
       let dmgW := if co then "combat damage" else if nco then "noncombat damage" else "damage"
       let amtS := if minA > 1 then s!"{minA} or more " else ""
       let byS := match sp? with
@@ -1513,6 +1520,8 @@ private def printCastPred : CastContextPred → String
     "commander-scry mana was spent to cast this spell"
   | .manaSpentMatches (.withRider .copySpellOrAbility) _ =>
     "copy-spell mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.onCastMayExileLinkedToSource pred)) _ =>
+    s!"exile-on-resolve ({pred.label}) mana was spent to cast this spell"
   | .manaSpentMatches .byAnotherPlayer _ =>
     "another player spent mana to cast this spell"
   | .manaSpentMatches (.manaTypes ts) _ =>
@@ -1529,11 +1538,14 @@ private def printCastPred : CastContextPred → String
     "you cast this spell from anywhere other than your hand"
   | .cleaveBracketRemoved idx _ =>
     s!"cleave bracket {idx} was removed"
+  | .selfAltCostPaid _ =>
+    "its alternative cost was paid"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.all #[.otherThan (.target _), .hasType .creature]))) =>
     "another creature died this turn"
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
+  | .cmp .ge (.playerMetric .one (.matching .opponent .isMonarch)) (.const 1) => "an opponent is the monarch"
   | .cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const n)) =>
     s!"you have at least {n.toNat} life more than your starting life total"
   | .cmp .ge (.playerMetric .startingDeckSize .you) (.const n) =>
@@ -1544,10 +1556,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} has {englishNumber n.toNat} or fewer {k.oracleName} counters on it"
   | .cmp .ge (.counterCount none .this) (.const n) =>
     s!"there are {englishNumber n.toNat} or more counters on it"
-  | .cmp .lt (.manaSpent (.target i) false false) (.objectStat .manaValue (.target j)) =>
+  | .cmp .lt (.manaSpent (.target i) false false none) (.objectStat .manaValue (.target j)) =>
     if i == j then "the amount of mana spent to cast that spell was less than its mana value"
-    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
-  | .cmp .lt (.manaSpent .triggerSubject false false) (.objectStat .manaValue .triggerSubject) =>
+    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false none)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
+  | .cmp .lt (.manaSpent .triggerSubject false false none) (.objectStat .manaValue .triggerSubject) =>
     "the amount of mana spent to cast it was less than its mana value"
   | .cmp op a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} is {renderCmpBound op (printValueExpr { ctx with capitalize := false } b)}"

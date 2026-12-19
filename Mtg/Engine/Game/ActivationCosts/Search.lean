@@ -23,7 +23,14 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
   let hand := ((g.findPlayer? p).map (·.hand)).getD #[]
   let graveyard := ((g.findPlayer? p).map (·.graveyard)).getD #[]
   let zoneCards (ids : Array ObjectId) := ids.filterMap g.findObject?
-  let pool := g.cheapestFirst (g.permanentsOf p) ++ zoneCards hand ++ zoneCards graveyard
+  let needsExile :=
+    match pick with
+    | .custom (.putIntoGraveyard _ zones _) | .custom (.removeCounters _ _ _ zones)
+    | .custom (.exile _ zones _ _) | .custom (.putOnLibrary _ zones _ _) =>
+      zones.zones.contains .exile
+    | _ => false
+  let pool := g.cheapestFirst (g.permanentsOf p) ++ zoneCards hand ++ zoneCards graveyard ++
+    (if needsExile then g.zoneObjects .exile else #[])
   let allowed := pool.filter (g.costPickAllows p sourceId pick
     (tapSource := tapSource)
     (sacrificeOrExileSource := sacrificeOrExileSource)
@@ -139,7 +146,7 @@ def costPickStepCands (g : Game) (p : PlayerId) (picks : Array CostPick)
           !(isNonBfPick && cfg.nonBfReservedIds.contains cid &&
             (g.findObject? cid).any (!·.isOnBattlefield))
   match pick with
-  | .custom (.removeCounters _ kind? _) =>
+  | .custom (.removeCounters _ kind? _ _) =>
     baseCands.foldl (fun acc cid =>
       match g.findObject? cid with
       | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid

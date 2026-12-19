@@ -600,6 +600,23 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
           else if obj.isCopy && !hasActiveBuyback then
             (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
               s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
+          else if !obj.isCopy && !obj.printed.isToken && obj.zone == .stack &&
+              (g.currentKeywords obj).contains (.simple (.mechanic .cipher)) &&
+              !(g.creaturesControlledBy entry.controller).isEmpty then
+            -- CR 702.99a / OTC rulings 10943, 10959, 11040, 11072: Cipher's spell ability lets you
+            -- exile this spell card encoded on a creature you control as it resolves (before any
+            -- graveyard/exile replacement applies).
+            let cipherCands := (g.creaturesControlledBy entry.controller).map (·.id)
+            g.beginResolutionChoice entry.controller
+              (.chooseObjects {
+                candidates := cipherCands
+                prompt := s!"may exile {g.name obj} encoded on a creature you control (cipher), or decline"
+                policy := .range 0 1 true
+                defaultPick := .first 1
+                action := .cipherEncode obj.id finishCause
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName entry.controller} may exile {g.name obj} encoded on a creature they control (cipher)"
           else if hasParadigm then
             -- CR 702.192a: Paradigm's second spell ability is the one-shot instruction "Exile this spell."
             let objName := g.name obj

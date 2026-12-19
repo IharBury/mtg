@@ -228,7 +228,7 @@ namespace Game
             if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
             else g.resolvingAbility <|> g.resolvingSpell
           g ← g.payPlayerCountersCost p ck n (forObject := forObj)
-        | .removeCounters cnt (some ck) .self =>
+        | .removeCounters cnt (some ck) .self _ =>
           let n : Nat :=
             (match cnt with
              | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
@@ -732,6 +732,48 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     | _ => throw "Choose one card from the revealed hand"
   | _ => return g
 
+/-- Finish moving a resolving cipher spell card off the stack when its controller
+declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 11040). -/
+@[noinline] private def finishDeclinedCipherSpell (g : Game) (p : PlayerId)
+    (spellId : ObjectId) (finishCause : EventCause) : Game :=
+  match g.findObject? spellId with
+  | some obj =>
+    if obj.zone == Zone.stack then
+      let hasActiveBuyback := g.hasBuyback obj && GameEvent.wasBuybackPaid g.events obj.id
+      let hasParadigm := (g.currentKeywords obj).contains (.simple (.mechanic .paradigm))
+      let hasFlashback := g.castViaFlashback obj
+      let hasHarmonize := g.castViaHarmonize obj
+      let hasAftermath := g.castViaAftermath obj
+      let hasJumpStart := g.castViaJumpStart obj
+      if hasParadigm then
+        let objName := g.name obj
+        let (g, _) := g.move obj.id Zone.exile none
+          (verb := some .resolve) (actor := some p) (cause := some finishCause)
+        if let .chooseReplacement .. := g.pending then
+          g.chainWork (.finishPostStep (.logExiledIfInExile obj.id s!"{objName} is exiled (paradigm)"))
+        else if (g.followMovedToZone? obj.id (· == Zone.exile)).isSome then
+          g.logMsg s!"{objName} is exiled (paradigm)"
+        else g
+      else if (hasFlashback || hasHarmonize || hasAftermath || hasJumpStart) && !hasActiveBuyback then
+        let objName := g.name obj
+        let tag :=
+          if hasFlashback then "flashback"
+          else if hasHarmonize then "harmonize"
+          else if hasAftermath then "aftermath"
+          else "jump-start"
+        let (g, _) := g.move obj.id Zone.exile none
+          (verb := some .resolve) (actor := some p) (cause := some finishCause)
+        if let .chooseReplacement .. := g.pending then
+          g.chainWork (.finishPostStep (.logExiledIfInExile obj.id s!"{objName} is exiled ({tag})"))
+        else if (g.followMovedToZone? obj.id (· == Zone.exile)).isSome then
+          g.logMsg s!"{objName} is exiled ({tag})"
+        else g
+      else
+        g.moveToOwnerGraveyard obj s!"{g.name obj} goes to the graveyard"
+          (verb := some .resolve) (actor := some p) (cause := some finishCause)
+    else g
+  | none => g
+
 @[noinline] private def answerChooseObjectsGeneralDecline (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (canDecline : Bool) (effMin : Nat) : Except String Game := do
   if !canDecline && effMin > 0 then
@@ -877,6 +919,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     throw "Choose a permanent to put a counter on"
   | .pairFightNext .. =>
     throw "Must choose a creature to fight (CR 701.14)"
+  | .cipherEncode spellId finishCause =>
+    return (finishDeclinedCipherSpell g p spellId finishCause).finishResolutionChoice
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseEscalateDiscard _ =>
@@ -1414,6 +1458,46 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let pair := if fixedIsA then (curFixed, pickedId) else (pickedId, curFixed)
     let restPool := remPool.filter (· != pickedId)
     return (advancePairFights g ctrl fixedIsA remFixed restPool (chosenPairs.push pair) cause).finishResolutionChoice
+  | .cipherEncode spellId finishCause =>
+    match ids[0]? with
+    | none =>
+      return (finishDeclinedCipherSpell g p spellId finishCause).finishResolutionChoice
+    | some crId =>
+      let some cr := g.findObject? crId | throw "That creature is no longer on the battlefield"
+      if !cr.isOnBattlefield || !g.isCreature cr || !g.controlledBy cr p then
+        throw s!"{g.name cr} is not a creature you control (CR 702.99a)"
+      let some obj := g.findObject? spellId | return g.finishResolutionChoice
+      if obj.zone != Zone.stack then return g.finishResolutionChoice
+      let objName := g.name obj
+      let crName := g.name cr
+      let (g, _) := g.move obj.id Zone.exile none
+        (verb := some .resolve) (actor := some p) (cause := some finishCause)
+      let g :=
+        match g.followMovedToZone? obj.id (· == Zone.exile) with
+        | some exObj =>
+          let g := g.change (.object exObj.id (.encodedOn (some crId)))
+          let cipherTrig : TriggeredAbility := {
+            word := .whenever
+            pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
+            grouping := .perOccurrence
+            effect := {
+              body := .stack (.mayCastOrPlay .grantor {
+                duration := .untilEndOfTurn
+                landsAllowed := false
+                freeCast := true
+                copyAndCast := true
+                castNow := true
+              })
+            }
+          }
+          let g := g.createEffect
+            (.layered (.objects #[crId])
+              (.abilities { triggeredAbilities := #[cipherTrig], grantorId? := some exObj.id } .none)
+              (.whileEncoded exObj.id crId))
+            (cause := some finishCause)
+          g.logMsg s!"{objName} is exiled encoded on {crName} (cipher)"
+        | none => g
+      return g.finishResolutionChoice
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

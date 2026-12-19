@@ -101,6 +101,8 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
     return some { minModes := .const 0, maxModes := .const 3, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to four" || hl.contains "choose up to 4" then
     return some { minModes := .const 0, maxModes := .const 4, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
+  if hl.contains "choose any number" then
+    return some { minModes := .const 0, maxModes := .const (Int.ofNat (max 1 modeCount)), allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose one or more" then
     return some { minModes := .const 1, maxModes := .const (Int.ofNat (max 1 modeCount)), allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose one or both" then

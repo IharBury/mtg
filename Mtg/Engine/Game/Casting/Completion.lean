@@ -927,12 +927,14 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
           | _ => none
         matchingFlashIds.foldl (fun g eid => g.expireEffectById eid (cause := some (.gameRule .spellCast))) g
       else g
-    -- Mutated Cultist: consume matching next-spell-cost-less effects on the very next matching spell cast.
+    -- Mutated Cultist / Marshland Bloodcaster: consume matching next-spell-cost-less
+    -- and next-spell-pay-life-equal-MV effects on the very next matching spell cast (OTC ruling 10896).
     let g :=
       if !GameEvent.isUncastStackCopy g.events spell.id then
         let matchingCostIds := g.activeEffects.filterMap fun (eid, eff) =>
           match eff with
-          | .playerRule q (.nextSpellCostLess spellPred _) d =>
+          | .playerRule q (.nextSpellCostLess spellPred _) d
+          | .playerRule q (.nextSpellPayLifeEqualManaValue spellPred) d =>
             if q == p && g.durationActive d &&
               (match spellPred with
                | .anyObject => true
@@ -979,6 +981,39 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             (cause := some spell) (causeId := some spell.id)
             (eventCause := some (.gameRule .triggeredAbility))) g
       else g
+    -- Forger's Foundry: "When you spend this mana to cast an instant or sorcery spell with
+    -- mana value 3 or less, you may exile that spell instead of putting it into its owner's
+    -- graveyard as it resolves." (CR 106.6 / 603.7 / OTC rulings 11023, 11052).
+    let g :=
+      let foundryRiders := GameEvent.onCastMayExileRidersSpentOn g.events spell.id
+      if foundryRiders.isEmpty then g
+      else
+        let spTypes := g.types spell
+        let spSupers := g.supertypes spell
+        let spSubs := g.subtypes spell
+        let spMv := g.objectManaValue spell
+        let spHasX := (g.baseCard spell).manaCost.containsX
+        let spColorless := (g.colors spell).isColorless
+        foundryRiders.foldl (fun g (srcId?, pred) =>
+          if pred.satisfies spTypes spSupers spSubs spell.isCommander spMv spHasX spColorless then
+            let exileAb : TriggeredAbility :=
+              { word := .when
+                pattern := .castSpell .you .anyObject
+                effect := {
+                  body := .optional .you none
+                    (.installEffect (.applyReplacement .untilEndOfTurn
+                      (.exileSpellOnResolve .triggerSubject none false))) .noop 1
+                } }
+            let srcObj : GameObject :=
+              match srcId?.bind g.findObject? with
+              | some o => o
+              | none =>
+                { id := srcId?.getD noSourceSentinelId, owner := p, controller := some p,
+                  zone := .battlefield, printed := { name := "Forger's Foundry" } }
+            g.putTriggeredAbilityOnStack p srcObj exileAb "triggered ability"
+              (cause := some spell) (causeId := some spell.id)
+              (eventCause := some (.gameRule .triggeredAbility))
+          else g) g
     let liveCmds := g.objects.filter (fun o => o.owner == p && o.isCommander)
     let cmdTypes :=
       if !liveCmds.isEmpty then
