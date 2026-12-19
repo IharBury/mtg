@@ -78,6 +78,9 @@ inductive StaticReplacementSpec where
   | entersTapped (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
   | entersTappedUnlessPay (cost : CostSpec) (unlessCond? : Option Condition := none)
   | entersUntapped (scope : ObjectFilter)
+  /-- CR 614.1c / 616.1d / 701.27j / 701.28h / 712.11: Subject double-faced permanent enters
+  the battlefield transformed or converted (back face up). -/
+  | entersBackFaceUp (subject : StaticSubject := .self)
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)

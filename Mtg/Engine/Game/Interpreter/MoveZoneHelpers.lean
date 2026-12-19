@@ -599,7 +599,8 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         (g.exileUntilNextEndStep o (cause := some cause) (tapped := tapped)
           (underController := under?) (tappedIfPred? := tappedIfPred?) (enterCounters := evalCtrs)
           (ifEnteredUnderYourControl? := ifUnder?)
-          (triggerController? := if ifUnder?.isSome then some ctx.controller else none), none)
+          (triggerController? := if ifUnder?.isSome then some ctx.controller else none)
+          (enterTransformed := mods.enterTransformed), none)
       | some (.atNextEndStepUnlessPays cost tapped under) =>
         let under? :=
           match under with

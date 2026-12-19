@@ -1604,6 +1604,8 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                 let obj := etb.candidate
                 if etb.stayInOriginNoAuraHost then
                   g := g1.logMsg s!"{g1.name obj} can't be attached legally and isn't conjured (CR 303.4f)"
+                else if etb.stayInOriginNotDfc then
+                  g := g1.logMsg s!"{g1.name obj} isn't a double-faced card and isn't conjured (CR 712.11a)"
                 else if etb.stayInOriginInstantOrSorceryDfc then
                   g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
                 else

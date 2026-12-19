@@ -859,6 +859,14 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | "transform" | "convert" =>
     if let some rest := (sl.dropPrefixLow? "transform ").orElse (fun _ => sl.dropPrefixLow? "convert ") then
+      if let some objStr := dropSuffixCI? rest " at end of combat" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.installEffect (.createDelayedTrigger {
+            pattern := .stepBegins .endOfCombat (.player .any)
+            duration := .untilEndOfTurn
+            oneShot := true
+            effect := { targets := .none, body := .permanent (.transform obj) }
+          }), false, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.transform obj), false, ctx1)
     return none

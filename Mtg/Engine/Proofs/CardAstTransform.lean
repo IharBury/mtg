@@ -220,7 +220,8 @@ private theorem id_mapTriggerPatternLeaf (tp : TriggerPattern) :
     ExprTransform.id_mapPlayerFilter, id_mapAttackTargetFilter, ExprTransform.id_mapRecipientFilter,
     id_mapTargetSubjectFilter, id_mapTurnOwnerSpec, ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapPlayerFilter,
-    option_map_id_of ExprTransform.id_mapRecipientFilter]
+    option_map_id_of ExprTransform.id_mapRecipientFilter,
+    option_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapTriggerPattern (tp : TriggerPattern) :
     ({} : AstTransform).mapTriggerPattern tp = tp := by

@@ -989,11 +989,12 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some uObj,
               causeController := (post.controllerOf uObj).orElse (fun _ => obj.controller),
               groupSourceId? := some uObj.id }
-      | .transformsInto subj faceName?, .rules (.permanent (.transformed obj _)) =>
+      | .transformsInto subj faceName? intoPred?, .rules (.permanent (.transformed obj _)) =>
         if !obj.phasedOut then
           let trObj := findTriggerEventObj post obj
           let nameOk := faceName?.all fun nm => post.name trObj == nm
-          if nameOk && post.evalTriggerPred src srcCtrl trObj subj (matchCtx? := matchCtx?) then
+          let predOk := intoPred?.all fun p => post.evalTriggerPred src srcCtrl trObj p (matchCtx? := matchCtx?)
+          if nameOk && predOk && post.evalTriggerPred src srcCtrl trObj subj (matchCtx? := matchCtx?) then
             hits := hits.push {
               eventIdx := eIdx, cause := some trObj,
               causeController := (post.controllerOf trObj).orElse (fun _ => obj.controller),
