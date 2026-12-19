@@ -12,12 +12,12 @@ Re-exports `Mtg.Engine.Proofs.RulesFortifyLayer6` (Fortification subtype predica
 `AstTransform` / Layer-3 `HasTextChange` functoriality, `ActivatedAbility.fortifyAbility`
 structure & non-Equip/non-mana distinctness, `KeywordAbility.expand` / `expandAll` CR 702.67c
 multi-instance expansion, CR 122.1b counter absence, CR 301.5f `scopeFortifiedLand` evaluation,
-and CR 113.6 / 613.1f Layer-6 removal & agreement) and proves the complete runtime semantics of
+and CR 113.6 / 613.1f Layer-6 removal & agreement) and proves scoped runtime contracts for
 **CR 301.6 (Fortifications)**, **CR 702.67 (Fortify)**, and **CR 704.5n / CR 704.5p**:
 
-- **Canonical `ToOracle` rendering & CR 903.4 Commander color identity** (`Card/CostManaPrint.lean`,
-  `Deck.lean`): wildcard empty-cost rendering (`"fortify"`), pure-mana rendering (`"fortify {cost}"`),
-  and `keywordColors (.fortify c) = costSpecColors c`.
+- **Canonical empty-cost `ToOracle` rendering, display order, & CR 903.4 Commander color identity**
+  (`Card/CostManaPrint.lean`, `Deck.lean`): wildcard empty-cost rendering (`"fortify"` / `"Fortify"`),
+  `displayOrder_fortify`, and `keywordColors (.fortify c) = costSpecColors c`.
 - **CR 301.6 / CR 301.5c / CR 310.10 / CR 701.3a–c / CR 613.7e / CR 702.16d / CR 702.26b /
   CR 115.10a attachment legality & state transition** (`Game/Attachments.lean`):
   - Exact characterizations of `Game.canAttachFortificationTo` and `Game.canAttachSourceTo` for
@@ -36,12 +36,17 @@ and CR 113.6 / 613.1f Layer-6 removal & agreement) and proves the complete runti
     no-op when host left the battlefield and immediate `attachSourceToWithExpiry` when live
   - Multi-host pool attachment (CR 301.5c via 301.6): Fortification's controller chooses which
     land it fortifies (`"choose a land to attach ... to"`).
-- **CR 704.5n & CR 704.5p State-Based Actions directly on `Game.runSingleSbaPassWith`**
-  (`Game/StateBasedActions.lean`):
-  - `SbaFortificationSpec` and `runSingleSbaPassWith_congr_of_fortificationSbaSpec` certifying
-    every illegal Fortification, animated-creature/battle/subtype-lost Fortification, and
-    player-attached Equipment/Fortification/creature/battle/non-Aura SBA condition directly on
-    `Game.runSingleSbaPassWith`.
+- **CR 704.5n & CR 704.5p SBA candidate collection, `Game.runSingleSbaPassWith` sweep-callback
+  congruence, & unattachment reducers** (`Game/StateBasedActions.lean`,
+  `Game/State/PermanentReducers.lean`):
+  - `SbaFortificationSpec` characterizes membership in the `illegalEquips`, `illegalCreatureAtts`,
+    and `illegalPlayerAtts` candidate arrays collected for CR 704.5n and CR 704.5p (including
+    player attachments and legal-host/Aura exclusions).
+  - `runSingleSbaPassWith_congr_of_fortificationSbaSpec` proves callback congruence on
+    `Game.runSingleSbaPassWith` for any two `runSweep` callbacks agreeing on arrays satisfying
+    `SbaFortificationSpec`.
+  - `applyPermanentAttachEvent_{attached,unattached,unattachedFromPlayer}` verify the permanent
+    state transitions on `attachedTo`, `attachedToPlayer`, `timestamp`, and `zone`.
 -/
 
 namespace Mtg.Engine
