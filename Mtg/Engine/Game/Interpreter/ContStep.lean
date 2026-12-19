@@ -3285,7 +3285,7 @@ theorem stepInterpCont_bindClose_permanent (g : Game) (ctx : InterpCtx)
   simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 702.182a / CR 301.5c / CR 701.3a–b: Resuming `.onObjectsChoice (.attachObjectToChosen attId) chosen?`
-in `stepInterpCont` resolves the first chosen host ID and `attId`, calling `g.attachSourceTo liveAtt liveHost`
+in `stepInterpCont` resolves the first chosen host ID and `attId`, calling `g.attachSourceToWithExpiry liveAtt liveHost`
 when both remain phased-in battlefield permanents and leaving `g` unchanged otherwise. -/
 theorem stepInterpCont_onObjectsChoice_attachObjectToChosen (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
@@ -3296,7 +3296,7 @@ theorem stepInterpCont_onObjectsChoice_attachObjectToChosen (g : Game) (ctx : In
         match ids[0]?.bind g.findObject?, g.findObject? attId with
         | some liveHost, some liveAtt =>
           if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
-            g.attachSourceTo liveAtt liveHost
+            g.attachSourceToWithExpiry liveAtt liveHost
           else g
         | _, _ => g
       (g1, { ctx, queue, pc, stack }) := by

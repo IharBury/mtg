@@ -2307,7 +2307,7 @@ theorem execPermanent_train (g : Game) (ctx : InterpCtx) (objExpr : ObjectExpr) 
 /-- CR 701.3a–b / CR 301.5c / CR 702.182a: Executing `PermanentOp.attach .this (.stepObjects v) true`
 resolves the bound step-object pool and `.this` to live phased-in battlefield permanents
 (`isOnBattlefield`), filters the host pool by `Game.canAttachSourceTo att ·`, attaches immediately
-via `Game.attachSourceTo` when exactly one legal host exists, prompts the Equipment's controller
+via `Game.attachSourceToWithExpiry` when exactly one legal host exists, prompts the Equipment's controller
 (or `ctx.controller` for non-Equipment) via `Pending.chooseObjects` + `.attachObjectToChosen att.id`
 when multiple legal hosts exist and the chooser is still in the game, and safely no-ops otherwise. -/
 theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) (v : VarId) :
@@ -2329,7 +2329,7 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
           | none => (g, none, #[])
           | some soleHost =>
             if legalHosts.size == 1 then
-              (g.attachSourceTo att soleHost, none, #[])
+              (g.attachSourceToWithExpiry att soleHost, none, #[])
             else if !g.stillInGame chooser then (g, none, #[])
             else
               let hostIds := legalHosts.map (·.id)
@@ -2363,7 +2363,7 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
           | none => (g, #[])
           | some soleHost =>
             if legalHosts.size == 1 then
-              (g.attachSourceTo att soleHost, #[])
+              (g.attachSourceToWithExpiry att soleHost, #[])
             else if !g.stillInGame chooser then (g, #[])
             else
               let hostIds := legalHosts.map (·.id)
