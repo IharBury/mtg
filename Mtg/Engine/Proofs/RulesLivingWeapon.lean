@@ -2162,7 +2162,8 @@ theorem canAttachSourceTo_equipment_iff_lw (g : Game) (src host : GameObject)
     (hnotBattle : g.isBattle src = false)
     (hnotCreature : g.isCreature src = false)
     (hnotAura : g.isAura src = false)
-    (hequip : g.isEquipment src = true) :
+    (hequip : g.isEquipment src = true)
+    (hnotFort : g.isFortification src = false) :
     g.canAttachSourceTo src host = true ↔
       src.isOnBattlefield = true ∧
       host.isOnBattlefield = true ∧
@@ -2170,14 +2171,15 @@ theorem canAttachSourceTo_equipment_iff_lw (g : Game) (src host : GameObject)
       g.isCreature host = true ∧
       g.protectedFrom host src = false := by
   unfold canAttachSourceTo
-  simp only [hnotBattle, hnotCreature, hnotAura, hequip, Bool.false_eq_true, ↓reduceIte,
+  simp only [hnotBattle, hnotCreature, hnotAura, hequip, hnotFort, Bool.false_eq_true, ↓reduceIte,
+    Bool.or_false, Bool.not_true, Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true,
     Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true', and_assoc]
 
-/-- CR 301.5c / CR 701.3a–b / CR 702.16d / CR 702.151: Exact characterization of
+/-- CR 301.5c / CR 301.6 / CR 701.3a–b / CR 702.16d / CR 702.151: Exact characterization of
 `Game.canAttachSourceTo` for a non-battle creature `src` (such as an animated Equipment): it can
-attach to `host` iff both are phased in on the battlefield, `src.id ≠ host.id`, `src` is an
-Equipment with Reconfigure (`KeywordAbility.hasReconfigure`), `host` is a creature, and `host`
-does not have protection from `src`. -/
+attach to `host` iff both are phased in on the battlefield, `src.id ≠ host.id`, `src` is a
+non-Fortification Equipment with Reconfigure (`KeywordAbility.hasReconfigure`), `host` is a
+creature, and `host` does not have protection from `src`. -/
 theorem canAttachSourceTo_creature_equipment_iff_lw (g : Game) (src host : GameObject)
     (hnotBattle : g.isBattle src = false)
     (hcreature : g.isCreature src = true) :
@@ -2186,6 +2188,7 @@ theorem canAttachSourceTo_creature_equipment_iff_lw (g : Game) (src host : GameO
       host.isOnBattlefield = true ∧
       src.id ≠ host.id ∧
       g.isEquipment src = true ∧
+      g.isFortification src = false ∧
       KeywordAbility.hasReconfigure (g.currentKeywords src) = true ∧
       g.isCreature host = true ∧
       g.protectedFrom host src = false := by
@@ -2203,26 +2206,27 @@ theorem canAttachSourceTo_animated_equipment_noReconfigure_false_lw (g : Game)
   unfold canAttachSourceTo
   cases g.isBattle src <;> simp [hcreature, hnoReconf]
 
-/-- CR 301.5c / CR 700.7 / CR 701.3b: A permanent that is neither an Equipment nor an Aura cannot
-attach to any object (so a non-Equipment permanent with Living weapon creates the 0/0 Phyrexian
-Germ token without attaching). -/
+/-- CR 301.5c / CR 301.6 / CR 700.7 / CR 701.3b: A permanent that is neither an Equipment, a
+Fortification, nor an Aura cannot attach to any object (so a non-Equipment permanent with Living
+weapon creates the 0/0 Phyrexian Germ token without attaching). -/
 theorem canAttachSourceTo_nonEquipment_nonAura_false_lw (g : Game) (src host : GameObject)
     (hnotEquip : g.isEquipment src = false)
+    (hnotFort : g.isFortification src = false)
     (hnotAura : g.isAura src = false) :
     g.canAttachSourceTo src host = false := by
   unfold canAttachSourceTo
   cases g.isBattle src <;> cases g.isCreature src <;>
-    simp [hnotEquip, hnotAura]
+    simp [hnotEquip, hnotFort, hnotAura]
 
-/-- CR 702.16d / CR 701.3a–b: An Equipment cannot attach to a creature that has protection from
-that Equipment (e.g., protection from artifacts or Equipment). -/
+/-- CR 702.16d / CR 701.3a–b: An Equipment or Fortification cannot attach to a permanent that has
+protection from it (e.g., protection from artifacts or Equipment). -/
 theorem canAttachSourceTo_equipment_protected_false_lw (g : Game) (src host : GameObject)
     (hnotAura : g.isAura src = false)
     (hprot : g.protectedFrom host src = true) :
     g.canAttachSourceTo src host = false := by
   unfold canAttachSourceTo
   cases g.isBattle src <;> cases g.isCreature src <;> cases g.isEquipment src <;>
-    simp [hnotAura, hprot]
+    cases g.isFortification src <;> simp [hnotAura, hprot]
 
 /-- CR 301.5c: An Equipment (or any object) cannot attach to itself. -/
 theorem canAttachSourceTo_self_false_lw (g : Game) (src : GameObject) :
@@ -2230,15 +2234,16 @@ theorem canAttachSourceTo_self_false_lw (g : Game) (src : GameObject) :
   unfold canAttachSourceTo
   simp
 
-/-- CR 301.5c / CR 701.3a–b: A non-Aura Equipment cannot attach to a noncreature permanent (such as
-an extra Food or Treasure token created by a replacement effect). -/
+/-- CR 301.5c / CR 301.6 / CR 701.3a–b: A non-Aura, non-Fortification Equipment cannot attach to a
+noncreature permanent (such as an extra Food or Treasure token created by a replacement effect). -/
 theorem canAttachSourceTo_equipment_nonCreature_host_false_lw (g : Game) (src host : GameObject)
     (hnotAura : g.isAura src = false)
+    (hnotFort : g.isFortification src = false)
     (hnotCrHost : g.isCreature host = false) :
     g.canAttachSourceTo src host = false := by
   unfold canAttachSourceTo
   cases g.isBattle src <;> cases g.isCreature src <;> cases g.isEquipment src <;>
-    simp [hnotAura, hnotCrHost]
+    simp [hnotAura, hnotFort, hnotCrHost]
 
 /-- CR 400.7 / CR 702.26b: An off-battlefield or phased-out object (`src.isOnBattlefield = false`)
 cannot attach. -/
@@ -2443,21 +2448,22 @@ theorem execPermanent_livingWeapon_attach_multiLegalHosts_prompts (g : Game) (ct
     (hAtt : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield))[0]? = some att)
     (hFirst : (((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)).filter (g.canAttachSourceTo att ·))[0]? = some firstLegal)
     (hGt1 : (((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)).filter (g.canAttachSourceTo att ·)).size > 1)
-    (hLiveChooser : g.stillInGame (if g.isEquipment att then (g.controllerOf att).getD ctx.controller else ctx.controller) = true) :
+    (hLiveChooser : g.stillInGame (if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller else ctx.controller) = true) :
     let hosts := (resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)
     let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
-    let chooser := if g.isEquipment att then (g.controllerOf att).getD ctx.controller else ctx.controller
+    let chooser := if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller else ctx.controller
+    let hostKind := if g.isFortification att && !g.isEquipment att then "land" else "creature"
     execPermanent g ctx (.attach .this (.stepObjects ⟨0⟩) true) =
       (g.beginResolutionChoice chooser
         (.chooseObjects {
           candidates := legalHosts.map (·.id)
-          prompt := s!"choose a creature to attach {g.name att} to"
+          prompt := s!"choose a {hostKind} to attach {g.name att} to"
           policy := .range 1 1 false
           defaultPick := .first 1
           action := .resumeInterp
           liveZone? := some .battlefield
         })
-        s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+        s!"{g.playerName chooser} chooses a {hostKind} to attach {g.name att} to",
        none,
        #[.onObjectsChoice (.attachObjectToChosen att.id)]) := by
   dsimp only
@@ -2474,17 +2480,17 @@ theorem execPermanent_livingWeapon_attach_multiLegalHosts_prompts (g : Game) (ct
   rw [hne1, hLiveChooser]
   rfl
 
-/-- CR 800.4g / CR 301.5c / CR 702.92a: When multiple legal hosts exist but the attachment chooser
-has left the game (`g.stillInGame chooser = false`), `execPermanent` skips the prompt and safely
-no-ops (reflecting the documented CR 800.4g gap where departed non-cost object choices are skipped
-rather than handing the choice to a replacement player). -/
+/-- CR 800.4g / CR 301.5c / CR 301.6 / CR 702.92a: When multiple legal hosts exist but the attachment
+chooser has left the game (`g.stillInGame chooser = false`), `execPermanent` skips the prompt and
+safely no-ops (reflecting the documented CR 800.4g gap where departed non-cost object choices are
+skipped rather than handing the choice to a replacement player). -/
 theorem execPermanent_livingWeapon_attach_multiLegalHosts_departed_noop (g : Game) (ctx : InterpCtx)
     (h0 att firstLegal : GameObject)
     (hHost : ((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield))[0]? = some h0)
     (hAtt : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield))[0]? = some att)
     (hFirst : (((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)).filter (g.canAttachSourceTo att ·))[0]? = some firstLegal)
     (hGt1 : (((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)).filter (g.canAttachSourceTo att ·)).size > 1)
-    (hDepChooser : g.stillInGame (if g.isEquipment att then (g.controllerOf att).getD ctx.controller else ctx.controller) = false) :
+    (hDepChooser : g.stillInGame (if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller else ctx.controller) = false) :
     execPermanent g ctx (.attach .this (.stepObjects ⟨0⟩) true) = (g, none, #[]) := by
   rw [execPermanent_attach_this_stepObjects_pool]
   dsimp only
@@ -2931,15 +2937,16 @@ theorem runSingleSbaPassWith_congr_of_germSbaSpec (g : Game)
     (runSweep runSweep' : Game → Array SbaGraveyardMove → Array GameObject →
       Array SbaGraveyardMove → Array SbaGraveyardMove → Array ObjectId →
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
-      Array (ObjectId × ObjectId) → Array (PlayerId × String × Array ObjectId) →
+      Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
+      Array (PlayerId × String × Array ObjectId) →
       Bool → Game × (Bool × Bool))
     (hcongr : ∀ (g0 st : Game) victims pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
       SbaGermSpec g0 victims tokensOutsideBf →
       runSweep st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed =
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =
       runSweep' st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed) :
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed) :
     g.runSingleSbaPassWith flushLinkedExile runSweep =
       g.runSingleSbaPassWith flushLinkedExile runSweep' := by
   unfold runSingleSbaPassWith
@@ -2981,7 +2988,7 @@ theorem runSingleSbaPassWith_congr_of_germSbaSpec (g : Game)
     cases (s4.1.pending != Pending.none) with
     | true => rfl
     | false =>
-      exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ (sbaGermSpec_eval g0)
+      exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ _ (sbaGermSpec_eval g0)
 
 end Game
 end Mtg.Engine

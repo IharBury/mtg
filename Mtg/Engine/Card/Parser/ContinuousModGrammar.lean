@@ -487,6 +487,7 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       if pl == "protection" then some (.protection .any)
       else if pl == "ward" then some (.ward {})
       else if pl == "recover" then some (.recover {})
+      else if pl == "fortify" then some (.fortify {})
       else parseKeywordAbility p
     let parts := splitTopLevelList ((cleanClause lRest).replace " and from " ", protection from ")
     if !parts.isEmpty then

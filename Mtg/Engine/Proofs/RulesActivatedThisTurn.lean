@@ -168,13 +168,13 @@ theorem isPermanentAbilityActivated_of_nonMana (turn : Nat) (id ab : ObjectId)
 the battlefield satisfies `isPermanentAbilityActivated id`. -/
 theorem isPermanentAbilityActivated_of_mana (turn : Nat) (id ab : ObjectId)
     (src : EventObject) (p : PlayerId) (abilityIdx : Option Nat)
-    (isPowerUp isExhaust : Bool) (cause : EventCause) (bid : Option BatchId)
+    (isPowerUp isExhaust isTapped : Bool) (cause : EventCause) (bid : Option BatchId)
     (hid : src.id = some id) (hzone : src.zone = .battlefield) :
     isPermanentAbilityActivated id
-      (.rules turn (.cast (.abilityActivated ab src p (.mana abilityIdx isPowerUp isExhaust)))
+      (.rules turn (.cast (.abilityActivated ab src p (.mana abilityIdx isPowerUp isExhaust isTapped)))
         cause bid) = true := by
   rw [isPermanentAbilityActivated_iff]
-  exact ⟨ab, src, p, .mana abilityIdx isPowerUp isExhaust, rfl, hid, hzone⟩
+  exact ⟨ab, src, p, .mana abilityIdx isPowerUp isExhaust isTapped, rfl, hid, hzone⟩
 
 /-- CR 700.10: Whether permanent `id` was activated is independent of which player
 activated the ability. -/

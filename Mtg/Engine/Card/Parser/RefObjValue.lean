@@ -39,6 +39,7 @@ def parseDurOrDefault (raw : String) : Option DurationExpr :=
       l == "until this aura leaves the battlefield" ||
       l == "until this artifact leaves the battlefield" ||
       l == "until this equipment leaves the battlefield" ||
+      l == "until this fortification leaves the battlefield" ||
       l == "until this enchantment leaves the battlefield" ||
       l == "for as long as this permanent remains on the battlefield" then
     some (.whileInZone .this .battlefield)
@@ -80,6 +81,7 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until this aura leaves the battlefield", .whileInZone .this .battlefield),
   (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
   (" until this equipment leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this fortification leaves the battlefield", .whileInZone .this .battlefield),
   (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
   (" until this leaves the battlefield", .whileInZone .this .battlefield),
   (" during that combat", .duringNextCombat),

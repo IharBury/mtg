@@ -1560,20 +1560,22 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
               match attachToHost? with
               | none => true
               | some hid =>
-                match (g.findObject? hid).filter (·.isOnBattlefield) with
-                | none => false
-                | some host =>
-                  let probeAura : GameObject := {
-                    id := newId
-                    printed := printed
-                    owner := owner
-                    controller := some ctrl
-                    defaultController := some ctrl
-                    zone := .battlefield
-                    attachedTo := some hid
-                    timestamp := ts
-                  }
-                  !probeAura.printed.subtypes.contains .aura || g.auraObjCanEnchant host probeAura
+                if !printed.subtypes.contains .aura then true
+                else
+                  match (g.findObject? hid).filter (·.isOnBattlefield) with
+                  | none => false
+                  | some host =>
+                    let probeAura : GameObject := {
+                      id := newId
+                      printed := printed
+                      owner := owner
+                      controller := some ctrl
+                      defaultController := some ctrl
+                      zone := .battlefield
+                      attachedTo := some hid
+                      timestamp := ts
+                    }
+                    g.auraObjCanEnchant host probeAura
             if !auraOk then
               g := g.logMsg s!"{printed.name} can't be attached legally and isn't conjured onto the battlefield (CR 303.4f)"
             else

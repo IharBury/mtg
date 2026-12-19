@@ -397,6 +397,9 @@ inductive KeywordAbility where
   your graveyard — `"When a creature is put into your graveyard from the battlefield, you may pay
   [cost]. If you do, return this card from your graveyard to your hand. Otherwise, exile this card."` -/
   | recover (cost : CostSpec)
+  /-- Fortify `[cost]` (CR 702.67a): `"[Cost]: Attach this Fortification to target land you control.
+  Activate only as a sorcery."` -/
+  | fortify (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -600,6 +603,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .plot _, .param .plot => true
   | .cleave _, .param .cleave => true
   | .recover _, .param .recover => true
+  | .fortify _, .param .fortify => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -727,6 +731,7 @@ def displayOrder : KeywordAbility → Nat
   | .plot _ => 179
   | .cleave _ => 180
   | .recover _ => 181
+  | .fortify _ => 182
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -1126,6 +1131,19 @@ def recoverCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasRecover (ks : Array KeywordAbility) : Bool :=
   ks.any isRecover
 
+/-- True when `k` is a Fortify keyword ability (CR 702.67a). -/
+def isFortify : KeywordAbility → Bool
+  | .fortify _ => true
+  | _ => false
+
+/-- All fortify `CostSpec`s in `ks` (CR 702.67a, c). -/
+def fortifyCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .fortify c => some c | _ => none
+
+/-- True when `ks` contains any Fortify keyword ability (CR 702.67a). -/
+def hasFortify (ks : Array KeywordAbility) : Bool :=
+  ks.any isFortify
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -1256,6 +1274,7 @@ def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
 def cleave (cost : CostSpec) : KeywordAbility := .cleave cost
 def recover (cost : CostSpec) : KeywordAbility := .recover cost
+def fortify (cost : CostSpec) : KeywordAbility := .fortify cost
 def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : KeywordAbility :=
   .emerge cost fromQuality?
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=

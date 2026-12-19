@@ -632,6 +632,14 @@ def equippedCreature : ObjectFilter :=
                      pred := .all #[.sameAs .this, .hasSubtype (.literal .equipment)] }
   ])
 
+/-- Canonical battlefield filter matching the land fortified by this Fortification (CR 301.6). -/
+def fortifiedLand : ObjectFilter :=
+  onBattlefield (.all #[
+    .hasType .land,
+    .hasAttachment { zones := .battlefield
+                     pred := .all #[.sameAs .this, .hasSubtype (.literal .fortification)] }
+  ])
+
 /-- Canonical battlefield filter matching the creature enchanted by this Aura. -/
 def enchantedCreature : ObjectFilter :=
   onBattlefield (.all #[

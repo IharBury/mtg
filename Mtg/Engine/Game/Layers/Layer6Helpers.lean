@@ -98,6 +98,10 @@ def layer6KwFieldsHasExtraKeyword (g : Game) (x : GameObject)
     kw.any (fun | .equip .. => true | _ => false) ||
       (retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isEquip)) ||
       activated.any (·.isEquip)
+  | .param .fortify =>
+    kw.any (fun | .fortify _ => true | _ => false) ||
+      (retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isFortify)) ||
+      activated.any (·.isFortify)
   | _ => false
 
 def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6State)
@@ -192,6 +196,7 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .continuous cond? sc mod =>
     let isFastScope :=
       StaticAbility.isScopeSelf sc || StaticAbility.isScopeEquippedCreature sc ||
+        StaticAbility.isScopeFortifiedLand sc ||
         StaticAbility.isScopeEnchantedCreature sc || StaticAbility.isScopeEnchantedPermanent sc
     let scopeMayMatch : Option Bool :=
       if isFastScope then

@@ -77,7 +77,7 @@ def powerUpActivationsThisTurn (g : Game) (p : PlayerId) : Nat :=
       if let some ev := g.events[i]? then
         match ev.change with
         | .rules (.cast (.abilityActivated _ _ act (.nonMana _ _ true ..)))
-        | .rules (.cast (.abilityActivated _ _ act (.mana _ true _))) =>
+        | .rules (.cast (.abilityActivated _ _ act (.mana _ true _ _))) =>
           if act == p then n := n + 1
         | _ => pure ()
     return n

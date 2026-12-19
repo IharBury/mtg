@@ -129,6 +129,8 @@ def applyTriggeredAbility (g : Game) (controller : PlayerId) (ab : TriggeredAbil
     | some (.exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal sub) }))) =>
       if sub == CardSubtype.equipment then
         g.logMsg s!"{srcName} isn't equipped"
+      else if sub == CardSubtype.fortification then
+        g.logMsg s!"{srcName} isn't fortified"
       else
         g.logMsg s!"{srcName}'s ability has no effect"
     | _ =>

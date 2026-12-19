@@ -1176,6 +1176,7 @@ def clue : CardSubtype := ofChunk chunk_artifact 4 "Clue" rfl
 def communicator : CardSubtype := ofChunk chunk_artifact 5 "Communicator" rfl
 def equipment : CardSubtype := ofChunk chunk_artifact 7 "Equipment" rfl
 def food : CardSubtype := ofChunk chunk_artifact 8 "Food" rfl
+def fortification : CardSubtype := ofChunk chunk_artifact 9 "Fortification" rfl
 def gold : CardSubtype := ofChunk chunk_artifact 10 "Gold" rfl
 def heartwood : CardSubtype := ofChunk chunk_artifact 11 "Heartwood" rfl
 def incubator : CardSubtype := ofChunk chunk_artifact 12 "Incubator" rfl

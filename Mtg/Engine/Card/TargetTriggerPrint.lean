@@ -382,15 +382,18 @@ private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := fa
     match pred with
     | .sameAs .this => ctx.selfRef
     | .sameAs .attachedHost => "enchanted creature"
+    | .all #[.hasType .land, .sameAs .attachedHost] => "fortified land"
     | .sameAs (.target 0) => "it"
     | .sameAs (.target i) => s!"target {i + 1}"
     | .any #[.sameAs .this, .hasType .creature] => s!"{ctx.selfRef} or another creature"
     | .any #[.sameAs .this, .sameAs .attachedHost] => s!"{ctx.selfRef} or equipped creature"
+    | .any #[.sameAs .this, .all #[.hasType .land, .sameAs .attachedHost]] => s!"{ctx.selfRef} or fortified land"
     | _ =>
       let noun := ToOracle.toOracle { ctx with capitalize := false, plural } ({ zones := zone, pred } : ObjectFilter)
       if plural then noun
       else if noun.startsWith "another " || noun.startsWith "other " || noun.startsWith "this " ||
-          noun.startsWith "your " || noun.startsWith "equipped " || noun.startsWith "enchanted " then noun
+          noun.startsWith "your " || noun.startsWith "equipped " || noun.startsWith "enchanted " ||
+          noun.startsWith "fortified " then noun
       else s!"{indefinite noun} {noun}"
 
 private def playerClause (ctx : PrintCtx) (pf : PlayerFilter) : String :=
@@ -1098,9 +1101,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       s!"{w} {tapVerb} {subj} for \{{mt.letter}}"
     | .tappedForMana none =>
-      let tapVerb := pluralVerb act "taps" "tap"
-      let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
-      s!"{w} {tapVerb} {subj} for mana"
+      if act == .any && src == .all #[.hasType .land, .sameAs .attachedHost] then
+        "fortified land is tapped for mana"
+      else
+        let tapVerb := pluralVerb act "taps" "tap"
+        let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
+        s!"{w} {tapVerb} {subj} for mana"
     | .powerUp =>
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} a power-up ability{permS}{xS}"
       else s!"{w} {v} a power-up ability{xS} of {srcOfS}"

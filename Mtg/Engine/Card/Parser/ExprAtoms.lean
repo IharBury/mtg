@@ -302,7 +302,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   match s with
   | "this" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this land" | "this planeswalker" | "this spell" | "this card" | "this token"
-  | "this saga" | "this case" | "this class" | "this room" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
+  | "this saga" | "this case" | "this class" | "this room" | "this spacecraft" | "this equipment" | "this fortification" | "this aura" | "this vehicle"
   | "it" | "~" => some .this
   | "a card you put into your graveyard this way" | "the card you put into your graveyard this way"
   | "a card put into your graveyard this way" => some .manifestDreadGraveyard
@@ -464,6 +464,7 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("attacking", (.combatRole .attacking, false)),
     ("nonattacking", (.not (.combatRole .attacking), false)),
     ("equipped", (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }, false)),
+    ("fortified", (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .fortification) }, false)),
     ("enchanted", (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }, false)),
     ("blocking", (.combatRole .blocking, false)),
     ("blocked", (.combatRole .blocked, false)),
