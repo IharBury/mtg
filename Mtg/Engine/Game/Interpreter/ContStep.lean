@@ -2904,9 +2904,9 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           | _ =>
             (ctx, if times > 1 then stack.push (.repeatRest (times - 1) onYes) else stack)
         (g, { ctx, queue := #[onYes], pc := 0, stack })
-    else if onNo != .noop then
-      (g, { ctx, queue := #[onNo], pc := 0, stack })
-    else (g, { ctx, queue, pc, stack })
+    else match onNo with
+      | .noop => (g, { ctx, queue, pc, stack })
+      | _ => (g, { ctx, queue := #[onNo], pc := 0, stack })
   | .chooseBranch branches _ chosenIdx? recordUnused? =>
     match chosenIdx? with
     | none => (g, { ctx, queue, pc, stack })
@@ -3311,6 +3311,17 @@ theorem stepInterpCont_onObjectsChoice_attachObjectToChosen (g : Game) (ctx : In
       dsimp only
       cases hbf : (liveAtt.isOnBattlefield && liveHost.isOnBattlefield) <;>
         simp only [Bool.false_eq_true, ↓reduceIte]
+
+/-- Resuming `.onBoolChoice onYes .noop answer? times thenIf?` when declined (`answer? = some false`
+or `answer? = none`) leaves `g`, `queue`, `pc`, and `stack` unchanged. -/
+theorem stepInterpCont_onBoolChoice_decline_noop (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (onYes : Instruction) (answer? : Option Bool) (times : Nat) (thenIf? : Option Instruction)
+    (hdec : answer?.getD false = false) :
+    stepInterpCont g ctx queue pc stack (.onBoolChoice onYes .noop answer? times thenIf?) =
+      (g, { ctx, queue, pc, stack }) := by
+  unfold stepInterpCont stepInterpContChoiceFlow
+  simp [hdec]
 
 end Game
 end Mtg.Engine

@@ -749,5 +749,33 @@ theorem execMoveZone_topOfLibrary_exile_plain_singleton (g : Game) (ctx : Interp
   unfold execMoveZone execMoveZoneDirect resolveMoveZoneDirectTargets
   simp [hsing]
 
+/-- Executing `execMoveZone` for a plain (`mods = {}`) `.target slot` return-to-hand move
+(`.hand .owner`, `.returnToHand`) returns `(if ctx.targets[slot]?.isSome then
+g.logMsg "The target is an illegal target" else g, #[])` (zero events, zero zone moves, zero
+continuations) whenever `resolveLiveObjects` yields `#[]`. -/
+theorem execMoveZone_target_returnToHand_plain_empty (g : Game) (ctx : InterpCtx) (slot : Nat)
+    (hemp : resolveLiveObjects g (interpEnv g ctx) (.target slot) = #[]) :
+    execMoveZone g ctx (.target slot) (.hand .owner) .returnToHand {} =
+      (if ctx.targets[slot]?.isSome then g.logMsg "The target is an illegal target" else g, #[]) := by
+  unfold execMoveZone execMoveZoneDirect resolveMoveZoneDirectTargets
+  simp [hemp]
+
+/-- Executing `execMoveZone` for a plain (`mods = {}`) `.target slot` return-to-hand move
+(`.hand .owner`, `.returnToHand`) when `resolveLiveObjects` yields a singleton `#[o]` runs a
+single batched `moveOneObject g (interpEnv g ctx) ctx cur (.hand .owner) .returnToHand {} (interpCause g ctx)`. -/
+theorem execMoveZone_target_returnToHand_plain_singleton (g : Game) (ctx : InterpCtx)
+    (slot : Nat) (o : GameObject)
+    (hsing : resolveLiveObjects g (interpEnv g ctx) (.target slot) = #[o]) :
+    let env := interpEnv g ctx
+    let cause := interpCause g ctx
+    execMoveZone g ctx (.target slot) (.hand .owner) .returnToHand {} =
+      let (g', cont?) := g.withBatchReturn (some cause) fun g =>
+        match g.findObject? o.id with
+        | some cur => moveOneObject g env ctx cur (.hand .owner) .returnToHand {} cause
+        | none => (g, none)
+      (g', cont?.toArray) := by
+  unfold execMoveZone execMoveZoneDirect resolveMoveZoneDirectTargets
+  simp [hsing]
+
 end Game
 end Mtg.Engine
