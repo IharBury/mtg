@@ -356,7 +356,8 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .turnedFaceUp p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
-  | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _ | .committedCrime => acc
+  | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _
+  | .descended _ | .committedCrime => acc
 
 def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
   let acc := f.onEventHistoryPred hp acc
@@ -722,6 +723,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .putCounter p => .putCounter (tr.mapObjectPred p)
   | .bent k => .bent k
   | .turnedFaceUp p => .turnedFaceUp (tr.mapObjectPred p)
+  | .descended n => .descended n
   | .committedCrime => .committedCrime
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred

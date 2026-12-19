@@ -27,6 +27,18 @@ def isPermanentToGraveyard (e : GameEvent) : Bool :=
   | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) => !before.phasedOut
   | _ => false
 
+/-- True when `e` puts a permanent card into `p`'s graveyard from anywhere
+(CR 700.11 / 110.4a / 400.3 / 713.8e).
+Counts both front-face permanent cards emitted when a melded permanent splits
+into its owner's graveyard (CR 713.8e), while excluding tokens (CR 108.2b /
+111.6), non-card copies (CR 108.2 / 707.10), non-permanent cards (CR 110.4a),
+and same-graveyard no-ops. -/
+def isPermanentCardToGraveyardFor (p : PlayerId) (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.zone (.moved _ after fromZone (.graveyard gyOwner) _ _ _ _ _)) =>
+    gyOwner == p && fromZone != .graveyard gyOwner && after.isPermanentCard
+  | _ => false
+
 /-- An object left the stack for another zone. -/
 def leavesStack (e : GameEvent) : Bool :=
   match e.change with
@@ -221,6 +233,20 @@ def dilemmasFaced (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     match e.change with
     | .rules (.player (.facedDilemma q)) => if q == p then n + 1 else n
     | _ => n) lo hi
+
+/-- Number of times `p` descended on `turn` — i.e. the number of permanent cards
+put into `p`'s graveyard from anywhere during `turn`, regardless of whether
+those cards remain in `p`'s graveyard (CR 700.11). -/
+def timesDescended (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    if e.isPermanentCardToGraveyardFor p then n + 1 else n) lo hi
+
+/-- True when `p` descended on `turn` — i.e. at least one permanent card was put
+into `p`'s graveyard from anywhere during `turn` (CR 700.11). -/
+def descended (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (isPermanentCardToGraveyardFor p) lo hi
 
 /-- Number of combat phases that have begun on `turn` in `events[lo..hi)` (CR 506 / 611.2a). -/
 def combatPhasesBegun (events : Array GameEvent) (turn : Nat)

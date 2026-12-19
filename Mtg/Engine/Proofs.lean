@@ -60,6 +60,7 @@ import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
 import Mtg.Engine.Proofs.RulesDefender
+import Mtg.Engine.Proofs.RulesDescended
 import Mtg.Engine.Proofs.RulesDetain
 import Mtg.Engine.Proofs.RulesDethroneLayer6
 import Mtg.Engine.Proofs.RulesDethrone

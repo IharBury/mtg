@@ -200,6 +200,8 @@ private structure PredPartAcc where
   | .dilemmasFacedThisTurn =>
     if isYou then "the number of dilemmas you've faced this turn"
     else s!"the number of dilemmas {subj} faced this turn"
+  | .timesDescendedThisTurn =>
+    s!"the number of times {subj} descended this turn"
   | .spellsCastThisGame =>
     if isYou then "the number of spells you've cast this game"
     else s!"the number of spells {subj} cast this game"
@@ -297,6 +299,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .all ps => String.intercalate " and " (ps.toList.map (printPlayerPred { ctx with capitalize := false }))
   | .anyOf ps => String.intercalate " or " (ps.toList.map (printPlayerPred { ctx with capitalize := false }))
   | .not (.metric .speed .ge (.const 4)) => "doesn't have max speed"
+  | .not (.metric .timesDescendedThisTurn .ge (.const 1)) => "didn't descend this turn"
   | .not p => s!"does not ({printPlayerPred { ctx with capitalize := false } p})"
   | .hasDesignation .citysBlessing => "has the city's blessing"
   | .hasDesignation .enduringStory => "has an enduring story"
@@ -328,6 +331,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
+  | .metric .timesDescendedThisTurn .ge (.const 1) => "descended this turn"
   | .metric .handSize .gt (.playerMetric .handSize .you) => "has more cards in hand than you"
   | .metric .handSize .le (.const 1) => "has one or fewer cards in hand"
   | .metric m op rhs =>
@@ -365,6 +369,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .turnsTakenThisGame => "number of turns taken this game"
       | .counterCount k => s!"{k.oracleName} counters"
       | .countersLostThisTurn k => s!"{k.oracleName} counters lost this turn"
+      | .timesDescendedThisTurn => "number of times descended this turn"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
     match minC with
@@ -1373,6 +1378,8 @@ where
     | .proliferated => s!"{whoS} proliferated {whenS}"
     | .facedDilemma 1 => s!"{whoS} faced a dilemma {whenS}"
     | .facedDilemma n => s!"{whoS} faced {englishNumber n} or more dilemmas {whenS}"
+    | .descended 0 | .descended 1 => s!"{whoS} descended {whenS}"
+    | .descended n => s!"{whoS} descended {englishNumber n} or more times {whenS}"
     | .exerted pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{noun} was exerted {whenS}"
@@ -1811,6 +1818,12 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you haven't added mana with this ability this turn"
   | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } .activatedExhaust)) =>
     "you haven't activated an exhaust ability this turn"
+  | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.descended 1))) =>
+    "you haven't descended this turn"
+  | .not (.turnHistory (.eventOccurredThisTurn { relation := .anyPlayer, pred := .any } (.descended 1))) =>
+    "no player descended this turn"
+  | .not (.turnHistory (.eventOccurredThisTurn { relation := .opponent, pred := .any } (.descended 1))) =>
+    "no opponent descended this turn"
   | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.castSpell (.all #[]) none false (some .hand)))) =>
     "you haven't cast a spell from your hand this turn"
   | .not (.exists (.filter .costPaidObjects .hasNonbasicLandType)) =>

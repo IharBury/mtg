@@ -901,6 +901,27 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         | none =>
           if let some np := parseNounPhrase recCore then
             return some (.exists (.filter .this (.history (.dealtDamageThisTurn isCombat (some (.object np.filter))))))
+  if let some (body0, isLastTurn) :=
+      match sl.dropSuffixLow? " last turn" with
+      | some b => some (b, true)
+      | none => (sl.dropSuffixLow? " this turn").map (·, false) then
+    let bSl := LowerSlice.of body0
+    let wrapDesc (pf : PlayerFilter) : Condition :=
+      .not (.turnHistory (if isLastTurn then .eventOccurredLastTurn pf (.descended 1)
+        else .eventOccurredThisTurn pf (.descended 1)))
+    if bSl.low == "no player descended" || bSl.low == "neither player descended" then
+      return some (wrapDesc .any)
+    if bSl.low == "no opponent descended" then
+      return some (wrapDesc .opponent)
+    if let some whoStr :=
+        (bSl.dropSuffixLow? " didn't descend").orElse fun _ =>
+        (bSl.dropSuffixLow? " did not descend").orElse fun _ =>
+        (bSl.dropSuffixLow? " haven't descended").orElse fun _ =>
+        (bSl.dropSuffixLow? " have not descended").orElse fun _ =>
+        (bSl.dropSuffixLow? " hasn't descended").orElse fun _ =>
+        bSl.dropSuffixLow? " has not descended" then
+      if parsePlayerFilter? whoStr == some .you then
+        return some (wrapDesc .you)
   if let some hp := parseTurnHistory? s then
     return some (.turnHistory hp)
   return none
