@@ -3020,9 +3020,10 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
             else stack
           (ctx, stack)
       (g, { ctx, queue := #[onYes], pc := 0, stack })
-    else if onNo != .noop then
-      (g, { ctx, queue := #[onNo], pc := 0, stack })
-    else (g, { ctx, queue, pc, stack })
+    else
+      match onNo with
+      | .noop => (g, { ctx, queue, pc, stack })
+      | _ => (g, { ctx, queue := #[onNo], pc := 0, stack })
   | .repeatOptional who cost? onYes remaining =>
     if remaining > 0 then
       (g, { ctx, queue := #[.optional who cost? onYes .noop remaining], pc := 0, stack })
@@ -3322,6 +3323,31 @@ theorem stepInterpCont_onBoolChoice_decline_noop (g : Game) (ctx : InterpCtx)
       (g, { ctx, queue, pc, stack }) := by
   unfold stepInterpCont stepInterpContChoiceFlow
   simp [hdec]
+
+/-- Resuming `.afterOptionalCost who cost onYes onNo startIdx 0 (some true) 1` when `onYes` is not a
+reflexive trigger queues `#[onYes]` as the next interpreter instruction (CR 118.12 / CR 702.59a). -/
+theorem stepInterpCont_afterOptionalCost_accepted_queue (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (who : PlayerExpr) (cost : CostSpec) (onYes onNo : Instruction) (startIdx : Nat) :
+    (stepInterpCont g ctx queue pc stack
+      (.afterOptionalCost who cost onYes onNo startIdx 0 (some true) 1)).2.queue = #[onYes] := by
+  unfold stepInterpCont stepInterpContChoiceFlow
+  cases onYes <;> simp
+
+/-- Resuming `.afterOptionalCost who cost onYes onNo startIdx maxExtra accepted? paidTimes` when
+declined (`accepted?.getD false = false`) with `onNo ≠ .noop` queues `#[onNo]` (CR 118.12 / CR 702.59a). -/
+theorem stepInterpCont_afterOptionalCost_declined (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (who : PlayerExpr) (cost : CostSpec) (onYes onNo : Instruction)
+    (startIdx maxExtra : Nat) (accepted? : Option Bool) (paidTimes : Nat)
+    (hdec : accepted?.getD false = false) (hne : onNo ≠ .noop) :
+    stepInterpCont g ctx queue pc stack
+      (.afterOptionalCost who cost onYes onNo startIdx maxExtra accepted? paidTimes) =
+      (g, { ctx, queue := #[onNo], pc := 0, stack }) := by
+  unfold stepInterpCont stepInterpContChoiceFlow
+  cases onNo with
+  | noop => exact absurd rfl hne
+  | _ => simp [hdec]
 
 end Game
 end Mtg.Engine

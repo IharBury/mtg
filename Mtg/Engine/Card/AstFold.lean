@@ -180,7 +180,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c | .surge c | .prowl c
     | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c
-    | .madness c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c | .reconfigure c | .plot c | .cleave c =>
+    | .madness c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c | .reconfigure c | .plot c | .cleave c | .recover c =>
       f.foldCostSpec acc c
     | .emerge c q? =>
       let acc := f.foldOption f.expr.foldObjectPred acc q?

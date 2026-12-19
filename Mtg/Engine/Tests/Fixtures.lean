@@ -47,6 +47,7 @@ import Mtg.Engine.Tests.Buyback
 import Mtg.Engine.Tests.TimeTravel
 import Mtg.Engine.Tests.Descended
 import Mtg.Engine.Tests.Convert
+import Mtg.Engine.Tests.Recover
 
 /-!
 # Engine Test Fixtures

@@ -590,10 +590,14 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | .reconfigure cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .recover cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else if cs.isEmpty then "recover"
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial

@@ -1718,6 +1718,67 @@ theorem grantedKeyword?_ne_buyback (k : CounterKind) (c : CostSpec) :
     k.grantedKeyword? ≠ some (Keyword.buyback c) :=
   CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.buyback c) rfl
 
+/-! ### CR 702.59 (Recover) AST, Expansion & Helper Contracts -/
+
+/-- CR 702.59a / 113.2c: Each `Recover [cost]` instance is an independent triggered ability,
+so multiple instances (including identical ones) are cumulative under `KeywordAbility.merge`. -/
+theorem recover_isCumulative (c : CostSpec) :
+    (Keyword.recover c).isCumulative = true ∧
+    KeywordAbility.merge #[Keyword.recover c] #[Keyword.recover c] =
+      #[Keyword.recover c, Keyword.recover c] :=
+  ⟨rfl, rfl⟩
+
+/-- CR 702.59a: `KeywordAbility.expand (.recover c)` lowers exclusively to the single
+graveyard-only triggered ability `KeywordAbility.recoverTrigger c`, with no static, activated,
+special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_recover (c : CostSpec) :
+    (KeywordAbility.expand (.recover c)).triggeredAbilities = #[KeywordAbility.recoverTrigger c] ∧
+    (KeywordAbility.expand (.recover c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.recover c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.recover c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.recover c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.recover c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.recover c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.59a / 113.2c: `recoverCosts` and `hasRecover` extract every `.recover` cost from
+a keyword array in order, preserving multiplicity. -/
+theorem recoverCosts_and_hasRecover (c1 c2 : CostSpec) :
+    KeywordAbility.recoverCosts #[] = #[] ∧
+    KeywordAbility.hasRecover #[] = false ∧
+    KeywordAbility.recoverCosts #[.recover c1] = #[c1] ∧
+    KeywordAbility.hasRecover #[.recover c1] = true ∧
+    KeywordAbility.recoverCosts #[.recover c1, .recover c2] = #[c1, c2] :=
+  ⟨rfl, by simp [KeywordAbility.hasRecover], rfl,
+    by simp [KeywordAbility.hasRecover, KeywordAbility.isRecover], rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Recover`
+(`"with recover"` / `"without recover"` / `loseKeywords`). -/
+theorem matchesTag_recover (c : CostSpec) :
+    (Keyword.recover c).matchesTag (.param .recover) = true ∧
+    ParamKeywordTag.recover.oracleName = "recover" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.recover` uses rank `181`, strictly above `cleave` (`180`), `plot` (`179`),
+`buyback` (`176`), `scavenge` (`172`), and every `CountedKeyword` rank. -/
+theorem recover_displayOrder_disjoint (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
+    (Keyword.recover c).displayOrder = 181 ∧
+    (Keyword.cleave c').displayOrder < (Keyword.recover c).displayOrder ∧
+    (Keyword.plot c').displayOrder < (Keyword.recover c).displayOrder ∧
+    (Keyword.buyback c').displayOrder < (Keyword.recover c).displayOrder ∧
+    (Keyword.scavenge c').displayOrder < (Keyword.recover c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (Keyword.recover c).displayOrder := by
+  refine ⟨rfl, by simp [Keyword.cleave, Keyword.recover, KeywordAbility.displayOrder],
+    by simp [Keyword.plot, Keyword.recover, KeywordAbility.displayOrder],
+    by simp [Keyword.buyback, Keyword.recover, KeywordAbility.displayOrder],
+    by simp [Keyword.scavenge, Keyword.recover, KeywordAbility.displayOrder], ?_⟩
+  cases k <;> simp [Keyword.recover, KeywordAbility.displayOrder, CountedKeyword.displayOffset]
+
+/-- CR 122.1b: No keyword counter grants `Recover`. -/
+theorem grantedKeyword?_ne_recover (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (Keyword.recover c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.recover c) rfl
+
 /-! ### CR 702.38 (Amplify) AST, Expansion & Helper Contracts -/
 
 /-- CR 702.38a–b / 113.2c: Each `Amplify N` instance is cumulative under `KeywordAbility.merge`

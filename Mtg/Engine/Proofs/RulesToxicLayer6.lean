@@ -862,7 +862,7 @@ theorem expandedKeywordTriggers_toxic_map (ns : Array Nat) :
         | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
         | .demonstrate | .livingWeapon
         | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-        | .evoke _ | .champion _ | .echo _ | .partnerWith _
+        | .evoke _ | .champion _ | .echo _ | .partnerWith _ | .recover _
         | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
         | .firebendingX _
         | .counted .annihilator _ | .annihilatorX _ | .counted .graft _ | .counted .modular _

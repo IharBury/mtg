@@ -249,6 +249,14 @@ def buybackCosts (c : CardDef) : Array CostSpec :=
 def hasBuyback (c : CardDef) : Bool :=
   KeywordAbility.hasBuyback c.keywords
 
+/-- All printed Recover `CostSpec`s on `c`, preserving multiplicity (CR 113.2c / 702.59a). -/
+def recoverCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.recoverCosts c.keywords
+
+/-- True when `c` has any printed Recover keyword ability (CR 702.59a). -/
+def hasRecover (c : CardDef) : Bool :=
+  KeywordAbility.hasRecover c.keywords
+
 /-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
 def freerunningCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.freerunningCosts c.keywords

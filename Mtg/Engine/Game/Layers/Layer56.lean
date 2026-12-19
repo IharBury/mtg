@@ -312,6 +312,15 @@ def hasBuyback (g : Game) (o : GameObject) : Bool :=
 def buybackCosts (g : Game) (o : GameObject) : Array CostSpec :=
   KeywordAbility.buybackCosts (g.currentKeywords o)
 
+/-- True when `o` currently has any Recover keyword ability in Layer 6 (CR 702.59a). -/
+def hasRecover (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasRecover (g.currentKeywords o)
+
+/-- All `Recover [cost]` entries currently on `o` in Layer 6, preserving multiplicity
+(CR 113.2c / 702.59a). -/
+def recoverCosts (g : Game) (o : GameObject) : Array CostSpec :=
+  KeywordAbility.recoverCosts (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and

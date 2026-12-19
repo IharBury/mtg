@@ -145,6 +145,31 @@ def provokeTrigger : TriggeredAbility :=
         ])
         .noop } }
 
+/-- CR 702.59a: Return-to-hand instruction executed when the player pays Recover's cost
+(`"return this card from your graveyard to your hand"`). -/
+def recoverReturnInstr : Instruction :=
+  .moveZone (.inZones .yourGraveyard (.sameAs .this)) (.hand .owner) .returnToHand {}
+
+/-- CR 702.59a: Fallback exile instruction executed when the player declines or cannot pay
+Recover's cost (`"Otherwise, exile this card."`). -/
+def recoverExileInstr : Instruction :=
+  .moveZone (.inZones .yourGraveyard (.sameAs .this)) .exile .exile {}
+
+/-- CR 702.59a: Optional resolution body of `Recover [cost]`:
+`"you may pay [cost]. If you do, return this card from your graveyard to your hand. Otherwise,
+exile this card."` -/
+def recoverBody (cost : CostSpec) : Instruction :=
+  .optional .you (some cost) recoverReturnInstr recoverExileInstr
+
+/-- CR 702.59a: Graveyard-only triggered ability represented by `Recover [cost]`:
+`"When a creature is put into your graveyard from the battlefield, you may pay [cost]. If you do,
+return this card from your graveyard to your hand. Otherwise, exile this card."` -/
+def recoverTrigger (cost : CostSpec) : TriggeredAbility :=
+  { word := .when
+    pattern := .zoneChange (.hasType .creature) .battlefield .yourGraveyard
+    activeZones := #[.graveyard]
+    effect := { body := recoverBody cost } }
+
 /-- CR 702.176a: This permanent's impending cost was paid and it has a time counter on it. -/
 def condImpendingActive : Condition :=
   .all #[.castPred (.impendingPaid .this), .cmp .ge (.counterCount (some .time) .this) (.const 1)]
@@ -1517,6 +1542,11 @@ def expand : KeywordAbility → ExpandedKeyword
         condition? := some (.exists (.filter .attachedHost (.hasType .creature)))
         effect := { body := .permanent (.unattach .this) } }
     { activatedAbilities := attaches ++ unattaches }
+  -- CR 702.59a: Recover [cost] ("When a creature is put into your graveyard from the battlefield,
+  -- you may pay [cost]. If you do, return this card from your graveyard to your hand. Otherwise,
+  -- exile this card." Functions only while the card is in a player's graveyard.)
+  | .recover cost =>
+    { triggeredAbilities := #[recoverTrigger cost] }
   -- MB2 playtest keyword expansions
   | .simple (.playtest pk) => expandSimplePlaytest pk
   | .playtest pk => expandPlaytestKeyword pk

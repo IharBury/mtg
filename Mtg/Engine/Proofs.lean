@@ -124,6 +124,8 @@ import Mtg.Engine.Proofs.RulesProwess
 import Mtg.Engine.Proofs.RulesRampageLayer6
 import Mtg.Engine.Proofs.RulesRampage
 import Mtg.Engine.Proofs.RulesReach
+import Mtg.Engine.Proofs.RulesRecoverLayer6
+import Mtg.Engine.Proofs.RulesRecover
 import Mtg.Engine.Proofs.RulesRenownLayer6
 import Mtg.Engine.Proofs.RulesRenown
 import Mtg.Engine.Proofs.RulesScavenge

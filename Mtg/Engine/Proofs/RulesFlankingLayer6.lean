@@ -989,6 +989,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_flankingCount (trackKw isOnBf 
            | .entwine c1, .entwine c2 => c1.items.isEmpty || c1 == c2
            | .escalate c1, .escalate c2 => c1.items.isEmpty || c1 == c2
            | .buyback c1, .buyback c2 => c1.items.isEmpty || c1 == c2
+           | .recover c1, .recover c2 => c1.items.isEmpty || c1 == c2
            | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
            | .surge c1, .surge c2 => c1.items.isEmpty || c1 == c2
            | .offspring c1, .offspring c2 => c1.items.isEmpty || c1 == c2
