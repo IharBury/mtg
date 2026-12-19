@@ -11,9 +11,9 @@ End-to-end parser, canonical `ToOracle` round-trip, and runtime gameplay tests
 covering **CR 702.59** (*Recover*, **CR 702.59a**) and related rules interactions
 (**CR 107.1b**, **CR 113.2c**, **CR 113.6**, **CR 118.3**, **CR 119.4**,
 **CR 119.8**, **CR 400.3**, **CR 400.7**, **CR 603.2c**, **CR 603.2d**,
-**CR 603.6c**, **CR 603.10a**, **CR 605.3a**, **CR 608.2g**, **CR 608.2m**,
+**CR 603.6c**, **CR 603.10a**, **CR 605.3a**, **CR 608.2g**, **CR 608.2n**,
 **CR 612.2**, **CR 613.1c**, **CR 613.1f**, **CR 614.6**, **CR 702.178b**,
-**CR 704.5a**, **CR 704.5d**, **CR 712.8a**, **CR 713.8**, **CR 810.5**,
+**CR 704.5a**, **CR 704.5d**, **CR 712.6a**, **CR 713.8**, **CR 810.5**,
 and **CR 903.4**):
 
 1. **Parser, AST, `HasTextChange`, Commander Color Identity (CR 903.4), Negative Parse Guards,
@@ -29,7 +29,7 @@ and **CR 903.4**):
      hasRecover,isCumulative,expand,matchesTag}`, `CardDef.{recoverCosts,hasRecover}`,
      `Deck.keywordColors` (CR 903.4), Layer-3 `HasTextChange`, and negative parse guards
 2. **Core CR 702.59a Lifecycle — Mana Cost, CR 608.2g Mana Activation During Resolution,
-   Decline, Unpayable, Cast-Then-Recover, Spell-On-Stack Non-Self-Trigger (CR 608.2m),
+   Decline, Unpayable, Cast-Then-Recover, Spell-On-Stack Non-Self-Trigger (CR 608.2n),
    Countered Trigger, & Spell Cost Modifiers**:
    - *Grim Harvest* (`Recover {2}{B}`): tapping lands during resolution prompt (CR 608.2g)
      and paying returns to hand as a new object (CR 400.7), immediately recastable
@@ -37,7 +37,7 @@ and **CR 903.4**):
    - Unpayable mana cost rejects `.accept` and exiles on `.decline`
    - Casting *Sun's Bounty* into graveyard then having a creature die triggers Recover
    - Casting *Krovikan Rot* targeting your own 2/2 creature: *Krovikan Rot* is still on
-     the stack when the creature dies (CR 608.2m), so it does NOT trigger its own Recover,
+     the stack when the creature dies (CR 608.2n), so it does NOT trigger its own Recover,
      while *Sun's Bounty* already in your graveyard DOES trigger
    - Countering a Recover trigger on the stack leaves the card in the graveyard (neither
      returned nor exiled)
@@ -64,7 +64,7 @@ and **CR 903.4**):
      and creature exiled via replacement (*Rest in Peace*) do NOT trigger
    - Creature token dying DOES trigger (hits graveyard before CR 704.5d SBA)
    - Melded creature dying (*Ragnarok, Divine Deliverance*) triggers Recover ONCE (CR 713.8)
-   - DFC with Recover only on its back face does NOT function in the graveyard (CR 712.8a)
+   - DFC with Recover only on its back face does NOT function in the graveyard (CR 712.6a)
 5. **Owner-Graveyard Isolation (CR 400.3), 3-Player FFA, & Two-Headed Giant (CR 810.5)**:
    - Opponent-owned creature you control dying goes to opponent's graveyard (triggers
      opponent's Recover, NOT yours)
@@ -640,7 +640,7 @@ private def recReconfigureCreature : CardDef :=
   rejectAccept && recInExile g "Grim Harvest" && !recInGraveyard g ⟨0⟩ "Grim Harvest"
 
 -- Casting Sun's Bounty into graveyard, then casting Krovikan Rot targeting your own 2/2:
--- Krovikan Rot is still on the stack when the 2/2 dies (CR 608.2m), so ONLY Sun's Bounty triggers!
+-- Krovikan Rot is still on the stack when the 2/2 dies (CR 608.2n), so ONLY Sun's Bounty triggers!
 #guard
   let g := recMain
   let g := addToHand g recSunsBounty ⟨0⟩
@@ -998,7 +998,7 @@ private def recReconfigureCreature : CardDef :=
     recInGraveyard g ⟨0⟩ "Fang, Fearless l'Cie" &&
     recInGraveyard g ⟨0⟩ "Vanille, Cheerful l'Cie"
 
--- DFC with Recover only on its back face does NOT function in the graveyard (CR 712.8a).
+-- DFC with Recover only on its back face does NOT function in the graveyard (CR 712.6a).
 #guard
   let g := recMain
   let g := addToGraveyard g recDfcBackOnly ⟨0⟩
