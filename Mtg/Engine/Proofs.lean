@@ -52,6 +52,8 @@ import Mtg.Engine.Proofs.RulesAfflict
 import Mtg.Engine.Proofs.RulesAfterlifeLayer6
 import Mtg.Engine.Proofs.RulesAfterlife
 import Mtg.Engine.Proofs.RulesAmplify
+import Mtg.Engine.Proofs.RulesAnnihilatorLayer6
+import Mtg.Engine.Proofs.RulesAnnihilator
 import Mtg.Engine.Proofs.RulesBattleCryLayer6
 import Mtg.Engine.Proofs.RulesBattleCry
 import Mtg.Engine.Proofs.RulesBolster
