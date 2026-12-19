@@ -736,13 +736,18 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
       | .addNoncombatDamage _ _ | .multiplyDamage _ _ => true
       | _ => false
 
-private def poolAllCommute (pool : Array ReplacementCandidate) : Bool :=
+def poolAllCommute (pool : Array ReplacementCandidate) : Bool :=
   Id.run do
     for hi : i in [0:pool.size] do
       for hj : j in [i+1:pool.size] do
         if !replacementPairCommutes (pool[i]'hi.upper).spec (pool[j]'hj.upper).spec then
           return false
     return true
+
+theorem poolAllCommute_pair (c1 c2 : ReplacementCandidate) :
+    poolAllCommute #[c1, c2] = replacementPairCommutes c1.spec c2.spec := by
+  unfold poolAllCommute
+  cases h : replacementPairCommutes c1.spec c2.spec <;> simp [List.range', h]
 
 /-- Selection outcome of one step in the CR 616.1 replacement/prevention loop. -/
 inductive ReplacementSelection where

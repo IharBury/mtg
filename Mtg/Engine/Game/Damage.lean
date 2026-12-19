@@ -220,6 +220,834 @@ def damageCantBePrevented (g : Game) (isCombat : Bool := false)
               | none, none => false
         | _ => false)
 
+/-- Build one CR 702.64a–c / CR 615.10 Absorb static damage-prevention item when `absorbN > 0`,
+or `none` for `Absorb 0` so zero-value instances emit no candidate and never trigger CR 616.1
+prompts. -/
+def absorbPreventionItem? (o : GameObject) (ctrl? : Option PlayerId) (curAffected : PlayerId)
+    (idx absorbN : Nat) : Option ReplacementOrPrevention :=
+  if absorbN > 0 then
+    some (.prevention {
+      id := { kind := .absorbPreventDamage idx absorbN, object := some o.id }
+      source := some o.id
+      controller := ctrl?
+      affectedPlayer := curAffected
+      kind := .preventStaticDamageToPermanent o.id absorbN
+    })
+  else none
+
+/-- Collect CR 702.64a–c / CR 615.10 / CR 700.7 static damage-prevention items for each positive
+`Absorb N` instance currently on `o` in Layer 6, preserving order and assigning each instance its
+own `ReplacementEffectKind.absorbPreventDamage idx absorbN` ID. -/
+def absorbPreventionItems (g : Game) (o : GameObject) (curAffected : PlayerId) :
+    Array ReplacementOrPrevention :=
+  let ctrl? := g.controllerOf o
+  (g.absorbValues o).zipIdx.filterMap fun (absorbN, idx) =>
+    absorbPreventionItem? o ctrl? curAffected idx absorbN
+
+/-- Apply one CR 615.10 / CR 702.64a static partial damage prevention of `amt` damage to `st`,
+preventing `min (max st.amount 0) amt` damage without consuming any finite prevention shield. -/
+def applyStaticDamagePreventionStep (st : DamageReplacementResult) (amt : Nat)
+    (curCause : Option EventCause) : DamageReplacementResult :=
+  let incoming := if st.amount > 0 then st.amount.toNat else 0
+  let used := min incoming amt
+  let leftAmt : Int := st.amount - Int.ofNat used
+  { st with
+    amount := leftAmt
+    prevented := st.prevented || leftAmt ≤ 0
+    preventedAmount := st.preventedAmount + used
+    preventedByPermanentAll := st.preventedByPermanentAll || leftAmt ≤ 0
+    cause := curCause }
+
+/-- Phase 1 of `replaceDamage`: collect direct recipient prevention candidates (protection,
+recipient self-prevention statics, CR 702.64 Absorb instances, shield counters, and player
+protection) when damage is preventable. -/
+def collectDirectDamagePreventions (g : Game) (effSrc? : Option GameObject)
+    (srcView? : Option ObjectView) (curPerm? : Option GameObject) (curPlayer? : Option PlayerId)
+    (curAffected : PlayerId) (combat alreadyRemovedShield : Bool)
+    (st : DamageReplacementResult) (curApplied : Array ReplacementId) :
+    Array ReplacementOrPrevention := Id.run do
+  let mut items : Array ReplacementOrPrevention := #[]
+  if let some o := curPerm? then
+    match effSrc? with
+    | some src =>
+      if g.protectedFrom o src then
+        items := items.push (.prevention {
+          id := { kind := .protectionPreventDamage, object := some o.id }
+          source := some o.id
+          controller := g.controllerOf o
+          affectedPlayer := curAffected
+          kind := .protectionPreventDamage o.id src.id
+        })
+    | none =>
+      if (g.effectiveKeywords o).contains (.protection .everything) then
+        items := items.push (.prevention {
+          id := { kind := .protectionPreventDamage, object := some o.id }
+          source := some o.id
+          controller := g.controllerOf o
+          affectedPlayer := curAffected
+          kind := .protectionPreventDamage o.id noSourceSentinelId
+        })
+    let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+    let mut oSelfPrevent := false
+    let mut oStaticPartialIdx : Nat := 0
+    for ab in g.staticAbilities o do
+      match ab with
+      | .replacement cond? spec =>
+        if cond?.all (EvalExpr.evalCondition g oEnv) then
+          for sp in spec.flatten do
+            match sp with
+            | .preventDamage .self none srcPred? combatOnly none none false _ none noncombatOnly =>
+              if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
+                  srcPred?.all (fun pred =>
+                    match srcView? with
+                    | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                    | none => false) then
+                oSelfPrevent := true
+            | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly =>
+              if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
+                  srcPred?.all (fun pred =>
+                    match srcView? with
+                    | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                    | none => false) then
+                let alreadyRem := g.preventCounterRemovedInCurrentBatch o.id ctrKind
+                let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
+                if (o.status.counters.count ctrKind > 0 || alreadyRem) &&
+                    !st.removeCounters.contains ctrKind && !curApplied.contains rid then
+                  items := items.push (.prevention {
+                    id := rid
+                    source := some o.id
+                    controller := g.controllerOf o
+                    affectedPlayer := curAffected
+                    kind := .preventDamageRemoveCounter o.id ctrKind
+                  })
+            | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none noncombatOnly =>
+              if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
+                  srcPred?.all (fun pred =>
+                    match srcView? with
+                    | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                    | none => false) then
+                let amtVal := EvalExpr.evalValue g oEnv amtExpr
+                if amtVal > 0 then
+                  let n := amtVal.toNat
+                  items := items.push (.prevention {
+                    id := { kind := .preventStaticDamageAmount oStaticPartialIdx n, object := some o.id }
+                    source := some o.id
+                    controller := g.controllerOf o
+                    affectedPlayer := curAffected
+                    kind := .preventStaticDamageToPermanent o.id n
+                  })
+                oStaticPartialIdx := oStaticPartialIdx + 1
+            | _ => pure ()
+      | _ => pure ()
+    if oSelfPrevent then
+      items := items.push (.prevention {
+        id := { kind := .preventAllDamageToThis, object := some o.id }
+        source := some o.id
+        controller := g.controllerOf o
+        affectedPlayer := curAffected
+        kind := .preventAllDamageToPermanent o.id
+      })
+    -- CR 702.64a–c / 615.10 / 700.7: Absorb N prevents N damage from this source in
+    -- this damage event; each positive instance applies separately with its own ID.
+    items := items ++ g.absorbPreventionItems o curAffected
+    let shieldId : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
+    if (o.status.shield > 0 || alreadyRemovedShield) && !st.shieldRemoved &&
+        !curApplied.contains shieldId then
+      items := items.push (.prevention {
+        id := shieldId
+        source := some o.id
+        controller := g.controllerOf o
+        affectedPlayer := curAffected
+        kind := .shieldCounterPreventDamage o.id
+      })
+  if let some pid := curPlayer? then
+    if g.protectionFromEverything pid then
+      items := items.push (.prevention {
+        id := { kind := .protectionFromEverythingPlayer, player := some pid }
+        source := none
+        controller := some pid
+        affectedPlayer := pid
+        kind := .protectionFromEverythingPlayer pid
+      })
+    for em in g.battlefieldAndEmblems do
+      if g.permanentGrantsPlayerProtectionFrom em pid effSrc? then
+        items := items.push (.prevention {
+          id := { kind := .protectionPreventDamage, grantor := some em.id, player := some pid }
+          source := some em.id
+          controller := g.controllerOf em
+          affectedPlayer := pid
+          kind := .protectionFromEverythingPlayer pid
+        })
+  return items
+
+/-- Phase 2 of `replaceDamage`: collect peer prevention, damage modifier, and static redirection
+candidates from battlefield permanents `bf`. -/
+def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject)
+    (srcView? : Option ObjectView) (curPerm? : Option GameObject) (curPlayer? : Option PlayerId)
+    (curAffected : PlayerId) (combat unpreventable : Bool) (bf : Array GameObject)
+    (st : DamageReplacementResult) : Array ReplacementOrPrevention := Id.run do
+  let mut items : Array ReplacementOrPrevention := #[]
+  let checkPeerPrev := !unpreventable && (curPerm?.isSome || curPlayer?.isSome)
+  let checkDmgMods := effSrc?.isSome
+  if checkPeerPrev || checkDmgMods || curPerm?.isSome || curPlayer?.isSome then
+    for bObj in bf do
+      let bCtrl := (g.controllerOf bObj).getD bObj.owner
+      let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+      let mut peerPrevPushed := false
+      let mut playerPrevPushed := false
+      let mut drawHalfIdx : Nat := 0
+      for ab in g.staticAbilities bObj do
+        match ab with
+        | .replacement cond? spec =>
+          if cond?.all (EvalExpr.evalCondition g bEnv) then
+            for sp in spec.flatten do
+              match sp with
+              | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ none noncombatOnly =>
+                if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) && (!noncombatOnly || !combat) then
+                  if let some o := curPerm? then
+                    if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&
+                        srcPred?.all (fun pred =>
+                          match srcView? with
+                          | some sv => EvalExpr.evalObjectPred g bEnv sv pred
+                          | none => false) then
+                      match allBut?, putCtr? with
+                      | some keep, _ =>
+                        if st.amount > Int.ofNat keep then
+                          peerPrevPushed := true
+                          items := items.push (.prevention {
+                            id := { kind := .preventAllButDamage, object := some bObj.id }
+                            source := some bObj.id
+                            controller := g.controllerOf bObj
+                            affectedPlayer := curAffected
+                            kind := .preventAllButDamageToPermanent o.id keep
+                          })
+                      | none, some ctrKind =>
+                        peerPrevPushed := true
+                        items := items.push (.prevention {
+                          id := { kind := .preventDamagePutCounters, object := some bObj.id, counterKind := some ctrKind }
+                          source := some bObj.id
+                          controller := g.controllerOf bObj
+                          affectedPlayer := curAffected
+                          kind := .preventDamagePutCounters o.id ctrKind
+                        })
+                      | none, none =>
+                        peerPrevPushed := true
+                        items := items.push (.prevention {
+                          id := { kind := .preventAllDamageToPermanent, object := some bObj.id }
+                          source := some bObj.id
+                          controller := g.controllerOf bObj
+                          affectedPlayer := curAffected
+                          kind := .preventAllDamageToPermanent o.id
+                        })
+              | .preventDamageToPlayer pf none combatOnly srcPred? allBut? dealBack putSrcCtr? _ _ millOpp =>
+                if checkPeerPrev && !playerPrevPushed && (!combatOnly || combat) then
+                  if let some pid := curPlayer? then
+                    if EvalExpr.matchesPlayerFilter g bEnv pf pid &&
+                        srcPred?.all (fun pred =>
+                          match srcView? with
+                          | some sv => EvalExpr.evalObjectPred g bEnv sv pred
+                          | none => false) then
+                      if millOpp then
+                        playerPrevPushed := true
+                        items := items.push (.prevention {
+                          id := { kind := .preventDamageMillEachOpponent, object := some bObj.id, player := some pid }
+                          source := some bObj.id
+                          controller := g.controllerOf bObj
+                          affectedPlayer := pid
+                          kind := .preventDamageMillEachOpponent pid bCtrl
+                        })
+                      else match allBut?, putSrcCtr? with
+                      | some keep, _ =>
+                        if st.amount > Int.ofNat keep then
+                          playerPrevPushed := true
+                          items := items.push (.prevention {
+                            id := { kind := .preventAllButDamage, object := some bObj.id, player := some pid }
+                            source := some bObj.id
+                            controller := g.controllerOf bObj
+                            affectedPlayer := pid
+                            kind := .preventAllButDamageToPlayer pid keep
+                          })
+                      | none, some ctrKind =>
+                        playerPrevPushed := true
+                        items := items.push (.prevention {
+                          id := { kind := .preventDamagePutCounterOnSource, object := some bObj.id, player := some pid, counterKind := some ctrKind }
+                          source := some bObj.id
+                          controller := g.controllerOf bObj
+                          affectedPlayer := pid
+                          kind := .preventDamageToPlayerWith pid srcPred? dealBack (some ctrKind)
+                        })
+                      | none, none =>
+                        playerPrevPushed := true
+                        items := items.push (.prevention {
+                          id := { kind := .preventAllDamageToPlayer, object := some bObj.id, player := some pid }
+                          source := some bObj.id
+                          controller := g.controllerOf bObj
+                          affectedPlayer := pid
+                          kind := .preventAllDamageToPlayer pid
+                        })
+              | .preventCombatDamageToPlayerDrawHalf =>
+                -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): collect inside
+                -- the replacement loop even when damage can't be prevented so CR 616.1 orders
+                -- it with doublers/redirects; distinct `abilityIdx` distinguishes multiple
+                -- draw-half abilities on the same creature.
+                if combat && effSrc?.any (·.id == bObj.id) then
+                  if let some pid := curPlayer? then
+                    let rid : ReplacementId := {
+                      kind := .preventCombatDamageToPlayerDrawHalf
+                      object := some bObj.id
+                      player := some pid
+                      abilityIdx := drawHalfIdx
+                    }
+                    drawHalfIdx := drawHalfIdx + 1
+                    items := items.push (.prevention {
+                      id := rid
+                      source := some bObj.id
+                      controller := g.controllerOf bObj
+                      affectedPlayer := pid
+                      kind := .preventCombatDamageToPlayerDrawHalf bObj.id bCtrl pid
+                    })
+              | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
+                if checkDmgMods && (!noncombatOnly || !combat) then
+                  if let (some src, some srcView) := (effSrc?, srcView?) then
+                    let srcMatches : Bool :=
+                      if StaticAbility.isScopeEquippedCreature sourceScope then
+                        bObj.attachedTo == some src.id
+                      else if StaticAbility.isScopeSelf sourceScope then
+                        src.id == bObj.id
+                      else
+                        EvalExpr.evalObjectPred g bEnv srcView sourceScope.pred
+                    let recMatches : Bool :=
+                      match recipient with
+                      | .any => true
+                      | .player pf =>
+                        curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf)
+                      | .object of =>
+                        curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                      | .playerOrObject pf of =>
+                        curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
+                          curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                    if srcMatches && recMatches then
+                      if mult > 1 then
+                        let rk : ReplacementEffectKind :=
+                          if StaticAbility.isScopeEquippedCreature sourceScope && mult == 2 then
+                            .equippedDealsDoubleDamage
+                          else .multiplyDamage
+                        items := items.push (.replacement {
+                          id := { kind := rk, object := some bObj.id }
+                          source := some bObj.id
+                          controller := some bCtrl
+                          affectedPlayer := curAffected
+                          kind := .multiplyDamage (some src.id) mult
+                        })
+                      else
+                        let bonus := (EvalExpr.evalValue g bEnv addExpr).toNat
+                        if bonus > 0 then
+                          let rk : ReplacementEffectKind :=
+                            if addExpr == .objectStat .power .this then
+                              .noncombatDamagePlusSourcePower
+                            else if addExpr == .const 1 && noncombatOnly then
+                              .noncombatDamagePlusOne
+                            else .addNoncombatDamage
+                          items := items.push (.replacement {
+                            id := { kind := rk, object := some bObj.id }
+                            source := some bObj.id
+                            controller := some bCtrl
+                            affectedPlayer := curAffected
+                            kind := .addNoncombatDamage (some src.id) bonus
+                          })
+              | .redirectDamage fromRec toObjExpr =>
+                if let some toId := EvalExpr.evalObjectId? g bEnv toObjExpr then
+                  if let some toObj := (g.findObject? toId).filter (fun x => x.isOnBattlefield && (g.isCreature x || g.isPlaneswalker x || g.isBattle x)) then
+                    if curPerm?.map (·.id) != some toObj.id then
+                      let matchesFrom : Bool :=
+                        match fromRec with
+                        | .any => true
+                        | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf)
+                        | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                        | .playerOrObject pf of =>
+                          curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
+                            curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                      if matchesFrom then
+                        items := items.push (.replacement {
+                          id := { kind := .redirectDamage, object := some bObj.id }
+                          source := some bObj.id
+                          controller := some bCtrl
+                          affectedPlayer := curAffected
+                          kind := .redirectDamageToPermanent fromRec toObj.id bCtrl
+                        })
+              | _ => pure ()
+        | _ => pure ()
+  return items
+
+/-- Phase 3 of `replaceDamage`: append active-effect player-protection, prevention, and damage
+replacement candidates from `g.activeEffects` onto `existing`. -/
+def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObject)
+    (srcView? : Option ObjectView) (curPerm? : Option GameObject) (curPlayer? : Option PlayerId)
+    (curAffected : PlayerId) (combat unpreventable alreadyRemovedShield : Bool)
+    (st : DamageReplacementResult) (curApplied : Array ReplacementId)
+    (existing : Array ReplacementOrPrevention) : Array ReplacementOrPrevention := Id.run do
+  let mut items := existing
+  for (eid, eff) in g.activeEffects do
+    match eff with
+    | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
+      if !unpreventable && curPlayer? == some p && q != .everything &&
+          g.durationActive d &&
+          g.playerProtectionRuleMatches p q srcId? ctrl? effSrc? then
+        let rid : ReplacementId :=
+          { kind := .protectionPreventDamage, grantor := srcId?, player := some p }
+        if !items.any (fun it => it.replacementId == rid) then
+          items := items.push (.prevention {
+            id := rid
+            source := srcId?
+            controller := ctrl?.orElse (fun _ => some p)
+            affectedPlayer := p
+            kind := .protectionFromEverythingPlayer p
+          })
+    | .prevention spec d =>
+      let allowWhenUnpreventable : Bool :=
+        match spec.kind with
+        | .preventDamagePutCounters _ _ => true
+        | _ => false
+      if (!unpreventable || allowWhenUnpreventable) && g.durationActive d then
+        let matchesTarget : Bool :=
+          match spec.kind with
+          | .preventAllDamageToPermanent tid combatOnly =>
+            (!combatOnly || combat) && curPerm?.any (·.id == tid)
+          | .preventAllDamageFromSource sid =>
+            effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
+          | .protectionPreventDamage tid sid =>
+            curPerm?.any (·.id == tid) &&
+              effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
+          | .protectionFromEverythingPlayer pid
+          | .preventAllDamageToPlayer pid =>
+            curPlayer? == some pid
+          | .shieldCounterPreventDamage tid =>
+            curPerm?.any (fun o => o.id == tid && (o.status.shield > 0 || alreadyRemovedShield)) &&
+              !st.shieldRemoved && !curApplied.contains spec.id
+          | .preventNextDamageToPermanent tid rem =>
+            rem > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
+          | .preventNextDamageToPlayer pid rem =>
+            rem > 0 && st.amount > 0 && curPlayer? == some pid
+          | .preventAllCombatDamage srcPred? ctrl? =>
+            combat && srcPred?.all fun pred =>
+              match srcView? with
+              | some sv =>
+                let pEnv : EvalEnv := { controller := ctrl?.getD curAffected, sourceId := spec.source }
+                EvalExpr.evalObjectPred g pEnv sv pred
+              | none => false
+          | .preventAllButDamageToPermanent tid keep =>
+            st.amount > Int.ofNat keep && curPerm?.any (·.id == tid)
+          | .preventAllButDamageToPlayer pid keep =>
+            st.amount > Int.ofNat keep && curPlayer? == some pid
+          | .preventDamagePutCounters tid _ =>
+            curPerm?.any (·.id == tid)
+          | .preventDamageRemoveCounter tid ctrKind =>
+            curPerm?.any (fun o => o.id == tid &&
+              (o.status.counters.count ctrKind > 0 || g.preventCounterRemovedInCurrentBatch o.id ctrKind)) &&
+              !st.removeCounters.contains ctrKind && !curApplied.contains spec.id
+          | .preventDamageToPlayerWith pid srcPred? _ _ chosenSrcId? _ _ =>
+            curPlayer? == some pid &&
+              (match chosenSrcId? with
+               | some cid =>
+                 effSrc?.any fun s =>
+                   s.id != noSourceSentinelId &&
+                     (s.id == cid ||
+                       (g.followMovedToZone? s.id (fun _ => true)).any (·.id == cid))
+               | none => true) &&
+              srcPred?.all fun pred =>
+                match srcView? with
+                | some sv =>
+                  let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
+                  EvalExpr.evalObjectPred g pEnv sv pred
+                | none => false
+          | .preventDamageToMatchingDealBack targetFilter srcPred? ctrl _ combatOnly =>
+            let pEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
+            (!combatOnly || combat) &&
+              curPerm?.any (fun o => EvalExpr.evalObjectPred g pEnv (.live o) targetFilter.pred) &&
+              srcPred?.all fun pred =>
+                match srcView? with
+                | some sv => EvalExpr.evalObjectPred g pEnv sv pred
+                | none => false
+          | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
+            curPlayer? == some pid && (!combatOnly || combat)
+          | .preventDamageToPlayerReflexive pid srcPred? combatOnly _ _ _ chosenSrcId? =>
+            curPlayer? == some pid && (!combatOnly || combat) &&
+              chosenSrcId?.all (fun cid => srcView?.any (·.id? == some cid)) &&
+              srcPred?.all fun pred =>
+                match srcView? with
+                | some sv =>
+                  let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
+                  EvalExpr.evalObjectPred g pEnv sv pred
+                | none => false
+          | .preventStaticDamageToPermanent tid amt =>
+            amt > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
+          | .preventDamageMillEachOpponent pid _ =>
+            curPlayer? == some pid
+          | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
+            combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
+        if matchesTarget then
+          let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
+          let specId :=
+            match spec.kind with
+            | .preventNextDamageToPermanent _ _ | .preventNextDamageToPlayer _ _ =>
+              { spec.id with effectId := some eid }
+            | .preventDamageToPlayerWith _ _ _ _ _ true _ =>
+              { spec.id with effectId := some eid }
+            | .preventDamageToPlayerReflexive _ _ _ true _ _ _ =>
+              { spec.id with effectId := some eid }
+            | _ => spec.id
+          items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := curAffected })
+    | .replacement spec d =>
+      if g.durationActive d then
+        match spec.kind with
+        | .addNoncombatDamage sid bonus =>
+          if !combat && (sid.isNone || effSrc?.any (fun s => some s.id == sid)) && bonus > 0 then
+            items := items.push (.replacement { spec with affectedPlayer := curAffected })
+        | .multiplyDamage sid _ =>
+          if sid.isNone || effSrc?.any (fun s => some s.id == sid) then
+            items := items.push (.replacement { spec with affectedPlayer := curAffected })
+        | .redirectDamageToPermanent fromRec toId ctrl =>
+          if let some toObj := (g.findObject? toId).filter (fun x => x.isOnBattlefield && (g.isCreature x || g.isPlaneswalker x || g.isBattle x)) then
+            if curPerm?.map (·.id) != some toObj.id then
+              let rEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
+              let matchesFrom : Bool :=
+                match fromRec with
+                | .any => true
+                | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g rEnv pf)
+                | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g rEnv (.live perm) of.pred)
+                | .playerOrObject pf of =>
+                  curPlayer?.any (EvalExpr.matchesPlayerFilter g rEnv pf) ||
+                    curPerm?.any (fun perm => EvalExpr.evalObjectPred g rEnv (.live perm) of.pred)
+              if matchesFrom then
+                let specId := { spec.id with effectId := some eid }
+                items := items.push (.replacement { spec with id := specId, affectedPlayer := curAffected })
+        | _ => pure ()
+    | _ => pure ()
+  return items
+
+/-- Candidate-collection callback used by `replaceDamage` inside `runReplacementLoop`. -/
+def collectDamageReplacements (g : Game) (effSrc? : Option GameObject)
+    (srcView? : Option ObjectView) (recipientPerm? : Option GameObject)
+    (recipientPlayer? : Option PlayerId) (affected : PlayerId)
+    (combat unpreventable alreadyRemovedShield : Bool) (bf : Array GameObject)
+    (st : DamageReplacementResult) (curApplied : Array ReplacementId) :
+    DamageReplacementResult × Array (ReplacementCandidate × ReplacementOrPrevention) :=
+  if st.amount <= 0 then (st, #[])
+  else
+    let curPerm? : Option GameObject :=
+      match st.redirectedTo? with
+      | some tid => (g.findObject? tid).filter (·.isOnBattlefield)
+      | none => recipientPerm?
+    let curPlayer? : Option PlayerId :=
+      if st.redirectedTo?.isSome then none else recipientPlayer?
+    let curAffected : PlayerId :=
+      curPlayer?.orElse (fun _ => curPerm?.bind g.controllerOf)
+        |>.orElse (fun _ => curPerm?.map (·.owner))
+        |>.getD affected
+    let items1 :=
+      if !unpreventable then
+        g.collectDirectDamagePreventions effSrc? srcView? curPerm? curPlayer?
+          curAffected combat alreadyRemovedShield st curApplied
+      else #[]
+    let items2 :=
+      items1 ++ g.collectBattlefieldDamageReplacements effSrc? srcView? curPerm? curPlayer?
+        curAffected combat unpreventable bf st
+    let items :=
+      g.collectActiveEffectDamageReplacements effSrc? srcView? curPerm? curPlayer?
+        curAffected combat unpreventable alreadyRemovedShield st curApplied items2
+    (st, items.map fun it => (it.toCandidate, it))
+
+/-- Single-step applier callback used by `replaceDamage` inside `runReplacementLoop`. -/
+def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEvent : EventObject)
+    (affected : PlayerId) (unpreventable alreadyRemovedShield : Bool)
+    (st : DamageReplacementResult) (chosen : ReplacementCandidate)
+    (item : ReplacementOrPrevention) : DamageReplacementResult :=
+  let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
+  match item with
+  | .prevention pspec =>
+    match pspec.kind with
+    | .preventNextDamageToPermanent _ rem
+    | .preventNextDamageToPlayer _ rem =>
+      let incoming := if st.amount > 0 then st.amount.toNat else 0
+      let used := min incoming rem
+      let leftAmt : Int := st.amount - Int.ofNat used
+      let isPermAll :=
+        leftAmt ≤ 0 &&
+          match pspec.kind with
+          | .preventNextDamageToPermanent _ _ => true
+          | _ => false
+      let consumed' :=
+        match pspec.id.effectId with
+        | some eid =>
+          if used > 0 then st.consumedPreventions.push (eid, used)
+          else st.consumedPreventions
+        | none => st.consumedPreventions
+      { st with
+        amount := leftAmt
+        prevented := st.prevented || leftAmt ≤ 0
+        preventedAmount := st.preventedAmount + used
+        preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
+        consumedPreventions := consumed'
+        cause := curCause }
+    | .preventAllButDamageToPermanent _ keep
+    | .preventAllButDamageToPlayer _ keep =>
+      let preventAmt := if st.amount > Int.ofNat keep then (st.amount - Int.ofNat keep).toNat else 0
+      let leftAmt := st.amount - Int.ofNat preventAmt
+      { st with
+        amount := leftAmt
+        prevented := st.prevented || leftAmt ≤ 0
+        preventedAmount := st.preventedAmount + preventAmt
+        cause := curCause }
+    | .preventStaticDamageToPermanent _ amt =>
+      applyStaticDamagePreventionStep st amt curCause
+    | .preventDamagePutCounters _ ctrKind =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      if unpreventable then
+        -- CR 615.12 (Gatta and Luzzu): damage can't be prevented, but counters are still put on it.
+        { st with
+          putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
+          cause := curCause }
+      else
+        { st with
+          amount := 0
+          prevented := true
+          preventedAmount := st.preventedAmount + prevAmt
+          preventedByPermanentAll := true
+          putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
+          cause := curCause }
+    | .preventDamageRemoveCounter tid ctrKind =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let alreadyRem := g.preventCounterRemovedInCurrentBatch tid ctrKind
+      let rem' :=
+        if !alreadyRem && !st.removeCounters.contains ctrKind then st.removeCounters.push ctrKind
+        else st.removeCounters
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        preventedByPermanentAll := true
+        removeCounters := rem'
+        cause := curCause }
+    | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let srcCtrs' :=
+        match putSrcCtr?, pspec.source with
+        | some k, some sid => if prevAmt > 0 then st.putCountersOnSource.push (sid, k, 1) else st.putCountersOnSource
+        | _, _ => st.putCountersOnSource
+      let dealBacks' :=
+        if (dealBack || controllerOnly) && prevAmt > 0 then
+          st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt, controllerOnly)
+        else st.dealBackSpecs
+      let consumed' :=
+        if nextTimeOnly then
+          match pspec.id.effectId with
+          | some eid => st.consumedPreventions.push (eid, 1)
+          | none => st.consumedPreventions
+        else st.consumedPreventions
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        putCountersOnSource := srcCtrs'
+        dealBackSpecs := dealBacks'
+        consumedPreventions := consumed'
+        cause := curCause }
+    | .preventDamageToMatchingDealBack _ _ ctrl dealBack _ =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let dealBacks' :=
+        if dealBack && prevAmt > 0 then
+          st.dealBackSpecs.push (pspec.source, some ctrl, prevAmt, false)
+        else st.dealBackSpecs
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        preventedByPermanentAll := true
+        dealBackSpecs := dealBacks'
+        cause := curCause }
+    | .preventDamageToPlayerCreateTokens _ _ ctrl tok =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let tokSpecs' :=
+        if prevAmt > 0 then st.createTokenSpecs.push (ctrl, tok, prevAmt, pspec.source)
+        else st.createTokenSpecs
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        createTokenSpecs := tokSpecs'
+        cause := curCause }
+    | .preventDamageToPlayerReflexive _ _ _ nextTimeOnly ctrl reflEff _ =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let srcIsCreature := effSrc?.any g.isCreature || srcEvent.types.contains .creature
+      let dmgSrcId? := effSrc?.map (·.id) |>.orElse (fun _ => srcEvent.id)
+      let reflSpecs' :=
+        if prevAmt > 0 && (nextTimeOnly || srcIsCreature) then
+          st.reflexivePreventSpecs.push (ctrl, pspec.source, reflEff, prevAmt, dmgSrcId?)
+        else st.reflexivePreventSpecs
+      let consumed' :=
+        if nextTimeOnly then
+          match pspec.id.effectId with
+          | some eid => st.consumedPreventions.push (eid, 1)
+          | none => st.consumedPreventions
+        else st.consumedPreventions
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        consumedPreventions := consumed'
+        reflexivePreventSpecs := reflSpecs'
+        cause := curCause }
+    | .preventDamageMillEachOpponent _ ctrl =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let millSpecs' :=
+        if prevAmt > 0 then st.millEachOpponentSpecs.push (ctrl, prevAmt, pspec.source)
+        else st.millEachOpponentSpecs
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        millEachOpponentSpecs := millSpecs'
+        cause := curCause }
+    | .preventCombatDamageToPlayerDrawHalf _ srcCtrl pid =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let drawSpecs' :=
+        if prevAmt / 2 > 0 then st.drawHalfSpecs.push (srcCtrl, pid, prevAmt / 2, pspec.source)
+        else st.drawHalfSpecs
+      if unpreventable then
+        -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): damage can't be
+        -- prevented, so `amount` and `prevented` stay unchanged while both players draw
+        -- half of the current damage amount, rounded down.
+        { st with
+          drawHalfSpecs := drawSpecs'
+          cause := curCause }
+      else
+        { st with
+          amount := 0
+          prevented := true
+          preventedAmount := st.preventedAmount + prevAmt
+          drawHalfSpecs := drawSpecs'
+          cause := curCause }
+    | _ =>
+      let preventedAmt :=
+        if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
+      let isPermAll :=
+        match pspec.kind with
+        | .preventAllDamageToPermanent _ _ => true
+        | _ => false
+      let (shieldRemoved, shieldRemoveCause) :=
+        match pspec.kind with
+        | .shieldCounterPreventDamage _ =>
+          if !alreadyRemovedShield then (true, curCause)
+          else (st.shieldRemoved, st.shieldRemoveCause)
+        | _ => (st.shieldRemoved, st.shieldRemoveCause)
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := preventedAmt
+        preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
+        shieldRemoved := shieldRemoved
+        shieldRemoveCause := shieldRemoveCause
+        cause := curCause }
+  | .replacement rspec =>
+    match rspec.kind with
+    | .addNoncombatDamage _ bonus =>
+      { st with amount := st.amount + Int.ofNat bonus, cause := curCause }
+    | .multiplyDamage _ factor =>
+      { st with amount := st.amount * Int.ofNat factor, cause := curCause }
+    | .redirectDamageToPermanent _ toId _ =>
+      { st with redirectedTo? := some toId, cause := curCause }
+    | _ => { st with cause := curCause }
+
+/-- Pre-pass for unpreventable damage (`unpreventable = true`): still removes shield counters
+(CR 122.1c) and triggers CR 615.12 side effects (counter-removal / incarnation-counter / mill
+prevention abilities) without preventing any damage. -/
+def initUnpreventableDamageState (g : Game) (n : Int)
+    (srcView? : Option ObjectView) (recipientPerm? : Option GameObject)
+    (recipientPlayer? : Option PlayerId) (combat alreadyRemovedShield : Bool)
+    (bf : Array GameObject) (applied : Array ReplacementId) (cause : Option EventCause) :
+    DamageReplacementResult × Array ReplacementId := Id.run do
+  let mut initShieldRemoved := false
+  let mut initShieldRemoveCause : Option EventCause := none
+  let mut initPutCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
+  let mut initMillEachOpponentSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
+  let mut initRemoveCounters : Array CounterKind := #[]
+  let mut initApplied := applied
+  let mut initCause := cause
+  if let some o := recipientPerm? then
+    if o.status.shield > 0 && !alreadyRemovedShield then
+      let sid : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
+      initApplied := initApplied.push sid
+      initShieldRemoved := true
+      initShieldRemoveCause := g.wrapReplacedCause sid initCause (g.controllerOf o)
+      initCause := initShieldRemoveCause
+    -- CR 615.12 (Undergrowth Champion ruling): if damage that can't be prevented would be dealt
+    -- to a permanent with a counter-removal prevention ability while it has that counter,
+    -- still remove one counter (at most once per simultaneous damage batch).
+    let oCtrl := (g.controllerOf o).getD o.owner
+    let oEnv : EvalEnv := { controller := oCtrl, sourceId := some o.id }
+    for ab in g.staticAbilities o do
+      match ab with
+      | .replacement cond? spec =>
+        if cond?.all (EvalExpr.evalCondition g oEnv) then
+          for sp in spec.flatten do
+            match sp with
+            | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) noncombatOnly =>
+              if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
+                  srcPred?.all (fun pred =>
+                    match srcView? with
+                    | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                    | none => false) &&
+                  o.status.counters.count ctrKind > 0 &&
+                  !g.preventCounterRemovedInCurrentBatch o.id ctrKind &&
+                  !initRemoveCounters.contains ctrKind then
+                let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
+                if !initApplied.contains rid then
+                  initApplied := initApplied.push rid
+                  initRemoveCounters := initRemoveCounters.push ctrKind
+                  initCause := g.wrapReplacedCause rid initCause (g.controllerOf o)
+            | _ => pure ()
+      | _ => pure ()
+  -- CR 615.12 (Nine Lives ruling): "prevent that damage and put an incarnation counter on this enchantment"
+  -- still puts a counter on the source even when damage can't be prevented.
+  if let some pid := recipientPlayer? then
+    for bObj in bf do
+      let bCtrl := (g.controllerOf bObj).getD bObj.owner
+      let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+      for ab in g.staticAbilities bObj do
+        match ab with
+        | .replacement cond? spec =>
+          if cond?.all (EvalExpr.evalCondition g bEnv) then
+            for sp in spec.flatten do
+              match sp with
+              | .preventDamageToPlayer pf none combatOnly srcPred? none _ ctrKind? _ _ millOpp =>
+                if (!combatOnly || combat) && EvalExpr.matchesPlayerFilter g bEnv pf pid &&
+                    srcPred?.all (fun pred =>
+                      match srcView? with
+                      | some sv => EvalExpr.evalObjectPred g bEnv sv pred
+                      | none => false) then
+                  if let some ctrKind := ctrKind? then
+                    let nid : ReplacementId := { kind := .preventDamagePutCounterOnSource, object := some bObj.id, player := some pid, counterKind := some ctrKind }
+                    if !initApplied.contains nid then
+                      initApplied := initApplied.push nid
+                      initPutCountersOnSource := initPutCountersOnSource.push (bObj.id, ctrKind, 1)
+                  if millOpp then
+                    let mid : ReplacementId := { kind := .preventDamageMillEachOpponent, object := some bObj.id, player := some pid }
+                    if !initApplied.contains mid then
+                      initApplied := initApplied.push mid
+                      initMillEachOpponentSpecs := initMillEachOpponentSpecs.push (bCtrl, n.toNat, some bObj.id)
+              | _ => pure ()
+        | _ => pure ()
+  let init : DamageReplacementResult := {
+    amount := n
+    shieldRemoved := initShieldRemoved
+    shieldRemoveCause := initShieldRemoveCause
+    putCountersOnSource := initPutCountersOnSource
+    millEachOpponentSpecs := initMillEachOpponentSpecs
+    removeCounters := initRemoveCounters
+    cause := initCause
+  }
+  return (init, initApplied)
+
 /-- Run the CR 616.1 replacement and prevention loop on `n` damage from `src?`
 to `recipientPerm?` or `recipientPlayer?` (CR 614.1a / 615.1 / 616.1; rulings
 MSH 177–179, 237, 305). -/
@@ -231,10 +1059,11 @@ def replaceDamage (g : Game) (n : Int)
     (combat : Bool := false)
     (unpreventable : Bool := false)
     (applied : Array ReplacementId := #[])
-    (cause : Option EventCause := none) : DamageReplacementResult := Id.run do
+    (cause : Option EventCause := none) : DamageReplacementResult :=
   let unpreventable := unpreventable || g.damageCantBePrevented combat src? srcEvent?
   if n <= 0 then
-    return { amount := n, applied := applied, cause := cause }
+    { amount := n, applied := applied, cause := cause }
+  else
   let recipientCtrl? : Option PlayerId :=
     recipientPlayer?.orElse (fun _ => recipientPerm?.bind g.controllerOf)
   let affected : PlayerId :=
@@ -252,7 +1081,8 @@ def replaceDamage (g : Game) (n : Int)
     | none, some pid => some (GameEvent.damagedPlayer g.turnNumber srcEvent pid n.toNat combat (cause := propCause))
     | none, none => none
   if proposed?.any (!·.watches .wouldDealDamage) then
-    return { amount := 0, prevented := true, applied := applied, cause := cause }
+    { amount := 0, prevented := true, applied := applied, cause := cause }
+  else
   -- Unpreventable damage to a permanent with a shield counter still removes a
   -- shield counter via its replacement effect without preventing the damage (CR 122.1c).
   -- In a simultaneous combat-damage batch (CR 510.2 / 122.1c), a single shield
@@ -260,13 +1090,6 @@ def replaceDamage (g : Game) (n : Int)
   -- combat damage to that permanent without removing a second shield counter.
   let alreadyRemovedShield : Bool :=
     combat && recipientPerm?.any (fun o => g.shieldRemovedInCurrentCombatBatch o.id)
-  let mut initShieldRemoved := false
-  let mut initShieldRemoveCause : Option EventCause := none
-  let mut initPutCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
-  let mut initMillEachOpponentSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
-  let mut initRemoveCounters : Array CounterKind := #[]
-  let mut initApplied := applied
-  let mut initCause := cause
   let effSrc? : Option GameObject :=
     src?.orElse (fun _ => g.damageSourceObjFromSnapshot? srcEvent?)
       |>.orElse (fun _ => if srcEvent.id.isSome then g.damageSourceObjFromSnapshot? (some srcEvent) else none)
@@ -274,759 +1097,22 @@ def replaceDamage (g : Game) (n : Int)
     effSrc?.map fun src =>
       if src.isLkiSnapshot then .lki (g.snapshot src) else .live src
   let bf := g.battlefield
-  if unpreventable then
-    if let some o := recipientPerm? then
-      if o.status.shield > 0 && !alreadyRemovedShield then
-        let sid : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
-        initApplied := initApplied.push sid
-        initShieldRemoved := true
-        initShieldRemoveCause := g.wrapReplacedCause sid initCause (g.controllerOf o)
-        initCause := initShieldRemoveCause
-      -- CR 615.12 (Undergrowth Champion ruling): if damage that can't be prevented would be dealt
-      -- to a permanent with a counter-removal prevention ability while it has that counter,
-      -- still remove one counter (at most once per simultaneous damage batch).
-      let oCtrl := (g.controllerOf o).getD o.owner
-      let oEnv : EvalEnv := { controller := oCtrl, sourceId := some o.id }
-      for ab in g.staticAbilities o do
-        match ab with
-        | .replacement cond? spec =>
-          if cond?.all (EvalExpr.evalCondition g oEnv) then
-            for sp in spec.flatten do
-              match sp with
-              | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) noncombatOnly =>
-                if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
-                    srcPred?.all (fun pred =>
-                      match srcView? with
-                      | some sv => EvalExpr.evalObjectPred g oEnv sv pred
-                      | none => false) &&
-                    o.status.counters.count ctrKind > 0 &&
-                    !g.preventCounterRemovedInCurrentBatch o.id ctrKind &&
-                    !initRemoveCounters.contains ctrKind then
-                  let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
-                  if !initApplied.contains rid then
-                    initApplied := initApplied.push rid
-                    initRemoveCounters := initRemoveCounters.push ctrKind
-                    initCause := g.wrapReplacedCause rid initCause (g.controllerOf o)
-              | _ => pure ()
-        | _ => pure ()
-    -- CR 615.12 (Nine Lives ruling): "prevent that damage and put an incarnation counter on this enchantment"
-    -- still puts a counter on the source even when damage can't be prevented.
-    if let some pid := recipientPlayer? then
-      for bObj in bf do
-        let bCtrl := (g.controllerOf bObj).getD bObj.owner
-        let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
-        for ab in g.staticAbilities bObj do
-          match ab with
-          | .replacement cond? spec =>
-            if cond?.all (EvalExpr.evalCondition g bEnv) then
-              for sp in spec.flatten do
-                match sp with
-                | .preventDamageToPlayer pf none combatOnly srcPred? none _ ctrKind? _ _ millOpp =>
-                  if (!combatOnly || combat) && EvalExpr.matchesPlayerFilter g bEnv pf pid &&
-                      srcPred?.all (fun pred =>
-                        match srcView? with
-                        | some sv => EvalExpr.evalObjectPred g bEnv sv pred
-                        | none => false) then
-                    if let some ctrKind := ctrKind? then
-                      let nid : ReplacementId := { kind := .preventDamagePutCounterOnSource, object := some bObj.id, player := some pid, counterKind := some ctrKind }
-                      if !initApplied.contains nid then
-                        initApplied := initApplied.push nid
-                        initPutCountersOnSource := initPutCountersOnSource.push (bObj.id, ctrKind, 1)
-                    if millOpp then
-                      let mid : ReplacementId := { kind := .preventDamageMillEachOpponent, object := some bObj.id, player := some pid }
-                      if !initApplied.contains mid then
-                        initApplied := initApplied.push mid
-                        initMillEachOpponentSpecs := initMillEachOpponentSpecs.push (bCtrl, n.toNat, some bObj.id)
-                | _ => pure ()
-          | _ => pure ()
-  let init : DamageReplacementResult := {
-    amount := n
-    shieldRemoved := initShieldRemoved
-    shieldRemoveCause := initShieldRemoveCause
-    putCountersOnSource := initPutCountersOnSource
-    millEachOpponentSpecs := initMillEachOpponentSpecs
-    removeCounters := initRemoveCounters
-    cause := initCause
-  }
+  let (init, initApplied) :=
+    if unpreventable then
+      g.initUnpreventableDamageState n srcView? recipientPerm? recipientPlayer?
+        combat alreadyRemovedShield bf applied cause
+    else
+      ({ amount := n, cause := cause }, applied)
   let res :=
     g.runReplacementLoop init
       (fun st curApplied _ =>
-        if st.amount <= 0 then (st, #[])
-        else Id.run do
-          let curPerm? : Option GameObject :=
-            match st.redirectedTo? with
-            | some tid => (g.findObject? tid).filter (·.isOnBattlefield)
-            | none => recipientPerm?
-          let curPlayer? : Option PlayerId :=
-            if st.redirectedTo?.isSome then none else recipientPlayer?
-          let curAffected : PlayerId :=
-            curPlayer?.orElse (fun _ => curPerm?.bind g.controllerOf)
-              |>.orElse (fun _ => curPerm?.map (·.owner))
-              |>.getD affected
-          let mut items : Array ReplacementOrPrevention := #[]
-          -- 1. Direct recipient preventions (when damage is preventable)
-          if !unpreventable then
-            if let some o := curPerm? then
-              match effSrc? with
-              | some src =>
-                if g.protectedFrom o src then
-                  items := items.push (.prevention {
-                    id := { kind := .protectionPreventDamage, object := some o.id }
-                    source := some o.id
-                    controller := g.controllerOf o
-                    affectedPlayer := curAffected
-                    kind := .protectionPreventDamage o.id src.id
-                  })
-              | none =>
-                if (g.effectiveKeywords o).contains (.protection .everything) then
-                  items := items.push (.prevention {
-                    id := { kind := .protectionPreventDamage, object := some o.id }
-                    source := some o.id
-                    controller := g.controllerOf o
-                    affectedPlayer := curAffected
-                    kind := .protectionPreventDamage o.id noSourceSentinelId
-                  })
-              let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-              let mut oSelfPrevent := false
-              let mut oStaticPartialIdx : Nat := 0
-              for ab in g.staticAbilities o do
-                match ab with
-                | .replacement cond? spec =>
-                  if cond?.all (EvalExpr.evalCondition g oEnv) then
-                    for sp in spec.flatten do
-                      match sp with
-                      | .preventDamage .self none srcPred? combatOnly none none false _ none noncombatOnly =>
-                        if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
-                            srcPred?.all (fun pred =>
-                              match srcView? with
-                              | some sv => EvalExpr.evalObjectPred g oEnv sv pred
-                              | none => false) then
-                          oSelfPrevent := true
-                      | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly =>
-                        if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
-                            srcPred?.all (fun pred =>
-                              match srcView? with
-                              | some sv => EvalExpr.evalObjectPred g oEnv sv pred
-                              | none => false) then
-                          let alreadyRem := g.preventCounterRemovedInCurrentBatch o.id ctrKind
-                          let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
-                          if (o.status.counters.count ctrKind > 0 || alreadyRem) &&
-                              !st.removeCounters.contains ctrKind && !curApplied.contains rid then
-                            items := items.push (.prevention {
-                              id := rid
-                              source := some o.id
-                              controller := g.controllerOf o
-                              affectedPlayer := curAffected
-                              kind := .preventDamageRemoveCounter o.id ctrKind
-                            })
-                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none noncombatOnly =>
-                        if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
-                            srcPred?.all (fun pred =>
-                              match srcView? with
-                              | some sv => EvalExpr.evalObjectPred g oEnv sv pred
-                              | none => false) then
-                          let amtVal := EvalExpr.evalValue g oEnv amtExpr
-                          if amtVal > 0 then
-                            let n := amtVal.toNat
-                            items := items.push (.prevention {
-                              id := { kind := .preventStaticDamageAmount oStaticPartialIdx n, object := some o.id }
-                              source := some o.id
-                              controller := g.controllerOf o
-                              affectedPlayer := curAffected
-                              kind := .preventStaticDamageToPermanent o.id n
-                            })
-                          oStaticPartialIdx := oStaticPartialIdx + 1
-                      | _ => pure ()
-                | _ => pure ()
-              if oSelfPrevent then
-                items := items.push (.prevention {
-                  id := { kind := .preventAllDamageToThis, object := some o.id }
-                  source := some o.id
-                  controller := g.controllerOf o
-                  affectedPlayer := curAffected
-                  kind := .preventAllDamageToPermanent o.id
-                })
-              -- CR 702.64a–c / 615.10 / 700.7: Absorb N prevents N damage from this source in
-              -- this damage event; each positive instance applies separately with its own ID.
-              let absorbVals := g.absorbValues o
-              for hIdx : idx in [0:absorbVals.size] do
-                let absorbN := absorbVals[idx]'hIdx.upper
-                if absorbN > 0 then
-                  items := items.push (.prevention {
-                    id := { kind := .absorbPreventDamage idx absorbN, object := some o.id }
-                    source := some o.id
-                    controller := g.controllerOf o
-                    affectedPlayer := curAffected
-                    kind := .preventStaticDamageToPermanent o.id absorbN
-                  })
-              let shieldId : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
-              if (o.status.shield > 0 || alreadyRemovedShield) && !st.shieldRemoved &&
-                  !curApplied.contains shieldId then
-                items := items.push (.prevention {
-                  id := shieldId
-                  source := some o.id
-                  controller := g.controllerOf o
-                  affectedPlayer := curAffected
-                  kind := .shieldCounterPreventDamage o.id
-                })
-            if let some pid := curPlayer? then
-              if g.protectionFromEverything pid then
-                items := items.push (.prevention {
-                  id := { kind := .protectionFromEverythingPlayer, player := some pid }
-                  source := none
-                  controller := some pid
-                  affectedPlayer := pid
-                  kind := .protectionFromEverythingPlayer pid
-                })
-              for em in g.battlefieldAndEmblems do
-                if g.permanentGrantsPlayerProtectionFrom em pid effSrc? then
-                  items := items.push (.prevention {
-                    id := { kind := .protectionPreventDamage, grantor := some em.id, player := some pid }
-                    source := some em.id
-                    controller := g.controllerOf em
-                    affectedPlayer := pid
-                    kind := .protectionFromEverythingPlayer pid
-                  })
-          -- 2. Single pass over battlefield permanents for peer-prevention, damage modifiers, and static redirects
-          let checkPeerPrev := !unpreventable && (curPerm?.isSome || curPlayer?.isSome)
-          let checkDmgMods := effSrc?.isSome
-          if checkPeerPrev || checkDmgMods || curPerm?.isSome || curPlayer?.isSome then
-            for bObj in bf do
-              let bCtrl := (g.controllerOf bObj).getD bObj.owner
-              let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
-              let mut peerPrevPushed := false
-              let mut playerPrevPushed := false
-              let mut drawHalfIdx : Nat := 0
-              for ab in g.staticAbilities bObj do
-                match ab with
-                | .replacement cond? spec =>
-                  if cond?.all (EvalExpr.evalCondition g bEnv) then
-                    for sp in spec.flatten do
-                      match sp with
-                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ none noncombatOnly =>
-                        if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) && (!noncombatOnly || !combat) then
-                          if let some o := curPerm? then
-                            if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&
-                                srcPred?.all (fun pred =>
-                                  match srcView? with
-                                  | some sv => EvalExpr.evalObjectPred g bEnv sv pred
-                                  | none => false) then
-                              match allBut?, putCtr? with
-                              | some keep, _ =>
-                                if st.amount > Int.ofNat keep then
-                                  peerPrevPushed := true
-                                  items := items.push (.prevention {
-                                    id := { kind := .preventAllButDamage, object := some bObj.id }
-                                    source := some bObj.id
-                                    controller := g.controllerOf bObj
-                                    affectedPlayer := curAffected
-                                    kind := .preventAllButDamageToPermanent o.id keep
-                                  })
-                              | none, some ctrKind =>
-                                peerPrevPushed := true
-                                items := items.push (.prevention {
-                                  id := { kind := .preventDamagePutCounters, object := some bObj.id, counterKind := some ctrKind }
-                                  source := some bObj.id
-                                  controller := g.controllerOf bObj
-                                  affectedPlayer := curAffected
-                                  kind := .preventDamagePutCounters o.id ctrKind
-                                })
-                              | none, none =>
-                                peerPrevPushed := true
-                                items := items.push (.prevention {
-                                  id := { kind := .preventAllDamageToPermanent, object := some bObj.id }
-                                  source := some bObj.id
-                                  controller := g.controllerOf bObj
-                                  affectedPlayer := curAffected
-                                  kind := .preventAllDamageToPermanent o.id
-                                })
-                      | .preventDamageToPlayer pf none combatOnly srcPred? allBut? dealBack putSrcCtr? _ _ millOpp =>
-                        if checkPeerPrev && !playerPrevPushed && (!combatOnly || combat) then
-                          if let some pid := curPlayer? then
-                            if EvalExpr.matchesPlayerFilter g bEnv pf pid &&
-                                srcPred?.all (fun pred =>
-                                  match srcView? with
-                                  | some sv => EvalExpr.evalObjectPred g bEnv sv pred
-                                  | none => false) then
-                              if millOpp then
-                                playerPrevPushed := true
-                                items := items.push (.prevention {
-                                  id := { kind := .preventDamageMillEachOpponent, object := some bObj.id, player := some pid }
-                                  source := some bObj.id
-                                  controller := g.controllerOf bObj
-                                  affectedPlayer := pid
-                                  kind := .preventDamageMillEachOpponent pid bCtrl
-                                })
-                              else match allBut?, putSrcCtr? with
-                              | some keep, _ =>
-                                if st.amount > Int.ofNat keep then
-                                  playerPrevPushed := true
-                                  items := items.push (.prevention {
-                                    id := { kind := .preventAllButDamage, object := some bObj.id, player := some pid }
-                                    source := some bObj.id
-                                    controller := g.controllerOf bObj
-                                    affectedPlayer := pid
-                                    kind := .preventAllButDamageToPlayer pid keep
-                                  })
-                              | none, some ctrKind =>
-                                playerPrevPushed := true
-                                items := items.push (.prevention {
-                                  id := { kind := .preventDamagePutCounterOnSource, object := some bObj.id, player := some pid, counterKind := some ctrKind }
-                                  source := some bObj.id
-                                  controller := g.controllerOf bObj
-                                  affectedPlayer := pid
-                                  kind := .preventDamageToPlayerWith pid srcPred? dealBack (some ctrKind)
-                                })
-                              | none, none =>
-                                playerPrevPushed := true
-                                items := items.push (.prevention {
-                                  id := { kind := .preventAllDamageToPlayer, object := some bObj.id, player := some pid }
-                                  source := some bObj.id
-                                  controller := g.controllerOf bObj
-                                  affectedPlayer := pid
-                                  kind := .preventAllDamageToPlayer pid
-                                })
-                      | .preventCombatDamageToPlayerDrawHalf =>
-                        -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): collect inside
-                        -- the replacement loop even when damage can't be prevented so CR 616.1 orders
-                        -- it with doublers/redirects; distinct `abilityIdx` distinguishes multiple
-                        -- draw-half abilities on the same creature.
-                        if combat && effSrc?.any (·.id == bObj.id) then
-                          if let some pid := curPlayer? then
-                            let rid : ReplacementId := {
-                              kind := .preventCombatDamageToPlayerDrawHalf
-                              object := some bObj.id
-                              player := some pid
-                              abilityIdx := drawHalfIdx
-                            }
-                            drawHalfIdx := drawHalfIdx + 1
-                            items := items.push (.prevention {
-                              id := rid
-                              source := some bObj.id
-                              controller := g.controllerOf bObj
-                              affectedPlayer := pid
-                              kind := .preventCombatDamageToPlayerDrawHalf bObj.id bCtrl pid
-                            })
-                      | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
-                        if checkDmgMods && (!noncombatOnly || !combat) then
-                          if let (some src, some srcView) := (effSrc?, srcView?) then
-                            let srcMatches : Bool :=
-                              if StaticAbility.isScopeEquippedCreature sourceScope then
-                                bObj.attachedTo == some src.id
-                              else if StaticAbility.isScopeSelf sourceScope then
-                                src.id == bObj.id
-                              else
-                                EvalExpr.evalObjectPred g bEnv srcView sourceScope.pred
-                            let recMatches : Bool :=
-                              match recipient with
-                              | .any => true
-                              | .player pf =>
-                                curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf)
-                              | .object of =>
-                                curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
-                              | .playerOrObject pf of =>
-                                curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
-                                  curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
-                            if srcMatches && recMatches then
-                              if mult > 1 then
-                                let rk : ReplacementEffectKind :=
-                                  if StaticAbility.isScopeEquippedCreature sourceScope && mult == 2 then
-                                    .equippedDealsDoubleDamage
-                                  else .multiplyDamage
-                                items := items.push (.replacement {
-                                  id := { kind := rk, object := some bObj.id }
-                                  source := some bObj.id
-                                  controller := some bCtrl
-                                  affectedPlayer := curAffected
-                                  kind := .multiplyDamage (some src.id) mult
-                                })
-                              else
-                                let bonus := (EvalExpr.evalValue g bEnv addExpr).toNat
-                                if bonus > 0 then
-                                  let rk : ReplacementEffectKind :=
-                                    if addExpr == .objectStat .power .this then
-                                      .noncombatDamagePlusSourcePower
-                                    else if addExpr == .const 1 && noncombatOnly then
-                                      .noncombatDamagePlusOne
-                                    else .addNoncombatDamage
-                                  items := items.push (.replacement {
-                                    id := { kind := rk, object := some bObj.id }
-                                    source := some bObj.id
-                                    controller := some bCtrl
-                                    affectedPlayer := curAffected
-                                    kind := .addNoncombatDamage (some src.id) bonus
-                                  })
-                      | .redirectDamage fromRec toObjExpr =>
-                        if let some toId := EvalExpr.evalObjectId? g bEnv toObjExpr then
-                          if let some toObj := (g.findObject? toId).filter (fun x => x.isOnBattlefield && (g.isCreature x || g.isPlaneswalker x || g.isBattle x)) then
-                            if curPerm?.map (·.id) != some toObj.id then
-                              let matchesFrom : Bool :=
-                                match fromRec with
-                                | .any => true
-                                | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf)
-                                | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
-                                | .playerOrObject pf of =>
-                                  curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
-                                    curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
-                              if matchesFrom then
-                                items := items.push (.replacement {
-                                  id := { kind := .redirectDamage, object := some bObj.id }
-                                  source := some bObj.id
-                                  controller := some bCtrl
-                                  affectedPlayer := curAffected
-                                  kind := .redirectDamageToPermanent fromRec toObj.id bCtrl
-                                })
-                      | _ => pure ()
-                | _ => pure ()
-          -- 3. Single pass over activeEffects for player-protection, prevention, and damage replacements
-          for (eid, eff) in g.activeEffects do
-            match eff with
-            | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
-              if !unpreventable && curPlayer? == some p && q != .everything &&
-                  g.durationActive d &&
-                  g.playerProtectionRuleMatches p q srcId? ctrl? effSrc? then
-                let rid : ReplacementId :=
-                  { kind := .protectionPreventDamage, grantor := srcId?, player := some p }
-                if !items.any (fun it => it.replacementId == rid) then
-                  items := items.push (.prevention {
-                    id := rid
-                    source := srcId?
-                    controller := ctrl?.orElse (fun _ => some p)
-                    affectedPlayer := p
-                    kind := .protectionFromEverythingPlayer p
-                  })
-            | .prevention spec d =>
-              let allowWhenUnpreventable : Bool :=
-                match spec.kind with
-                | .preventDamagePutCounters _ _ => true
-                | _ => false
-              if (!unpreventable || allowWhenUnpreventable) && g.durationActive d then
-                let matchesTarget : Bool :=
-                  match spec.kind with
-                  | .preventAllDamageToPermanent tid combatOnly =>
-                    (!combatOnly || combat) && curPerm?.any (·.id == tid)
-                  | .preventAllDamageFromSource sid =>
-                    effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
-                  | .protectionPreventDamage tid sid =>
-                    curPerm?.any (·.id == tid) &&
-                      effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
-                  | .protectionFromEverythingPlayer pid
-                  | .preventAllDamageToPlayer pid =>
-                    curPlayer? == some pid
-                  | .shieldCounterPreventDamage tid =>
-                    curPerm?.any (fun o => o.id == tid && (o.status.shield > 0 || alreadyRemovedShield)) &&
-                      !st.shieldRemoved && !curApplied.contains spec.id
-                  | .preventNextDamageToPermanent tid rem =>
-                    rem > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
-                  | .preventNextDamageToPlayer pid rem =>
-                    rem > 0 && st.amount > 0 && curPlayer? == some pid
-                  | .preventAllCombatDamage srcPred? ctrl? =>
-                    combat && srcPred?.all fun pred =>
-                      match srcView? with
-                      | some sv =>
-                        let pEnv : EvalEnv := { controller := ctrl?.getD curAffected, sourceId := spec.source }
-                        EvalExpr.evalObjectPred g pEnv sv pred
-                      | none => false
-                  | .preventAllButDamageToPermanent tid keep =>
-                    st.amount > Int.ofNat keep && curPerm?.any (·.id == tid)
-                  | .preventAllButDamageToPlayer pid keep =>
-                    st.amount > Int.ofNat keep && curPlayer? == some pid
-                  | .preventDamagePutCounters tid _ =>
-                    curPerm?.any (·.id == tid)
-                  | .preventDamageRemoveCounter tid ctrKind =>
-                    curPerm?.any (fun o => o.id == tid &&
-                      (o.status.counters.count ctrKind > 0 || g.preventCounterRemovedInCurrentBatch o.id ctrKind)) &&
-                      !st.removeCounters.contains ctrKind && !curApplied.contains spec.id
-                  | .preventDamageToPlayerWith pid srcPred? _ _ chosenSrcId? _ _ =>
-                    curPlayer? == some pid &&
-                      (match chosenSrcId? with
-                       | some cid =>
-                         effSrc?.any fun s =>
-                           s.id != noSourceSentinelId &&
-                             (s.id == cid ||
-                               (g.followMovedToZone? s.id (fun _ => true)).any (·.id == cid))
-                       | none => true) &&
-                      srcPred?.all fun pred =>
-                        match srcView? with
-                        | some sv =>
-                          let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
-                          EvalExpr.evalObjectPred g pEnv sv pred
-                        | none => false
-                  | .preventDamageToMatchingDealBack targetFilter srcPred? ctrl _ combatOnly =>
-                    let pEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
-                    (!combatOnly || combat) &&
-                      curPerm?.any (fun o => EvalExpr.evalObjectPred g pEnv (.live o) targetFilter.pred) &&
-                      srcPred?.all fun pred =>
-                        match srcView? with
-                        | some sv => EvalExpr.evalObjectPred g pEnv sv pred
-                        | none => false
-                  | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
-                    curPlayer? == some pid && (!combatOnly || combat)
-                  | .preventDamageToPlayerReflexive pid srcPred? combatOnly _ _ _ chosenSrcId? =>
-                    curPlayer? == some pid && (!combatOnly || combat) &&
-                      chosenSrcId?.all (fun cid => srcView?.any (·.id? == some cid)) &&
-                      srcPred?.all fun pred =>
-                        match srcView? with
-                        | some sv =>
-                          let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
-                          EvalExpr.evalObjectPred g pEnv sv pred
-                        | none => false
-                  | .preventStaticDamageToPermanent tid amt =>
-                    amt > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
-                  | .preventDamageMillEachOpponent pid _ =>
-                    curPlayer? == some pid
-                  | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
-                    combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
-                if matchesTarget then
-                  let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
-                  let specId :=
-                    match spec.kind with
-                    | .preventNextDamageToPermanent _ _ | .preventNextDamageToPlayer _ _ =>
-                      { spec.id with effectId := some eid }
-                    | .preventDamageToPlayerWith _ _ _ _ _ true _ =>
-                      { spec.id with effectId := some eid }
-                    | .preventDamageToPlayerReflexive _ _ _ true _ _ _ =>
-                      { spec.id with effectId := some eid }
-                    | _ => spec.id
-                  items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := curAffected })
-            | .replacement spec d =>
-              if g.durationActive d then
-                match spec.kind with
-                | .addNoncombatDamage sid bonus =>
-                  if !combat && (sid.isNone || effSrc?.any (fun s => some s.id == sid)) && bonus > 0 then
-                    items := items.push (.replacement { spec with affectedPlayer := curAffected })
-                | .multiplyDamage sid _ =>
-                  if sid.isNone || effSrc?.any (fun s => some s.id == sid) then
-                    items := items.push (.replacement { spec with affectedPlayer := curAffected })
-                | .redirectDamageToPermanent fromRec toId ctrl =>
-                  if let some toObj := (g.findObject? toId).filter (fun x => x.isOnBattlefield && (g.isCreature x || g.isPlaneswalker x || g.isBattle x)) then
-                    if curPerm?.map (·.id) != some toObj.id then
-                      let rEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
-                      let matchesFrom : Bool :=
-                        match fromRec with
-                        | .any => true
-                        | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g rEnv pf)
-                        | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g rEnv (.live perm) of.pred)
-                        | .playerOrObject pf of =>
-                          curPlayer?.any (EvalExpr.matchesPlayerFilter g rEnv pf) ||
-                            curPerm?.any (fun perm => EvalExpr.evalObjectPred g rEnv (.live perm) of.pred)
-                      if matchesFrom then
-                        let specId := { spec.id with effectId := some eid }
-                        items := items.push (.replacement { spec with id := specId, affectedPlayer := curAffected })
-                | _ => pure ()
-            | _ => pure ()
-          return (st, items.map fun it => (it.toCandidate, it)))
+        g.collectDamageReplacements effSrc? srcView? recipientPerm? recipientPlayer?
+          affected combat unpreventable alreadyRemovedShield bf st curApplied)
       (fun st chosen item =>
-        let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
-        let st' :=
-          match item with
-          | .prevention pspec =>
-            match pspec.kind with
-            | .preventNextDamageToPermanent _ rem
-            | .preventNextDamageToPlayer _ rem =>
-              let incoming := if st.amount > 0 then st.amount.toNat else 0
-              let used := min incoming rem
-              let leftAmt : Int := st.amount - Int.ofNat used
-              let isPermAll :=
-                leftAmt ≤ 0 &&
-                  match pspec.kind with
-                  | .preventNextDamageToPermanent _ _ => true
-                  | _ => false
-              let consumed' :=
-                match pspec.id.effectId with
-                | some eid =>
-                  if used > 0 then st.consumedPreventions.push (eid, used)
-                  else st.consumedPreventions
-                | none => st.consumedPreventions
-              { st with
-                amount := leftAmt
-                prevented := st.prevented || leftAmt ≤ 0
-                preventedAmount := st.preventedAmount + used
-                preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
-                consumedPreventions := consumed'
-                cause := curCause }
-            | .preventAllButDamageToPermanent _ keep
-            | .preventAllButDamageToPlayer _ keep =>
-              let preventAmt := if st.amount > Int.ofNat keep then (st.amount - Int.ofNat keep).toNat else 0
-              let leftAmt := st.amount - Int.ofNat preventAmt
-              { st with
-                amount := leftAmt
-                prevented := st.prevented || leftAmt ≤ 0
-                preventedAmount := st.preventedAmount + preventAmt
-                cause := curCause }
-            | .preventStaticDamageToPermanent _ amt =>
-              let incoming := if st.amount > 0 then st.amount.toNat else 0
-              let used := min incoming amt
-              let leftAmt : Int := st.amount - Int.ofNat used
-              { st with
-                amount := leftAmt
-                prevented := st.prevented || leftAmt ≤ 0
-                preventedAmount := st.preventedAmount + used
-                preventedByPermanentAll := st.preventedByPermanentAll || leftAmt ≤ 0
-                cause := curCause }
-            | .preventDamagePutCounters _ ctrKind =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              if unpreventable then
-                -- CR 615.12 (Gatta and Luzzu): damage can't be prevented, but counters are still put on it.
-                { st with
-                  putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
-                  cause := curCause }
-              else
-                { st with
-                  amount := 0
-                  prevented := true
-                  preventedAmount := st.preventedAmount + prevAmt
-                  preventedByPermanentAll := true
-                  putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
-                  cause := curCause }
-            | .preventDamageRemoveCounter tid ctrKind =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let alreadyRem := g.preventCounterRemovedInCurrentBatch tid ctrKind
-              let rem' :=
-                if !alreadyRem && !st.removeCounters.contains ctrKind then st.removeCounters.push ctrKind
-                else st.removeCounters
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                preventedByPermanentAll := true
-                removeCounters := rem'
-                cause := curCause }
-            | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let srcCtrs' :=
-                match putSrcCtr?, pspec.source with
-                | some k, some sid => if prevAmt > 0 then st.putCountersOnSource.push (sid, k, 1) else st.putCountersOnSource
-                | _, _ => st.putCountersOnSource
-              let dealBacks' :=
-                if (dealBack || controllerOnly) && prevAmt > 0 then
-                  st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt, controllerOnly)
-                else st.dealBackSpecs
-              let consumed' :=
-                if nextTimeOnly then
-                  match pspec.id.effectId with
-                  | some eid => st.consumedPreventions.push (eid, 1)
-                  | none => st.consumedPreventions
-                else st.consumedPreventions
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                consumedPreventions := consumed'
-                putCountersOnSource := srcCtrs'
-                dealBackSpecs := dealBacks'
-                cause := curCause }
-            | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let dealBacks' :=
-                if dealBack && prevAmt > 0 then st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt, false)
-                else st.dealBackSpecs
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                preventedByPermanentAll := true
-                dealBackSpecs := dealBacks'
-                cause := curCause }
-            | .preventDamageToPlayerCreateTokens _ _ ctrl tok =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let tokSpecs' :=
-                if prevAmt > 0 then st.createTokenSpecs.push (ctrl, tok, prevAmt, pspec.source)
-                else st.createTokenSpecs
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                createTokenSpecs := tokSpecs'
-                cause := curCause }
-            | .preventDamageToPlayerReflexive _ _ _ nextTimeOnly ctrl reflEff _ =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let srcIsCreature : Bool :=
-                srcView?.any fun
-                  | .live o => g.isCreature o
-                  | .lki eo => eo.types.contains .creature
-              let dmgSrcId? : Option ObjectId :=
-                (effSrc?.map (·.id)).orElse (fun _ => srcEvent?.bind (·.id))
-              let reflSpecs' :=
-                if prevAmt > 0 && (nextTimeOnly || srcIsCreature) then
-                  st.reflexivePreventSpecs.push (ctrl, pspec.source, reflEff, prevAmt, dmgSrcId?)
-                else st.reflexivePreventSpecs
-              let consumed' :=
-                if nextTimeOnly then
-                  match pspec.id.effectId with
-                  | some eid => st.consumedPreventions.push (eid, 1)
-                  | none => st.consumedPreventions
-                else st.consumedPreventions
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                consumedPreventions := consumed'
-                reflexivePreventSpecs := reflSpecs'
-                cause := curCause }
-            | .preventDamageMillEachOpponent _ ctrl =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let millSpecs' :=
-                if prevAmt > 0 then st.millEachOpponentSpecs.push (ctrl, prevAmt, pspec.source)
-                else st.millEachOpponentSpecs
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                millEachOpponentSpecs := millSpecs'
-                cause := curCause }
-            | .preventCombatDamageToPlayerDrawHalf _ srcCtrl pid =>
-              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              let drawSpecs' :=
-                if prevAmt / 2 > 0 then st.drawHalfSpecs.push (srcCtrl, pid, prevAmt / 2, pspec.source)
-                else st.drawHalfSpecs
-              if unpreventable then
-                -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): damage can't be
-                -- prevented, so `amount` and `prevented` stay unchanged while both players draw
-                -- half of the current damage amount, rounded down.
-                { st with
-                  drawHalfSpecs := drawSpecs'
-                  cause := curCause }
-              else
-                { st with
-                  amount := 0
-                  prevented := true
-                  preventedAmount := st.preventedAmount + prevAmt
-                  drawHalfSpecs := drawSpecs'
-                  cause := curCause }
-            | _ =>
-              let preventedAmt :=
-                if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
-              let isPermAll :=
-                match pspec.kind with
-                | .preventAllDamageToPermanent _ _ => true
-                | _ => false
-              let (shieldRemoved, shieldRemoveCause) :=
-                match pspec.kind with
-                | .shieldCounterPreventDamage _ =>
-                  if !alreadyRemovedShield then (true, curCause)
-                  else (st.shieldRemoved, st.shieldRemoveCause)
-                | _ => (st.shieldRemoved, st.shieldRemoveCause)
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := preventedAmt
-                preventedByPermanentAll := st.preventedByPermanentAll || isPermAll
-                shieldRemoved := shieldRemoved
-                shieldRemoveCause := shieldRemoveCause
-                cause := curCause }
-          | .replacement rspec =>
-            match rspec.kind with
-            | .addNoncombatDamage _ bonus =>
-              { st with amount := st.amount + Int.ofNat bonus, cause := curCause }
-            | .multiplyDamage _ factor =>
-              { st with amount := st.amount * Int.ofNat factor, cause := curCause }
-            | .redirectDamageToPermanent _ toId _ =>
-              { st with redirectedTo? := some toId, cause := curCause }
-            | _ => { st with cause := curCause }
-        (st', #[], false))
+        (g.applyDamageReplacementItem effSrc? srcEvent affected unpreventable
+          alreadyRemovedShield st chosen item, #[], false))
       (applied := initApplied) (maxSteps := 32)
-  return { res.state with applied := res.applied, choice? := res.choice? }
+  { res.state with applied := res.applied, choice? := res.choice? }
 
 /-- Update or expire finite CR 615.7 prevention shields consumed by `replaceDamage`,
 preserving exact event-sourced replay determinism (`Game.replayEvents g.events == g`). -/
