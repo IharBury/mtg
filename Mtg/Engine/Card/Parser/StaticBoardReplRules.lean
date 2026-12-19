@@ -290,7 +290,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       let nmClean := cleanClause nm
       if !nmClean.isEmpty then
         return some #[.ruleModifying none (.game (.legendRuleDisabled .any (some (.named (.literal nmClean)))))]
-  if let some subjStr := sl.dropSuffixLow? " can't attack, block, or transform, and its activated abilities can't be activated" then
+  if let some subjStr :=
+      (sl.dropSuffixLow? " can't attack, block, or transform, and its activated abilities can't be activated").orElse
+      (fun _ => sl.dropSuffixLow? " can't attack, block, or convert, and its activated abilities can't be activated") then
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
       else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
@@ -312,7 +314,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       else (parseNounPhrase subjStr).map fun np => .matching np.filter
     if let some subj := subj? then
       return some #[.ruleModifying none (.combat (.canBlockAnyNumber subj))]
-  if let some subjStr := sl.dropSuffixLow? " can't attack, block, or transform" then
+  if let some subjStr :=
+      (sl.dropSuffixLow? " can't attack, block, or transform").orElse
+      (fun _ => sl.dropSuffixLow? " can't attack, block, or convert") then
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
       else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
@@ -325,7 +329,11 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
         .combat (.cantBlock subj none),
         .game (.cantTransform subj)
       ])]
-  if let some subjStr := sl.dropSuffixLow? " can't transform" then
+  if let some subjStr :=
+      (sl.dropSuffixLow? " can't transform or convert").orElse fun _ =>
+      (sl.dropSuffixLow? " can't convert or transform").orElse fun _ =>
+      (sl.dropSuffixLow? " can't transform").orElse fun _ =>
+      sl.dropSuffixLow? " can't convert" then
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
       else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
@@ -778,7 +786,7 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       selfLow.contains "if you can't, sacrifice " then
     return some #[.replacement none (.replaceLifeLossWithLinkedShield .you)]
   if sl.startsWithLow "if you would lose the game, instead exile " &&
-      selfLow.contains "transformed" then
+      (selfLow.contains "transformed" || selfLow.contains "converted") then
     let repl : Instruction :=
       .moveZone .this .exile .exile
         { delayedReturn? := some (.immediately false .controller false), enterTransformed := true }
@@ -885,6 +893,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   if let some scopeStr := sl.dropSuffixLow? " enter untapped" then
     if let some np := parseNounPhrase scopeStr then
       return some #[.replacement none (.entersUntapped np.filter)]
+  if let some scopeStr :=
+      (sl.dropSuffixLow? " enter the battlefield transformed").orElse fun _ =>
+      (sl.dropSuffixLow? " enter the battlefield converted").orElse fun _ =>
+      (sl.dropSuffixLow? " enter transformed").orElse fun _ =>
+      sl.dropSuffixLow? " enter converted" then
+    if !isSelfObjectPhrase scopeStr then
+      if let some np := parseNounPhrase scopeStr then
+        return some #[.replacement none (.entersBackFaceUp (.matching np.filter))]
   if let some scopeStr := sl.dropSuffixLow? " enter tapped" then
     if !isSelfObjectPhrase scopeStr then
       let scSl := LowerSlice.of scopeStr
@@ -1186,6 +1202,31 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
   if let some head := sl.dropSuffixLow? " enters tapped" then
     if isSelfObjectPhrase head then
       return some #[StaticAbility.entersTapped]
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (condStr, entRest) := splitFirstCI? ifRest ", " then
+      if let some head :=
+          (dropSuffixCI? entRest " enters the battlefield transformed").orElse fun _ =>
+          (dropSuffixCI? entRest " enters the battlefield converted").orElse fun _ =>
+          (dropSuffixCI? entRest " enters transformed").orElse fun _ =>
+          dropSuffixCI? entRest " enters converted" then
+        if isSelfObjectPhrase head then
+          if let some cond := parseStaticCondition? condStr cardName then
+            return some #[.replacement (some cond) (.entersBackFaceUp .self)]
+  if let some (head, ifStr) :=
+      (sl.splitFirstLow? " enters the battlefield transformed if " false).orElse fun _ =>
+      (sl.splitFirstLow? " enters the battlefield converted if " false).orElse fun _ =>
+      (sl.splitFirstLow? " enters transformed if " false).orElse fun _ =>
+      sl.splitFirstLow? " enters converted if " false then
+    if isSelfObjectPhrase head then
+      if let some cond := parseStaticCondition? ifStr cardName then
+        return some #[.replacement (some cond) (.entersBackFaceUp .self)]
+  if let some head :=
+      (sl.dropSuffixLow? " enters the battlefield transformed").orElse fun _ =>
+      (sl.dropSuffixLow? " enters the battlefield converted").orElse fun _ =>
+      (sl.dropSuffixLow? " enters transformed").orElse fun _ =>
+      sl.dropSuffixLow? " enters converted" then
+    if isSelfObjectPhrase head then
+      return some #[StaticAbility.entersBackFaceUp]
   if let some head := sl.dropSuffixLow? " enters prepared" then
     if isSelfObjectPhrase head then
       return some #[StaticAbility.entersPrepared]
@@ -1504,7 +1545,9 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       if s1Sl.endsWithLow " enters, choose a creature type" then
         if let some sas2 := parseEtbCountersAndAsEntersStatic? s2Sl cardName then
           return some (#[StaticAbility.asEntersChooseCreatureType] ++ sas2)
-  if sl.startsWithLow "as " && selfLow.contains " transforms into " && sl.endsWithLow "choose an opponent" then
+  if sl.startsWithLow "as " &&
+      (selfLow.contains " transforms into " || selfLow.contains " converts into ") &&
+      sl.endsWithLow "choose an opponent" then
     return some #[.replacement none (.asTransformsChoose .opponent)]
   if sl.startsWithLow "as " && selfLow.contains " enters, remove all counters from any number of " then
     if let some (_, afterRem) := sl.splitFirstLow? " enters, remove all counters from any number of " false then

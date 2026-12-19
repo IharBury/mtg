@@ -347,7 +347,7 @@ open Mtg.Engine.OracleNorm
       if mods.delayedReturn?.isNone then
         let tap := sLowNoThen.contains " tapped"
         let atk := sLowNoThen.contains "attacking"
-        let xform := sLowNoThen.contains "transformed"
+        let xform := sLowNoThen.contains "transformed" || sLowNoThen.contains "converted"
         let retOwner : DestOwnerSpec :=
           if sLowNoThen.contains "under your control" then .controller
           else if sLowNoThen.contains "under an opponent's control" || sLowNoThen.contains "under an opponent of your choice's control" then

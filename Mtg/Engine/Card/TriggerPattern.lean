@@ -319,8 +319,10 @@ inductive TriggerPattern where
   | exerts (subject : ObjectPred)
   /-- A matching creature exploits a matching creature (CR 702.110b, e.g. Overcharged Amalgam). -/
   | exploits (exploiter : ObjectPred) (sacrificed : ObjectPred := .hasType .creature)
-  /-- A matching permanent transforms (optionally into face named `faceName?`, CR 701.28 / 712). -/
+  /-- A matching permanent transforms or converts (optionally into face named `faceName?`
+  or into an object matching `intoPred?`, CR 701.27f / 701.28a / 712). -/
   | transformsInto (subject : ObjectPred) (faceName? : Option String := none)
+      (intoPred? : Option ObjectPred := none)
   /-- A matching face-down permanent is turned face up (CR 702.37e / 708.8).
   When `actor?` is `some who`, restricts to a player matching `who` turning it face up
   (e.g. Growing Dread: `"Whenever you turn a permanent face up"`). -/
@@ -567,7 +569,7 @@ def label : TriggerPattern → String
   | .becomesUntapped _ => "untap trigger"
   | .exerts _ => "exert trigger"
   | .exploits _ _ => "exploit trigger"
-  | .transformsInto _ _ => "transform trigger"
+  | .transformsInto _ _ _ => "transform trigger"
   | .turnedFaceUp _ _ => "turn-face-up trigger"
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"

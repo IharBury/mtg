@@ -386,7 +386,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .saddlesOrCrews a b dym => .saddlesOrCrews (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b) dym
   | .exploits a b => .exploits (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
-  | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
+  | .transformsInto s fn? intoPred? =>
+    .transformsInto (tr.expr.mapObjectPred s) fn? (intoPred?.map tr.expr.mapObjectPred)
   | .turnedFaceUp s actor? =>
     .turnedFaceUp (tr.expr.mapObjectPred s) (actor?.map tr.expr.mapPlayerFilter)
   | .connives s => .connives (tr.expr.mapObjectPred s)
@@ -1124,6 +1125,8 @@ def mapCopyModificationLeaf (tr : AstTransform) : CopyModification → CopyModif
 def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec → StaticReplacementSpec
   | .entersTapped subj c? =>
     .entersTapped (tr.mapStaticSubject subj) (c?.map tr.expr.mapCondition)
+  | .entersBackFaceUp subj =>
+    .entersBackFaceUp (tr.mapStaticSubject subj)
   | .entersTappedUnlessPay cs c? => .entersTappedUnlessPay (tr.mapCostSpec cs) (c?.map tr.expr.mapCondition)
   | .entersUntapped sc => .entersUntapped (tr.expr.mapObjectFilter sc)
   | .entersTappedAndAttacking sc => .entersTappedAndAttacking (tr.expr.mapObjectFilter sc)

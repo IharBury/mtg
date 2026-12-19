@@ -712,6 +712,7 @@ private structure MoveArrivalResult where
   tempCopyUntilEot : Option (CardDef × CardDef)
   stayNoAuraHost : Bool
   stayInstantSorceryDfc : Bool
+  stayNotDfc : Bool := false
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
@@ -928,6 +929,7 @@ def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array Obj
       tempCopyUntilEot := etb.tempCopyUntilEot
       stayNoAuraHost := etb.stayInOriginNoAuraHost
       stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
+      stayNotDfc := etb.stayInOriginNotDfc
       riotHaste := etb.riotHaste
       exileCopiedTarget := etb.exileCopiedTarget
       removeAllCountersTargets := etb.removeAllCountersTargets
@@ -951,7 +953,8 @@ def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array Obj
       choice? := none
       tempCopyUntilEot := none
       stayNoAuraHost := false
-      stayInstantSorceryDfc := false }
+      stayInstantSorceryDfc := false
+      stayNotDfc := false }
 
 /-- Re-evaluate the live CR 616.1 ETB replacement choice for a queued `WorkStep.move`
 so `Decisions.applyReplacementChoiceCost` can re-verify CR 702.38a legality (shared
@@ -1424,11 +1427,11 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         if (quietMove || moveRep.choice?.isNone) && dest == .battlefield then
           some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause)
         else none
-      let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorceryDfc, preCheckAllApplied) :=
+      let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorceryDfc, preCheckStayNotDfc, preCheckAllApplied) :=
         match preCheckArrival? with
         | some arr =>
-          (arr.choice?, arr.stayNoAuraHost, arr.stayInstantSorceryDfc, arr.allApplied)
-        | none => (none, false, false, moveRep.applied)
+          (arr.choice?, arr.stayNoAuraHost, arr.stayInstantSorceryDfc, arr.stayNotDfc, arr.allApplied)
+        | none => (none, false, false, false, moveRep.applied)
       match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?)) with
       | some (chooser, choices) =>
         let fromStackTime := fromStackTime?.getD (if origDest == .battlefield && old.zone == .stack then old.status.time else 0)
@@ -1440,16 +1443,21 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             lkiController? skipUnattachIds coEnteringIds),
          (id, none, false))
       | none =>
-      if preCheckStayInstantSorceryDfc then
+      if preCheckStayNotDfc then
+        let g := g.consumeReplacementOrder preCheckAllApplied
+        let oldName := g.name old
+        (g.logMsg s!"{oldName} isn't a double-faced card and remains in its current zone (CR 712.11a)",
+         (id, none, false))
+      else if preCheckStayInstantSorceryDfc then
         let g := g.consumeReplacementOrder preCheckAllApplied
         let oldName := g.name old
         if old.zone == .stack then
-          -- CR 701.27j / 712.11b: both card spells and spell copies move to their
+          -- CR 701.27j / 701.28h / 712.11b: both card spells and spell copies move to their
           -- owner's graveyard first; a copy then ceases to exist via SBA (CR 704.5e).
           let (g', gyId) :=
             g.move old.id (.graveyard old.owner) none (verb := verb) (actor := actor)
               (cause := cause) (suppressInteractive := suppressInteractive)
-          let msg := s!"{oldName} goes to the graveyard (instant or sorcery face can't enter the battlefield; CR 701.27j / 712.11b)"
+          let msg := s!"{oldName} goes to the graveyard (instant or sorcery face can't enter the battlefield; CR 701.27j / 701.28h / 712.11b)"
           if let .chooseReplacement .. := g'.pending then
             (g'.chainWork
                 (.finishPostStep (.logDiscardIfInGraveyard old.id old.owner msg)),

@@ -1274,11 +1274,12 @@ def finishExileUntilNextEndStep (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
     (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
     (tappedIfPred? : Option ObjectPred := none)
     (enterCounters : Array (CounterKind × Nat) := #[])
-    (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none) : Game :=
+    (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
+    (enterTransformed : Bool := false) : Game :=
   (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let g := g.registerDelayedTrigger
       { controller := ctrl, source := some moved
-        kind := .endStepReturn moved.id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?, cause }
+        kind := .endStepReturn moved.id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed, cause }
     g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step") g
 
 /-- Exile `o` and return it at the beginning of the next end step. -/
@@ -1288,7 +1289,8 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
     (tappedIfPred? : Option ObjectPred := none)
     (enterCounters : Array (CounterKind × Nat) := #[])
     (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
-    (triggerController? : Option PlayerId := none) : Game :=
+    (triggerController? : Option PlayerId := none)
+    (enterTransformed : Bool := false) : Game :=
   let curCtrl := triggerController?.orElse (fun _ => g.controllerOf o)
   let (g, cause) :=
     match cause with
@@ -1298,9 +1300,9 @@ def exileUntilNextEndStep (g : Game) (o : GameObject)
   let (g, _) := g.move o.id .exile none (cause := some cause)
   if let .chooseReplacement .. := g.pending then
     g.chainWork
-      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?))
+      (.finishPostStep (.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed))
   else
-    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl?
+    g.finishExileUntilNextEndStep ctrl o.id cause tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed
 
 /-- Finish registering `.endStepReturnUnlessPays` for `exileUntilNextEndStepUnlessPays`
 once `g.move` to `.exile` completes (Koya, Death from Above). -/

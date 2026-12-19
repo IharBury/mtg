@@ -484,6 +484,10 @@ def firstEquipFreeIfEnduringStory : StaticAbility :=
 def entersTapped : StaticAbility :=
   .replacement none (.entersTapped .self none)
 
+/-- CR 614.1c / 701.27j / 701.28h: This double-faced permanent enters transformed/converted. -/
+def entersBackFaceUp : StaticAbility :=
+  .replacement none (.entersBackFaceUp .self)
+
 def entersTappedUnless (cond : Condition) : StaticAbility :=
   .replacement none (.entersTapped .self (some cond))
 
