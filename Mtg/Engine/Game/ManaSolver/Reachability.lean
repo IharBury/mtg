@@ -235,6 +235,7 @@ private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option Prop
               (tapSource := d.tap)
               (sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf)
               (discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand)
+              (untapSource := d.untap)
           | _ => false) ||
         prop?.any (fun prop =>
           isCriticalPostManaSource g p prop propAllPicks propSacSrc propDiscSrc s)
@@ -354,7 +355,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (used := removedIds)
                   (sacReservedIds := propBfSacReservedIds)
                   (excludeSelf := crewExcludesSelf ab.cost)
-                  (untapSource := prop.untapSource)).isSome
+                  (untapSource := prop.untapSource && !prop.untapSourcePaid)).isSome
               | none =>
                 allPicks.isEmpty ||
                   g.costPicksPayable p (some sid) allPicks
@@ -365,7 +366,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                     (used := removedIds)
                     (preTappedIds := propTapReservedIds ++ tappedIds)
                     (sacReservedIds := propBfSacReservedIds)
-                    (untapSource := prop.untapSource)
+                    (untapSource := prop.untapSource && !prop.untapSourcePaid)
             else
               allPicks.isEmpty ||
                 g.costPicksPayable p (some sid) allPicks
@@ -376,7 +377,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (used := removedIds)
                   (preTappedIds := propTapReservedIds ++ tappedIds)
                   (sacReservedIds := propBfSacReservedIds)
-                  (untapSource := prop.untapSource)
+                  (untapSource := prop.untapSource && !prop.untapSourcePaid)
           srcZoneOk && zemoOk && crewOrPicksOk
         | _, _ =>
           let excludeId := prop.sourceId.getD prop.spellId

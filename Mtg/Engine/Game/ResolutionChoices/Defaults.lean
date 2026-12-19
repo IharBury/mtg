@@ -503,7 +503,7 @@ namespace Game
   match kind with
   | .costPicks picks _ =>
     let tapSrc := g.proposedSpell.any (·.tapSource)
-    let untapSrc := g.proposedSpell.any (·.untapSource)
+    let untapSrc := g.proposedSpell.any (fun prop => prop.untapSource && !prop.untapSourcePaid)
     let sacSrc :=
       g.proposedSpell.any fun prop =>
         prop.sacrificeSource ||
@@ -537,7 +537,7 @@ namespace Game
       | none => .decline
   | .crew _ n =>
     let tapSrc := g.proposedSpell.any (·.tapSource)
-    let untapSrc := g.proposedSpell.any (·.untapSource)
+    let untapSrc := g.proposedSpell.any (fun prop => prop.untapSource && !prop.untapSourcePaid)
     let sacSrc :=
       g.proposedSpell.any fun prop =>
         prop.sacrificeSource ||

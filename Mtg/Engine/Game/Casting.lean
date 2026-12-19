@@ -2450,7 +2450,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
               (sacrificeOrExileSource := sacSrc)
               (discardOrExileHandSource := discSrc)
               (preTappedIds := preTappedIds)
-              (untapSource := prop.untapSource)).isSome
+              (untapSource := prop.untapSource && !prop.untapSourcePaid)).isSome
           | none =>
             allPicks.isEmpty ||
               g.costPicksPayable p (some sid) allPicks
@@ -2459,7 +2459,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
                 (discardOrExileHandSource := discSrc)
                 (exileGraveyardSource := exileGySrc)
                 (preTappedIds := preTappedIds)
-                (untapSource := prop.untapSource)
+                (untapSource := prop.untapSource && !prop.untapSourcePaid)
       | _, _ =>
         let excludeId := prop.sourceId.getD prop.spellId
         (!prop.needsSacrificeOther || !(g.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty) &&

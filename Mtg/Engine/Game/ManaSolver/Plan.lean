@@ -720,7 +720,7 @@ def postManaSourceKey (g : Game) (p : PlayerId) (prop : ProposedSpell)
         (tapSource := prop.tapSource)
         (sacrificeOrExileSource := sacSrc)
         (discardOrExileHandSource := discSrc)
-        (untapSource := prop.untapSource)
+        (untapSource := prop.untapSource && !prop.untapSourcePaid)
   let effPow : Int :=
     match prop.sourceId with
     | some sid => g.effectiveCrewPowerInt o sid
@@ -760,7 +760,7 @@ def isCriticalPostManaSource (g : Game) (p : PlayerId) (prop : ProposedSpell)
           (tapSource := prop.tapSource)
           (sacrificeOrExileSource := sacSrc)
           (discardOrExileHandSource := discSrc)
-          (untapSource := prop.untapSource)
+          (untapSource := prop.untapSource && !prop.untapSourcePaid)
       | _ => false
 
 def partitionPrepared (pred : PreparedManaSource → Bool)

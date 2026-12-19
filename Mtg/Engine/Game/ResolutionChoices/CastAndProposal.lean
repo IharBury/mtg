@@ -630,7 +630,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let some prop := g.proposedSpell | throw "No activation is being paid for"
     let some pick := picks[0]? | throw "No cost is left to pay"
     let tapSrc := prop.tapSource
-    let untapSrc := prop.untapSource
+    let untapSrc := prop.untapSource && !prop.untapSourcePaid
     let sacSrc :=
       prop.sacrificeSource ||
         prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)
@@ -664,7 +664,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     gPre.reverseProposedSpell? (resumeContinuation := true)
   | .costPicks picks true, .decline =>
     let tapSrc := gPre.proposedSpell.any (·.tapSource)
-    let untapSrc := gPre.proposedSpell.any (·.untapSource)
+    let untapSrc := gPre.proposedSpell.any (fun p => p.untapSource && !p.untapSourcePaid)
     let sacSrc :=
       gPre.proposedSpell.any fun prop =>
         prop.sacrificeSource ||
@@ -693,7 +693,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let some prop := g.proposedSpell | throw "No activation is being paid for"
     let some pick := picks[0]? | throw "No cost is left to pay"
     let tapSrc := prop.tapSource
-    let untapSrc := prop.untapSource
+    let untapSrc := prop.untapSource && !prop.untapSourcePaid
     let sacSrc :=
       prop.sacrificeSource ||
         prop.activation.any (fun a => a.cost.sacrificeSource || a.cost.exileSourceFromBattlefield)

@@ -1162,6 +1162,31 @@ private def qStart2HG : Game :=
   let gTwoPay := mustApply gTwoTgt ⟨0⟩ .pay
   -- Attempting to pick Crackleburr itself alongside b1 is rejected!
   let selfPickRejected := !(gTwoPay.apply ⟨0⟩ (.choosePermanents #[cb1, b1])).isOk
+  -- (ii-b) Proposal payability & CR 734.1 reversal: while the untap-cost prompt is open,
+  --        `proposalCostPromptStillPayable` is true; bouncing one of the two other tapped blue
+  --        creatures makes `proposalCostPromptStillPayable` false (since Crackleburr with 0 stun
+  --        counters cannot pay both `{Q}` and `untapObjects` per CR 107.6 / 701.26b), and both
+  --        answering and declining reverse the proposal (and bouncing before `.pay` reverses in
+  --        `beginActivationPaymentWith`).
+  let gBounced := (gTwoPay.move b2 (.hand ⟨0⟩)).1
+  let gRevDecl := mustApply gBounced ⟨0⟩ .decline
+  let gRevPick := mustApply gBounced ⟨0⟩ (.choosePermanents #[cb1, b1])
+  let gRevCont := (gBounced.continueCostPicks gBounced.proposedSpell.get! (costPicksOf cbAb1) true).toOption.get!
+  let gBouncedPrePay := (gTwoTgt.move b2 (.hand ⟨0⟩)).1
+  let gRevPrePay := mustApply gBouncedPrePay ⟨0⟩ .pay
+  let baseManaTotal := (gTwo.player ⟨0⟩).manaPool.total
+  let proposalReversalOk :=
+    gTwoPay.proposalCostPromptStillPayable ⟨0⟩ gTwoPay.pending &&
+    gBounced.pending == gTwoPay.pending && gBounced.proposedSpell.isSome &&
+    !gBounced.proposalCostPromptStillPayable ⟨0⟩ gBounced.pending &&
+    gRevDecl.proposedSpell.isNone && gRevDecl.pending == .none && gRevDecl.stack.isEmpty &&
+    (gRevDecl.object! cb1).status.tapped && (gRevDecl.player ⟨0⟩).manaPool.total == baseManaTotal &&
+    gRevPick.proposedSpell.isNone && gRevPick.pending == .none && gRevPick.stack.isEmpty &&
+    (gRevPick.object! cb1).status.tapped && (gRevPick.player ⟨0⟩).manaPool.total == baseManaTotal &&
+    gRevCont.proposedSpell.isNone && gRevCont.pending == .none && gRevCont.stack.isEmpty &&
+    (gRevCont.object! cb1).status.tapped && (gRevCont.player ⟨0⟩).manaPool.total == baseManaTotal &&
+    gRevPrePay.proposedSpell.isNone && gRevPrePay.pending == .none && gRevPrePay.stack.isEmpty &&
+    (gRevPrePay.object! cb1).status.tapped && (gRevPrePay.player ⟨0⟩).manaPool.total == baseManaTotal
   let gTwoPaid := mustApply gTwoPay ⟨0⟩ (.choosePermanents #[b1, b2])
   let paidBeforePriority :=
     !(gTwoPaid.object! cb1).status.tapped &&
@@ -1194,11 +1219,13 @@ private def qStart2HG : Game :=
   let (gCbStun, cbS) := qAddPerm gBase qCrackleburr ⟨0⟩ (tapped := true) (sick := false) (stun := 1)
   let (gCbStun, bS1) := qAddPerm gCbStun qBlueCreature ⟨0⟩ (tapped := true) (sick := false)
   let cbSIdx := (qUntapAbIdx? gCbStun (gCbStun.object! cbS)).get!
-  let gCbStunPaid :=
-    mustApply (mustApply (mustApply (mustApply gCbStun ⟨0⟩ (.activate cbS cbSIdx))
-      ⟨0⟩ (.target (.permanent tgtId))) ⟨0⟩ .pay) ⟨0⟩ (.choosePermanents #[cbS, bS1])
+  let gCbStunPay :=
+    mustApply (mustApply (mustApply gCbStun ⟨0⟩ (.activate cbS cbSIdx))
+      ⟨0⟩ (.target (.permanent tgtId))) ⟨0⟩ .pay
+  let gCbStunPaid := mustApply gCbStunPay ⟨0⟩ (.choosePermanents #[cbS, bS1])
   let gCbStunRes := qPassAll gCbStunPaid
   let cbStunSelfOk :=
+    gCbStunPay.proposalCostPromptStillPayable ⟨0⟩ gCbStunPay.pending &&
     !(gCbStunPaid.object! cbS).status.tapped &&
     (gCbStunPaid.object! cbS).status.stun == 0 &&
     !(gCbStunPaid.object! bS1).status.tapped &&
@@ -1207,7 +1234,7 @@ private def qStart2HG : Game :=
   let cbReplayOk :=
     cbReplayed.objects.map (fun o => (o.id, o.zone, o.status.tapped)) ==
       gTwoRes.objects.map (fun o => (o.id, o.zone, o.status.tapped))
-  oneBlueBlocked && selfPickRejected && paidBeforePriority && bounceOk &&
+  oneBlueBlocked && selfPickRejected && proposalReversalOk && paidBeforePriority && bounceOk &&
     lockBlocked && stunBlueOk && cbStunSelfOk && cbReplayOk
 
 -- *Pale Wayfarer* (`{2}{W}{W}, {Q}: Target creature gains protection from the color of its

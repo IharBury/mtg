@@ -195,7 +195,7 @@ def payCostPickItemsWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ab
 /-- Whether `{Q}` (`untapSource`) has already been paid for `(sourceId, forObj)`, preferring
 the explicit `ProposedSpell.untapSourcePaid` flag during an active proposal so an earlier
 `CostItem.untapObjects` pick on `sourceId` (e.g. removing a stun counter on *Crackleburr*)
-is never mistaken for `{Q}` itself (CR 107.6 / 118.10 / 122.1d). -/
+is never mistaken for `{Q}` itself (CR 107.6 / 701.26b / 122.1d / 601.2h). -/
 private def untapSourceAlreadyPaid (g : Game) (sourceId : ObjectId)
     (forObj : Option ObjectId) (sinceIdx : Nat) : Bool :=
   match g.proposedSpell with

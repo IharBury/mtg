@@ -582,20 +582,20 @@ theorem applyPermanentTapPhaseEvent_untapped_clears_tapped_preserves_combat
   have hres := applyPermanentTapPhaseEvent_untapped_eq g eo i hfind
   simp only [hres, setObjectAt, Array.getElem_set_self, Status.attacking, and_self]
 
-/-- CR 107.6 / 118.10 / 122.1d: Exact characterization of `Game.canUntapSelfTwiceForCost`. -/
+/-- CR 107.6 / 701.26b / 122.1d / 601.2h: Exact characterization of `Game.canUntapSelfTwiceForCost`. -/
 theorem canUntapSelfTwiceForCost_iff (g : Game) (o : GameObject) :
     g.canUntapSelfTwiceForCost o = true ↔
       g.canUntapSelfForCost o = true ∧ o.status.stun > 0 := by
   simp [canUntapSelfTwiceForCost]
 
-/-- CR 107.6 / 118.10 / Crackleburr ruling (2008-08-01): With 0 stun counters, a permanent
+/-- CR 107.6 / 701.26b / Crackleburr ruling (2008-08-01): With 0 stun counters, a permanent
 cannot pay both `{Q}` and another untap cost. -/
 theorem canUntapSelfTwiceForCost_false_of_zero_stun (g : Game) (o : GameObject)
     (hzero : o.status.stun = 0) :
     g.canUntapSelfTwiceForCost o = false := by
   simp [canUntapSelfTwiceForCost, hzero]
 
-/-- CR 107.6 / 118.10 / Crackleburr ruling (2008-08-01): When an ability includes `{Q}`
+/-- CR 107.6 / 701.26b / Crackleburr ruling (2008-08-01): When an ability includes `{Q}`
 (`untapSource = true`) and the source permanent `o` has 0 stun counters, `o` itself cannot
 be chosen for an `Untap ...` (`CostItem.untapObjects`) cost item. -/
 theorem costItemAllowsObject_untapObjects_self_false_of_untapSource_zero_stun
