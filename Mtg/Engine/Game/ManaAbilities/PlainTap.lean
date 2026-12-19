@@ -83,8 +83,9 @@ def powerUpActivationsThisTurn (g : Game) (p : PlayerId) : Nat :=
     return n
 
 /-- True when a static or active `cantActivateAbilitiesOf` rule prevents activating
-abilities of `o` (CR 101.2 / 602.5, e.g. Secure Detention, Petrified Hamlet). -/
-def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := false) : Bool :=
+abilities of `o` (CR 101.2 / 602.5, e.g. Secure Detention, Petrified Hamlet, Grand Abolisher). -/
+def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := false)
+    (activator? : Option PlayerId := none) : Bool :=
   g.activeEffects.any (fun (_, e) =>
     match e with
     | .gameRule (.cantActivateAbilitiesOf oid unlessMana) d =>
@@ -98,8 +99,11 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := 
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
         match r with
-        | .game (.cantActivateAbilitiesOf subj unlessMana) =>
+        | .game (.cantActivateAbilitiesOf subj unlessMana who) =>
           !(unlessMana && isMana) &&
+            (match activator? with
+              | some actP => EvalExpr.matchesPlayerFilter g env who actP
+              | none => who == .any) &&
             cond?.all (EvalExpr.evalCondition g env) &&
             match subj with
             | .self => src.id == o.id
@@ -358,6 +362,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
   | .payPlayerCounters (.count (.const n)) _ => n ≥ 0
   | .sacrifice (.count (.const 1)) .self => true
   | .sacrifice (.count (.const n)) (.filter _) => n > 0
+  | .sacrifice (.countDistinctNames (.const n)) (.filter _) => n > 0
   | .discard (.count (.const 1)) .self => true
   | .discard (.count (.const n)) .hand => n > 0
   | .discard (.count (.const n)) (.matching _) => n > 0
@@ -743,7 +748,7 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
   if g.cantActivateAbilitiesThisTurn p then
     throw s!"{g.playerName p} can't activate abilities this turn"
   let oname := g.name o
-  if g.cantActivateAbilitiesOfObject o (isMana := isMana) then
+  if g.cantActivateAbilitiesOfObject o (isMana := isMana) (activator? := some p) then
     throw s!"{oname}'s activated abilities can't be activated"
   if ab.isBoast then
     let boastUsed :=

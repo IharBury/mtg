@@ -228,8 +228,8 @@ including loyalty, Equip, Crew, Saddle, Outlast, Station, Transfigure, Exhaust, 
 Power-up) AND mana abilities (`isMana = true`, including basic land intrinsic `{T}` mana
 abilities). -/
 theorem isDetained_implies_cantActivateAbilitiesOfObject (g : Game) (o : GameObject)
-    (isMana : Bool) (hdet : g.isDetained o = true) :
-    g.cantActivateAbilitiesOfObject o isMana = true := by
+    (isMana : Bool) (hdet : g.isDetained o = true) (activator? : Option PlayerId := none) :
+    g.cantActivateAbilitiesOfObject o isMana activator? = true := by
   rcases (isDetained_iff g o).mp hdet with ⟨e, hmem, d, hspec, hact⟩
   unfold cantActivateAbilitiesOfObject
   rw [Bool.or_eq_true]
@@ -286,7 +286,7 @@ theorem validateActivationRules_err_of_isDetained (g : Game) (p : PlayerId) (o :
     (ab : ActivatedAbility) (resolvedIdx? : Option Nat) (isMana : Bool)
     (hdet : g.isDetained o = true) :
     (g.validateActivationRules p o ab resolvedIdx? isMana).isOk = false := by
-  have hca := isDetained_implies_cantActivateAbilitiesOfObject g o isMana hdet
+  have hca := isDetained_implies_cantActivateAbilitiesOfObject g o isMana hdet (activator? := some p)
   unfold validateActivationRules
   by_cases hturn : g.cantActivateAbilitiesThisTurn p = true
   · simp [hturn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, Except.isOk, Except.toBool]

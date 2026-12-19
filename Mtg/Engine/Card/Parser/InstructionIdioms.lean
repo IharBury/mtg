@@ -3554,7 +3554,7 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
               return some { ctx, steps := steps.push (none, .optional .you (some tapCost) body .noop), idx := idx + 2 }
             | _, _ => pure ()
 
-  -- 27c. `Gorex, the Tombshell`: Choose a card at random exiled with <self> and put that card into its owner's hand.
+  -- 27c. `Gorex, the Tombshell` & `Omenpath Journey`: Choose a card at random exiled with <self> and put that card into its owner's hand / onto the battlefield tapped.
   let sNormGorex := lower (cleanClause (replaceCardNameOutsideQuotes sent cardName "this permanent"))
   if sNormGorex == "choose a card at random exiled with this permanent and put that card into its owner's hand" ||
       sNormGorex == "choose a card at random exiled with this creature and put that card into its owner's hand" then
@@ -3564,6 +3564,42 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
         { choice? := some { chooser := .controller, count := .exact (.const 1), atRandom := true } })
       idx := idx + 1
     }
+  if sNormGorex == "choose a card at random exiled with this permanent and put it onto the battlefield tapped" ||
+      sNormGorex == "choose a card at random exiled with this enchantment and put it onto the battlefield tapped" ||
+      sNormGorex == "choose a card at random exiled with this permanent and put that card onto the battlefield tapped" ||
+      sNormGorex == "choose a card at random exiled with this enchantment and put that card onto the battlefield tapped" ||
+      sNormGorex == "choose a card at random exiled with this permanent and put that card onto the battlefield under your control tapped" ||
+      sNormGorex == "choose a card at random exiled with this enchantment and put that card onto the battlefield under your control tapped" then
+    return some {
+      ctx
+      steps := steps.push (none, .moveZone (.linkedExile .this) (.battlefield .controller) .put
+        { tapped := true, choice? := some { chooser := .controller, count := .exact (.const 1), atRandom := true } })
+      idx := idx + 1
+    }
+
+  -- 27d. `Memory Vessel`: Each player exiles the top N cards of their library. Until your next turn, players may play cards they exiled this way[, and they can't play cards from their hand].
+  if let some topRest := sl.dropPrefixLow? "each player exiles the top " then
+    let nVal? : Option ValueExpr :=
+      if lower topRest == "card of their library" then some (.const 1)
+      else match dropSuffixCI? topRest " cards of their library" with
+        | some nStr => parseValueWithCtx ctx nStr
+        | none => none
+    if let some nVal := nVal? then
+      if h1 : idx + 1 < sents.size then
+        let s1Low := lower (cleanClause sents[idx + 1])
+        let withCantPlay := s1Low == "until your next turn, players may play cards they exiled this way, and they can't play cards from their hand"
+        let playOnly := s1Low == "until your next turn, players may play cards they exiled this way"
+        if withCantPlay || playOnly then
+          let (v0, ctx1) := ctx.allocLoopVar
+          let exileLoop : Instruction := .forEach (.eachPlayer .any false) v0
+            (.moveZone (.topOfLibrary (.stepPlayers v0) nVal) .exile .exile
+              { grantPlayPerm? := some { duration := .untilNextTurnOf .you, landsAllowed := true, beneficiary? := some (.stepPlayers v0) } })
+          let steps1 := steps.push (none, exileLoop)
+          let steps2 :=
+            if withCantPlay then
+              steps1.push (none, .installEffect (.applyRule (.untilNextTurnOf .you) (.player (.cantPlayFromZone .any .hand))))
+            else steps1
+          return some { ctx := ctx1, steps := steps2, idx := idx + 2 }
 
   -- 28. `Curse of Opulence`: Create a Gold token. Each opponent attacking that player does the same.
   if sLow == "create a gold token" then

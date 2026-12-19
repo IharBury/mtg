@@ -77,6 +77,8 @@ open Mtg.Engine.OracleNorm
   let mut gc? : Option GroupTargetConstraint := none
   if let some b := pDropSuffixCI? specCore " with different names" then
     gc? := some .distinctNames; specCore := b
+  else if let some b := pDropSuffixCI? specCore " that have different names" then
+    gc? := some .distinctNames; specCore := b
   else if let some b := pDropSuffixCI? specCore " of different card types" then
     gc? := some .distinctCardTypes; specCore := b
   else if let some b := pDropSuffixCI? specCore " that share a land type" then

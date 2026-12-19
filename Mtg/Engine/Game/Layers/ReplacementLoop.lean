@@ -97,13 +97,25 @@ def cantCastSpellsThisTurn (g : Game) (p : PlayerId) : Bool :=
     | .playerRule q .cantCastSpells d => q == p && g.durationActive d
     | _ => false
 
-/-- True when `p` is prevented by a continuous `PlayerRule.cantCastOutsideZone` effect
-from casting spells from zone `z` (e.g. Avatar's Wrath: only from hand). -/
+/-- True when `p` is prevented by a continuous `PlayerRule.cantCastOutsideZone` or
+`PlayerRule.cantPlayFromZone` effect from casting spells from zone `z`
+(e.g. Avatar's Wrath: only from hand; Memory Vessel: can't play cards from hand). -/
 def cantCastFromZoneByRule (g : Game) (p : PlayerId) (z : ZoneKind) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
     | .playerRule q (.cantCastOutsideZone allowedZ) d =>
       q == p && z != allowedZ && g.durationActive d
+    | .playerRule q (.cantPlayFromZone blockedZ) d =>
+      q == p && z == blockedZ && g.durationActive d
+    | _ => false
+
+/-- True when `p` is prevented by a continuous `PlayerRule.cantPlayFromZone` effect
+from playing lands from zone `z` (e.g. Memory Vessel: can't play cards from hand). -/
+def cantPlayLandFromZoneByRule (g : Game) (p : PlayerId) (z : ZoneKind) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q (.cantPlayFromZone blockedZ) d =>
+      q == p && z == blockedZ && g.durationActive d
     | _ => false
 
 def cantActivateAbilitiesThisTurn (g : Game) (p : PlayerId) : Bool :=

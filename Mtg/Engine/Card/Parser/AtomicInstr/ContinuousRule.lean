@@ -595,6 +595,24 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
           | other => other
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred onlyOutsideZone?))), false, ctx1)
+  if let some (whoStr, tail) := sl.splitFirstLow? " can't play cards from " then
+    let (core, dur?) := peelTrailingDuration tail (some ctx)
+    let z? : Option ZoneKind :=
+      match lower (cleanClause core) with
+      | "their hand" | "their hands" | "your hand" | "hand" => some .hand
+      | "their graveyard" | "their graveyards" | "your graveyard" | "graveyard" => some .graveyard
+      | "exile" => some .exile
+      | "their library" | "their libraries" | "your library" | "library" => some .library
+      | _ => none
+    if let some z := z? then
+      let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
+        match parsePlayerFilter? whoStr with
+        | some pf0 => (pf0, ctx)
+        | none =>
+          match parsePlayerWithCtx ctx whoStr with
+          | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
+          | none => (.any, ctx)
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantPlayFromZone pf z))), false, ctx1)
   if let some (whoStr, tail) := sl.splitFirstLow? " can't block with more than " then
     let (core, dur?) := peelTrailingDuration tail (some ctx)
     let nWord := (splitWordsRaw core).getD 0 ""

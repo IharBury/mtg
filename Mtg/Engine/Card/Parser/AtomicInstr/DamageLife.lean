@@ -56,6 +56,10 @@ open Mtg.Engine.OracleNorm
               match parseObjWithCtx ctx amongStr with
               | some (obj, _) => ValueExpr.colorCountAmong obj
               | none => .const 1
+            else if let some objStr := (dropPrefixCI? eachPart "of ").bind (fun r => (dropSuffixCI? r "'s colors").orElse fun _ => dropSuffixCI? r " colors") then
+              match parseObjWithCtx ctx objStr with
+              | some (obj, _) => ValueExpr.colorCountAmong obj
+              | none => .const 1
             else if let some v := parseStepWayCountValue? ctx eachPart then
               v
             else if let some np := parseNounPhrase eachPart then
@@ -251,6 +255,10 @@ open Mtg.Engine.OracleNorm
             | none => .const 1
           else if let some amongStr := dropPrefixCI? eachPart "color among " then
             match parseObjWithCtx ctx amongStr with
+            | some (obj, _) => ValueExpr.colorCountAmong obj
+            | none => .const 1
+          else if let some objStr := (dropPrefixCI? eachPart "of ").bind (fun r => (dropSuffixCI? r "'s colors").orElse fun _ => dropSuffixCI? r " colors") then
+            match parseObjWithCtx ctx objStr with
             | some (obj, _) => ValueExpr.colorCountAmong obj
             | none => .const 1
           else if let some v := parseStepWayCountValue? ctx eachPart then

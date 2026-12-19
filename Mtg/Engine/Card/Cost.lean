@@ -74,6 +74,8 @@ inductive CostCountSpec where
   | totalManaSymbolsAtLeast (color? : Option Color) (n : ValueExpr)
   /-- Any number of matching objects with at least `n` distinct card types among them (e.g. Nethergoyf). -/
   | distinctCardTypesAtLeast (n : Nat)
+  /-- Exactly `n` matching objects with pairwise different names (e.g. Transmutation Font). -/
+  | countDistinctNames (n : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace CostCountSpec
@@ -83,7 +85,7 @@ def exact (n : Nat) : CostCountSpec := .count (.const n)
 
 /-- True when `c` references `{X}` (`ValueExpr.chosenX`, CR 107.3a). -/
 def containsX : CostCountSpec → Bool
-  | .count v | .totalPowerAtLeast v | .totalManaValueAtLeast v | .totalManaSymbolsAtLeast _ v =>
+  | .count v | .countDistinctNames v | .totalPowerAtLeast v | .totalManaValueAtLeast v | .totalManaSymbolsAtLeast _ v =>
     v.usesChosenX
   | .anyNumber | .oneOrMore | .distinctCardTypesAtLeast _ => false
 

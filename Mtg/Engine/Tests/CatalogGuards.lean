@@ -52,6 +52,7 @@ import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
+import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1511,5 +1512,49 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := thievingSkydiver; c.keywords.any (fun | .kicker _ true => true | _ => false) && c.modellingError?.isNone) &&
   (let c := stellaLeeWildCard; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := yumaProudProtector; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
+
+/-! ### Outlaws of Thunder Junction: The Big Score (`OutlawsOfThunderJunctionTheBigScore.lean`) -/
+
+#guard [
+  (ancientCornucopia, "Ancient Cornucopia"),
+  (bristlebudFarmer, "Bristlebud Farmer"),
+  (collectorsCage, "Collector's Cage"),
+  (esotericDuplicator, "Esoteric Duplicator"),
+  (fomoriVault, "Fomori Vault"),
+  (generousPlunderer, "Generous Plunderer"),
+  (grandAbolisher, "Grand Abolisher"),
+  (greedsGambit, "Greed's Gambit"),
+  (harvesterOfMisery, "Harvester of Misery"),
+  (hostileInvestigator, "Hostile Investigator"),
+  (legionExtruder, "Legion Extruder"),
+  (lootTheKeyToEverything, "Loot, the Key to Everything"),
+  (lostJitte, "Lost Jitte"),
+  (lotusRing, "Lotus Ring"),
+  (memoryVessel, "Memory Vessel"),
+  (moltenDuplication, "Molten Duplication"),
+  (nexusOfBecoming, "Nexus of Becoming"),
+  (oltecMatterweaver, "Oltec Matterweaver"),
+  (omenpathJourney, "Omenpath Journey"),
+  (sandstormSalvager, "Sandstorm Salvager"),
+  (swordOfWealthAndPower, "Sword of Wealth and Power"),
+  (tarnationVista, "Tarnation Vista"),
+  (territoryForge, "Territory Forge"),
+  (transmutationFont, "Transmutation Font"),
+  (vaultbornTyrant, "Vaultborn Tyrant"),
+  (worldwalkerHelm, "Worldwalker Helm")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := ancientCornucopia; c.activatedAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := collectorsCage; c.keywords.any (fun | .counted .hideaway 5 => true | _ => false) && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := grandAbolisher; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := hostileInvestigator; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := memoryVessel; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nexusOfBecoming; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := omenpathJourney; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := territoryForge; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := transmutationFont; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := vaultbornTyrant; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := worldwalkerHelm; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -226,16 +226,39 @@ def count : CostPick → Nat
   | .custom item =>
     match item with
     | .sacrifice (.count (.const n)) _
+    | .sacrifice (.countDistinctNames (.const n)) _
     | .discard (.count (.const n)) _
+    | .discard (.countDistinctNames (.const n)) _
     | .exile (.count (.const n)) _ _ _
+    | .exile (.countDistinctNames (.const n)) _ _ _
     | .putOnLibrary (.count (.const n)) _ _ _
+    | .putOnLibrary (.countDistinctNames (.const n)) _ _ _
     | .putIntoGraveyard (.count (.const n)) _ _
+    | .putIntoGraveyard (.countDistinctNames (.const n)) _ _
     | .removeCounters (.count (.const n)) _ _ _
+    | .removeCounters (.countDistinctNames (.const n)) _ _ _
     | .tapObjects (.count (.const n)) _
+    | .tapObjects (.countDistinctNames (.const n)) _
     | .untapObjects (.count (.const n)) _
+    | .untapObjects (.countDistinctNames (.const n)) _
     | .returnToHand (.count (.const n)) _
-    | .unattach (.count (.const n)) _ _ => if n > 0 then n.toNat else 1
+    | .returnToHand (.countDistinctNames (.const n)) _
+    | .unattach (.count (.const n)) _ _
+    | .unattach (.countDistinctNames (.const n)) _ _ => if n > 0 then n.toNat else 1
     | _ => 1
+
+/-- Whether `pick` requires pairwise different names among chosen objects
+(e.g. Transmutation Font, CR 201.2a). -/
+def requiresDistinctNames : CostPick → Bool
+  | .custom item =>
+    match item with
+    | .sacrifice (.countDistinctNames _) _ | .discard (.countDistinctNames _) _
+    | .exile (.countDistinctNames _) _ _ _ | .putOnLibrary (.countDistinctNames _) _ _ _
+    | .putIntoGraveyard (.countDistinctNames _) _ _
+    | .removeCounters (.countDistinctNames _) _ _ _ | .tapObjects (.countDistinctNames _) _
+    | .untapObjects (.countDistinctNames _) _
+    | .returnToHand (.countDistinctNames _) _ | .unattach (.countDistinctNames _) _ _ => true
+    | _ => false
 
 /-- Whether `pick` accepts one or more matching objects (`.oneOrMore`, e.g. Loamcrafter Faun). -/
 def isOneOrMore : CostPick → Bool
@@ -272,33 +295,63 @@ def instantiateCostItemX (x : Nat) : CostItem → CostItem
   | .tapObjects (.count v) pred =>
     if v.usesChosenX then .tapObjects (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
     else .tapObjects (.count v) pred
+  | .tapObjects (.countDistinctNames v) pred =>
+    if v.usesChosenX then .tapObjects (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
+    else .tapObjects (.countDistinctNames v) pred
   | .untapObjects (.count v) pred =>
     if v.usesChosenX then .untapObjects (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
     else .untapObjects (.count v) pred
+  | .untapObjects (.countDistinctNames v) pred =>
+    if v.usesChosenX then .untapObjects (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
+    else .untapObjects (.countDistinctNames v) pred
   | .sacrifice (.count v) tgt =>
     if v.usesChosenX then .sacrifice (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .sacrifice (.count v) tgt
+  | .sacrifice (.countDistinctNames v) tgt =>
+    if v.usesChosenX then .sacrifice (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
+    else .sacrifice (.countDistinctNames v) tgt
   | .exile (.count v) zs tgt fd =>
     if v.usesChosenX then .exile (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt fd
     else .exile (.count v) zs tgt fd
+  | .exile (.countDistinctNames v) zs tgt fd =>
+    if v.usesChosenX then .exile (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt fd
+    else .exile (.countDistinctNames v) zs tgt fd
   | .discard (.count v) tgt =>
     if v.usesChosenX then .discard (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .discard (.count v) tgt
+  | .discard (.countDistinctNames v) tgt =>
+    if v.usesChosenX then .discard (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
+    else .discard (.countDistinctNames v) tgt
   | .removeCounters (.count v) ck tgt zs =>
     if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs
     else .removeCounters (.count v) ck tgt zs
+  | .removeCounters (.countDistinctNames v) ck tgt zs =>
+    if v.usesChosenX then .removeCounters (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs
+    else .removeCounters (.countDistinctNames v) ck tgt zs
   | .putIntoGraveyard (.count v) zs tgt =>
     if v.usesChosenX then .putIntoGraveyard (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt
     else .putIntoGraveyard (.count v) zs tgt
+  | .putIntoGraveyard (.countDistinctNames v) zs tgt =>
+    if v.usesChosenX then .putIntoGraveyard (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt
+    else .putIntoGraveyard (.countDistinctNames v) zs tgt
   | .returnToHand (.count v) tgt =>
     if v.usesChosenX then .returnToHand (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .returnToHand (.count v) tgt
+  | .returnToHand (.countDistinctNames v) tgt =>
+    if v.usesChosenX then .returnToHand (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
+    else .returnToHand (.countDistinctNames v) tgt
   | .putOnLibrary (.count v) zs tgt pos =>
     if v.usesChosenX then .putOnLibrary (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt pos
     else .putOnLibrary (.count v) zs tgt pos
+  | .putOnLibrary (.countDistinctNames v) zs tgt pos =>
+    if v.usesChosenX then .putOnLibrary (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt pos
+    else .putOnLibrary (.countDistinctNames v) zs tgt pos
   | .unattach (.count v) pred host =>
     if v.usesChosenX then .unattach (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred host
     else .unattach (.count v) pred host
+  | .unattach (.countDistinctNames v) pred host =>
+    if v.usesChosenX then .unattach (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred host
+    else .unattach (.countDistinctNames v) pred host
   | .blight v =>
     if v.usesChosenX then .blight (.const (v.evalConst? x |>.getD (Int.ofNat x)))
     else .blight v
@@ -314,18 +367,28 @@ def costPickOfItem? : CostItem → Option CostPick
     none -- handled by `costPicksWithSacrificeOther`
   | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ =>
     none -- Zemo boast handled separately
-  | .sacrifice (.count .chosenX) _ | .discard (.count .chosenX) _
-  | .exile (.count .chosenX) _ _ _ | .removeCounters (.count .chosenX) _ _ _
-  | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _ | .returnToHand (.count .chosenX) _
-  | .putOnLibrary (.count .chosenX) _ _ _ | .putIntoGraveyard (.count .chosenX) _ _
-  | .unattach (.count .chosenX) _ _
+  | .sacrifice (.count .chosenX) _ | .sacrifice (.countDistinctNames .chosenX) _
+  | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
+  | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
+  | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _
+  | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _
+  | .untapObjects (.count .chosenX) _ | .untapObjects (.countDistinctNames .chosenX) _
+  | .returnToHand (.count .chosenX) _ | .returnToHand (.countDistinctNames .chosenX) _
+  | .putOnLibrary (.count .chosenX) _ _ _ | .putOnLibrary (.countDistinctNames .chosenX) _ _ _
+  | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
+  | .unattach (.count .chosenX) _ _ | .unattach (.countDistinctNames .chosenX) _ _
   | .blight .chosenX =>
     none
-  | .sacrifice (.count (.const 0)) _ | .discard (.count (.const 0)) _
-  | .exile (.count (.const 0)) _ _ _ | .removeCounters (.count (.const 0)) _ _ _
-  | .tapObjects (.count (.const 0)) _ | .untapObjects (.count (.const 0)) _ | .returnToHand (.count (.const 0)) _
-  | .putOnLibrary (.count (.const 0)) _ _ _ | .putIntoGraveyard (.count (.const 0)) _ _
-  | .unattach (.count (.const 0)) _ _
+  | .sacrifice (.count (.const 0)) _ | .sacrifice (.countDistinctNames (.const 0)) _
+  | .discard (.count (.const 0)) _ | .discard (.countDistinctNames (.const 0)) _
+  | .exile (.count (.const 0)) _ _ _ | .exile (.countDistinctNames (.const 0)) _ _ _
+  | .removeCounters (.count (.const 0)) _ _ _ | .removeCounters (.countDistinctNames (.const 0)) _ _ _
+  | .tapObjects (.count (.const 0)) _ | .tapObjects (.countDistinctNames (.const 0)) _
+  | .untapObjects (.count (.const 0)) _ | .untapObjects (.countDistinctNames (.const 0)) _
+  | .returnToHand (.count (.const 0)) _ | .returnToHand (.countDistinctNames (.const 0)) _
+  | .putOnLibrary (.count (.const 0)) _ _ _ | .putOnLibrary (.countDistinctNames (.const 0)) _ _ _
+  | .putIntoGraveyard (.count (.const 0)) _ _ | .putIntoGraveyard (.countDistinctNames (.const 0)) _ _
+  | .unattach (.count (.const 0)) _ _ | .unattach (.countDistinctNames (.const 0)) _ _
   | .blight (.const 0) =>
     none
   | item@(.sacrifice _ (.filter _))
@@ -335,11 +398,15 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.putOnLibrary _ _ (.filter _) _)
   | item@(.putIntoGraveyard _ _ (.filter _))
   | item@(.removeCounters (.count _) _ (.filter _) _)
+  | item@(.removeCounters (.countDistinctNames _) _ (.filter _) _)
   | item@(.removeCounters (.count _) none .self _)
   | item@(.tapObjects (.count _) _)
+  | item@(.tapObjects (.countDistinctNames _) _)
   | item@(.untapObjects (.count _) _)
+  | item@(.untapObjects (.countDistinctNames _) _)
   | item@(.returnToHand _ (.filter _))
   | item@(.unattach (.count _) _ _)
+  | item@(.unattach (.countDistinctNames _) _ _)
   | item@(.blight _)
   | item@(.forage)
   | item@(.or _) =>

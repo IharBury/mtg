@@ -79,7 +79,9 @@ Thunder Junction (OTJ) live in `Mtg.Engine.Catalog.OutlawsOfThunderJunction`.
 Cards from Outlaws of Thunder Junction Breaking News (OTP) live in
 `Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews`. Cards from Outlaws
 of Thunder Junction Commander (OTC) live in
-`Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander`.
+`Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander`. Cards from Outlaws of
+Thunder Junction: The Big Score (BIG) live in
+`Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

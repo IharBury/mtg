@@ -343,7 +343,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "that creature isn't attacking" || l == "that creature wasn't attacking" then
     let subj := (opts.parseObj? "that creature").orElse (fun _ => opts.lastSubject?) |>.getD .triggerSubject
     return some (.not (.exists (.filter subj (.combatRole .attacking))))
-  if l == "it isn't a token" || l == "they're not a token" then
+  if l == "it isn't a token" || l == "it's not a token" || l == "it is not a token" || l == "they're not a token" then
     let subj := opts.lastSubject?.getD (if opts.isSelfTrigger then .this else .triggerSubject)
     return some (.not (.exists (.filter subj .isToken)))
   if l == "it isn't a creature" || l == "the token isn't a creature" then
