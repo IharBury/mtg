@@ -112,7 +112,7 @@ legality & pool selection, and zone/attachment reducer semantics (`Game/TriggerM
     (`(g.controllerOf att).getD ctx.controller`, CR 301.5c) via `Pending.chooseObjects` +
     `.onObjectsChoice (.attachObjectToChosen att.id)` when multiple legal hosts exist and the
     chooser is still in the game (and skips the prompt when departed, reflecting the documented
-    CR 800.4g gap); and `stepInterpCont` on `.attachObjectToChosen` calls `attachSourceTo` when
+    CR 800.4g gap); and `stepInterpCont` on `.attachObjectToChosen` calls `attachSourceToWithExpiry` when
     both chosen host and Equipment remain phased-in on the battlefield.
   - `applyPermanentAttachEvent` on `PermanentEvent.attached`: updates `attachedTo := some host`,
     clears `attachedToPlayer := none`, increments `timestamp := g.timestamp + 1` (CR 613.7e),
@@ -215,10 +215,12 @@ theorem patternCouldMatchMask_forMirrodin (m : BatchEventMask) :
 private def maskAddZoneSpecFm (m : BatchEventMask) : ZoneEvent → BatchEventMask
   | .created obj _ =>
     if obj.zone == .battlefield && !obj.phasedOut then
-      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
+      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true,
+               hasAttach := m.hasAttach || obj.attachedTo.isSome }
     else m
-  | .moved before _ fromZ toZ verb _ _ _ _ =>
+  | .moved before after fromZ toZ verb _ _ _ _ =>
     let isEnter := fromZ != .battlefield && toZ == .battlefield
+    let isAttach := isEnter && !after.phasedOut && after.attachedTo.isSome
     let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
     let isSac := isLeave && verb == .sacrifice
     let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
@@ -229,6 +231,7 @@ private def maskAddZoneSpecFm (m : BatchEventMask) : ZoneEvent → BatchEventMas
       hasZoneMove := true
       hasZoneEnter := m.hasZoneEnter || isEnter
       hasZoneLeave := m.hasZoneLeave || isLeave
+      hasAttach := m.hasAttach || isAttach
       hasSacrifice := m.hasSacrifice || isSac
       hasDraw := m.hasDraw || isDraw
       hasDiscard := m.hasDiscard || isDisc
@@ -250,7 +253,9 @@ private def maskAddPermanentSpecFm (m : BatchEventMask) : PermanentEvent → Bat
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
-  | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
+  | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
+  | .attached _ _ none => { m with hasAttach := true }
+  | .becamePlotted .. => { m with hasPlotted := true }
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
@@ -341,10 +346,7 @@ def isZoneEnterRulesEventFm : RulesEvent → Prop
 private theorem maskAddPermanentSpecFm_preserves_hasZoneEnter (m : BatchEventMask)
     (p : PermanentEvent) : (maskAddPermanentSpecFm m p).hasZoneEnter = m.hasZoneEnter := by
   cases p with
-  | attached _ _ prev =>
-    cases prev with
-    | none => rfl
-    | some _ => dsimp only [maskAddPermanentSpecFm]; split <;> rfl
+  | attached _ _ prev => cases prev <;> rfl
   | _ => rfl
 
 private theorem maskAddPlayerSpecFm_preserves_hasZoneEnter (m : BatchEventMask)
@@ -2208,7 +2210,7 @@ theorem execPermanent_forMirrodin_attach_noLegalHosts_noop (g : Game) (ctx : Int
 /-- CR 702.163a / CR 301.5c / CR 701.3a: In For Mirrodin! Step 2, when exactly one created token
 passes `Game.canAttachSourceTo att ·` (`legalHosts = #[soleHost]`—covering both the normal single
 Rebel token and replacement effects like an extra noncreature Food token filtered out by
-`canAttachSourceTo`), `execPermanent` attaches immediately via `g.attachSourceTo att soleHost` with
+`canAttachSourceTo`), `execPermanent` attaches immediately via `g.attachSourceToWithExpiry att soleHost` with
 zero prompt and zero continuations. -/
 theorem execPermanent_forMirrodin_attach_soleLegalHost (g : Game) (ctx : InterpCtx)
     (h0 att soleHost : GameObject)
@@ -2216,7 +2218,7 @@ theorem execPermanent_forMirrodin_attach_soleLegalHost (g : Game) (ctx : InterpC
     (hAtt : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield))[0]? = some att)
     (hSole : ((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)).filter (g.canAttachSourceTo att ·) = #[soleHost]) :
     execPermanent g ctx (.attach .this (.stepObjects ⟨0⟩) true) =
-      (g.attachSourceTo att soleHost, none, #[]) := by
+      (g.attachSourceToWithExpiry att soleHost, none, #[]) := by
   rw [execPermanent_attach_this_stepObjects_pool]
   simp [hHost, hAtt, hSole]
 
@@ -2288,7 +2290,7 @@ theorem execPermanent_forMirrodin_attach_multiLegalHosts_departed_noop (g : Game
   rfl
 
 /-- CR 702.163a / CR 301.5c / CR 701.3a: Resuming `.onObjectsChoice (.attachObjectToChosen attId)`
-with a chosen host ID `hostId` attaches `liveAtt` to `liveHost` via `g.attachSourceTo` when both
+with a chosen host ID `hostId` attaches `liveAtt` to `liveHost` via `g.attachSourceToWithExpiry` when both
 objects remain phased in on the battlefield. -/
 theorem stepInterpCont_forMirrodin_attachObjectToChosen_live (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
@@ -2299,7 +2301,7 @@ theorem stepInterpCont_forMirrodin_attachObjectToChosen_live (g : Game) (ctx : I
     (hHostBf : liveHost.isOnBattlefield = true) :
     stepInterpCont g ctx queue pc stack
         (.onObjectsChoice (.attachObjectToChosen attId) (some (#[hostId] ++ extraIds))) =
-      (g.attachSourceTo liveAtt liveHost, { ctx, queue, pc, stack }) := by
+      (g.attachSourceToWithExpiry liveAtt liveHost, { ctx, queue, pc, stack }) := by
   rw [stepInterpCont_onObjectsChoice_attachObjectToChosen]
   have h0 : (#[hostId] ++ extraIds)[0]? = some hostId := by
     simp [Array.getElem?_append]
