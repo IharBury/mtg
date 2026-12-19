@@ -271,8 +271,10 @@ inductive Action where
   /-- Pay `{2}` and exile this card with Foretell from hand face down as a special action (CR 702.143a / 116.2h). -/
   | foretell (id : ObjectId)
   /-- Pay the plot cost and exile this card face up as a plotted card at sorcery speed (CR 702.170a / 116.2k).
-  Set `useLibraryPlotCost := true` when plotting from top of library using a mana-cost plot grant (e.g. Fblthp). -/
-  | plot (id : ObjectId) (useLibraryPlotCost : Bool := false)
+  When `useLibraryPlotCost := none` (default), automatically selects the sole payable plot cost or
+  prompts via `OptionChoiceKind.plotCost` when multiple distinct plot costs are payable (Fblthp ruling 10618).
+  Pass `some false` / `some true` to explicitly select the printed or library-granted plot cost. -/
+  | plot (id : ObjectId) (useLibraryPlotCost : Option Bool := none)
   /-- Pay `{3}` at sorcery speed to put your revealed companion from outside the game into hand (CR 702.139a / 116.2g). -/
   | companionToHand
   /-- Promise a gift to this opponent, or `none` to decline. -/

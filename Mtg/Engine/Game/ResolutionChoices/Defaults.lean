@@ -434,6 +434,18 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
+  | .plotCost _ options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let best := (List.finRange options.size).foldl (fun best i =>
+        let ci := options[i.val]'i.isLt
+        let cb := options[best.val]'best.isLt
+        if ci.1.manaValue < cb.1.manaValue || (ci.1.manaValue == cb.1.manaValue && ci.2 < cb.2) then i
+        else best) zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
   | .emergeCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then

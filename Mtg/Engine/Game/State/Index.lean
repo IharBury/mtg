@@ -153,7 +153,7 @@ def isPlayFromExilePermEvent (e : GameEvent) : Bool :=
 
 def isFlashbackPermEvent (e : GameEvent) : Bool :=
   match e.change with
-  | .rules (.continuousEffect (.created _ (.permission _ (.flashback _) _))) => true
+  | .rules (.continuousEffect (.created _ (.permission _ (.flashback _ _) _))) => true
   | _ => false
 
 def isHarmonizePermEvent (e : GameEvent) : Bool :=
@@ -414,7 +414,7 @@ theorem rebuildObjects_objCount (ix : StateIndex) (objs : Array GameObject) :
   | .rules (.continuousEffect (.created _ (.permission _ perm _))) =>
     match perm with
     | .playFromExile .. => { ix with hasPlayFromExilePerm := true }
-    | .flashback _ => { ix with hasFlashbackPerm := true }
+    | .flashback _ _ => { ix with hasFlashbackPerm := true }
     | .harmonize _ => { ix with hasHarmonizePerm := true }
     | _ => ix
   | _ => ix

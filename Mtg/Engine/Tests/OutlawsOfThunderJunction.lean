@@ -121,6 +121,103 @@ private def testAuraOtjT : CardDef :=
   (g2.player ⟨0⟩).life == life0 + 2 &&
     (g2.object! bear.id).status.counterCount .plusOnePlusOne == 1
 
+/-! ### Archmage's Newt — Unsaddled Mana-Cost Flashback vs. Saddled `{0}` Flashback (CR 702.34a / 118.6) -/
+
+#guard
+  -- 1) Unsaddled Archmage's Newt deals combat damage to player -> targets Shock in graveyard.
+  -- Flashback cost equals Shock's mana cost ({R}): empty-pool cast reverses, {R} cast resolves & exiles Shock.
+  let g0 := readyBfOtjT (addPermanent otjTestMain archmagesNewt ⟨0⟩ ⟨0⟩)
+  let g0 := addToGraveyard g0 shock ⟨0⟩
+  let newt := namedPermanent g0 "Archmage's Newt"
+  let gyShockId := (g0.player ⟨0⟩).graveyard.back!
+  let gAtk := skipToPending g0 .declareAttackers 40
+  let g1 := mustApply gAtk ⟨0⟩ (.declareAttackers #[newt.id] (defender := some ⟨1⟩))
+  let g2 := mustApply (skipToPending g1 .declareBlockers 20) ⟨1⟩ (.declareBlockers #[])
+  -- Advance into combatDamage where Newt's trigger needs target Shock in graveyard
+  let gTrig := skipToPending g2 (.chooseTargets ⟨0⟩) 20
+  let g3 := Idle.settle (mustApply gTrig ⟨0⟩ (.target (.card gyShockId))) 40
+  let lifeBefore := (g3.player ⟨1⟩).life
+  -- With empty mana pool, attempting to cast Shock via unsaddled flashback {R} reverses!
+  let gEmptyCast := mustApply (mustApply g3 ⟨0⟩ (.cast gyShockId)) ⟨0⟩ (.target (.player ⟨1⟩))
+  let gEmptyPay := match gEmptyCast.apply ⟨0⟩ .pay with | .ok g' => g' | .error _ => gEmptyCast
+  let emptyReversed := gEmptyPay.stack.isEmpty && (gEmptyPay.player ⟨0⟩).graveyard.contains gyShockId &&
+    (gEmptyPay.player ⟨1⟩).life == lifeBefore
+  -- With {R}, casting Shock for flashback {R} resolves (2 damage) and exiles Shock!
+  let gWithR := withRedMana g3 ⟨0⟩ 1
+  let gPaid := Idle.settle (mustApply (mustApply (mustApply gWithR ⟨0⟩ (.cast gyShockId)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let paidOk := (gPaid.player ⟨1⟩).life == lifeBefore - 2 &&
+    !(gPaid.player ⟨0⟩).graveyard.contains gyShockId &&
+    gPaid.objects.any (fun o => o.zone == .exile && gPaid.name o == "Shock")
+  emptyReversed && paidOk
+
+#guard
+  -- 2) Saddled Archmage's Newt deals combat damage to player -> targets Shock in graveyard.
+  -- Shock gains flashback {0} until end of turn: casting Shock with an EMPTY mana pool succeeds,
+  -- deals 2 damage to opponent, and exiles Shock (CR 702.34a)!
+  let g0 := readyBfOtjT (addPermanent (addPermanent otjTestMain archmagesNewt ⟨0⟩ ⟨0⟩) longhornSharpshooter ⟨0⟩ ⟨0⟩)
+  let g0 := addToGraveyard g0 shock ⟨0⟩
+  let newt := namedPermanent g0 "Archmage's Newt"
+  let rider := namedPermanent g0 "Longhorn Sharpshooter"
+  let gyShockId := (g0.player ⟨0⟩).graveyard.back!
+  -- Saddle 3 by tapping Longhorn Sharpshooter (power 3)
+  let gSaddled := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate newt.id 0)) ⟨0⟩ (.choosePermanents #[rider.id])) 40
+  let gAtk := skipToPending gSaddled .declareAttackers 40
+  let g1 := mustApply gAtk ⟨0⟩ (.declareAttackers #[newt.id] (defender := some ⟨1⟩))
+  let g2 := mustApply (skipToPending g1 .declareBlockers 20) ⟨1⟩ (.declareBlockers #[])
+  let gTrig := skipToPending g2 (.chooseTargets ⟨0⟩) 20
+  let g3 := Idle.settle (mustApply gTrig ⟨0⟩ (.target (.card gyShockId))) 40
+  let lifeBefore := (g3.player ⟨1⟩).life
+  -- Empty mana pool: Shock's saddled flashback cost is {0} (no `.pay` needed / pool empty)!
+  let gCast0 := mustApply (mustApply g3 ⟨0⟩ (.cast gyShockId)) ⟨0⟩ (.target (.player ⟨1⟩))
+  let gCastDone := Idle.settle (if gCast0.pending != .none then mustApply gCast0 ⟨0⟩ .pay else gCast0) 40
+  (g3.player ⟨0⟩).manaPool.isEmpty &&
+    (gCastDone.player ⟨1⟩).life == lifeBefore - 2 &&
+    !(gCastDone.player ⟨0⟩).graveyard.contains gyShockId &&
+    gCastDone.objects.any (fun o => o.zone == .exile && gCastDone.name o == "Shock")
+
+#guard
+  -- 3) Saddled Archmage's Newt also grants payable flashback {0} to a no-mana-cost sorcery (CR 118.6 / 702.34a),
+  -- and offers a dual flashback-cost choice when the card already has a printed flashback cost!
+  let noCostSorcery : CardDef := {
+    name := "Zero Cost OTJ Test"
+    types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 3 }
+  }
+  let printedFbInstant : CardDef := {
+    name := "Printed FB OTJ Test"
+    manaCost := ManaCost.ofColor .red
+    types := #[.instant]
+    keywords := #[.flashback (CostSpec.ofMana (ManaCost.ofGenericAndColor 2 .red))]
+    spellAbility := some { effect := Effect.gainLife 2 }
+  }
+  -- No-mana-cost sorcery: unsaddled `.flashbackUntilEot none` is unpayable (CR 118.6),
+  -- while saddled `.flashbackUntilEot (some {0})` IS playable and exiles on resolve!
+  let gUnsad := addToGraveyard otjTestMain noCostSorcery ⟨0⟩
+  let ncId := (gUnsad.player ⟨0⟩).graveyard.back!
+  let gUnsad := gUnsad.createEffect (.flashbackUntilEot ncId none)
+  let unsadUnpayable := !gUnsad.mayPlay ⟨0⟩ (gUnsad.object! ncId)
+  let gSad := addToGraveyard otjTestMain noCostSorcery ⟨0⟩
+  let ncId2 := (gSad.player ⟨0⟩).graveyard.back!
+  let gSad := gSad.createEffect (.flashbackUntilEot ncId2 (some (CostSpec.ofMana ManaCost.zero)))
+  let life0 := (gSad.player ⟨0⟩).life
+  let gSadCast := Idle.settle (mustApply gSad ⟨0⟩ (.cast ncId2)) 40
+  let sadNoCostOk := (gSadCast.player ⟨0⟩).life == life0 + 3 &&
+    gSadCast.objects.any (fun o => o.zone == .exile && gSadCast.name o == "Zero Cost OTJ Test")
+  -- Card with printed flashback {2}{R} + saddled flashback {0} -> prompts choice, mode 1 pays {0} and exiles!
+  let gDual := addToGraveyard otjTestMain printedFbInstant ⟨0⟩
+  let dualId := (gDual.player ⟨0⟩).graveyard.back!
+  let gDual := gDual.createEffect (.flashbackUntilEot dualId (some (CostSpec.ofMana ManaCost.zero)))
+  let lifeD0 := (gDual.player ⟨0⟩).life
+  let gDualPrompt := mustApply gDual ⟨0⟩ (.cast dualId)
+  let dualPromptOk := match gDualPrompt.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.flashbackCost opts)) =>
+      opts == #[CostSpec.ofMana (ManaCost.ofGenericAndColor 2 .red), CostSpec.ofMana ManaCost.zero]
+    | _ => false
+  let gDualDone := Idle.settle (mustApply gDualPrompt ⟨0⟩ (.chooseMode 1)) 40
+  let dualCastOk := (gDualDone.player ⟨0⟩).life == lifeD0 + 2 &&
+    gDualDone.objects.any (fun o => o.zone == .exile && gDualDone.name o == "Printed FB OTJ Test")
+  unsadUnpayable && sadNoCostOk && dualPromptOk && dualCastOk
+
 /-! ### Agent.choose cleanly casts OTJ spells -/
 
 #guard

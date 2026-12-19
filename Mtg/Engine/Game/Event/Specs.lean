@@ -779,7 +779,7 @@ deriving Inhabited, BEq
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
 inductive PlayPermissionSpec where
   | playFromExile (object : ObjectId) (perm : PlayPermission)
-  | flashback (object : ObjectId)
+  | flashback (object : ObjectId) (cost? : Option CostSpec := none)
   | harmonize (object : ObjectId)
   | colorlessGrant (object : ObjectId) (card : ObjectId)
 deriving Inhabited, BEq
@@ -933,9 +933,11 @@ namespace ContinuousEffectSpec
 @[inline] def colorlessGrantUntilCast (object : ObjectId) (card : ObjectId) : ContinuousEffectSpec :=
   .permission none (.colorlessGrant object card) .indefinite
 
-/-- `object` gains flashback until end of turn (CR 611.2). -/
-@[inline] def flashbackUntilEot (object : ObjectId) : ContinuousEffectSpec :=
-  .permission none (.flashback object) .untilEndOfTurn
+/-- `object` gains flashback until end of turn (CR 611.2 / 702.34a). When `cost? = none`,
+the flashback cost equals its mana cost; when `cost? = some cs` (e.g. Archmage's Newt saddled
+flashback `{0}`), `cs` is the granted flashback cost. -/
+@[inline] def flashbackUntilEot (object : ObjectId) (cost? : Option CostSpec := none) : ContinuousEffectSpec :=
+  .permission none (.flashback object cost?) .untilEndOfTurn
 
 /-- `object` gains harmonize until end of turn (CR 611.2 / 702.180a, e.g. Songcrafter Mage). -/
 @[inline] def harmonizeUntilEot (object : ObjectId) : ContinuousEffectSpec :=

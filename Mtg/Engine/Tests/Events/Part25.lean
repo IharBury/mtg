@@ -3631,8 +3631,8 @@ private def copyLifeSpell : CardDef := {
     !(gMvExDone.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
     (gMv3ExDone.activeEffects.any fun (_, s) => match s with | .permission _ (.playFromExile _ _) _ => true | _ => false) &&
     gCopyFbDone.objects.any (·.zone == .exile) &&
-    !(gCopyFbDone.activeEffects.any fun (_, s) => match s with | .permission _ (.flashback _) _ => true | _ => false) &&
-    (gCardFbDone.activeEffects.any fun (_, s) => match s with | .permission _ (.flashback _) _ => true | _ => false) &&
+    !(gCopyFbDone.activeEffects.any fun (_, s) => match s with | .permission _ (.flashback _ _) _ => true | _ => false) &&
+    (gCardFbDone.activeEffects.any fun (_, s) => match s with | .permission _ (.flashback _ _) _ => true | _ => false) &&
     gWidowPayLife.activeEffects.any (fun (_, s) => match s with | .permission _ (.playFromExile _ pm) _ => pm.payLifeEqualManaValue && pm.anyMana | _ => false) &&
     gWidowCond.activeEffects.any (fun (_, s) => match s with | .permission _ (.playFromExile _ pm) _ => pm.requireSubtype == some .goblin && pm.anyMana | _ => false)
   mustHold "4e_grantAndWidow" grantAndWidowOk &&

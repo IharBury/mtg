@@ -482,38 +482,44 @@ def foretellCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
 /-- Pay a card's plot cost and exile it face up as a plotted card at sorcery speed as a
 special action (CR 702.170a / 116.2k). Does not use the stack. Supports plotting from hand
 (with `CostTargetSpec.plotFromHand` discounts such as Doc Aurlock) and from the top of the
-library when permitted (e.g. Fblthp, Lost on the Range). -/
+library when permitted (e.g. Fblthp, Lost on the Range). When `useLibraryPlotCost? = none`
+and multiple distinct plot costs are payable (Fblthp ruling 10618), prompts via
+`OptionChoiceKind.plotCost`; when exactly one cost is payable, pays it directly. -/
 def plotCard (g : Game) (p : PlayerId) (id : ObjectId)
-    (useLibraryPlotCost : Bool := false) : Except String Game := do
+    (useLibraryPlotCost? : Option Bool := none) : Except String Game := do
   if !g.asSorcery? p then
     throw "You can only plot a card any time you could cast a sorcery (CR 702.170a)"
   let some o := g.findObject? id | throw "no such object"
   let bc := g.baseCard o
-  let some (manaCost, lifeCost) := g.plotActionCost? p o useLibraryPlotCost
-    | throw s!"{bc.name} cannot be plotted from its current zone (CR 702.170a)"
   let some pl := g.findPlayer? p | throw "no such player"
-  if lifeCost > 0 && !g.canPayLife p lifeCost then
-    throw s!"{pl.name} cannot pay {lifeCost} life to plot {bc.name}"
-  let cause := EventCause.specialAction .plot p
-  let mut g := g
-  if manaCost.includesManaPayment then
-    let spend := g.withSpendAsAnyColor p {}
-    let some (_, spentUnits) := pl.manaPool.payUnits? manaCost spend
-      | throw s!"{pl.name} cannot pay {manaCost} to plot {bc.name}; add mana first"
-    g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
-      (forObject := some id) (cause := some cause))
-  if lifeCost > 0 then
-    g ← g.payLifeCost p lifeCost (forObject := some id) (cause := some cause)
-  let g'' := g.withBatch (some cause) fun g =>
-    let (g', newId) := g.move id .exile none
-      (verb := some .exile) (actor := some p) (faceDown? := some false) (cause := some cause)
-    match g'.findObject? newId with
-    | some newObj =>
-      g'.record (GameEvent.becamePlotted g.turnNumber (g'.snapshot newObj)
-        (actor := some p) (cause := cause))
-    | none => g'
-  return (g''.change (.consecutivePasses 0)).logMsg
-    s!"{pl.name} plots {bc.name} (CR 702.170a)"
+  match useLibraryPlotCost? with
+  | some useLib =>
+    let some (manaCost, lifeCost) := g.plotActionCost? p o useLib
+      | throw s!"{bc.name} cannot be plotted from its current zone (CR 702.170a)"
+    g.completePlotCard p id manaCost lifeCost
+  | none =>
+    let allCosts := g.plotActionCosts p o
+    if h0 : allCosts.isEmpty then
+      throw s!"{bc.name} cannot be plotted from its current zone (CR 702.170a)"
+    else if h1 : allCosts.size == 1 then
+      let c := allCosts[0]'(by simp only [beq_iff_eq] at h1; omega)
+      g.completePlotCard p id c.1 c.2
+    else
+      let spend := g.withSpendAsAnyColor p {}
+      let payable := allCosts.filter fun (mc, lc) =>
+        (lc == 0 || g.canPayLife p lc) &&
+          (!mc.includesManaPayment || (pl.manaPool.payUnits? mc spend).isSome)
+      if payable.isEmpty then
+        let first := allCosts[0]'(by
+          have hne : allCosts.size ≠ 0 := by intro hs; exact h0 (Array.isEmpty_iff_size_eq_zero.mpr hs)
+          omega)
+        throw s!"{pl.name} cannot pay {first.1} to plot {bc.name}; add mana first"
+      else if hp1 : payable.size == 1 then
+        let c := payable[0]'(by simp only [beq_iff_eq] at hp1; omega)
+        g.completePlotCard p id c.1 c.2
+      else
+        return (g.change (.pending (.resolutionChoice p (.chooseOption (.plotCost id payable))))).logMsg
+          s!"{pl.name} must choose a plot cost for {bc.name} (CR 702.170a)"
 
 /-- Pay `{3}` at sorcery speed to put `p`'s revealed companion from outside the game into `p`'s
 hand as a special action (CR 702.139a / 116.2g). Does not use the stack; once per game. -/

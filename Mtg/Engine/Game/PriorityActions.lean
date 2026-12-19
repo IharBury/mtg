@@ -1412,13 +1412,10 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               let spend := g.withSpendAsAnyColor p {}
               let libTop := match pl?.bind (·.library.back?) |>.bind g.findObject? with | some t => #[t] | none => #[]
               (handObjs ++ libTop).any fun o =>
-                [false, true].any fun useLib =>
-                  match g.plotActionCost? p o useLib with
-                  | some (mc, lifeCost) =>
-                    (lifeCost == 0 || g.canPayLife p lifeCost) &&
-                      (!mc.includesManaPayment ||
-                        g.canPayFromSources pool mc (g.manaSources p).toList (spend := spend))
-                  | none => false
+                (g.plotActionCosts p o).any fun (mc, lifeCost) =>
+                  (lifeCost == 0 || g.canPayLife p lifeCost) &&
+                    (!mc.includesManaPayment ||
+                      g.canPayFromSources pool mc (g.manaSources p).toList (spend := spend))
           let canCompanion : Bool :=
             g.asSorcery? p &&
               pl?.any (fun pl =>

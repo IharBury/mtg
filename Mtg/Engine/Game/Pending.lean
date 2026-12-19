@@ -792,6 +792,9 @@ inductive OptionChoiceKind where
   | surgeCost (options : Array CostSpec)
   /-- CR 702.76a / 601.2b: choose which prowl cost to pay when a card has multiple prowl costs. -/
   | prowlCost (options : Array CostSpec)
+  /-- CR 702.170a / 116.2k (Fblthp ruling 10618): choose which plot cost to pay when plotting
+  `cardId` offers multiple distinct plot costs (e.g. printed plot cost vs. Fblthp's mana-cost plot). -/
+  | plotCost (cardId : ObjectId) (options : Array (ManaCost × Nat))
   /-- CR 601.2b / 118.9a: choose which graveyard permission/cost to apply when multiple permissions overlap. -/
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/

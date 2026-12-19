@@ -739,7 +739,7 @@ permission/rule). `none` for effects on players or the whole game. -/
 def effectObject? : ContinuousEffectSpec → Option ObjectId
   | .layered (.objects #[id]) _ _ => some id
   | .permission _ (.playFromExile id _) _
-  | .permission _ (.flashback id) _
+  | .permission _ (.flashback id _) _
   | .permission _ (.harmonize id) _
   | .permission _ (.colorlessGrant id _) _ => some id
   | .gameRule (.cantUntap id _) _

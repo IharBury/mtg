@@ -964,7 +964,7 @@ namespace Game
   let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.flashback]))
   let g :=
     if prop.hadFlashbackPerm then
-      g.createEffect (.flashbackUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
+      g.createEffect (.flashbackUntilEot prop.spellId (some cs)) (cause := some (.gameRule .spellCast))
     else g
   let spell' := (g.findObject? prop.spellId).getD spell
   let fbBehold? := cs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
@@ -1785,6 +1785,15 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionSurgeCost g p options answer
   | .prowlCost options =>
     answerChooseOptionProwlCost g p options answer
+  | .plotCost cardId options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose a plot cost (CR 702.170a)"
+      | some (mc, lc) => (g.change (.pending .none)).completePlotCard p cardId mc lc
+    | .decline =>
+      .ok ((g.change (.pending .none)).logMsg s!"{g.playerName p} declines to plot")
+    | _ => .error "Choose a plot cost (mode) or decline"
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>

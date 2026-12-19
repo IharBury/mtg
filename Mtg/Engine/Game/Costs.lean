@@ -82,7 +82,7 @@ def playCostStart (g : Game) (card : GameObject) (face : CardDef)
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   if flashback.getD (inGy || GameEvent.castWithFlashback g.events card.id) then
     let kwFace := { face with keywords := g.currentKeywords card }
-    kwFace.flashback.getD face.manaCost
+    (kwFace.flashback.orElse fun _ => (g.grantedFlashbackCosts card face)[0]?.map (·.mana)).getD face.manaCost
   else if harmonize.getD (flashback.isNone && (inGy || GameEvent.castWithHarmonize g.events card.id)) then
     let kwFace := { face with keywords := g.currentKeywords card }
     kwFace.harmonize.getD face.manaCost
@@ -104,10 +104,10 @@ def playableFlashbackCosts (g : Game) (card : GameObject) (face : CardDef)
   for cs in g.staticGrantedFlashbackCosts card.owner card face do
     if !cs.items.isEmpty && !out.contains cs then
       out := out.push cs
-  if hadFlashbackPerm && !face.manaCost.symbols.isEmpty then
-    let permCs := CostSpec.ofMana face.manaCost
-    if !out.contains permCs then
-      out := out.push permCs
+  if hadFlashbackPerm then
+    for permCs in g.grantedFlashbackCosts card face do
+      if !out.contains permCs then
+        out := out.push permCs
   return out
 
 /-- All playable harmonize costs on `card` (`face`) when cast via Harmonize (CR 702.180a),
@@ -334,7 +334,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
       (kwFlashback?.isSome || g.hasFlashbackPermission card)
   let hasPlayableFb :=
     kwFlashback?.any (fun mc => !mc.symbols.isEmpty) ||
-      (g.hasFlashbackPermission card && !face.manaCost.symbols.isEmpty)
+      !(g.grantedFlashbackCosts card face).isEmpty
   if attemptingFlashback && !hasPlayableFb then
     ManaCost.empty
   else
@@ -538,6 +538,44 @@ def topOfLibraryHasGrantedPlot (g : Game) (p : PlayerId) (o : GameObject) : Bool
               EvalExpr.matchesPlayerFilter g env who p &&
                 cond?.all (EvalExpr.evalCondition g env)
             | _ => false
+
+/-- All distinct effective `(manaCost, payLife)` costs available to `p` for plotting `o`
+from its current zone (CR 702.170a / 116.2k / Fblthp ruling 10618 / Doc Aurlock).
+When plotting the top card of `p`'s library under *Fblthp, Lost on the Range* and that card
+already has a distinct printed plot cost, returns both the printed plot cost(s) and
+Fblthp's mana-cost plot (deduplicated). -/
+def plotActionCosts (g : Game) (p : PlayerId) (o : GameObject) : Array (ManaCost × Nat) := Id.run do
+  let bc := g.baseCard o
+  let printedPlots : Array CostSpec :=
+    (g.currentKeywords o).filterMap (fun | .plot cs => some cs | _ => none)
+  let fromHand := o.zone == .hand p && isDiscardableCard o
+  let fromTopLib :=
+    o.zone == .library p && (g.findPlayer? p).bind (·.library.back?) == some o.id &&
+      g.mayPlotFromZone p o .library
+  let mut rawCosts : Array CostSpec := #[]
+  if fromHand then
+    for cs in printedPlots do
+      if !rawCosts.contains cs then rawCosts := rawCosts.push cs
+  else if fromTopLib then
+    for cs in printedPlots do
+      if !rawCosts.contains cs then rawCosts := rawCosts.push cs
+    if g.topOfLibraryHasGrantedPlot p o && !bc.manaCost.symbols.isEmpty then
+      let libCs := CostSpec.ofMana bc.manaCost
+      if !rawCosts.contains libCs then rawCosts := rawCosts.push libCs
+  let mut out : Array (ManaCost × Nat) := #[]
+  for cs in rawCosts do
+    let rawMana := cs.mana
+    let eff : ManaCost × Nat :=
+      if fromHand then
+        let (inc, red, mreds) := g.plotFromHandCostMods p
+        let increased := if inc > 0 then rawMana.addGeneric inc else rawMana
+        let afterMana := mreds.foldl (fun acc r => acc.reduceByCost r) increased
+        (ManaCost.afterReduction rawMana (afterMana.reduceGeneric red), cs.payLife)
+      else
+        (rawMana, cs.payLife)
+    if !out.contains eff then
+      out := out.push eff
+  return out
 
 /-- Effective `(manaCost, payLife)` to plot card `o` as `p` (CR 702.170a / 116.2k / Fblthp / Doc Aurlock),
 or `none` if `o` cannot be plotted from its current zone. -/

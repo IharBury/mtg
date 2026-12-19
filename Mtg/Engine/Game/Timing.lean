@@ -1917,10 +1917,9 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       !(g.staticGrantedFlashbackCosts p o bc).isEmpty ||
       bc.adventure.any (fun adv => !(g.staticGrantedFlashbackCosts p o adv.toCardDef).isEmpty) ||
       bc.omenFace.any (fun om => !(g.staticGrantedFlashbackCosts p o om.toCardDef).isEmpty) ||
-      (g.flashbackUntilEot o &&
-        (!bc.manaCost.symbols.isEmpty ||
-          bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty) ||
-          bc.omenFace.any (fun om => !om.manaCost.symbols.isEmpty)))
+      !(g.grantedFlashbackCosts o bc).isEmpty ||
+        bc.adventure.any (fun adv => !(g.grantedFlashbackCosts o adv.toCardDef).isEmpty) ||
+        bc.omenFace.any (fun om => !(g.grantedFlashbackCosts o om.toCardDef).isEmpty)
   let hasPlayableHarmonize :=
     kwFace.harmonizeCosts.any (fun cs => !cs.items.isEmpty) ||
       (g.harmonizeUntilEot o &&

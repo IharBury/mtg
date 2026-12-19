@@ -2,6 +2,7 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Game
+import Mtg.Engine.Agent
 import Mtg.Engine.Deck
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
@@ -596,11 +597,55 @@ private def testMulticolorInstantOtj : CardDef :=
   let g2 := addToLibraryTop g1 grizzlyBears ⟨0⟩
   let topId := (g2.player ⟨0⟩).library.back!
   let g2OnlyG := withGreenMana g2 ⟨0⟩ 1
-  let libNoDiscount := match g2OnlyG.apply ⟨0⟩ (.plot topId true) with | .error _ => true | .ok _ => false
+  let libNoDiscount := match g2OnlyG.apply ⟨0⟩ (.plot topId) with | .error _ => true | .ok _ => false
   let g2Full := g2OnlyG.addMana ⟨0⟩ .colorless 1
-  let g3 := mustApply g2Full ⟨0⟩ (.plot topId true)
+  let g3 := mustApply g2Full ⟨0⟩ (.plot topId)
   let libPlotOk := g3.objects.any (fun o => o.zone == .exile && g3.name o == "Grizzly Bears" && o.status.plottedTurn.isSome)
   handPlotOk && libNoDiscount && libPlotOk
+
+#guard
+  -- 10618 (Fblthp, Lost on the Range — dual plot costs):
+  -- Longhorn Sharpshooter ({2}{R}, printed Plot {3}{R}) on top of Player 0's library with Fblthp on battlefield.
+  -- Both plot costs ({3}{R} printed and {2}{R} granted by Fblthp) are offered and selectable!
+  let g0 := addPermanent otjMain fblthpLostOnTheRange ⟨0⟩ ⟨0⟩
+  let g0 := addToLibraryTop g0 longhornSharpshooter ⟨0⟩
+  let topId := (g0.player ⟨0⟩).library.back!
+  let topObj := g0.object! topId
+  let c3r := ManaCost.ofGenericAndColor 3 .red
+  let c2r := ManaCost.ofGenericAndColor 2 .red
+  let bothCostsListed := g0.plotActionCosts ⟨0⟩ topObj == #[(c3r, 0), (c2r, 0)]
+  -- 1) Pool {1}{R}: neither cost payable -> fails cleanly
+  let gPool1R := withRedMana (g0.addMana ⟨0⟩ .colorless 1) ⟨0⟩ 1
+  let unpayableFails := match gPool1R.apply ⟨0⟩ (.plot topId) with | .error _ => true | .ok _ => false
+  -- 2) Pool {2}{R}: only Fblthp's mana-cost plot {2}{R} is payable -> default `Action.plot topId` succeeds!
+  let gPool2R := withRedMana (g0.addMana ⟨0⟩ .colorless 2) ⟨0⟩ 1
+  let gPlot2R := mustApply gPool2R ⟨0⟩ (.plot topId)
+  let autoLibPlotOk := (gPlot2R.player ⟨0⟩).manaPool.isEmpty &&
+    gPlot2R.objects.any (fun o => o.zone == .exile && gPlot2R.name o == "Longhorn Sharpshooter" && o.status.plottedTurn.isSome)
+  -- 3) Pool {3}{R}: BOTH {3}{R} and {2}{R} are payable -> default `Action.plot topId` opens `.plotCost` choice!
+  let gPool3R := withRedMana (g0.addMana ⟨0⟩ .colorless 3) ⟨0⟩ 1
+  let gPrompt := mustApply gPool3R ⟨0⟩ (.plot topId)
+  let promptOk := match gPrompt.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.plotCost cid opts)) =>
+      cid == topId && opts == #[(c3r, 0), (c2r, 0)]
+    | _ => false
+  -- Choosing mode 0 pays printed plot cost {3}{R} (0 mana left)
+  let gPickPrinted := mustApply gPrompt ⟨0⟩ (.chooseMode 0)
+  let printedOk := (gPickPrinted.player ⟨0⟩).manaPool.isEmpty &&
+    gPickPrinted.objects.any (fun o => o.zone == .exile && gPickPrinted.name o == "Longhorn Sharpshooter" && o.status.plottedTurn.isSome)
+  -- Choosing mode 1 pays Fblthp's mana-cost plot {2}{R} (1 mana left in pool)
+  let gPickFblthp := mustApply gPrompt ⟨0⟩ (.chooseMode 1)
+  let fblthpOk := (gPickFblthp.player ⟨0⟩).manaPool.total == 1 &&
+    gPickFblthp.objects.any (fun o => o.zone == .exile && gPickFblthp.name o == "Longhorn Sharpshooter" && o.status.plottedTurn.isSome)
+  -- Declining cancels cleanly with Longhorn still on top of library and full {3}{R} intact
+  let gDecline := mustApply gPrompt ⟨0⟩ .decline
+  let declineOk := gDecline.pending == .none && (gDecline.player ⟨0⟩).manaPool.total == 4 &&
+    (gDecline.player ⟨0⟩).library.back? == some topId
+  -- Agent picks the cheaper Fblthp cost (mode 1)
+  let agentCheapest := match Agent.choose gPrompt ⟨0⟩ with
+    | some (.chooseMode 1) => true
+    | _ => false
+  bothCostsListed && unpayableFails && autoLibPlotOk && promptOk && printedOk && fblthpOk && declineOk && agentCheapest
 
 /-! ### 4. Obeka, Splitter of Seconds — Additional Upkeep-Only Beginning Phases & LIFO Ordering (CR 500.8: 10500, 10580) -/
 

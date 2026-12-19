@@ -211,7 +211,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :
     PlayPermissionSpec → PlayPermissionSpec
   | .playFromExile o perm => .playFromExile (ro o) (remapProposalPlayPerm ro perm)
-  | .flashback o => .flashback (ro o)
+  | .flashback o c? => .flashback (ro o) c?
   | .harmonize o => .harmonize (ro o)
   | .colorlessGrant o c => .colorlessGrant (ro o) (ro c)
 

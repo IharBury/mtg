@@ -2257,5 +2257,57 @@ def freeCloudAfterDeath : Game :=
     (.chooseOption (.buyback (CostSpec.ofGeneric 3)))))
   mentions (header gBuyback) "pay buyback {3} to return this spell to its owner's hand as it resolves (CR 702.27a, accept/mode 0, or decline/mode 1)"
 
+-- CR 702.170a / Fblthp ruling 10618: demo `plot <id>` handles both auto-selected library plot and dual-cost prompt,
+-- plus explicit `plot <id> library` / `plot <id> printed` selection.
+#guard
+  let fblthpDef : CardDef :=
+    fromOracle [
+      "Fblthp Demo Test",
+      "{1}{U}{U}",
+      "Legendary Creature — Homunculus",
+      "1/1",
+      "You may look at the top card of your library any time.",
+      "The top card of your library has plot. The plot cost is equal to its mana cost.",
+      "You may plot nonland cards from the top of your library."
+    ]
+  let sharpshooterDef : CardDef :=
+    fromOracle [
+      "Longhorn Demo Test",
+      "{2}{R}",
+      "Creature — Minotaur Rogue",
+      "3/3",
+      "Reach",
+      "Plot {3}{R}"
+    ]
+  let g0 := addToLibraryTop (addPermanent (skipTo started .precombatMain 40) fblthpDef ⟨0⟩ ⟨0⟩) sharpshooterDef ⟨0⟩
+  let topId := (g0.player ⟨0⟩).library.back!
+  let idStr := toString topId.raw
+  -- Pool {2}{R}: `plot <id>` automatically uses Fblthp's {2}{R} cost!
+  let g2R := (g0.addMana ⟨0⟩ .colorless 2).addMana ⟨0⟩ (.colored .red) 1
+  let ok2R := match applyInteractiveAction g2R ⟨0⟩ "plot" [idStr] with
+    | .ok g' => (g'.player ⟨0⟩).manaPool.isEmpty &&
+        g'.objects.any (fun o => o.zone == .exile && g'.name o == "Longhorn Demo Test" && o.status.plottedTurn.isSome)
+    | .error _ => false
+  -- Pool {3}{R}: `plot <id>` opens `.plotCost` prompt showing both {3}{R} and {2}{R}; `mode 1` picks Fblthp's {2}{R}!
+  let g3R := (g0.addMana ⟨0⟩ .colorless 3).addMana ⟨0⟩ (.colored .red) 1
+  let okPrompt := match applyInteractiveAction g3R ⟨0⟩ "plot" [idStr] with
+    | .ok gP =>
+      mentions (header gP) "choose a plot cost for Longhorn Demo Test (CR 702.170a): 0 {3}{R}, 1 {2}{R}" &&
+      (match applyInteractiveAction gP ⟨0⟩ "mode" ["2"] with
+        | .ok gDone => (gDone.player ⟨0⟩).manaPool.total == 1 &&
+            gDone.objects.any (fun o => o.zone == .exile && gDone.name o == "Longhorn Demo Test" && o.status.plottedTurn.isSome)
+        | .error _ => false)
+    | .error _ => false
+  -- Pool {3}{R}: explicit `plot <id> library` and `plot <id> printed` work directly!
+  let okExplicitLib := match applyInteractiveAction g3R ⟨0⟩ "plot" [idStr, "library"] with
+    | .ok gDone => (gDone.player ⟨0⟩).manaPool.total == 1 &&
+        gDone.objects.any (fun o => o.zone == .exile && gDone.name o == "Longhorn Demo Test" && o.status.plottedTurn.isSome)
+    | .error _ => false
+  let okExplicitPrinted := match applyInteractiveAction g3R ⟨0⟩ "plot" [idStr, "printed"] with
+    | .ok gDone => (gDone.player ⟨0⟩).manaPool.isEmpty &&
+        gDone.objects.any (fun o => o.zone == .exile && gDone.name o == "Longhorn Demo Test" && o.status.plottedTurn.isSome)
+    | .error _ => false
+  ok2R && okPrompt && okExplicitLib && okExplicitPrinted
+
 end Mtg.Demo.RenderTestsB
 end

@@ -494,7 +494,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
         !spec.filter?.all (evalCastFilter g env moved) ||
         !maxMv?.all (fun m => g.objectManaValue moved ≤ m) || !lesserMvOk then g
     else if spec.asFlashback then
-      g.createEffect (.flashbackUntilEot moved.id) (cause := some cause)
+      g.createEffect (.flashbackUntilEot moved.id spec.altCost?) (cause := some cause)
     else
       let (perm, dur) : PlayPermission × EffectDuration :=
         match spec.duration with
