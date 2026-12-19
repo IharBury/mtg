@@ -102,6 +102,11 @@ open Mtg.Engine.OracleNorm
     some (.history .wasDealtDamageThisTurn)
   else if low == "was dealt excess damage this turn" || low == "were dealt excess damage this turn" then
     some (.history .wasDealtExcessDamageThisTurn)
+  else if low == "was activated this turn" || low == "were activated this turn" then
+    some (.history .activatedThisTurn)
+  else if low == "wasn't activated this turn" || low == "weren't activated this turn" ||
+      low == "was not activated this turn" || low == "were not activated this turn" then
+    some (.not (.history .activatedThisTurn))
   else if low == "has a nonbasic land type" || low == "have a nonbasic land type" ||
       low == "had a nonbasic land type" then
     some .hasNonbasicLandType

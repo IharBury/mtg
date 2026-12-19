@@ -997,5 +997,28 @@ def dealtCombatDamageToPlayerBySharedCreatureTypeThisTurn
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
   anyTurnRange events turn (satisfiesProwlOnEvent p spellSubtypes) lo hi
 
+/-- True when event `e` records that permanent `id` was the source of an
+activated ability (CR 700.10 / 110.1 / 114.5 / 602.2 / 605.3b).
+Matches both non-mana activated abilities (including loyalty abilities, CR 606)
+and activated mana abilities (CR 605.1a) whose source was `id` on the
+battlefield, regardless of the activating player or whether `id` still has that
+ability, while excluding non-battlefield activations (hand, graveyard, exile,
+stack, command-zone emblems), triggered abilities, spell casts, stack copies,
+and special actions. -/
+def isPermanentAbilityActivated (id : ObjectId) (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.cast (.abilityActivated _ src _ _)) =>
+    src.id == some id && src.zone == .battlefield
+  | _ => false
+
+/-- Whether permanent `id` was the source of an ability that was activated on
+`turn` in `events` (CR 700.10 / 400.7 / 602.2 / 605.3b). Retains true even if
+the permanent later loses that ability, changes controllers, or the activating
+player leaves the game, while excluding prior turns, non-permanent activations,
+and new objects created across zone changes (CR 400.7). -/
+def permanentWasActivatedThisTurn (events : Array GameEvent) (turn : Nat) (id : ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (isPermanentAbilityActivated id) lo hi
+
 end GameEvent
 end Mtg.Engine

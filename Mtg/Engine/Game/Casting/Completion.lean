@@ -586,7 +586,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
   if (fromHandAb || fromCmdAb) && !alreadyDiscardedFromHandForCost then
     let inHandOk := fromHandAb && src.zone == .hand src.owner && src.owner == p && isDiscardableCard src
     let inCmdOk := fromCmdAb && src.zone == .command && src.owner == p &&
-      !(g.baseCard src).types.isEmpty && isDiscardableCard src
+      (!fromHandAb || !(g.baseCard src).types.isEmpty) && isDiscardableCard src
     if !inHandOk && !inCmdOk then
       throw s!"{g.name src} is not in a legal activation zone"
     if !g.canPayLife p payLife then

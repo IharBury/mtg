@@ -1405,6 +1405,10 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
               | .permanent eo | .battle eo => eo.id == some oid
               | .player _ => false
         | _ => false) lo hi
+  | .activatedThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid => v.zone == .battlefield && st.wasActivatedThisTurn oid
   | .wasDealtDamageByThisThisTurn =>
     match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
     | some oid, some srcId =>
@@ -2806,6 +2810,18 @@ def buildHoistedPredCtx (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
 def evalObjectPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (v : ObjectView) (pred : ObjectPred) (hoist : HoistedPredCtx := {}) : Bool :=
   evalObjectPredFuel ops g env v pred hoist defaultEvalFuel
+
+/-- CR 700.10: Evaluating `ObjectPred.history .activatedThisTurn` with fuel ≥ 2
+reduces directly to checking that `v` is on the battlefield with an `ObjectId`
+satisfying `(boardState g env).wasActivatedThisTurn`. -/
+theorem evalObjectPredFuel_activatedThisTurn (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (v : ObjectView) (hoist : HoistedPredCtx) (fuel : Nat) :
+    evalObjectPredFuel ops g env v (.history .activatedThisTurn) hoist (fuel + 2) =
+      match v.id? with
+      | some oid => v.zone == .battlefield && (boardState g env).wasActivatedThisTurn oid
+      | none => false := by
+  simp only [evalObjectPredFuel, evalObjectHistoryPredFuel, evalObjectHistoryPredLeaf]
+  cases v.id? <;> rfl
 
 /-- Evaluate an `ObjectExpr` to an ordered array of `ObjectView`s (live or LKI) under `ops`. -/
 def evalObjectsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

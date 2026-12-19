@@ -163,6 +163,8 @@ inductive ObjectHistoryPred where
   | enteredByThisAbility
   /-- This permanent was dealt excess damage this turn (CR 120.10, e.g. Overclocked Electromancer). -/
   | wasDealtExcessDamageThisTurn
+  /-- This permanent was the source of an ability that was activated this turn (CR 700.10, e.g. Cut Short). -/
+  | activatedThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/

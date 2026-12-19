@@ -459,6 +459,8 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
            let attBc := g.baseCard att
            let attL4 := (attBc.types, attBc.subtypes, attBc.supertypes)
            evalObjPredL4 g src srcCtrl att attL4 fpred)
+  | .history .activatedThisTurn =>
+    cand.zone == .battlefield && g.wasActivatedThisTurn cand.id
   | _ => false
 termination_by sizeOf pred
 
@@ -587,6 +589,8 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         | .otherThan .this => eo.id != some src.id
         | .controlledBy pf => eo.controller.any (matchPlayerFilterL4 g srcCtrl pf)
         | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf eo.owner
+        | .history .activatedThisTurn =>
+          eo.zone == .battlefield && eo.id.any g.wasActivatedThisTurn
         | _ => false
       go pred
     let evalHistOnTurn (targetTurn : Nat) (who : PlayerFilter) (pat : EventPattern) : Bool :=

@@ -1320,6 +1320,12 @@ def loyaltyActivatedThisTurn (g : Game) (id : ObjectId) : Bool :=
       src.id == some id
     | _ => false) lo hi
 
+/-- True when permanent `id` was the source of an ability that was activated
+this turn (CR 700.10 / 602.2 / 605.3b). -/
+def wasActivatedThisTurn (g : Game) (id : ObjectId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.permanentWasActivatedThisTurn g.events g.turnNumber id lo hi
+
 /-- True when a boast ability of `id` was activated this turn (CR 702.142a). -/
 def boastUsedThisTurn (g : Game) (id : ObjectId) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
