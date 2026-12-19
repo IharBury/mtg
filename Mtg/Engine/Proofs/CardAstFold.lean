@@ -75,7 +75,7 @@ theorem foldCostCountSpec_rel {α : Type} {f : AstFold α} {R : α → α → Pr
     R acc (f.foldCostCountSpec acc c) := by
   cases c with
   | anyNumber | oneOrMore | distinctCardTypesAtLeast _ => exact h.expr.refl acc
-  | count n | totalPowerAtLeast n | totalManaValueAtLeast n
+  | count n | countDistinctNames n | totalPowerAtLeast n | totalManaValueAtLeast n
   | totalManaSymbolsAtLeast _ n => exact ExprFold.foldValueExpr_rel h.expr acc n
 
 theorem foldSelfOrFilter_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -448,7 +448,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | maxHandSize w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantLoseGame w
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
   | gainDesignation w _ | controlPlayer w _ _ | cantActivateAbilities w
-  | playWithHandRevealed w | skipStep w _ | cantPlayLands w
+  | playWithHandRevealed w | skipStep w _ | cantPlayLands w | cantPlayFromZone w _
   | controlWhileSearching w | dontLoseUnspentMana w
   | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w
   | mayPayLifeForColoredMana w _ _ | castSpellsOnlyAsSorcery w | mayActivateExhaustAsUnused w
@@ -596,9 +596,11 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | mayChooseNotToUntap s | cantBecomeUntapped s
   | crewStationPowerMultiplier s _ | saddleCrewPowerBonus s _ | saddleCrewByToughness s | cantBeBeamedUp s | cantBeRegenerated s
-  | cantActivateAbilitiesOf s _ | damageNotRemovedDuringCleanup s | cantTransform s
+  | damageNotRemovedDuringCleanup s | cantTransform s
   | cantBeTurnedFaceUp s =>
     exact foldStaticSubject_rel h acc s
+  | cantActivateAbilitiesOf s _ w =>
+    exact step_if h.expr.trans (foldStaticSubject_rel h acc s) (ExprFold.foldPlayerFilter_rel h.expr _ w)
   | ignoreHexproofAndWard sc =>
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | firstCoinFlipsComeUpHeads w => exact ExprFold.foldPlayerFilter_rel h.expr acc w

@@ -799,15 +799,25 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .havePlayerGainLife who _ => !(g.havePlayerGainLifeCandidates env who).isEmpty
       | .behold sub cnt _ => (g.beholdQualityCandidates p sub #[spellId]).size ≥ cnt
       | .sacrifice (.count .chosenX) (.filter _) | .sacrifice (.count (.const 0)) (.filter _)
+      | .sacrifice (.countDistinctNames .chosenX) (.filter _) | .sacrifice (.countDistinctNames (.const 0)) (.filter _)
       | .discard (.count .chosenX) .hand | .discard (.count (.const 0)) .hand
+      | .discard (.countDistinctNames .chosenX) .hand | .discard (.countDistinctNames (.const 0)) .hand
       | .discard (.count .chosenX) (.matching _) | .discard (.count (.const 0)) (.matching _)
+      | .discard (.countDistinctNames .chosenX) (.matching _) | .discard (.countDistinctNames (.const 0)) (.matching _)
       | .exile (.count .chosenX) _ (.filter _) _ | .exile (.count (.const 0)) _ (.filter _) _
+      | .exile (.countDistinctNames .chosenX) _ (.filter _) _ | .exile (.countDistinctNames (.const 0)) _ (.filter _) _
       | .putIntoGraveyard (.count .chosenX) _ (.filter _) | .putIntoGraveyard (.count (.const 0)) _ (.filter _)
+      | .putIntoGraveyard (.countDistinctNames .chosenX) _ (.filter _) | .putIntoGraveyard (.countDistinctNames (.const 0)) _ (.filter _)
       | .removeCounters (.count .chosenX) _ (.filter _) _ | .removeCounters (.count (.const 0)) _ (.filter _) _
+      | .removeCounters (.countDistinctNames .chosenX) _ (.filter _) _ | .removeCounters (.countDistinctNames (.const 0)) _ (.filter _) _
       | .tapObjects (.count .chosenX) _ | .tapObjects (.count (.const 0)) _
+      | .tapObjects (.countDistinctNames .chosenX) _ | .tapObjects (.countDistinctNames (.const 0)) _
       | .untapObjects (.count .chosenX) _ | .untapObjects (.count (.const 0)) _
+      | .untapObjects (.countDistinctNames .chosenX) _ | .untapObjects (.countDistinctNames (.const 0)) _
       | .returnToHand (.count .chosenX) (.filter _) | .returnToHand (.count (.const 0)) (.filter _)
+      | .returnToHand (.countDistinctNames .chosenX) (.filter _) | .returnToHand (.countDistinctNames (.const 0)) (.filter _)
       | .putOnLibrary (.count .chosenX) _ (.filter _) _ | .putOnLibrary (.count (.const 0)) _ (.filter _) _
+      | .putOnLibrary (.countDistinctNames .chosenX) _ (.filter _) _ | .putOnLibrary (.countDistinctNames (.const 0)) _ (.filter _) _
       | .blight .chosenX | .blight (.const 0) => true
       | other => (optionalCostPickOfItem? other).isSome
   let picks := costPicksOfEntwineWithX cs 0

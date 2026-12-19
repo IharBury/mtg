@@ -724,6 +724,8 @@ inductive PlayerRule where
   | cantDrawCards
   /-- This player can't cast spells from zones other than `zone` (Avatar's Wrath, CR 101.2 / 601.2). -/
   | cantCastOutsideZone (zone : ZoneKind)
+  /-- This player can't play cards (lands or spells) from `zone` (Memory Vessel, CR 101.2 / 305.1 / 601.2). -/
+  | cantPlayFromZone (zone : ZoneKind)
   /-- This player doesn't lose unspent mana (or unspent mana of `color?`) as steps and phases end (The Last Agni Kai, CR 500.4). -/
   | dontLoseUnspentMana (color? : Option Color := none)
   /-- This player may look at the top card of their library any time (CR 401.5, e.g. Gwenom, Remorseless). -/

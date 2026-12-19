@@ -1336,6 +1336,35 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           return some #[.characteristicDefining (.setPT (some pv) (some tv))]
 
   -- 3c. Cast restriction, max hand size, extra triggers
+  if let some (whoStr, tail) := b1Sl.splitFirstLow? " can't cast spells or activate abilities of " then
+    let (subjStr, unlessMana) :=
+      match dropSuffixCI? tail " unless they're mana abilities" with
+      | some pre => (pre, true)
+      | none => (tail, false)
+    let who? : Option PlayerFilter :=
+      match lower (cleanClause whoStr) with
+      | "your opponents" | "opponents" => some .opponent
+      | "players" | "each player" => some .any
+      | "you" => some .you
+      | _ => parsePlayerFilter? whoStr
+    if let (some who, some subj) := (who?, parseStaticRuleSubject? subjStr cardName) then
+      return some #[.ruleModifying cond? (.all #[
+        .player (.cantCastSpells who .anyObject),
+        .game (.cantActivateAbilitiesOf subj unlessMana who)
+      ])]
+  if let some (whoStr, tail) := b1Sl.splitFirstLow? " can't activate abilities of " then
+    let (subjStr, unlessMana) :=
+      match dropSuffixCI? tail " unless they're mana abilities" with
+      | some pre => (pre, true)
+      | none => (tail, false)
+    let who? : Option PlayerFilter :=
+      match lower (cleanClause whoStr) with
+      | "your opponents" | "opponents" => some .opponent
+      | "players" | "each player" => some .any
+      | "you" => some .you
+      | _ => parsePlayerFilter? whoStr
+    if let (some who, some subj) := (who?, parseStaticRuleSubject? subjStr cardName) then
+      return some #[.ruleModifying cond? (.game (.cantActivateAbilitiesOf subj unlessMana who))]
   if let some uStr := b1Sl.dropPrefixLow? "you can't cast this spell unless " then
     if let some uCond := parseStaticOrInstrCond? uStr cardName then
       return some #[.ruleModifying cond? (.play (.castRestriction uCond))]
@@ -1904,6 +1933,11 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some afterPlus := dropPrefixCI? ifRest "one or more tokens, instead create those tokens plus an additional " then
       if let some (tok, _, _) := parseTokenDesc? qp { cardName } afterPlus parseObjWithCtx then
         return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1 (perEvent := true))]
+    if let some oneOrMoreRest := dropPrefixCI? ifRest "one or more " then
+      if let some (fromStr, afterPlus) := splitFirstUnquotedCI? oneOrMoreRest " tokens, instead create those tokens plus an additional " then
+        if let some np := (parseNounPhrase fromStr).orElse fun _ => parseNounPhrase ("a " ++ fromStr) then
+          if let some (tok, _, _) := parseTokenDesc? qp { cardName } afterPlus parseObjWithCtx then
+            return some #[.replacement cond? (.extraTokenWith .you np.filter.pred tok 1 (perEvent := true))]
     -- `Academy Manufactor`: `"If you would create a Clue, Food, or Treasure token, instead create one of each."`
     if let some listStr0 := dropSuffixCI? ifRest " token, instead create one of each" then
       let listStr := ((dropPrefixCI? listStr0 "an ").orElse fun _ => dropPrefixCI? listStr0 "a ") |>.getD listStr0
@@ -2003,6 +2037,13 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
       (fun _ => normSl.splitFirstLow? " have all activated abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then
       let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
+      let srcLow := lower srcClean
+      if srcLow == "the exiled card" || srcLow == "the exiled cards" ||
+          srcLow == "cards exiled with this permanent" || srcLow == "cards exiled with this artifact" ||
+          srcLow == "card exiled with this permanent" || srcLow == "card exiled with this artifact" ||
+          srcLow == "cards exiled with it" || srcLow == "the card exiled with this permanent" ||
+          srcLow == "the card exiled with this artifact" then
+        return some #[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource })]
       if let some np := parseNounPhrase srcClean then
         return some #[.continuous none scope (.copyActivatedFrom np.filter)]
 
@@ -2356,6 +2397,12 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
       if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
         return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1 (perEvent := true))]
+  if let some oneMoreRest := normSl.dropPrefixLow? "if one or more " then
+    if let some (fromStr, afterPlus) := splitFirstUnquotedCI? oneMoreRest " tokens would be created under your control, those tokens plus an additional " then
+      if let some tokStr := dropSuffixCI? afterPlus " are created instead" then
+        if let some np := (parseNounPhrase fromStr).orElse fun _ => parseNounPhrase ("a " ++ fromStr) then
+          if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
+            return some #[.replacement none (.extraTokenWith .you np.filter.pred tokSpec 1 (perEvent := true))]
   -- Two-sentence `"As long as <cond>, <s1>. Otherwise, <s2>"` static abilities (e.g. `Dog Umbra`)
   if let some (s1, s2) := normSl.splitFirstLow? ". otherwise, " then
     if !s1.contains '.' && !s2.contains '.' then

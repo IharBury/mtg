@@ -1525,13 +1525,161 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
       match spec.policy with
       | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?, none)
       | .discardOrType n _ => (n, n, false, false, none, none)
-      | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, false, none, none)
+      | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, pick.requiresDistinctNames, none, none)
       | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
     let effMin := Nat.min minCount live.size
     match answer with
     | .decline => answerChooseObjectsGeneralDecline g p spec canDecline effMin
     | .objects ids => answerChooseObjectsGeneralPick g p spec effMin maxCount distinctNames maxTotalMv? maxTotalPw? ids
     | _ => .error s!"Choose objects ({spec.prompt})"
+
+/-- CR 702.86a / CR 608.2d: Declining a mandatory `.resumeInterp` range-choice prompt
+(`canDecline = false` and effective minimum `min lo live.size > 0`) is rejected with an error. -/
+theorem answerChooseObjects_resumeInterp_mandatory_decline_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (lo hi : Nat)
+    (hact : spec.action = .resumeInterp)
+    (hpol : spec.policy = .range lo hi false)
+    (hmin : 0 < Nat.min lo (g.liveObjectCandidates p spec).size) :
+    answerChooseObjects g p resolvingForObj spec .decline =
+      .error s!"Choose at least {Nat.min lo (g.liveObjectCandidates p spec).size} ({spec.prompt})" := by
+  unfold answerChooseObjects answerChooseObjectsGeneralDecline
+  simp [hact, hpol, hmin, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map]
+
+/-- CR 702.86a / CR 608.2d: Declining a mandatory `.sacrificeOne` prompt (`canDecline = false`
+and effective minimum `min lo live.size > 0`) is rejected with `"Not time to decline"`. -/
+theorem answerChooseObjects_sacrificeOne_mandatory_decline_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (lo hi : Nat) (sfx : String)
+    (hact : spec.action = .sacrificeOne sfx)
+    (hpol : spec.policy = .range lo hi false)
+    (hmin : 0 < Nat.min lo (g.liveObjectCandidates p spec).size) :
+    answerChooseObjects g p resolvingForObj spec .decline = .error "Not time to decline" := by
+  unfold answerChooseObjects answerChooseObjectsGeneralDecline
+  simp [hact, hpol, hmin, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map]
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: Submitting duplicate object IDs for a `.resumeInterp`
+prompt is rejected with `"Choose each card only once"`. -/
+theorem answerChooseObjects_resumeInterp_dup_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (ids : Array ObjectId)
+    (hact : spec.action = .resumeInterp)
+    (hdup : ids.toList.eraseDups.length ≠ ids.size) :
+    answerChooseObjects g p resolvingForObj spec (.objects ids) =
+      .error "Choose each card only once" := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  simp [hact, hdup, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: Submitting more than `hi` unique object IDs for a
+`.resumeInterp` range-choice prompt is rejected with an error. -/
+theorem answerChooseObjects_resumeInterp_range_tooMany_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (lo hi : Nat) (ids : Array ObjectId)
+    (hact : spec.action = .resumeInterp)
+    (hpol : spec.policy = .range lo hi false)
+    (hnodup : ids.toList.eraseDups.length = ids.size)
+    (hgt : hi < ids.size) :
+    answerChooseObjects g p resolvingForObj spec (.objects ids) =
+      .error s!"Choose at most {hi} card(s)" := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  simp [hact, hpol, hnodup, hgt, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: Submitting fewer than `effMin` unique object IDs for a
+`.resumeInterp` range-choice prompt is rejected with an error. -/
+theorem answerChooseObjects_resumeInterp_range_tooFew_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (lo hi : Nat) (ids : Array ObjectId)
+    (hact : spec.action = .resumeInterp)
+    (hpol : spec.policy = .range lo hi false)
+    (hnodup : ids.toList.eraseDups.length = ids.size)
+    (hle : ids.size ≤ hi)
+    (hlt : ids.size < Nat.min lo (g.liveObjectCandidates p spec).size) :
+    answerChooseObjects g p resolvingForObj spec (.objects ids) =
+      .error s!"Choose at least {Nat.min lo (g.liveObjectCandidates p spec).size} ({spec.prompt})" := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  have hng : ¬ hi < ids.size := Nat.not_lt.mpr hle
+  simp [hact, hpol, hnodup, hng, hlt, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+private theorem forIn_ok_of_step {α : Type} (xs : Array α)
+    (f : α → PUnit → Except String (ForInStep PUnit))
+    (hstep : ∀ x ∈ xs, f x PUnit.unit = Except.ok (ForInStep.yield PUnit.unit)) :
+    forIn xs PUnit.unit f = Except.ok PUnit.unit := by
+  rw [← Array.forIn_toList]
+  suffices ∀ (ls : List α), (∀ x ∈ ls, f x PUnit.unit = Except.ok (ForInStep.yield PUnit.unit)) →
+      forIn ls PUnit.unit f = Except.ok PUnit.unit from
+    this xs.toList (fun x hx => hstep x (Array.mem_toList_iff.mp hx))
+  intro ls
+  induction ls with
+  | nil => intro _; rfl
+  | cons x rest ih =>
+    intro hall
+    rw [List.forIn_cons, hall x List.mem_cons_self]
+    exact ih (fun y hy => hall y (List.mem_cons_of_mem x hy))
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: Submitting a valid non-duplicate array of candidate
+battlefield permanent IDs within `[effMin, hi]` for Annihilator's `.resumeInterp` prompt delivers
+those exact IDs to the interpreter continuation and finishes the resolution choice. -/
+theorem answerChooseObjects_resumeInterp_battlefield_pick_ok (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (lo hi : Nat) (ids : Array ObjectId)
+    (hact : spec.action = .resumeInterp)
+    (hpol : spec.policy = .range lo hi false)
+    (hlz : spec.liveZone? = some .battlefield)
+    (huntap : spec.requireUntapped = false)
+    (hdp : spec.distinctPowers = false)
+    (hdmv : spec.distinctManaValues = false)
+    (hmct : spec.minCardTypes? = none)
+    (hslt : spec.shareLandType = false)
+    (hnodup : ids.toList.eraseDups.length = ids.size)
+    (hle : ids.size ≤ hi)
+    (hge : Nat.min lo (g.liveObjectCandidates p spec).size ≤ ids.size)
+    (hcands : ids.all (spec.candidates.contains ·) = true)
+    (hlive : ∀ id ∈ ids, ∃ o, g.findObject? id = some o ∧ o.isOnBattlefield = true) :
+    answerChooseObjects g p resolvingForObj spec (.objects ids) =
+      .ok ((g.deliverObjectsChoice ids).finishResolutionChoice) := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  have hng : ¬ hi < ids.size := Nat.not_lt.mpr hle
+  have hnl : ¬ ids.size < Nat.min lo (g.liveObjectCandidates p spec).size := Nat.not_lt.mpr hge
+  simp only [hact, hpol, hlz, hdp, hdmv, hmct, hslt, hnodup, hng, hnl, hcands,
+    bne_self_eq_false, Bool.false_eq_true, Bool.not_true, Bool.false_and, ↓reduceIte,
+    bind, Except.bind, pure, Except.pure]
+  rw [forIn_ok_of_step ids _ (fun id hid => by
+    rcases hlive id hid with ⟨o, hfind, hbf⟩
+    simp [hfind, hbf, huntap])]
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: Submitting a valid battlefield creature `id` controlled by
+`p` for `beginSacrificeCreature`'s `.sacrificeOne ""` prompt sacrifices `o` to its owner's graveyard
+and finishes the resolution choice. -/
+theorem answerChooseObjects_sacrificeOne_battlefield_pick_ok (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec) (id : ObjectId) (o : GameObject)
+    (hact : spec.action = .sacrificeOne "")
+    (hpol : spec.policy = .range 1 1 false)
+    (hlz : spec.liveZone? = some .battlefield)
+    (huntap : spec.requireUntapped = false)
+    (hdp : spec.distinctPowers = false)
+    (hdmv : spec.distinctManaValues = false)
+    (hmct : spec.minCardTypes? = none)
+    (hslt : spec.shareLandType = false)
+    (hcand : spec.candidates.contains id = true)
+    (hfind : g.findObject? id = some o)
+    (hbf : o.isOnBattlefield = true)
+    (hctrl : g.controlledBy o p = true) :
+    answerChooseObjects g p resolvingForObj spec (.objects #[id]) =
+      .ok ((g.sacrificeToGraveyard o s!"{g.playerName p} sacrifices {g.name o}").finishResolutionChoice) := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  have hnl : ¬ 1 < Nat.min 1 (g.liveObjectCandidates p spec).size :=
+    Nat.not_lt.mpr (Nat.min_le_left 1 _)
+  have hnd : (#[id] : Array ObjectId).toList.eraseDups.length = (#[id] : Array ObjectId).size := by
+    simp [List.eraseDups, List.eraseDupsBy, List.eraseDupsBy.loop]
+  have hall : (#[id] : Array ObjectId).all (spec.candidates.contains ·) 0 1 = true := by
+    change (#[id] : Array ObjectId).all (spec.candidates.contains ·) = true
+    rw [← Array.all_toList]
+    simp [hcand]
+  have hget : (#[id] : Array ObjectId)[0]? = some id := rfl
+  simp only [hact, hpol, hlz, hdp, hdmv, hmct, hslt, hnd, Array.size_singleton,
+    Nat.lt_irrefl, hnl, hall, bne_self_eq_false, Bool.false_eq_true, Bool.not_true,
+    Bool.false_and, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  rw [forIn_ok_of_step #[id] _ (fun x hx => by
+    have hxeq : x = id := by simpa using hx
+    subst hxeq
+    simp [hfind, hbf, huntap])]
+  simp only [hget, hfind, hbf, hctrl, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have hemp : (toString "" : String) = "" := rfl
+  rw [hemp, String.append_empty]
 
 end Game
 end Mtg.Engine

@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, and OTC against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, and BIG against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 12400),
+    ("supportedCatalogCards", supportedCatalogCards.size, 12430),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -178,7 +178,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("modernHorizons3Cards", modernHorizons3Cards.size, 309),
     ("outlawsOfThunderJunctionCards", outlawsOfThunderJunctionCards.size, 276),
     ("outlawsOfThunderJunctionBreakingNewsCards", outlawsOfThunderJunctionBreakingNewsCards.size, 65),
-    ("outlawsOfThunderJunctionCommanderCards", outlawsOfThunderJunctionCommanderCards.size, 306)
+    ("outlawsOfThunderJunctionCommanderCards", outlawsOfThunderJunctionCommanderCards.size, 306),
+    ("outlawsOfThunderJunctionTheBigScoreCards", outlawsOfThunderJunctionTheBigScoreCards.size, 30)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -575,7 +576,16 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Graywater's Fixer", "Heaven", "Marshland Bloodcaster",
     "Olivia, Opulent Outlaw", "Seize the Spotlight", "Stella Lee, Wild Card",
     "The Mimeoplasm", "Thieving Skydiver", "Void Attendant",
-    "Winding Way", "Yuma, Proud Protector"
+    "Winding Way", "Yuma, Proud Protector",
+    "Ancient Cornucopia", "Bristlebud Farmer", "Collector's Cage",
+    "Esoteric Duplicator", "Fomori Vault", "Generous Plunderer",
+    "Grand Abolisher", "Greed's Gambit", "Harvester of Misery",
+    "Hostile Investigator", "Legion Extruder", "Loot, the Key to Everything",
+    "Lost Jitte", "Lotus Ring", "Memory Vessel", "Molten Duplication",
+    "Nexus of Becoming", "Oltec Matterweaver", "Omenpath Journey",
+    "Sandstorm Salvager", "Sword of Wealth and Power", "Tarnation Vista",
+    "Territory Forge", "Transmutation Font", "Vaultborn Tyrant",
+    "Worldwalker Helm"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -652,6 +662,16 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Heaven // Earth").isSome &&
       (supportedCard? "Gonti, Canny Acquisitor").isSome &&
       (supportedCard? "Yuma, Proud Protector").isSome &&
+      (supportedCard? "Ancient Cornucopia").isSome &&
+      (supportedCard? "Collector's Cage").isSome &&
+      (supportedCard? "Grand Abolisher").isSome &&
+      (supportedCard? "Memory Vessel").isSome &&
+      (supportedCard? "Nexus of Becoming").isSome &&
+      (supportedCard? "Omenpath Journey").isSome &&
+      (supportedCard? "Territory Forge").isSome &&
+      (supportedCard? "Transmutation Font").isSome &&
+      (supportedCard? "Vaultborn Tyrant").isSome &&
+      (supportedCard? "Worldwalker Helm").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -716,7 +736,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("MH3", modernHorizons3Cards),
     ("OTJ", outlawsOfThunderJunctionCards),
     ("OTP", outlawsOfThunderJunctionBreakingNewsCards),
-    ("OTC", outlawsOfThunderJunctionCommanderCards)
+    ("OTC", outlawsOfThunderJunctionCommanderCards),
+    ("BIG", outlawsOfThunderJunctionTheBigScoreCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -808,7 +829,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "mh3", setLabel := "MH3", catalogLabel := "modernHorizons3Cards", rulings := uniqueMh3OracleRulings, cards := modernHorizons3Cards, expCards := 241, expAssocs := 1486, splitSlash := true },
     { setCode := "otj", setLabel := "OTJ", catalogLabel := "outlawsOfThunderJunctionCards", rulings := uniqueOtjOracleRulings, cards := outlawsOfThunderJunctionCards, expCards := 217, expAssocs := 1118 },
     { setCode := "otp", setLabel := "OTP", catalogLabel := "outlawsOfThunderJunctionBreakingNewsCards", rulings := uniqueOtpOracleRulings, cards := outlawsOfThunderJunctionBreakingNewsCards, expCards := 57, expAssocs := 230 },
-    { setCode := "otc", setLabel := "OTC", catalogLabel := "outlawsOfThunderJunctionCommanderCards", rulings := uniqueOtcOracleRulings, cards := outlawsOfThunderJunctionCommanderCards, expCards := 219, expAssocs := 885, splitSlash := true }
+    { setCode := "otc", setLabel := "OTC", catalogLabel := "outlawsOfThunderJunctionCommanderCards", rulings := uniqueOtcOracleRulings, cards := outlawsOfThunderJunctionCommanderCards, expCards := 219, expAssocs := 885, splitSlash := true },
+    { setCode := "big", setLabel := "BIG", catalogLabel := "outlawsOfThunderJunctionTheBigScoreCards", rulings := uniqueBigOracleRulings, cards := outlawsOfThunderJunctionTheBigScoreCards, expCards := 25, expAssocs := 92 }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

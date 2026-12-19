@@ -177,9 +177,7 @@ private def isGrantorObjectPhrase (raw : String) : Bool :=
   let l := lower (stripTrailingPeriod (cleanClause raw))
   l == "the permanent that granted this ability" || l == "the source that granted this ability"
 
-private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × SelfOrFilter) := Id.run do
-  let s0 := stripTrailingPeriod (cleanClause raw)
-  let s := (dropSuffixCI? s0 " of their choice").orElse (fun _ => dropSuffixCI? s0 " of your choice") |>.getD s0
+private def parseSacrificePhraseCore? (s : String) : Option (CostCountSpec × SelfOrFilter) := Id.run do
   if isGrantorObjectPhrase s then
     return some (.exact 1, .grantor)
   if isSelfObjectPhrase s then
@@ -230,6 +228,22 @@ private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × Self
       if let some cnt := nounQuantToCostCount np.quantifier then
         return some (cnt, .filter np.filter.pred)
   return none
+
+private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × SelfOrFilter) :=
+  let s0 := stripTrailingPeriod (cleanClause raw)
+  let s1 := (dropSuffixCI? s0 " of their choice").orElse (fun _ => dropSuffixCI? s0 " of your choice") |>.getD s0
+  let (s2, distinctNames) : String × Bool :=
+    match dropSuffixCI? s1 " with different names" with
+    | some pre => (pre, true)
+    | none => (s1, false)
+  let s := (dropSuffixCI? s2 " of their choice").orElse (fun _ => dropSuffixCI? s2 " of your choice") |>.getD s2
+  match parseSacrificePhraseCore? s with
+  | none => none
+  | some (cnt, sf) =>
+    if !distinctNames then some (cnt, sf)
+    else match cnt with
+      | .count v => some (.countDistinctNames v, sf)
+      | other => some (other, sf)
 
 private def exactDiscardMap : Std.HashMap String (CostCountSpec × DiscardCostTarget) :=
   Std.HashMap.ofList [

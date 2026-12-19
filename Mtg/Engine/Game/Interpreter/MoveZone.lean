@@ -778,5 +778,250 @@ theorem execMoveZone_target_returnToHand_plain_singleton (g : Game) (ctx : Inter
   unfold execMoveZone execMoveZoneDirect resolveMoveZoneDirectTargets
   simp [hsing]
 
+private theorem execMoveZone_annihilator_dispatch (g : Game) (ctx : InterpCtx) (amtExpr : ValueExpr)
+    (chooser : PlayerId)
+    (hch : resolveLivingMoveChooser g (interpEnv g ctx) ctx (.player .defendingPlayer) = some chooser) :
+    let env := interpEnv g ctx
+    let cause := interpCause g ctx
+    let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    execMoveZone g ctx (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+        { choice? := some { chooser := .player .defendingPlayer, count := .exact amtExpr } } =
+      execMoveZoneSacrificeChoice g (.inZones .battlefield (.controlledBy .defendingPlayer))
+        { chooser := .player .defendingPlayer, count := .exact amtExpr } chooser rawCands n n cause := by
+  unfold execMoveZone
+  dsimp only [evalInterpCountRange]
+  rw [hch]
+  have h1 : (ZoneVerb.sacrifice == ZoneVerb.discard) = false := rfl
+  have h2 : (ZoneVerb.sacrifice == ZoneVerb.sacrifice) = true := rfl
+  simp only [h1, h2, Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_eq_true, ↓reduceIte]
+
+/-- CR 702.86a / CR 800.4a: When no living defending player exists, executing Annihilator's
+sacrifice-choice instruction is a pure no-op `(g, #[])`. -/
+theorem execMoveZone_annihilator_no_chooser (g : Game) (ctx : InterpCtx) (amtExpr : ValueExpr)
+    (hnone : resolveLivingMoveChooser g (interpEnv g ctx) ctx (.player .defendingPlayer) = none) :
+    execMoveZone g ctx (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+        { choice? := some { chooser := .player .defendingPlayer, count := .exact amtExpr } } =
+      (g, #[]) := by
+  unfold execMoveZone
+  dsimp only
+  rw [hnone]
+
+/-- CR 702.86a / CR 101.2 / CR 107.1b / CR 701.21a: When `Annihilator 0` / `X ≤ 0` resolves, or
+when the defending player controls no sacrificeable permanents (after filtering `cantSacrificeObject`),
+`execMoveZone` logs `"has no permanent to sacrifice"` with no prompt, no sacrifices, and `#[]`
+continuations. -/
+theorem execMoveZone_annihilator_empty_or_zero (g : Game) (ctx : InterpCtx) (amtExpr : ValueExpr)
+    (chooser : PlayerId)
+    (hch : resolveLivingMoveChooser g (interpEnv g ctx) ctx (.player .defendingPlayer) = some chooser)
+    (hstop :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      (cands.isEmpty || n == 0) = true) :
+    execMoveZone g ctx (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+        { choice? := some { chooser := .player .defendingPlayer, count := .exact amtExpr } } =
+      (g.logMsg s!"{g.playerName chooser} has no permanent to sacrifice", #[]) := by
+  rw [execMoveZone_annihilator_dispatch g ctx amtExpr chooser hch]
+  unfold execMoveZoneSacrificeChoice
+  have hopt : (!(#[] : Array CardType).isEmpty && false) = false := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hopt]; decide))]
+  dsimp only
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hstop)]
+  rfl
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: When `Annihilator 1` (or `X = 1`) resolves and every
+sacrificeable permanent controlled by the defending player is a creature matching
+`sacrificeCreatureChoices`, `execMoveZone` delegates to `(g.beginSacrificeCreature chooser, #[])`. -/
+theorem execMoveZone_annihilator_one_all_creatures (g : Game) (ctx : InterpCtx) (amtExpr : ValueExpr)
+    (chooser : PlayerId)
+    (hch : resolveLivingMoveChooser g (interpEnv g ctx) ctx (.player .defendingPlayer) = some chooser)
+    (hnonEmpty :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      cands.isEmpty = false)
+    (hn1 : (EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat = 1)
+    (hallCr :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      cands.all (g.isCreature ·) = true ∧
+      cands.size = (g.sacrificeCreatureChoices chooser).size) :
+    execMoveZone g ctx (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+        { choice? := some { chooser := .player .defendingPlayer, count := .exact amtExpr } } =
+      (g.beginSacrificeCreature chooser, #[]) := by
+  rw [execMoveZone_annihilator_dispatch g ctx amtExpr chooser hch]
+  unfold execMoveZoneSacrificeChoice
+  have hopt : (!(#[] : Array CardType).isEmpty && false) = false := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hopt]; decide))]
+  dsimp only
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hnonEmpty, hn1]; decide))]
+  rw [ite_eq_left_of_eq_true _ _ (eq_true (by
+    rcases hallCr with ⟨hcr, hsz⟩
+    have hnone : (none : Option (Bool × ObjectMetric)).isNone = true := rfl
+    rw [hnone, hn1, hcr, hsz]
+    simp))]
+
+/-- CR 702.86a / CR 101.3 / CR 701.21a: When the defending player controls `0 < cands.size ≤ n`
+sacrificeable permanents (outside the `n = 1` all-creatures fast path), `execMoveZone` sacrifices
+every sacrificeable permanent immediately in a single simultaneous batch with no interactive prompt. -/
+theorem execMoveZone_annihilator_le_auto (g : Game) (ctx : InterpCtx) (amtExpr : ValueExpr)
+    (chooser : PlayerId)
+    (hch : resolveLivingMoveChooser g (interpEnv g ctx) ctx (.player .defendingPlayer) = some chooser)
+    (hnonEmpty :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      cands.isEmpty = false)
+    (hpos : 0 < (EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat)
+    (hnotFast :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      (n == 1 && cands.all (g.isCreature ·) &&
+        cands.size == (g.sacrificeCreatureChoices chooser).size) = false)
+    (hle :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      cands.size ≤ (EvalExpr.evalValue g env amtExpr).toNat) :
+    let env := interpEnv g ctx
+    let cause := interpCause g ctx
+    let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+    let causeCtrl? : Option PlayerId :=
+      match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+    let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+    let preBf := g.battlefield
+    let pairs := cands.map fun o => (chooser, o.id)
+    execMoveZone g ctx (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+        { choice? := some { chooser := .player .defendingPlayer, count := .exact amtExpr } } =
+      (g.withBatch (some cause) fun g =>
+        g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause), #[]) := by
+  rw [execMoveZone_annihilator_dispatch g ctx amtExpr chooser hch]
+  unfold execMoveZoneSacrificeChoice
+  have hopt : (!(#[] : Array CardType).isEmpty && false) = false := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hopt]; decide))]
+  dsimp only
+  have hne0 : ((EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat == 0) = false := by
+    apply beq_false_of_ne; omega
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hnonEmpty, hne0]; decide))]
+  have hnone : (none : Option (Bool × ObjectMetric)).isNone = true := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by
+    rw [hnone]
+    simpa [Bool.true_and, Bool.and_self] using hnotFast))]
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hle)]
+
+/-- CR 702.86a / CR 608.2d / CR 701.21a: When the defending player controls strictly more than `n`
+(`n > 0`) sacrificeable permanents (outside the `n = 1` all-creatures fast path), `execMoveZone`
+opens a mandatory exact-`n` `.chooseObjects` prompt for the defending player (`canDecline = false`,
+`liveZone? = some .battlefield`, `action = .resumeInterp`) paired with continuation
+`#[.onObjectsChoice (.sacrificeObjects chooser cause)]`. -/
+theorem execMoveZone_annihilator_gt_prompt (g : Game) (ctx : InterpCtx) (amtExpr : ValueExpr)
+    (chooser : PlayerId)
+    (hch : resolveLivingMoveChooser g (interpEnv g ctx) ctx (.player .defendingPlayer) = some chooser)
+    (hpos : 0 < (EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat)
+    (hnotFast :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      (n == 1 && cands.all (g.isCreature ·) &&
+        cands.size == (g.sacrificeCreatureChoices chooser).size) = false)
+    (hgt :
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+      let causeCtrl? : Option PlayerId :=
+        match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+      let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+      (EvalExpr.evalValue g env amtExpr).toNat < cands.size) :
+    let env := interpEnv g ctx
+    let cause := interpCause g ctx
+    let rawCands := resolveLiveObjects g env (.inZones .battlefield (.controlledBy .defendingPlayer))
+    let causeCtrl? : Option PlayerId :=
+      match cause.unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none
+    let cands := rawCands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    let prompt :=
+      if n == 1 then "choose a permanent to sacrifice"
+      else s!"choose {n} permanent(s) to sacrifice"
+    execMoveZone g ctx (.inZones .battlefield (.controlledBy .defendingPlayer)) .graveyard .sacrifice
+        { choice? := some { chooser := .player .defendingPlayer, count := .exact amtExpr } } =
+      (g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := cands.map (·.id)
+          prompt
+          policy := .range n n false
+          defaultPick := .first n
+          action := .resumeInterp
+          acceptSacrificeAlias := (n == 1)
+          liveZone? := some .battlefield
+          autoResolveOnSingle := true
+        })
+        s!"{g.playerName chooser} chooses permanent(s) to sacrifice",
+       #[.onObjectsChoice (.sacrificeObjects chooser cause)]) := by
+  rw [execMoveZone_annihilator_dispatch g ctx amtExpr chooser hch]
+  unfold execMoveZoneSacrificeChoice
+  have hopt : (!(#[] : Array CardType).isEmpty && false) = false := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hopt]; decide))]
+  dsimp only
+  have hnonEmpty :
+      ((resolveLiveObjects g (interpEnv g ctx) (.inZones .battlefield (.controlledBy .defendingPlayer))).filter
+        (fun o => !g.cantSacrificeObject chooser o (causeCtrl? :=
+          match (interpCause g ctx).unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none))).isEmpty = false := by
+    apply Bool.eq_false_iff.mpr
+    intro hemp
+    have hsz := Array.isEmpty_iff_size_eq_zero.mp hemp
+    omega
+  have hne0 : ((EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat == 0) = false := by
+    apply beq_false_of_ne; omega
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hnonEmpty, hne0]; decide))]
+  have hnone : (none : Option (Bool × ObjectMetric)).isNone = true := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by
+    rw [hnone]
+    simpa [Bool.true_and, Bool.and_self] using hnotFast))]
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (Nat.not_le.mpr hgt))]
+  have hmet : ((none : Option (Bool × ObjectMetric)) == some (false, .stat .power)) = false := rfl
+  rw [ite_eq_right_of_eq_false _ _ (eq_false (by rw [hmet]; simp))]
+  have hmin : min (EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat
+      ((resolveLiveObjects g (interpEnv g ctx) (.inZones .battlefield (.controlledBy .defendingPlayer))).filter
+        (fun o => !g.cantSacrificeObject chooser o (causeCtrl? :=
+          match (interpCause g ctx).unreplaced with | .oneShotEffect _ _ ctrl? => ctrl? | _ => none))).size =
+      (EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat := Nat.min_eq_left (Nat.le_of_lt hgt)
+  have hacc : (decide ((EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat ≤ 1) &&
+      ((EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat == 1)) =
+      ((EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat == 1) := by
+    cases h : (EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat with
+    | zero => rfl
+    | succ k => cases k <;> rfl
+  have hgt0 : decide ((EvalExpr.evalValue g (interpEnv g ctx) amtExpr).toNat > 0) = true :=
+    decide_eq_true hpos
+  simp only [hmin, hne0, Bool.false_eq_true, ↓reduceIte, Bool.and_self, beq_self_eq_true, hacc,
+    hgt0]
+
 end Game
 end Mtg.Engine

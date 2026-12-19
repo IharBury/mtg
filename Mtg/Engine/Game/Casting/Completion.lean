@@ -265,6 +265,13 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
         | none => acc) #[]
       if distinctTys.size < minTypes then
         throw s!"Choose cards with at least {minTypes} distinct card types among them (got {distinctTys.size})"
+    if pick.requiresDistinctNames then
+      let mut seenNames : Array String := #[]
+      for id in ids do
+        let nm := (g.findObject? id).map g.name |>.getD ""
+        if nm.isEmpty || seenNames.contains nm then
+          throw s!"Choose {pick.count} objects with different names to {pick.phrase} (CR 201.2a)"
+        seenNames := seenNames.push nm
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then

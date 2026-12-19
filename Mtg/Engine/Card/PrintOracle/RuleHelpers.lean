@@ -810,6 +810,15 @@ def activationTagWord : ActivationMechanicTag → String
         else s!"each opponent who {toOracleStr pred { ctx with capitalize := false }}"
       | _ => if w == PlayerFilter.any then "players" else pRefPl w
     fin s!"{wS} can't play lands"
+  | .cantPlayFromZone w z =>
+    let wS := if w == PlayerFilter.any then "players" else pRefPl w
+    let zS := match z with
+      | .hand => if w == PlayerFilter.you then "your hand" else "their hand"
+      | .graveyard => if w == PlayerFilter.you then "your graveyard" else "their graveyard"
+      | .exile => "exile"
+      | .library => if w == PlayerFilter.you then "your library" else "their library"
+      | other => toString other
+    fin s!"{wS} can't play cards from {zS}"
   | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly spellPred? anyType =>
     let whoS := if w == .you then "you" else pRef w
     let manaS := match fromColor? with
@@ -1879,16 +1888,20 @@ def activationTagWord : ActivationMechanicTag → String
       if !isStatic then "it can't be regenerated"
       else fin s!"{(subjPhrase s).1} can't be regenerated"
     | _ => fin s!"{(subjPhrase s).1} can't be regenerated"
-  | .cantActivateAbilitiesOf s unlessMana =>
+  | .cantActivateAbilitiesOf s unlessMana who =>
     let unlessS := if unlessMana then " unless they're mana abilities" else ""
-    match s with
-    | .matching { zones := { zones := #[.battlefield], owner := .any }, pred := .sameAs (.target _) } =>
-      if !isStatic then s!"its activated abilities can't be activated{unlessS}"
-      else fin s!"activated abilities of {(subjPhrase s).1} can't be activated{unlessS}"
-    | .matching { zones, pred := .named .chosenOnSource } =>
-      let subjS := if zones == ZoneSetSpec.allZones then "sources with the chosen name" else (subjPhrase s).1
-      fin s!"activated abilities of {subjS} can't be activated{unlessS}"
-    | _ => fin s!"activated abilities of {(subjPhrase s).1} can't be activated{unlessS}"
+    if who != .any then
+      let whoS := if who == .opponent then "your opponents" else toOracleStr who { ctx with plural := true, capitalize := false }
+      fin s!"{whoS} can't activate abilities of {(subjPhrase s).1}{unlessS}"
+    else
+      match s with
+      | .matching { zones := { zones := #[.battlefield], owner := .any }, pred := .sameAs (.target _) } =>
+        if !isStatic then s!"its activated abilities can't be activated{unlessS}"
+        else fin s!"activated abilities of {(subjPhrase s).1} can't be activated{unlessS}"
+      | .matching { zones, pred := .named .chosenOnSource } =>
+        let subjS := if zones == ZoneSetSpec.allZones then "sources with the chosen name" else (subjPhrase s).1
+        fin s!"activated abilities of {subjS} can't be activated{unlessS}"
+      | _ => fin s!"activated abilities of {(subjPhrase s).1} can't be activated{unlessS}"
   | .damageCantBePrevented combatOnly sourcePred? =>
     let kindS := if combatOnly then "combat damage" else "damage"
     match sourcePred? with
@@ -2133,13 +2146,22 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block alone."
         else none
-      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3 unlessMana)] =>
+      | [.player (.cantCastSpells w1 .anyObject none #[]), .game (.cantActivateAbilitiesOf s2 unlessMana w2)] =>
+        if w1 == w2 then
+          let whoS := if w1 == .opponent then "Your opponents" else capitalizeAscii (toOracleStr w1 { ctx with plural := true, capitalize := false })
+          let subjS := match s2 with
+            | .self => ctx.selfRef
+            | .matching sc => toOracleStr sc { ctx with plural := true, capitalize := false }
+          let unlessS := if unlessMana then " unless they're mana abilities" else ""
+          some s!"{whoS} can't cast spells or activate abilities of {subjS}{unlessS}."
+        else none
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3 unlessMana .any)] =>
         if s1 == s2 && s2 == s3 then
           let (subj, _) := renderSubjectPhrase ctx s1
           let unlessS := if unlessMana then " unless they're mana abilities" else ""
           some s!"{subj} can't attack or block, and its activated abilities can't be activated{unlessS}."
         else none
-      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantTransform s3), .game (.cantActivateAbilitiesOf s4 unlessMana)] =>
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantTransform s3), .game (.cantActivateAbilitiesOf s4 unlessMana .any)] =>
         if s1 == s2 && s2 == s3 && s3 == s4 then
           let (subj, _) := renderSubjectPhrase ctx s1
           let unlessS := if unlessMana then " unless they're mana abilities" else ""

@@ -1001,9 +1001,11 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         | _, some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
         | _, none, _ => s!"return {subj} {destS}{sfx}"
       else
-        match mods.choice? with
-        | some ch => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-        | none => s!"return {subj} {destS}{sfx}"
+        match mods.choice?, objs with
+        | some { chooser := .controller, count := .exact (.const 1), atRandom := true, .. }, .linkedExile src =>
+          s!"choose a card at random exiled with {printObjRef ctx targets src anaphor0} and put that card {destS}{sfx}"
+        | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+        | none, _ => s!"return {subj} {destS}{sfx}"
   | .library whose pos opt =>
     let destS := printDestZone ctx targets (.library whose pos opt)
     match mods.choice? with

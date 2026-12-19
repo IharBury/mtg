@@ -530,6 +530,28 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
               let halfV : ValueExpr := .binary (if roundUp then .divCeil else .divFloor) v (.const 2)
               return some (.create (.tokens .you (applyMult halfV ctx1) spec mods), true, ctx1)
+    if let some choiceRest := dropPrefixCI? rest "your choice of " then
+      let rawItems : Array String :=
+        if choiceRest.contains ',' then
+          (splitTopLevelList choiceRest).map fun it =>
+            let itC := it.trimAscii.copy
+            ((dropPrefixCI? itC "or ").getD itC).trimAscii.copy
+        else match splitFirstUnquotedCI? choiceRest " or " with
+          | some (a, b) => #[a.trimAscii.copy, b.trimAscii.copy]
+          | none => #[]
+      if rawItems.size ≥ 2 then
+        let mut modes : Array Effect := #[]
+        let mut ctxCur := ctx
+        let mut allOk := true
+        for item in rawItems do
+          let itemCore := ((dropPrefixCI? item "an ").orElse fun _ => dropPrefixCI? item "a ") |>.getD item
+          if let some (sp, md, cNext) := parseTokenDesc? qp ctxCur itemCore parseObjWithCtx then
+            modes := modes.push { body := .create (.tokens .you (applyMult (.const 1) cNext) sp md) }
+            ctxCur := cNext
+          else
+            allOk := false
+        if allOk && modes.size ≥ 2 then
+          return some (.chooseModes { modes, chooseAtResolution := true }, true, ctxCur)
     if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx rest parseObjWithCtx then
       return some (.create (.tokens .you (applyMult (.const 1) ctx1) spec mods), true, ctx1)
     -- Multi-token simultaneous creation (`Triplicate Titan`, `Wurmcoil Larva`: `"create <tok1>, <tok2>, and <tok3>"` or `"create <tok1> and a <tok2>"`)

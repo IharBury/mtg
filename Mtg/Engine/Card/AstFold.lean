@@ -72,7 +72,7 @@ def foldManaProductionSpec {α : Type} (f : AstFold α) (acc : α) (m : ManaProd
 
 def foldCostCountSpec {α : Type} (f : AstFold α) (acc : α) : CostCountSpec → α
   | .anyNumber | .oneOrMore => acc
-  | .count n | .totalPowerAtLeast n | .totalManaValueAtLeast n
+  | .count n | .countDistinctNames n | .totalPowerAtLeast n | .totalManaValueAtLeast n
   | .totalManaSymbolsAtLeast _ n => f.expr.foldValueExpr acc n
   | .distinctCardTypesAtLeast _ => acc
 
@@ -384,7 +384,7 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .dontLoseForZeroLife w | .cantWinGame w | .cantAttack w | .lifeTotalCantChange w
   | .gainDesignation w _ | .controlPlayer w _ _
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
-  | .cantPlayLands w | .controlWhileSearching w
+  | .cantPlayLands w | .cantPlayFromZone w _ | .controlWhileSearching w
   | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w
   | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w
   | .mayActivateExhaustAsUnused w | .maxDrawsPerTurn w _ | .maxLifeTotal w _
@@ -534,8 +534,11 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
     f.expr.foldObjectFilter acc sc
   | .mayChooseNotToUntap s | .cantBecomeUntapped s
   | .crewStationPowerMultiplier s _ | .saddleCrewPowerBonus s _ | .saddleCrewByToughness s | .cantBeBeamedUp s
-  | .cantBeRegenerated s | .cantActivateAbilitiesOf s _
+  | .cantBeRegenerated s
   | .damageNotRemovedDuringCleanup s | .cantTransform s => f.foldStaticSubject acc s
+  | .cantActivateAbilitiesOf s _ w =>
+    let acc := f.foldStaticSubject acc s
+    if f.sc acc then acc else f.expr.foldPlayerFilter acc w
   | .firstCoinFlipsComeUpHeads w => f.expr.foldPlayerFilter acc w
   | .damageCantBePrevented _ sp? =>
     match sp? with | some sp => f.expr.foldObjectPred acc sp | none => acc

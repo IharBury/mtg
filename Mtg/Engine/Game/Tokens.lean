@@ -1289,6 +1289,11 @@ def resolveCopyTokenCandidates (g : Game) (ref : ObjectExpr)
       | .permanent id => acc ++ singleWithLki (some id) true
       | .card id => acc ++ singleWithLki (some id) false
       | .player _ => acc) #[]
+  | .stepObjects v =>
+    match env.stepOutcome? v with
+    | some out =>
+      out.objects.foldl (fun acc oid => acc ++ singleWithLki (some oid) true) #[]
+    | none => #[]
   | other =>
     (EvalExpr.evalObjects g env other).filterMap fun view =>
       let (cv, pt?) :=
