@@ -123,6 +123,8 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .exertSelf => s!"exert {ctx.selfRef}"
     | .tapObjects cnt pred => s!"tap {renderCountedNoun cnt pred false ctx}"
     | .payLife (.const n) => s!"pay {n} life"
+    | .payLife (.binary .divCeil (.playerMetric .life .you) (.const 2)) => "pay half your life, rounded up"
+    | .payLife (.binary .divFloor (.playerMetric .life .you) (.const 2)) => "pay half your life, rounded down"
     | .payLife e => s!"pay life equal to {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .payGenericValue (.playerMetric .graveyardSize .you) => "pay {1} for each card in your graveyard"
     | .payGenericValue e => s!"pay \{1} for each {ToOracle.toOracle { ctx with capitalize := false } e}"
@@ -780,6 +782,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .escape cost => s!"escape—{cost.toNotation}."
     | .overload cost => formatCostKeyword "overload" cost
     | .cleave cost => formatCostKeyword "cleave" cost
+    | .recover cost =>
+      if cost.isEmpty then "recover" else formatCostKeyword "recover" cost
     | .webSlinging cost => formatCostKeyword "web-slinging" cost
     | .mayhem cost =>
       if cost.isEmpty then "mayhem" else formatCostKeyword "mayhem" cost

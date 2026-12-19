@@ -392,6 +392,10 @@ inductive KeywordAbility where
   /-- Cleave `[cost]` (CR 702.148a): alternative casting cost; if paid, remove all words in square
   brackets from the spell's rules text while it's on the stack. -/
   | cleave (cost : CostSpec)
+  /-- Recover `[cost]` (CR 702.59a): triggered ability that functions only while this card is in
+  your graveyard — `"When a creature is put into your graveyard from the battlefield, you may pay
+  [cost]. If you do, return this card from your graveyard to your hand. Otherwise, exile this card."` -/
+  | recover (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -480,7 +484,7 @@ def isCumulative : KeywordAbility → Bool
   | .counted k _ => k.isCumulative
   | .firebendingX _ | .mobilizeX _ | .annihilatorX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .offspring _
-  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ | .escalate _ | .buyback _ => true
+  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ | .escalate _ | .buyback _ | .recover _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -594,6 +598,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .prototype _ _ _, .param .prototype => true
   | .plot _, .param .plot => true
   | .cleave _, .param .cleave => true
+  | .recover _, .param .recover => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -720,6 +725,7 @@ def displayOrder : KeywordAbility → Nat
   | .prototype _ _ _ => 178
   | .plot _ => 179
   | .cleave _ => 180
+  | .recover _ => 181
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -1106,6 +1112,19 @@ def buybackCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasBuyback (ks : Array KeywordAbility) : Bool :=
   ks.any isBuyback
 
+/-- True when `k` is a Recover keyword ability (CR 702.59a). -/
+def isRecover : KeywordAbility → Bool
+  | .recover _ => true
+  | _ => false
+
+/-- All recover `CostSpec`s in `ks`, preserving multiplicity (CR 113.2c / 702.59a). -/
+def recoverCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .recover c => some c | _ => none
+
+/-- True when `ks` contains any Recover keyword ability (CR 702.59a). -/
+def hasRecover (ks : Array KeywordAbility) : Bool :=
+  ks.any isRecover
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -1235,6 +1254,7 @@ def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
 def cleave (cost : CostSpec) : KeywordAbility := .cleave cost
+def recover (cost : CostSpec) : KeywordAbility := .recover cost
 def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : KeywordAbility :=
   .emerge cost fromQuality?
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=

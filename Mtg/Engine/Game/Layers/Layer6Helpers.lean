@@ -138,7 +138,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
     | .demonstrate | .livingWeapon
     | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-    | .evoke _ | .champion _ | .echo _ | .partnerWith _
+    | .evoke _ | .champion _ | .echo _ | .partnerWith _ | .recover _
     | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
     | .firebendingX _
     | .counted .annihilator _ | .annihilatorX _ | .counted .graft _ | .counted .modular _
@@ -517,7 +517,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple (.mechanic .retrace) | .simple (.mechanic .aftermath)
     | .simple (.mechanic .jumpStart) =>
       zk == .graveyard || zk == .stack
-    | .unearth _ | .encore _ | .eternalize _ | .embalm _ | .scavenge _ | .counted .dredge _ => zk == .graveyard
+    | .unearth _ | .encore _ | .eternalize _ | .embalm _ | .scavenge _ | .recover _ | .counted .dredge _ => zk == .graveyard
     | _ => false
 
 /-- Whether activated ability `ab` states that it functions from zone `zk` (CR 113.6b / 702.178b). -/

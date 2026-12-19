@@ -614,7 +614,7 @@ def expandKwTrigStep (acc : Array TriggeredAbility) (k : KeywordAbility) :
   | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
   | .demonstrate | .livingWeapon
   | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-  | .evoke _ | .champion _ | .echo _ | .partnerWith _
+  | .evoke _ | .champion _ | .echo _ | .partnerWith _ | .recover _
   | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
   | .firebendingX _
   | .counted .annihilator _ | .annihilatorX _ | .counted .graft _ | .counted .modular _
@@ -640,7 +640,7 @@ theorem expandKwTrigStep_eq_or (acc : Array TriggeredAbility) (k : KeywordAbilit
       | _ => exact Or.inl rfl
     | _ => exact Or.inl rfl
   | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
-  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | annihilatorX _ | mobilizeX _ | gift _ =>
+  | evoke _ | champion _ | echo _ | partnerWith _ | recover _ | firebendingX _ | annihilatorX _ | mobilizeX _ | gift _ =>
     exact Or.inr rfl
   | counted ck _ =>
     cases ck with
@@ -664,7 +664,7 @@ theorem expandKwTrigStep_append (a b : Array TriggeredAbility) (k : KeywordAbili
       | _ => rfl
     | _ => rfl
   | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
-  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | annihilatorX _ | mobilizeX _ | gift _ =>
+  | evoke _ | champion _ | echo _ | partnerWith _ | recover _ | firebendingX _ | annihilatorX _ | mobilizeX _ | gift _ =>
     exact Array.append_assoc
   | counted ck _ =>
     cases ck with
