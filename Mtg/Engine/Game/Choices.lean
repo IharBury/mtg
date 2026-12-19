@@ -407,7 +407,7 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
     if oppOnlyAb then (g.controllerOf src).any fun ctrl => ctrl != prop.caster && !g.areTeammates ctrl prop.caster
     else g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb
   let tapNeeded := prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx
-  let untapNeeded := prop.untapSource && !g.sourceUntappedForCost sid forObj sinceIdx
+  let untapNeeded := prop.untapSource && !prop.untapSourcePaid
   let tapUntapOk :=
     if tapNeeded && untapNeeded then g.canPayBothTapAndUntapSelf src
     else if tapNeeded then !src.status.tapped

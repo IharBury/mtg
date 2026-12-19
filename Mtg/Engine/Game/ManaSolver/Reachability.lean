@@ -353,7 +353,8 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (preTappedIds := propTapReservedIds ++ tappedIds)
                   (used := removedIds)
                   (sacReservedIds := propBfSacReservedIds)
-                  (excludeSelf := crewExcludesSelf ab.cost)).isSome
+                  (excludeSelf := crewExcludesSelf ab.cost)
+                  (untapSource := prop.untapSource)).isSome
               | none =>
                 allPicks.isEmpty ||
                   g.costPicksPayable p (some sid) allPicks
@@ -364,6 +365,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                     (used := removedIds)
                     (preTappedIds := propTapReservedIds ++ tappedIds)
                     (sacReservedIds := propBfSacReservedIds)
+                    (untapSource := prop.untapSource)
             else
               allPicks.isEmpty ||
                 g.costPicksPayable p (some sid) allPicks
@@ -374,6 +376,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (used := removedIds)
                   (preTappedIds := propTapReservedIds ++ tappedIds)
                   (sacReservedIds := propBfSacReservedIds)
+                  (untapSource := prop.untapSource)
           srcZoneOk && zemoOk && crewOrPicksOk
         | _, _ =>
           let excludeId := prop.sourceId.getD prop.spellId
@@ -387,6 +390,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
     g.searchDisjointPicks p d.picks
       { sourceId := some o.id
         tapSource := d.tap
+        untapSource := d.untap
         sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf
         discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand
         exileGraveyardSource := d.exileSelfFromGraveyard

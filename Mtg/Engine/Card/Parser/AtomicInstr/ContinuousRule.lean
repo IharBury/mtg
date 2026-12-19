@@ -485,6 +485,15 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       let v := ctx1.lastActionVar?.getD ⟨0⟩
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.colorOrColorlessFromStep v)])), false, ctx1)
+  -- 15d3. Protection from color of its/their controller's choice (`Pale Wayfarer`)
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gains protection from the color of its controller's choice").orElse
+      (fun _ => (sl.splitFirstLow? " gain protection from the color of their controller's choice").orElse
+        (fun _ => sl.splitFirstLow? " gain protection from the color of its controller's choice")) then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let (v, ctx2) := ctx1.allocVar
+      return some (.bind v (.player (.choose (.controllerOf obj) .color))
+        (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.color (.fromStep v))]))), false, ctx2)
   -- 15d3. Protection from color of your choice / chosen color (`Borg Incursion`)
   if let some (objStr, protTail) := (sl.splitFirstLow? " gain protection from the color of your choice").orElse
       (fun _ => sl.splitFirstLow? " gains protection from the color of your choice") then

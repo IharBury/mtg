@@ -122,6 +122,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .untapSelf => "{Q}"
     | .exertSelf => s!"exert {ctx.selfRef}"
     | .tapObjects cnt pred => s!"tap {renderCountedNoun cnt pred false ctx}"
+    | .untapObjects cnt pred => s!"untap {renderCountedNoun cnt pred false ctx}"
     | .payLife (.const n) => s!"pay {n} life"
     | .payLife (.binary .divCeil (.playerMetric .life .you) (.const 2)) => "pay half your life, rounded up"
     | .payLife (.binary .divFloor (.playerMetric .life .you) (.const 2)) => "pay half your life, rounded down"

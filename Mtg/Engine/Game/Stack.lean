@@ -326,6 +326,10 @@ structure ProposedSpell where
   /-- Whether this activation's loyalty cost has already been paid (including `+0`,
   CR 602.2b / 606.4). -/
   loyaltyPaid : Bool := false
+  /-- Whether this activation's `{Q}` untap-self cost has already been paid (or initiated
+  across a CR 616.1 stun replacement pause, distinct from `CostItem.untapObjects` picks on
+  the source; CR 107.6 / 118.10 / 122.1d). -/
+  untapSourcePaid : Bool := false
   /-- Whether this activation's initial `.crew` or `.zemoBoast` choice has already
   been paid (including `Crew 0`, CR 602.2b / 702.122a / 702.142). -/
   choiceCostPaid : Bool := false

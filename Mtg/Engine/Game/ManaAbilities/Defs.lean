@@ -30,12 +30,14 @@ def manaAbilityDefUsable (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbi
         (g.firstPayableCrewSelection? p o.id n d.picks
           (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileBf)
           (discardOrExileHandSource := discOrExileHand)
-          (excludeSelf := d.crewExcludesSelf)).isSome
+          (excludeSelf := d.crewExcludesSelf)
+          (untapSource := d.untap)).isSome
     | none =>
       d.picks.isEmpty ||
         g.costPicksPayable p (some o.id) d.picks
           (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileBf)
           (discardOrExileHandSource := discOrExileHand)
+          (untapSource := d.untap)
   let exileSymsOk : Bool :=
     match d.exileManaSymbols? with
     | some (col?, minSyms, pred) =>

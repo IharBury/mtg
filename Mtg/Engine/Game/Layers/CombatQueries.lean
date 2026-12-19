@@ -2197,6 +2197,12 @@ def canUntapSelfForCost (g : Game) (o : GameObject) : Bool :=
     !g.hostCantBecomeUntapped o &&
     !(o.status.stun > 0 && g.cantRemoveCounterFrom o .stun)
 
+/-- Whether `o` can pay an additional untap cost beyond `{Q}` (CR 107.6 / 118.10 / 122.1d):
+`o` must be untappable (`canUntapSelfForCost`) and carry at least one stun counter so the
+first untap removes a stun counter and leaves `o` tapped for the second untap. -/
+def canUntapSelfTwiceForCost (g : Game) (o : GameObject) : Bool :=
+  g.canUntapSelfForCost o && o.status.stun > 0
+
 /-- Whether `o` can pay both `{T}` and `{Q}` in a single activation cost under CR 601.2h:
 `o` must be on the battlefield, untappable (`!hostCantBecomeUntapped` and no unremovable
 stun counter), and if currently tapped must have no stun counters so `{Q}` actually untaps

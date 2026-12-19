@@ -144,7 +144,7 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
     else
       let forObj := some prop.spellId
       (prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx) ||
-        (prop.untapSource && !g.sourceUntappedForCost sid forObj sinceIdx) ||
+        (prop.untapSource && !prop.untapSourcePaid) ||
         (prop.activation.any (·.cost.exertsSelf) && !g.sourceExertedForCost sid forObj sinceIdx) ||
         ((prop.sacrificeSource || prop.activation.any (·.cost.sacrificeSource)) &&
           !g.sourceSacrificedForCost sid forObj sinceIdx) ||
@@ -181,9 +181,10 @@ CR 107.6 / 601.2g–h). -/
 def proposedUntapReservedIds (g : Game) (prop : ProposedSpell)
     (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
     Array ObjectId :=
+  let _ := (g, sinceIdx)
   match prop.sourceId with
   | some sid =>
-    if prop.untapSource && !g.sourceUntappedForCost sid (some prop.spellId) sinceIdx then #[sid]
+    if prop.untapSource && !prop.untapSourcePaid then #[sid]
     else #[]
   | none => #[]
 
@@ -283,7 +284,8 @@ def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
 
 def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     (item : CostItem) (o : GameObject)
-    (tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource : Bool) : Bool :=
+    (tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource : Bool)
+    (untapSource : Bool := false) : Bool :=
   let perm := o.isOnBattlefield && g.controlledBy o p
   let inHand := o.owner == p && o.zone == .hand p && isDiscardableCard o
   let other := sourceId.all (o.id != ·)
@@ -325,6 +327,9 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     perm && EvalExpr.evalObjectPred g env (.live o) pred && remCnt > 0
   | .tapObjects _ pred =>
     perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
+  | .untapObjects _ pred =>
+    perm && (!untapSource || other || g.canUntapSelfTwiceForCost o) &&
+      g.canUntapSelfForCost o && EvalExpr.evalObjectPred g env (.live o) pred
   | .blight _ =>
     perm && g.isCreature o && !g.cantHaveCountersPutOn o .minusOneMinusOne
   | .returnToHand _ (.filter pred) =>
@@ -363,7 +368,7 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
         have h1 : sizeOf sub < sizeOf c.items := Array.sizeOf_lt_of_mem hsub
         have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
         have h3 : sizeOf c < sizeOf choices := Array.sizeOf_lt_of_mem hc
-        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource
+        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource untapSource
   | _ => false
 termination_by sizeOf item
 decreasing_by
@@ -376,10 +381,11 @@ def costPickAllows (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick 
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
-    (exileGraveyardSource : Bool := false) : Bool :=
+    (exileGraveyardSource : Bool := false)
+    (untapSource : Bool := false) : Bool :=
   match pick with
   | .custom item =>
-    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource
+    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource untapSource
 
 
 /-- Append `CostPick.sacrificeAnotherCreatureOrArtifact` when `needsSacrificeOther`

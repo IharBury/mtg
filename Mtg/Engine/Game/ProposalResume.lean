@@ -2509,7 +2509,8 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
     let r := stage.rank
     if prop.kind == .activatedAbility then
       let costHasX := prop.activation.any fun a => a.cost.items.any fun
-        | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+        | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
+        | .sacrifice (.count .chosenX) _
         | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
         | .removeCounters (.count .chosenX) _ _ => true
         | _ => false

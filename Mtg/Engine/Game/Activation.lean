@@ -47,7 +47,8 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (tapSource := ab.cost.tap)
           (sacrificeOrExileSource := sacOrExileSrc)
           (discardOrExileHandSource := discOrExileHandSrc)
-          (excludeSelf := crewExcludesSelf ab.cost)).isSome
+          (excludeSelf := crewExcludesSelf ab.cost)
+          (untapSource := ab.cost.untap)).isSome
     | none =>
       allPicks.isEmpty ||
         g.costPicksPayable p (some o.id) allPicks
@@ -55,6 +56,7 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (sacrificeOrExileSource := sacOrExileSrc)
           (discardOrExileHandSource := discOrExileHandSrc)
           (exileGraveyardSource := exileGySrc)
+          (untapSource := ab.cost.untap)
   handOk && gyOk && bfOk && zemoOk && crewOrPicksOk
 
 /-- CR 118.3: A card in hand cannot be discarded twice, both discarded and exiled from hand,
@@ -340,7 +342,8 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     else g
   let manaCost := g.activationManaCost p ab (some o)
   let costHasX := ab.cost.items.any fun
-    | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+    | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
+    | .sacrifice (.count .chosenX) _
     | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
     | .removeCounters (.count .chosenX) _ _ => true
     | _ => false

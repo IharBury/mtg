@@ -269,9 +269,10 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
     (exileGraveyardSource : Bool := false)
-    (counterKinds : Array CounterKind := #[]) : Except String Game :=
+    (counterKinds : Array CounterKind := #[])
+    (untapSource : Bool := false) : Except String Game :=
   g.payCostPickWith trampolineDrain p abilityId sourceId pick ids
-    tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource counterKinds
+    tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource counterKinds untapSource
 
 def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (forObject : Option ObjectId) (sacrificeSource exileSource : Bool)

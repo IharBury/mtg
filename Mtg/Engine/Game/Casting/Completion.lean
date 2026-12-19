@@ -192,6 +192,19 @@ def payCostPickItemsWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ab
   (g.payCostPickItemsCheckedWith drain p abilityId sourceId pick ids
     (counterKinds := counterKinds)).1
 
+/-- Whether `{Q}` (`untapSource`) has already been paid for `(sourceId, forObj)`, preferring
+the explicit `ProposedSpell.untapSourcePaid` flag during an active proposal so an earlier
+`CostItem.untapObjects` pick on `sourceId` (e.g. removing a stun counter on *Crackleburr*)
+is never mistaken for `{Q}` itself (CR 107.6 / 118.10 / 122.1d). -/
+private def untapSourceAlreadyPaid (g : Game) (sourceId : ObjectId)
+    (forObj : Option ObjectId) (sinceIdx : Nat) : Bool :=
+  match g.proposedSpell with
+  | some prop =>
+    if prop.sourceId == some sourceId && (forObj.isNone || forObj == some prop.spellId) then
+      prop.untapSourcePaid
+    else g.sourceUntappedForCost sourceId forObj sinceIdx
+  | none => g.sourceUntappedForCost sourceId forObj sinceIdx
+
 /-- Pay `pick` with `ids` for the ability `abilityId` of `sourceId`
 (CR 601.2h). The power of a creature sacrificed for an ability that refers
 to it is recorded on the ability (Tom, Bert, and William). -/
@@ -201,7 +214,8 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
     (exileGraveyardSource : Bool := false)
-    (counterKinds : Array CounterKind := #[]) : Except String Game :=
+    (counterKinds : Array CounterKind := #[])
+    (untapSource : Bool := false) : Except String Game :=
   g.withProposalActionM .costAction fun g =>
   g.withFreshTaskScopeM fun g => do
   if let .custom (.removeCounters _ kind? _) := pick then
@@ -211,6 +225,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       (discardOrExileHandSource := discardOrExileHandSource)
       (exileGraveyardSource := exileGraveyardSource)
       (counterKinds := counterKinds)
+      (untapSource := untapSource)
   else if let .custom .forage := pick then
     if ids.toList.eraseDups.length != ids.size then
       throw "Choose distinct cards to forage (CR 701.61a)"
@@ -236,7 +251,8 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
           (tapSource := tapSource)
           (sacrificeOrExileSource := sacrificeOrExileSource)
           (discardOrExileHandSource := discardOrExileHandSource)
-          (exileGraveyardSource := exileGraveyardSource) then
+          (exileGraveyardSource := exileGraveyardSource)
+          (untapSource := untapSource) then
         throw s!"{g.name o} can't be used to {pick.phrase}"
     if let some minMv := pick.collectEvidenceMinMv? then
       let totalMv := ids.foldl (fun s id => s + ((g.findObject? id).map g.objectManaValue).getD 0) 0
@@ -284,7 +300,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
               else 0
             let forObj := abilityId <|> some sid
             let tapNeeded := effTap && !g.sourceTappedForCost sid forObj sinceIdx
-            let untapNeeded := effUntap && !g.sourceUntappedForCost sid forObj sinceIdx
+            let untapNeeded := effUntap && !untapSourceAlreadyPaid g sid forObj sinceIdx
             let oppOnlyOk (g0 : Game) (cur : GameObject) : Bool :=
               effAb?.any (·.opponentsOnlyCanActivate) &&
                 (g0.controllerOf cur).any fun ctrl => ctrl != p && !g0.areTeammates ctrl p
@@ -321,6 +337,8 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
               | some curSrc =>
                 if !curSrc.isOnBattlefield || !ctrlOk g curSrc || !g.canPayBothTapAndUntapSelf curSrc then
                   return abortMissingSource g
+                if g.proposedSpell.isSome then
+                  g := g.changeProposal (.untapSourcePaid true)
                 g := g.untapPermanent curSrc (logUntap := false) (cause := some (.costPayment .untap p forObj))
                 if let .chooseReplacement .. := g.pending then
                   return chainAfterUntapPause g true
@@ -344,6 +362,8 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
                 | some curSrc =>
                   if !curSrc.isOnBattlefield || !ctrlOk g curSrc || !g.canUntapSelfForCost curSrc then
                     return abortMissingSource g
+                  if g.proposedSpell.isSome then
+                    g := g.changeProposal (.untapSourcePaid true)
                   g := g.untapPermanent curSrc (logUntap := false) (cause := some (.costPayment .untap p forObj))
                   if let .chooseReplacement .. := g.pending then
                     return chainAfterUntapPause g false
@@ -602,7 +622,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
   if !ctrlOk g src && !alreadySacrificedForCost then
     throw "You don't control that permanent"
   let tapNeeded := tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx
-  let untapNeeded := untapSource && !g.sourceUntappedForCost sourceId forObject sinceIdx
+  let untapNeeded := untapSource && !untapSourceAlreadyPaid g sourceId forObject sinceIdx
   if tapNeeded && untapNeeded then
     if !g.canPayBothTapAndUntapSelf src then
       throw s!"{g.name src} can't pay both \{T} and \{Q}"
@@ -663,6 +683,8 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     | some curSrc =>
       if !curSrc.isOnBattlefield || !ctrlOk g curSrc || !g.canPayBothTapAndUntapSelf curSrc then
         return abortMissingSource g
+      if g.proposedSpell.isSome then
+        g := g.changeProposal (.untapSourcePaid true)
       g := g.untapPermanent curSrc (logUntap := false) (cause := some (.costPayment .untap p forObject))
       if let .chooseReplacement .. := g.pending then
         return chainAfterUntapPause g true
@@ -686,6 +708,8 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
       | some curSrc =>
         if !curSrc.isOnBattlefield || !ctrlOk g curSrc || !g.canUntapSelfForCost curSrc then
           return abortMissingSource g
+        if g.proposedSpell.isSome then
+          g := g.changeProposal (.untapSourcePaid true)
         g := g.untapPermanent curSrc (logUntap := false) (cause := some (.costPayment .untap p forObject))
         if let .chooseReplacement .. := g.pending then
           return chainAfterUntapPause g false
@@ -736,7 +760,7 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
     throw "Ability cost cannot be paid from that zone"
   let hasUnpaidBfSourceCost : Bool :=
     (tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx) ||
-      (untapSource && !g.sourceUntappedForCost sourceId forObject sinceIdx) ||
+      (untapSource && !untapSourceAlreadyPaid g sourceId forObject sinceIdx) ||
       (ab.any (·.cost.exertsSelf) && !g.sourceExertedForCost sourceId forObject sinceIdx) ||
       (sacrificeOrExileSource && !g.sourceSacrificedForCost sourceId forObject sinceIdx) ||
       exileSource ||

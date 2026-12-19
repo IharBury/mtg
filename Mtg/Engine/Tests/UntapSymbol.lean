@@ -19,11 +19,16 @@ covering **CR 107.6** (the untap symbol `{Q}`) and related rules interactions
 **CR 810.2**, and *Fear of Sleep Paralysis* ruling 9202):
 
 1. **Parser, AST, `HasTextChange`, & Canonical `ToOracle` Round-Trips**:
-   - All nine official Gatherer `{Q}` fixtures verbatim (*Umbral Mantle*,
-     *Pili-Pala*, *Farmstead Gleaner*, *Patrol Signaler*, *Silkbind Faerie*,
-     *Hateflayer*, *Order of Whiteclay*, *Leech Bonder*, and *Puresight Merrow*)
-   - `CostItem.untapSelf`, `CostSpec.untap`, `ActivatedAbility.needsBattlefieldSource`,
-     `ManaAbilityDef.untap`, `!ManaAbilityDef.isPlainTap`, and Layer-3 `HasTextChange`
+   - All 18 official black-bordered Gatherer `{Q}` cards verbatim (*Crackleburr*,
+     *Duergar Mine-Captain*, *Farmstead Gleaner*, *Gilder Bairn*, *Hateflayer*,
+     *Knacksaw Clique*, *Leech Bonder*, *Merrow Grimeblotter*, *Merrow Wavebreakers*,
+     *Order of Whiteclay*, *Pale Wayfarer*, *Patrol Signaler*, *Pili-Pala*,
+     *Puresight Merrow*, *Safehold Sentry*, *Silkbind Faerie*, *Umbral Mantle*,
+     and *Vikya, Scorching Stalwart*)
+   - `CostItem.untapSelf`, `CostItem.untapObjects`, `CostSpec.untap`,
+     `ActivatedAbility.needsBattlefieldSource`, `ManaAbilityDef.untap`,
+     `!ManaAbilityDef.isPlainTap`, and Layer-3 `HasTextChange` (including *Crackleburr*'s
+     `Untap two tapped blue creatures you control` cost)
 2. **Core CR 107.6 / 701.26b Lifecycle, Triggers, Expiry, & Combat**:
    - Untapping immediately as a cost before priority passes (counterable via *Stifle*)
    - Official Gatherer card replays (*Farmstead Gleaner*, *Patrol Signaler*,
@@ -154,6 +159,114 @@ private def qPuresightMerrow : CardDef :=
     "Creature — Merfolk Wizard",
     "2/2",
     "{W/U}, {Q}: Look at the top card of your library. You may exile that card. ({Q} is the untap symbol.)"
+  ]
+
+private def qCrackleburr : CardDef :=
+  fromOracle [
+    "Crackleburr",
+    "{1}{U/R}{U/R}",
+    "Creature — Elemental",
+    "2/2",
+    "{U/R}{U/R}, {T}, Tap two untapped red creatures you control: This creature deals 3 damage to any target.",
+    "{U/R}{U/R}, {Q}, Untap two tapped blue creatures you control: Return target creature to its owner's hand. ({Q} is the untap symbol.)"
+  ]
+
+private def qPaleWayfarer : CardDef :=
+  fromOracle [
+    "Pale Wayfarer",
+    "{5}{W}{W}",
+    "Creature — Spirit Giant",
+    "4/4",
+    "{2}{W}{W}, {Q}: Target creature gains protection from the color of its controller's choice until end of turn. ({Q} is the untap symbol.)"
+  ]
+
+private def qDuergarMineCaptain : CardDef :=
+  fromOracle [
+    "Duergar Mine-Captain",
+    "{2}{R/W}",
+    "Creature — Dwarf Soldier",
+    "2/1",
+    "{1}{R/W}, {Q}: Attacking creatures get +1/+0 until end of turn. ({Q} is the untap symbol.)"
+  ]
+
+private def qGilderBairn : CardDef :=
+  fromOracle [
+    "Gilder Bairn",
+    "{1}{G/U}{G/U}",
+    "Creature — Ouphe",
+    "1/3",
+    "{2}{G/U}, {Q}: Double the number of each kind of counter on target permanent. ({Q} is the untap symbol.)"
+  ]
+
+private def qKnacksawClique : CardDef :=
+  fromOracle [
+    "Knacksaw Clique",
+    "{3}{U}",
+    "Creature — Faerie Rogue",
+    "1/4",
+    "Flying",
+    "{1}{U}, {Q}: Target opponent exiles the top card of their library. Until end of turn, you may play that card. ({Q} is the untap symbol.)"
+  ]
+
+private def qMerrowGrimeblotter : CardDef :=
+  fromOracle [
+    "Merrow Grimeblotter",
+    "{3}{U/B}",
+    "Creature — Merfolk Wizard",
+    "2/2",
+    "{1}{U/B}, {Q}: Target creature gets -2/-0 until end of turn. ({Q} is the untap symbol.)"
+  ]
+
+private def qMerrowWavebreakers : CardDef :=
+  fromOracle [
+    "Merrow Wavebreakers",
+    "{4}{U}",
+    "Creature — Merfolk Soldier",
+    "3/3",
+    "{1}{U}, {Q}: This creature gains flying until end of turn. ({Q} is the untap symbol.)"
+  ]
+
+private def qSafeholdSentry : CardDef :=
+  fromOracle [
+    "Safehold Sentry",
+    "{1}{W}",
+    "Creature — Elf Warrior",
+    "2/2",
+    "{2}{W}, {Q}: This creature gets +0/+2 until end of turn. ({Q} is the untap symbol.)"
+  ]
+
+private def qVikyaScorchingStalwart : CardDef :=
+  fromOracle [
+    "Vikya, Scorching Stalwart",
+    "{2}{W}",
+    "Legendary Creature — Human Warrior",
+    "2/4",
+    "Training (Whenever this creature attacks with another creature with greater power, put a +1/+1 counter on this creature.)",
+    "{4}{R}, {Q}, Discard a card: Vikya, Scorching Stalwart deals damage equal to its power to any target. If excess damage was dealt to a creature this way, draw a card. ({Q} is the untap symbol.)"
+  ]
+
+private def qBlueCreature : CardDef :=
+  fromOracle [
+    "Blue Watcher",
+    "{1}{U}",
+    "Creature — Merfolk",
+    "1/2"
+  ]
+
+private def qRedBolt : CardDef :=
+  fromOracle [
+    "Red Spark",
+    "{R}",
+    "Instant",
+    "Red Spark deals 2 damage to target creature."
+  ]
+
+private def qBlackDoom : CardDef :=
+  fromOracle [
+    "Black Doom",
+    "{1}{B}",
+    "Instant",
+    "Destroy target creature."
   ]
 
 /-! ### Synthetic Rule-Probe Fixtures -/
@@ -450,16 +563,20 @@ private def qStart2HG : Game :=
 
 /-! ### 1. Parser, AST, `HasTextChange`, & Canonical `ToOracle` Round-Trips -/
 
--- All 9 official Gatherer `{Q}` cards parse with `.untapSelf` and round-trip canonically.
+-- All 18 official black-bordered Gatherer `{Q}` cards parse with `.untapSelf` and round-trip canonically.
 #guard
   let official : Array CardDef := #[
-    umbralMantle, qPiliPala, qFarmsteadGleaner, qPatrolSignaler,
-    qSilkbindFaerie, qHateflayer, qOrderOfWhiteclay, qLeechBonder, qPuresightMerrow
+    umbralMantle, qCrackleburr, qDuergarMineCaptain, qFarmsteadGleaner, qGilderBairn,
+    qHateflayer, qKnacksawClique, qLeechBonder, qMerrowGrimeblotter, qMerrowWavebreakers,
+    qOrderOfWhiteclay, qPaleWayfarer, qPatrolSignaler, qPiliPala, qPuresightMerrow,
+    qSafeholdSentry, qSilkbindFaerie, qVikyaScorchingStalwart
   ]
   let allRt := official.all qRoundtripOk
   let directUntap : Array CardDef := #[
-    qPiliPala, qFarmsteadGleaner, qPatrolSignaler, qSilkbindFaerie,
-    qHateflayer, qOrderOfWhiteclay, qLeechBonder, qPuresightMerrow
+    qCrackleburr, qDuergarMineCaptain, qFarmsteadGleaner, qGilderBairn,
+    qHateflayer, qKnacksawClique, qLeechBonder, qMerrowGrimeblotter, qMerrowWavebreakers,
+    qOrderOfWhiteclay, qPaleWayfarer, qPatrolSignaler, qPiliPala, qPuresightMerrow,
+    qSafeholdSentry, qSilkbindFaerie, qVikyaScorchingStalwart
   ]
   let allHaveUntap := directUntap.all fun c =>
     c.activatedAbilities.any (fun ab => ab.cost.untap && ab.needsBattlefieldSource)
@@ -472,16 +589,23 @@ private def qStart2HG : Game :=
     !pDefs[0]!.isPlainTap &&
     !pDefs[0]!.hasUnmodeledCostItem
   let mantleRt := qRoundtripOk umbralMantle
-  -- Layer-3 `HasTextChange` changes color word ("white" -> "black") while preserving `{Q}`.
+  -- Layer-3 `HasTextChange` changes color words while preserving `{Q}` and `CostItem.untapObjects`.
   let tc : Array TextChange := #[.replaceColorWord .white .black]
   let ab0 := qColorWordUntap.activatedAbilities[0]!
   let abChanged := HasTextChange.applyTextChanges tc ab0
   let abStr := ToOracle.toOracle {} abChanged
+  let tcBlueGreen : Array TextChange := #[.replaceColorWord .blue .green]
+  let cbUntapAb := (qCrackleburr.activatedAbilities.find? (·.cost.untap)).get!
+  let cbChanged := HasTextChange.applyTextChanges tcBlueGreen cbUntapAb
+  let cbChangedStr := ToOracle.toOracle {} cbChanged
   let tcOk :=
     HasTextChange.applyTextChanges tc CostItem.untapSelf == CostItem.untapSelf &&
     abChanged.cost.untap &&
     qHasSubstr abStr "black creature" &&
-    qHasSubstr abStr "{Q}"
+    qHasSubstr abStr "{Q}" &&
+    cbChanged.cost.untap &&
+    qHasSubstr cbChangedStr "green creatures" &&
+    qHasSubstr cbChangedStr "{Q}"
   allRt && allHaveUntap && piliManaOk && mantleRt && tcOk
 
 /-! ### 2. Core CR 107.6 / 701.26b Lifecycle, Triggers, Expiry, & Combat -/
@@ -843,8 +967,10 @@ private def qStart2HG : Game :=
   let splitSecondOk :=
     !(gSs1.activateAbility ⟨0⟩ ssDrId ssDrIdx).isOk &&
     !(gSs2.object! ssPId).status.tapped &&
+    gSs2.stack.size == gSs1.stack.size &&
     (gSs2.player ⟨0⟩).manaPool.total == (gSs1.player ⟨0⟩).manaPool.total - 1 &&
-    (gSs2.player ⟨0⟩).manaPool.white == ssWhiteBefore - 1 || (gSs2.player ⟨0⟩).manaPool.white == ssWhiteBefore + 1
+    ((gSs2.player ⟨0⟩).manaPool.white == ssWhiteBefore - 1 ||
+      (gSs2.player ⟨0⟩).manaPool.white == ssWhiteBefore + 1)
   -- (iv) Detain (CR 701.35a) blocks *Pili-Pala* `{Q}` mana ability!
   let (gDet0, detPId) := qAddPerm (qEveryColor qMain ⟨1⟩ 4) qPiliPala ⟨1⟩ (tapped := true) (sick := false)
   let gDet0 := addToHand (qEveryColor gDet0 ⟨0⟩ 4) qDetainSpell ⟨0⟩
@@ -1007,6 +1133,143 @@ private def qStart2HG : Game :=
     !(g2_Team2Tap.object! bId).status.summoningSick &&
     !(g2_Team2Res.object! bId).status.tapped
   ffaOk && thgOk
+
+-- *Crackleburr* (`{U/R}{U/R}, {Q}, Untap two tapped blue creatures you control: Return target
+-- creature to its owner's hand.`): official 2008-08-01 Gatherer ruling (requires Crackleburr +
+-- two OTHER tapped blue creatures; the other two may be summoning sick), CR 101.2 / 122.1d
+-- untap-objects guards (locked stun / `hostCantBecomeUntapped` rejected, removable stun accepted
+-- including Crackleburr with 1 stun + 1 other blue creature), immediate cost payment, bounce
+-- resolution, and `replayEvents` determinism.
+#guard
+  let gBase := qEveryColor qMain ⟨0⟩ 4
+  let (gBase, tgtId) := qAddPerm gBase qBear ⟨1⟩ (tapped := false) (sick := false)
+  -- (i) Only 1 other tapped blue creature + Crackleburr (0 stun): CANNOT activate (Crackleburr
+  --     cannot pay both `{Q}` and one of the two untaps; Gatherer ruling 2008-08-01).
+  let (gOne, cb1) := qAddPerm gBase qCrackleburr ⟨0⟩ (tapped := true) (sick := false)
+  let (gOne, b1) := qAddPerm gOne qBlueCreature ⟨0⟩ (tapped := true) (sick := true)
+  let (gOne, _) := qAddPerm gOne qBear ⟨0⟩ (tapped := true) (sick := false) -- green, not blue
+  let (gOne, _) := qAddPerm gOne qBlueCreature ⟨0⟩ (tapped := false) (sick := false) -- untapped
+  let cbIdx1 := (qUntapAbIdx? gOne (gOne.object! cb1)).get!
+  let cbAb1 := (gOne.activatedAbilitiesOf (gOne.object! cb1))[cbIdx1]!
+  let oneBlueBlocked :=
+    !gOne.canActivate ⟨0⟩ (gOne.object! cb1) cbAb1 (some cbIdx1) &&
+    !(gOne.activateAbility ⟨0⟩ cb1 cbIdx1).isOk
+  -- (ii) Add a second tapped (even summoning-sick!) blue creature: CAN activate; untaps all 3
+  --      as a cost before priority passes; bounces opponent's Bear on resolution.
+  let (gTwo, b2) := qAddPerm gOne qBlueCreature ⟨0⟩ (tapped := true) (sick := true)
+  let gTwoAct := mustApply gTwo ⟨0⟩ (.activate cb1 cbIdx1)
+  let gTwoTgt := mustApply gTwoAct ⟨0⟩ (.target (.permanent tgtId))
+  let gTwoPay := mustApply gTwoTgt ⟨0⟩ .pay
+  -- Attempting to pick Crackleburr itself alongside b1 is rejected!
+  let selfPickRejected := !(gTwoPay.apply ⟨0⟩ (.choosePermanents #[cb1, b1])).isOk
+  let gTwoPaid := mustApply gTwoPay ⟨0⟩ (.choosePermanents #[b1, b2])
+  let paidBeforePriority :=
+    !(gTwoPaid.object! cb1).status.tapped &&
+    !(gTwoPaid.object! b1).status.tapped &&
+    !(gTwoPaid.object! b2).status.tapped &&
+    gTwoPaid.stack.size == 1 &&
+    (gTwoPaid.findObject? tgtId).any (·.isOnBattlefield)
+  let gTwoRes := qPassAll gTwoPaid
+  let bounceOk :=
+    (gTwoRes.player ⟨1⟩).hand.any fun id => (gTwoRes.object! id).name == qBear.name
+  -- (iii) Tapped blue creature with `hostCantBecomeUntapped` cannot pay the untap cost;
+  --       tapped blue creature with 1 removable stun counter CAN pay (removes stun, stays tapped).
+  let (gLock, bLock) := qAddPerm gOne qBlueCreature ⟨0⟩ (tapped := true) (sick := false)
+  let gLock := addAttachedAura gLock qCantUntapAura (gLock.object! bLock) ⟨1⟩ ⟨1⟩
+  let lockBlocked :=
+    !gLock.canActivate ⟨0⟩ (gLock.object! cb1) cbAb1 (some cbIdx1) &&
+    !(gLock.activateAbility ⟨0⟩ cb1 cbIdx1).isOk
+  let (gStunB, bStun) := qAddPerm gOne qBlueCreature ⟨0⟩ (tapped := true) (sick := false) (stun := 1)
+  let gStunBPaid :=
+    mustApply (mustApply (mustApply (mustApply gStunB ⟨0⟩ (.activate cb1 cbIdx1))
+      ⟨0⟩ (.target (.permanent tgtId))) ⟨0⟩ .pay) ⟨0⟩ (.choosePermanents #[b1, bStun])
+  let stunBlueOk :=
+    !(gStunBPaid.object! cb1).status.tapped &&
+    !(gStunBPaid.object! b1).status.tapped &&
+    (gStunBPaid.object! bStun).status.tapped &&
+    (gStunBPaid.object! bStun).status.stun == 0
+  -- (iv) Crackleburr itself with 1 removable stun counter + 1 other tapped blue creature:
+  --      CR 601.2h / 122.1d allows Crackleburr to pay one untap (removing stun, staying tapped)
+  --      and then pay `{Q}` (untapping Crackleburr)!
+  let (gCbStun, cbS) := qAddPerm gBase qCrackleburr ⟨0⟩ (tapped := true) (sick := false) (stun := 1)
+  let (gCbStun, bS1) := qAddPerm gCbStun qBlueCreature ⟨0⟩ (tapped := true) (sick := false)
+  let cbSIdx := (qUntapAbIdx? gCbStun (gCbStun.object! cbS)).get!
+  let gCbStunPaid :=
+    mustApply (mustApply (mustApply (mustApply gCbStun ⟨0⟩ (.activate cbS cbSIdx))
+      ⟨0⟩ (.target (.permanent tgtId))) ⟨0⟩ .pay) ⟨0⟩ (.choosePermanents #[cbS, bS1])
+  let gCbStunRes := qPassAll gCbStunPaid
+  let cbStunSelfOk :=
+    !(gCbStunPaid.object! cbS).status.tapped &&
+    (gCbStunPaid.object! cbS).status.stun == 0 &&
+    !(gCbStunPaid.object! bS1).status.tapped &&
+    (gCbStunRes.player ⟨1⟩).hand.any (fun id => (gCbStunRes.object! id).name == qBear.name)
+  let cbReplayed := gBase.replayEvents (gTwoRes.events.extract gBase.events.size gTwoRes.events.size)
+  let cbReplayOk :=
+    cbReplayed.objects.map (fun o => (o.id, o.zone, o.status.tapped)) ==
+      gTwoRes.objects.map (fun o => (o.id, o.zone, o.status.tapped))
+  oneBlueBlocked && selfPickRejected && paidBeforePriority && bounceOk &&
+    lockBlocked && stunBlueOk && cbStunSelfOk && cbReplayOk
+
+-- *Pale Wayfarer* (`{2}{W}{W}, {Q}: Target creature gains protection from the color of its
+-- controller's choice until end of turn.`): tapped/summoning-sickness gates, targeting own
+-- creature prompts controller `⟨0⟩`, targeting opponent's creature prompts opponent `⟨1⟩`
+-- (rejecting `⟨0⟩`), mid-stack control steal prompts the new controller at resolution, and
+-- granted protection blocks spells of the chosen color; `replayEvents` determinism.
+#guard
+  let gBase := qEveryColor qMain ⟨0⟩ 6
+  let (gBase, myBear) := qAddPerm gBase qBear ⟨0⟩ (tapped := false) (sick := false)
+  let (gBase, oppBear) := qAddPerm gBase qBear ⟨1⟩ (tapped := false) (sick := false)
+  -- (i) Untapped or summoning-sick Pale Wayfarer cannot activate.
+  let (gUntap, pwU) := qAddPerm gBase qPaleWayfarer ⟨0⟩ (tapped := false) (sick := false)
+  let (gSick, pwS) := qAddPerm gBase qPaleWayfarer ⟨0⟩ (tapped := true) (sick := true)
+  let gatesOk :=
+    !(gUntap.activateAbility ⟨0⟩ pwU (qUntapAbIdx? gUntap (gUntap.object! pwU)).get!).isOk &&
+    !(gSick.activateAbility ⟨0⟩ pwS (qUntapAbIdx? gSick (gSick.object! pwS)).get!).isOk
+  -- (ii) Target YOUR own creature -> `⟨0⟩` chooses red (index 3), blocking a red spell!
+  let (gOwn0, pw1) := qAddPerm gBase qPaleWayfarer ⟨0⟩ (tapped := true) (sick := false)
+  let pwIdx := (qUntapAbIdx? gOwn0 (gOwn0.object! pw1)).get!
+  let gOwn1 := mustApply (mustApply (mustApply gOwn0 ⟨0⟩ (.activate pw1 pwIdx))
+    ⟨0⟩ (.target (.permanent myBear))) ⟨0⟩ .pay
+  let untapImmediate := !(gOwn1.object! pw1).status.tapped && gOwn1.stack.size == 1
+  -- Both players pass priority -> ability resolves and prompts `⟨0⟩` to choose a color.
+  let gOwnPrompt := mustApply (mustApply gOwn1 ⟨0⟩ .pass) ⟨1⟩ .pass
+  let oppWrongOwn := !(gOwnPrompt.apply ⟨1⟩ (.chooseMode 3)).isOk
+  let gOwnDone := mustApply gOwnPrompt ⟨0⟩ (.chooseMode 3) -- 3 = red
+  let gOwnBolt := addToHand (qEveryColor gOwnDone ⟨1⟩ 3) qRedBolt ⟨1⟩
+  let gOwnBoltP1 := mustApply gOwnBolt ⟨0⟩ .pass
+  let redBoltId := (handCardNamed gOwnBoltP1 ⟨1⟩ "Red Spark").id
+  let ownProtOk :=
+    untapImmediate && oppWrongOwn &&
+    gOwnDone.hasKeyword (gOwnDone.object! myBear) (· == .protection (.color (.literal .red))) &&
+    !(gOwnBoltP1.castSpell ⟨1⟩ redBoltId |>.bind (·.announceTarget ⟨1⟩ (.permanent myBear))).isOk
+  -- (iii) Target OPPONENT's creature -> OPPONENT `⟨1⟩` (its controller!) chooses black (index 2)!
+  let (gOpp0, pw2) := qAddPerm gBase qPaleWayfarer ⟨0⟩ (tapped := true) (sick := false)
+  let gOpp1 := mustApply (mustApply (mustApply gOpp0 ⟨0⟩ (.activate pw2 pwIdx))
+    ⟨0⟩ (.target (.permanent oppBear))) ⟨0⟩ .pay
+  let gOppPrompt := mustApply (mustApply gOpp1 ⟨0⟩ .pass) ⟨1⟩ .pass
+  let activatorWrongOpp := !(gOppPrompt.apply ⟨0⟩ (.chooseMode 2)).isOk
+  let gOppDone := mustApply gOppPrompt ⟨1⟩ (.chooseMode 2) -- 2 = black
+  let gOppDoom := addToHand gOppDone qBlackDoom ⟨0⟩
+  let blackDoomId := (handCardNamed gOppDoom ⟨0⟩ "Black Doom").id
+  let oppProtOk :=
+    activatorWrongOpp &&
+    gOppDone.hasKeyword (gOppDone.object! oppBear) (· == .protection (.color (.literal .black))) &&
+    !(gOppDoom.castSpell ⟨0⟩ blackDoomId |>.bind (·.announceTarget ⟨0⟩ (.permanent oppBear))).isOk
+  -- (iv) Mid-stack control change: if `⟨0⟩` gains control of `oppBear` before resolution,
+  --      `⟨0⟩` (its new controller!) chooses the color!
+  let gSteal := gOpp1.createEffect (.layered (.objects #[oppBear]) (.control ⟨0⟩) .indefinite)
+  let gStealPrompt := mustApply (mustApply gSteal ⟨0⟩ .pass) ⟨1⟩ .pass
+  let stealWrongP1 := !(gStealPrompt.apply ⟨1⟩ (.chooseMode 1)).isOk
+  let gStealDone := mustApply gStealPrompt ⟨0⟩ (.chooseMode 1) -- 1 = blue
+  let stealOk :=
+    stealWrongP1 &&
+    gStealDone.hasKeyword (gStealDone.object! oppBear) (· == .protection (.color (.literal .blue)))
+  let pwReplayed := gBase.replayEvents (gOppDone.events.extract gBase.events.size gOppDone.events.size)
+  let pwReplayOk :=
+    pwReplayed.objects.map (fun o => (o.id, o.zone, o.status.tapped)) ==
+      gOppDone.objects.map (fun o => (o.id, o.zone, o.status.tapped)) &&
+    pwReplayed.hasKeyword (pwReplayed.object! oppBear) (· == .protection (.color (.literal .black)))
+  gatesOk && ownProtOk && oppProtOk && stealOk && pwReplayOk
 
 -- `Agent.choose` produces legal actions & `Game.replayEvents` deterministically reproduces regular
 -- `{Q}`, *Pili-Pala* `{Q}` mana ability, and CR 122.1d stun-counter `{Q}` executions.

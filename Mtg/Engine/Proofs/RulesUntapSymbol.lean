@@ -17,6 +17,22 @@ namespace Mtg.Engine
 /-- CR 107.6: `CostItem.untapSelf` classifies as `CostKind.untap`. -/
 theorem CostItem.untapSelf_costKind? : CostItem.untapSelf.costKind? = some .untap := rfl
 
+/-- CR 701.26b / 118.3: `CostItem.untapObjects` classifies as `CostKind.untap`. -/
+theorem CostItem.untapObjects_costKind? (cnt : CostCountSpec) (pred : ObjectPred) :
+    (CostItem.untapObjects cnt pred).costKind? = some .untap := rfl
+
+/-- CR 107.3a: `CostItem.untapObjects` contains `{X}` iff its `CostCountSpec` does. -/
+theorem CostItem.untapObjects_containsX (cnt : CostCountSpec) (pred : ObjectPred) :
+    (CostItem.untapObjects cnt pred).containsX = cnt.containsX := by
+  simp [CostItem.containsX]
+
+/-- CR 701.26b / 118.3: `CostPick` classifies `.custom (.untapObjects ..)` as an untap pick,
+not a tap pick and not a battlefield sacrifice/removal pick. -/
+theorem CostPick.untapObjects_flags (cnt : CostCountSpec) (pred : ObjectPred) :
+    let pk : CostPick := .custom (.untapObjects cnt pred)
+    pk.isUntapPick = true ∧ pk.isTapPick = false ∧ pk.isBfSacRemoval = false := by
+  simp [CostPick.isUntapPick, CostPick.isTapPick, CostPick.isBfSacRemoval]
+
 /-- CR 107.6: `CostSpec.ofItem .untapSelf` has `untap = true` and `tap = false`. -/
 theorem CostSpec.untap_ofItem_untapSelf :
     (CostSpec.ofItem .untapSelf).untap = true ∧ (CostSpec.ofItem .untapSelf).tap = false := by
@@ -498,7 +514,7 @@ theorem sourceUntappedForCost_of_stun_removed_event (g : Game) (sid fid : Object
 theorem proposedUntapReservedIds_eq_singleton_of_unpaid (g : Game) (prop : ProposedSpell)
     (sid : ObjectId) (sinceIdx : Nat)
     (hsrc : prop.sourceId = some sid) (huntap : prop.untapSource = true)
-    (hunpaid : g.sourceUntappedForCost sid (some prop.spellId) sinceIdx = false) :
+    (hunpaid : prop.untapSourcePaid = false) :
     g.proposedUntapReservedIds prop sinceIdx = #[sid] := by
   unfold proposedUntapReservedIds
   simp [hsrc, huntap, hunpaid]
@@ -508,7 +524,7 @@ is empty. -/
 theorem proposedUntapReservedIds_empty_of_paid (g : Game) (prop : ProposedSpell)
     (sid : ObjectId) (sinceIdx : Nat)
     (hsrc : prop.sourceId = some sid)
-    (hpaid : g.sourceUntappedForCost sid (some prop.spellId) sinceIdx = true) :
+    (hpaid : prop.untapSourcePaid = true) :
     g.proposedUntapReservedIds prop sinceIdx = #[] := by
   unfold proposedUntapReservedIds
   simp [hsrc, hpaid]
@@ -519,7 +535,7 @@ theorem proposedNeedsBattlefieldSource_of_unpaid_untapSource (g : Game) (prop : 
     (sid : ObjectId) (sinceIdx : Nat)
     (hsrc : prop.sourceId = some sid) (hkind : prop.kind = .activatedAbility)
     (huntap : prop.untapSource = true)
-    (hunpaid : g.sourceUntappedForCost sid (some prop.spellId) sinceIdx = false) :
+    (hunpaid : prop.untapSourcePaid = false) :
     g.proposedNeedsBattlefieldSource prop sinceIdx = true := by
   unfold proposedNeedsBattlefieldSource
   simp [hsrc, hkind, ProposalKind.isSpecialAction, huntap, hunpaid]
@@ -565,6 +581,45 @@ theorem applyPermanentTapPhaseEvent_untapped_clears_tapped_preserves_combat
       o1.status.blocking = o0.status.blocking := by
   have hres := applyPermanentTapPhaseEvent_untapped_eq g eo i hfind
   simp only [hres, setObjectAt, Array.getElem_set_self, Status.attacking, and_self]
+
+/-- CR 107.6 / 118.10 / 122.1d: Exact characterization of `Game.canUntapSelfTwiceForCost`. -/
+theorem canUntapSelfTwiceForCost_iff (g : Game) (o : GameObject) :
+    g.canUntapSelfTwiceForCost o = true ↔
+      g.canUntapSelfForCost o = true ∧ o.status.stun > 0 := by
+  simp [canUntapSelfTwiceForCost]
+
+/-- CR 107.6 / 118.10 / Crackleburr ruling (2008-08-01): With 0 stun counters, a permanent
+cannot pay both `{Q}` and another untap cost. -/
+theorem canUntapSelfTwiceForCost_false_of_zero_stun (g : Game) (o : GameObject)
+    (hzero : o.status.stun = 0) :
+    g.canUntapSelfTwiceForCost o = false := by
+  simp [canUntapSelfTwiceForCost, hzero]
+
+/-- CR 107.6 / 118.10 / Crackleburr ruling (2008-08-01): When an ability includes `{Q}`
+(`untapSource = true`) and the source permanent `o` has 0 stun counters, `o` itself cannot
+be chosen for an `Untap ...` (`CostItem.untapObjects`) cost item. -/
+theorem costItemAllowsObject_untapObjects_self_false_of_untapSource_zero_stun
+    (g : Game) (p : PlayerId) (cnt : CostCountSpec) (pred : ObjectPred) (o : GameObject)
+    (tapSrc sacSrc discSrc exileGySrc : Bool)
+    (hzero : o.status.stun = 0) :
+    g.costItemAllowsObject p (some o.id) (.untapObjects cnt pred) o
+      tapSrc sacSrc discSrc exileGySrc true = false := by
+  unfold costItemAllowsObject
+  cases hId : o.id
+  simp [canUntapSelfTwiceForCost, hzero, bne, BEq.beq, instBEqObjectId.beq]
+
+/-- CR 701.26b / 101.2 / 122.1d: A permanent that fails `canUntapSelfForCost` (already
+untapped, locked by `hostCantBecomeUntapped`, or carrying a locked stun counter) cannot
+pay an `Untap ...` (`CostItem.untapObjects`) cost item. -/
+theorem costItemAllowsObject_untapObjects_false_of_cantUntapSelfForCost
+    (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
+    (cnt : CostCountSpec) (pred : ObjectPred) (o : GameObject)
+    (tapSrc sacSrc discSrc exileGySrc untapSrc : Bool)
+    (hcant : g.canUntapSelfForCost o = false) :
+    g.costItemAllowsObject p sourceId (.untapObjects cnt pred) o
+      tapSrc sacSrc discSrc exileGySrc untapSrc = false := by
+  unfold costItemAllowsObject
+  simp [hcant]
 
 end Game
 end Mtg.Engine

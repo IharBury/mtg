@@ -370,6 +370,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
     n > 0 && !zones.zones.isEmpty &&
       zones.zones.all (fun z => z == .graveyard || z == .hand || z == .battlefield)
   | .tapObjects (.count (.const n)) _ => n > 0
+  | .untapObjects (.count (.const n)) _ => n > 0
   | .tapObjects (.count .chosenX) _ => true
   | .tapObjects (.totalPowerAtLeast (.const n)) pred =>
     n ≥ 0 &&

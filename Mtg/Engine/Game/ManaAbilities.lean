@@ -379,6 +379,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
                 (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
                 (discardOrExileHandSource := discOrExileHand)
                 (exileGraveyardSource := exileFromZone? == some .graveyard)
+                (untapSource := untap)
             | none => false
           if !ok then
             return abortNow g
@@ -431,6 +432,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
                 (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
                 (discardOrExileHandSource := discOrExileHand)
                 (exileGraveyardSource := exileFromZone? == some .graveyard)
+                (untapSource := untap)
             | none => false
           if !ok then
             return abortNow g
@@ -643,7 +645,7 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
       throw s!"{oname} can't both untap and tap while it has a stun counter (CR 122.1d)"
     if let some prop := g.proposedSpell then
       if prop.untapSource && prop.sourceId == some id && o.status.stun == 0 &&
-          !g.sourceUntappedForCost id (some prop.spellId) sinceIdx then
+          !prop.untapSourcePaid then
         throw s!"{oname} is needed to pay \{Q}"
   if (d.tap || d.untap) && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
     throw s!"{oname} has summoning sickness (CR 302.6)"
@@ -756,7 +758,7 @@ private structure ManaAbilityModeResolved where
 
 @[noinline] private def validateManaAbilityPickIds (g : Game) (p : PlayerId) (id : ObjectId)
     (oname : String) (d : ManaAbilityDef) (costIds : Array ObjectId)
-    (propTapReserved propBfRemReserved propNonBfReserved : Array ObjectId) :
+    (propTapReserved propUntapReserved propBfRemReserved propNonBfReserved : Array ObjectId) :
     Except String (Array ObjectId × Array ObjectId × Array ObjectId × Array ObjectId) := do
   let sacOrExileSelf := d.sacrificeSelf || d.exileSelf
   let discOrExileHand := d.discardSelf || d.exileSelfFromHand
@@ -764,7 +766,8 @@ private structure ManaAbilityModeResolved where
   if !g.costPicksPayable p (some id) d.picks
       (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileSelf)
       (discardOrExileHandSource := discOrExileHand)
-      (exileGraveyardSource := exileGy) then
+      (exileGraveyardSource := exileGy)
+      (untapSource := d.untap) then
     throw s!"{oname}'s ability has a cost that can't be paid"
   if costIds.toList.eraseDups.length != costIds.size then
     throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
@@ -776,6 +779,7 @@ private structure ManaAbilityModeResolved where
       throw s!"Choose what to {String.intercalate " and " (d.picks.map (·.phrase)).toList}"
     let slice := checkRest.extract 0 need
     let isTapPick := pick.isTapPick
+    let isUntapPick := pick.isUntapPick
     let isBfRemPick := pick.isBfSacRemoval
     let isNonBfRemPick := pick.isNonBfRemoval
     if pick == .custom .forage then
@@ -786,10 +790,13 @@ private structure ManaAbilityModeResolved where
       if !g.costPickAllows p (some id) pick co
           (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileSelf)
           (discardOrExileHandSource := discOrExileHand)
-          (exileGraveyardSource := exileGy) then
+          (exileGraveyardSource := exileGy)
+          (untapSource := d.untap) then
         throw s!"{g.name co} can't be used to {pick.phrase}"
       if isTapPick && propTapReserved.contains cid then
         throw s!"{g.name co} is already reserved to tap for the proposed spell or ability"
+      if isUntapPick && co.status.stun == 0 && propUntapReserved.contains cid then
+        throw s!"{g.name co} is already reserved to untap for the proposed ability"
       if isBfRemPick && co.isOnBattlefield && propBfRemReserved.contains cid then
         throw s!"{g.name co} is needed on the battlefield for the proposed spell or ability"
       if isNonBfRemPick && !co.isOnBattlefield && propNonBfReserved.contains cid then
@@ -922,6 +929,10 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     match g.proposedSpell with
     | some prop => g.proposedTapReservedIds prop sinceIdx
     | none => #[]
+  let propUntapReserved : Array ObjectId :=
+    match g.proposedSpell with
+    | some prop => g.proposedUntapReservedIds prop sinceIdx
+    | none => #[]
   let propBfRemReserved : Array ObjectId :=
     match g.proposedSpell with
     | some prop => g.proposedBattlefieldRemovalReservedIds prop sinceIdx
@@ -932,7 +943,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     | none => #[]
   validateManaAbilityCostReservations g p o d sinceIdx propBfRemReserved propNonBfReserved (checkFull := true)
   let (pickIds, crewIds, exileSymIds, tapXIds) ←
-    validateManaAbilityPickIds g p id oname d costIds propTapReserved propBfRemReserved propNonBfReserved
+    validateManaAbilityPickIds g p id oname d costIds propTapReserved propUntapReserved propBfRemReserved propNonBfReserved
   let tapXCount := if d.tapObjectsXPred?.isSome then some tapXIds.size else none
   let res ← resolveManaAbilityMode g p o oname d mana (costPaidIds := pickIds) (tapXCount := tapXCount)
   if d.removeAnyNumberPlusOne && res.removePlusOnesCount > 0 then

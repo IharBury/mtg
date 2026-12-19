@@ -430,6 +430,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
   | .returnToHand c .grantor => Array.replicate n (.returnToHand c .grantor)
   | .tapObjects c pred => scaleCountedItem c n (fun c' => .tapObjects c' pred)
+  | .untapObjects c pred => scaleCountedItem c n (fun c' => .untapObjects c' pred)
   | .putOnLibrary c zs (.filter pred) pos => scaleCountedItem c n (fun c' => .putOnLibrary c' zs (.filter pred) pos)
   | .putOnLibrary c zs .self pos => Array.replicate n (.putOnLibrary c zs .self pos)
   | .putOnLibrary c zs .grantor pos => Array.replicate n (.putOnLibrary c zs .grantor pos)
