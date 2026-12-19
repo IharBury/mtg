@@ -21,7 +21,7 @@ Re-exports `Mtg.Engine.Proofs.RulesSoulshiftLayer6` (CR 702.46a AST / `CountedKe
 `soulshiftTargetSpec maxMv` & `soulshiftTriggerVal?` exact injectivity / Layer-3 text-change
 invariance including color-word & creature-type immunity, CR 702.46b cumulative keyword
 multiplicity & `expandedKeywordTriggers` bijection with `soulshiftValues`, CR 122.1b absence of
-soulshift keyword counters, and CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.178b / 708.2a
+soulshift keyword counters, and CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 708.2a
 Layer-6 / LKI / face-down / snapshot consistency) and proves the full CR 702.46a–b runtime Oracle
 rendering, Commander color identity, look-back dies trigger, zone-move exclusion, doubling,
 departed-player filtering, graveyard Spirit-card targeting (including mana-value bounds,
@@ -1276,7 +1276,7 @@ theorem not_mem_battlefield_of_phasedOut_ss (g : Game) (o : GameObject)
   rw [hph] at h
   exact Bool.noConfusion h.2
 
-/-! ### 8. CR 702.46a / CR 108.2 / CR 111.6 / CR 115.1d / CR 202.3d–e / CR 308.2 / CR 404.1 / CR 603.3d / CR 608.2b / CR 700.13 / CR 702.11b,16b,18a,73a / CR 712.6a / CR 716.4 / CR 810.5 — Graveyard Spirit-Card Targeting, Off-Stack MV, Non-Crime & CR 608.2b Fizzle -/
+/-! ### 8. CR 702.46a / CR 108.2 / CR 108.2b / CR 111.6 / CR 115.1d / CR 202.3d–e / CR 205.3m / CR 308.2 / CR 404.1 / CR 603.3d / CR 604.3 / CR 608.2b / CR 700.13 / CR 702.11b,16b,18a,73a / CR 707.10 / CR 709.4b / CR 712.6a / CR 716.4 / CR 800.4a / CR 810.5 — Graveyard Spirit-Card Targeting, Off-Stack MV, Non-Crime & CR 608.2b Fizzle -/
 
 /-- CR 702.46a: Evaluating `soulshiftTargetPred maxMv` on a live object `o` under any `env` with
 `env.lookBackState? = none` reduces directly to
@@ -1447,7 +1447,10 @@ private theorem matchesPlayerFilter_you_eq (g : Game) (env : EvalEnv) (pid : Pla
   unfold EvalExpr.matchesPlayerRelation
   cases g.stillInGame pid <;> simp
 
-private theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (maxMv : Nat)
+/-- CR 702.46a / CR 108.2 / CR 108.2b / CR 111.6 / CR 115.1d / CR 404.1 / CR 603.3d / CR 707.10 /
+CR 810.5: Exact membership characterization of `Game.legalTargetsForDomain` on
+`soulshiftTargetDomain maxMv`. -/
+theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (maxMv : Nat)
     (sourceId stackSelfId : Option ObjectId) (priorTargetSlots : Array (Array Target))
     (chosenXOverride : Option Nat) (t : Target) :
     t ∈ g.legalTargetsForDomain ctrl (KeywordAbility.soulshiftTargetDomain maxMv)
@@ -1574,11 +1577,11 @@ theorem legalTriggerTargets_soulshift_eq_domain (g : Game) (ctrl : PlayerId) (ma
   | true =>
     simp [Array.isEmpty_iff.mp hemp]
 
-/-- CR 702.46a / CR 108.2 / CR 111.6 / CR 115.1d / CR 404.1 / CR 603.3d / CR 810.5: Exact
-membership characterization of `Game.legalTriggerTargets` for `soulshiftTrigger maxMv` — a target
-`t` is legal iff `ctrl` is living (`g.stillInGame ctrl = true` and present in `g.livingPlayers`)
-and `t = Target.card o.id` for a non-token, non-copy card `o` in `ctrl`'s own graveyard that has
-the `Spirit` subtype and mana value `≤ maxMv`. -/
+/-- CR 702.46a / CR 108.2 / CR 108.2b / CR 111.6 / CR 115.1d / CR 404.1 / CR 603.3d / CR 707.10 /
+CR 810.5: Exact membership characterization of `Game.legalTriggerTargets` for `soulshiftTrigger maxMv`
+— a target `t` is legal iff `ctrl` is living (`g.stillInGame ctrl = true` and present in `g.livingPlayers`)
+and `t = Target.card o.id` for a non-token (CR 108.2b / CR 111.6), non-copy (CR 108.2 / CR 707.10)
+card `o` in `ctrl`'s own graveyard that has the `Spirit` subtype and mana value `≤ maxMv`. -/
 theorem mem_legalTriggerTargets_soulshift_iff (g : Game) (ctrl : PlayerId) (maxMv : Nat)
     (sourceId stackSelfId : Option ObjectId) (t : Target) :
     t ∈ g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId ↔
@@ -1637,7 +1640,7 @@ theorem not_mem_legalTriggerTargets_soulshift_nonCard (g : Game) (ctrl : PlayerI
     rcases h.2.2 with ⟨_, _, _, _, _, _, _, _, _, ht⟩
     cases ht
 
-/-- CR 108.2 / CR 111.6 / CR 702.46a: A token (`o.printed.isToken = true`) in a graveyard is not a
+/-- CR 108.2b / CR 111.6 / CR 702.46a: A token (`o.printed.isToken = true`) in a graveyard is not a
 card (`isDiscardableCard o = false`) and is excluded from Soulshift targets. -/
 theorem not_mem_legalTriggerTargets_soulshift_token (g : Game) (ctrl : PlayerId) (maxMv : Nat)
     (sourceId : Option ObjectId := none) (stackSelfId : Option ObjectId := none) (tid : ObjectId)
@@ -1651,7 +1654,7 @@ theorem not_mem_legalTriggerTargets_soulshift_token (g : Game) (ctrl : PlayerId)
   have ht1 : o.printed.isToken = true := htok id o hobj hid.symm
   simp [isDiscardableCard, ht1] at hdisc
 
-/-- CR 108.2 / CR 707.10a / CR 702.46a: A copy (`o.isCopy = true`) is not a card
+/-- CR 108.2 / CR 707.10 / CR 702.46a: A copy (`o.isCopy = true`) is not a card
 (`isDiscardableCard o = false`) and is excluded from Soulshift targets. -/
 theorem not_mem_legalTriggerTargets_soulshift_copy (g : Game) (ctrl : PlayerId) (maxMv : Nat)
     (sourceId : Option ObjectId := none) (stackSelfId : Option ObjectId := none) (tid : ObjectId)

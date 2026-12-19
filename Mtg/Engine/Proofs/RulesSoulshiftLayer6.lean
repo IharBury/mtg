@@ -26,8 +26,8 @@ and `Mtg.Engine.CardPrint`). Generic cumulative `CountedKeyword` Layer-6 lemmas 
   `Soulshift 0`, `add`/`merge`/`mergeAll`/`expandAll` preservation, and exact
   `expandedKeywordTriggers` bijection with `soulshiftValues`)
 - **CR 122.1b** (absence of soulshift keyword counters)
-- **CR 101.2 / CR 113.6 / CR 113.7a / CR 305.7 / CR 613.1a,c,f / CR 702.178b / CR 708.2a**
-  (battlefield-only zone scope in `keywordFunctionsInZone`, `expandedKeywordTriggers`,
+- **CR 101.2 / CR 113.6 / CR 113.7a / CR 305.7 / CR 613.1a,c,f / CR 708.2a**
+  (battlefield-only zone scope in `keywordFunctionsInZone` per CR 113.6 / CR 702.46a, `expandedKeywordTriggers`,
   `resolveProtectionKeywords`, `baseKeywordsWithCounters`, LKI snapshots, face-down masking,
   `mkLayer6InitState`, `applyLayer6Removal`, `applyLayer6Entry`, `finalizeLayer6State`,
   `evalLayer6Fast` vs. `evalLayer6` agreement, and `Game.snapshot` consistency).
@@ -636,15 +636,15 @@ theorem keywordCounterAbilities_soulshiftCount_zero (o : GameObject) :
     KeywordAbility.soulshiftCount (Game.keywordCounterAbilities o) = 0 :=
   keywordCounterAbilities_countedCount_zero .soulshift rfl o
 
-/-! ### 4. CR 101.2 / CR 113.6 / CR 113.7a / CR 305.7 / CR 613.1a,c,f / CR 702.178b / CR 708.2a — Zone Scope, Trigger Expansion, Layer 6, LKI & Snapshot Consistency -/
+/-! ### 4. CR 101.2 / CR 113.6 / CR 113.7a / CR 305.7 / CR 613.1a,c,f / CR 708.2a — Zone Scope, Trigger Expansion, Layer 6, LKI & Snapshot Consistency -/
 
-/-- CR 113.6 / CR 702.46a / CR 702.178b: Soulshift functions exclusively on the battlefield
+/-- CR 113.6 / CR 702.46a: Soulshift functions exclusively on the battlefield
 (`zk == .battlefield`). -/
 theorem keywordFunctionsInZone_soulshift_eq (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .soulshift n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
-/-- CR 113.6 / CR 702.46a / CR 702.178b: `keywordFunctionsInZone zk (.counted .soulshift n) = true`
+/-- CR 113.6 / CR 702.46a: `keywordFunctionsInZone zk (.counted .soulshift n) = true`
 iff `zk = .battlefield`. -/
 theorem keywordFunctionsInZone_soulshift_iff (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .soulshift n) = true ↔ zk = .battlefield := by
