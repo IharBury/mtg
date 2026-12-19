@@ -144,6 +144,8 @@ inductive PlayerMetric where
   | counterCount (kind : CounterKind)
   /-- Total number of counters of `kind` paid or lost by this player this turn (e.g. Blaster Hulk). -/
   | countersLostThisTurn (kind : CounterKind)
+  /-- Number of permanent cards put into this player's graveyard from anywhere this turn (CR 700.11). -/
+  | timesDescendedThisTurn
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/

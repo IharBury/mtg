@@ -82,6 +82,12 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
       return some (.matching rel (.metric .lifeLostThisTurn .ge (.const 1)), ctx)
     if rwLow == "gained life this turn" then
       return some (.matching rel (.metric .lifeGainedThisTurn .ge (.const 1)), ctx)
+    if rwLow == "descended this turn" || rwLow == "has descended this turn" ||
+        rwLow == "have descended this turn" then
+      return some (.matching rel (.metric .timesDescendedThisTurn .ge (.const 1)), ctx)
+    if rwLow == "didn't descend this turn" || rwLow == "hasn't descended this turn" ||
+        rwLow == "haven't descended this turn" then
+      return some (.matching rel (.not (.metric .timesDescendedThisTurn .ge (.const 1))), ctx)
     if rwLow == "doesn't have max speed" || rwLow == "don't have max speed" then
       return some (.matching rel (.not (.metric .speed .ge (.const 4))), ctx)
     if rwLow == "has max speed" || rwLow == "have max speed" then

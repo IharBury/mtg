@@ -2872,49 +2872,20 @@ theorem evalEventPatternOnTurnWith_bent_firebend (ops : EvalExpr.CharacteristicO
         lkiObjects := lkiObjs, chosenPlayers := cPlayers, eventIdx? := evIdx, grantorId? := grantor,
         triggerAttachmentId? := trigAtt }
     have hpidsMem : ctrl ∈
-        (if PlayerFilter.you.pred == .any then
-          g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)
-         else EvalExpr.evalPlayerFilterWith ops g env0 .you) := by
-      cases hpa : (PlayerFilter.you.pred == .any) with
-      | true =>
-        simp only [↓reduceIte]
-        rw [← Array.mem_toList_iff, Array.toList_filterMap, List.mem_filterMap]
-        refine ⟨g.players[ctrl.idx]'hidx, Array.mem_toList_iff.mpr (Array.getElem_mem hidx), ?_⟩
-        simp [hplId]
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        unfold EvalExpr.evalPlayerFilterWith EvalExpr.defaultEvalFuel
-        change ctrl ∈ (g.playersInOrderFrom g.activePlayer (fun pl => g.stillInGame pl.id)).filter
-          (fun p => EvalExpr.matchesPlayerRelation g env0 .you p false &&
-            EvalExpr.evalPlayerPredFuel ops g env0 p .any false 4095)
-        rw [Array.mem_filter]
-        refine ⟨mem_playersInOrderFrom_fb g g.activePlayer ctrl (fun pl => g.stillInGame pl.id)
-          hidx (by rw [hplId]; exact hliv), ?_⟩
-        have hrel : EvalExpr.matchesPlayerRelation g env0 .you ctrl false = true := by
-          unfold EvalExpr.matchesPlayerRelation
-          simp [hliv, env0]
-        have hpr : EvalExpr.evalPlayerPredFuel ops g env0 ctrl .any false 4095 = true := by
-          rw [EvalExpr.evalPlayerPredFuel.eq_def]
-          change (if (!false && !(EvalExpr.boardState g env0).stillInGame ctrl) = true then false
-            else true) = true
-          simp [EvalExpr.boardState, env0, hliv]
-        simp [hrel, hpr]
-    have hne : (if PlayerFilter.you.pred == .any then
-          g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)
-         else EvalExpr.evalPlayerFilterWith ops g env0 .you).isEmpty = false := by
+        g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none) := by
+      rw [← Array.mem_toList_iff, Array.toList_filterMap, List.mem_filterMap]
+      refine ⟨g.players[ctrl.idx]'hidx, Array.mem_toList_iff.mpr (Array.getElem_mem hidx), ?_⟩
+      simp [hplId]
+    have hne : (g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)).isEmpty = false := by
       apply Bool.eq_false_iff.mpr
       intro he
       rw [Array.isEmpty_iff.mp he] at hpidsMem
       simp at hpidsMem
-    have hcont : (if PlayerFilter.you.pred == .any then
-          g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)
-         else EvalExpr.evalPlayerFilterWith ops g env0 .you).contains ctrl = true :=
+    have hcont : (g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)).contains ctrl = true :=
       Array.contains_iff_mem.mpr hpidsMem
     split
     · rename_i hEmpty
-      change (if PlayerFilter.you.pred == .any then
-          g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)
-         else EvalExpr.evalPlayerFilterWith ops g env0 .you).isEmpty = true at hEmpty
+      change (g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)).isEmpty = true at hEmpty
       rw [hne] at hEmpty
       exact Bool.noConfusion hEmpty
     · have hlo' : ((EvalExpr.boardState g env0).turnEventRange g.turnNumber).1 ≤ i := hlo
@@ -2941,9 +2912,7 @@ theorem evalEventPatternOnTurnWith_bent_firebend (ops : EvalExpr.CharacteristicO
             have htn : (g.turnNumber == g.turnNumber) = true := by simp
             change (g.turnNumber == g.turnNumber &&
               (BendingKind.firebend == .firebend && (PlayerFilter.you == .any ||
-                (if PlayerFilter.you.pred == .any then
-                  g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)
-                 else EvalExpr.evalPlayerFilterWith ops g env0 .you).contains ctrl))) = true
+                (g.players.filterMap (fun pl => if pl.id == ctrl then some pl.id else none)).contains ctrl))) = true
             rw [htn, hfbEq, hcont]
             simp)]
 

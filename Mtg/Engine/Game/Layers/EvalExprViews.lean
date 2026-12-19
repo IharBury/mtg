@@ -744,6 +744,7 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .landsPlayedThisTurn => Int.ofNat (GameEvent.landsPlayed st.events st.turnNumber p lo hi)
   | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast st.events st.turnNumber p lo hi)
   | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
+  | .timesDescendedThisTurn => Int.ofNat (GameEvent.timesDescended st.events st.turnNumber p lo hi)
   | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.events p)
   | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.events p)
   | .turnsTakenThisGame =>

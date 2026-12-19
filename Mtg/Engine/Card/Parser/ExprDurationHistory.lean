@@ -279,6 +279,21 @@ open Mtg.Engine.OracleNorm
       if let some nStr := dropSuffixCI? rest " or more dilemmas" then
         if let some n := parseNatWord? nStr then
           return some (wrap pf (.facedDilemma n))
+  if let some whoStr := (bSl.dropSuffixLow? " has descended").orElse
+      (fun _ => (bSl.dropSuffixLow? " have descended").orElse
+        (fun _ => (bSl.dropSuffixLow? "'ve descended").orElse
+          (fun _ => bSl.dropSuffixLow? " descended"))) then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (wrap pf (.descended 1))
+  if let some (whoStr, rest) := (bSl.splitFirstLow? " has descended " false).orElse
+      (fun _ => (bSl.splitFirstLow? " have descended " false).orElse
+        (fun _ => (bSl.splitFirstLow? "'ve descended " false).orElse
+          (fun _ => bSl.splitFirstLow? " descended " false))) then
+    if let some pf := parsePlayerFilter? whoStr then
+      if let some nStr := dropSuffixCI? rest " or more times" then
+        if let some n := parseNatWord? nStr then
+          if n > 0 then
+            return some (wrap pf (.descended n))
   if let some (npStr, handRest) := (bSl.splitFirstLow? " was returned to " false).orElse
       (fun _ => bSl.splitFirstLow? " were returned to " false) then
     if let some whoPre := (dropSuffixCI? handRest " hand from the battlefield").orElse

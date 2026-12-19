@@ -44,6 +44,7 @@ import Mtg.Engine.Tests.Escalate
 import Mtg.Engine.Tests.Amplify
 import Mtg.Engine.Tests.Buyback
 import Mtg.Engine.Tests.TimeTravel
+import Mtg.Engine.Tests.Descended
 
 /-!
 # Engine Test Fixtures

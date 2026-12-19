@@ -329,6 +329,10 @@ def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
       match g.findPlayer? cand with
       | some pl => !(living.any (·.id == cand) && living.all fun q => pl.life ≥ q.life)
       | none => true
+    | .metric .timesDescendedThisTurn op (.const n) =>
+      cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn cand)) n
+    | .not (.metric .timesDescendedThisTurn op (.const n)) =>
+      !cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn cand)) n
     | _ => true
 
 def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -490,6 +494,8 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .cmp op (.playerMetric .speed .you) (.const n) =>
     let spd := ((g.findPlayer? srcCtrl).map (·.speedValue)).getD 0
     cmpOpEvalL4 op (Int.ofNat spd) n
+  | .cmp op (.playerMetric .timesDescendedThisTurn .you) (.const n) =>
+    cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn srcCtrl)) n
   | .exists .this => true
   | .forAll .this pred =>
     let srcBc := g.baseCard src
@@ -643,6 +649,9 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     return true
                 | _ => pure ()
             return false
+        | .descended minCount =>
+          let need := max 1 minCount
+          pids.any fun p => GameEvent.timesDescended g.events targetTurn p lo hi ≥ need
         | .committedCrime =>
           Id.run do
             for h : i in [lo:hi'] do
