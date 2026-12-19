@@ -203,7 +203,8 @@ def nonBfPeerCreatureSubtypeEntries (g : Game) (o : GameObject) :
         for ab in srcBc.staticAbilities do
           match ab with
           | .continuous none sc mod =>
-            if sc.zones.zones.contains o.zone.kind then
+            if sc.zones.zones.contains o.zone.kind &&
+                (sc.zones.owner == .any || sc.zones.owner == .matching .you) then
               for m in mod.flatten do
                 match m with
                 | .addAllCreatureTypes =>
@@ -255,7 +256,8 @@ def nonBfPeerAddedLandSubtypes (g : Game) (o : GameObject) : Array CardSubtype :
         for ab in srcBc.staticAbilities do
           match ab with
           | .continuous none sc mod =>
-            if sc.zones.zones.contains o.zone.kind then
+            if sc.zones.zones.contains o.zone.kind &&
+                (sc.zones.owner == .any || sc.zones.owner == .matching .you) then
               for m in mod.flatten do
                 match m with
                 | .modifyTypes tm =>

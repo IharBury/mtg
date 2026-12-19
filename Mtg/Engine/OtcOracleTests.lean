@@ -801,6 +801,45 @@ private def testDestroyArtifactOtc : CardDef :=
   let plants := (gDone.permanentsOf ⟨0⟩).filter (fun o => o.printed.isToken && gDone.hasSubtype o .plant && gDone.power o == 4 && gDone.toughness o == 2)
   plants.size == 2 && (gDone.player ⟨0⟩).life == life0 + 2
 
+#guard
+  -- Dune Chanter Layer 4 control-vs-ownership check:
+  -- Battlefield lands follow controller ("Lands you control"), while off-battlefield land cards
+  -- follow owner ("land cards you own that aren't on the battlefield").
+  let g0 := addPermanent otcMain duneChanter ⟨0⟩ ⟨0⟩
+  let (g0, p0OwnP0Ctrl) := g0.allocObject forest ⟨0⟩ .battlefield (some ⟨0⟩)
+  let (g0, p1OwnP0Ctrl) := g0.allocObject forest ⟨1⟩ .battlefield (some ⟨0⟩)
+  let (g0, p0OwnP1Ctrl) := g0.allocObject forest ⟨0⟩ .battlefield (some ⟨1⟩)
+  let (g0, p1OwnP1Ctrl) := g0.allocObject forest ⟨1⟩ .battlefield (some ⟨1⟩)
+  let (g0, p0GyForest) := g0.allocObject forest ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (g0, p0HandForest) := g0.allocObject forest ⟨0⟩ (.hand ⟨0⟩) none
+  let (g0, p0ExForest) := g0.allocObject forest ⟨0⟩ .exile none
+  let (g0, p1GyForest) := g0.allocObject forest ⟨1⟩ (.graveyard ⟨1⟩) none
+  let (g0, p1ExForest) := g0.allocObject forest ⟨1⟩ .exile none
+  let bfCheck :=
+    g0.hasSubtype (g0.object! p0OwnP0Ctrl.id) .desert &&
+    g0.hasSubtype (g0.object! p1OwnP0Ctrl.id) .desert &&
+    !g0.hasSubtype (g0.object! p0OwnP1Ctrl.id) .desert &&
+    !g0.hasSubtype (g0.object! p1OwnP1Ctrl.id) .desert
+  let offBfCheck :=
+    g0.hasSubtype (g0.object! p0GyForest.id) .desert &&
+    g0.hasSubtype (g0.object! p0HandForest.id) .desert &&
+    g0.hasSubtype (g0.object! p0ExForest.id) .desert &&
+    !g0.hasSubtype (g0.object! p1GyForest.id) .desert &&
+    !g0.hasSubtype (g0.object! p1ExForest.id) .desert
+  -- If Dune Chanter is owned by P0 but controlled by P1, P1's controlled battlefield lands and
+  -- P1's owned off-battlefield land cards become Deserts (not P0's).
+  let g1 := addPermanent otcMain duneChanter ⟨0⟩ ⟨1⟩
+  let (g1, p0Land) := g1.allocObject forest ⟨0⟩ .battlefield (some ⟨0⟩)
+  let (g1, stolenLand) := g1.allocObject forest ⟨0⟩ .battlefield (some ⟨1⟩)
+  let (g1, p0Gy) := g1.allocObject forest ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (g1, p1Gy) := g1.allocObject forest ⟨1⟩ (.graveyard ⟨1⟩) none
+  let ctrlChangeCheck :=
+    !g1.hasSubtype (g1.object! p0Land.id) .desert &&
+    g1.hasSubtype (g1.object! stolenLand.id) .desert &&
+    !g1.hasSubtype (g1.object! p0Gy.id) .desert &&
+    g1.hasSubtype (g1.object! p1Gy.id) .desert
+  bfCheck && offBfCheck && ctrlChangeCheck
+
 /-! ### 10. Graywater's Fixer (10907) -/
 
 #guard

@@ -910,7 +910,7 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       sc.zones.zones.contains .graveyard then
     "Creatures you control are the chosen type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
   else if cond?.isNone && sc.zones.zones.contains .battlefield && sc.zones.zones.contains .graveyard &&
-      !sc.zones.zones.contains .stack && sc.pred == .hasType .land &&
+      !sc.zones.zones.contains .stack && sc.pred == .all #[.hasType .land, .controlledBy .you] &&
       (match flat.toList with
        | [.modifyTypes tm] =>
          tm.mode == .add && tm.types.isEmpty && tm.supertypes.isEmpty && tm.subtypes.size == 1 &&

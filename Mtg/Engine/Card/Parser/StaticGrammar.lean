@@ -2334,8 +2334,8 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     if let some subStr := dropPrefixCI? preLandAdd "lands you control and land cards you own that aren't on the battlefield are " then
       if let some sub := CardSubtype.ofOracle? subStr then
         return some #[.continuous none
-          { zones := { zones := #[.battlefield, .hand, .library, .graveyard, .exile, .command], owner := .matching .you }
-            pred := .hasType .land }
+          { zones := { zones := #[.battlefield, .hand, .library, .graveyard, .exile, .command], owner := .any }
+            pred := .all #[.hasType .land, .controlledBy .you] }
           (.modifyTypes { mode := .add, subtypes := #[sub] })]
   -- `Duplicant`: `"As long as a card exiled with this creature is a creature card, this creature has the power, toughness, and creature types of the last creature card exiled with it. It's still a Shapeshifter."`
   if normSl.low.contains "has the power, toughness, and creature types of the last creature card exiled with it" then
