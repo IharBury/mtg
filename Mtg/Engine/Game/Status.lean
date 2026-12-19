@@ -33,6 +33,7 @@ inductive EnterMod where
   | faceDown
   | faceDownForest
   | assimilate
+  | onlyTreasureArtifact
   | typeMod (mod : TypeSetMod)
 deriving Inhabited, BEq
 
@@ -141,6 +142,8 @@ structure Status where
   foretoldBy : Option PlayerId := none
   /-- CR 702.185a: Turn number on which this card was exiled via a Warp delayed trigger. -/
   warpedTurn : Option Nat := none
+  /-- CR 702.170a / 702.170d: Turn number on which this card became plotted in exile. -/
+  plottedTurn : Option Nat := none
   /-- Player chosen as this permanent entered or transformed (CR 614.12 / 701.27, e.g. Shinryu). -/
   chosenPlayer : Option PlayerId := none
   /-- True when this token was created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/

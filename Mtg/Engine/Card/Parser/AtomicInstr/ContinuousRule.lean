@@ -789,11 +789,13 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.player (.choose .you (.keyword kws (some obj))), false, ctx1)
 
-  -- 15g2. `"<obj> gains flashback/harmonize until end of turn"`
+  -- 15g2. `"<obj> gains flashback/harmonize [cost] until end of turn"`
   if let some (objStr, fbTail) := sl.splitFirstLow? " gains flashback" then
-    let (_, dur?) := peelTrailingDuration ("x " ++ fbTail) (some ctx)
+    let (fbCore, dur?) := peelTrailingDuration ("x " ++ fbTail) (some ctx)
+    let costStr := ((dropPrefixCI? fbCore "x ").orElse fun _ => dropPrefixCI? fbCore "x") |>.getD "" |>.trimAscii.copy
+    let altCost? := if costStr.isEmpty then none else (parseManaCost? costStr).map CostSpec.ofMana
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-      return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asFlashback := true }), false, ctx1)
+      return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asFlashback := true, altCost? }), false, ctx1)
   if let some (objStr, harmTail) := sl.splitFirstLow? " gains harmonize" then
     let (_, dur?) := peelTrailingDuration ("x " ++ harmTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then

@@ -255,6 +255,13 @@ open Mtg.Engine.OracleNorm
             | none => .const 1
           else if let some v := parseStepWayCountValue? ctx eachPart then
             v
+          else if lower eachPart == "of those creatures" || lower eachPart == "of those permanents" || lower eachPart == "of them" then
+            match ctx.lastSubject? with
+            | some obj => ValueExpr.aggregate .count .one obj
+            | none =>
+              match ctx.lastActionVar? with
+              | some v => ValueExpr.aggregate .count .one (.stepObjects v)
+              | none => .const 1
           else if let some np := parseNounPhrase eachPart then
             ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
           else (parseValueWithCtx ctx eachPart).getD (.const 1)

@@ -128,6 +128,9 @@ structure PlayPermission where
   afterTurn : Option Nat := none
   /-- CR 702.185a permission granted by a resolving Warp delayed trigger. -/
   fromWarp : Bool := false
+  /-- CR 702.170d: This permission may only be used any time the player could cast a sorcery
+  (even if the card is an instant or has flash, e.g. a plotted card). -/
+  sorcerySpeedOnly : Bool := false
   /-- Triple Triad: optional mana-value cap (`mv < cap`, strictly less than the controller's own exiled card). -/
   maxManaValueExclusive? : Option Nat := none
   /-- Only the Adventure face may be cast via this permission (Hildibrand Manderville). -/
@@ -227,6 +230,8 @@ structure GameObject where
   /-- All causing object IDs when a batch-level trigger tracks multiple causing
   objects (e.g. Tamiyo, Upriser Crowned's combat-damage stun trigger). -/
   triggerCauseIds : Array ObjectId := #[]
+  /-- Specific attachment object ID from a `becomesAttached` trigger (`ObjectExpr.triggerAttachment`, Eriette). -/
+  triggerCauseAttachmentId? : Option ObjectId := none
   /-- All causing/damaged players for a batch-level trigger (e.g. Malcolm, Breeches). -/
   triggerCausePlayers : Array PlayerId := #[]
   /-- The permanent that exiled this card, for permissions tied to it (Null
@@ -247,6 +252,8 @@ structure GameObject where
   chosenX : Option Nat := none
   /-- Greatest power among creatures the caster controlled as this spell was cast (Lifestream's Blessing, CR 601.2). -/
   castTimeMaxPower : Option Int := none
+  /-- Subtypes among permanents the caster controlled as this spell was cast (Steer Clear, CR 601.2). -/
+  castTimeControlledSubtypes : Array CardSubtype := #[]
   /-- Transient marker set only on synthetic `GameObject`s reconstructed from an
   `EventObject` snapshot (`damageSourceObjectFromLki` / `lkiEventObjectAsGameObject`)
   so Layer 1–7 evaluators return the frozen snapshot characteristics without
@@ -823,6 +830,7 @@ structure EventObject where
   adventurerCard     : Option CardDef              := none
   chosenX            : Option Nat                  := none
   castTimeMaxPower   : Option Int                  := none
+  castTimeControlledSubtypes : Array CardSubtype   := #[]
   -- Evaluated Layer-6 ability retention and effective abilities/counts (CR 613.1f).
   retainsPrintedAbilities : Option Bool            := none
   prowessCount       : Nat                         := 0
@@ -885,6 +893,8 @@ structure WaitingTrigger where
   grantorId? : Option ObjectId := none
   /-- True when this triggered ability was caused by a creature attacking (Firebender Ascension). -/
   causedByAttack : Bool := false
+  /-- Specific attachment object ID when `becomesAttached` triggers (`ObjectExpr.triggerAttachment`, Eriette). -/
+  causeAttachmentId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 namespace EventObject

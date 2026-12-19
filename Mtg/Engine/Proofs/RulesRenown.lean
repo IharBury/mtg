@@ -532,7 +532,7 @@ private theorem matchDamageAndLifePattern_renown_eq_spec (pre : GameSnapshot) (p
                 let ro := findTriggerEventObj post eo
                 (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
               | _, _ => (false, none, none)
-            if recVal.1 = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
+            if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
             else pure (ForInStep.yield matched)
           else pure (ForInStep.yield matched)
         else pure (ForInStep.yield matched)) =
@@ -588,7 +588,7 @@ private theorem matchDamageAndLifePattern_renown_eq_spec (pre : GameSnapshot) (p
                         let ro := findTriggerEventObj post eo
                         (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
                       | _, _ => (false, none, none)
-                    if recVal.1 = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
+                    if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
                     else pure (ForInStep.yield matched)
                   else pure (ForInStep.yield matched)
                 else pure (ForInStep.yield matched)
@@ -2511,7 +2511,8 @@ private theorem matchPermanentStatePattern_becomesDesignation_renowned_eq_foldl
           | true =>
             dsimp only
             split
-            · split <;> rfl
+            · simp only [Bool.not_false, ↓reduceIte, Bool.true_and]
+              split <;> rfl
             · rfl
         | _ => rfl
       | _ => rfl

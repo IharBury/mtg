@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Layers.Layer13
+import Mtg.Engine.Game.Event.CastQueries
 
 /-!
 # CR 613 Layer 4 Type Evaluation & Base Colors (`Game.Layers.Layer4`)
@@ -651,6 +652,31 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         | .descended minCount =>
           let need := max 1 minCount
           pids.any fun p => GameEvent.timesDescended g.events targetTurn p lo hi ≥ need
+        | .committedCrime =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.player (.committedCrime q)) =>
+                  if pids.contains q then return true
+                | _ => pure ()
+            return false
+        | .castSpell pred notFromZ? warpedOnly fromZone? =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.cast (.spellCast eo q fromZone)) =>
+                  if pids.contains q &&
+                      notFromZ?.all (fun z => fromZone.kind != z) &&
+                      fromZone?.all (fun z => fromZone.kind == z) &&
+                      (!warpedOnly || eo.id.any (GameEvent.castForWarp g.events)) &&
+                      evalEventObjPred eo pred then
+                    return true
+                | _ => pure ()
+            return false
         | _ => false
     match hp with
     | .eventOccurredThisTurn who pat => evalHistOnTurn g.turnNumber who pat

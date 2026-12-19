@@ -184,19 +184,26 @@ theorem afterlifeTrigger_flattenDisjuncts (n : Nat) :
 `Afterlife N`'s trigger pattern. -/
 theorem patternCouldMatchMask_afterlife (m : BatchEventMask) (n : Nat) :
     patternCouldMatchMask m (KeywordAbility.afterlifeTrigger n).pattern = m.hasZoneLeave := by
-  have hbf : (ZoneKind.battlefield == ZoneKind.battlefield) = true := rfl
-  have hgy : (ZoneKind.graveyard == ZoneKind.battlefield) = false := rfl
-  simp [patternCouldMatchMask, KeywordAbility.afterlifeTrigger, ZoneEndpointSpec.battlefield,
-    ZoneEndpointSpec.graveyard, ZoneEndpointSpec.ofZone, ZoneEndpointSpec.isBattlefieldOnly,
-    hbf, hgy]
+  have hbf : ZoneEndpointSpec.battlefield.isBattlefieldOnly = true := by
+    simp [ZoneEndpointSpec.battlefield, ZoneEndpointSpec.ofZone, ZoneEndpointSpec.isBattlefieldOnly]
+    rfl
+  have hgy : ZoneEndpointSpec.graveyard.isBattlefieldOnly = false := by
+    simp [ZoneEndpointSpec.graveyard, ZoneEndpointSpec.ofZone, ZoneEndpointSpec.isBattlefieldOnly]
+    rfl
+  unfold patternCouldMatchMask
+  dsimp only [KeywordAbility.afterlifeTrigger]
+  rw [hbf, hgy]
+  rfl
 
 private def maskAddZoneSpecAf (m : BatchEventMask) : ZoneEvent → BatchEventMask
   | .created obj _ =>
     if obj.zone == .battlefield && !obj.phasedOut then
-      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
+      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true,
+               hasAttach := m.hasAttach || obj.attachedTo.isSome }
     else m
-  | .moved before _ fromZ toZ verb _ _ _ _ =>
+  | .moved before after fromZ toZ verb _ _ _ _ =>
     let isEnter := fromZ != .battlefield && toZ == .battlefield
+    let isAttach := isEnter && !after.phasedOut && after.attachedTo.isSome
     let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
     let isSac := isLeave && verb == .sacrifice
     let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
@@ -207,6 +214,7 @@ private def maskAddZoneSpecAf (m : BatchEventMask) : ZoneEvent → BatchEventMas
       hasZoneMove := true
       hasZoneEnter := m.hasZoneEnter || isEnter
       hasZoneLeave := m.hasZoneLeave || isLeave
+      hasAttach := m.hasAttach || isAttach
       hasSacrifice := m.hasSacrifice || isSac
       hasDraw := m.hasDraw || isDraw
       hasDiscard := m.hasDiscard || isDisc
@@ -228,7 +236,9 @@ private def maskAddPermanentSpecAf (m : BatchEventMask) : PermanentEvent → Bat
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
-  | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
+  | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
+  | .attached _ _ none => { m with hasAttach := true }
+  | .becamePlotted .. => { m with hasPlotted := true }
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
@@ -319,10 +329,7 @@ def isZoneLeaveRulesEvent : RulesEvent → Prop
 private theorem maskAddPermanentSpecAf_preserves_hasZoneLeave (m : BatchEventMask)
     (p : PermanentEvent) : (maskAddPermanentSpecAf m p).hasZoneLeave = m.hasZoneLeave := by
   cases p with
-  | attached _ _ prev =>
-    cases prev with
-    | none => rfl
-    | some _ => dsimp only [maskAddPermanentSpecAf]; split <;> rfl
+  | attached _ _ prev => cases prev <;> rfl
   | _ => rfl
 
 private theorem maskAddPlayerSpecAf_preserves_hasZoneLeave (m : BatchEventMask)
@@ -1245,6 +1252,16 @@ def afterlifeSpiritPrinted : CardDef :=
     keywords := #[Keyword.flying]
     isToken := true }
 
+private theorem aura_englishName_af : CardSubtype.aura.englishName = "Aura" :=
+  CardSubtype.ofName_englishName "Aura"
+    ((CardSubtype.isCanonicalName_iff_mem_chunks "Aura").mpr
+      ⟨_, List.mem_of_getElem? (i := 1) rfl, List.mem_of_getElem? (i := 0) rfl⟩)
+
+private theorem spirit_englishName_af : CardSubtype.spirit.englishName = "Spirit" :=
+  CardSubtype.ofName_englishName "Spirit"
+    ((CardSubtype.isCanonicalName_iff_mem_chunks "Spirit").mpr
+      ⟨_, List.mem_of_getElem? (i := 18) rfl, List.mem_of_getElem? (i := 11) rfl⟩)
+
 /-- CR 702.135a / CR 105.2b / CR 111.1–111.3, 111.5 / CR 202.1b / CR 202.2e / CR 202.3a / CR 702.9:
 Exact characteristics of `afterlifeSpiritPrinted` (`name = "Spirit"` is `buildCustomTokenPrinted`'s
 subtype-only default, not CR 111.4's `"Spirit Token"`). -/
@@ -1267,8 +1284,8 @@ theorem afterlifeSpiritPrinted_characteristics :
     afterlifeSpiritPrinted.subtypes.contains .aura = false := by
   have hcols : afterlifeSpiritPrinted.colors = { white := true, black := true } := by
     unfold CardDef.colors afterlifeSpiritPrinted KeywordAbility.hasDevoid KeywordAbility.hasSimple
-    have hneq : (KeywordAbility.simple (.mechanic .devoid) == KeywordAbility.simple .flying) = false := by
-      decide
+    have hneq : (KeywordAbility.simple (.mechanic .devoid) == KeywordAbility.simple .flying) = false :=
+      rfl
     simp [Keyword.flying, hneq]
     rfl
   have hcnt : afterlifeSpiritPrinted.colors.count = 2 := by
@@ -1290,10 +1307,8 @@ theorem afterlifeSpiritPrinted_characteristics :
           | mk is_ =>
             rw [ha, hs] at h
             exact congrArg CardSubtype.mk (eq_of_beq h)
-      have hna : CardSubtype.aura.englishName = "Aura" :=
-        CardSubtype.ofName_englishName "Aura" (by decide)
-      have hns : CardSubtype.spirit.englishName = "Spirit" :=
-        CardSubtype.ofName_englishName "Spirit" (by decide)
+      have hna : CardSubtype.aura.englishName = "Aura" := aura_englishName_af
+      have hns : CardSubtype.spirit.englishName = "Spirit" := spirit_englishName_af
       rw [heq, hns] at hna
       exact absurd hna (by decide)
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcols, hcnt, rfl, rfl, rfl, rfl, his, haura⟩
@@ -1305,9 +1320,12 @@ theorem buildCustomTokenPrinted_afterlifeSpirit :
       afterlifeSpiritPrinted := by
   unfold buildCustomTokenPrinted afterlifeSpiritCustomSpec afterlifeSpiritPrinted
   have hneq : (#[CardSubtype.spirit] == #[CardSubtype.sculpture, CardSubtype.treasure]) = false := by
-    decide
-  have hname : CardSubtype.spirit.englishName = "Spirit" :=
-    CardSubtype.ofName_englishName "Spirit" (by decide)
+    change Array.isEqv #[CardSubtype.spirit] #[CardSubtype.sculpture, CardSubtype.treasure] (· == ·) = false
+    unfold Array.isEqv
+    have hsz : ¬ (#[CardSubtype.spirit].size = #[CardSubtype.sculpture, CardSubtype.treasure].size) := by
+      simp
+    simp only [hsz, ↓reduceDIte]
+  have hname : CardSubtype.spirit.englishName = "Spirit" := spirit_englishName_af
   have hcol : ({ white := true, black := true } : ColorSet).isColorless = false := by decide
   simp [hneq, hname, hcol]
 

@@ -659,11 +659,12 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
         else (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
       let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
       let mut fRaw := fRaw0
-      for sfx in #[" card card(s)", " card(s)", " cards", " card"] do
-        if pLower fRaw == "permanent card" || pLower fRaw == "permanent cards" then break
-        if let some b := pDropSuffixCI? fRaw sfx then
-          fRaw := if (sfx == " card card(s)" || sfx == " card(s)") && pLower b == "permanent" then "permanent card" else b
-          break
+      if !(pLower fRaw).contains " card or " then
+        for sfx in #[" card card(s)", " card(s)", " cards", " card"] do
+          if pLower fRaw == "permanent card" || pLower fRaw == "permanent cards" then break
+          if let some b := pDropSuffixCI? fRaw sfx then
+            fRaw := if (sfx == " card card(s)" || sfx == " card(s)") && pLower b == "permanent" then "permanent card" else b
+            break
       let rawPred :=
         if fRaw.isEmpty then .anyObject
         else (parseNounPhrase fRaw).map (·.filter.pred)
@@ -863,6 +864,19 @@ private structure InspectTrailState where
         if let some (_, gpp, _) := parseGrantPlayPermClause? fakeCtx nxt2Norm then
           action := .excludeOneThenCast chooser gpp
           consumed := consumed + 2
+
+  -- Check optional `"If you do, it becomes plotted."` / `"It becomes plotted."` (`Make Your Own Luck`)
+  if h : idx + consumed < sents.size then
+    let nxtLow := pLower (pClean sents[idx + consumed])
+    if nxtLow == "if you do, it becomes plotted" || nxtLow == "it becomes plotted" then
+      match action with
+      | .takeMatching pred cnt .exile m rev rand sec? split? gc? attachEq? =>
+        action := .takeMatching pred cnt .exile { m with becomesPlotted := true } rev rand sec? split? gc? attachEq?
+        consumed := consumed + 1
+      | .moveAll .exile m flt =>
+        action := .moveAll .exile { m with becomesPlotted := true } flt
+        consumed := consumed + 1
+      | _ => pure ()
 
   -- Check optional `"If it's a double-faced card, you may transform it."` (`Nick Fury`)
   if h : idx + consumed < sents.size then

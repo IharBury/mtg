@@ -1357,6 +1357,11 @@ theorem applyPermanentEvent_preserves_renowned (g : Game) (e : PermanentEvent)
     split
     · exact preservesRenowned_setObjectAt rfl
     · exact PreservesRenowned.refl g
+  | becamePlotted _ _ =>
+    dsimp only
+    split
+    · exact preservesRenowned_setObjectAt rfl
+    · exact PreservesRenowned.refl g
   | counters target kind delta _ =>
     exact applyPermanentCounterEvent_preserves_renowned g target kind delta evIdx?
   | attached _ _ _ | unattached _ _ | attachedToPlayer _ _ _ _ | unattachedFromPlayer _ _ =>
@@ -1550,13 +1555,13 @@ private theorem applyTurnStepPhaseEvent_objects_rn (g : Game) (e : TurnEvent) :
   unfold applyTurnStepPhaseEvent
   cases e <;> first
     | rfl
-    | (dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> rfl)))
+    | (dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> first | rfl | (split <;> rfl))))
 
 private theorem applyTurnExtraAndDayNightEvent_objects_rn (g : Game) (e : TurnEvent) :
     (g.applyTurnExtraAndDayNightEvent e).objects = g.objects := by
   unfold applyTurnExtraAndDayNightEvent
   cases e with
-  | extraStepAdded _ _ => dsimp only; split <;> first | rfl | (split <;> rfl)
+  | extraStepAdded _ _ => dsimp only; split <;> first | rfl | (split <;> first | rfl | (split <;> rfl))
   | dayNightChanged _ => rfl
   | extraPhaseAdded _ afterPhase _ _ _ _ _ =>
     dsimp only
@@ -1580,7 +1585,7 @@ theorem applyTurnEvent_preserves_renowned (g : Game) (e : TurnEvent) :
     apply PreservesRenowned.of_objects_eq
     unfold applyPhaseBeganEvent
     dsimp only
-    (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try rfl)
+    (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try rfl)
   | extraTurnAdded _ _ _ =>
     apply PreservesRenowned.of_objects_eq
     unfold applyExtraTurnAddedEvent

@@ -883,13 +883,18 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             (.whileInZone spell.id .stack))
           (cause := some (.gameRule .spellCast))
       else g
-    -- CR 601.2 (Lifestream's Blessing): snapshot greatest power among creatures caster
-    -- controlled as this spell was cast (0 if none or all <= 0).
+    -- CR 601.2 (Lifestream's Blessing / Steer Clear): snapshot greatest power among creatures
+    -- and all subtypes among permanents caster controlled as this spell was cast.
     let g :=
       if !GameEvent.isUncastStackCopy g.events spell.id then
         let maxPow : Int := g.battlefield.foldl (fun acc o =>
           if g.controlledBy o p && g.isCreature o then max acc (g.power o) else acc) 0
-        g.changeObject spell.id (.castTimeMaxPower (some maxPow))
+        let ctrlSubs : Array CardSubtype := g.battlefield.foldl (fun acc o =>
+          if g.controlledBy o p then
+            (g.subtypes o).foldl (fun a s => if a.contains s then a else a.push s) acc
+          else acc) #[]
+        let g := g.changeObject spell.id (.castTimeMaxPower (some maxPow))
+        g.changeObject spell.id (.castTimeControlledSubtypes ctrlSubs)
       else g
     let g := g.logMsg s!"{g.playerName p} casts {g.name spell}"
     -- Emrakul, the Exigent Doom: the granted mana ability lasts until the card

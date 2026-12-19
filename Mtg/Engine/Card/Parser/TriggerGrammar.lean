@@ -193,6 +193,17 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.becomesDesignation pred .renowned, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
+  -- Saddle designation triggers (`<subj> becomes saddled [for the first time each turn]`, CR 702.171)
+  for (sadSfx, ft) in #[
+      (" becomes saddled for the first time each turn", true),
+      (" become saddled for the first time each turn", true),
+      (" becomes saddled", false),
+      (" become saddled", false)
+    ] do
+    if let some subjStr := sl.dropSuffixLow? sadSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.becomesDesignation pred .saddled ft, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
   -- Saddle / Crew triggers (`<subj> saddles a Mount or crews a Vehicle[ during your main phase]`)
   for (scSfx, mainOnly) in #[
       (" saddles a mount or crews a vehicle during your main phase", true),
@@ -339,7 +350,23 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
         return some (.transformsInto pred none, grp, .unlimited, #[.battlefield])
 
-  -- Tap / untap / phase out / unattach / exploit (CR 603.2e / 603.10b–c / 702.110b)
+  -- Tap / untap / phase out / attach / unattach / plot / exploit (CR 603.2e / 603.10b–c / 702.110b / 702.170)
+  for plotSfx in #[" becomes plotted", " become plotted"] do
+    if let some subjStr := sl.dropSuffixLow? plotSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        let zones : Array ZoneKind := if pred == .sameAs .this then #[.exile] else #[.battlefield]
+        return some (.becomesPlotted pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, zones)
+  if let some (subjStr, hostStr0) := (sl.splitFirstLow? " becomes attached to " false).orElse
+      (fun _ => sl.splitFirstLow? " become attached to " false) then
+    let (hostStr, mvLe) : String × Bool :=
+      match (dropSuffixCI? hostStr0 " with mana value less than or equal to that aura's mana value").orElse
+          (fun _ => dropSuffixCI? hostStr0 " with mana value less than or equal to that attachment's mana value") with
+      | some pre => (pre, true)
+      | none => (hostStr0, false)
+    match parseTriggerSubjectPred? subjStr cardName, parseNounPhrase hostStr with
+    | some (attPred, isBatch), some hostNp =>
+      return some (.becomesAttached attPred hostNp.filter.pred mvLe, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+    | _, _ => pure ()
   if let some (subjStr, hostStr) := sl.splitFirstLow? " becomes unattached from " false then
     match parseTriggerSubjectPred? subjStr cardName, parseNounPhrase hostStr with
     | some (attPred, isBatch), some hostNp =>
@@ -962,27 +989,27 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       match exactDmgAny? with
       | some n =>
         match p1 with
-        | .damageDealt src rec c nc d none => .damageDealt src rec c nc d (some n)
+        | .damageDealt src rec c nc d none ma eqT => .damageDealt src rec c nc d (some n) ma eqT
         | other => other
       | none => p1
     let p2 :=
       match dmgByPred? with
       | some sp =>
         match p2 with
-        | .damageDealt .anyObject rec c nc d ea ma => .damageDealt sp rec c nc d ea ma
+        | .damageDealt .anyObject rec c nc d ea ma eqT => .damageDealt sp rec c nc d ea ma eqT
         | other => other
       | none => p2
     let p3 :=
       match loyaltyMin? with
       | some n =>
         match p2 with
-        | .activateAbility act src (.loyalty _) hx po fz => .activateAbility act src (.loyalty n) hx po fz
+        | .activateAbility act src (.loyalty _) hx po fz tg => .activateAbility act src (.loyalty n) hx po fz tg
         | other => other
       | none => p2
     let p3 :=
       if nonManaOnly then
         match p3 with
-        | .activateAbility act src .any hx po fz => .activateAbility act src .nonMana hx po fz
+        | .activateAbility act src .any hx po fz tg => .activateAbility act src .nonMana hx po fz tg
         | other => other
       else p3
     let p3 :=
@@ -1001,8 +1028,8 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       | none => p3
     if hasXCostBoth then
       let rec setHasX : TriggerPattern → TriggerPattern
-        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt no => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt no
-        | .activateAbility a s k _ po fz => .activateAbility a s k true po fz
+        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt no otf => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt no otf
+        | .activateAbility a s k _ po fz tg => .activateAbility a s k true po fz tg
         | .or a b => .or (setHasX a) (setHasX b)
         | other => other
       setHasX p3
@@ -1046,9 +1073,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let foldManaSpent (pat : TriggerPattern) (cond? : Option Condition) : TriggerPattern × Option Condition :=
     match pat, cond? with
-    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost rt no, some (.castPred (.manaSpentMatches ms .this)) =>
+    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost rt no otf, some (.castPred (.manaSpentMatches ms .this)) =>
       if canPrintManaSpent ms then
-        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost rt no, none)
+        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost rt no otf, none)
       else (pat, cond?)
     | _, _ => (pat, cond?)
 

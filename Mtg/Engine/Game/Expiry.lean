@@ -125,7 +125,8 @@ def restoreControlUntilSourceLeaves (g : Game) (srcId : ObjectId)
     | .layered _ (.control _) (.whileTapped s)
     | .layered _ (.control _) (.untilSourceLeaves s)
     | .layered _ (.control _) (.whileSourceHasCounter s _)
-    | .layered _ (.control _) (.whileControlledBy s _) => s == srcId
+    | .layered _ (.control _) (.whileControlledBy s _)
+    | .layered _ (.control _) (.whileAttached s _) => s == srcId
     | _ => false
   g.expireEffectSet pred {
     cause := cause
@@ -187,6 +188,41 @@ def expireWhileTappedEffects (g : Game) (srcId : ObjectId)
     controlLogStyle := .returnsTo
   }
 
+/-- Expire continuous effects whose duration is `.whileAttached attId oldHost` when
+`attId` becomes unattached (`currentHost? = none`) or reattaches to a different host
+(`currentHost? = some newHost` with `newHost != oldHost`) (CR 611.2b; Eriette,
+Assimilation Aegis). -/
+def expireWhileAttachedEffects (g : Game) (attId : ObjectId)
+    (currentHost? : Option ObjectId := none)
+    (cause : Option EventCause := some (.gameRule .leavingZone))
+    (preState? : Option Game := none) : Game :=
+  let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
+    match e.duration with
+    | .whileAttached a h => a == attId && currentHost? != some h
+    | _ => false
+  g.expireEffectSet pred {
+    cause := cause
+    defaultCause := .gameRule .leavingZone
+    preState? := preState?
+    includePhasedOut := false
+    openBatch := true
+    reconcileControl := true
+    flushLinkedExile := true
+    controlLogStyle := .returnsTo
+  }
+
+/-- Attach `src` to `host` via `attachSourceTo`, immediately expiring any
+`.whileAttached src.id oldHost` effects if `src` moved off a different host. -/
+def attachSourceToWithExpiry (g : Game) (src host : GameObject)
+    (cause : Option EventCause := none) : Game :=
+  let pre := g
+  let prevHost? := (g.findObject? src.id).bind (·.attachedTo)
+  let g := g.attachSourceTo src host (cause := cause)
+  if prevHost?.isSome && prevHost? != some host.id then
+    g.expireWhileAttachedEffects src.id (currentHost? := some host.id)
+      (cause := cause) (preState? := some pre)
+  else g
+
 /-- Expire all continuous effects that last for as long as `srcId` remains on
 the battlefield or until `srcId` leaves the battlefield (CR 611.2a / 611.2b),
 each under its own `EffectId`. -/
@@ -200,7 +236,8 @@ def expireWhileSourceEffects (g : Game) (srcId : ObjectId)
   let pred (_ : Game) (_ : EffectId) (e : ContinuousEffect) : Bool :=
     match e.duration with
     | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
-    | .whileSourceHasCounter src _ | .whileControlledBy src _ =>
+    | .whileSourceHasCounter src _ | .whileControlledBy src _
+    | .whileAttached src _ =>
       src == srcId
     | _ => false
   g.expireEffectSet pred {

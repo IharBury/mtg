@@ -545,6 +545,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ ["until an opponent becomes the monarch"]
   if mods.grantSuspend then
     parts := parts ++ [". If it doesn't have suspend, it gains suspend"]
+  if mods.becomesPlotted then
+    parts := parts ++ [". It becomes plotted"]
   if mods.exileIfWouldLeaveBattlefield then
     parts := parts ++ [". If it would leave the battlefield, exile it instead of putting it anywhere else"]
   if mods.linkToSource then
@@ -887,14 +889,27 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         s!"{whoS} {verbCh} {printExprCount ctx ch.count} {baseS}, then {verbSac} the rest{sfx}"
       else
         let verbS := if w == .you then "sacrifice" else "sacrifices"
-        let fS := match ch.filter? with
-          | some p => toOracleStr p { ctx with capitalize := false }
-          | none => subj
-        let extS := match ch.extremeMetric? with
-          | some (true, m) => s!" with the greatest {printObjectMetric m}"
-          | some (false, m) => s!" with the least {printObjectMetric m}"
-          | none => ""
-        s!"{whoS} {verbS} {printExprCount ctx ch.count} {fS}{extS}{sfx}"
+        let halfSac? : Option String :=
+          match ch.count, objs with
+          | .exact (.binary op (.aggregate .count .one pool) (.const 2)), .inZones .battlefield (.all ps) =>
+            let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr w }
+            if (op == ArithOp.divCeil || op == ArithOp.divFloor) && pool == objs && ps.contains ctrlPred then
+              let restP := ObjectPred.andAll (ps.filter (· != ctrlPred))
+              let predPl := if restP == .anyObject then "permanents" else toOracleStr restP { ctx with plural := true, capitalize := false }
+              let dir := if op == ArithOp.divCeil then "up" else "down"
+              some s!"{whoS} {verbS} half the {predPl} they control of their choice, rounded {dir}{sfx}"
+            else none
+          | _, _ => none
+        if let some hs := halfSac? then hs
+        else
+          let fS := match ch.filter? with
+            | some p => toOracleStr p { ctx with capitalize := false }
+            | none => subj
+          let extS := match ch.extremeMetric? with
+            | some (true, m) => s!" with the greatest {printObjectMetric m}"
+            | some (false, m) => s!" with the least {printObjectMetric m}"
+            | none => ""
+          s!"{whoS} {verbS} {printExprCount ctx ch.count} {fS}{extS}{sfx}"
     | _ => s!"sacrifice {printMoveChoice ctx targets ch} among {subj}{sfx}"
   | none => s!"sacrifice {subj}{sfx}"
 
@@ -914,6 +929,10 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
       let discVerb := if whoPfx.isEmpty then "discard" else "discards"
       let cardsS :=
         match ch.count, ch.filter? with
+        | .exact (.binary .divCeil (.playerMetric .handSize _) (.const 2)), none =>
+          "half the cards in their hand, rounded up"
+        | .exact (.binary .divFloor (.playerMetric .handSize _) (.const 2)), none =>
+          "half the cards in their hand, rounded down"
         | .exact v, none =>
           match printCountInt v with
           | some n => cardPhrase n
@@ -1182,6 +1201,26 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           s!"{printExprCount ctx c} land card or card with \{X} in its mana cost"
         else if let .not (.hasType t) := p then
           s!"{printExprCount ctx c} non{t.oracleWord} card(s)"
+        else if let .any ps := p then
+          let hasCompound := ps.any fun | .all _ => true | _ => false
+          if hasCompound && ps.size >= 2 then
+            let branchStrs := ps.toList.map fun sub =>
+              let rawP := toOracleStr sub { ctx with capitalize := false }
+              if rawP.endsWith " card" || rawP.contains " card " then rawP else s!"{rawP} card"
+            let joined :=
+              match branchStrs with
+              | [] => ""
+              | [a] => a
+              | first :: rest =>
+                String.intercalate " or " (first :: rest.map fun s => s!"{indefinite s} {s}")
+            s!"{printExprCount ctx c} {joined}"
+          else
+            let rawP := toOracleStr p { ctx with capitalize := false }
+            let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
+            if pS.contains " permanent card" || pS.contains " card " then
+              s!"{printExprCount ctx c} {pS}"
+            else
+              s!"{printExprCount ctx c} {pS} card(s)"
         else
           let rawP := toOracleStr p { ctx with capitalize := false }
           let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP

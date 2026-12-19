@@ -38,6 +38,7 @@ def parseDurOrDefault (raw : String) : Option DurationExpr :=
       l == "until this vehicle leaves the battlefield" ||
       l == "until this aura leaves the battlefield" ||
       l == "until this artifact leaves the battlefield" ||
+      l == "until this equipment leaves the battlefield" ||
       l == "until this enchantment leaves the battlefield" ||
       l == "for as long as this permanent remains on the battlefield" then
     some (.whileInZone .this .battlefield)
@@ -78,6 +79,7 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until this vehicle leaves the battlefield", .whileInZone .this .battlefield),
   (" until this aura leaves the battlefield", .whileInZone .this .battlefield),
   (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this equipment leaves the battlefield", .whileInZone .this .battlefield),
   (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
   (" until this leaves the battlefield", .whileInZone .this .battlefield),
   (" during that combat", .duringNextCombat),
@@ -125,6 +127,23 @@ def peelTrailingDuration (raw : String) (ctx? : Option DiscourseCtx := none) : S
         return (before, some (.whilePlayerIsMonarch who))
       if let some (who, _) := parsePlayerWithCtx ctx whoStr then
         return (before, some (.whilePlayerIsMonarch who))
+  -- `" for as long as <att> remains/is attached to <host>"` (`Assimilation Aegis`, `Eriette, the Beguiler`)
+  if let some (before, after) := sl.splitLastLow? " for as long as " then
+    if let some (attStr, hostStr) := (splitFirstUnquotedCI? after " remains attached to ").orElse
+        (fun _ => splitFirstUnquotedCI? after " is attached to ") then
+      let ctx := ctx?.getD {}
+      let att? : Option ObjectExpr :=
+        if isSelfObjectPhrase attStr then some .this
+        else
+          let al := lower (cleanClause attStr)
+          if al == "that aura" || al == "that equipment" || al == "that attachment" then some .triggerAttachment
+          else (parseObjWithCtx ctx attStr).map Prod.fst
+      let host? : Option ObjectExpr :=
+        let hl := lower (cleanClause hostStr)
+        if hl == "it" || hl == "that creature" || hl == "that permanent" || hl == "that object" then some .triggerSubject
+        else (parseObjWithCtx ctx hostStr).map Prod.fst
+      if let (some att, some host) := (att?, host?) then
+        return (before, some (.whileAttached att host))
   -- `" for as long as <obj> has a <kind> counter on it"` (`Minas Morgul, Dark Fortress`, `Promise of Loyalty`)
   if let some (before, after) := sl.splitLastLow? " for as long as " then
     if let some (objStr, ctrPart) := splitFirstUnquotedCI? after " has " then

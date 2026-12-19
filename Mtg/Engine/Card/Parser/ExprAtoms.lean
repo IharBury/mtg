@@ -494,7 +494,11 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("warped", (.isKind .warpedInExile, false)),
     ("hosted", (.hostedAt .this, false)),
     ("familiar", (.isKind .familiar, false)),
-    ("familiars", (.isKind .familiar, true))
+    ("familiars", (.isKind .familiar, true)),
+    ("outlaw", (.isKind .outlaw, false)),
+    ("outlaws", (.isKind .outlaw, true)),
+    ("non-outlaw", (.not (.isKind .outlaw), false)),
+    ("non-outlaws", (.not (.isKind .outlaw), true))
   ]
 
 /-- Canonical MTG Oracle predicate ordering rank used by `parseNounPhrase` so
@@ -512,6 +516,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasDesignation .saddled | .hasDesignation .solved | .hasDesignation .suspected
     | .hasDesignation .monstrous | .not (.hasDesignation .monstrous)
     | .hasDesignation .renowned | .not (.hasDesignation .renowned)
+    | .not (.isKind .outlaw)
     | .isKind .warpedInExile => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
@@ -528,7 +533,7 @@ private def predRank (p : ObjectPred) : Nat :=
         | _, _ => 9
       else 9
     | .hasSupertype _ | .not (.hasSupertype _) => 7
-    | .hasSubtype (.literal _) | .not (.hasSubtype (.literal _)) => 8
+    | .hasSubtype (.literal _) | .not (.hasSubtype (.literal _)) | .isKind .outlaw => 8
     | .hasType _ => 9
     | .isKind .exiledWithSource => 14
     | .isKind _ | .isToken true => 10

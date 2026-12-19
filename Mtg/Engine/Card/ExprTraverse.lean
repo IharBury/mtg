@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .wasKickedWith _ _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .cleaveBracketRemoved _ _
+    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -255,7 +255,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
     match byPlayer? with
     | none => acc
     | some p => if f.shortCircuit acc then acc else foldPlayerFilter f acc p
-  | .crewedThisTurn v | .wasCrewedByThisTurn v => foldObjectExpr f acc v
+  | .crewedThisTurn v | .saddledThisTurn v | .wasCrewedByThisTurn v => foldObjectExpr f acc v
   | .wasCrewedByMatchingThisTurn pred => foldObjectPred f acc pred
   | other => f.foldObjectHistoryPredLeaf acc other
 termination_by sizeOf h
@@ -350,14 +350,14 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .sacrificedPermanent p
-  | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ | .castOrCopySpell p
+  | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ _ | .castOrCopySpell p
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p
   | .turnedFaceUp p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _
-  | .descended _ => acc
+  | .descended _ | .committedCrime => acc
 
 def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
   let acc := f.onEventHistoryPred hp acc
@@ -412,6 +412,9 @@ def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr →
   | .untilLeavesBattlefield o | .whileHasCounter o _ | .whileInZone o _ | .whileTapped o
   | .untilAnotherExiledWith o =>
     f.foldObjectExpr acc o
+  | .whileAttached att host =>
+    let acc := f.foldObjectExpr acc att
+    if f.shortCircuit acc then acc else f.foldObjectExpr acc host
 
 end ExprFold
 
@@ -610,6 +613,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
     let bp'? := match bp? with | none => none | some p => some (mapPlayerFilter tr p)
     .receivedCounterThisTurn k? bp'?
   | .crewedThisTurn v => .crewedThisTurn (mapObjectExpr tr v)
+  | .saddledThisTurn v => .saddledThisTurn (mapObjectExpr tr v)
   | .wasCrewedByThisTurn v => .wasCrewedByThisTurn (mapObjectExpr tr v)
   | .wasCrewedByMatchingThisTurn pred => .wasCrewedByMatchingThisTurn (mapObjectPred tr pred)
   | other => other
@@ -699,7 +703,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .sacrificedPermanent p => .sacrificedPermanent (tr.mapObjectPred p)
   | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
   | .attackedWith p n tco => .attackedWith (tr.mapObjectPred p) n tco
-  | .castSpell p nfz wo => .castSpell (tr.mapObjectPred p) nfz wo
+  | .castSpell p nfz wo fz => .castSpell (tr.mapObjectPred p) nfz wo fz
   | .castOrCopySpell p => .castOrCopySpell (tr.mapObjectPred p)
   | .playedLand p nfz => .playedLand (tr.mapObjectPred p) nfz
   | .drewCard n => .drewCard n
@@ -720,6 +724,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .bent k => .bent k
   | .turnedFaceUp p => .turnedFaceUp (tr.mapObjectPred p)
   | .descended n => .descended n
+  | .committedCrime => .committedCrime
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)
@@ -779,6 +784,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
   | .untilAnotherExiledWith o => .untilAnotherExiledWith (tr.mapObjectExpr o)
   | .whilePlayerIsMonarch w => .whilePlayerIsMonarch (tr.mapPlayerExpr w)
+  | .whileAttached att host => .whileAttached (tr.mapObjectExpr att) (tr.mapObjectExpr host)
   | .untilControllerPaysToEnd cost => .untilControllerPaysToEnd cost
   | .duringNextCombat => .duringNextCombat
   | .indefinite => .indefinite

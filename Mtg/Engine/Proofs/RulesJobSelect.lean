@@ -213,10 +213,12 @@ theorem patternCouldMatchMask_jobSelect (m : BatchEventMask) :
 private def maskAddZoneSpecJs (m : BatchEventMask) : ZoneEvent → BatchEventMask
   | .created obj _ =>
     if obj.zone == .battlefield && !obj.phasedOut then
-      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
+      { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true,
+               hasAttach := m.hasAttach || obj.attachedTo.isSome }
     else m
-  | .moved before _ fromZ toZ verb _ _ _ _ =>
+  | .moved before after fromZ toZ verb _ _ _ _ =>
     let isEnter := fromZ != .battlefield && toZ == .battlefield
+    let isAttach := isEnter && !after.phasedOut && after.attachedTo.isSome
     let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
     let isSac := isLeave && verb == .sacrifice
     let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
@@ -227,6 +229,7 @@ private def maskAddZoneSpecJs (m : BatchEventMask) : ZoneEvent → BatchEventMas
       hasZoneMove := true
       hasZoneEnter := m.hasZoneEnter || isEnter
       hasZoneLeave := m.hasZoneLeave || isLeave
+      hasAttach := m.hasAttach || isAttach
       hasSacrifice := m.hasSacrifice || isSac
       hasDraw := m.hasDraw || isDraw
       hasDiscard := m.hasDiscard || isDisc
@@ -248,7 +251,9 @@ private def maskAddPermanentSpecJs (m : BatchEventMask) : PermanentEvent → Bat
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
-  | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
+  | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
+  | .attached _ _ none => { m with hasAttach := true }
+  | .becamePlotted .. => { m with hasPlotted := true }
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
@@ -339,10 +344,7 @@ def isZoneEnterRulesEvent : RulesEvent → Prop
 private theorem maskAddPermanentSpecJs_preserves_hasZoneEnter (m : BatchEventMask)
     (p : PermanentEvent) : (maskAddPermanentSpecJs m p).hasZoneEnter = m.hasZoneEnter := by
   cases p with
-  | attached _ _ prev =>
-    cases prev with
-    | none => rfl
-    | some _ => dsimp only [maskAddPermanentSpecJs]; split <;> rfl
+  | attached _ _ prev => cases prev <;> rfl
   | _ => rfl
 
 private theorem maskAddPlayerSpecJs_preserves_hasZoneEnter (m : BatchEventMask)
@@ -2195,7 +2197,7 @@ theorem execPermanent_jobSelect_attach_noLegalHosts_noop (g : Game) (ctx : Inter
 /-- CR 702.182a / CR 301.5c / CR 701.3a: In Job select Step 2, when exactly one created token
 passes `Game.canAttachSourceTo att ·` (`legalHosts = #[soleHost]`—covering both the normal single
 Hero token and replacement effects like an extra noncreature Food token filtered out by
-`canAttachSourceTo`), `execPermanent` attaches immediately via `g.attachSourceTo att soleHost` with
+`canAttachSourceTo`), `execPermanent` attaches immediately via `g.attachSourceToWithExpiry att soleHost` with
 zero prompt and zero continuations. -/
 theorem execPermanent_jobSelect_attach_soleLegalHost (g : Game) (ctx : InterpCtx)
     (h0 att soleHost : GameObject)
@@ -2203,7 +2205,7 @@ theorem execPermanent_jobSelect_attach_soleLegalHost (g : Game) (ctx : InterpCtx
     (hAtt : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield))[0]? = some att)
     (hSole : ((resolveLiveObjects g (interpEnv g ctx) (.stepObjects ⟨0⟩)).filter (·.isOnBattlefield)).filter (g.canAttachSourceTo att ·) = #[soleHost]) :
     execPermanent g ctx (.attach .this (.stepObjects ⟨0⟩) true) =
-      (g.attachSourceTo att soleHost, none, #[]) := by
+      (g.attachSourceToWithExpiry att soleHost, none, #[]) := by
   rw [execPermanent_attach_this_stepObjects_pool]
   simp [hHost, hAtt, hSole]
 
@@ -2275,7 +2277,7 @@ theorem execPermanent_jobSelect_attach_multiLegalHosts_departed_noop (g : Game) 
   rfl
 
 /-- CR 702.182a / CR 301.5c / CR 701.3a: Resuming `.onObjectsChoice (.attachObjectToChosen attId)`
-with a chosen host ID `hostId` attaches `liveAtt` to `liveHost` via `g.attachSourceTo` when both
+with a chosen host ID `hostId` attaches `liveAtt` to `liveHost` via `g.attachSourceToWithExpiry` when both
 objects remain phased in on the battlefield. -/
 theorem stepInterpCont_jobSelect_attachObjectToChosen_live (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
@@ -2286,7 +2288,7 @@ theorem stepInterpCont_jobSelect_attachObjectToChosen_live (g : Game) (ctx : Int
     (hHostBf : liveHost.isOnBattlefield = true) :
     stepInterpCont g ctx queue pc stack
         (.onObjectsChoice (.attachObjectToChosen attId) (some (#[hostId] ++ extraIds))) =
-      (g.attachSourceTo liveAtt liveHost, { ctx, queue, pc, stack }) := by
+      (g.attachSourceToWithExpiry liveAtt liveHost, { ctx, queue, pc, stack }) := by
   rw [stepInterpCont_onObjectsChoice_attachObjectToChosen]
   have h0 : (#[hostId] ++ extraIds)[0]? = some hostId := by
     simp [Array.getElem?_append]

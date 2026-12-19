@@ -28,13 +28,14 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (grantorId? : Option ObjectId := none)
     (causedByAttack : Bool := false)
+    (causeAttachmentId? : Option ObjectId := none)
     (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
     Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
   if !post.stillInGame controller then (w, fs)
   else if ab.isManaAbility &&
       (match matchedPat with
-       | .activateAbility _ _ (.tappedForMana _) _ _ => true
-       | .activateAbility _ _ .manaAbility _ _ => true
+       | .activateAbility _ _ (.tappedForMana _) _ _ _ _ => true
+       | .activateAbility _ _ .manaAbility _ _ _ _ => true
        | _ => false) then (w, fs)
   else if !whenConds.all (board.evalTriggerCondWithTargeting controller (some source) cause ·
       (some Game.spellCouldTargetPerm) (causeController := causeController)) then (w, fs)
@@ -79,7 +80,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     let wt : WaitingTrigger :=
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,
-        causeId := cause.map (·.id), causeIds, cause, causeController, causePlayers,
+        causeId := cause.map (·.id), causeIds, causeAttachmentId?, cause, causeController, causePlayers,
         causeCounters,
         delayedStepEnv, triggerLkiObjects,
         grantorId?, causedByAttack,
@@ -650,8 +651,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           let isTapForManaAtomic : Bool :=
             ab.isManaAbility &&
               (match atomicPat with
-               | .activateAbility _ _ (.tappedForMana _) _ _ => true
-               | .activateAbility _ _ .manaAbility _ _ => true
+               | .activateAbility _ _ (.tappedForMana _) _ _ _ _ => true
+               | .activateAbility _ _ .manaAbility _ _ _ _ => true
                | _ => false)
           if !isTapForManaAtomic && (!oneShot || !st.firedOnce) && patternCouldMatchMask mask atomicPat then
             let board : Game := if atomicPat.usesLookBack then pre else post
@@ -673,7 +674,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   if whenOk && intIfOk then
                     let lkiSnaps : Array (ObjectId × EventObject) :=
                       match atomicPat, h.causeController with
-                      | .playerAction _ .losesGame, some lostP =>
+                      | .playerAction _ .losesGame _, some lostP =>
                         (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
                       | _, _ => #[]
                     waiting := waiting.push
@@ -685,6 +686,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                         lastKnownToughness := h.lastKnownToughness
                         causeId := h.cause.map (·.id)
                         causeIds := h.causeIds
+                        causeAttachmentId? := h.causeAttachmentId?
                         cause := h.cause
                         causeController := h.causeController
                         causePlayers := h.causePlayers
@@ -950,7 +952,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                         let prevLen := w.size
                         let lkiSnaps : Array (ObjectId × EventObject) :=
                           match atomicPat, h.causeController with
-                          | .playerAction _ .losesGame, some lostP =>
+                          | .playerAction _ .losesGame _, some lostP =>
                             (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
                           | _, _ => #[]
                         let isAttackTrigger : Bool :=
@@ -972,6 +974,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (triggerLkiObjects := lkiSnaps)
                             (grantorId? := grantorId?)
                             (causedByAttack := isAttackTrigger)
+                            (causeAttachmentId? := h.causeAttachmentId?)
                             (w := w) (fs := fs)
                         w := w'; fs := fs'
                         if w.size > prevLen && isMultiDisj then

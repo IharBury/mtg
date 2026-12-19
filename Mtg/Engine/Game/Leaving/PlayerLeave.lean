@@ -456,7 +456,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                 allLeavingObjs.any fun o =>
                   (o.zone == .battlefield &&
                     match d with
-                    | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+                    | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
                     | .whileSourceHasCounter src _ | .whileControlledBy src _ => src == o.id
                     | _ => false) ||
                   g0.effectExpiresWithLeavingObj o.id o.zone (ownedIds ++ stackCmdCeaseIds) s
@@ -476,7 +476,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
               allLeavingObjs.any (fun o =>
                 (o.zone == .battlefield &&
                   match ce.duration with
-                  | .whileSourceOnBattlefield src | .whileTapped src | .untilSourceLeaves src
+                  | .whileSourceOnBattlefield src | .whileTapped src | .whileAttached src _ | .untilSourceLeaves src
                   | .whileSourceHasCounter src _ | .whileControlledBy src _ => src == o.id
                   | _ => false) ||
                 acc.effectExpiresWithLeavingObj o.id o.zone allCoLeaving ce) ||

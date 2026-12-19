@@ -91,6 +91,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("the active player may end the turn", (.optional .activePlayer none (.turn .endTurn) .noop, false)),
     ("take an extra turn after this one", (.turn (.extraTurn .you none), false)),
     ("that player gets an additional upkeep step after this step", (.turn (.extraStep .upkeep true), false)),
+    ("you get that many additional upkeep steps after this phase", (.turn (.extraStep .upkeep true .eventAmount true), false)),
     ("after this step, there is an additional upkeep step", (.turn (.extraStep .upkeep true), false)),
     ("there is an additional upkeep step", (.turn (.extraStep .upkeep false), false)),
     ("there is an additional end step after this step", (.turn (.extraStep .end true), false)),
@@ -1136,6 +1137,14 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         let tLow := lower tail
         if tLow == "their hand" || tLow == "his or her hand" then
           return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard {}, true, ctx1)
+        if tLow == "half the cards in their hand, rounded up" || tLow == "half the cards in his or her hand, rounded up" then
+          let cnt := ValueExpr.binary .divCeil (.playerMetric .handSize who) (.const 2)
+          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact cnt }
+          return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard { choice? := some ch }, true, { ctx1 with lastPlayer? := some who })
+        if tLow == "half the cards in their hand, rounded down" || tLow == "half the cards in his or her hand, rounded down" then
+          let cnt := ValueExpr.binary .divFloor (.playerMetric .handSize who) (.const 2)
+          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact cnt }
+          return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard { choice? := some ch }, true, { ctx1 with lastPlayer? := some who })
         let (t1, atRand) := match dropSuffixCI? tail " at random" with | some a => (a, true) | none => (tail, false)
         if lower t1 == "any number of cards" || lower t1 == "any number of card" then
           match who with

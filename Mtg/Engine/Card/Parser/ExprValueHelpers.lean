@@ -194,7 +194,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     (sl : LowerSlice) : Option ValueExpr := Id.run do
   -- Infix additive arithmetic (`plus`, `minus`) binds looser than prefix `twice`.
   if !sl.startsWithLow "half " && !sl.startsWithLow "the greater of " &&
-      !sl.startsWithLow "the lesser of " && !sl.startsWithLow "the difference between " then
+      !sl.startsWithLow "the lesser of " && !sl.startsWithLow "the difference between " &&
+      !sl.startsWithLow "twice the greater of " && !sl.startsWithLow "twice the lesser of " then
     if let some (a, b) := sl.splitLastLow? " plus " false then
       match parseVal a, parseVal b with
       | some va, some vb => return some (.binary .add va vb)

@@ -687,6 +687,12 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     split
     · exact PreservesStateInv.of_setObjectAt ..
     · exact PreservesStateInv.refl g
+  | becamePlotted _ _ =>
+    unfold applyPermanentEvent
+    dsimp only
+    split
+    · exact PreservesStateInv.of_setObjectAt ..
+    · exact PreservesStateInv.refl g
   | doorChanged target _ _ _ _ =>
     unfold applyPermanentEvent
     dsimp only
@@ -898,7 +904,7 @@ private theorem applyTurnBeganEvent_preserves (g : Game) (priorLimit : Nat)
 private theorem applyPhaseBeganEvent_preserves (g : Game) (phase : Phase) :
     PreservesStateInv g (applyPhaseBeganEvent g phase) := by
   unfold applyPhaseBeganEvent; dsimp only
-  (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g
+  (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g
 
 private theorem applyExtraTurnAddedEvent_preserves (g : Game) (priorLimit : Nat)
     (player : PlayerId) (rule? : Option RuleModification) :
@@ -911,7 +917,7 @@ private theorem applyTurnStepPhaseEvent_preserves (g : Game) (e : TurnEvent) :
   unfold applyTurnStepPhaseEvent
   split <;> first
     | exact PreservesStateInv.refl g
-    | ((try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g)
+    | ((try split) <;> (try split) <;> (try split) <;> (try split) <;> exact PreservesStateInv.refl g)
 
 private theorem applyTurnExtraAndDayNightEvent_preserves (g : Game) (e : TurnEvent) :
     PreservesStateInv g (applyTurnExtraAndDayNightEvent g e) := by

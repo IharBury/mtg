@@ -176,7 +176,7 @@ def clearTurnActivations (g : Game) : Game :=
       g := g.expireMatching (fun | .playerRule _ .pendingFreeRGCreature .untilEndOfTurn => true | _ => false) (cause := cause)
       -- Stingcaster Mage: flashback granted until end of turn ends.
       g := g.expireMatching (fun
-        | .permission _ (.flashback _) .untilEndOfTurn => true
+        | .permission _ (.flashback _ _) .untilEndOfTurn => true
         | .permission _ (.harmonize _) .untilEndOfTurn => true
         | _ => false) (cause := cause)
       -- Keep departed players' last-known this-turn rules until their skipped turn (CR 800.4i).
@@ -1029,6 +1029,8 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         if skipsDraw then g
         else if isPhaseStartStep step then
           g.recordPhaseBegan step.phase
+        else if step == .upkeep && g.pendingAfterPhaseStack.back? == some .upkeepOnlyBeginning then
+          g.recordPhaseBegan .beginning
         else g
       if g.over then g
       else g.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan step)))
@@ -1256,6 +1258,11 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
           let g := g.recordStepEnded .combatDamage
           if g.over then g
           else g.chainTask (.driver (.turnStep (.beginStepCont .combatDamage)))
+        else if g.step == .upkeep && g.inUpkeepOnlyBeginningPhase then
+          -- CR 500.8 / Obeka: an upkeep-only additional beginning phase skips the draw step.
+          let g := g.recordStepEnded .upkeep
+          if g.over then g
+          else g.chainTask (.driver (.turnStep .advanceAfterStepEnded))
         else if let some extraSt := g.pendingExtraSteps.back? then
           let curStep := g.step
           let g := g.recordStepEnded curStep
@@ -1264,7 +1271,7 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
             g.chainTask (.driver (.turnStep .advanceAfterStepEnded))
           else
             g.chainTask (.driver (.turnStep (.beginStepCont extraSt)))
-        else if g.nextStepIsExtraCombat then
+        else if g.nextStepIsExtraCombat || (g.step == .endOfCombat && !g.pendingAfterPhaseStack.isEmpty) then
           let curStep := g.step
           let g := g.recordStepEnded curStep
           if g.over then g
@@ -1291,6 +1298,25 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont extraSt)))
+      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase)) &&
+          g.pendingAfterPhaseStack.back? == some .combat then
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else g.chainTask (.driver (.turnStep (.beginStepCont .beginningOfCombat)))
+      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase)) &&
+          g.pendingAfterPhaseStack.back? == some .upkeepOnlyBeginning then
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else
+          let g := g.logMsg "An additional beginning phase (upkeep step only) begins (CR 500.8)"
+          g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
+      else if g.step == .upkeep && g.inUpkeepOnlyBeginningPhase then
+        let g := g.recordPhaseEnded .beginning
+        if g.over then g
+        else if g.pendingExtraMainAfterCombat == 0 && g.firstPostcombatMainEnded then
+          g.chainTask (.driver (.turnStep (.beginStepCont .end)))
+        else
+          g.chainTask (.driver (.turnStep (.beginStepCont .postcombatMain)))
       else if g.nextStepIsExtraCombat then
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g

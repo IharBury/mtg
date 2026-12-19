@@ -42,6 +42,8 @@ structure StackEntry where
   lastKnownToughness : Option Int := none
   /-- True when this spell was cast for its Overload alternative cost (CR 702.96a). -/
   overloaded : Bool := false
+  /-- Specific attachment object ID carried from a `becomesAttached` trigger (`ObjectExpr.triggerAttachment`). -/
+  triggerAttachmentId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Whether a proposed payment is for a spell (CR 601), an activated ability (CR 602),

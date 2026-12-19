@@ -51,6 +51,7 @@ import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.AssassinsCreed
 import Mtg.Engine.Catalog.ModernHorizons3Commander
 import Mtg.Engine.Catalog.ModernHorizons3
+import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 
 /-!
 # Supported catalog
@@ -120,5 +121,6 @@ open Catalog
     ++ Catalog.assassinsCreedCards
     ++ Catalog.modernHorizons3CommanderCards
     ++ Catalog.modernHorizons3Cards
+    ++ Catalog.outlawsOfThunderJunctionCards
 
 end Mtg.Engine

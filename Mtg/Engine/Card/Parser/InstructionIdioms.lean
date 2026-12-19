@@ -4968,12 +4968,238 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
   let _ := sent
   return none
 
+/-- OTJ multi-sentence idioms (`Binding Negotiation`, `Breeches, the Blastmaker`,
+`Calamity, Galloping Inferno`, `Fortune, Loyal Steed`, `Great Train Heist` mode 3,
+`Hollow Marauder`, `Step Between Worlds`). -/
+@[noinline] private def tryParseOtjMultiSentenceIdiom?
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Step Between Worlds`: `"Each player may shuffle their hand and graveyard into their library. Each player who does draws seven cards."`
+  if sLow == "each player may shuffle their hand and graveyard into their library" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if let some cntRest := dropPrefixCI? s1 "each player who does draws " then
+        if let some nStr := (dropSuffixCI? cntRest " cards").orElse (fun _ => dropSuffixCI? cntRest " card") then
+          if let some n := parseNatWord? nStr then
+            return some { st with steps := steps.push (none, .player (.eachMayShuffleHandGraveyardDraw n)), idx := idx + 2 }
+
+  -- 2. `Hollow Marauder`: `"any number of target opponents each discard a card. For each of those opponents who didn't discard a card with mana value 4 or greater, draw a card."`
+  if sLow == "any number of target opponents each discard a card" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if let some condRest := dropPrefixCI? s1 "for each of those opponents who didn't discard " then
+        if let some predStr := dropSuffixCI? condRest ", draw a card" then
+          let pred : ObjectPred :=
+            if let some np := parseNounPhrase predStr then
+              match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            else .stat .manaValue .ge (.const 4)
+          let (slotIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent, count := .anyNumber }
+          return some {
+            ctx := { c1 with lastPlayer? := some (.target slotIdx) }
+            steps := steps.push (none, .player (.eachDiscardThenDrawIfNot (.target slotIdx) pred))
+            idx := idx + 2
+          }
+
+  -- 3. `Great Train Heist` mode 3: `"Choose target opponent. Whenever a creature you control deals combat damage to that player this turn, create a tapped Treasure token."`
+  if sLow == "choose target opponent" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "whenever a creature you control deals combat damage to that player this turn, create a tapped treasure token" ||
+          s1 == "until end of turn, whenever a creature you control deals combat damage to target player, create a tapped treasure token" then
+        let (slotIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let opp : PlayerExpr := .target slotIdx
+        let dt : DelayedTriggerSpec := {
+          pattern := .damageDealt (.all #[.hasType .creature, .controlledBy .you])
+            (.player { relation := .anyPlayer, pred := .matchesExpr opp }) true
+          effect := { body := .create (.tokens .you (.const 1) (.predefined .treasure) { tapped := true }) }
+          duration := .untilEndOfTurn
+          oneShot := false
+        }
+        return some {
+          ctx := { c1 with lastPlayer? := some opp }
+          steps := steps.push (none, .installEffect (.createDelayedTrigger dt))
+          idx := idx + 2
+        }
+  if sLow == "whenever a creature you control deals combat damage to target opponent this turn, create a tapped treasure token" then
+    let (slotIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+    let opp : PlayerExpr := .target slotIdx
+    let dt : DelayedTriggerSpec := {
+      pattern := .damageDealt (.all #[.hasType .creature, .controlledBy .you])
+        (.player { relation := .anyPlayer, pred := .matchesExpr opp }) true
+      effect := { body := .create (.tokens .you (.const 1) (.predefined .treasure) { tapped := true }) }
+      duration := .untilEndOfTurn
+      oneShot := false
+    }
+    return some {
+      ctx := { c1 with lastPlayer? := some opp }
+      steps := steps.push (none, .installEffect (.createDelayedTrigger dt))
+      idx := idx + 1
+    }
+
+  -- 4. `Calamity, Galloping Inferno`: `"choose a nonlegendary creature that saddled it this turn and create a tapped and attacking token that's a copy of it"`
+  if (sLow == "choose a nonlegendary creature that saddled it this turn and create a tapped and attacking token that's a copy of it") ||
+      (sLow.startsWith "choose a nonlegendary creature that saddled " && sLow.endsWith " this turn, then create a tapped and attacking token that's a copy of those cards") ||
+      (sLow.startsWith "choose a nonlegendary creature that saddled " && sLow.endsWith " this turn and create a tapped and attacking token that's a copy of it") then
+    let (vCh, c1) := ctx.allocVar
+    let pool : ObjectExpr := .inZones .battlefield (.all #[.not (.hasSupertype .legendary), .hasType .creature, .history (.saddledThisTurn .this)])
+    let chI : Instruction := .player (.chooseObjects .you pool (.exact (.const 1)))
+    let tokI : Instruction := .create (.tokens .you (.const 1) (.copyOf (.stepObjects vCh) #[]) { tapped := true, attacking := true })
+    return some {
+      ctx := { c1 with lastSubject? := some (.stepObjects vCh) }
+      steps := steps.push (none, .bind vCh chI tokI)
+      idx := idx + 1
+    }
+  -- Rendered round-trip form for `Calamity, Galloping Inferno`
+  if sLow == "choose a nonlegendary creature that saddled it this turn" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.startsWith "create a tapped and attacking token that's a copy of " then
+        let (vCh, c1) := ctx.allocVar
+        let pool : ObjectExpr := .inZones .battlefield (.all #[.not (.hasSupertype .legendary), .hasType .creature, .history (.saddledThisTurn .this)])
+        let chI : Instruction := .player (.chooseObjects .you pool (.exact (.const 1)))
+        let tokI : Instruction := .create (.tokens .you (.const 1) (.copyOf (.stepObjects vCh) #[]) { tapped := true, attacking := true })
+        return some {
+          ctx := { c1 with lastSubject? := some (.stepObjects vCh) }
+          steps := steps.push (none, .bind vCh chI tokI)
+          idx := idx + 2
+        }
+
+  -- 5. `Fortune, Loyal Steed`: `"at end of combat, exile it and up to one creature that saddled it this turn, then return those cards to the battlefield under their owner's control"`
+  if (sLow == "at end of combat, exile it and up to one creature that saddled it this turn, then return those cards to the battlefield under their owner's control") ||
+      ((sLow.startsWith "at the beginning of the end of combat step" || sLow.startsWith "when the beginning of each end of combat step") &&
+        sLow.contains "that saddled " && sLow.contains "exile ") then
+    let (vCh, c1) := ctx.allocVar
+    let pool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .history (.saddledThisTurn .this)])
+    let chI : Instruction := .player (.chooseObjects .you pool (.upTo (.const 1)))
+    let targetsEx : ObjectExpr := .union #[.inZones .battlefield (.sameAs .this), .stepObjects vCh]
+    let blinkI : Instruction := .moveZone targetsEx .exile .exile { delayedReturn? := some (.immediately false .owner false) }
+    let dt : DelayedTriggerSpec := {
+      pattern := .stepBegins .endOfCombat (.player .any)
+      effect := { body := .bind vCh chI blinkI }
+      duration := .untilEndOfTurn
+      oneShot := true
+    }
+    return some { ctx := c1, steps := steps.push (none, .installEffect (.createDelayedTrigger dt)), idx := idx + 1 }
+
+  -- 6. `Breeches, the Blastmaker`: `"you may sacrifice an artifact. If you do, flip a coin. When you win the flip, copy that spell. You may choose new targets for the copy. When you lose the flip, Breeches deals damage equal to that spell's mana value to any target."`
+  let mkBreeches : DiscourseCtx → (Instruction × DiscourseCtx) := fun c0 =>
+    let (vFlip, c1) := c0.allocVar
+    let winRefl : Effect := { body := .stack (.copyStackObject .triggerSubject (.const 1) true none false false none none false) }
+    let loseRefl : Effect := {
+      targets := { slots := #[{ domain := .anyTarget, count := .exact 1 }] }
+      body := .damage (.deal .this (.targetSlot 0) (.objectStat .manaValue .triggerSubject))
+    }
+    let winTrig := mkReflexiveWhenYouDo winRefl
+    let loseTrig := mkReflexiveWhenYouDo loseRefl
+    let onSac : Instruction := .bind vFlip (.player (.flipCoin .you (.const 1)))
+      (.ifCond (.cmp .ge (.stepMetric .headsCount vFlip) (.const 1)) winTrig loseTrig)
+    let sacCost : CostSpec := { items := #[.sacrifice (.count (.const 1)) (.filter (.hasType .artifact))], bindVar? := none }
+    (.optional .you (some sacCost) onSac .noop 1, c1)
+  if sLow == "you may sacrifice an artifact" then
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      if s1 == "if you do, flip a coin" &&
+          s2 == "when you win the flip, copy that spell" &&
+          s3 == "you may choose new targets for the copy" &&
+          s4.startsWith "when you lose the flip, " && s4.contains "deals damage equal to that spell's mana value to any target" then
+        let (bInstr, c1) := mkBreeches ctx
+        return some { ctx := c1, steps := steps.push (none, bInstr), idx := idx + 5 }
+    -- Rendered round-trip form for `Breeches, the Blastmaker`
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1 == "if you do, flip a coin; if the number of coins that came up heads is 1 or greater, when you do, copy that spell" &&
+          s2 == "you may choose new targets for the copy" &&
+          s3.startsWith "otherwise, when you do, " && s3.contains "mana value damage to any target" then
+        let (bInstr, c1) := mkBreeches ctx
+        return some { ctx := c1, steps := steps.push (none, bInstr), idx := idx + 4 }
+
+  -- 7. `Binding Negotiation`: `"Target opponent reveals their hand. You may choose a nonland card from it. If you do, they discard it. Otherwise, you may put a face-up exiled card they own into their graveyard."`
+  if sLow == "target opponent reveals their hand" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      let isGatherer :=
+        s1 == "you may choose a nonland card from it" &&
+        s2 == "if you do, they discard it" &&
+        s3 == "otherwise, you may put a face-up exiled card they own into their graveyard"
+      let isRendered :=
+        s1 == "you may choose a nonland card" &&
+        s2 == "if there is those objects, discard those cards" &&
+        s3.startsWith "otherwise, you may put " && s3.contains "face-up card " && s3.contains "in exile into its owner's graveyard"
+      if isGatherer || isRendered then
+        let (slotIdx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let opp : PlayerExpr := .target slotIdx
+        let (vCh, c2) := c1.allocVar
+        let revI : Instruction := .player (.reveal opp (.inZones (.handOf opp) .anyObject))
+        let chPool : ObjectExpr := .inZones (.handOf opp) (.all #[.not (.hasType .land), .isKind .card])
+        let optCh : Instruction := .optional .you none (.player (.chooseObjects .you chPool (.exact (.const 1)))) .noop 1
+        let exPool : ObjectExpr := .inZones .exile (.all #[.isKind .card, .ownedBy (.ofExpr opp), .isFaceDown false])
+        let onElse : Instruction := .optional .you none
+          (.moveZone exPool .graveyard .put { choice? := some { chooser := .player .you, count := .exact (.const 1) } }) .noop 1
+        let body : Instruction := .seq #[revI, .bind vCh optCh (.ifCond (.exists (.stepObjects vCh)) (.moveZone (.stepObjects vCh) .graveyard .discard {}) onElse)]
+        return some {
+          ctx := { c2 with lastPlayer? := some opp }
+          steps := steps.push (none, body)
+          idx := idx + 4
+        }
+
+  -- 8. `Caustic Bronco`: `"reveal the top card of your library and put it into your hand. You lose life equal to that card's mana value if this creature isn't saddled. Otherwise, each opponent loses that much life."`
+  let mkBronco : DiscourseCtx → (Instruction × DiscourseCtx) := fun c0 =>
+    let (vCard, c1) := c0.allocVar
+    let inspI : Instruction := .player (.inspectLibrary {
+      source := .topCards .you (.const 1) true
+      action := .moveAll (.hand .controller) {} .anyObject
+      rest := .leaveInPlace
+    })
+    let mv : ValueExpr := .objectStat .manaValue (.stepObjects vCard)
+    let cond : Condition := .not (Condition.thisMatches (.hasDesignation .saddled))
+    let body : Instruction := .bind vCard inspI (.ifCond cond (.life (.lose .you mv)) (.life (.lose .opponents mv)))
+    (body, c1)
+  if sLow == "reveal the top card of your library and put it into your hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1 == "you lose life equal to that card's mana value if this creature isn't saddled" ||
+          s1 == "if this permanent isn't saddled, you lose life equal to those cards's mana value" ||
+          s1 == "if this creature isn't saddled, you lose life equal to those cards's mana value") &&
+          (s2 == "otherwise, each opponent loses that much life" ||
+           s2 == "otherwise, each opponent loses life equal to those cards's mana value") then
+        let (bInstr, c1) := mkBronco ctx
+        return some { ctx := c1, steps := steps.push (none, bInstr), idx := idx + 3 }
+  if sLow == "reveal the top card of your library" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if (s1 == "put it into your hand" || s1 == "put that card into your hand" || s1 == "put all cards revealed this way into your hand") &&
+          s2.startsWith "if this permanent isn't saddled, you lose life equal to " &&
+          s3.startsWith "otherwise, each opponent loses life equal to " then
+        let (bInstr, c1) := mkBronco ctx
+        return some { ctx := c1, steps := steps.push (none, bInstr), idx := idx + 4 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseOtjMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseBlbMultiSentenceIdiom? qp opts sents sent sl st then return some r
   if let some r := tryParseDscMultiSentenceIdiom? sents sent sl st then return some r
   if let some r := tryParseMb2RegMultiSentenceIdiom? opts sents sent sl st then return some r

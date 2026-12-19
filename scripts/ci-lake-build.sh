@@ -144,12 +144,16 @@ fi
 # before building. Probe `python3` then `python` with stdlib `tomllib` so
 # Windows Git Bash skips any Microsoft Store `python3` alias stub.
 python_bin=""
-for cand in python3 python; do
-  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import tomllib' >/dev/null 2>&1; then
-    python_bin="$cand"
-    break
-  fi
-done
+if [ -n "${PYTHON_BIN:-}" ] && command -v "$PYTHON_BIN" >/dev/null 2>&1 && "$PYTHON_BIN" -c 'import tomllib' >/dev/null 2>&1; then
+  python_bin="$PYTHON_BIN"
+else
+  for cand in python3 python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import tomllib' >/dev/null 2>&1; then
+      python_bin="$cand"
+      break
+    fi
+  done
+fi
 if [ -z "$python_bin" ]; then
   echo "::error::Python 3.11+ (with stdlib tomllib) is required to run scripts/check-lean-soundness.py and scripts/check-lake-dynlib-order.py."
   exit 1

@@ -295,6 +295,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       match d with
       | .whileSourceOnBattlefield sid
       | .whileTapped sid
+      | .whileAttached sid _
       | .untilSourceLeaves sid
       | .whileSourceHasCounter sid _
       | .whileControlledBy sid _

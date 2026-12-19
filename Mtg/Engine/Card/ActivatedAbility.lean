@@ -261,12 +261,13 @@ def manaTapSacrificeAnyColor : ActivatedAbility :=
     (CostSpec.ofItems #[.tapSelf, .sacrifice (.exact 1) .self])
 
 /-- The crew ability of a Vehicle with Crew `n` (CR 702.122). -/
-def crewAbility (n : Nat) : ActivatedAbility :=
+def crewAbility (n : Nat) (onceEachTurn : Bool := false) : ActivatedAbility :=
   { cost := CostSpec.crewCost n
     effect := {
       body := .installEffect (.applyContinuous .untilEndOfTurn .this
         (.modifyTypes { types := #[.artifact, .creature] }))
     }
+    turnLimit? := if onceEachTurn then some 1 else none
     tag? := some (.crew n) }
 
 /-- The saddle ability of a Mount with Saddle `n` (CR 702.171a):

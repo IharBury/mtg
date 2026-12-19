@@ -925,10 +925,12 @@ theorem stepTurnMachineWith_advanceStep_combatDamage_endOfCombat (g : Game)
         (.driver (.turnStep (.beginStepCont .endOfCombat))) := by
   unfold stepTurnMachineWith
   have hne : (Step.combatDamage == Step.declareAttackers) = false := rfl
+  have hupk : (Step.combatDamage == Step.upkeep) = false := rfl
+  have heoc : (Step.combatDamage == Step.endOfCombat) = false := rfl
   have hph : (Phase.combat != Phase.combat) = false := rfl
   dsimp only
-  simp only [hnotOver0, hstep, Step.next?, hne, hnoPend, hnoExtra, hnoExtraCombat, Array.back?_empty,
-    Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hnotOver, Step.phase, hph]
+  simp only [hnotOver0, hstep, Step.next?, hne, hupk, heoc, hnoPend, hnoExtra, hnoExtraCombat, Array.back?_empty,
+    Bool.false_and, Bool.and_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte, hnotOver, Step.phase, hph]
 
 /-- Turn-machine dispatch (CR 510.1): when `g.over = false`, entering `.beginStepBody .combatDamage`
 dispatches directly to `Game.beginCombatDamageAssignmentWith` after logging the step header. -/

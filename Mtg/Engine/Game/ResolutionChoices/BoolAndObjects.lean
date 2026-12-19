@@ -792,6 +792,12 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1
     return g2.finishResolutionChoice
+  | .eachDiscardThenDrawIfNot ctrl pred allTargets rem chosen cause =>
+    let (g1, out?) := g.stepEachDiscardThenDrawIfNot ctrl pred allTargets rem chosen cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead =>
     return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead).finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
@@ -974,7 +980,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       if !eq.isOnBattlefield || !g.controlledBy eq p || !g.isEquipment eq ||
           eq.attachedTo == some hostId || !g.canAttachEquipmentTo eq host then
         throw s!"Can't attach {g.name eq}"
-      let g := g.attachSourceTo eq host
+      let g := g.attachSourceToWithExpiry eq host
       let g := (g.deliverStepOutcomeToInterp? { objects := #[eq.id], succeeded := true }).getD g
       return g.finishResolutionChoice
   else
@@ -984,7 +990,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         match g.findObject? id, g.findObject? hostId with
         | some eq, some h =>
           if eq.attachedTo != some hostId && g.canAttachEquipmentTo eq h then
-            g := g.attachSourceTo eq h
+            g := g.attachSourceToWithExpiry eq h
         | _, _ => pure ()
       return g
     return g.finishResolutionChoice
@@ -1243,6 +1249,13 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
     let chosen' := match ids[0]? with | some oid => chosen.push (p, oid) | none => chosen
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen' cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
+  | .eachDiscardThenDrawIfNot ctrl pred allTargets rem chosen cause =>
+    let chosen' := match ids[0]? with | some oid => chosen.push (p, oid) | none => chosen
+    let (g1, out?) := g.stepEachDiscardThenDrawIfNot ctrl pred allTargets rem chosen' cause
     let g2 := match out? with
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1

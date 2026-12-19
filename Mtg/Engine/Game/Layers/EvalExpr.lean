@@ -113,6 +113,14 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .surge
          | none => false)
+  | .controlledSubtypeWhenCast sub ref =>
+    evalObj ref fun oid =>
+      match st.findObject? oid with
+      | some o => o.castTimeControlledSubtypes.contains sub
+      | none =>
+        match GameEvent.lastKnownBefore? st.events oid with
+        | some eo => eo.castTimeControlledSubtypes.contains sub
+        | none => false
   | .prowlPaid ref =>
     evalObj ref fun oid =>
       GameEvent.castForProwl st.events oid ||
@@ -389,14 +397,20 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         | .rules (.cast (.abilityActivated _ _ q (.nonMana _ _ _ _ _ true _))) => pids.contains q
         | .rules (.cast (.abilityActivated _ _ q (.mana _ _ true))) => pids.contains q
         | _ => false
-    | .castSpell pred notFromZ? warpedOnly =>
+    | .castSpell pred notFromZ? warpedOnly fromZone? =>
       anyEventOnTurn fun i e =>
         match e.change with
         | .rules (.cast (.spellCast eo q fromZone)) =>
           pids.contains q &&
             notFromZ?.all (fun z => fromZone.kind != z) &&
+            fromZone?.all (fun z => fromZone.kind == z) &&
             (!warpedOnly || eo.id.any (GameEvent.castForWarp st.events)) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | _ => false
+    | .committedCrime =>
+      anyEventOnTurn fun _ e =>
+        match e.change with
+        | .rules (.player (.committedCrime q)) => pids.contains q
         | _ => false
     | .castOrCopySpell pred =>
       anyEventOnTurn fun i e =>
@@ -766,6 +780,16 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .whileControlledBy obj who =>
     match evalObjectIdWith? ops g env obj, (evalPlayerWith ops g env who)[0]? with
     | some oid, some p => some (.whileControlledBy oid p)
+    | _, _ => none
+  | .whileAttached attExpr hostExpr =>
+    match evalObjectIdWith? ops g env attExpr, evalObjectIdWith? ops g env hostExpr with
+    | some attId, some hostId =>
+      -- CR 611.2b: if the attachment is no longer attached to the host on the battlefield
+      -- when the effect would be created (e.g. Eriette ruling 10586), create no effect.
+      if (g.findObject? attId).any (fun o => o.isOnBattlefield && o.attachedTo == some hostId) &&
+          (g.findObject? hostId).any (·.isOnBattlefield) then
+        some (.whileAttached attId hostId)
+      else none
     | _, _ => none
   | .whileInZone obj .battlefield =>
     (evalObjectIdWith? ops g env obj).map EffectDuration.whileSourceOnBattlefield

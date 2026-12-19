@@ -96,7 +96,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       standardRevealedHandPred? pred == some false &&
       !mods.exileUntilSourceLeaves && mods.delayedReturn?.isNone &&
       !mods.enterFaceDown && mods.enterCounters.isEmpty &&
-      !mods.linkToSource && mods.grantPlayPerm?.isNone
+      !mods.linkToSource && mods.grantPlayPerm?.isNone && !mods.becomesPlotted
     if stdNonland then
       let g := g.revealHand victim
       let choices := g.revealedHandChoices victim false

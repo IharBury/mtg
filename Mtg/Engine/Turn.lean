@@ -161,9 +161,10 @@ inductive PhaseRef where
   | after (phase : Phase)
 deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Anchor where an extra step is inserted (CR 500.9). -/
+/-- Anchor where an extra step is inserted (CR 500.9 / 500.8). -/
 inductive StepAnchor where
   | afterCurrent
+  | afterCurrentPhase
 deriving DecidableEq, Repr, Inhabited, BEq
 
 end Mtg.Engine

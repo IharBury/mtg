@@ -150,6 +150,8 @@ inductive ObjectHistoryPred where
   | drawnThisTurn
   | discardedThisTurn
   | crewedThisTurn (vehicle : ObjectExpr)
+  /-- This creature saddled `mount` this turn (CR 702.171, e.g. Giant Beaver, The Gitrog, Ravenous Ride). -/
+  | saddledThisTurn (mount : ObjectExpr)
   /-- This Vehicle was crewed by `crewer` this turn (CR 702.122, e.g. Balthier and Fran). -/
   | wasCrewedByThisTurn (crewer : ObjectExpr)
   /-- This Vehicle was crewed this turn by a creature that matched `pred` at the time it was tapped
@@ -250,6 +252,9 @@ inductive ObjectExpr where
   | allTargets
   | attachedHost
   | triggerSubject
+  /-- Attachment object of a `becomesAttached` trigger when `triggerSubject` is the host permanent
+  (e.g. Eriette, the Beguiler: "for as long as that Aura is attached to it"). -/
+  | triggerAttachment
   | targetsOf (stackObj : ObjectExpr)
   | stepObjects (v : VarId)
   | linkedExile (source : ObjectExpr)
@@ -378,6 +383,7 @@ inductive EventPattern where
   | permanentReturnedToHand (pred : ObjectPred)
   | attackedWith (pred : ObjectPred) (minCount : Nat := 1) (thisCombatOnly : Bool := false)
   | castSpell (pred : ObjectPred) (notFromZone? : Option ZoneKind := none) (warpedOnly : Bool := false)
+      (fromZone? : Option ZoneKind := none)
   | castOrCopySpell (pred : ObjectPred)
   | playedLand (pred : ObjectPred := .hasType .land) (notFromZone? : Option ZoneKind := none)
   | drewCard (minCount : Nat := 1)
@@ -401,6 +407,8 @@ inductive EventPattern where
   | turnedFaceUp (pred : ObjectPred := .all #[])
   /-- At least `minCount` permanent cards were put into a matching player's graveyard from anywhere (CR 700.11). -/
   | descended (minCount : Nat := 1)
+  /-- CR 700.13: Player committed a crime this turn (e.g. Nimble Brigand, Oko, the Ringleader). -/
+  | committedCrime
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/
@@ -483,6 +491,8 @@ inductive DurationExpr where
   | whilePlayerIsMonarch (who : PlayerExpr)
   /-- Lasts until the effect's controller pays `cost` as a special action to end it (Licids, e.g. Flanking Licid). -/
   | untilControllerPaysToEnd (cost : ManaCost)
+  /-- Lasts for as long as `attachment` remains attached to `host` (CR 611.2b, e.g. Assimilation Aegis, Eriette, the Beguiler). -/
+  | whileAttached (attachment host : ObjectExpr)
   /-- Lasts through the next combat phase of the current turn (e.g. Illusionist's Gambit: "that combat"). -/
   | duringNextCombat
   | indefinite
@@ -547,6 +557,9 @@ def isPermanentCard : ObjectPred := .isKind .permanentCard
 
 /-- A spell on the stack (never an ability; CR 112.1). -/
 def isSpell : ObjectPred := .isKind .spell
+
+/-- Outlaw: Assassin, Mercenary, Pirate, Rogue, or Warlock (CR 700.12a / 612.2). -/
+def outlaw : ObjectPred := .isKind .outlaw
 
 /-- Historic: artifact, legendary, or Saga (CR 700.6). -/
 def historic : ObjectPred :=

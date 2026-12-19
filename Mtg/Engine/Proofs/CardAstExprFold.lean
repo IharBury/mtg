@@ -104,7 +104,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _
-  | cleaveBracketRemoved _ _ => exact h.refl _
+  | cleaveBracketRemoved _ _ | controlledSubtypeWhenCast _ _ => exact h.refl _
 
 private theorem foldPlayerExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (pe : PlayerExpr) :
@@ -278,7 +278,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
     match byPlayer? with
     | none => exact h.refl acc
     | some p => exact step_if h.trans (h.refl acc) (foldPlayerFilter_rel h acc p)
-  | .crewedThisTurn v | .wasCrewedByThisTurn v =>
+  | .crewedThisTurn v | .saddledThisTurn v | .wasCrewedByThisTurn v =>
     unfold foldObjectHistoryPred
     exact foldObjectExpr_rel h acc v
   | .wasCrewedByMatchingThisTurn p =>
@@ -339,7 +339,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldObjectExpr
   apply step_if h.trans (h.onObjectExpr oe acc)
   match oe with
-  | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .grantor | .costPaidObjects
+  | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .costPaidObjects
   | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard =>
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf
@@ -405,7 +405,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _
   | activatedLoyalty | activatedExhaust | beheld _ | proliferated | facedDilemma _ | bent _
-  | descended _ => exact h.refl acc
+  | descended _ | committedCrime => exact h.refl acc
 
 theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (hp : EventHistoryPred) :
@@ -470,6 +470,8 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | untilLeavesBattlefield o | whileHasCounter o _ | whileInZone o _ | whileTapped o
   | untilAnotherExiledWith o =>
     exact foldObjectExpr_rel h acc o
+  | whileAttached att host =>
+    exact step_if h.trans (foldObjectExpr_rel h acc att) (foldObjectExpr_rel h _ host)
 
 theorem default_foldObjectPred {α : Type} (acc : α) (op : ObjectPred) :
     ({} : ExprFold α).foldObjectPred acc op = acc :=

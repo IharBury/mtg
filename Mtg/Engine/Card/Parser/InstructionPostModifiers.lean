@@ -217,6 +217,8 @@ open Mtg.Engine.OracleNorm
         match prevj with
         | .create (.tokens w c sp m) =>
           return some { st with steps := steps.set j (vj?, .create (.tokens w c sp { m with delayedAction? := some da })) hj, idx := st.idx + 1 }
+        | .bind bv s1 (.create (.tokens w c sp m)) =>
+          return some { st with steps := steps.set j (vj?, .bind bv s1 (.create (.tokens w c sp { m with delayedAction? := some da }))) hj, idx := st.idx + 1 }
         | .forEach it fv (.create (.tokens w c sp m)) =>
           return some { st with steps := steps.set j (vj?, .forEach it fv (.create (.tokens w c sp { m with delayedAction? := some da }))) hj, idx := st.idx + 1 }
         | .optional ow oc (.create (.tokens w c sp m)) oElse om =>
@@ -735,6 +737,30 @@ open Mtg.Engine.OracleNorm
         let bound := Instruction.bind vMove (.moveZone obj dest rsn { mods with tapped := true, attacking := true }) grantI
         return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w c bound noI mt) (by omega), idx := idx + 1 }
       | _ => pure ()
+
+  -- `"It becomes plotted."` / `"If you do, it becomes plotted."` (`Aven Interrupter`, `Lilah`, `Jace Reawakened`, `Kellan Joins Up`)
+  if sLow == "it becomes plotted" || sLow == "if you do, it becomes plotted" ||
+      sLow == "if you do, it becomes plotted until end of turn" || sLow == "it becomes plotted until end of turn" ||
+      sLow == "that card becomes plotted" || sLow == "if you do, that card becomes plotted" then
+    match prev with
+    | .moveZone obj .exile .exile mods =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with becomesPlotted := true }) (by omega), idx := idx + 1 }
+    | .optional w c (.moveZone obj .exile .exile mods) noI mt =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj .exile .exile { mods with becomesPlotted := true }) noI mt) (by omega), idx := idx + 1 }
+    | .installEffect (.applyReplacement d (.exileSpellOnResolve sp wc? false)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.applyReplacement d (.exileSpellOnResolve sp wc? true))) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `Vraska, the Silencer`: `"It's a Treasure artifact with \"{T}, Sacrifice this artifact: Add one mana of any color,\" and it loses all other card types."`
+  if sLow.startsWith "it's a treasure artifact with " && sLow.contains "loses all other card types" then
+    let patchTreasure (mods : MoveMods) : MoveMods :=
+      { mods with enterAsPredefined? := some .treasure }
+    match prev with
+    | .moveZone obj (.battlefield u) rsn mods =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn (patchTreasure mods)) (by omega), idx := idx + 1 }
+    | .optional w c (.moveZone obj (.battlefield u) rsn mods) noI mt =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj (.battlefield u) rsn (patchTreasure mods)) noI mt) (by omega), idx := idx + 1 }
+    | _ => pure ()
 
   -- `"If it doesn't have suspend, it gains suspend."` (`Doom's Time Platform`, `Kang Prime`)
   if sLow == "if it doesn't have suspend, it gains suspend" || sLow == "if that card doesn't have suspend, it gains suspend" then
@@ -1309,13 +1335,22 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
           | _ => pure ()
     if let some st' := tryFoldInlinePostStepB? qp steps hsteps v? prev sl st then return some st'
 
-    -- `"Repeat this process <N> more times."` (`Professor Onyx`)
-    if let some repRest := sl.dropPrefixLow? "repeat this process " then
-      if let some nStr := dropSuffixCI? repRest " more times" then
-        if let some n := parseNatWord? nStr then
-          let (vLoop, ctx1) := ctx.allocLoopVar
-          let allBody := flattenInstrSeq (steps.map Prod.snd)
-          return some { ctx := ctx1, steps := #[(none, .forEach (.repeatTimes (.const (Int.ofNat (n + 1)))) vLoop allBody)], idx := idx + 1 }
+    -- `"[Then ]Repeat this process <N> more times / once / X more times."` (`Professor Onyx`, `Another Round`, `Calamity, Galloping Inferno`)
+    let repRest? :=
+      (sl.dropPrefixLow? "repeat this process ").orElse fun _ =>
+        sl.dropPrefixLow? "then repeat this process "
+    if let some repRest := repRest? then
+      let repLow := lower (cleanClause repRest)
+      let countVal? : Option ValueExpr :=
+        if repLow == "once" then some (.const 2)
+        else if repLow == "x more times" then some (.binary .add .chosenX (.const 1))
+        else match dropSuffixCI? repRest " more times" with
+          | some nStr => (parseNatWord? nStr).map fun n => .const (Int.ofNat (n + 1))
+          | none => none
+      if let some cntV := countVal? then
+        let (vLoop, ctx1) := ctx.allocLoopVar
+        let allBody := assembleBoundSteps steps
+        return some { ctx := ctx1, steps := #[(none, .forEach (.repeatTimes cntV) vLoop allBody)], idx := idx + 1 }
     -- `"If <cond>, <extra> and repeat this process."` (`The Tale of Tamiyo`, `Grist, the Hunger Tide`)
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", draw a card and repeat this process" then
