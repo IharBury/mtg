@@ -3397,5 +3397,32 @@ theorem stepInterpCont_afterOptionalCost_declined (g : Game) (ctx : InterpCtx)
   | noop => exact absurd rfl hne
   | _ => simp [hdec]
 
+/-- CR 702.86a / CR 701.21a / CR 101.2: Resuming `.onObjectsChoice (.sacrificeObjects chooser cause) chosen?`
+in `stepInterpCont` filters `chosen?` to phased-in battlefield permanents that `chooser` is permitted
+to sacrifice under `causeCtrl? := some ctx.controller`, and sacrifices them simultaneously via
+`sacrificePermanentsLoop` (leaving `g` unchanged when no chosen ID remains valid). -/
+theorem stepInterpCont_onObjectsChoice_sacrificeObjects (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (chooser : PlayerId) (cause : EventCause) (chosen? : Option (Array ObjectId)) :
+    stepInterpCont g ctx queue pc stack (.onObjectsChoice (.sacrificeObjects chooser cause) chosen?) =
+      let ids := chosen?.getD #[]
+      let validIds := ids.filter fun id =>
+        (g.findObject? id).any fun o =>
+          o.isOnBattlefield && !g.cantSacrificeObject chooser o (causeCtrl? := some ctx.controller)
+      let g1 :=
+        if !validIds.isEmpty then
+          let preBf := g.battlefield
+          let pairs := validIds.map fun id => (chooser, id)
+          g.withBatch (some cause) fun g =>
+            g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause)
+        else g
+      (g1, { ctx, queue, pc, stack }) := by
+  unfold stepInterpCont stepInterpContObjectsChoice stepInterpContObjectsBoardStack
+  dsimp only [Id.run, pure]
+  cases ((chosen?.getD #[]).filter fun id =>
+      (g.findObject? id).any fun o =>
+        o.isOnBattlefield && !g.cantSacrificeObject chooser o (causeCtrl? := some ctx.controller)).isEmpty <;>
+    simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+
 end Game
 end Mtg.Engine
