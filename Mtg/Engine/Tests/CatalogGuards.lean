@@ -50,6 +50,7 @@ import Mtg.Engine.Catalog.AssassinsCreed
 import Mtg.Engine.Catalog.ModernHorizons3Commander
 import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.OutlawsOfThunderJunction
+import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1385,5 +1386,60 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := obekaSplitterOfSeconds; !c.triggeredAbilities.isEmpty && c.modellingError?.isNone) &&
   (let c := erietteTheBeguiler; !c.triggeredAbilities.isEmpty && c.modellingError?.isNone) &&
   (let c := vraskaTheSilencer; !c.triggeredAbilities.isEmpty && c.modellingError?.isNone)
+
+/-! ### Outlaws of Thunder Junction Breaking News (`OutlawsOfThunderJunctionBreakingNews.lean`) -/
+
+#guard [
+  (archiveTrap, "Archive Trap"),
+  (archmagesCharm, "Archmage's Charm"),
+  (backForMore, "Back for More"),
+  (buriedInTheGarden, "Buried in the Garden"),
+  (commandeer, "Commandeer"),
+  (contagionEngine, "Contagion Engine"),
+  (cruelUltimatum, "Cruel Ultimatum"),
+  (detentionSphere, "Detention Sphere"),
+  (essenceCapture, "Essence Capture"),
+  (fellTheMighty, "Fell the Mighty"),
+  (fierceRetribution, "Fierce Retribution"),
+  (grindstone, "Grindstone"),
+  (heartlessPillage, "Heartless Pillage"),
+  (hinderingLight, "Hindering Light"),
+  (humiliate, "Humiliate"),
+  (hypothesizzle, "Hypothesizzle"),
+  (indomitableCreativity, "Indomitable Creativity"),
+  (ionize, "Ionize"),
+  (journeyToNowhere, "Journey to Nowhere"),
+  (manaDrain, "Mana Drain"),
+  (mindslaver, "Mindslaver"),
+  (okoThiefOfCrowns, "Oko, Thief of Crowns"),
+  (outlawsMerriment, "Outlaws' Merriment"),
+  (overwhelmingForces, "Overwhelming Forces"),
+  (pariah, "Pariah"),
+  (primalCommand, "Primal Command"),
+  (repulse, "Repulse"),
+  (rideDown, "Ride Down"),
+  (savageSmash, "Savage Smash"),
+  (siphonInsight, "Siphon Insight"),
+  (skewerTheCritics, "Skewer the Critics"),
+  (skullcrack, "Skullcrack"),
+  (surgicalExtraction, "Surgical Extraction"),
+  (terminalAgony, "Terminal Agony"),
+  (thornado, "Thornado"),
+  (thoughtseize, "Thoughtseize"),
+  (tyrantsScorn, "Tyrant's Scorn"),
+  (unlicensedHearse, "Unlicensed Hearse"),
+  (villainousWealth, "Villainous Wealth"),
+  (voidslime, "Voidslime")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := fierceRetribution; c.keywords.any (fun | .cleave _ => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := crimePunishment; c.name == "Crime" && c.subFaces.any (fun h => h.name == "Punishment") && c.modellingError?.isNone) &&
+  (let c := okoThiefOfCrowns; c.isPlaneswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := archiveTrap; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := detentionSphere; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := fellTheMighty; c.spellEffect.any (fun e => e.targets.slots.size == 1) && c.modellingError?.isNone) &&
+  (let c := surgicalExtraction; c.spellEffect.any (fun e => e.targets.slots.size == 1) && c.modellingError?.isNone) &&
+  (let c := unlicensedHearse; c.hasSubtype .vehicle && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

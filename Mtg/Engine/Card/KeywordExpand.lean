@@ -727,6 +727,12 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .overload }] }
+  -- CR 702.148a: Cleave [cost] (alternative casting cost removing square-bracketed text)
+  | .cleave cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .cleave }] }
   -- CR 702.188a: Web-slinging [cost] (alternative casting cost returning a tapped creature you control)
   | .webSlinging cost =>
     { alternativeCosts := #[{

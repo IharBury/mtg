@@ -2409,7 +2409,7 @@ official Gatherer rulings:
 namespace Mtg.Engine.FdcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 10774
+#guard uniqueOracleRulingCount == 10864
 #guard uniqueFdcOracleRulingCount == 546
 #guard uniqueFdcOracleRulings.all (fun r => (fdcRuling r.id).id == r.id)
 #guard uniqueFdcOracleRulings.all (fun r => r.sets.any (· == "fdc"))
@@ -3215,7 +3215,7 @@ Runtime gameplay checks for FIC rulings and mechanics live in
 namespace Mtg.Engine.FicRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 10774
+#guard uniqueOracleRulingCount == 10864
 #guard uniqueFicOracleRulingCount == 704
 #guard uniqueFicOracleRulings.all (fun r => (ficRuling r.id).id == r.id)
 #guard uniqueFicOracleRulings.all (fun r => r.sets.any (· == "fic"))

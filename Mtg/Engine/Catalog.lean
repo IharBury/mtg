@@ -76,6 +76,8 @@ Cards from Magic: The Gathering—Assassin's Creed (ACR) live in
 live in `Mtg.Engine.Catalog.ModernHorizons3Commander`. Cards from Modern Horizons
 3 (MH3) live in `Mtg.Engine.Catalog.ModernHorizons3`. Cards from Outlaws of
 Thunder Junction (OTJ) live in `Mtg.Engine.Catalog.OutlawsOfThunderJunction`.
+Cards from Outlaws of Thunder Junction Breaking News (OTP) live in
+`Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

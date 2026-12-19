@@ -973,6 +973,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   (useImplicitPermissions := false)
               canPayManaOrPhyrexian g o altFace cost
                 (o.zone == .hand p) (some o.zone.kind)
+        let cleaveOk :=
+          cleanAltZoneOk && g.canCastFrontFace p o &&
+            match spellCleaveCost? kwFace with
+            | none => false
+            | some cs =>
+              let altFace := { rawFace with manaCost := cs.mana }
+              let cost :=
+                g.playManaCost casterObj altFace
+                  (flashback := some false) (explicitAltCost := true)
+                  (useImplicitPermissions := false)
+              canPayManaOrPhyrexian g o altFace cost
+                (o.zone == .hand p) (some o.zone.kind)
         let webSlingingOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             !(g.creaturesControlledBy p).isEmpty &&
@@ -1044,7 +1056,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                     canPayManaOrPhyrexian g o altFace cost
                       (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)

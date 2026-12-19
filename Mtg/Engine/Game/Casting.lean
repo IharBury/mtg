@@ -402,6 +402,12 @@ def spellOverloadCost? (kwFace : CardDef) : Option CostSpec :=
     | .overload cs => some cs
     | _ => none
 
+/-- Printed or granted Cleave alternative cost on `kwFace`, if any (CR 702.148a). -/
+def spellCleaveCost? (kwFace : CardDef) : Option CostSpec :=
+  kwFace.keywords.findSome? fun
+    | .cleave cs => some cs
+    | _ => none
+
 /-- Printed or granted Web-slinging alternative cost on `kwFace`, if any (CR 702.188a). -/
 def spellWebSlingingCost? (kwFace : CardDef) : Option CostSpec :=
   kwFace.keywords.findSome? fun
@@ -622,7 +628,7 @@ target-replacing kicker that may be chosen — enough kicked targets
 (CR 115.1 / 601.2b–c / 702.33d,g). -/
 def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
     (tcs : Array TextChange := #[]) (sourceId : Option ObjectId := none)
-    (allowOverload : Bool := true) : Bool :=
+    (allowOverload : Bool := true) (allowCleave : Bool := true) : Bool :=
   let unkickedOk :=
     if c.isModal then
       c.modes.any (fun e =>
@@ -650,8 +656,25 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
       ((spellOverloadCost? c).isSome ||
         (sourceId.bind g.findObject?).any (fun o =>
           (g.currentKeywords o).any fun | .overload _ => true | _ => false))
+  let cleaveOk :=
+    allowCleave &&
+      ((spellCleaveCost? c).isSome ||
+        (sourceId.bind g.findObject?).any (fun o =>
+          (g.currentKeywords o).any fun | .cleave _ => true | _ => false)) &&
+      match c.spellEffect with
+      | some e =>
+        let tr : AstTransform := {
+          expr := { onObjectPred := fun | .unlessBracketRemoved _ _ => .anyObject | p => p }
+        }
+        let eCleave : Effect := {
+          targets := tr.mapTargetSpec e.targets
+          body := tr.mapInstruction e.body
+        }
+        let e' := if tcs.isEmpty then eCleave else TextChange.applyEffect tcs eCleave
+        !e'.requiresTarget || e'.allowsZeroTargets || g.effectHasEnoughTargets p e' sourceId
+      | none => false
   unkickedOk || g.kickedFaceHasLegalTarget p c tcs sourceId ||
-    g.giftFaceHasLegalTarget p c tcs sourceId || overloadOk
+    g.giftFaceHasLegalTarget p c tcs sourceId || overloadOk || cleaveOk
 
 /-- Characteristics of a face-down Morph spell on the stack (CR 702.37a / 708.2a). -/
 def morphSpellFace : CardDef :=
@@ -1772,6 +1795,25 @@ def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
         | none => false
 
+/-- Whether `prop` may legally offer choosing Cleave at CR 601.2b (CR 702.148a / 118.9a). -/
+def proposalCanChooseCleave (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.cleaveAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        match spellCleaveCost? kwFace with
+        | some cs =>
+          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome
+        | none => false
+
 /-- Whether `prop` may legally offer choosing Web-slinging at CR 601.2b (CR 702.188a / 118.9a).
 Per Ruling 2523, the creature to return need not already be tapped at CR 601.2b because the
 player may tap a mana creature during CR 601.2g and return that tapped creature during CR 601.2h. -/
@@ -2005,7 +2047,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (useImplicitPermissions := false)
         (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=

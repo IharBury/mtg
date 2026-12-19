@@ -509,7 +509,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     if cleanClause core == "x" then
       let wl := lower whoStr
       if wl == "they" || wl == "that player" || wl == "that opponent" || wl == "target player" ||
-          wl == "target opponent" || wl == "your opponents" || wl == "players" || wl == "you" then
+          wl == "target opponent" || wl == "your opponents" || wl == "players" || wl == "a player" || wl == "you" then
         let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
           match parsePlayerFilter? whoStr with
           | some pf0 => (pf0, ctx)

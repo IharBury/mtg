@@ -140,6 +140,8 @@ inductive ProposalChange where
   | assistedBy (v : Option PlayerId)
   | overloadAnnounced (v : Bool)
   | overloaded (v : Bool)
+  | cleaveAnnounced (v : Bool)
+  | cleaved (v : Bool)
   | delveDone (v : Bool)
   | delveExiled (n : Nat)
   | altCostSourceId (v : Option ObjectId)
@@ -1127,6 +1129,7 @@ inductive AdditionalCostChoice where
   | escape
   | genericMana (amount : Nat)
   | overload
+  | cleave
   | delve (exiled : Array ObjectId)
   | staticAltCostSource (source : ObjectId)
   | webSlinging

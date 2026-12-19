@@ -2063,6 +2063,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseOverload prop then
     openP (.chooseAlternativeCast p .overload)
       s!"{pName} may cast the spell for its overload cost (CR 702.96a / 601.2b)"
+  else if g.proposalCanChooseCleave prop then
+    openP (.chooseAlternativeCast p .cleave)
+      s!"{pName} may cast the spell for its cleave cost (CR 702.148a / 601.2b)"
   else if g.proposalCanChooseWebSlinging prop then
     openP (.chooseAlternativeCast p .webSlinging)
       s!"{pName} may cast the spell for its web-slinging cost (CR 702.188a / 601.2b)"

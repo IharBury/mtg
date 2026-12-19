@@ -258,9 +258,17 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
       else s!"{pS} card in {gyS}"
   | o@(.inZones { zones := #[.battlefield], owner := .any } _) =>
     let raw := toOracleStr o { ctx with capitalize := false }
-    if (objMentionedSlots o).any anaphor0.contains && (raw.contains "target player" || raw.contains "target opponent") then
+    let mentioned := objMentionedSlots o
+    if mentioned.any anaphor0.contains && (raw.contains "target player" || raw.contains "target opponent") then
       let pl := toOracleStr o { ctx with plural := true, capitalize := false }
       pl.replace "target player" "that player" |>.replace "target opponent" "that opponent"
+    else if raw.contains "target's " then
+      match mentioned.find? (fun i => !anaphor0.contains i) with
+      | some i =>
+        let pl := toOracleStr o { ctx with plural := true, capitalize := false }
+        let slotS := printSlotRef targets i "target"
+        pl.replace "target's " s!"{slotS}'s "
+      | none => raw
     else raw
   | o => toOracleStr o { ctx with capitalize := false }
 
@@ -1042,6 +1050,8 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
       match objs with
       | .inZones { zones := #[.hand], owner := .ofPlayer w } .anyObject =>
         s!"{printPlayerRef ctx targets w anaphor0} shuffles their hand into their library{sfx}"
+      | .inZones { zones := #[.graveyard], owner := .ofPlayer w } .anyObject =>
+        s!"{printPlayerRef ctx targets w anaphor0} shuffles their graveyard into their library{sfx}"
       | _ =>
         let playerSlot? : Option String :=
           match objs with
@@ -1382,6 +1392,19 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
 
 def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLibrarySpec)
     (anaphor0 : Array Nat := #[]) : String :=
+  -- `Surgical Extraction`: `"Choose target card in a graveyard other than a basic land card. Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them. Then that player shuffles."`
+  let surgical? : Option String :=
+    match spec.searcher, spec.zones, spec.filter, spec.count, spec.dest, spec.shuffle with
+    | .you, { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.ownerOf (.target i)) },
+      .shares .name (.target j), .anyNumber, .exile, true =>
+      if i == j && !spec.reveal && spec.mods == {} && !anaphor0.contains i &&
+          targets.slots[i]?.any (fun s =>
+            s.domain == .object { zones := #[.graveyard], owner := .any }
+              (.all #[.isKind .card, .not (.all #[.hasSupertype .basic, .hasType .land])])) then
+        some (applyCap ctx "choose target card in a graveyard other than a basic land card. Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them. Then that player shuffles")
+      else none
+    | _, _, _, _, _, _ => none
+  if let some s := surgical? then s else
   let libOwner : PlayerExpr :=
     match spec.zones.owner with
     | .ofPlayer p => p

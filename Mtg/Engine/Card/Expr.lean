@@ -409,6 +409,8 @@ inductive EventPattern where
   | descended (minCount : Nat := 1)
   /-- CR 700.13: Player committed a crime this turn (e.g. Nimble Brigand, Oko, the Ringleader). -/
   | committedCrime
+  /-- CR 701.23: Player searched their own library this turn (e.g. Archive Trap). -/
+  | searchedLibrary
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

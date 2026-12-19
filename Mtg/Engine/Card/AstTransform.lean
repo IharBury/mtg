@@ -260,6 +260,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .reconfigure c => .reconfigure (tr.mapCostSpec c)
   | .prototype mc p t => .prototype mc p t
   | .plot c => .plot (tr.mapCostSpec c)
+  | .cleave c => .cleave (tr.mapCostSpec c)
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)

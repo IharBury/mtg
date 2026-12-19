@@ -500,7 +500,13 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
               (faceOverride? := some rawFace)
               (castFromZone := some prop.original.zone.kind)
           else nonManaOk g prop
+        let frontTargetsOk :=
+          if choice == .cleave then
+            g.castFaceHasLegalTarget p rawFace (sourceId := some spell.id)
+              (allowOverload := false) (allowCleave := false)
+          else true
         let frontAffordable :=
+          frontTargetsOk &&
           (!prop.origPerm.any (·.payLifeEqualManaValue) || g.canPayLife p prop.payLife) &&
           g.canPaySpellCostFromSources p spell prop.cost
             (fromHand := prop.original.zone == .hand p) (prop? := some prop) &&

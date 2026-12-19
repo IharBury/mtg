@@ -399,6 +399,18 @@ def castOverloaded (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .overload
     | _ => false
 
+/-- `spell` (or the spell it was copied from) was cast for its cleave cost (CR 702.148a / 707.10). -/
+def castWithCleave (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "cleave"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .cleave
+    | _ => false
+
 /-- Pre-cast `ObjectId` that moved onto `.stack` to become `spell` (CR 400.7), or `spell` itself. -/
 def castOriginIdOf (events : Array GameEvent) (spell : ObjectId) : ObjectId :=
   let sid := stackSpellIdOf events spell

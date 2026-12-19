@@ -418,7 +418,7 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
   if o.isLkiSnapshot then (o.controller, #[])
   else
   let initCtrl := g.initialControllerOf o
-  if o.zone != .battlefield || !g.layerSummary.hasControl then (initCtrl, #[])
+  if (o.zone != .battlefield && o.zone != .stack) || !g.layerSummary.hasControl then (initCtrl, #[])
   else
       let bc := g.baseCard o
       let phaseOutIdx? :=

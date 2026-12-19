@@ -241,7 +241,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | equip _ _ | reconfigure _ | cycling _ _ | kicker _ | offspring _ | gift _ | flashback _ | morph _ | megamorph _ | disguise _ | impending _ _
     | sneak _ | crew _ | teamwork _ | beamMeUp _ | squad _ | multikicker _ | suspend _ _
     | replicate _ | livingWeapon | assist | demonstrate | startYourEngines | evoke _
-    | escape _ | champion _ | overload _ | webSlinging _ | mayhem _ | unearth _
+    | escape _ | champion _ | overload _ | cleave _ | webSlinging _ | mayhem _ | unearth _
     | miracle _ | escalate _ | entwine _ | echo _ | encore _ | bestow _ | partnerLabel _
     | partnerWith _ | foretell _ | companion _ | cumulativeUpkeep _ | outlast _
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
