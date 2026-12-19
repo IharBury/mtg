@@ -527,6 +527,10 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
         return some (.payGenericValue (.playerMetric .graveyardSize .you))
       if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
         return some (.payGenericValue v)
+    if rLow == "half your life, rounded up" || rLow == "half your life total, rounded up" then
+      return some (.payLife (.binary .divCeil (.playerMetric .life .you) (.const 2)))
+    if rLow == "half your life, rounded down" || rLow == "half your life total, rounded down" then
+      return some (.payLife (.binary .divFloor (.playerMetric .life .you) (.const 2)))
     if let some valStr := dropPrefixCI? rest "life equal to " then
       if let some v := parseValueExpr valStr then
         return some (.payLife v)
