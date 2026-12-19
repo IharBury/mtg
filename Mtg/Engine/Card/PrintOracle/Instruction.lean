@@ -3546,7 +3546,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           let t := lowerFirstAscii seg.trimAscii.copy
           let verbs : List (String × String) := [
             ("sacrifice ", "sacrifices "), ("discard ", "discards "), ("pay ", "pays "),
-            ("exile ", "exiles "), ("tap ", "taps "), ("return ", "returns "),
+            ("exile ", "exiles "), ("tap ", "taps "), ("untap ", "untaps "), ("return ", "returns "),
             ("remove ", "removes "), ("mill ", "mills ")
           ]
           match verbs.find? (fun (a, _) => t.startsWith a) with
@@ -3674,6 +3674,19 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         .life (.lose .you (.objectStat .manaValue (.stepObjects v'))) =>
         if v == v' && m1 == {} then
           some "reveal the top card of your library and put that card into your hand. You lose life equal to its mana value"
+        else none
+      | .player (.choose (.controllerOf obj0) .color),
+        .installEffect (.applyContinuous dur obj (.grantKeywords #[.protection (.color (.fromStep v'))])) =>
+        if v == v' && obj0 == obj then
+          let isPlural := match obj with | .inZones _ _ | .union _ => true | _ => false
+          let objS :=
+            if isPlural then printObjRef { ctx with plural := true } targets obj anaphor0
+            else printObjRef ctx targets obj anaphor0
+          let durS := toOracleStr dur { ctx with capitalize := false }
+          let durSp := if durS.isEmpty then "" else s!" {durS}"
+          let verb := if isPlural then "gain" else "gains"
+          let poss := if isPlural then "their" else "its"
+          some s!"{objS} {verb} protection from the color of {poss} controller's choice{durSp}"
         else none
       | .player (.choose .you .color),
         .installEffect (.applyContinuous dur obj (.all #[.modifyColors { colors := cs, mode := .set, useChosenColorOnSource := false, useStepColor? := some vIdx, .. }, .grantKeywords #[.hexproof (some (.color (.fromStep v')))]])) =>
@@ -3942,7 +3955,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
             let t := lowerFirstAscii seg.trimAscii.copy
             let verbs : List (String × String) := [
               ("sacrifice ", "sacrifices "), ("discard ", "discards "), ("pay ", "pays "),
-              ("exile ", "exiles "), ("tap ", "taps "), ("return ", "returns "),
+              ("exile ", "exiles "), ("tap ", "taps "), ("untap ", "untaps "), ("return ", "returns "),
               ("remove ", "removes "), ("mill ", "mills ")
             ]
             match verbs.find? (fun (a, _) => t.startsWith a) with
@@ -3960,7 +3973,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
                 let lowC := lowerFirstAscii cStr
                 if lowC.startsWith "pay " then s!"pays {(lowC.drop 4).copy}"
                 else if lowC.contains " or " || lowC.startsWith "sacrifice " || lowC.startsWith "discard " ||
-                    lowC.startsWith "exile " || lowC.startsWith "tap " || lowC.startsWith "return " ||
+                    lowC.startsWith "exile " || lowC.startsWith "tap " || lowC.startsWith "untap " || lowC.startsWith "return " ||
                     lowC.startsWith "remove " || lowC.startsWith "mill " then
                   String.intercalate " or " ((lowC.splitOn " or ").map fun (orSeg : String) =>
                     String.intercalate ", " ((orSeg.splitOn ", ").map conjThird))

@@ -805,6 +805,7 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .putIntoGraveyard (.count .chosenX) _ (.filter _) | .putIntoGraveyard (.count (.const 0)) _ (.filter _)
       | .removeCounters (.count .chosenX) _ (.filter _) _ | .removeCounters (.count (.const 0)) _ (.filter _) _
       | .tapObjects (.count .chosenX) _ | .tapObjects (.count (.const 0)) _
+      | .untapObjects (.count .chosenX) _ | .untapObjects (.count (.const 0)) _
       | .returnToHand (.count .chosenX) (.filter _) | .returnToHand (.count (.const 0)) (.filter _)
       | .putOnLibrary (.count .chosenX) _ (.filter _) _ | .putOnLibrary (.count (.const 0)) _ (.filter _) _
       | .blight .chosenX | .blight (.const 0) => true
@@ -2471,7 +2472,8 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
               (tapSource := prop.tapSource)
               (sacrificeOrExileSource := sacSrc)
               (discardOrExileHandSource := discSrc)
-              (preTappedIds := preTappedIds)).isSome
+              (preTappedIds := preTappedIds)
+              (untapSource := prop.untapSource && !prop.untapSourcePaid)).isSome
           | none =>
             allPicks.isEmpty ||
               g.costPicksPayable p (some sid) allPicks
@@ -2480,6 +2482,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
                 (discardOrExileHandSource := discSrc)
                 (exileGraveyardSource := exileGySrc)
                 (preTappedIds := preTappedIds)
+                (untapSource := prop.untapSource && !prop.untapSourcePaid)
       | _, _ =>
         let excludeId := prop.sourceId.getD prop.spellId
         (!prop.needsSacrificeOther || !(g.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty) &&

@@ -18,7 +18,8 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
-    (exileGraveyardSource : Bool := false) :
+    (exileGraveyardSource : Bool := false)
+    (untapSource : Bool := false) :
     Array ObjectId :=
   let hand := ((g.findPlayer? p).map (·.hand)).getD #[]
   let graveyard := ((g.findPlayer? p).map (·.graveyard)).getD #[]
@@ -35,7 +36,8 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     (tapSource := tapSource)
     (sacrificeOrExileSource := sacrificeOrExileSource)
     (discardOrExileHandSource := discardOrExileHandSource)
-    (exileGraveyardSource := exileGraveyardSource))
+    (exileGraveyardSource := exileGraveyardSource)
+    (untapSource := untapSource))
   let ordered :=
     if pick.isTapPick then
       let (nonMana, manaSrcs) := allowed.partition (fun o => !g.canTapForPlainMana p o)
@@ -111,6 +113,7 @@ termination_by cands.size - start
 structure CostPickSearchCfg where
   sourceId : Option ObjectId := none
   tapSource : Bool := false
+  untapSource : Bool := false
   sacrificeOrExileSource : Bool := false
   discardOrExileHandSource : Bool := false
   exileGraveyardSource : Bool := false
@@ -138,7 +141,8 @@ def costPickStepCands (g : Game) (p : PlayerId) (picks : Array CostPick)
       (tapSource := cfg.tapSource)
       (sacrificeOrExileSource := cfg.sacrificeOrExileSource || laterSacAttachedEquip)
       (discardOrExileHandSource := cfg.discardOrExileHandSource)
-      (exileGraveyardSource := cfg.exileGraveyardSource)).filter fun cid =>
+      (exileGraveyardSource := cfg.exileGraveyardSource)
+      (untapSource := cfg.untapSource)).filter fun cid =>
         !used.contains cid &&
           !(isTapPick && (cfg.preTappedIds.contains cid || tappedIds.contains cid)) &&
           !(isBfSacPick && cfg.bfSacReservedIds.contains cid &&
@@ -322,16 +326,17 @@ def firstPayableCostPickSlice? (g : Game) (p : PlayerId) (sourceId : Option Obje
     (used : Array ObjectId := #[])
     (preTappedIds : Array ObjectId := #[])
     (sacReservedIds : Array ObjectId := #[])
-    (nonBfReservedIds : Array ObjectId := #[]) : Option (Array ObjectId) :=
+    (nonBfReservedIds : Array ObjectId := #[])
+    (untapSource : Bool := false) : Option (Array ObjectId) :=
   if picks.isEmpty then none
   else
     g.searchDisjointPicks p picks
-      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource, exileGraveyardSource,
+      { sourceId, tapSource, untapSource, sacrificeOrExileSource, discardOrExileHandSource, exileGraveyardSource,
         used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
       none Option.isSome (fun firstSlice _ _ _ => some firstSlice)
 
 /-- Whether every pick can be paid by different objects, accounting for whether
-`sourceId` itself is separately tapped, sacrificed/exiled, discarded/exiled
+`sourceId` itself is separately tapped, untapped, sacrificed/exiled, discarded/exiled
 from hand, or exiled from a graveyard (CR 602.2b / 118.3 / 118.10). -/
 def costPicksPayable (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (picks : Array CostPick)
     (tapSource : Bool := false)
@@ -341,12 +346,13 @@ def costPicksPayable (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pic
     (used : Array ObjectId := #[])
     (preTappedIds : Array ObjectId := #[])
     (sacReservedIds : Array ObjectId := #[])
-    (nonBfReservedIds : Array ObjectId := #[]) :
+    (nonBfReservedIds : Array ObjectId := #[])
+    (untapSource : Bool := false) :
     Bool :=
   if picks.isEmpty then true
   else
     g.searchDisjointPicks p picks
-      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource, exileGraveyardSource,
+      { sourceId, tapSource, untapSource, sacrificeOrExileSource, discardOrExileHandSource, exileGraveyardSource,
         used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
       false id (fun _ _ _ _ => true)
 
@@ -435,7 +441,8 @@ def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : ObjectId)
     (preTappedIds : Array ObjectId := #[])
     (used : Array ObjectId := #[])
     (sacReservedIds : Array ObjectId := #[])
-    (excludeSelf : Bool := true) : Option (Array ObjectId) :=
+    (excludeSelf : Bool := true)
+    (untapSource : Bool := false) : Option (Array ObjectId) :=
   g.searchCrewSelections p vehicleId crewN none Option.isSome
     (fun picked _ =>
       let ok :=
@@ -447,6 +454,7 @@ def firstPayableCrewSelection? (g : Game) (p : PlayerId) (vehicleId : ObjectId)
             (used := if disjointFromAllPicks then used ++ picked else used)
             (preTappedIds := preTappedIds ++ picked)
             (sacReservedIds := sacReservedIds)
+            (untapSource := untapSource)
       if ok then some picked else none)
     (orderedCands? := orderedCands?)
     (excludeSelf := excludeSelf)
@@ -549,15 +557,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           | .untapSelf =>
             untapSelfCount := untapSelfCount + times
             if untapSelfCount > 1 then return false
-            let ok := (sourceId.bind g.findObject?).any fun o =>
-              o.isOnBattlefield && o.status.tapped &&
-                !(o.status.stun > 0 && g.cantRemoveCounterFrom o .stun) &&
-                !(g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
-                  match r with
-                  | .game (.cantBecomeUntapped rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
-                  | _ => false) &&
-                !((g.cantUntapGrantedBy o).any fun sid =>
-                  (g.findObject? sid).any (·.isOnBattlefield))
+            let ok := (sourceId.bind g.findObject?).any g.canUntapSelfForCost
             if !ok then return false
           | .payLife amtExpr =>
             let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
@@ -620,6 +620,8 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           if times == 1 then basePicks
           else (List.replicate times basePicks.toList).flatten.toArray
         return g.costPicksPayable p sourceId allPicks
+          (tapSource := tapSelfCount > 0)
+          (untapSource := untapSelfCount > 0)
 
 /-- Whether `p` can currently pay both mana (from pool) and all non-mana items
 of `cost` `times` times during resolution (CR 118.3). -/

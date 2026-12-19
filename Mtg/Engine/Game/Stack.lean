@@ -141,6 +141,8 @@ structure ProposedSpell where
   /-- Source permanent of an activated ability; unused for spells. -/
   sourceId : Option ObjectId := none
   tapSource : Bool := false
+  /-- Untap the source permanent (`{Q}`) as part of an activation cost (CR 107.6 / 602.5a). -/
+  untapSource : Bool := false
   sacrificeSource : Bool := false
   /-- After mana is paid, the player must sacrifice an artifact or creature
   (another, when this is an activated ability). -/
@@ -324,6 +326,10 @@ structure ProposedSpell where
   /-- Whether this activation's loyalty cost has already been paid (including `+0`,
   CR 602.2b / 606.4). -/
   loyaltyPaid : Bool := false
+  /-- Whether this activation's `{Q}` untap-self cost has already been paid (or initiated
+  across a CR 616.1 stun replacement pause, distinct from `CostItem.untapObjects` picks on
+  the source; CR 107.6 / 701.26b / 122.1d / 601.2h). -/
+  untapSourcePaid : Bool := false
   /-- Whether this activation's initial `.crew` or `.zemoBoast` choice has already
   been paid (including `Crew 0`, CR 602.2b / 702.122a / 702.142). -/
   choiceCostPaid : Bool := false

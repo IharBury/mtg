@@ -129,7 +129,7 @@ namespace Game
       if times > 1 then throw "Cannot untap the same permanent more than once"
       match sourceId.bind g.findObject? with
       | some o =>
-        if o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o then
+        if g.canUntapSelfForCost o then
           let forObj :=
             if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
             else g.resolvingAbility <|> g.resolvingSpell
@@ -209,7 +209,7 @@ namespace Game
         | .untapSelf =>
           match sourceId.bind g.findObject? with
           | some o =>
-            if o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o then
+            if g.canUntapSelfForCost o then
               let forObj :=
                 if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
                 else g.resolvingAbility <|> g.resolvingSpell

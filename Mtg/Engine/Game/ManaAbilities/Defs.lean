@@ -30,12 +30,14 @@ def manaAbilityDefUsable (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbi
         (g.firstPayableCrewSelection? p o.id n d.picks
           (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileBf)
           (discardOrExileHandSource := discOrExileHand)
-          (excludeSelf := d.crewExcludesSelf)).isSome
+          (excludeSelf := d.crewExcludesSelf)
+          (untapSource := d.untap)).isSome
     | none =>
       d.picks.isEmpty ||
         g.costPicksPayable p (some o.id) d.picks
           (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileBf)
           (discardOrExileHandSource := discOrExileHand)
+          (untapSource := d.untap)
   let exileSymsOk : Bool :=
     match d.exileManaSymbols? with
     | some (col?, minSyms, pred) =>
@@ -276,6 +278,21 @@ def restrictionAllowsProposed (g : Game) (r : Option ManaSpendRestriction) (prop
   | none => true
   | some restr => restr.allows (g.proposedManaSpend prop)
 
+/-- Whether `o` currently satisfies the `{T}` and/or `{Q}` tap-state, untappability,
+and CR 302.6 / 602.5a / 702.10c summoning-sickness prerequisites of mana ability `d`
+(CR 107.5 / 107.6 / 122.1d / 601.2h / 605.3). -/
+def manaAbilityTapUntapReady (g : Game) (p : PlayerId) (o : GameObject)
+    (d : ManaAbilityDef) : Bool :=
+  let sickOk :=
+    !(d.tap || d.untap) ||
+      !(g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p))
+  let stateOk :=
+    if d.tap && d.untap then g.canPayBothTapAndUntapSelf o
+    else if d.tap then !o.status.tapped
+    else if d.untap then g.canUntapSelfForCost o
+    else true
+  sickOk && stateOk
+
 /-- Index of the highest-ranked currently usable mana ability in precomputed
 `defs` of `o` that can add `mana` by tapping alone, or without object-choice
 costs when `plainOnly` is false. Prefers non-empty outputs, abilities spendable
@@ -293,6 +310,10 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
   let propTapReserved : Array ObjectId :=
     match activeProp? with
     | some prop => g.proposedTapReservedIds prop sinceIdx
+    | none => #[]
+  let propUntapReserved : Array ObjectId :=
+    match activeProp? with
+    | some prop => g.proposedUntapReservedIds prop sinceIdx
     | none => #[]
   let propBfRemReserved : Array ObjectId :=
     match activeProp? with
@@ -318,10 +339,7 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
            else d.picks.isEmpty && !d.fromHand && !d.fromGraveyard &&
              !d.hasExtraInteractiveCost && d.modeChoices.isEmpty && d.extraEffect?.isNone) then
         if let some added := d.output.withType mana then
-          let tapOk :=
-            !d.tap ||
-              (!o.status.tapped &&
-                !(g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)))
+          let tapOk := g.manaAbilityTapUntapReady p o d
           let effCost := g.manaAbilityEffectiveCost p o d
           let costOk :=
             !effCost.containsX &&
@@ -344,6 +362,7 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
             | none => true
             | some prop =>
               (!d.tap || !propTapReserved.contains o.id) &&
+              (!d.untap || o.status.stun > 0 || !propUntapReserved.contains o.id) &&
               (!(d.sacrificeSelf || d.exileSelf) || !propBfRemReserved.contains o.id) &&
               (!d.removeStoryCounter ||
                 !(prop.sourceId == some o.id && prop.activation.any (·.cost.removeStoryCounter) &&

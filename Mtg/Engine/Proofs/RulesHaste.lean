@@ -2,15 +2,14 @@ import Mtg.Engine.Game.Activation
 import Mtg.Engine.Proofs.RulesHasteCombat
 
 /-!
-# CR 702.10 Haste `{T}` Activation & Mana-Ability Proofs (`Mtg.Engine.Proofs.RulesHaste`)
+# CR 702.10 Haste `{T}` & `{Q}` Activation & Mana-Ability Proofs (`Mtg.Engine.Proofs.RulesHaste`)
 
 Re-exports `Mtg.Engine.Proofs.RulesHasteCombat` (AST, redundancy, keyword counters, CR 613.1f
 Layer 6, summoning sickness, attacking legality, and haste-blocker restrictions) and proves
-`clearSummoningSickFor` turn-start clearing plus CR 702.10c / 302.6 / 602.5a / 605.3 `{T}`
-activated-ability and mana-ability legality (`Game/Activation.lean`,
-`Game/ManaAbilities/PlainTap.lean`, `Game/Layers/ApplyChange.lean`). Note that `{Q}` untap-cost
-activated abilities (CR 107.6 / 702.10c) are unmodeled in `Activation.lean` and explicitly
-witnessed as rejected below.
+`clearSummoningSickFor` turn-start clearing plus CR 702.10c / 302.6 / 602.5a / 605.3 / 107.6
+`{T}` and `{Q}` activated-ability and mana-ability legality (`Game/Activation.lean`,
+`Game/ManaAbilities/PlainTap.lean`, `Game/ManaAbilities/Defs.lean`,
+`Game/Layers/ApplyChange.lean`).
 -/
 
 namespace Mtg.Engine
@@ -85,7 +84,7 @@ theorem clearSummoningSickFor_preserves_other (g : Game) (ap : PlayerId) (i : Na
     simp [hbeq]
   · simp [hnotctrl]
 
-/-! ### 8. CR 702.10c, CR 302.6, CR 602.5a, CR 605.3, CR 609.4 & CR 107.6 — `{T}` Activated Abilities & `{T}` Mana Abilities -/
+/-! ### 8. CR 702.10c, CR 302.6, CR 602.5a, CR 605.3, CR 609.4 & CR 107.6 — `{T}` & `{Q}` Activated Abilities & Mana Abilities -/
 
 /-- CR 609.4: On an empty battlefield, no permanent grants `activatesAsThoughHaste`. -/
 theorem activatesAsThoughHaste_false_of_empty_battlefield (g : Game) (p : PlayerId)
@@ -255,6 +254,85 @@ theorem validateActivation_tap_guard_false_of_not_creature (g : Game) (p : Playe
   rw [hasSummoningSickness_false_of_not_creature g o hcr]
   simp
 
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: When `o` has haste, the combined `{T}`/`{Q}`
+summoning-sickness guard in `Game.validateActivation` is `false` regardless of
+`o.status.summoningSick`. -/
+theorem validateActivation_tapOrUntap_guard_false_of_hasHaste (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility)
+    (hh : g.hasHaste o = true) :
+    ((ab.cost.tap || ab.cost.untap) && g.hasSummoningSickness o &&
+      !(g.isCreature o && g.activatesAsThoughHaste p)) = false := by
+  rw [hasSummoningSickness_false_of_hasHaste g o hh]
+  simp
+
+/-- CR 302.6 / 602.5a / 107.6: An activated ability whose cost includes neither `{T}` nor `{Q}`
+never triggers the summoning-sickness guard in `Game.validateActivation`, even on a
+summoning-sick creature without haste. -/
+theorem validateActivation_tapOrUntap_guard_false_of_neither (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility)
+    (hnotap : ab.cost.tap = false) (hnountap : ab.cost.untap = false) :
+    ((ab.cost.tap || ab.cost.untap) && g.hasSummoningSickness o &&
+      !(g.isCreature o && g.activatesAsThoughHaste p)) = false := by
+  simp [hnotap, hnountap]
+
+/-- CR 302.6 / 602.5a / 107.6: A noncreature permanent never triggers the `{T}`/`{Q}`
+summoning-sickness guard in `Game.validateActivation`, even without haste. -/
+theorem validateActivation_tapOrUntap_guard_false_of_not_creature (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility)
+    (hcr : g.isCreature o = false) :
+    ((ab.cost.tap || ab.cost.untap) && g.hasSummoningSickness o &&
+      !(g.isCreature o && g.activatesAsThoughHaste p)) = false := by
+  rw [hasSummoningSickness_false_of_not_creature g o hcr]
+  simp
+
+/-- CR 702.10c / 302.6 / 602.5a / 605.3 / 107.6: A summoning-sick battlefield creature without
+haste and without `activatesAsThoughHaste` fails `Game.manaAbilityTapUntapReady` for any mana
+ability whose cost includes `{T}` or `{Q}`. -/
+theorem manaAbilityTapUntapReady_false_of_summoningSick_without_haste (g : Game) (p : PlayerId)
+    (o : GameObject) (d : ManaAbilityDef)
+    (htapOrUntap : (d.tap || d.untap) = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) (hno : g.hasHaste o = false)
+    (hnoAs : g.activatesAsThoughHaste p = false) :
+    g.manaAbilityTapUntapReady p o d = false := by
+  unfold manaAbilityTapUntapReady
+  rw [hasSummoningSickness_of_sick_creature_without_haste g o hbf hcr hsick hno]
+  simp [htapOrUntap, hcr, hnoAs]
+
+/-- CR 702.10c / 302.6 / 602.5a / 605.3 / 609.4 / 107.6 (necessity): If a summoning-sick
+battlefield creature satisfies `Game.manaAbilityTapUntapReady` for a mana ability with `{T}`
+or `{Q}`, then it has haste or `p` has an active `activatesAsThoughHaste` effect. -/
+theorem manaAbilityTapUntapReady_summoningSick_requires_haste_or_asThough (g : Game) (p : PlayerId)
+    (o : GameObject) (d : ManaAbilityDef)
+    (h : g.manaAbilityTapUntapReady p o d = true)
+    (htapOrUntap : (d.tap || d.untap) = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) :
+    g.hasHaste o = true ∨ g.activatesAsThoughHaste p = true := by
+  cases hh : g.hasHaste o with
+  | true => exact Or.inl rfl
+  | false =>
+    cases has : g.activatesAsThoughHaste p with
+    | true => exact Or.inr rfl
+    | false =>
+      have hbad := manaAbilityTapUntapReady_false_of_summoningSick_without_haste
+        g p o d htapOrUntap hbf hcr hsick hh has
+      rw [h] at hbad
+      exact Bool.noConfusion hbad
+
+/-- CR 702.10c / 302.6 / 605.3 / 107.6 (sufficiency): A tapped battlefield permanent with haste
+that can pay `{Q}` (`g.canUntapSelfForCost o = true`) satisfies `Game.manaAbilityTapUntapReady`
+for a `{Q}`-only mana ability even while `o.status.summoningSick = true`. -/
+theorem manaAbilityTapUntapReady_of_untap_hasHaste (g : Game) (p : PlayerId)
+    (o : GameObject) (d : ManaAbilityDef)
+    (hnotap : d.tap = false) (huntap : d.untap = true)
+    (hcan : g.canUntapSelfForCost o = true)
+    (hh : g.hasHaste o = true) :
+    g.manaAbilityTapUntapReady p o d = true := by
+  unfold manaAbilityTapUntapReady
+  rw [hasSummoningSickness_false_of_hasHaste g o hh]
+  simp [hnotap, huntap, hcan]
+
 private theorem except_ite_prop_isOk_false_haste {ε β : Type}
     {P : Prop} [Decidable P] (t e : Except ε β)
     (ht : t.isOk = false) (he : e.isOk = false) :
@@ -263,39 +341,15 @@ private theorem except_ite_prop_isOk_false_haste {ε β : Type}
   · simpa [hP] using ht
   · simpa [hP] using he
 
-private theorem validateActivation_not_ok_of_tail_haste (g : Game) (p : PlayerId)
-    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat)
-    (htail :
-      ∀ (tail : Except String Unit → Except String Unit),
-        (∀ x, x.isOk = false → (tail x).isOk = false) →
-        (if ab.cost.untap = true then
-          (throw s!"{g.name o}'s ability has an unmodeled untap cost (CR 107.6 / 602.5a)" : Except String Unit) >>= fun _ => tail (pure ())
-        else if (ab.cost.tap && o.status.tapped) = true then
-          (throw s!"{g.name o} is already tapped" : Except String Unit) >>= fun _ => tail (pure ())
-        else if (ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)) = true then
-          (throw s!"{g.name o} has summoning sickness (CR 302.6)" : Except String Unit) >>= fun _ => tail (pure ())
-        else tail (pure ())).isOk = false) :
+/-- Shared structural harness lifting `Game.validateActivationTapUntapCosts` failure
+to `Game.validateActivation` failure (CR 107.5 / 107.6 / 118.3 / 122.1d / 302.6 / 602.5a). -/
+theorem validateActivation_not_ok_of_tapUntap_not_ok (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
+    (hfail : (g.validateActivationTapUntapCosts p o ab).isOk = false) :
     (g.validateActivation p o ab idx?).isOk = false := by
   have hstep : ∀ (k : Unit → Except String Unit),
-      ((if ab.cost.items.foldl (fun acc item => if (item == CostItem.tapSelf) = true then acc + 1 else acc) 0 > 1 then
-          (throw s!"{g.name o} can't be tapped more than once to pay a single cost (CR 118.3)" : Except String Unit) >>= fun _ =>
-            if ab.cost.untap = true then
-              (throw s!"{g.name o}'s ability has an unmodeled untap cost (CR 107.6 / 602.5a)" : Except String Unit) >>= k
-            else if (ab.cost.tap && o.status.tapped) = true then
-              (throw s!"{g.name o} is already tapped" : Except String Unit) >>= k
-            else if (ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)) = true then
-              (throw s!"{g.name o} has summoning sickness (CR 302.6)" : Except String Unit) >>= k
-            else k ()
-        else if ab.cost.untap = true then
-          (throw s!"{g.name o}'s ability has an unmodeled untap cost (CR 107.6 / 602.5a)" : Except String Unit) >>= k
-        else if (ab.cost.tap && o.status.tapped) = true then
-          (throw s!"{g.name o} is already tapped" : Except String Unit) >>= k
-        else if (ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)) = true then
-          (throw s!"{g.name o} has summoning sickness (CR 302.6)" : Except String Unit) >>= k
-        else k ()).isOk = false) := by
-    intro k
-    apply except_ite_prop_isOk_false_haste _ _ (except_throw_bind_isOk_false_haste _ _)
-    exact htail (fun x => x >>= k) (fun x hx => except_bind_isOk_false_of_first_haste x k hx)
+      (g.validateActivationTapUntapCosts p o ab >>= k).isOk = false :=
+    fun k => except_bind_isOk_false_of_first_haste _ k hfail
   delta validateActivation
   dsimp only
   apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
@@ -322,17 +376,31 @@ private theorem validateActivation_not_ok_of_tail_haste (g : Game) (p : PlayerId
     · exact hstep _
   · exact hstep _
 
-/-- CR 107.6 / 602.5a (engine boundary witness): Activated-ability `{Q}` untap-symbol costs
-(`ab.cost.untap = true`) are currently unmodeled in `Activation.lean` and are unconditionally
-rejected by `Game.validateActivation` (even when `o` has haste). -/
-theorem validateActivation_not_ok_of_untap (g : Game) (p : PlayerId) (o : GameObject)
-    (ab : ActivatedAbility) (idx? : Option Nat := none)
-    (huntap : ab.cost.untap = true) :
-    (g.validateActivation p o ab idx?).isOk = false := by
-  apply validateActivation_not_ok_of_tail_haste
-  intro tail _
-  simp only [huntap, ↓reduceIte]
-  exact except_throw_bind_isOk_false_haste _ _
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: `Game.validateActivationTapUntapCosts` rejects any
+activated ability whose cost includes `{T}` or `{Q}` on a permanent affected by summoning
+sickness (`g.hasSummoningSickness o = true`) unless `g.isCreature o && g.activatesAsThoughHaste p`. -/
+theorem validateActivationTapUntapCosts_not_ok_of_hasSummoningSickness (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility)
+    (htapOrUntap : (ab.cost.tap || ab.cost.untap) = true)
+    (hs : g.hasSummoningSickness o = true)
+    (hnoAs : (g.isCreature o && g.activatesAsThoughHaste p) = false) :
+    (g.validateActivationTapUntapCosts p o ab).isOk = false := by
+  unfold validateActivationTapUntapCosts
+  simp only [htapOrUntap, hs, hnoAs, Bool.not_false, Bool.and_self, ↓reduceIte]
+  repeat' (split; · rfl)
+  rfl
+
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: `Game.validateActivation` rejects any activated
+ability whose cost includes `{T}` or `{Q}` on a permanent affected by summoning sickness
+(`g.hasSummoningSickness o = true`) unless `g.isCreature o && g.activatesAsThoughHaste p`. -/
+theorem validateActivation_not_ok_of_tapOrUntap_hasSummoningSickness (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
+    (htapOrUntap : (ab.cost.tap || ab.cost.untap) = true)
+    (hs : g.hasSummoningSickness o = true)
+    (hnoAs : (g.isCreature o && g.activatesAsThoughHaste p) = false) :
+    (g.validateActivation p o ab idx?).isOk = false :=
+  validateActivation_not_ok_of_tapUntap_not_ok g p o ab idx?
+    (validateActivationTapUntapCosts_not_ok_of_hasSummoningSickness g p o ab htapOrUntap hs hnoAs)
 
 /-- CR 702.10c / 302.6 / 602.5a: `Game.validateActivation` rejects any `{T}` activated ability
 of a permanent affected by summoning sickness (`g.hasSummoningSickness o = true`) unless
@@ -342,13 +410,21 @@ theorem validateActivation_not_ok_of_tap_hasSummoningSickness (g : Game) (p : Pl
     (htap : ab.cost.tap = true)
     (hs : g.hasSummoningSickness o = true)
     (hnoAs : (g.isCreature o && g.activatesAsThoughHaste p) = false) :
-    (g.validateActivation p o ab idx?).isOk = false := by
-  apply validateActivation_not_ok_of_tail_haste
-  intro tail _
-  apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
-  apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
-  simp only [htap, hs, hnoAs, Bool.not_false, Bool.and_self, ↓reduceIte]
-  exact except_throw_bind_isOk_false_haste _ _
+    (g.validateActivation p o ab idx?).isOk = false :=
+  validateActivation_not_ok_of_tapOrUntap_hasSummoningSickness g p o ab idx?
+    (by simp [htap]) hs hnoAs
+
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: `Game.validateActivation` rejects any `{Q}` activated
+ability of a permanent affected by summoning sickness (`g.hasSummoningSickness o = true`)
+unless `g.isCreature o && g.activatesAsThoughHaste p`. -/
+theorem validateActivation_not_ok_of_untap_hasSummoningSickness (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
+    (huntap : ab.cost.untap = true)
+    (hs : g.hasSummoningSickness o = true)
+    (hnoAs : (g.isCreature o && g.activatesAsThoughHaste p) = false) :
+    (g.validateActivation p o ab idx?).isOk = false :=
+  validateActivation_not_ok_of_tapOrUntap_hasSummoningSickness g p o ab idx?
+    (by simp [huntap]) hs hnoAs
 
 /-- CR 702.10c / 302.6 / 602.5a: `Game.validateActivation` rejects any `{T}` activated ability
 of a summoning-sick battlefield creature without haste and without an active
@@ -361,6 +437,20 @@ theorem validateActivation_not_ok_of_tap_summoningSick_without_haste (g : Game) 
     (hnoAs : g.activatesAsThoughHaste p = false) :
     (g.validateActivation p o ab idx?).isOk = false :=
   validateActivation_not_ok_of_tap_hasSummoningSickness g p o ab idx? htap
+    (hasSummoningSickness_of_sick_creature_without_haste g o hbf hcr hsick hno)
+    (by simp [hcr, hnoAs])
+
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: `Game.validateActivation` rejects any `{Q}` activated
+ability of a summoning-sick battlefield creature without haste and without an active
+`activatesAsThoughHaste` override. -/
+theorem validateActivation_not_ok_of_untap_summoningSick_without_haste (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
+    (huntap : ab.cost.untap = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) (hno : g.hasHaste o = false)
+    (hnoAs : g.activatesAsThoughHaste p = false) :
+    (g.validateActivation p o ab idx?).isOk = false :=
+  validateActivation_not_ok_of_untap_hasSummoningSickness g p o ab idx? huntap
     (hasSummoningSickness_of_sick_creature_without_haste g o hbf hcr hsick hno)
     (by simp [hcr, hnoAs])
 
@@ -386,16 +476,63 @@ theorem validateActivation_ok_tap_summoningSick_requires_haste_or_asThough (g : 
       rw [hok] at hbad
       exact Bool.noConfusion hbad
 
-/-- CR 107.6 / 602.5a (engine boundary witness): For any non-turn-face-up ability with an
-unmodeled `{Q}` untap cost (`ab.cost.untap = true`), `Game.canActivate` returns `false`. -/
-theorem canActivate_false_of_untap (g : Game) (p : PlayerId) (o : GameObject)
-    (ab : ActivatedAbility) (idx? : Option Nat := none)
+/-- CR 702.10c / 302.6 / 602.5a / 609.4 / 107.6 (necessity): If `Game.validateActivation`
+succeeds (`.ok ()`) for a `{Q}` activated ability of a summoning-sick battlefield creature,
+then that creature must have haste or `p` must have an active `activatesAsThoughHaste` effect. -/
+theorem validateActivation_ok_untap_summoningSick_requires_haste_or_asThough (g : Game)
+    (p : PlayerId) (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
+    (hok : g.validateActivation p o ab idx? = .ok ())
+    (huntap : ab.cost.untap = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) :
+    g.hasHaste o = true ∨ g.activatesAsThoughHaste p = true := by
+  cases hh : g.hasHaste o with
+  | true => exact Or.inl rfl
+  | false =>
+    cases has : g.activatesAsThoughHaste p with
+    | true => exact Or.inr rfl
+    | false =>
+      have hbad :=
+        validateActivation_not_ok_of_untap_summoningSick_without_haste
+          g p o ab idx? huntap hbf hcr hsick hh has
+      rw [hok] at hbad
+      exact Bool.noConfusion hbad
+
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: For any non-turn-face-up `{Q}` activated ability of a
+summoning-sick battlefield creature without haste and without `activatesAsThoughHaste`,
+`Game.canActivate` returns `false`. -/
+theorem canActivate_false_of_untap_summoningSick_without_haste (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
     (hnotTurnUp : (o.status.faceDown && ab.isTurnFaceUp) = false)
-    (huntap : ab.cost.untap = true) :
+    (huntap : ab.cost.untap = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) (hno : g.hasHaste o = false)
+    (hnoAs : g.activatesAsThoughHaste p = false) :
     g.canActivate p o ab idx? = false := by
   unfold canActivate
   simp only [hnotTurnUp, Bool.false_eq_true, ↓reduceIte]
-  exact validateActivation_not_ok_of_untap g p o ab idx? huntap
+  exact validateActivation_not_ok_of_untap_summoningSick_without_haste
+    g p o ab idx? huntap hbf hcr hsick hno hnoAs
+
+/-- CR 702.10c / 302.6 / 602.5a / 609.4 / 107.6 (necessity): If `Game.canActivate` allows a
+non-turn-face-up `{Q}` activated ability of a summoning-sick battlefield creature, then that
+creature must have haste or `p` must have an active `activatesAsThoughHaste` effect. -/
+theorem canActivate_untap_summoningSick_requires_haste_or_asThough (g : Game) (p : PlayerId)
+    (o : GameObject) (ab : ActivatedAbility) (idx? : Option Nat := none)
+    (h : g.canActivate p o ab idx? = true)
+    (hnotTurnUp : (o.status.faceDown && ab.isTurnFaceUp) = false)
+    (huntap : ab.cost.untap = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) :
+    g.hasHaste o = true ∨ g.activatesAsThoughHaste p = true := by
+  unfold canActivate at h
+  simp only [hnotTurnUp, Bool.false_eq_true, ↓reduceIte] at h
+  cases hval : g.validateActivation p o ab idx? with
+  | error _ => simp [hval, Except.isOk, Except.toBool] at h
+  | ok u =>
+    cases u
+    exact validateActivation_ok_untap_summoningSick_requires_haste_or_asThough
+      g p o ab idx? hval huntap hbf hcr hsick
 
 /-- CR 702.10c / 302.6 / 602.5a: For any non-turn-face-up `{T}` activated ability of a
 summoning-sick battlefield creature without haste and without `activatesAsThoughHaste`,
@@ -438,7 +575,9 @@ private theorem except_ite_false_isOk_haste {ε β : Type} {c : Bool} (hc : c = 
     (if c = true then t else e).isOk = b := by
   rw [hc]; exact he
 
-private theorem activateAbility_not_ok_of_validateActivation_not_ok_haste (g : Game)
+/-- Shared helper lifting `Game.validateActivation` failure to `Game.activateAbility` failure
+for any non-turn-face-up, non-mana activated ability. -/
+theorem activateAbility_not_ok_of_validateActivation_not_ok_haste (g : Game)
     (p : PlayerId) (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
     (hfind : g.findObject? id = some o)
     (hab : (g.activatedAbilitiesOf o)[abilityIdx]? = some ab)
@@ -464,19 +603,24 @@ private theorem activateAbility_not_ok_of_validateActivation_not_ok_haste (g : G
   apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
   exact except_bind_isOk_false_of_first_haste _ _ hval
 
-/-- CR 107.6 / 602.5a (engine boundary witness): `Game.activateAbility` rejects any
-non-turn-face-up, non-mana activated ability with an unmodeled `{Q}` untap cost. -/
-theorem activateAbility_not_ok_of_untap (g : Game) (p : PlayerId) (id : ObjectId)
-    (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
+/-- CR 702.10c / 302.6 / 602.5a / 107.6: `Game.activateAbility` rejects any non-turn-face-up,
+non-mana `{Q}` activated ability of a summoning-sick battlefield creature without haste and
+without an active `activatesAsThoughHaste` override. -/
+theorem activateAbility_not_ok_of_untap_summoningSick_without_haste (g : Game) (p : PlayerId)
+    (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
     (hfind : g.findObject? id = some o)
     (hab : (g.activatedAbilitiesOf o)[abilityIdx]? = some ab)
     (hnotTurnUp : (o.status.faceDown && ab.isTurnFaceUp) = false)
     (hnotMana : (g.manaAbilityDefs o).findIdx? (fun d => d.activatedIdx == some abilityIdx) = none)
-    (huntap : ab.cost.untap = true) :
+    (huntap : ab.cost.untap = true)
+    (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
+    (hsick : o.status.summoningSick = true) (hno : g.hasHaste o = false)
+    (hnoAs : g.activatesAsThoughHaste p = false) :
     (g.activateAbility p id abilityIdx).isOk = false :=
   activateAbility_not_ok_of_validateActivation_not_ok_haste g p id abilityIdx o ab
     hfind hab hnotTurnUp hnotMana
-    (validateActivation_not_ok_of_untap g p o ab (some abilityIdx) huntap)
+    (validateActivation_not_ok_of_untap_summoningSick_without_haste
+      g p o ab (some abilityIdx) huntap hbf hcr hsick hno hnoAs)
 
 /-- CR 702.10c / 302.6 / 602.5a: `Game.activateAbility` rejects any non-turn-face-up, non-mana
 `{T}` activated ability of a summoning-sick battlefield creature without haste and without an

@@ -134,6 +134,7 @@ inductive ProposalChange where
   | alternativeCost (v : Bool)
   | origPerm (v : Option PlayPermission)
   | loyaltyPaid (v : Bool)
+  | untapSourcePaid (v : Bool)
   | choiceCostPaid (v : Bool)
   | assistAnnounced (v : Bool)
   | assistPaymentDone (v : Bool)

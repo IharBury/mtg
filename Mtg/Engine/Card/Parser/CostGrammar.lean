@@ -463,6 +463,18 @@ private def parseTapCostItem? (rest : String) : Option CostItem := Id.run do
         return some (.tapObjects cnt np.filter.pred)
   return none
 
+private def parseUntapCostItem? (rest : String) : Option CostItem := Id.run do
+  let rSl := LowerSlice.of rest
+  if let some xRest := rSl.dropPrefixLow? "x " then
+    if let some np := parseNounPhrase ("two " ++ xRest) then
+      if !np.isTarget then
+        return some (.untapObjects (.count .chosenX) np.filter.pred)
+  if let some np := parseNounPhrase rest then
+    if !np.isTarget then
+      if let some cnt := nounQuantToCostCount np.quantifier then
+        return some (.untapObjects cnt np.filter.pred)
+  return none
+
 private def parseReturnCostItem? (rest : String) : Option CostItem := Id.run do
   let rSl := LowerSlice.of rest
   let objStr? :=
@@ -668,6 +680,9 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
 
   if let some rest := sl.dropPrefixLow? "tap " then
     if let some item := parseTapCostItem? rest then return some item
+
+  if let some rest := sl.dropPrefixLow? "untap " then
+    if let some item := parseUntapCostItem? rest then return some item
 
   if let some rest := sl.dropPrefixLow? "return " then
     if let some item := parseReturnCostItem? rest then return some item

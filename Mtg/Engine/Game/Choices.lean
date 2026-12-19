@@ -406,9 +406,15 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
   let ctrlOk :=
     if oppOnlyAb then (g.controllerOf src).any fun ctrl => ctrl != prop.caster && !g.areTeammates ctrl prop.caster
     else g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb
+  let tapNeeded := prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx
+  let untapNeeded := prop.untapSource && !prop.untapSourcePaid
+  let tapUntapOk :=
+    if tapNeeded && untapNeeded then g.canPayBothTapAndUntapSelf src
+    else if tapNeeded then !src.status.tapped
+    else if untapNeeded then g.canUntapSelfForCost src
+    else true
   ((src.isOnBattlefield && ctrlOk) &&
-    !fromGyAb && !fromHandAb && !fromExileAb && !fromCmdAb &&
-    (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
+    !fromGyAb && !fromHandAb && !fromExileAb && !fromCmdAb && tapUntapOk) ||
   (fromGyAb && !fromHandAb && !fromExileAb && !fromCmdAb && !needsBfSource &&
     isDiscardableCard src &&
     src.zone == .graveyard src.owner && src.owner == prop.caster) ||
@@ -437,7 +443,7 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
     let fromExileAb := prop.activation.any (·.isFromExile)
     let fromCmdAb := prop.activation.any (·.activeZones.contains .command)
     let needsBfSource :=
-      prop.tapSource || sacrificeOrExileSource || prop.removePlusOneX ||
+      prop.tapSource || prop.untapSource || sacrificeOrExileSource || prop.removePlusOneX ||
         prop.activation.any (·.needsBattlefieldSource)
     if (fromGyAb && fromHandAb) || (fromGyAb && fromExileAb) || (fromHandAb && fromExileAb) ||
         (fromCmdAb && (fromGyAb || fromExileAb)) ||

@@ -187,10 +187,15 @@ def isTapPick : CostPick → Bool
   | .custom (.tapObjects ..) => true
   | _ => false
 
+/-- Whether `pick` untaps battlefield objects (rather than removing/discarding/exiling). -/
+def isUntapPick : CostPick → Bool
+  | .custom (.untapObjects ..) => true
+  | _ => false
+
 /-- Whether `pick` removes chosen battlefield permanents (sacrifice, return, or battlefield exile). -/
 def isBfSacRemoval : CostPick → Bool
-  | .custom (.tapObjects ..) | .custom (.discard ..) | .custom (.removeCounters ..)
-  | .custom (.unattach ..) | .custom (.blight ..) => false
+  | .custom (.tapObjects ..) | .custom (.untapObjects ..) | .custom (.discard ..)
+  | .custom (.removeCounters ..) | .custom (.unattach ..) | .custom (.blight ..) => false
   | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
   | .custom (.putIntoGraveyard _ zones _) => zones.zones.contains .battlefield
   | _ => true
@@ -227,6 +232,7 @@ def count : CostPick → Nat
     | .putIntoGraveyard (.count (.const n)) _ _
     | .removeCounters (.count (.const n)) _ _ _
     | .tapObjects (.count (.const n)) _
+    | .untapObjects (.count (.const n)) _
     | .returnToHand (.count (.const n)) _
     | .unattach (.count (.const n)) _ _ => if n > 0 then n.toNat else 1
     | _ => 1
@@ -238,7 +244,7 @@ def isOneOrMore : CostPick → Bool
     | .sacrifice .oneOrMore _ | .discard .oneOrMore _
     | .exile .oneOrMore _ _ _ | .putOnLibrary .oneOrMore _ _ _
     | .putIntoGraveyard .oneOrMore _ _
-    | .removeCounters .oneOrMore _ _ _ | .tapObjects .oneOrMore _
+    | .removeCounters .oneOrMore _ _ _ | .tapObjects .oneOrMore _ | .untapObjects .oneOrMore _
     | .returnToHand .oneOrMore _ | .unattach .oneOrMore _ _ => true
     | _ => false
 
@@ -266,6 +272,9 @@ def instantiateCostItemX (x : Nat) : CostItem → CostItem
   | .tapObjects (.count v) pred =>
     if v.usesChosenX then .tapObjects (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
     else .tapObjects (.count v) pred
+  | .untapObjects (.count v) pred =>
+    if v.usesChosenX then .untapObjects (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
+    else .untapObjects (.count v) pred
   | .sacrifice (.count v) tgt =>
     if v.usesChosenX then .sacrifice (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .sacrifice (.count v) tgt
@@ -307,14 +316,14 @@ def costPickOfItem? : CostItem → Option CostPick
     none -- Zemo boast handled separately
   | .sacrifice (.count .chosenX) _ | .discard (.count .chosenX) _
   | .exile (.count .chosenX) _ _ _ | .removeCounters (.count .chosenX) _ _ _
-  | .tapObjects (.count .chosenX) _ | .returnToHand (.count .chosenX) _
+  | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _ | .returnToHand (.count .chosenX) _
   | .putOnLibrary (.count .chosenX) _ _ _ | .putIntoGraveyard (.count .chosenX) _ _
   | .unattach (.count .chosenX) _ _
   | .blight .chosenX =>
     none
   | .sacrifice (.count (.const 0)) _ | .discard (.count (.const 0)) _
   | .exile (.count (.const 0)) _ _ _ | .removeCounters (.count (.const 0)) _ _ _
-  | .tapObjects (.count (.const 0)) _ | .returnToHand (.count (.const 0)) _
+  | .tapObjects (.count (.const 0)) _ | .untapObjects (.count (.const 0)) _ | .returnToHand (.count (.const 0)) _
   | .putOnLibrary (.count (.const 0)) _ _ _ | .putIntoGraveyard (.count (.const 0)) _ _
   | .unattach (.count (.const 0)) _ _
   | .blight (.const 0) =>
@@ -328,6 +337,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.removeCounters (.count _) _ (.filter _) _)
   | item@(.removeCounters (.count _) none .self _)
   | item@(.tapObjects (.count _) _)
+  | item@(.untapObjects (.count _) _)
   | item@(.returnToHand _ (.filter _))
   | item@(.unattach (.count _) _ _)
   | item@(.blight _)

@@ -47,7 +47,8 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (tapSource := ab.cost.tap)
           (sacrificeOrExileSource := sacOrExileSrc)
           (discardOrExileHandSource := discOrExileHandSrc)
-          (excludeSelf := crewExcludesSelf ab.cost)).isSome
+          (excludeSelf := crewExcludesSelf ab.cost)
+          (untapSource := ab.cost.untap)).isSome
     | none =>
       allPicks.isEmpty ||
         g.costPicksPayable p (some o.id) allPicks
@@ -55,6 +56,7 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (sacrificeOrExileSource := sacOrExileSrc)
           (discardOrExileHandSource := discOrExileHandSrc)
           (exileGraveyardSource := exileGySrc)
+          (untapSource := ab.cost.untap)
   handOk && gyOk && bfOk && zemoOk && crewOrPicksOk
 
 /-- CR 118.3: A card in hand cannot be discarded twice, both discarded and exiled from hand,
@@ -110,6 +112,33 @@ private def validateActivationGraveyardCostConflicts (g : Game) (o : GameObject)
       | _ => false) then
     throw s!"{g.name o} can't be both exiled from your graveyard and moved to another zone to pay a single cost (CR 118.3)"
 
+/-- Validate `{T}` and `{Q}` activation costs, including CR 118.3 duplicate-cost
+checks, CR 107.6 / 701.26b tapped/untapped checks, CR 122.1d stun-counter and
+counter-removal lock checks, CR 601.2h combined `{T}`+`{Q}` ordering, and
+CR 302.6 / 602.5a / 702.10c summoning sickness. -/
+def validateActivationTapUntapCosts (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) : Except String Unit :=
+  let tapSelfCount : Nat := ab.cost.items.foldl (fun acc item => if item == .tapSelf then acc + 1 else acc) 0
+  let untapSelfCount : Nat := ab.cost.items.foldl (fun acc item => if item == .untapSelf then acc + 1 else acc) 0
+  if tapSelfCount > 1 then
+    throw s!"{g.name o} can't be tapped more than once to pay a single cost (CR 118.3)"
+  else if untapSelfCount > 1 then
+    throw s!"{g.name o} can't be untapped more than once to pay a single cost (CR 118.3)"
+  else if ab.cost.tap && !ab.cost.untap && o.status.tapped then
+    throw s!"{g.name o} is already tapped"
+  else if ab.cost.untap && !ab.cost.tap && !o.status.tapped then
+    throw s!"{g.name o} is already untapped (CR 107.6)"
+  else if ab.cost.untap && g.hostCantBecomeUntapped o then
+    throw s!"{g.name o} can't become untapped"
+  else if ab.cost.untap && o.status.stun > 0 && g.cantRemoveCounterFrom o .stun then
+    throw s!"{g.name o}'s stun counter can't be removed to pay \{Q}"
+  else if ab.cost.untap && ab.cost.tap && o.status.tapped && o.status.stun > 0 then
+    throw s!"{g.name o} can't both untap and tap while it has a stun counter (CR 122.1d)"
+  else if (ab.cost.tap || ab.cost.untap) && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
+    throw s!"{g.name o} has summoning sickness (CR 302.6)"
+  else
+    pure ()
+
 /-- Shared activation legality (CR 602.5a / 602.5d). `canActivate` is this check as a
 `Bool`; `activateAbility` reports the first failing reason. -/
 def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
@@ -148,15 +177,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
           throw s!"{g.name o} doesn't have {-k} loyalty counters to remove (CR 606.4)"
         if k < 0 && g.cantRemoveCounterFrom o .loyalty then
           throw s!"loyalty counters can't be removed from {g.name o}"
-  let tapSelfCount : Nat := ab.cost.items.foldl (fun acc item => if item == .tapSelf then acc + 1 else acc) 0
-  if tapSelfCount > 1 then
-    throw s!"{g.name o} can't be tapped more than once to pay a single cost (CR 118.3)"
-  if ab.cost.untap then
-    throw s!"{g.name o}'s ability has an unmodeled untap cost (CR 107.6 / 602.5a)"
-  if ab.cost.tap && o.status.tapped then
-    throw s!"{g.name o} is already tapped"
-  if ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
-    throw s!"{g.name o} has summoning sickness (CR 302.6)"
+  g.validateActivationTapUntapCosts p o ab
   g.validateActivationHandCostConflicts o ab
   g.validateActivationBattlefieldCostConflicts o ab
   g.validateActivationGraveyardCostConflicts o ab
@@ -180,7 +201,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     | _ => acc) 0
   if fixedPlusOnes > 0 && (o.status.plusOnePlusOne < fixedPlusOnes || g.cantRemoveCounterFrom o .plusOnePlusOne) then
     throw s!"{g.name o} doesn't have {fixedPlusOnes} removable +1/+1 counters"
-  if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && o.status.tapped then
+  if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && !ab.cost.untap && o.status.tapped then
     throw s!"{g.name o} is already tapped"
   if !g.canPayLife p ab.cost.payLife then
     throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
@@ -321,7 +342,8 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     else g
   let manaCost := g.activationManaCost p ab (some o)
   let costHasX := ab.cost.items.any fun
-    | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+    | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
+    | .sacrifice (.count .chosenX) _
     | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
     | .putIntoGraveyard (.count .chosenX) _ _
     | .removeCounters (.count .chosenX) _ _ _ => true
@@ -369,6 +391,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     kind := .activatedAbility
     sourceId := some id
     tapSource := ab.cost.tap
+    untapSource := ab.cost.untap
     sacrificeSource := ab.cost.sacrificeSource
     needsSacrificeOther := ab.cost.sacrificeAnotherCreatureOrArtifact
     payLife := ab.cost.payLife

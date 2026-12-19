@@ -106,6 +106,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
             prop.discardSource ||
               prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
           let exileGySrc := prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
+          let untapSrc := prop.untapSource && !prop.untapSourcePaid
           match kind with
           | .costPicks picks _ =>
             let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
@@ -115,7 +116,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                   (tapSource := prop.tapSource)
                   (sacrificeOrExileSource := sacSrc)
                   (discardOrExileHandSource := discSrc)
-                  (exileGraveyardSource := exileGySrc))
+                  (exileGraveyardSource := exileGySrc)
+                  (untapSource := untapSrc))
           | .counterKinds picks _ tid kinds remIds chosen =>
             let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
             let allIds := (chosen.map Prod.fst).push tid ++ remIds
@@ -132,7 +134,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                           (tapSource := prop.tapSource)
                           (sacrificeOrExileSource := sacSrc)
                           (discardOrExileHandSource := discSrc)
-                          (exileGraveyardSource := exileGySrc))) &&
+                          (exileGraveyardSource := exileGySrc)
+                          (untapSource := untapSrc))) &&
                     allIds.toList.eraseDups.all (fun id =>
                       let needed := (allIds.filter (· == id)).size
                       (g.findObject? id).any (fun o =>
@@ -152,7 +155,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                   (tapSource := prop.tapSource)
                   (sacrificeOrExileSource := sacSrc)
                   (discardOrExileHandSource := discSrc)
-                  (exileGraveyardSource := exileGySrc))
+                  (exileGraveyardSource := exileGySrc)
+                  (untapSource := untapSrc))
           | .crew _ n =>
             let allPicks :=
               costPicksWithSacrificeOther ((prop.activation.map costPicksOf).getD #[])
@@ -164,7 +168,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                 (tapSource := prop.tapSource)
                 (sacrificeOrExileSource := sacSrc)
                 (discardOrExileHandSource := discSrc)
-                (excludeSelf := exclSelf)).isSome
+                (excludeSelf := exclSelf)
+                (untapSource := untapSrc)).isSome
           | .zemoBoastExile _ =>
             q == caster && g.sourceStillPayable prop && g.canPayLife caster prop.payLife &&
               let col :=
@@ -445,6 +450,8 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
     let discSrc :=
       prop.discardSource ||
         prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+    let exileGySrc := prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
+    let untapSrc := prop.untapSource && !prop.untapSourcePaid
     if let .chooseReplacement .. := g.pending then
       let nextPending := Pending.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))
       return (g.change (.consecutivePasses 0)).chainWork
@@ -455,7 +462,9 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
           (costPicksWithSacrificeOther picks prop.needsSacrificeOther)
           (tapSource := prop.tapSource)
           (sacrificeOrExileSource := sacSrc)
-          (discardOrExileHandSource := discSrc) then
+          (discardOrExileHandSource := discSrc)
+          (exileGraveyardSource := exileGySrc)
+          (untapSource := untapSrc) then
       g.reverseProposedSpell?With drain (resumeContinuation := true)
     else
       match pick with
@@ -473,7 +482,9 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
             (finalChosen.map Prod.fst)
             (tapSource := prop.tapSource) (sacrificeOrExileSource := sacSrc)
             (discardOrExileHandSource := discSrc)
+            (exileGraveyardSource := exileGySrc)
             (counterKinds := finalChosen.map Prod.snd)
+            (untapSource := untapSrc)
           if g.proposedSpell.isNone then
             return g
           let restPicks := picks.extract 1 picks.size
@@ -498,6 +509,8 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
             let g ← g.payCostPickWith drain prop.caster (some prop.spellId) (some sid) pick #[eqId]
               (tapSource := prop.tapSource) (sacrificeOrExileSource := sacSrc)
               (discardOrExileHandSource := discSrc)
+              (exileGraveyardSource := exileGySrc)
+              (untapSource := untapSrc)
             if g.proposedSpell.isNone then
               return g
             let restPicks := picks.extract 1 picks.size
@@ -1699,6 +1712,8 @@ def beginActivationPaymentWith (g : Game) (drain : TrampolineDrain) (prop : Prop
   let discSrc :=
     prop.discardSource ||
       prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+  let exileGySrc := prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
+  let untapSrc := prop.untapSource && !prop.untapSourcePaid
   let payable :=
     match prop.sourceId with
     | some sid =>
@@ -1707,6 +1722,8 @@ def beginActivationPaymentWith (g : Game) (drain : TrampolineDrain) (prop : Prop
           (tapSource := prop.tapSource)
           (sacrificeOrExileSource := sacSrc)
           (discardOrExileHandSource := discSrc)
+          (exileGraveyardSource := exileGySrc)
+          (untapSource := untapSrc)
     | none => true
   if !prop.choiceCostPaid then
     match prop.sourceId with
@@ -1735,7 +1752,8 @@ def beginActivationPaymentWith (g : Game) (drain : TrampolineDrain) (prop : Prop
             (tapSource := prop.tapSource)
             (sacrificeOrExileSource := sacSrc)
             (discardOrExileHandSource := discSrc)
-            (excludeSelf := exclSelf)).isSome
+            (excludeSelf := exclSelf)
+            (untapSource := untapSrc)).isSome
         if !payable || !crewOk then
           return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
         let fallbackName :=
@@ -2509,7 +2527,8 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
     let r := stage.rank
     if prop.kind == .activatedAbility then
       let costHasX := prop.activation.any fun a => a.cost.items.any fun
-        | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+        | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
+        | .sacrifice (.count .chosenX) _
         | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
         | .removeCounters (.count .chosenX) _ _ => true
         | _ => false

@@ -930,27 +930,28 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     if g.hasProposalScope then g.change .endProposalAction else g
   | .payCostPickItems p abilityId sourceId pick remainingIds counterKinds =>
     g.payCostPickItemsWith drain p abilityId sourceId pick remainingIds (counterKinds := counterKinds)
-  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putSelfCounter? =>
+  | .finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx removeIndestructible removePlusOnes? loyaltyDelta? putSelfCounter? tapSourceAfterUntap =>
     g.finishActivationExtraCostsWith drain p sourceId forObject sacrificeSource exileSource stage
       (sinceIdx := sinceIdx)
       (removeIndestructible := removeIndestructible)
       (removePlusOnes := removePlusOnes?)
       (loyaltyDelta := loyaltyDelta?)
       (putSelfCounter? := putSelfCounter?)
+      (tapSourceAfterUntap := tapSourceAfterUntap)
   | .finishPostLoyaltyActivated caster srcName srcId act abId srcSnap srcOrig =>
     g.finishPostLoyaltyActivatedWith drain caster srcName srcId act abId srcSnap srcOrig
-  | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putSelfCounterOnSource? crewPower? keepUntilEot =>
+  | .finishActivateManaAbilityPicks p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount crewIds putSelfCounterOnSource? crewPower? keepUntilEot untap =>
     g.finishActivateManaAbilityPicksWith drain p id oname mana remainingPicks remainingCostIds tap sacrificeSelf activatedIdx restriction damageYou isMountain prevPending
       (exileSelf := exileSelf) (powerUp := powerUp) (exhaust := exhaust) (riders := riders)
       (exileFromZone? := exileFromZone?) (discardSelf := discardSelf) (exileSymIds := exileSymIds)
       (extraEffect? := extraEffect?) (removeIndestructible := removeIndestructible)
       (removePlusOnesCount := removePlusOnesCount) (crewIds := crewIds)
       (putSelfCounterOnSource? := putSelfCounterOnSource?) (crewPower? := crewPower?)
-      (keepUntilEot := keepUntilEot)
-  | .finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot =>
+      (keepUntilEot := keepUntilEot) (untap := untap)
+  | .finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot untap =>
     g.finishActivateManaAbilityPostSacWith drain p id oname srcSnap mana tap activatedIdx restriction damageYou isMountain prevPending
       (powerUp := powerUp) (exhaust := exhaust) (riders := riders) (extraEffect? := extraEffect?)
-      (keepUntilEot := keepUntilEot)
+      (keepUntilEot := keepUntilEot) (untap := untap)
   | .runModalManaEffect p sourceId eff =>
     g.applyUnifiedAbility p eff #[] (some sourceId)
   | _ => g

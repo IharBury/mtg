@@ -292,7 +292,7 @@ namespace Game
   | [.untapSelf] =>
     match ctx.sourceId with
     | some sid =>
-      if (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o) then
+      if (g.findObject? sid).any g.canUntapSelfForCost then
         let srcName := g.effectSourceName (some sid)
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
           s!"may untap {srcName} (accept), or decline"

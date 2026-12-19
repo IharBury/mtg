@@ -764,7 +764,8 @@ def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
       ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false) ||
       ab.cost.items.any (fun
-        | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+        | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
+        | .sacrifice (.count .chosenX) _
         | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
         | .removeCounters (.count .chosenX) _ _ => true
         | _ => false)

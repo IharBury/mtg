@@ -105,7 +105,7 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
   cases item with
   | mana _ | loyalty _ | tapSelf | tapGrantor | untapSelf | exertSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | or _ =>
     exact h.expr.refl acc
-  | tapObjects cnt flt | reveal cnt flt =>
+  | tapObjects cnt flt | untapObjects cnt flt | reveal cnt flt =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (ExprFold.foldObjectPred_rel h.expr _ flt)
   | payLife amt | payGenericValue amt | waterbend amt | mill amt | blight amt | haveSourceDealDamage amt => exact ExprFold.foldValueExpr_rel h.expr acc amt
   | sacrifice cnt what | returnToHand cnt what =>

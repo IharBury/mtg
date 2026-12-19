@@ -131,6 +131,21 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
                 if let some aid := abilityId then
                   if (g.findObject? aid).isSome then
                     g := g.setStackEntryLastKnown aid (lastKnownPower := some pw)
+            | .custom (.untapObjects ..) =>
+              let records :=
+                g.isCreature o && (
+                  (abilityId.bind g.findObject?).any (fun ab =>
+                    ab.abilityEffect.any (fun e => Effect.usesCostPaidObjects e.body)) ||
+                  (g.proposedSpell.bind (·.activation)).any (·.cost.bindVar?.isSome))
+              let pw := g.power o
+              let oName := g.name o
+              g := g.untapPermanent o (logUntap := false) (cause := some (.costPayment .untap p forObj))
+              if !g.sbaPaused then
+                g := g.logMsg s!"{name} untaps {oName} to pay a cost"
+              if records then
+                if let some aid := abilityId then
+                  if (g.findObject? aid).isSome then
+                    g := g.setStackEntryLastKnown aid (lastKnownPower := some pw)
             | .custom (.putOnLibrary _ _ _ pos) =>
               let oName := g.name o
               g := (g.move id (.library o.owner) none (cause := some (.costPayment .putOnLibrary p forObj))
@@ -249,6 +264,7 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
         let batchCostKind : CostKind :=
           match pick with
           | .custom (.tapObjects ..) => .tap
+          | .custom (.untapObjects ..) => .untap
           | .custom (.putOnLibrary ..) => .putOnLibrary
           | .custom (.putIntoGraveyard ..) => .putIntoGraveyard
           | .custom (.exile ..) => .exile
@@ -647,7 +663,8 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
     (exileGraveyardSource : Bool := false)
-    (counterKinds : Array CounterKind := #[]) : Except String Unit := do
+    (counterKinds : Array CounterKind := #[])
+    (untapSource : Bool := false) : Except String Unit := do
   if ids.size != pick.count then
     throw s!"Choose {pick.count} to {pick.phrase}"
   for id in ids do
@@ -656,7 +673,8 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
         (tapSource := tapSource)
         (sacrificeOrExileSource := sacrificeOrExileSource)
         (discardOrExileHandSource := discardOrExileHandSource)
-        (exileGraveyardSource := exileGraveyardSource) then
+        (exileGraveyardSource := exileGraveyardSource)
+        (untapSource := untapSource) then
       throw s!"{g.name o} can't be used to {pick.phrase}"
   for id in ids.toList.eraseDups do
     let needed := (ids.filter (· == id)).size

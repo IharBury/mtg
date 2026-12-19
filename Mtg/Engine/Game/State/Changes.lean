@@ -235,6 +235,7 @@ namespace ProposedSpell
   | .alternativeCost v => { p with alternativeCost := v }
   | .origPerm v => { p with origPerm := v }
   | .loyaltyPaid v => { p with loyaltyPaid := v }
+  | .untapSourcePaid v => { p with untapSourcePaid := v }
   | _ => p
 
 @[noinline] private def applyChangeAssistCore (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -372,7 +373,7 @@ namespace ProposedSpell
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _
-  | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _ =>
+  | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _ | .untapSourcePaid _ =>
     applyChangeTeamworkCore p c
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
   | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _ | .cleaveAnnounced _ =>
@@ -402,7 +403,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .payLife _ =>
     applyChangeModesAndExtra p c
   | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _
-  | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _
+  | .teamworkNeed _ | .alternativeCost _ | .origPerm _ | .loyaltyPaid _ | .untapSourcePaid _
   | .choiceCostPaid _ | .assistAnnounced _ | .assistPaymentDone _
   | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _ | .cleaveAnnounced _
   | .overloaded _ | .cleaved _ | .delveDone _ | .delveExiled _ | .altCostSourceId _

@@ -56,8 +56,8 @@ covering every aspect of CR 702.77 (`702.77a–b`):
   Goblin, tap an untapped creature, and mill two cards (CR 701.17b); insufficient-resource
   rejection; CR 602.2 / 734.1 proposal reversal leaving card in hand and resources unspent; CR 118.3
   rejection of duplicate self-discard (`Reinforce 1—Discard this card.`), conflicting discard +
-  exile from hand (`Reinforce 1—Exile this card from your hand.`), battlefield-only `{T}`, and
-  unmodeled `{Q}`; *Rest in Peace* exile replacement still completing discard cost and resolving
+  exile from hand (`Reinforce 1—Exile this card from your hand.`), and battlefield-only `{T}` /
+  `{Q}`; *Rest in Peace* exile replacement still completing discard cost and resolving
   Reinforce; *Library of Leng* unable to replace a cost discard; multiple distinct Reinforce
   instances on the same card & explicit printed coexistence
 - Mid-stack edge cases, counter replacements & SBAs: *Stifle* countering Reinforce (cost stays

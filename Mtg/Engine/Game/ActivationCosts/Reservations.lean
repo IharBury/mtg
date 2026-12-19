@@ -66,6 +66,27 @@ def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId
           | _ => false
       | _ => false
 
+/-- Whether `sid` already paid `{Q}` for `forObject` — either by untapping or by
+having a stun counter removed instead of untapping (CR 107.6 / 118.11 / 122.1d / 601.2h). -/
+def sourceUntappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.permanent (.untapped snap)) cause _ =>
+        snap.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .untap _ (some f) => f == fid
+          | _ => false
+      | .rules _ (.permanent (.counters (.object snap) .stun (.removed _) _)) cause _ =>
+        snap.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .untap _ (some f) => f == fid
+          | _ => false
+      | _ => false
+
 /-- Whether `sid` was already exerted to pay an exert cost for `forObject` (CR 701.43a–b). -/
 def sourceExertedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
     (sinceIdx : Nat := 0) : Bool :=
@@ -123,6 +144,7 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
     else
       let forObj := some prop.spellId
       (prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx) ||
+        (prop.untapSource && !prop.untapSourcePaid) ||
         (prop.activation.any (·.cost.exertsSelf) && !g.sourceExertedForCost sid forObj sinceIdx) ||
         ((prop.sacrificeSource || prop.activation.any (·.cost.sacrificeSource)) &&
           !g.sourceSacrificedForCost sid forObj sinceIdx) ||
@@ -153,6 +175,18 @@ def proposedTapReservedIds (g : Game) (prop : ProposedSpell)
       else #[]
     | none => #[]
   srcTap ++ prop.teamworkCreatures
+
+/-- Permanents currently reserved to pay `{Q}` for `prop` (`untapSource` if unpaid;
+CR 107.6 / 601.2g–h). -/
+def proposedUntapReservedIds (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
+    Array ObjectId :=
+  let _ := (g, sinceIdx)
+  match prop.sourceId with
+  | some sid =>
+    if prop.untapSource && !prop.untapSourcePaid then #[sid]
+    else #[]
+  | none => #[]
 
 /-- Permanents currently reserved to remain on the battlefield for `prop`
 (`sourceId` when `proposedNeedsBattlefieldSource`, `teamworkCreatures`, unpaid
@@ -250,7 +284,8 @@ def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
 
 def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     (item : CostItem) (o : GameObject)
-    (tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource : Bool) : Bool :=
+    (tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource : Bool)
+    (untapSource : Bool := false) : Bool :=
   let perm := o.isOnBattlefield && g.controlledBy o p
   let inHand := o.owner == p && o.zone == .hand p && isDiscardableCard o
   let other := sourceId.all (o.id != ·)
@@ -307,6 +342,9 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     inZone && EvalExpr.evalObjectPred g env (.live o) pred && remCnt > 0
   | .tapObjects _ pred =>
     perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
+  | .untapObjects _ pred =>
+    perm && (!untapSource || other || g.canUntapSelfTwiceForCost o) &&
+      g.canUntapSelfForCost o && EvalExpr.evalObjectPred g env (.live o) pred
   | .blight _ =>
     perm && g.isCreature o && !g.cantHaveCountersPutOn o .minusOneMinusOne
   | .returnToHand _ (.filter pred) =>
@@ -345,7 +383,7 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
         have h1 : sizeOf sub < sizeOf c.items := Array.sizeOf_lt_of_mem hsub
         have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
         have h3 : sizeOf c < sizeOf choices := Array.sizeOf_lt_of_mem hc
-        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource
+        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource untapSource
   | _ => false
 termination_by sizeOf item
 decreasing_by
@@ -358,10 +396,11 @@ def costPickAllows (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick 
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
-    (exileGraveyardSource : Bool := false) : Bool :=
+    (exileGraveyardSource : Bool := false)
+    (untapSource : Bool := false) : Bool :=
   match pick with
   | .custom item =>
-    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource
+    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource untapSource
 
 
 /-- Append `CostPick.sacrificeAnotherCreatureOrArtifact` when `needsSacrificeOther`

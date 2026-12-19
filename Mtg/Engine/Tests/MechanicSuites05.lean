@@ -1669,8 +1669,8 @@ and runtime gameplay tests covering every aspect of CR 702.53 (`702.53a–b`):
   independence (CR 113.7a), stack-copied Transmute (both copies search with the discarded card's
   hand LKI mana value), and *Stifle* countering Transmute on the stack
 - Non-mana Transmute costs, CR 118.3 fail-closed guards (duplicate self-discard, discard +
-  exile-self from hand, discard + return-self, battlefield-only `{T}` / `Sacrifice this permanent`,
-  and unmodeled `{Q}`), CR 602.2 / 734.1 proposal reversal, *Opposition Agent*, *Pithing Needle*,
+  exile-self from hand, discard + return-self, and battlefield-only `{T}` / `{Q}` /
+  `Sacrifice this permanent`), CR 602.2 / 734.1 proposal reversal, *Opposition Agent*, *Pithing Needle*,
   Split Second (CR 702.61a), *Training Grounds* vs. hand-scoped cost reductions, dual distinct
   instances (CR 113.2c), and explicit printed ability coexistence
 - CR 613 Layers 1a, 3, and 6 & face-down Morph masking (CR 708.2a / 708.8): *Clone* & token copies
@@ -3281,9 +3281,10 @@ covering every aspect of CR 702.107 (`702.107a`):
   multiple times in the same turn; `Outlast {0}` and `Outlast {X}`
 - Non-mana Outlast costs (pay life, discard, mana + discard, sacrifice subtype, tap another
   untapped creature excluding self), insufficient-resource rejection, proposal reversal leaving
-  the creature untapped (CR 602.2 / 734.1), fail-closed repeated `{T}` (`Outlast—{T}.`, CR 118.3)
-  and unmodeled `{Q}` (`Outlast—{Q}.`), and coexistence of `Outlast {W}` alongside an explicit
-  printed `"{W}, {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery."`
+  the creature untapped (CR 602.2 / 734.1), fail-closed repeated `{T}` (`Outlast—{T}.`, CR 118.3),
+  CR 107.6 / 601.2h compound `{Q}` + `{T}` (`Outlast—{Q}.`: dry untapped creature pays `{T}` then
+  `{Q}`, while summoning-sick or tapped-with-stun-counter fails), and coexistence of `Outlast {W}`
+  alongside an explicit printed `"{W}, {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery."`
 - Counter, SBA, and Abzan lord interactions: CR 616.1 counter replacements (*Hardened Scales*,
   *Doubling Season*, and interactive non-commuting ordering yielding 3 vs. 4 counters), CR 101.2
   `cantHaveCountersPutOn` (*Solemnity* — activation succeeds and resolves placing 0 counters),
@@ -4047,14 +4048,24 @@ private def olCounterWatcher : CardDef :=
     gRevAfter.pending == .none &&
     !(gRevAfter.object! revId).status.tapped &&
     (gRevAfter.object! revId).status.plusOnePlusOne == 0
-  -- (vi) Fail-closed repeated `{T}` (`Outlast—{T}.`, CR 118.3) and unmodeled `{Q}` (`Outlast—{Q}.`)
+  -- (vi) Fail-closed repeated `{T}` (`Outlast—{T}.`, CR 118.3) and CR 107.6 / 601.2h compound `{Q}` + `{T}` (`Outlast—{Q}.`)
   let (gDupT, dupTId) := olAddPerm olMain olDoubleTapOutlast ⟨0⟩ (sick := false)
   let dupTIdx := (olOutlastIdx? gDupT (gDupT.object! dupTId)).get!
   let (gUntapQ, qId) := olAddPerm olMain olUntapCostOutlast ⟨0⟩ (sick := false)
   let qIdx := (olOutlastIdx? gUntapQ (gUntapQ.object! qId)).get!
+  let gUntapQRes := Idle.settle (mustApply gUntapQ ⟨0⟩ (.activate qId qIdx)) 20
+  let (gUntapQSick, qSickId) := olAddPerm olMain olUntapCostOutlast ⟨0⟩ (sick := true)
+  let qSickIdx := (olOutlastIdx? gUntapQSick (gUntapQSick.object! qSickId)).get!
+  let gUntapQStun := insertObject olMain olUntapCostOutlast ⟨0⟩ .battlefield (some ⟨0⟩)
+    { summoningSick := false, tapped := true, counters := ({} : CounterBag).add .stun 1 }
+  let qStunId := gUntapQStun.battlefield.back!.id
+  let qStunIdx := (olOutlastIdx? gUntapQStun (gUntapQStun.object! qStunId)).get!
   let failClosedOk :=
     !(gDupT.activateAbility ⟨0⟩ dupTId dupTIdx).isOk &&
-    !(gUntapQ.activateAbility ⟨0⟩ qId qIdx).isOk
+    !(gUntapQSick.activateAbility ⟨0⟩ qSickId qSickIdx).isOk &&
+    !(gUntapQStun.activateAbility ⟨0⟩ qStunId qStunIdx).isOk &&
+    !(gUntapQRes.object! qId).status.tapped &&
+    (gUntapQRes.object! qId).status.plusOnePlusOne == 1
   -- (vii) Coexistence: `Outlast {W}` alongside explicit printed `"{W}, {T}: Put a +1/+1 counter..."`
   let (gCo0, coId) := olAddPerm (olEveryColor olMain ⟨0⟩ 4) olCoexistExplicit ⟨0⟩ (sick := false)
   let coAbs := gCo0.activatedAbilitiesOf (gCo0.object! coId)

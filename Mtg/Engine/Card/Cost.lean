@@ -135,6 +135,8 @@ inductive CostItem where
   | exertSelf
   /-- Tap chosen untapped permanent(s) matching `filter` (incl. Crew CR 702.122 / Teamwork CR 702.194). -/
   | tapObjects (count : CostCountSpec) (filter : ObjectPred)
+  /-- Untap chosen tapped permanent(s) matching `filter` (CR 701.26b / 118.3, e.g. Crackleburr). -/
+  | untapObjects (count : CostCountSpec) (filter : ObjectPred)
   /-- Pay `amount` life (CR 118.3b / 119.4). -/
   | payLife (amount : ValueExpr)
   /-- Pay any amount of life (0 or more; CR 118.3b / 119.4, e.g. Necrodominance). -/
@@ -223,6 +225,7 @@ def costKind? : CostItem → Option CostKind
   | .untapSelf => some .untap
   | .exertSelf => some .exert
   | .tapObjects _ _ => some .tap
+  | .untapObjects _ _ => some .untap
   | .payLife _ | .payAnyLife => some .life
   | .sacrifice _ _ => some .sacrifice
   | .discard _ _ => some .discard
@@ -272,7 +275,7 @@ def containsX : CostItem → Bool
   | .payGenericValue v | .payLife v | .waterbend v | .blight v | .mill v
   | .putCounters v _ _ | .havePlayerGainLife _ v | .havePlayerDraw _ v
   | .haveSourceDealDamage v => v.usesChosenX
-  | .tapObjects c _ | .sacrifice c _ | .discard c _ | .exile c _ _ _
+  | .tapObjects c _ | .untapObjects c _ | .sacrifice c _ | .discard c _ | .exile c _ _ _
   | .removeCounters c _ _ _ | .payPlayerCounters c _ | .returnToHand c _ | .putOnLibrary c _ _ _
   | .putIntoGraveyard c _ _
   | .reveal c _ | .unattach c _ _ | .chooseObject c _ => c.containsX

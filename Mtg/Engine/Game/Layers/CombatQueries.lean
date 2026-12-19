@@ -2174,5 +2174,45 @@ def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
             solveExactMustBlock g p teamBlockers maxTotal greedy
           else greedy
 
+/-- Frozen in Ice, or a granted “can't become untapped”, blocks every untap.
+Enchanted River's Grasp and Infinite Coursework only skip the untap step. -/
+def hostCantBecomeUntapped (g : Game) (o : GameObject) : Bool :=
+  let staticLocked :=
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantBecomeUntapped rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+      | _ => false
+  let granted :=
+    (g.cantUntapGrantedBy o).any (fun sid =>
+      match g.findObject? sid with
+      | some src => src.isOnBattlefield
+      | none => false)
+  staticLocked || granted
+
+/-- Whether `o` can pay a `{Q}` untap-self cost right now (CR 107.6 / 701.26b / 101.2 / 122.1d):
+`o` must be a tapped permanent on the battlefield, not locked by “can't become untapped”,
+and not carrying a stun counter whose removal is prohibited (e.g. *Fear of Sleep Paralysis*). -/
+def canUntapSelfForCost (g : Game) (o : GameObject) : Bool :=
+  o.isOnBattlefield && o.status.tapped &&
+    !g.hostCantBecomeUntapped o &&
+    !(o.status.stun > 0 && g.cantRemoveCounterFrom o .stun)
+
+/-- Whether `o` can pay an additional untap cost beyond `{Q}` (CR 107.6 / 701.26b / 122.1d / 601.2h):
+only a tapped permanent can be untapped, so paying both `{Q}` and another untap cost requires
+`canUntapSelfForCost` and at least one removable stun counter so the first untap removes a stun
+counter and leaves `o` tapped for the second untap. -/
+def canUntapSelfTwiceForCost (g : Game) (o : GameObject) : Bool :=
+  g.canUntapSelfForCost o && o.status.stun > 0
+
+/-- Whether `o` can pay both `{T}` and `{Q}` in a single activation cost under CR 601.2h:
+`o` must be on the battlefield, untappable (`!hostCantBecomeUntapped` and no unremovable
+stun counter), and if currently tapped must have no stun counters so `{Q}` actually untaps
+`o` before `{T}` taps it (CR 107.5 / 107.6 / 122.1d / 601.2h). -/
+def canPayBothTapAndUntapSelf (g : Game) (o : GameObject) : Bool :=
+  o.isOnBattlefield &&
+    !g.hostCantBecomeUntapped o &&
+    !(o.status.stun > 0 && g.cantRemoveCounterFrom o .stun) &&
+    (!o.status.tapped || o.status.stun == 0)
+
 end Game
 end Mtg.Engine

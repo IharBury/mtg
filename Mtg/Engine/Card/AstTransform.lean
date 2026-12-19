@@ -94,6 +94,7 @@ def mapCounterCostTarget (tr : AstTransform) : CounterCostTarget → CounterCost
 
 def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
   | .tapObjects cnt flt => .tapObjects (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt)
+  | .untapObjects cnt flt => .untapObjects (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt)
   | .payLife amt => .payLife (tr.expr.mapValueExpr amt)
   | .payGenericValue amt => .payGenericValue (tr.expr.mapValueExpr amt)
   | .sacrifice cnt what => .sacrifice (tr.mapCostCountSpec cnt) (tr.mapSelfOrFilter what)

@@ -161,7 +161,8 @@ private def orderedCrewCands (g : Game) (p : PlayerId) (vehicleId : ObjectId)
 when `allPicks` cannot be paid. -/
 private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option ObjectId)
     (allPicks : Array CostPick) (tapSource sacSrc discSrc : Bool)
-    (crewExcl : Array ObjectId) (sacReservedIds : Array ObjectId := #[]) :
+    (crewExcl : Array ObjectId) (sacReservedIds : Array ObjectId := #[])
+    (untapSource : Bool := false) :
     Option (Array ObjectId) := Id.run do
   let mut usedPicks : Array ObjectId := #[]
   let mut tExcl : Array ObjectId := #[]
@@ -173,7 +174,8 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
         (discardOrExileHandSource := discSrc)
         (used := usedPicks)
         (preTappedIds := crewExcl)
-        (sacReservedIds := sacReservedIds) with
+        (sacReservedIds := sacReservedIds)
+        (untapSource := untapSource) with
     | some chosen =>
       let sizeOk :=
         match pick with
@@ -297,9 +299,10 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
     | some b => b < upperX && chooseXForExtraExcl g p prop baseExcl curExcl > b
   if !canBeatBest best? crewExcl then best?
   else
+    let untapSrc := prop.untapSource && !prop.untapSourcePaid
     let best1? :=
       match greedyTapExclForPicks gPicks p sid? allPicks prop.tapSource sacSrc discSrc
-          crewExcl sacReservedIds with
+          crewExcl sacReservedIds (untapSource := untapSrc) with
       | some tExcl => updateBest best? (chooseXForExtraExcl g p prop baseExcl (crewExcl ++ tExcl))
       | none => best?
     if best1? == some upperX then best1?
@@ -307,6 +310,7 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
       gPicks.searchDisjointPicks p allPicks
         { sourceId := sid?
           tapSource := prop.tapSource
+          untapSource := untapSrc
           sacrificeOrExileSource := sacSrc
           discardOrExileHandSource := discSrc
           preTappedIds := crewExcl
@@ -346,7 +350,8 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
                 (discardOrExileHandSource := discSrc)
                 (orderedCands? := some cands)
                 (disjointFromAllPicks := false)
-                (excludeSelf := exclSelf) with
+                (excludeSelf := exclSelf)
+                (untapSource := prop.untapSource && !prop.untapSourcePaid) with
             | some picked => evalForCrew picked none
             | none => none
           if initBest? == some upperX then initBest?
@@ -790,12 +795,14 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
         manaOkForExcl selfExcl
       else
         let checkWithCrew (crewExcl : Array ObjectId) : Bool :=
-          (match greedyTapExclForPicks g p (some o.id) allPicks ab.cost.tap sacSrc discSrc crewExcl with
+          (match greedyTapExclForPicks g p (some o.id) allPicks ab.cost.tap sacSrc discSrc crewExcl
+              (untapSource := ab.cost.untap) with
            | some tapExcl => manaOkForExcl (selfExcl ++ crewExcl ++ tapExcl)
            | none => false) ||
             g.searchDisjointPicks p allPicks
               { sourceId := some o.id
                 tapSource := ab.cost.tap
+                untapSource := ab.cost.untap
                 sacrificeOrExileSource := sacSrc
                 discardOrExileHandSource := discSrc
                 preTappedIds := crewExcl
@@ -813,7 +820,8 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
                 (discardOrExileHandSource := discSrc)
                 (orderedCands? := some cands)
                 (disjointFromAllPicks := false)
-                (excludeSelf := exclSelf) with
+                (excludeSelf := exclSelf)
+                (untapSource := ab.cost.untap) with
             | some picked => checkWithCrew picked
             | none => false
           if fastOk then true

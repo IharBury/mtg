@@ -192,9 +192,10 @@ def finishActivateManaAbilityPostSac (g : Game) (p : PlayerId) (id : ObjectId) (
     (riders : Array SpellRiderSpec := #[])
     (extraEffect? : Option Effect := none)
     (keepUntilEot : Bool := false)
-    (wasPaused : Bool := true) : Game :=
+    (wasPaused : Bool := true)
+    (untap : Bool := false) : Game :=
   g.finishActivateManaAbilityPostSacWith trampolineDrain p id oname srcSnap mana tap activatedIdx
-    restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot wasPaused
+    restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect? keepUntilEot wasPaused untap
 
 def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (oname : String)
     (mana : Array ManaType) (picks : Array CostPick) (costIds : Array ObjectId)
@@ -208,11 +209,12 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (crewIds : Array ObjectId := #[]) (putSelfCounterOnSource? : Option CounterKind := none)
     (crewPower? : Option Nat := none)
     (keepUntilEot : Bool := false)
-    (wasPaused : Bool := true) : Game :=
+    (wasPaused : Bool := true)
+    (untap : Bool := false) : Game :=
   g.finishActivateManaAbilityPicksWith trampolineDrain p id oname mana picks costIds tap sacrificeSelf
     activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders
     exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount
-    crewIds putSelfCounterOnSource? crewPower? keepUntilEot wasPaused
+    crewIds putSelfCounterOnSource? crewPower? keepUntilEot wasPaused untap
 
 def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     (mana : Array ManaType) (costIds : Array ObjectId := #[]) : Except String Game :=
@@ -267,9 +269,10 @@ def payCostPick (g : Game) (p : PlayerId) (abilityId sourceId : Option ObjectId)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
     (exileGraveyardSource : Bool := false)
-    (counterKinds : Array CounterKind := #[]) : Except String Game :=
+    (counterKinds : Array CounterKind := #[])
+    (untapSource : Bool := false) : Except String Game :=
   g.payCostPickWith trampolineDrain p abilityId sourceId pick ids
-    tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource counterKinds
+    tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource counterKinds untapSource
 
 def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (forObject : Option ObjectId) (sacrificeSource exileSource : Bool)
@@ -278,17 +281,19 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (removeIndestructible : Bool := false)
     (removePlusOnes : Option Nat := none)
     (loyaltyDelta : Option Int := none)
-    (putSelfCounter? : Option CounterKind := none) : Game :=
+    (putSelfCounter? : Option CounterKind := none)
+    (tapSourceAfterUntap : Bool := false) : Game :=
   g.finishActivationExtraCostsWith trampolineDrain p sourceId forObject sacrificeSource exileSource
-    stage sinceIdx removeIndestructible removePlusOnes loyaltyDelta putSelfCounter?
+    stage sinceIdx removeIndestructible removePlusOnes loyaltyDelta putSelfCounter? tapSourceAfterUntap
 
 def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (tapSource sacrificeSource : Bool) (payLife : Nat := 0)
     (discardSource : Bool := false)
     (ab : Option ActivatedAbility := none) (removePlusOnes : Nat := 0)
-    (forObject? : Option ObjectId := none) : Except String Game :=
+    (forObject? : Option ObjectId := none)
+    (untapSource : Bool := false) : Except String Game :=
   g.payActivationExtraCostsWith trampolineDrain p sourceId tapSource sacrificeSource
-    payLife discardSource ab removePlusOnes forObject?
+    payLife discardSource ab removePlusOnes forObject? untapSource
 
 def afterWardResolved (g : Game) : Game :=
   g.afterWardResolvedWith trampolineDrain

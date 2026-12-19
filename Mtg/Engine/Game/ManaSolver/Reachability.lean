@@ -147,7 +147,7 @@ private def manaAbilityAllowsZeroOutput (d : ManaAbilityDef) : Bool :=
 
 private def zeroOutputManaAbilityChangesState (o : GameObject) (d : ManaAbilityDef)
     (effCost : ManaCost) : Bool :=
-  d.tap || d.removesSource || d.payLife > 0 || d.damageYou > 0 ||
+  d.tap || d.untap || d.removesSource || d.payLife > 0 || d.damageYou > 0 ||
     d.modeChoices.any (fun m => (m.output?.isNone || m.output?.any (·.allows #[])) && m.damageYou > 0) ||
     d.removeStoryCounter || d.removeIndestructibleCounter || d.removeChargeCounter || d.putSelfCounterOnSource?.isSome ||
     !d.picks.isEmpty || d.crewPower?.isSome || d.exileManaSymbols?.isSome ||
@@ -235,6 +235,7 @@ private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option Prop
               (tapSource := d.tap)
               (sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf)
               (discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand)
+              (untapSource := d.untap)
           | _ => false) ||
         prop?.any (fun prop =>
           isCriticalPostManaSource g p prop propAllPicks propSacSrc propDiscSrc s)
@@ -269,6 +270,10 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
     match prop? with
     | none => #[]
     | some prop => g.proposedTapReservedIds prop sinceIdx
+  let propUntapReservedIds : Array ObjectId :=
+    match prop? with
+    | none => #[]
+    | some prop => g.proposedUntapReservedIds prop sinceIdx
   let propBfSacReservedIds : Array ObjectId :=
     match prop? with
     | none => #[]
@@ -349,7 +354,8 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (preTappedIds := propTapReservedIds ++ tappedIds)
                   (used := removedIds)
                   (sacReservedIds := propBfSacReservedIds)
-                  (excludeSelf := crewExcludesSelf ab.cost)).isSome
+                  (excludeSelf := crewExcludesSelf ab.cost)
+                  (untapSource := prop.untapSource && !prop.untapSourcePaid)).isSome
               | none =>
                 allPicks.isEmpty ||
                   g.costPicksPayable p (some sid) allPicks
@@ -360,6 +366,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                     (used := removedIds)
                     (preTappedIds := propTapReservedIds ++ tappedIds)
                     (sacReservedIds := propBfSacReservedIds)
+                    (untapSource := prop.untapSource && !prop.untapSourcePaid)
             else
               allPicks.isEmpty ||
                 g.costPicksPayable p (some sid) allPicks
@@ -370,6 +377,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (used := removedIds)
                   (preTappedIds := propTapReservedIds ++ tappedIds)
                   (sacReservedIds := propBfSacReservedIds)
+                  (untapSource := prop.untapSource && !prop.untapSourcePaid)
           srcZoneOk && zemoOk && crewOrPicksOk
         | _, _ =>
           let excludeId := prop.sourceId.getD prop.spellId
@@ -383,6 +391,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
     g.searchDisjointPicks p d.picks
       { sourceId := some o.id
         tapSource := d.tap
+        untapSource := d.untap
         sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf
         discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand
         exileGraveyardSource := d.exileSelfFromGraveyard
@@ -422,6 +431,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
       prop.cost.includesManaPayment &&
       (d.payLife == 0 || g.canPayLife p (prop.payLife + d.payLife)) &&
       (!d.tap || !propTapReservedIds.contains o.id) &&
+      (!d.untap || o.status.stun > 0 || !propUntapReservedIds.contains o.id) &&
       (!(d.sacrificeSelf || d.exileSelf) || !propBfSacReservedIds.contains o.id) &&
       (!(d.exileSelfFromHand || d.discardSelf || d.exileSelfFromGraveyard) ||
         !propRemoveReservedIds.contains o.id) &&
@@ -458,9 +468,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
     (!requireNonPlain || !g.isPlainTapManaAbilityDef p o d) &&
       g.manaAbilityDefUsable p o d &&
       hasProducibleChoice o d effCost &&
-      (!d.tap ||
-        (!o.status.tapped &&
-          !(g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)))) &&
+      g.manaAbilityTapUntapReady p o d &&
       respectsPropReservations o d &&
       canPayEffCost o d effCost
   match prop? with
@@ -499,6 +507,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
               | none, _ => true
           !d.removesSource &&
             !(d.tap && d2.tap) &&
+            !(d.untap && d2.untap && o.status.stun == 0) &&
             !(d.removeStoryCounter && d2.removeStoryCounter && o.status.story ≤ 1) &&
             !(d.removeIndestructibleCounter && d2.removeIndestructibleCounter && o.status.indestructibleCounters ≤ 1) &&
             turnLimitOk && lifetimeLimitOk
@@ -509,9 +518,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
             let eff2 := g.manaAbilityEffectiveCost p o2 d2
             if eff2.includesManaPayment && g.manaAbilityDefUsable p o2 d2 &&
                 hasProducibleChoice o2 d2 eff2 &&
-                (!d2.tap ||
-                  (!o2.status.tapped &&
-                    !(g.hasSummoningSickness o2 && !(g.isCreature o2 && g.activatesAsThoughHaste p)))) &&
+                g.manaAbilityTapUntapReady p o2 d2 &&
                 respectsPropReservations o2 d2 then
               acc.push (o2, d2, eff2)
             else acc) acc) #[]

@@ -505,6 +505,7 @@ namespace Game
   match kind with
   | .costPicks picks _ =>
     let tapSrc := g.proposedSpell.any (·.tapSource)
+    let untapSrc := g.proposedSpell.any (fun prop => prop.untapSource && !prop.untapSourcePaid)
     let sacSrc :=
       g.proposedSpell.any fun prop =>
         prop.sacrificeSource ||
@@ -522,7 +523,8 @@ namespace Game
       match g.firstPayableCostPickSlice? p (some sourceId) allPicks
           (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
           (discardOrExileHandSource := discSrc)
-          (exileGraveyardSource := exileGySrc) with
+          (exileGraveyardSource := exileGySrc)
+          (untapSource := untapSrc) with
       | some chosen => .choosePermanents chosen
       | none => .decline
   | .counterKinds _ _ tid kinds _ chosen =>
@@ -537,6 +539,7 @@ namespace Game
       | none => .decline
   | .crew _ n =>
     let tapSrc := g.proposedSpell.any (·.tapSource)
+    let untapSrc := g.proposedSpell.any (fun prop => prop.untapSource && !prop.untapSourcePaid)
     let sacSrc :=
       g.proposedSpell.any fun prop =>
         prop.sacrificeSource ||
@@ -561,7 +564,7 @@ namespace Game
     match g.firstPayableCrewSelection? p sourceId n allPicks
         (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
         (discardOrExileHandSource := discSrc) (orderedCands? := some cands)
-        (excludeSelf := exclSelf) with
+        (excludeSelf := exclSelf) (untapSource := untapSrc) with
     | some picked => .choosePermanents picked
     | none => .decline
   | .zemoBoastExile _ =>

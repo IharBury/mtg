@@ -89,7 +89,7 @@ def foldCounterCostTarget {α : Type} (f : AstFold α) (acc : α) : CounterCostT
   | .filter pred => f.expr.foldObjectPred acc pred
 
 def foldCostItemLeaf {α : Type} (f : AstFold α) (acc : α) : CostItem → α
-  | .tapObjects cnt flt | .reveal cnt flt =>
+  | .tapObjects cnt flt | .untapObjects cnt flt | .reveal cnt flt =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .payLife amt | .payGenericValue amt | .waterbend amt | .mill amt | .blight amt | .haveSourceDealDamage amt => f.expr.foldValueExpr acc amt
