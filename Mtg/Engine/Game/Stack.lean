@@ -72,6 +72,7 @@ inductive AlternativeCastChoice where
   | escape
   | costSpec
   | overload
+  | cleave
   | freeColorless
   | webSlinging
   | mayhem
@@ -340,6 +341,10 @@ structure ProposedSpell where
   overloadAnnounced : Bool := false
   /-- True when casting this spell for its Overload alternative cost (CR 702.96a). -/
   overloaded : Bool := false
+  /-- Cleave alternative cost has been announced (chosen or declined, CR 702.148a). -/
+  cleaveAnnounced : Bool := false
+  /-- True when casting this spell for its Cleave alternative cost (CR 702.148a). -/
+  cleaved : Bool := false
   /-- Whether CR 702.66a Delve graveyard exiling has been completed for this spell. -/
   delveDone : Bool := false
   /-- Number of cards exiled from graveyard via Delve (CR 702.66a). -/

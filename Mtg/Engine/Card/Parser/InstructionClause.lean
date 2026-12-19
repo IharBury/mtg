@@ -785,26 +785,29 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           | none => ok := false; break
         if ok && instrs.size >= 2 then
           return some (.forEach (.eachPlayer pf) v (flattenInstrSeq instrs), anyBind, curCtx)
-  -- Compound `"<A>, <B>, and <C>"`
+  -- Compound `"<A>, <B>, and <C>"` / `"<A>, <B>, then <C>"`
   if let some (headA, restBC) := sl0.splitFirstLow? ", " then
-    if (lower restBC).contains ", and " then
-      if let some (midB, tailC) := splitFirstUnquotedCI? restBC ", and " then
-        if let some (i1, b1, ctx1) := parseAtom ctx headA then
-          let addPlayerSubj (s : String) : String :=
-            let ml := lower s
-            if ml.startsWith "lose " || ml.startsWith "gain " || ml.startsWith "draw " then "you " ++ s
-            else if let some r := dropPrefixCI? s "untaps " then "untap " ++ r
-            else if let some r := dropPrefixCI? s "taps " then "tap " ++ r
-            else if let some r := dropPrefixCI? s "puts " then "put " ++ r
-            else if ml.startsWith "discards " || ml.startsWith "loses " || ml.startsWith "gains " ||
-                ml.startsWith "draws " || ml.startsWith "sacrifices " || ml.startsWith "mills " then
-              match ctx1.lastPlayer? with
-              | some _ => "that player " ++ s
-              | none => s
-            else s
-          if let some (i2, b2, ctx2) := parseSub ctx1 (addPlayerSubj midB) then
-            if let some (i3, b3, ctx3) := parseSub ctx2 (addPlayerSubj tailC) then
-              return some (flattenInstrSeq #[i1, i2, i3], b1 || b2 || b3, ctx3)
+    let splitBC? :=
+      if (lower restBC).contains ", and " then splitFirstUnquotedCI? restBC ", and "
+      else if (lower restBC).contains ", then " then splitFirstUnquotedCI? restBC ", then "
+      else none
+    if let some (midB, tailC) := splitBC? then
+      if let some (i1, b1, ctx1) := parseAtom ctx headA then
+        let addPlayerSubj (s : String) : String :=
+          let ml := lower s
+          if ml.startsWith "lose " || ml.startsWith "gain " || ml.startsWith "draw " then "you " ++ s
+          else if let some r := dropPrefixCI? s "untaps " then "untap " ++ r
+          else if let some r := dropPrefixCI? s "taps " then "tap " ++ r
+          else if let some r := dropPrefixCI? s "puts " then "put " ++ r
+          else if ml.startsWith "discards " || ml.startsWith "loses " || ml.startsWith "gains " ||
+              ml.startsWith "draws " || ml.startsWith "sacrifices " || ml.startsWith "mills " then
+            match ctx1.lastPlayer? with
+            | some _ => "that player " ++ s
+            | none => s
+          else s
+        if let some (i2, b2, ctx2) := parseSub ctx1 (addPlayerSubj midB) then
+          if let some (i3, b3, ctx3) := parseSub ctx2 (addPlayerSubj tailC) then
+            return some (flattenInstrSeq #[i1, i2, i3], b1 || b2 || b3, ctx3)
 
   -- Compound `"create <token> and put <counters> on it"` (binding the created token var so `"it"` targets the token)
   if let some (a, b) := sl0.splitFirstLow? " and put " then

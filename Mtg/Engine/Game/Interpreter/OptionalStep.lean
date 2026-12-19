@@ -600,8 +600,8 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
 
 @[noinline] private def optionalFallbackSkipMsg? (g : Game) (env : EvalEnv)
     (ctx : InterpCtx) (chooser : PlayerId) (onYes onNo : Instruction) : Option String :=
-  if onNo != .noop then none
-  else
+  match onNo with
+  | .noop =>
     match onYes with
     | .seq xs =>
       match xs.toList with
@@ -635,6 +635,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
         else none
       else none
     | _ => none
+  | _ => none
 
 @[noinline] private def optionalNoCostSkipSilent (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (noIsNoop : Bool) (onYes : Instruction) : Bool :=
@@ -723,7 +724,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
   if let some msg := optionalFallbackSkipMsg? g env ctx chooser onYes onNo then
     (g.logMsg msg, { ctx, queue, pc, stack })
   else
-    let noIsNoop := onNo == .noop
+    let noIsNoop := match onNo with | .noop => true | _ => false
     if optionalNoCostSkipSilent g env ctx noIsNoop onYes then
       (g, { ctx, queue, pc, stack })
     else
@@ -916,7 +917,7 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       "You may exile the top card of your library" onYes onNo
       none 1 .accept { declineLog? := some s!"{g.playerName chooser} doesn't exile the top card" }
   else
-    let noIsNoop := onNo == .noop
+    let noIsNoop := match onNo with | .noop => true | _ => false
     match onYes with
     | .player (.drawCards .you (.const 1)) =>
       if isOptionalPalantirMill onNo then
@@ -989,10 +990,11 @@ def stepInterpOptional (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
   let env := interpEnv g ctx
   match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
   | none =>
-    if onNo != .noop then
+    match onNo with
+    | .noop => (g, { ctx, queue, pc, stack })
+    | _ =>
       let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
       (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
-    else (g, { ctx, queue, pc, stack })
   | some chooser =>
     match cost? with
     | some cost =>
@@ -1146,6 +1148,62 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
         g := g1; queue := q1; pc := pc1; stack := st1
     | none => pure ()
   return (g, { ctx, queue, pc, stack })
+
+/-- Executing `stepInterpOptional` with no optional cost (`cost? = none`, `onNo = .noop`,
+`maxTimes = 1`) for a plain `.moveZone (.target slot) (.hand .owner) .returnToHand {}` body
+when `whoExpr` evaluates to a live `chooser` opens a `Pending.resolutionChoice chooser (.chooseBool ...)`
+prompt with `cost? = none`, `maxTimes = 1`, `defaultAns = .acceptForAgentUnlessBad`,
+`kind = .interp`, and `sourceId = ctx.sourceId`, and pushes
+`.onBoolChoice (.moveZone (.target slot) (.hand .owner) .returnToHand {}) .noop none 1 none`
+onto the continuation stack. -/
+theorem stepInterpOptional_noCost_target_returnToHand_live (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (whoExpr : PlayerExpr) (chooser : PlayerId) (slot : Nat)
+    (hfind : (EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr).find? g.stillInGame = some chooser) :
+    let onYes : Instruction := .moveZone (.target slot) (.hand .owner) .returnToHand {}
+    let (g1, st1) := stepInterpOptional g ctx queue pc stack whoExpr none onYes .noop 1
+    let baseStack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    st1 = { ctx, queue := #[], pc := 0, stack := baseStack.push (.onBoolChoice onYes .noop none 1 none) } ∧
+    (∃ guard, g1.pending = .resolutionChoice chooser
+      (.chooseBool "may choose whether to resolve the optional effect (accept), or decline"
+        none 1 .acceptForAgentUnlessBad .interp ctx.sourceId guard)) := by
+  unfold stepInterpOptional
+  dsimp only
+  rw [hfind]
+  dsimp only
+  unfold stepInterpOptionalNoCost matchOptionalTopOrBot matchOptionalHandPut?
+    isOptionalHeroTopExile stepInterpOptionalNoCostFallback
+    optionalFallbackSkipMsg? optionalNoCostSkipSilent
+    optionalNoCostDefaultAndGuard optionalNoCostEffectAndLog openOptionalBoolPrompt
+  have hhp : (if (chooser != ctx.controller) = true then none else none :
+      Option (Option (VarId × Instruction) × ObjectPred × MoveMods)) = none := by
+    split <;> rfl
+  simp only [hhp, Bool.false_eq_true, Bool.not_true, Bool.and_false, Bool.false_or,
+    Option.isSome_none, ↓reduceIte]
+  refine ⟨trivial, ?_⟩
+  refine ⟨if g.resolvingAbilityObject?.any (fun o => o.triggeredAbility.any (·.optionalOnceEachTurn)) &&
+      (none : Option ObjectId).isNone then { optionalOnceSource? := ctx.sourceId } else {}, ?_⟩
+  have hlog : ∀ (g0 : Game) (msg : String), (g0.logMsg msg).pending = g0.pending := by
+    intro g0 msg
+    unfold Game.logMsg Game.change applyEngineEvent GameEvent.change
+      applyChange applyEngineChange Game.pushEvent
+    dsimp only
+    split <;> rfl
+  have hset : ∀ (g0 : Game) (p : Pending), (g0.change (.pending p)).pending = p := by
+    intro g0 p
+    unfold Game.change applyEngineEvent GameEvent.change
+      applyChange applyEngineChange
+    rfl
+  have hbr : ∀ (g0 : Game) (p : PlayerId) (ch : ResolutionChoice) (msg : String),
+      (g0.beginResolutionChoice p ch msg).pending = .resolutionChoice p ch := by
+    intro g0 p ch msg
+    unfold beginResolutionChoice
+    dsimp only
+    split
+    · split <;> exact hset _ _
+    · rw [hlog]
+      split <;> exact hset _ _
+  exact hbr _ _ _ _
 
 end Game
 end Mtg.Engine

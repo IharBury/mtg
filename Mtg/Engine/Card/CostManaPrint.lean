@@ -779,6 +779,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .evoke cost => formatCostKeyword "evoke" cost
     | .escape cost => s!"escape—{cost.toNotation}."
     | .overload cost => formatCostKeyword "overload" cost
+    | .cleave cost => formatCostKeyword "cleave" cost
     | .webSlinging cost => formatCostKeyword "web-slinging" cost
     | .mayhem cost =>
       if cost.isEmpty then "mayhem" else formatCostKeyword "mayhem" cost

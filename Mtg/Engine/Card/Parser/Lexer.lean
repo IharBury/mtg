@@ -236,7 +236,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "ward" || low == "flashback" || low == "harmonize" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
     low == "morph" || low == "megamorph" || low == "disguise" || low == "sneak" || low == "beam me up" ||
-    low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||
+    low == "evoke" || low == "escape" || low == "overload" || low == "cleave" || low == "web-slinging" || low == "enweb" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
     low == "entwine" || low == "buyback" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "eternalize" || low == "embalm" || low == "bestow" ||
     low == "partner" || low == "outlast" || low == "warp" ||

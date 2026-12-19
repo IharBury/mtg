@@ -5193,12 +5193,104 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
 
   return none
 
+@[noinline] private def tryParseOtpMultiSentenceIdiom? (sents : Array String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let sLow := sl.low
+
+  -- 1. `Back for More`: `"Return target creature card from your graveyard to the battlefield. When you do, it fights up to one target creature you don't control."`
+  if sLow == "return target creature card from your graveyard to the battlefield" ||
+      sLow == "return target creature card in your graveyard to the battlefield" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "when you do, it fights up to one target creature you don't control" then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object (.graveyardOf .you) (.all #[.hasType .creature, .isKind .card])
+        }
+        let (vRet, ctx2) := ctx1.allocVar
+        let reflEff : Effect := {
+          targets := { slots := #[{
+            domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+            count := .upTo 1
+          }] }
+          body := .damage (.fight (.stepObjects vRet) (.target 0) false)
+        }
+        let body : Instruction := .bind vRet
+          (.moveZone (.target slotIdx) (.battlefield .controller) .put {})
+          (.ifCond (.stepSucceeded vRet) (mkReflexiveWhenYouDo reflEff) .noop)
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 2. `Indomitable Creativity`: `"Destroy X target artifacts and/or creatures. For each permanent destroyed this way, its controller reveals cards from the top of their library until an artifact or creature card is revealed and exiles that card. Those players put the exiled cards onto the battlefield, then shuffle."`
+  if sLow == "destroy x target artifacts and/or creatures" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "for each permanent destroyed this way, its controller reveals cards from the top of their library until an artifact or creature card is revealed and exiles that card" &&
+          s2 == "those players put the exiled cards onto the battlefield, then shuffle" then
+        let artOrCre : ObjectPred := .any #[.hasType .artifact, .hasType .creature]
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield artOrCre
+          count := .exactX
+        }
+        let (vDest, ctx2) := ctx1.allocVar
+        let (vEx, ctx3) := ctx2.allocVar
+        let (vP1, ctx4) := ctx3.allocLoopVar
+        let (vP2, ctx5) := ctx4.allocLoopVar
+        let cntFor (vp : VarId) : ValueExpr :=
+          .aggregate .count .one (.filter (.stepObjects vDest) (.controlledBy (.ofExpr (.stepPlayers vp))))
+        let revealLoop : Instruction := .forEach (.eachPlayer .any false) vP1
+          (.ifCond (.cmp .gt (cntFor vP1) (.const 0))
+            (.player (.inspectLibrary {
+              source := .revealUntil (.stepPlayers vP1) artOrCre (cntFor vP1) false
+              action := .moveAll .exile {}
+              rest := .leaveInPlace
+            }))
+            .noop)
+        let putExiled : Instruction :=
+          .moveZone (.inZones .exile (.sameAs (.stepVar vEx))) (.battlefield .owner) .put {}
+        let shuffleLoop : Instruction := .forEach (.eachPlayer .any false) vP2
+          (.ifCond (.cmp .gt (cntFor vP2) (.const 0))
+            (.player (.shuffle (.stepPlayers vP2)))
+            .noop)
+        let body : Instruction := .bind vDest
+          (.moveZone (.target slotIdx) .graveyard .destroy {})
+          (.bind vEx revealLoop (.seq #[putExiled, shuffleLoop]))
+        return some { ctx := ctx5, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 3. `Surgical Extraction`: `"Choose target card in a graveyard other than a basic land card. Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them. Then that player shuffles."`
+  if sLow == "choose target card in a graveyard other than a basic land card" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them" &&
+          (s2 == "then that player shuffles" || s2 == "then that player shuffles their library") then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object { zones := #[.graveyard], owner := .any }
+            (.all #[.isKind .card, .not (.all #[.hasSupertype .basic, .hasType .land])])
+        }
+        let body : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.ownerOf (.target slotIdx)) }
+          filter := .shares .name (.target slotIdx)
+          count := .anyNumber
+          reveal := false
+          dest := .exile
+          mods := {}
+          shuffle := true
+        })
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseOtpMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseOtjMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseBlbMultiSentenceIdiom? qp opts sents sent sl st then return some r
   if let some r := tryParseDscMultiSentenceIdiom? sents sent sl st then return some r

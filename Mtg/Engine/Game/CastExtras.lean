@@ -269,6 +269,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals #[.altCostAnnounced true]
   | .overload =>
     return g.changeProposals #[.overloadAnnounced true, .overloaded false]
+  | .cleave =>
+    return g.changeProposals #[.cleaveAnnounced true, .cleaved false]
   | .freeColorless =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
@@ -995,6 +997,37 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       .altCostSpec (some cs), .cost cost, .payLife newPayLife,
       .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
+@[noinline] private def applyCleaveToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let some cs := spellCleaveCost? kwFace
+    | throw "That spell has no cleave cost"
+  let altFace : CardDef := { rawFace with manaCost := cs.mana }
+  let some altPerm := g.proposalAltCleanPerm? prop altFace
+    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its cleave cost"
+      return g
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.cleave]))
+  let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+  let newPayLife := cs.payLife + entLife + escLife + bbLife
+  let prop' : ProposedSpell :=
+    { prop with
+      chosenAltCast := some .cleave
+      cleaveAnnounced := true
+      cleaved := true
+      altCostSpec? := some cs
+      payLife := newPayLife
+      entwinePayLife := entLife
+      escalatePayLife := escLife
+      buybackPayLife := bbLife
+      waterbendGenericCap := baseWbCap
+      alternativeCost := true
+      origPerm := altPerm }
+  let (_, cost) := prop'.effectiveFaceAndCost g spell'
+  return g.changeProposals
+    (#[.chosenAltCast (some .cleave), .cleaveAnnounced true, .cleaved true,
+      .altCostSpec (some cs), .cost cost, .payLife newPayLife,
+      .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
+
 @[noinline] private def applyFreeColorlessToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
   let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
@@ -1121,6 +1154,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .evoke => applyEvokeToProposed g prop spell rawFace kwFace
   | .escape => applyEscapeToProposed g prop spell rawFace
   | .overload => applyOverloadToProposed g prop spell rawFace kwFace
+  | .cleave => applyCleaveToProposed g prop spell rawFace kwFace
   | .freeColorless => applyFreeColorlessToProposed g prop spell rawFace
   | .webSlinging => applyWebSlingingToProposed g prop spell rawFace kwFace
   | .mayhem => applyMayhemToProposed g prop spell rawFace

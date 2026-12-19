@@ -52,6 +52,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .escape, true => s!"{g.playerName p} casts the spell for its escape cost"
        | .costSpec, true => s!"{g.playerName p} pays the spell's alternative cost"
        | .overload, true => s!"{g.playerName p} casts the spell for its overload cost"
+       | .cleave, true => s!"{g.playerName p} casts the spell for its cleave cost"
        | .freeColorless, true => s!"{g.playerName p} casts the colorless spell for \{0}"
        | .webSlinging, true => s!"{g.playerName p} casts the spell for its web-slinging cost"
        | .mayhem, true => s!"{g.playerName p} casts the spell for its mayhem cost"

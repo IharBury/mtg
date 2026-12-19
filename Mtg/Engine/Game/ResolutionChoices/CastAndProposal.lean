@@ -93,7 +93,8 @@ namespace Game
       !rawFace.allowsZeroTargets then
     throw s!"{rawFace.name} has no mode with a legal target"
   if !rawFace.isModal && (rawFace.requiresTarget || rawFace.isAura) &&
-      !g.castFaceHasLegalTarget p rawFace tcs (some o.id) (allowOverload := !forcedPerm) &&
+      !g.castFaceHasLegalTarget p rawFace tcs (some o.id)
+        (allowOverload := !forcedPerm) (allowCleave := !forcedPerm) &&
       !rawFace.allowsZeroTargets then
     throw s!"{rawFace.name} has no legal target"
   if let some err := g.mandatorySacrificeError? p o.id rawFace then
@@ -445,7 +446,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     return if g'.pending == .none then g'.finishResolutionChoice else g'
 
 @[noinline] private def canDefaultCastFaceTargets (g : Game) (p : PlayerId)
-    (o : GameObject) (face : CardDef) : Bool :=
+    (o : GameObject) (face : CardDef) (allowCleanAlt : Bool := true) : Bool :=
   let tcs := g.evalLayer3 o
   !g.isLand o && !g.spellNameForbidden face.name &&
     (g.spellCastRuleForbiddenError? p o face).isNone &&
@@ -458,7 +459,8 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         g.modeIsChoosable p m (some o.id)) ||
         face.allowsZeroTargets
     else if face.requiresTarget || face.isAura then
-      g.castFaceHasLegalTarget p face tcs (some o.id) || face.allowsZeroTargets
+      g.castFaceHasLegalTarget p face tcs (some o.id)
+        (allowOverload := allowCleanAlt) (allowCleave := allowCleanAlt) || face.allowsZeroTargets
     else true
 
 @[noinline] private def canDefaultCastAltFace (g : Game) (p : PlayerId)
@@ -497,7 +499,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     !forcedPerm &&
       match kwFace.impending with
       | some (_, alt) =>
-        mvOk && canDefaultCastFaceTargets g p o rawFace &&
+        mvOk && canDefaultCastFaceTargets g p o rawFace (allowCleanAlt := false) &&
           (let impFace := { rawFace with manaCost := alt }
            let impPerm : Option PlayPermission :=
              some ((g.paidResolutionOrigPerm? p o (face? := some impFace))
@@ -565,7 +567,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     | .multiFreeCopies budget _ => g.objectManaValue o ≤ budget
     | _ => spec.maxManaValue?.all fun mx => Int.ofNat (g.actualCastManaValue o rawFace) ≤ mx
   let frontOk :=
-    !payLifeOnlyUnpayable && mvOk && canDefaultCastFaceTargets g p o rawFace &&
+    !payLifeOnlyUnpayable && mvOk && canDefaultCastFaceTargets g p o rawFace (allowCleanAlt := !forcedPerm) &&
       (!origPerm.any (·.payLifeEqualManaValue) || g.canPayLife p (g.objectManaValue o)) &&
       g.canPaySpellCostFromSources p o
         (g.playManaCost { o with controller := some p } rawFace

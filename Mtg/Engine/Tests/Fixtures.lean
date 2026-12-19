@@ -34,6 +34,7 @@ import Mtg.Engine.Tests.AssassinsCreed
 import Mtg.Engine.Tests.ModernHorizons3Commander
 import Mtg.Engine.Tests.ModernHorizons3
 import Mtg.Engine.Tests.OutlawsOfThunderJunction
+import Mtg.Engine.Tests.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

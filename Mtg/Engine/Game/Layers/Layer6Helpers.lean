@@ -503,7 +503,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple (.mechanic .undaunted) | .simple (.mechanic .spree) | .simple (.mechanic .tiered)
     | .affinity _ | .kicker _ | .multikicker _ | .buyback _
     | .entwine _ | .escalate _ | .replicate _ | .counted .casualty _ | .squad _ | .offspring _ | .teamwork _
-    | .assist | .gift _ | .overload _ | .evoke _ | .impending _ _ | .bestow _
+    | .assist | .gift _ | .overload _ | .cleave _ | .evoke _ | .impending _ _ | .bestow _
     | .warp _ | .blitz _ | .dash _ | .spectacle _ | .freerunning _ | .surge _ | .prowl _ | .emerge _ _
     | .sneak _ | .webSlinging _ | .morph _ | .megamorph _ | .disguise _ => isCastableZoneKind zk
     | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond

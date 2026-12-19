@@ -131,6 +131,8 @@ import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesShroudLayer6
 import Mtg.Engine.Proofs.RulesShroud
 import Mtg.Engine.Proofs.RulesSkulk
+import Mtg.Engine.Proofs.RulesSoulshiftLayer6
+import Mtg.Engine.Proofs.RulesSoulshift
 import Mtg.Engine.Proofs.RulesSplitSecondLayer6
 import Mtg.Engine.Proofs.RulesSplitSecond
 import Mtg.Engine.Proofs.RulesSurge

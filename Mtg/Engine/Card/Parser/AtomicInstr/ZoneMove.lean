@@ -1218,6 +1218,15 @@ private def extractLibDest (restOwn : String) : Option String :=
         | _ =>
           let pool := ObjectExpr.inZones (.handOf who) .anyObject
           return some (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, { ctx1 with lastPlayer? := some who })
+      if stl == "their graveyard into their library" || stl == "his or her graveyard into his or her library" then
+        match who with
+        | .matching rel pred =>
+          let (v, ctx2) := ctx1.allocLoopVar
+          let pool := ObjectExpr.inZones (.graveyardOf (.stepPlayers v)) .anyObject
+          return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary {}), true, { ctx2 with lastPlayer? := some who })
+        | _ =>
+          let pool := ObjectExpr.inZones (.graveyardOf who) .anyObject
+          return some (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, { ctx1 with lastPlayer? := some who })
       if stl == "their hand and graveyard into their library" || stl == "their graveyard and hand into their library" then
         match who with
         | .matching rel pred =>

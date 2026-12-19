@@ -188,7 +188,8 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
           !bc.allowsZeroTargets then
         some s!"{g.name o} has no legal target and can't be cast"
       else if !g.isAura o && !bc.isModal && bc.requiresTarget &&
-          !bc.allowsZeroTargets && !g.castFaceHasLegalTarget p bc tcs (some o.id) then
+          !bc.allowsZeroTargets &&
+          !g.castFaceHasLegalTarget p bc tcs (some o.id) (allowOverload := false) (allowCleave := false) then
         some s!"{g.name o} has no legal target and can't be cast"
       -- CR 601.2b / 601.2h: a mandatory sacrifice additional cost must be payable.
       else g.mandatorySacrificeError? p o.id bc (g.name o)

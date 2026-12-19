@@ -1086,6 +1086,7 @@ inductive ParamKeywordTag where
   | reconfigure
   | prototype
   | plot
+  | cleave
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1166,6 +1167,7 @@ def oracleName : ParamKeywordTag → String
   | .reconfigure => "reconfigure"
   | .prototype => "prototype"
   | .plot => "plot"
+  | .cleave => "cleave"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1244,6 +1246,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "reconfigure" => some .reconfigure
   | "prototype" => some .prototype
   | "plot" => some .plot
+  | "cleave" => some .cleave
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

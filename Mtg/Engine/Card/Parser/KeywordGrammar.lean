@@ -260,6 +260,7 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       ("evoke", KeywordAbility.evoke),
       ("escape", KeywordAbility.escape),
       ("overload", KeywordAbility.overload),
+      ("cleave", KeywordAbility.cleave),
       ("web-slinging", KeywordAbility.webSlinging),
       ("enweb", KeywordAbility.webSlinging),
       ("mayhem", KeywordAbility.mayhem),
