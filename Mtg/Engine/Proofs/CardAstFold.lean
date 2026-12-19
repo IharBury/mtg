@@ -358,8 +358,11 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | blocks subj | becomesBlocked subj _ | connives subj | evolves subj | trains subj
   | attacksWithGreaterPower subj | exerts subj
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj _
-  | lastCounterRemoved _ subj | transformsInto subj _ =>
+  | lastCounterRemoved _ subj =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
+  | transformsInto subj _ intoPred? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ intoPred?)
   | turnedFaceUp subj actor? =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ actor?)
@@ -1160,6 +1163,8 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ cond?)
   | entersUntapped sc | entersTappedAndAttacking sc | saveFromDestroyRemoveCounters sc _ =>
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | entersBackFaceUp subj =>
+    exact foldStaticSubject_rel h acc subj
   | entersWithCounters subj _ cnt _ =>
     exact step_if h.expr.trans (foldStaticSubject_rel h acc subj) (ExprFold.foldValueExpr_rel h.expr _ cnt)
   | multiplyTokens w _ _ | extraDraw w _ _ _ _ | unspentManaBecomesColorless w _

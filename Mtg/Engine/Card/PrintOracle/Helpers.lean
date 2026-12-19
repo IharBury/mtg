@@ -578,17 +578,21 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
               | none => s!"{printVal ctx v} {k.oracleName} counters"
             s!". If it entered under your control, put {kS} on {ctx.selfRef}"
           | none => ""
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{ctrS} at the beginning of the next end step{tifS}{ctrlS}"
+        let xformS := if mods.enterTransformed then " transformed" else ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS}{ctrS} at the beginning of the next end step{tifS}{ctrlS}"
       | .atNextEndStepUnlessPays cs tap u =>
         s!". At the beginning of the next end step, you may pay {cs.toNotation}. If you don't, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
       | .returnThenExileAtEndStep tap u =>
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}, then exile it at the beginning of the next end step"
+        let xformS := if mods.enterTransformed then " transformed" else ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS}, then exile it at the beginning of the next end step"
       | .returnIfThenExileAtEndStep cond tap u =>
-        s!". If it is {toOracleStr cond { ctx with capitalize := false }}, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}, then exile it at the beginning of the next end step"
+        let xformS := if mods.enterTransformed then " transformed" else ""
+        s!". If it is {toOracleStr cond { ctx with capitalize := false }}, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS}, then exile it at the beginning of the next end step"
       | .atOwnersNextDeclareAttackers tap atk unb =>
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
+        let xformS := if mods.enterTransformed then " transformed" else ""
         let unbS := if unb then ". It can't be blocked this combat" else ""
-        s!". Return it to the battlefield under its owner's control{tapAtk} at the beginning of that player's next declare attackers step{unbS}"
+        s!". Return it to the battlefield under its owner's control{tapAtk}{xformS} at the beginning of that player's next declare attackers step{unbS}"
       | .toZoneAtStep st dest =>
         let stS := match st with
           | .endOfCombat => "at end of combat"

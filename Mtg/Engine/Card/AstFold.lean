@@ -288,12 +288,15 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.expr.foldPlayerFilter acc who
     f.foldOption f.expr.foldPlayerFilter acc fromCtrl?
   | .becomesTapped subj _ _ _ | .becomesUntapped subj | .phasesOut subj
-  | .blocks subj | .becomesBlocked subj _ | .exerts subj | .transformsInto subj _
+  | .blocks subj | .becomesBlocked subj _ | .exerts subj
   | .connives subj | .evolves subj | .trains subj | .attacksWithGreaterPower subj
   | .becomesDesignation subj _ _ | .becomesPlotted subj
   | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj _
   | .lastCounterRemoved _ subj =>
     f.expr.foldObjectPred acc subj
+  | .transformsInto subj _ intoPred? =>
+    let acc := f.expr.foldObjectPred acc subj
+    f.foldOption f.expr.foldObjectPred acc intoPred?
   | .turnedFaceUp subj actor? =>
     let acc := f.expr.foldObjectPred acc subj
     f.foldOption f.expr.foldPlayerFilter acc actor?
@@ -1038,6 +1041,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     f.foldOption f.expr.foldCondition acc c?
   | .entersUntapped sc | .entersTappedAndAttacking sc
   | .saveFromDestroyRemoveCounters sc _ | .entersRemovingAllCounters sc _ _ => f.expr.foldObjectFilter acc sc
+  | .entersBackFaceUp subj => f.foldStaticSubject acc subj
   | .entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
     let acc := f.expr.foldZoneSetSpec acc zs
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc pred

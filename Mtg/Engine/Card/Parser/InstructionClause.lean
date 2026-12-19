@@ -390,7 +390,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if isImmFlickerRhs then
         let tap := rl0.contains " tapped"
         let atk := rl0.contains "attacking"
-        let xform := rl0.contains "transformed"
+        let xform := rl0.contains "transformed" || rl0.contains "converted"
         let retOwner : DestOwnerSpec :=
           if rl0.contains "under your control" then .controller
           else if rl0.contains "under an opponent's control" || rl0.contains "under an opponent of your choice's control" then

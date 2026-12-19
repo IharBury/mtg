@@ -606,6 +606,7 @@ inductive ReplCommClass where
   | replaceTokensWithSet (isClueFoodTreasure : Bool)
   | unleashChoice
   | amplifyChoice
+  | entersBackFaceUp
   | other
 
 def classifyReplKind : ReplacementKind → ReplCommClass
@@ -641,6 +642,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
     .replaceTokensWithSet isCft
   | .unleashPlusOneCounter .. | .unleashDecline .. => .unleashChoice
   | .amplifyReveal .. | .amplifyDone .. => .amplifyChoice
+  | .entersBackFaceUp _ => .entersBackFaceUp
   | _ => .other
 
 def replClassCommutes : ReplCommClass → ReplCommClass → Bool
@@ -690,6 +692,7 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .replaceTokensWithSet a, .replaceTokensWithSet b => a && b
   | .replaceTokensWithSet _, .multiplyTokenCreation
   | .multiplyTokenCreation, .replaceTokensWithSet _ => true
+  | .entersBackFaceUp, .entersBackFaceUp => true
   | _, _ => false
 
 /-- Whether two replacement/prevention effects in the same CR 616.1a–e tier

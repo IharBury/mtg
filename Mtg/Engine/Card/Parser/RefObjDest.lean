@@ -114,12 +114,17 @@ private inductive DestModPeelResult where
       return some (b, { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }, ctx1)
   if let some b := (sl.dropSuffixLow? " tapped and attacking").orElse (fun _ => sl.dropSuffixLow? ", tapped and attacking") then
     return some (b, { mods with tapped := true, attacking := true }, ctx)
+  else if let some b := (sl.dropSuffixLow? " tapped and transformed").orElse
+      (fun _ => (sl.dropSuffixLow? ", tapped and transformed").orElse
+      (fun _ => (sl.dropSuffixLow? " tapped and converted").orElse
+      (fun _ => sl.dropSuffixLow? ", tapped and converted"))) then
+    return some (b, { mods with tapped := true, enterTransformed := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
     return some (b, { mods with tapped := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " and attacking").orElse
       (fun _ => (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking")) then
     return some (b, { mods with attacking := true }, ctx)
-  else if let some b := sl.dropSuffixLow? " transformed" then
+  else if let some b := (sl.dropSuffixLow? " transformed").orElse (fun _ => sl.dropSuffixLow? " converted") then
     return some (b, { mods with enterTransformed := true }, ctx)
   else if let some b := sl.dropSuffixLow? " face up or face down" then
     return some (b, { mods with mayEnterFaceDown := true }, ctx)
@@ -134,8 +139,34 @@ private inductive DestModPeelResult where
   else
     return none
 
+private def battlefieldUnderPrefixes : Array (String × Bool × Bool × Bool × Bool) := #[
+  ("onto the battlefield tapped and transformed under ", true, false, true, false),
+  ("to the battlefield tapped and transformed under ", true, false, true, false),
+  ("onto the battlefield tapped and converted under ", true, false, true, false),
+  ("to the battlefield tapped and converted under ", true, false, true, false),
+  ("onto the battlefield transformed under ", false, false, true, false),
+  ("to the battlefield transformed under ", false, false, true, false),
+  ("onto the battlefield converted under ", false, false, true, false),
+  ("to the battlefield converted under ", false, false, true, false),
+  ("onto the battlefield face down under ", false, false, false, true),
+  ("to the battlefield face down under ", false, false, false, true),
+  ("onto the battlefield tapped and attacking under ", true, true, false, false),
+  ("to the battlefield tapped and attacking under ", true, true, false, false),
+  ("onto the battlefield tapped under ", true, false, false, false),
+  ("to the battlefield tapped under ", true, false, false, false),
+  ("onto the battlefield under ", false, false, false, false),
+  ("to the battlefield under ", false, false, false, false)
+]
+
+@[noinline] private def matchBattlefieldUnderPrefix? (sl : LowerSlice) :
+    Option (String × Bool × Bool × Bool × Bool) := Id.run do
+  for (pfx, midTap, midAtk, midXform, midFD) in battlefieldUnderPrefixes do
+    if let some rest := sl.dropPrefixLow? pfx then
+      return some (rest, midTap, midAtk, midXform, midFD)
+  return none
+
 /-- Parse a destination-zone phrase and trailing entry/move modifiers
-(`"onto the battlefield [under your/its owner's/its controller's control] [tapped] [and attacking] [transformed] [with N <k> counter(s) on it] [with haste] [with no abilities] [as <type> in addition to its other types] [as a Food token]"`,
+(`"onto the battlefield [under your/its owner's/its controller's control] [tapped] [and attacking] [transformed/converted] [with N <k> counter(s) on it] [with haste] [with no abilities] [as <type> in addition to its other types] [as a Food token]"`,
 `"into your hand"`, `"to its owner's hand"`, `"into exile [linked to this permanent]"`,
 `"on top of your library"`, `"on the bottom of its owner's library [in a random order]"`, etc.). -/
 def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
@@ -164,20 +195,10 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
 
   let sl := LowerSlice.of s
   let low := sl.low
-  -- Battlefield (also handling `"to/onto the battlefield tapped [and attacking] under ... control"`)
+  -- Battlefield (also handling `"to/onto the battlefield tapped [and attacking] [transformed/converted] under ... control"`)
   if low == "onto the battlefield" || low == "to the battlefield" then
     return some (.battlefield .controller, mods, ctx')
-  if let some (ctrlRest, midTap, midAtk, midXform, midFD) :=
-      ((sl.dropPrefixLow? "onto the battlefield transformed under ").map (·, false, false, true, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield transformed under ").map (·, false, false, true, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield face down under ").map (·, false, false, false, true)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield face down under ").map (·, false, false, false, true)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield tapped and attacking under ").map (·, true, true, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield tapped and attacking under ").map (·, true, true, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield tapped under ").map (·, true, false, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield tapped under ").map (·, true, false, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield under ").map (·, false, false, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield under ").map (·, false, false, false, false)) then
+  if let some (ctrlRest, midTap, midAtk, midXform, midFD) := matchBattlefieldUnderPrefix? sl then
     mods := { mods with tapped := mods.tapped || midTap, attacking := mods.attacking || midAtk, enterTransformed := mods.enterTransformed || midXform, enterFaceDown := mods.enterFaceDown || midFD }
     let ctrlCore := (dropSuffixCI? ctrlRest " control").getD ctrlRest
     let cl := lower ctrlCore

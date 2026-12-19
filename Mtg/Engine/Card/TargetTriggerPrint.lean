@@ -768,10 +768,13 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     else s!"{subjPhrase ctx a} becomes blocked by {englishNumber minB} or more creatures"
   | .becomesBlockedBy a b => s!"{subjPhrase ctx a} becomes blocked by {subjPhrase ctx b}"
   | .exerts s => s!"you exert {subjPhrase ctx s}"
-  | .transformsInto s fn? =>
-    match fn? with
-    | some fn => s!"{subjPhrase ctx s} transforms into {fn}"
-    | none => s!"{subjPhrase ctx s} transforms"
+  | .transformsInto s fn? intoPred? =>
+    match fn?, intoPred? with
+    | some fn, _ => s!"{subjPhrase ctx s} transforms into {fn}"
+    | none, some p =>
+      let pS := ToOracle.toOracle { ctx with plural := false, capitalize := false } p
+      s!"{subjPhrase ctx s} transforms into {indefinite pS} {pS}"
+    | none, none => s!"{subjPhrase ctx s} transforms"
   | .turnedFaceUp s (some who) =>
     s!"{playerClause ctx who} {pluralVerb who "turns" "turn"} {subjPhrase ctx s} face up"
   | .turnedFaceUp s none => s!"{subjPhrase ctx s} is turned face up"
@@ -1316,8 +1319,12 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       .attacks (.all #[.sameAs .this, .hasDesignation .saddled]) .any false 1 none false none false =>
       s!"{ctx.selfRef} enters and whenever it attacks while saddled"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
-      .transformsInto (.sameAs .this) (some fn) =>
+      .transformsInto (.sameAs .this) (some fn) none =>
       s!"{ctx.selfRef} enters or transforms into {fn}"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .transformsInto (.sameAs .this) none (some p) =>
+      let pS := ToOracle.toOracle { ctx with plural := false, capitalize := false } p
+      s!"{ctx.selfRef} enters or transforms into {indefinite pS} {pS}"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .turnedFaceUp (.sameAs .this) none =>
       s!"{ctx.selfRef} enters or is turned face up"

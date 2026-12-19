@@ -140,6 +140,13 @@ namespace PrintOracle
           fin s!"{s1} and {s2} your opponents control enter tapped{condS}"
         | _, _ => fin s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped{condS}"
     else s!"{subjStr s} enters tapped{condS}"
+  | .entersBackFaceUp s =>
+    if isStatic then
+      match s with
+      | .self => fin "this permanent enters transformed"
+      | .matching sc =>
+        fin s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter transformed"
+    else s!"{subjStr s} enters transformed"
   | .entersTappedUnlessPay cs cond? =>
     let orCondS := match cond? with
       | some c =>
@@ -818,7 +825,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat := #[])
     (isStatic : Bool := false) : String :=
   match spec with
-  | .entersTapped .. | .entersTappedUnlessPay .. | .entersUntapped ..
+  | .entersTapped .. | .entersTappedUnlessPay .. | .entersUntapped .. | .entersBackFaceUp ..
   | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithDesignation ..
   | .entersWithKeywords .. | .asEntersChoosePtAndKeyword ..
   | .asEntersChoose .. | .asTransformsChoose .. | .asTransformsCreateEmblem ..
@@ -2548,6 +2555,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     else if spec.oneShot && spec.pattern == .or .stepYourFirstMain (.stepBegins .postcombatMain (.player .you)) then
       let thisTurnS := if spec.duration == .untilEndOfTurn then " this turn" else ""
       s!"at the beginning of your next main phase{thisTurnS}{interS}, {effS}"
+    else if spec.oneShot && spec.pattern == .stepBegins .endOfCombat (.player .any) &&
+        interS.isEmpty && (match spec.effect.body with | .permanent (.transform _) => true | _ => false) then
+      s!"{effS} at end of combat"
     else if spec.oneShot && spec.duration == .untilEndOfTurn then
       s!"when {clauseS} this turn{interS}, {effS}"
     else if spec.duration == .untilEndOfTurn then

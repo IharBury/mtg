@@ -29,8 +29,11 @@ structure EtbReplacementResult where
   stayInOriginNoAuraHost : Bool := false
   /-- True when a double-faced card (or copy of one) would enter the battlefield
   with an instant or sorcery face up and therefore stays in its origin zone or
-  goes to its owner's graveyard from the stack (CR 701.27j / 712.11b). -/
+  goes to its owner's graveyard from the stack (CR 701.27j / 701.28h / 712.11b). -/
   stayInOriginInstantOrSorceryDfc : Bool := false
+  /-- True when a non-double-faced card is instructed to enter the battlefield
+  transformed or converted and therefore stays in its origin zone (CR 712.11a). -/
+  stayInOriginNotDfc : Bool := false
   /-- True when Riot (CR 702.136a) chose haste as this permanent entered, installing
   an indefinite Layer-6 haste grant on arrival. -/
   riotHaste : Bool := false
@@ -77,6 +80,7 @@ private structure EtbLoopState where
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
   stayInOriginInstantOrSorceryDfc : Bool := false
+  stayInOriginNotDfc : Bool := false
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
@@ -965,6 +969,15 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .entersWithCountersSelf cur.id k cnt
           }
+      | .entersBackFaceUp .self =>
+        if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome then
+          specs := specs.push {
+            id := { kind := .entersBackFaceUp, object := some cur.id }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersBackFaceUp (some cur.id)
+          }
       | _ => pure ()
     if board.hasSubtype curBf .saga && (bc.hasSagaChapters || board.finalChapterNumber curBf > 0) then
       let sagaLoreAlreadyApplied := curApplied.any fun rid =>
@@ -1273,6 +1286,16 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                       affectedPlayer := ctrl
                       kind := .entersUntapped (some cur.id)
                     }
+                | .entersBackFaceUp (.matching sc) =>
+                  if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+                      board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    specs := specs.push {
+                      id := { kind := .entersBackFaceUp, object := some cur.id, grantor := some src.id }
+                      source := some src.id
+                      controller := some srcCtrl
+                      affectedPlayer := ctrl
+                      kind := .entersBackFaceUp (some cur.id)
+                    }
                 | .entersTapped (.matching sc) unless? =>
                   let unlessMet := unless?.any (fun c => board.evalStaticCondFull src srcCtrl c preBfOk)
                   if !unlessMet && !cur.status.tapped && board.matchesStaticScopeFull src srcCtrl curBf sc then
@@ -1333,12 +1356,26 @@ and non-cast Aura host selection (CR 303.4f–g). -/
           if tid == cur.id then
             specs := specs.push { spec with affectedPlayer := ctrl }
         | .entersUnderControl tid _ | .entersAsCopy tid _
-        | .entersBackFaceUp tid | .entersWithExtraCounters tid .. =>
+        | .entersWithExtraCounters tid .. =>
           if tid.isNone || tid == some cur.id || (originStackId?.isSome && tid == originStackId?) then
+            specs := specs.push { spec with affectedPlayer := ctrl }
+        | .entersBackFaceUp tid =>
+          if !cur.status.faceDown && !cur.status.transformed &&
+              (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+              (tid.isNone || tid == some cur.id || (originStackId?.isSome && tid == originStackId?)) then
             specs := specs.push { spec with affectedPlayer := ctrl }
         | _ => pure ()
     | _ => pure ()
-  -- CR 712.11b: a double-faced card (or copy of a double-faced card)
+  -- CR 712.11a: a card that isn't a double-faced card instructed to enter
+  -- transformed or converted stays in its current zone.
+  if forceBackFace && !cur.status.faceDown &&
+      (board.unmaskedCopiableValues curBf).otherFace.isNone then
+    let pendingCtrlCopy :=
+      specs.any (fun s => !curApplied.contains s.id &&
+        s.tier.rank < ReplacementTier.backFaceUp.rank)
+    if !pendingCtrlCopy then
+      return ({ st with stayInOriginNotDfc := true }, #[])
+  -- CR 701.27j / 701.28h / 712.11b: a double-faced card (or copy of a double-faced card)
   -- cannot enter the battlefield with an instant or sorcery face up (`cur.printed` is the
   -- currently face-up face; wait for any pending `.entersBackFaceUp` replacement first so
   -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to enter
@@ -1422,9 +1459,16 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     (template : CardDef) : EtbLoopState :=
   let cur := st.cur
   let keepToken := cur.printed.isToken
+  -- CR 707.8 / 707.8a: `.asEntersMayCopy` strips `template.otherFace` to `none` so a
+  -- permanent entering as a copy via a replacement effect copies only the up face and keeps
+  -- its own physical `otherFace`, while an explicit DFC template (e.g. a double-faced token
+  -- replacement in `Events/Part1.lean`) retains its back face with `isToken := keepToken`.
   let newPrinted := { template with
     isToken := keepToken
-    otherFace := template.otherFace.map (fun f => { f with isToken := keepToken }) }
+    otherFace :=
+      match template.otherFace with
+      | some f => some { f with isToken := keepToken }
+      | none => cur.printed.otherFace }
   let cst := cur.status
   let st' :=
     if cst.faceDown then cst
@@ -1470,10 +1514,10 @@ and non-cast Aura host selection (CR 303.4f–g). -/
         | _ => none).getD #[.addKeywords #[Keyword.haste]]
     let modifiedCopy := tempMods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some cur.printed)) baseCopy
     let keepToken := cur.printed.isToken
-    -- CR 707.8: A permanent entering as a copy copies only the up face, not `otherFace`.
+    -- CR 707.8: A permanent entering as a copy copies only the up face, keeping its own `otherFace`.
     let copyCard : CardDef := { modifiedCopy with
       isToken := keepToken
-      otherFace := none }
+      otherFace := cur.printed.otherFace }
     let origPrinted := match st.tempCopy with | some (orig, _) => orig | none => cur.printed
     let cst := cur.status
     let st' :=
@@ -1484,23 +1528,28 @@ and non-cast Aura host selection (CR 303.4f–g). -/
         cur := { cur with printed := copyCard, status := st' } }
   | none => st
 
+/-- Flip an entering double-faced candidate to its back face for CR 616.1d / 701.27j / 701.28h / 712.11. -/
+def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
+  let keepToken := cur.printed.isToken
+  let keepModal := cur.printed.isModalDfc || back.isModalDfc
+  let newPrinted := { back with
+    isToken := keepToken
+    isModalDfc := keepModal
+    otherFace := some { cur.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
+  let cst := cur.status
+  let st' :=
+    if cst.faceDown then { cst with transformed := true }
+    else { cst with transformed := true, prepared := back.entersPrepared }
+  { cur with printed := newPrinted, status := st' }
+
 @[noinline] private def applyEtbEntersBackFaceUp (st : EtbLoopState)
     (board : Game) (curBf : GameObject) : EtbLoopState :=
   let cur := st.cur
-  match (board.unmaskedCopiableValues curBf).otherFace with
-  | some back =>
-    let keepToken := cur.printed.isToken
-    let keepModal := cur.printed.isModalDfc || back.isModalDfc
-    let newPrinted := { back with
-      isToken := keepToken
-      isModalDfc := keepModal
-      otherFace := some { cur.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
-    let cst := cur.status
-    let st' :=
-      if cst.faceDown then { cst with transformed := true }
-      else { cst with transformed := true, prepared := back.entersPrepared }
-    { st with cur := { cur with printed := newPrinted, status := st' } }
-  | none => st
+  if cur.status.transformed then st
+  else
+    match (board.unmaskedCopiableValues curBf).otherFace with
+    | some back => { st with cur := flipCandidateToBackFace cur back }
+    | none => st
 
 @[noinline] private def applyEtbCandidateCopyAndFace (g : Game) (st : EtbLoopState)
     (spec : ReplacementSpec) (board : Game) (curBf : GameObject)
@@ -1739,6 +1788,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let tempCopy := loop.state.tempCopy
   let stayInOriginNoAuraHost := loop.state.stayInOriginNoAuraHost
   let stayInOriginInstantOrSorceryDfc := loop.state.stayInOriginInstantOrSorceryDfc
+  let stayInOriginNotDfc := loop.state.stayInOriginNotDfc
   let riotHaste := loop.state.riotHaste
   let exileCopiedTarget := loop.state.exileCopiedTarget
   let mut curApplied := loop.applied
@@ -1749,7 +1799,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let mut weaverBonus : Nat := 0
   -- CR 616.1g / 122.6: evaluate contained counter-putting replacements once per
   -- `CounterKind` on the combined entering counter bag after CR 616.1a–f.
-  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc && !rawCounters.isEmpty then
+  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc && !stayInOriginNotDfc && !rawCounters.isEmpty then
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
@@ -1792,6 +1842,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     tempCopyUntilEot := tempCopy
     stayInOriginNoAuraHost := stayInOriginNoAuraHost
     stayInOriginInstantOrSorceryDfc := stayInOriginInstantOrSorceryDfc
+    stayInOriginNotDfc := stayInOriginNotDfc
     riotHaste := riotHaste
     exileCopiedTarget := exileCopiedTarget
     removeAllCountersTargets := loop.state.removeAllCountersTargets

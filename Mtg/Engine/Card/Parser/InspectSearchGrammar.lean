@@ -882,7 +882,9 @@ private structure InspectTrailState where
   if h : idx + consumed < sents.size then
     let nxtLow := pLower (pClean sents[idx + consumed])
     if nxtLow == "if it's a double-faced card, you may transform it" ||
-        nxtLow == "if it is a double-faced card, you may transform it" then
+        nxtLow == "if it is a double-faced card, you may transform it" ||
+        nxtLow == "if it's a double-faced card, you may convert it" ||
+        nxtLow == "if it is a double-faced card, you may convert it" then
       match action with
       | .takeMatching pred cnt d m rev rand =>
         action := .takeMatching pred cnt d { m with mayTransformOnEnter := true } rev rand

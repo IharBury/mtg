@@ -323,32 +323,49 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
         return some (.becomesDesignation pred (.classLevel n), .perOccurrence, .unlimited, #[.battlefield])
 
-  -- Transform triggers (`<subj> enters or transforms into <Name>`, `<subj> transforms [into <Name>]`, CR 701.28)
-  if let some (subjStr, intoRest) := (sl.splitFirstLow? " enters or transforms into " false).orElse
-      (fun _ => sl.splitFirstLow? " enter or transform into " false) then
-    if !intoRest.contains '"' && !intoRest.contains ',' then
-      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        let fn? : Option String :=
-          if isSelfObjectPhrase intoRest then
-            if cardName.isEmpty then none else some cardName
-          else some (cleanClause intoRest)
-        let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
-        return some (.or (.permanentEnters pred) (.transformsInto pred fn?), grp, .unlimited, #[.battlefield])
-  if let some (subjStr, intoRest) := (sl.splitFirstLow? " transforms into " false).orElse
-      (fun _ => sl.splitFirstLow? " transform into " false) then
-    if !intoRest.contains '"' && !intoRest.contains ',' then
-      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        let fn? : Option String :=
-          if isSelfObjectPhrase intoRest then
-            if cardName.isEmpty then none else some cardName
-          else some (cleanClause intoRest)
-        let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
-        return some (.transformsInto pred fn?, grp, .unlimited, #[.battlefield])
-  for trSfx in #[" transforms", " transform"] do
+  -- Transform / convert triggers (`<subj> enters or transforms/converts into <Name|characteristic>`,
+  -- `<subj> transforms/converts [into <Name|characteristic>]`, CR 701.27f / 701.28a)
+  let parseIntoTarget (intoRest : String) : Option String × Option ObjectPred :=
+    if isSelfObjectPhrase intoRest then
+      (if cardName.isEmpty then none else some cardName, none)
+    else
+      let cleaned := cleanClause intoRest
+      let lowCleaned := lower cleaned
+      if lowCleaned.startsWith "a " || lowCleaned.startsWith "an " then
+        match parseNounPhrase cleaned with
+        | some np => (none, some np.filter.pred)
+        | none => (some cleaned, none)
+      else (some cleaned, none)
+  for sep in #[
+      " enters or transforms or converts into ", " enter or transform or convert into ",
+      " enters or transforms into ", " enter or transform into ",
+      " enters or converts into ", " enter or convert into "] do
+    if let some (subjStr, intoRest) := sl.splitFirstLow? sep false then
+      if !intoRest.contains '"' && !intoRest.contains ',' then
+        if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+          let (fn?, ip?) := parseIntoTarget intoRest
+          let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+          return some (.or (.permanentEnters pred) (.transformsInto pred fn? ip?), grp, .unlimited, #[.battlefield])
+  for sep in #[
+      " transforms or converts into ", " transform or convert into ",
+      " converts or transforms into ", " convert or transform into ",
+      " transforms into ", " transform into ",
+      " converts into ", " convert into "] do
+    if let some (subjStr, intoRest) := sl.splitFirstLow? sep false then
+      if !intoRest.contains '"' && !intoRest.contains ',' then
+        if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+          let (fn?, ip?) := parseIntoTarget intoRest
+          let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+          return some (.transformsInto pred fn? ip?, grp, .unlimited, #[.battlefield])
+  for trSfx in #[
+      " transforms or converts", " transform or convert",
+      " converts or transforms", " convert or transform",
+      " transforms", " transform",
+      " converts", " convert"] do
     if let some subjStr := sl.dropSuffixLow? trSfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
-        return some (.transformsInto pred none, grp, .unlimited, #[.battlefield])
+        return some (.transformsInto pred none none, grp, .unlimited, #[.battlefield])
 
   -- Tap / untap / phase out / attach / unattach / plot / exploit (CR 603.2e / 603.10b–c / 702.110b / 702.170)
   for plotSfx in #[" becomes plotted", " become plotted"] do

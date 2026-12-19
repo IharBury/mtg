@@ -40,6 +40,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     (id : ObjectId) (tapped : Bool) (underController : Option PlayerId)
     (tappedIfPred? : Option ObjectPred) (enterCounters : Array (CounterKind × Nat))
     (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat))
+    (enterTransformed : Bool)
     (cause : EventCause) : Game :=
   match g.findObject? id with
   | none => g
@@ -54,7 +55,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
           EvalExpr.evalObjectPred g { controller := controller } (.live o) pred
         let extraBag : CounterBag := enterCounters.foldl (fun bag (k, n) => bag.add k n) #[]
         let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped)
-          (extraEntersWith := extraBag) (cause := some cause)
+          (extraEntersWith := extraBag) (nightBack := enterTransformed) (cause := some cause)
         if g'.sbaPaused then
           g'.chainWork (.finishPostStep (.returnedBattlefieldEndStep id isLand))
         else
@@ -408,8 +409,8 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           g.applyUnifiedAbility controller eff targets sourceId
       if g.currentBatch.isSome then run g
       else g.withBatch (some cause) run
-  | .endStepReturn id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? =>
-    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? cause
+  | .endStepReturn id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed =>
+    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed cause
   | .devourerFirstUpkeep owner lookCount keepTopCount =>
     if !g.stillInGame owner then g
     else

@@ -611,12 +611,13 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | some (.returnThenExileAtEndStep tapped under) =>
         (targets.map fun o =>
           { origId := o.id, dstP := resolveDestPlayer g env o under, cardName := g.name o,
-            tapped, returnable := true },
+            tapped, returnable := true, enterTransformed := mods.enterTransformed },
          true, false, mods)
       | some (.returnIfThenExileAtEndStep pred tapped under) =>
         (targets.map fun o =>
           { origId := o.id, dstP := resolveDestPlayer g env o under, cardName := g.name o,
-            tapped, returnable := EvalExpr.evalObjectPred g env (.live o) pred },
+            tapped, returnable := EvalExpr.evalObjectPred g env (.live o) pred,
+            enterTransformed := mods.enterTransformed },
          true, true, mods)
       | _ => (#[], false, false, mods)
     let g := g.withBatch (some cause) fun g =>

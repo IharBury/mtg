@@ -2075,7 +2075,9 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 1. Quoted `"..."` granted abilities (`<scope> have "..."` or
   -- `Equipped/Enchanted creature gets ... and has "..."`), parsed recursively via `qp`!
   if body0.contains '"' then
-    if b0Low.startsWith "as " && b0Low.contains " transforms into " && b0Low.contains ", you get " then
+    if b0Low.startsWith "as " &&
+        (b0Low.contains " transforms into " || b0Low.contains " converts into ") &&
+        b0Low.contains ", you get " then
       if let some (_, embStr) := splitFirstUnquotedCI? body0 ", you get " then
         if let some emb := parseEmblemSpec? qp embStr then
           return some #[.replacement none (.asTransformsCreateEmblem emb)]
