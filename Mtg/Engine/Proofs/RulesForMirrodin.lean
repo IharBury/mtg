@@ -112,7 +112,7 @@ legality & pool selection, and zone/attachment reducer semantics (`Game/TriggerM
     (`(g.controllerOf att).getD ctx.controller`, CR 301.5c) via `Pending.chooseObjects` +
     `.onObjectsChoice (.attachObjectToChosen att.id)` when multiple legal hosts exist and the
     chooser is still in the game (and skips the prompt when departed, reflecting the documented
-    CR 800.4g gap); and `stepInterpCont` on `.attachObjectToChosen` calls `attachSourceTo` when
+    CR 800.4g gap); and `stepInterpCont` on `.attachObjectToChosen` calls `attachSourceToWithExpiry` when
     both chosen host and Equipment remain phased-in on the battlefield.
   - `applyPermanentAttachEvent` on `PermanentEvent.attached`: updates `attachedTo := some host`,
     clears `attachedToPlayer := none`, increments `timestamp := g.timestamp + 1` (CR 613.7e),
