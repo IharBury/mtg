@@ -272,10 +272,11 @@ namespace Game
     (whoExpr : PlayerExpr) (chooser : PlayerId) (cost : CostSpec)
     (onYes onNo : Instruction) (maxTimes : Nat) : Game × InterpState :=
   let fallbackNo : Game × InterpState :=
-    if onNo != .noop then
+    match onNo with
+    | .noop => (g, { ctx, queue, pc, stack })
+    | _ =>
       let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
       (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
-    else (g, { ctx, queue, pc, stack })
   match cost.items.toList with
   | [.tapSelf] =>
     match ctx.sourceId with
@@ -1185,6 +1186,116 @@ theorem stepInterpOptional_noCost_target_returnToHand_live (g : Game) (ctx : Int
     split <;> rfl
   simp only [hhp, Bool.false_eq_true, Bool.not_true, Bool.and_false, Bool.false_or,
     Option.isSome_none, ↓reduceIte]
+  refine ⟨trivial, ?_⟩
+  refine ⟨if g.resolvingAbilityObject?.any (fun o => o.triggeredAbility.any (·.optionalOnceEachTurn)) &&
+      (none : Option ObjectId).isNone then { optionalOnceSource? := ctx.sourceId } else {}, ?_⟩
+  have hlog : ∀ (g0 : Game) (msg : String), (g0.logMsg msg).pending = g0.pending := by
+    intro g0 msg
+    unfold Game.logMsg Game.change applyEngineEvent GameEvent.change
+      applyChange applyEngineChange Game.pushEvent
+    dsimp only
+    split <;> rfl
+  have hset : ∀ (g0 : Game) (p : Pending), (g0.change (.pending p)).pending = p := by
+    intro g0 p
+    unfold Game.change applyEngineEvent GameEvent.change
+      applyChange applyEngineChange
+    rfl
+  have hbr : ∀ (g0 : Game) (p : PlayerId) (ch : ResolutionChoice) (msg : String),
+      (g0.beginResolutionChoice p ch msg).pending = .resolutionChoice p ch := by
+    intro g0 p ch msg
+    unfold beginResolutionChoice
+    dsimp only
+    split
+    · split <;> exact hset _ _
+    · rw [hlog]
+      split <;> exact hset _ _
+  exact hbr _ _ _ _
+
+/-- CR 118.12 / CR 608.2d / CR 614.17b / CR 702.123a: Executing `stepInterpOptional` for a
+self-counter-placement optional cost `CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)`
+(`maxTimes = 1`, `onNo ≠ .noop`) when `whoExpr` resolves to a live `chooser` who cannot pay the
+resolution non-mana cost (`canPayResolutionNonManaCost = false`—e.g. permanent left the battlefield,
+phased out, or blocked by `cantHaveCountersPutOn`) skips the prompt and queues `#[onNo]` directly
+with `g` unchanged. -/
+theorem stepInterpOptional_putCountersSelf_unpayable (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (whoExpr : PlayerExpr) (chooser : PlayerId) (n : Nat) (ck : CounterKind)
+    (onYes onNo : Instruction)
+    (hfind : (EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr).find? g.stillInGame = some chooser)
+    (hneNo : onNo ≠ .noop)
+    (hcant : g.canPayResolutionNonManaCost chooser
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) ctx.sourceId = false) :
+    let cost := CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)
+    let baseStack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    stepInterpOptional g ctx queue pc stack whoExpr (some cost) onYes onNo 1 =
+      (g, { ctx, queue := #[onNo], pc := 0, stack := baseStack }) := by
+  have hhm : (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)).hasMana = false := by
+    unfold CostSpec.hasMana CostSpec.mana CostSpec.manaCost CostSpec.ofItem
+    rw [← Array.foldl_toList, ← Array.any_toList]
+    rfl
+  have hsplit : splitResolutionNonManaCost
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) =
+      some (#[.putCounters (.const (Int.ofNat n)) ck .self], #[]) := by
+    unfold splitResolutionNonManaCost CostSpec.ofItem
+    dsimp only [Id.run]
+    rw [← Array.forIn_toList]
+    rfl
+  unfold stepInterpOptional
+  dsimp only
+  rw [hfind]
+  dsimp only
+  unfold stepInterpOptionalWithCost stepInterpOptionalGeneralCost
+  dsimp only [CostSpec.ofItem] at hhm hsplit hcant ⊢
+  simp only [hhm, hsplit, hcant,
+    Array.isEmpty_empty, Bool.false_eq_true, Bool.not_false, Bool.true_or, Bool.and_true,
+    ↓reduceIte]
+  cases onNo with
+  | noop => exact absurd rfl hneNo
+  | _ => rfl
+
+/-- CR 118.12 / CR 608.2d / CR 702.123a: Executing `stepInterpOptional` for a self-counter-placement
+optional cost `CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)` (`maxTimes = 1`,
+`onNo ≠ .noop`) when `whoExpr` resolves to a live `chooser` who can pay the resolution non-mana cost
+(`canPayResolutionNonManaCost = true`) opens a `Pending.resolutionChoice chooser (.chooseBool ...)`
+prompt with `cost? = some cost`, `maxTimes = 1`, `defaultAns = .decline`, `kind = .interp`, and
+`sourceId = ctx.sourceId`, and pushes `.afterOptionalCost whoExpr cost onYes onNo g.events.size 0 none 1`
+onto the continuation stack. -/
+theorem stepInterpOptional_putCountersSelf_payable (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (whoExpr : PlayerExpr) (chooser : PlayerId) (n : Nat) (ck : CounterKind)
+    (onYes onNo : Instruction)
+    (hfind : (EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr).find? g.stillInGame = some chooser)
+    (hcan : g.canPayResolutionNonManaCost chooser
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) ctx.sourceId = true) :
+    let cost := CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)
+    let (g1, st1) := stepInterpOptional g ctx queue pc stack whoExpr (some cost) onYes onNo 1
+    let baseStack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    st1 = { ctx, queue := #[], pc := 0,
+            stack := baseStack.push (.afterOptionalCost whoExpr cost onYes onNo g.events.size 0 none 1) } ∧
+    (∃ guard, g1.pending = .resolutionChoice chooser
+      (.chooseBool s!"may pay {cost.toNotation} (accept), or decline"
+        (some cost) 1 .decline .interp ctx.sourceId guard)) := by
+  have hhm : (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)).hasMana = false := by
+    unfold CostSpec.hasMana CostSpec.mana CostSpec.manaCost CostSpec.ofItem
+    rw [← Array.foldl_toList, ← Array.any_toList]
+    rfl
+  have hsplit : splitResolutionNonManaCost
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) =
+      some (#[.putCounters (.const (Int.ofNat n)) ck .self], #[]) := by
+    unfold splitResolutionNonManaCost CostSpec.ofItem
+    dsimp only [Id.run]
+    rw [← Array.forIn_toList]
+    rfl
+  unfold stepInterpOptional
+  dsimp only
+  rw [hfind]
+  dsimp only
+  unfold stepInterpOptionalWithCost stepInterpOptionalGeneralCost
+  dsimp only [CostSpec.ofItem] at hhm hsplit hcan ⊢
+  simp only [hhm, hsplit, hcan,
+    Array.isEmpty_empty, Bool.false_eq_true, Bool.not_true, Bool.and_false, ↓reduceIte]
+  unfold openOptionalBoolPrompt
+  simp only [↓reduceIte]
   refine ⟨trivial, ?_⟩
   refine ⟨if g.resolvingAbilityObject?.any (fun o => o.triggeredAbility.any (·.optionalOnceEachTurn)) &&
       (none : Option ObjectId).isNone then { optionalOnceSource? := ctx.sourceId } else {}, ?_⟩

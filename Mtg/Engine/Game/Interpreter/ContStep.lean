@@ -3022,7 +3022,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
     if accepted?.getD false then
       let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none (controller? := some ctx.controller)
       let g :=
-        if cost.items.contains .forage then
+        if cost.items.any (fun | .forage => true | _ => false) then
           let env := interpEnv g ctx
           let forager := (EvalExpr.evalPlayer g env who)[0]?.getD ctx.controller
           g.record (GameEvent.foraged g.turnNumber forager (cause := some (interpCause g ctx)))
@@ -3396,6 +3396,32 @@ theorem stepInterpCont_afterOptionalCost_declined (g : Game) (ctx : InterpCtx)
   cases onNo with
   | noop => exact absurd rfl hne
   | _ => simp [hdec]
+
+/-- CR 118.12 / CR 702.123a: Resuming `.afterOptionalCost who (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) .noop onNo startIdx 0 (some true) 1`
+leaves `g`, `ctx`, and `stack` completely unchanged and queues `#[.noop]` (skipping `onNo`). -/
+theorem stepInterpCont_afterOptionalCost_accepted_putCounters_noop (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (who : PlayerExpr) (n : Nat) (ck : CounterKind) (onNo : Instruction) (startIdx : Nat) :
+    stepInterpCont g ctx queue pc stack
+      (.afterOptionalCost who
+        (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self))
+        .noop onNo startIdx 0 (some true) 1) =
+      (g, { ctx, queue := #[.noop], pc := 0, stack }) := by
+  unfold stepInterpCont stepInterpContChoiceFlow CostSpec.ofItem
+  have h1 : (#[CostItem.putCounters (.const (Int.ofNat n)) ck .self].any
+      fun | .forage => true | _ => false) = false := by
+    rw [← Array.any_toList]; rfl
+  have h2 : (#[CostItem.putCounters (.const (Int.ofNat n)) ck .self].any
+      fun | .sacrifice .. => true | _ => false) = false := by
+    rw [← Array.any_toList]; rfl
+  have h3 : (#[CostItem.putCounters (.const (Int.ofNat n)) ck .self].any
+      fun | .payLife _ => true | _ => false) = false := by
+    rw [← Array.any_toList]; rfl
+  have h4 : (#[CostItem.putCounters (.const (Int.ofNat n)) ck .self].any
+      fun | .exile .. | .sacrifice .. | .discard .. => true | _ => false) = false := by
+    rw [← Array.any_toList]; rfl
+  simp only [Option.getD_some, h1, h2, h3, h4, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
+  rfl
 
 /-- CR 702.86a / CR 701.21a / CR 101.2: Resuming `.onObjectsChoice (.sacrificeObjects chooser cause) chosen?`
 in `stepInterpCont` filters `chosen?` to phased-in battlefield permanents that `chooser` is permitted
