@@ -235,6 +235,11 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
   let mut chooser? : Option PlayerFilter := none
   if let some pre := dropSuffixCI? s " of an opponent's choice" then
     chooser? := some .opponent; s := pre
+  else if let some pre := dropSuffixCI? s " of that player's choice" then
+    chooser? := some { relation := .anyPlayer, pred := .matchesExpr (.triggerPlayer .damagedPlayer) }; s := pre
+  else if let some (lhs, rhs) := splitFirstCI? s " of that player's choice " then
+    chooser? := some { relation := .anyPlayer, pred := .matchesExpr (.triggerPlayer .damagedPlayer) }
+    s := lhs ++ " " ++ rhs
   else if let some pre := dropSuffixCI? s " of a player's choice" then
     chooser? := some .any; s := pre
   else if let some pre := dropSuffixCI? s " of your choice" then

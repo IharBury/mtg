@@ -80,9 +80,14 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                   | .facedDilemma _, .rules (.player (.facedDilemma _)) => true
                   | .attackedWith pred _, .rules (.combat (.attackersDeclared _ decls)) =>
                     decls.any (fun (eo, _) => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred)
-                  | .dealtDamage combatOnly noncombatOnly minAmt srcPred?, .rules (.damage (.dealt pkts)) =>
-                    pkts.any fun pkt =>
+                  | .dealtDamage combatOnly noncombatOnly minAmt srcPred? toPlayerOnly, .rules (.damage (.dealt pkts)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.damageDealt ..) => true
+                      | _ => false
+                    patOk && pkts.any fun pkt =>
                       pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
+                        (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
                         srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
                   | _, _ => false
               let scopeOk :=

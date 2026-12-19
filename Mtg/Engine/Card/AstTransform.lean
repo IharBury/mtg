@@ -100,8 +100,8 @@ def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
   | .discard cnt what => .discard (tr.mapCostCountSpec cnt) (tr.mapDiscardCostTarget what)
   | .exile cnt zs what ce =>
     .exile (tr.mapCostCountSpec cnt) (tr.expr.mapZoneSetSpec zs) (tr.mapSelfOrFilter what) ce
-  | .removeCounters cnt k? what =>
-    .removeCounters (tr.mapCostCountSpec cnt) k? (tr.mapSelfOrFilter what)
+  | .removeCounters cnt k? what zones =>
+    .removeCounters (tr.mapCostCountSpec cnt) k? (tr.mapSelfOrFilter what) (tr.expr.mapZoneSetSpec zones)
   | .payPlayerCounters cnt k =>
     .payPlayerCounters (tr.mapCostCountSpec cnt) k
   | .putCounters cnt k tgt =>
@@ -109,6 +109,8 @@ def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
   | .returnToHand cnt what => .returnToHand (tr.mapCostCountSpec cnt) (tr.mapSelfOrFilter what)
   | .putOnLibrary cnt zs what pos =>
     .putOnLibrary (tr.mapCostCountSpec cnt) (tr.expr.mapZoneSetSpec zs) (tr.mapSelfOrFilter what) pos
+  | .putIntoGraveyard cnt zs what =>
+    .putIntoGraveyard (tr.mapCostCountSpec cnt) (tr.expr.mapZoneSetSpec zs) (tr.mapSelfOrFilter what)
   | .reveal cnt flt => .reveal (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt)
   | .waterbend amt => .waterbend (tr.expr.mapValueExpr amt)
   | .havePlayerDraw who cnt => .havePlayerDraw (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt)
@@ -196,7 +198,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .affinity flt => .affinity (tr.expr.mapObjectFilter flt)
   | .equip pred c => .equip (tr.expr.mapObjectPred pred) (tr.mapCostSpec c)
   | .cycling pred? c => .cycling (pred?.map tr.expr.mapObjectPred) (tr.mapCostSpec c)
-  | .kicker c => .kicker (tr.mapCostSpec c)
+  | .kicker c xnz => .kicker (tr.mapCostSpec c) xnz
   | .gift k => .gift k
   | .flashback c => .flashback (tr.mapCostSpec c)
   | .morph c => .morph (tr.mapCostSpec c)
@@ -982,6 +984,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .opponentAtRandom p => .opponentAtRandom (tr.expr.mapPlayerPred p)
   | .numberRange lo hi => .numberRange lo hi
   | .nonbasicLandType => .nonbasicLandType
+  | .cardType opts => .cardType opts
 
 def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
@@ -1074,6 +1077,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachMayShuffleHandGraveyardDraw dc => .eachMayShuffleHandGraveyardDraw dc
   | .eachDiscardThenDrawIfNot who pred =>
     .eachDiscardThenDrawIfNot (tr.expr.mapPlayerExpr who) (tr.expr.mapObjectPred pred)
+  | .willOfTheCouncilExile pred =>
+    .willOfTheCouncilExile (tr.expr.mapObjectPred pred)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1179,6 +1184,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .multiplyTappedMana w factor => .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor
   | .exileSpellOnResolve sp wc? bp => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc? bp
   | .exileIfNotCast sc => .exileIfNotCast (tr.expr.mapObjectFilter sc)
+  | .asEntersExileTwoCopyAndCounters sc => .asEntersExileTwoCopyAndCounters (tr.expr.mapObjectFilter sc)
   | .replaceTappedMana p mt => .replaceTappedMana (tr.expr.mapObjectPred p) mt
   | .entersUnderChosenOpponentControl => .entersUnderChosenOpponentControl
   | .preventDamageFrom p co => .preventDamageFrom (tr.expr.mapObjectPred p) co
@@ -1374,8 +1380,9 @@ def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
       | .forEach iter v body => .forEach (tr.mapForEachSpec iter) v (mapInstruction tr body)
       | .repeatWhile cond v step opt =>
         .repeatWhile (tr.expr.mapCondition cond) v (mapInstruction tr step) opt
-      | .councilsDilemma optA optB v onA onB batched =>
+      | .councilsDilemma optA optB v onA onB batched voters isVote =>
         .councilsDilemma optA optB v (mapInstruction tr onA) (mapInstruction tr onB) batched
+          (tr.expr.mapPlayerFilter voters) isVote
       | other => tr.mapInstructionLeaf other
     tr.onInstrPost instr'
 termination_by sizeOf instr

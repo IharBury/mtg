@@ -308,6 +308,15 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                   else mc
                 let kw := KeywordAbility.scavenge (CostSpec.ofMana scavengeMc)
                 { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
+          | .grantEncoreEqualManaValue =>
+            if !trackKw then acc
+            else
+              -- CR 702.141a / 202.3 (Graywater's Fixer): encore cost is `{X}` where X is the card's
+              -- mana value in the graveyard (so `{X}` in its mana cost is 0; MV 0 gives `{0}`).
+              let mv := (g.copiableValues target).manaValue
+              let encoreMc := if mv == 0 then ManaCost.zero else ManaCost.ofGeneric mv
+              let kw := KeywordAbility.encore (CostSpec.ofMana encoreMc)
+              { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
           | .grantStatic sas =>
             if sas.isEmpty then acc
             else { acc with addStatics := acc.addStatics ++ sas }
@@ -420,7 +429,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
-      | .grantScavengeEqualManaCost => true
+      | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ _ => true
@@ -439,7 +448,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
-      | .grantScavengeEqualManaCost => true
+      | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
@@ -501,7 +510,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple .changeling | .simple (.mechanic .devoid) => true
     | .simple .flash | .simple .convoke | .simple .improvise | .simple (.mechanic .delve)
     | .simple (.mechanic .undaunted) | .simple (.mechanic .spree) | .simple (.mechanic .tiered)
-    | .affinity _ | .kicker _ | .multikicker _ | .buyback _
+    | .affinity _ | .kicker _ _ | .multikicker _ | .buyback _
     | .entwine _ | .escalate _ | .replicate _ | .counted .casualty _ | .squad _ | .offspring _ | .teamwork _
     | .assist | .gift _ | .overload _ | .cleave _ | .evoke _ | .impending _ _ | .bestow _
     | .warp _ | .blitz _ | .dash _ | .spectacle _ | .freerunning _ | .surge _ | .prowl _ | .emerge _ _

@@ -469,6 +469,16 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
           | some diedNp, some scF =>
             return some #[.ruleModifying none (.trigger (.extraTrigger scF 1 (some (.permanentDied diedNp.filter.pred 1)) incEmb))]
           | _, _ => pure ()
+  if sl.startsWithLow "if " && selfLow.contains " dealing combat damage to a player causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (srcStr, afterDmg) := splitFirstCI? rest " dealing combat damage to a player causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterDmg " to trigger, that ability triggers an additional time" then
+          match parseNounPhrase srcStr, parseNounPhrase scStr with
+          | some srcNp, some scNp =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1
+              (some (.dealtDamage (combatOnly := true) (sourcePred? := some srcNp.filter.pred) (toPlayerOnly := true)))))]
+          | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "you may " then
     if let some (costStr, condStr) := splitFirstCI? rest " rather than pay this spell's mana cost if " then
       match parseCostSpec costStr, parseStaticCondition? condStr with

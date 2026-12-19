@@ -765,7 +765,8 @@ theorem id_mapInstruction (instr : Instruction) :
   · rename_i spec; rw [id_mapModalSpec spec]
   · rename_i iter _ body; rw [id_mapForEachSpec iter, id_mapInstruction body]
   · rename_i cond _ step _; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
-  · rename_i _ _ _ onA onB _; rw [id_mapInstruction onA, id_mapInstruction onB]
+  · rename_i _ _ _ onA onB _ voters _
+    rw [id_mapInstruction onA, id_mapInstruction onB, ExprTransform.id_mapPlayerFilter voters]
   · exact id_mapInstructionLeaf _
 termination_by sizeOf instr
 

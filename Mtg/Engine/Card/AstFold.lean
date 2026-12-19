@@ -93,14 +93,18 @@ def foldCostItemLeaf {α : Type} (f : AstFold α) (acc : α) : CostItem → α
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .payLife amt | .payGenericValue amt | .waterbend amt | .mill amt | .blight amt | .haveSourceDealDamage amt => f.expr.foldValueExpr acc amt
-  | .sacrifice cnt what | .removeCounters cnt _ what | .returnToHand cnt what =>
+  | .sacrifice cnt what | .returnToHand cnt what =>
     let acc := f.foldCostCountSpec acc cnt
+    if f.sc acc then acc else f.foldSelfOrFilter acc what
+  | .removeCounters cnt _ what zs =>
+    let acc := f.foldCostCountSpec acc cnt
+    let acc := if f.sc acc then acc else f.expr.foldZoneSetSpec acc zs
     if f.sc acc then acc else f.foldSelfOrFilter acc what
   | .payPlayerCounters cnt _ => f.foldCostCountSpec acc cnt
   | .discard cnt what =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.foldDiscardCostTarget acc what
-  | .exile cnt zs what _ | .putOnLibrary cnt zs what _ =>
+  | .exile cnt zs what _ | .putOnLibrary cnt zs what _ | .putIntoGraveyard cnt zs what =>
     let acc := f.foldCostCountSpec acc cnt
     let acc := if f.sc acc then acc else f.expr.foldZoneSetSpec acc zs
     if f.sc acc then acc else f.foldSelfOrFilter acc what
@@ -173,7 +177,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .partnerLabel _ | .partnerWith _ | .companion _ | .counted _ _ | .prototype _ _ _ => acc
     | .firebendingX amt | .mobilizeX amt | .annihilatorX amt => f.expr.foldValueExpr acc amt
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
-    | .ward c | .kicker c | .flashback c | .morph c | .megamorph c | .disguise c | .impending _ c | .sneak c
+    | .ward c | .kicker c _ | .flashback c | .morph c | .megamorph c | .disguise c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
     | .evoke c | .escape c | .overload c | .webSlinging c
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c | .buyback c
@@ -872,7 +876,7 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
     let acc := f.foldArray f.foldKeywordAbility acc ks
     f.foldOption f.expr.foldObjectExpr acc r?
   | .opponentAtRandom p => f.expr.foldPlayerPred acc p
-  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent | .player | .numberRange _ _ | .nonbasicLandType => acc
+  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent | .player | .numberRange _ _ | .nonbasicLandType | .cardType _ => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ | .scry w a | .surveil w a | .fateseal w a | .timeTravel w a
@@ -975,6 +979,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .eachDiscardThenDrawIfNot who pred =>
     let acc := f.expr.foldPlayerExpr acc who
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
+  | .willOfTheCouncilExile pred => f.expr.foldObjectPred acc pred
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ =>
@@ -1090,7 +1095,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     if f.sc acc then acc else f.expr.foldValueExpr acc addAmt
   | .healOtherDamageWhenDealt subj => f.foldStaticSubject acc subj
   | .exileSpellOnResolve sp _ _ => f.expr.foldObjectExpr acc sp
-  | .exileIfNotCast sc => f.expr.foldObjectFilter acc sc
+  | .exileIfNotCast sc | .asEntersExileTwoCopyAndCounters sc => f.expr.foldObjectFilter acc sc
   | .replaceTappedMana p _ | .preventDamageFrom p _ | .asEntersExileAsBackFace _ p _ _ =>
     f.expr.foldObjectPred acc p
   | .entersUnderChosenOpponentControl => acc
@@ -1326,8 +1331,9 @@ def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Instruction
     | .repeatWhile cond v step _ =>
       let acc := foldInstruction f acc step
       if f.sc acc || f.skipBoundBody v then acc else f.expr.foldCondition acc cond
-    | .councilsDilemma _ _ v onA onB _ =>
-      if f.skipBoundBody v then acc
+    | .councilsDilemma _ _ v onA onB _ voters _ =>
+      let acc := f.expr.foldPlayerFilter acc voters
+      if f.sc acc || f.skipBoundBody v then acc
       else
         let acc := foldInstruction f acc onA
         if f.sc acc then acc else foldInstruction f acc onB

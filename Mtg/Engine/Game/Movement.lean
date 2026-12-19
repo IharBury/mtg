@@ -61,6 +61,8 @@ structure ZoneMoveReplacementResult where
   exileCounters : Array CounterKind := #[]
   /-- True when an exile-spell-on-resolve replacement also plots the exiled card (Lilah, Undefeated Slickshot). -/
   exileBecomesPlotted : Bool := false
+  /-- Source permanent to link the exiled spell card to when exiled on resolution (Forger's Foundry). -/
+  exileLinkToSource? : Option ObjectId := none
   /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
   exileGainLife : Array (PlayerId × Nat) := #[]
   /-- Direct non-reflexive token-creation side effects bundled with an exile-instead-of-dying
@@ -560,7 +562,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileIfLeavesBattlefield tid =>
                 if tid == old.id && old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
-              | .exileSpellOnResolve tid _ _ =>
+              | .exileSpellOnResolve tid _ _ _ =>
                 if verb == some .resolve && tid == old.id && !old.isCopy &&
                     proposed.watches .wouldEnterGraveyardFromStack && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
@@ -625,7 +627,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             finalityExile := st.finalityExile || isFinality
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
-        | .exileSpellOnResolve _ withCtr? becomesPlotted =>
+        | .exileSpellOnResolve _ withCtr? becomesPlotted linkSrc? =>
           let exCtrs :=
             match withCtr? with
             | some k => st.exileCounters.push k
@@ -635,6 +637,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             exileInstead := true
             exileCounters := exCtrs
             exileBecomesPlotted := st.exileBecomesPlotted || becomesPlotted
+            exileLinkToSource? := linkSrc?.orElse (fun _ => st.exileLinkToSource?)
             cause := curCause }
         | .reboundExile _ rbCtrl =>
           { st with
@@ -1258,6 +1261,19 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
         else g
       | none => g
     else g
+  let g :=
+    match moveRep.exileLinkToSource? with
+    | some srcId =>
+      if dest == .exile && (g.findObject? srcId).any (·.isOnBattlefield) then
+        match g.findObject? newId with
+        | some cur =>
+          if cur.zone == .exile && !cur.printed.isToken && !cur.isCopy then
+            let g := g.change (.object srcId (.pushLeaveTriggerExile cur.id))
+            g.change (.object cur.id (.exiledBy (some srcId)))
+          else g
+        | none => g
+      else g
+    | none => g
   let g :=
     match moveRep.reboundController? with
     | some rbCtrl =>

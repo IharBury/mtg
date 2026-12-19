@@ -53,6 +53,7 @@ inductive ObjectChange where
   | bandingGroup (v : Option Nat)
   | printed (v : CardDef)
   | unprototypedCard (v : Option CardDef)
+  | encodedOn (v : Option ObjectId)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -302,9 +303,11 @@ inductive ReplacementKind where
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
       (withCounter? : Option CounterKind := none)
       (ownerOnly : Option PlayerId := none) (includeTokens : Bool := true)
-  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; Lilah sets `becomesPlotted := true`; does not apply if countered). -/
+  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; Lilah sets `becomesPlotted := true`; Forger's Foundry sets `linkToSource?`; does not apply if countered). -/
   | exileSpellOnResolve (object : ObjectId) (withCounter? : Option CounterKind := none)
-      (becomesPlotted : Bool := false)
+      (becomesPlotted : Bool := false) (linkToSource? : Option ObjectId := none)
+  /-- CR 616.1c / 707.5 (The Mimeoplasm): As `object` enters, exile `copyId` and `powerId` from graveyards; `object` enters as a copy of `copyCard` with `extraCounters` additional `+1/+1` counters. -/
+  | mimeoplasmExileCopy (object copyId powerId : ObjectId) (copyCard : CardDef) (extraCounters : Nat)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
   | shieldCounterDestroy (object : ObjectId)
   /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
@@ -406,6 +409,7 @@ def ReplacementKind.tier : ReplacementKind → ReplacementTier
   | .entersUnderControl .. => .control
   | .entersAsCopy .. => .copy
   | .entersAsCopyCreatureUntilEot .. => .copy
+  | .mimeoplasmExileCopy .. => .copy
   | .declineEntersAsCopy _ => .copy
   | .entersBackFaceUp _ => .backFaceUp
   | .asEntersAttachAura .. => .auraHost
@@ -555,6 +559,8 @@ inductive EffectDuration where
   | whileAttached (attachment host : ObjectId)
   /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
   | whileInZone (obj : ObjectId) (z : Zone)
+  /-- Lasts for as long as exiled card `exiledCard` remains encoded on battlefield creature `creature` (CR 702.99a Cipher). -/
+  | whileEncoded (exiledCard creature : ObjectId)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
   | indefinite
   /-- Lasts perpetually across all zone changes until the end of the game (Alchemy / MBA). -/
@@ -569,7 +575,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
-  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .indefinite | .perpetual => false
+  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .whileEncoded _ _ | .indefinite | .perpetual => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
 @[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool
@@ -681,6 +687,7 @@ inductive PlayerRule where
   | nextSpellHasKeyword (filter : ObjectPred) (kw : KeywordAbility)
   | nextSpellHasFlash (filter : ObjectPred)
   | nextSpellCostLess (filter : ObjectPred) (n : Nat)
+  | nextSpellPayLifeEqualManaValue (filter : ObjectPred)
   | cantAttackJaces (jaceController : PlayerId)
   | cantAttackPlayer (target : Option PlayerId := none)
   | assignCombatDamageEqualToughness
@@ -1144,6 +1151,7 @@ inductive AdditionalCostChoice where
   | freerunning
   | surge
   | prowl
+  | selfAltCost
   | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
   | entwine

@@ -79,6 +79,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .entersUntappedRevealHand rid => .entersUntappedRevealHand (ro rid)
   | .entersTappedAndAttacking tgt? => .entersTappedAndAttacking (tgt?.map (remapProposalAttackTarget ro))
   | .entersAsCopyCreatureUntilEot tid => .entersAsCopyCreatureUntilEot (ro tid)
+  | .mimeoplasmExileCopy c1 c2 => .mimeoplasmExileCopy (ro c1) (ro c2)
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
   | .dredgeDraw cid n => .dredgeDraw (ro cid) n
   | .devourSacrifice instIdx sacId => .devourSacrifice instIdx (ro sacId)
@@ -130,7 +131,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .omenShuffle oid => .omenShuffle (ro oid)
   | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
     .exileInsteadOfGraveyard (oid.map ro) w wc? ownerOnly includeTokens
-  | .exileSpellOnResolve oid wc? bp => .exileSpellOnResolve (ro oid) wc? bp
+  | .exileSpellOnResolve oid wc? bp lts? => .exileSpellOnResolve (ro oid) wc? bp (lts?.map ro)
+  | .mimeoplasmExileCopy oid cid pid ccard cnt => .mimeoplasmExileCopy (ro oid) (ro cid) (ro pid) ccard cnt
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
@@ -178,6 +180,7 @@ def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → Effe
   | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
   | .whileControlledBy s p => .whileControlledBy (ro s) p
   | .whileInZone o z => .whileInZone (ro o) z
+  | .whileEncoded ex cr => .whileEncoded (ro ex) (ro cr)
   | .untilControllersNextUntap o => .untilControllersNextUntap (ro o)
   | .untilAnotherExiledWith s => .untilAnotherExiledWith (ro s)
   | d => d

@@ -165,6 +165,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.benthicAnomalyStep opps idx picked pickingTemplate cause (some ids)))
     | .ext (.revealHandOrTopStep who pred cause fh _) =>
       some (.ext (.revealHandOrTopStep who pred cause fh (some ids)))
+    | .willOfTheCouncilVote cands cur rem votes cause _ =>
+      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]?)
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -174,8 +176,8 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.chooseBranch branches isLib (some idx) recUnused)
     | .afterLibraryTopBottom oid whose topPos verb mods cause _ =>
       some (.afterLibraryTopBottom oid whose topPos verb mods cause (some idx))
-    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched =>
-      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched)
+    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote =>
+      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched isVote)
     | .afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause _ =>
       some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some idx))
     | .afterLilianaChoosePile victim p1 p2 cause _ =>

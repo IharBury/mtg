@@ -357,6 +357,8 @@ inductive MechanicKeyword where
   | jumpStart
   /-- CR 702.39a: Provoke — whenever this creature attacks, you may choose to have target creature defending player controls block this creature this combat if able; if you do, untap that creature. -/
   | provoke
+  /-- CR 702.99a: Cipher — if this spell is represented by a card, you may exile this card encoded on a creature you control; for as long as it's encoded on that creature, that creature has "Whenever this creature deals combat damage to a player, you may copy the encoded card and you may cast the copy without paying its mana cost." -/
+  | cipher
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -406,13 +408,14 @@ def oracleName : MechanicKeyword → String
   | .banding => "banding"
   | .jumpStart => "jump-start"
   | .provoke => "provoke"
+  | .cipher => "cipher"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -460,6 +463,7 @@ def ofName? : String → Option MechanicKeyword
   | "banding" => some .banding
   | "jump-start" => some .jumpStart
   | "provoke" => some .provoke
+  | "cipher" => some .cipher
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -511,6 +515,7 @@ def displayOffset : MechanicKeyword → Nat
   | .banding => 41
   | .jumpStart => 42
   | .provoke => 43
+  | .cipher => 44
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1360,6 +1365,9 @@ inductive CastContextPred where
   | controlledSubtypeWhenCast (subtype : CardSubtype) (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
   | cleaveBracketRemoved (idx : Nat) (obj : ObjectRef := .this)
+  /-- CR 118.9 / 601.2b: True when `obj` was cast using its own printed non-keyword alternative cost
+  (e.g. Baleful Mastery `{1}{B}`). Inherited by copies of that spell (CR 707.2). -/
+  | selfAltCostPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1397,6 +1405,7 @@ def objRef : CastContextPred → ObjectRef
   | .offspringPaid obj => obj
   | .controlledSubtypeWhenCast _ obj => obj
   | .cleaveBracketRemoved _ obj => obj
+  | .selfAltCostPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1431,6 +1440,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .offspringPaid obj => .offspringPaid (f obj)
   | .controlledSubtypeWhenCast sub obj => .controlledSubtypeWhenCast sub (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
+  | .selfAltCostPaid obj => .selfAltCostPaid (f obj)
 
 end CastContextPred
 

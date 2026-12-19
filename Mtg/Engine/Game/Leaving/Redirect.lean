@@ -954,7 +954,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
               kinds.filter fun k => o.status.counterCount k > 0
             | .putChoice _ =>
               kinds
-            | .moveCountersTo destId kind _ _ _ =>
+            | .moveCountersTo destId kind _ _ _ _ _ =>
               if (g.findObject? destId).any (·.isOnBattlefield) && o.status.counterCount kind > 0 then
                 kinds.filter (· == kind)
               else #[]
@@ -982,7 +982,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveRem != remaining then
         (g, .resolutionChoice q (.chooseOption (.attackTarget liveRem optional cause)))
       else (g, pending)
-  | .subtype .. | .parity .. | .color .. =>
+  | .subtype .. | .cardType .. | .parity .. | .color .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | _ => (g, pending)
 
@@ -1337,7 +1337,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (kind : OptionChoiceKind) (preLeave? : Option Game := none) : Game × Pending :=
   match kind with
   | .mode .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .counterKind ..
-  | .counterModify .. | .attackTarget .. | .subtype .. | .parity .. | .color .. =>
+  | .counterModify .. | .attackTarget .. | .subtype .. | .cardType .. | .parity .. | .color .. =>
     redirectChooseOptionCore g p q pending clearProp kind
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>

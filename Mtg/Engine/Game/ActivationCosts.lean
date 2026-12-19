@@ -91,7 +91,7 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
       | none => false
     let counterKindsPayable : Bool :=
       match pick with
-      | .custom (.removeCounters _ none _) =>
+      | .custom (.removeCounters _ none _ _) =>
         counterKinds.isEmpty ||
           (counterKinds.size == ids.size &&
             let pairs := ids.zip counterKinds
@@ -184,7 +184,12 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
               if n > 0 then
                 g := g.putCountersDeferredLog id .minusOneMinusOne n (some p) (.playerPutsOn p)
                   (cause := some (.costPayment .blight p forObj))
-            | .custom (.removeCounters _ kind? _) =>
+            | .custom (.putIntoGraveyard ..) =>
+              let oName := g.name o
+              let owner := o.owner
+              g := (g.move id (.graveyard owner) none (cause := some (.costPayment .putIntoGraveyard p forObj))).1
+              g := g.logMsg s!"{name} puts {oName} into {g.playerName owner}'s graveyard"
+            | .custom (.removeCounters _ kind? _ _) =>
               let chosenKind? : Option CounterKind :=
                 match kind? with
                 | some k => if o.status.counterCount k > 0 then some k else none
@@ -245,6 +250,7 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
           match pick with
           | .custom (.tapObjects ..) => .tap
           | .custom (.putOnLibrary ..) => .putOnLibrary
+          | .custom (.putIntoGraveyard ..) => .putIntoGraveyard
           | .custom (.exile ..) => .exile
           | .custom (.returnToHand ..) => .returnToHand
           | .custom (.unattach ..) => .unattach

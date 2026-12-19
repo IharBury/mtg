@@ -98,6 +98,10 @@ inductive StaticReplacementSpec where
       (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
       (exileCopied : Bool := false) (entersTapped : Bool := false)
       (modsOnlyIfEmbalmed : Bool := false)
+  /-- CR 614.1c / 707.2: As this permanent enters, you may exile two cards matching `cardFilter`
+  (e.g. creature cards from graveyards); if you do, it enters as a copy of one of them with a
+  number of additional +1/+1 counters equal to the power of the other (The Mimeoplasm). -/
+  | asEntersExileTwoCopyAndCounters (cardFilter : ObjectFilter)
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec) (gainLife : Nat := 0)
       (bonusTokenReflexive : Bool := true)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
@@ -381,11 +385,13 @@ inductive Instruction where
   (e.g. Sphinx's Tutelage; when `optional := true`, asks controller after each iteration
   whether to repeat, e.g. Ad Nauseam). -/
   | repeatWhile (cond : Condition) (var : VarId) (step : Instruction) (optional : Bool := false)
-  /-- Council's dilemma (CR 701.38): starting with controller in turn order, each player votes
-  for `optA` or `optB`; then execute `onA` once per `optA` vote and `onB` once per `optB` vote
-  with `voterVar` bound to the voter (e.g. Expropriate). -/
+  /-- Council's dilemma (CR 701.38) / per-player binary choice (e.g. Expropriate, Seize the Spotlight):
+  starting with controller (or first living voter in turn order), each player matching `voters`
+  chooses/votes for `optA` or `optB`; then execute `onA` once per `optA` choice and `onB` once
+  per `optB` choice with `voterVar` bound to that player. When `isVote := true`, records vote
+  events and triggers Council's dilemma / vote triggers. -/
   | councilsDilemma (optA optB : String) (voterVar : VarId) (onA onB : Instruction)
-      (batched : Bool := false)
+      (batched : Bool := false) (voters : PlayerFilter := .any) (isVote : Bool := true)
 
 /-- Unified one-shot effect shared by spells, activated abilities, Saga chapters,
 and triggered abilities (CR 608). `SpellCastKind`, `AbilityCastKind`, targeting
@@ -458,6 +464,9 @@ inductive ContinuousModification where
   /-- CR 702.97a / 613.1f: Affected card(s) in graveyard have/gain scavenge,
   with scavenge cost equal to their mana cost (Varolz, the Scar-Striped). -/
   | grantScavengeEqualManaCost
+  /-- CR 702.141a / 613.1f: Affected card(s) in graveyard have encore `{X}`, where `X` is their
+  mana value (Graywater's Fixer). -/
+  | grantEncoreEqualManaValue
   | loseKeywords (keywords : Array KeywordAbility)
   | grantActivated (abilities : Array ActivatedAbility)
   | grantTriggered (abilities : Array TriggeredAbility)

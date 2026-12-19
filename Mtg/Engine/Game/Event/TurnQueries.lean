@@ -528,6 +528,29 @@ def conditionalPlusOneCounterManaRidersSpentOn (events : Array GameEvent) (spell
       else acc
     | _, _ => acc) #[]
 
+/-- Mana units carrying `.onCastMayExileLinkedToSource pred` spent to cast `spell`
+(CR 106.6 / 603.7, e.g. Forger's Foundry), returning `(manaSourceId?, pred)` per matching unit. -/
+def onCastMayExileRidersSpentOn (events : Array GameEvent) (spell : ObjectId) :
+    Array (Option ObjectId × ManaObjectPred) :=
+  let preCast := events.extract 0 (castEventBound events spell)
+  let collectUnit (acc : Array (Option ObjectId × ManaObjectPred)) (u : ManaUnit) :
+      Array (Option ObjectId × ManaObjectPred) :=
+    u.allRiders.foldl (fun a r =>
+      match r with
+      | .onCastMayExileLinkedToSource pred => a.push (u.source, pred)
+      | _ => a) acc
+  preCast.foldl (fun acc e =>
+    match e.change, e.cause? with
+    | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+      if forObj == some spell || oid? == some spell then
+        units.foldl collectUnit acc
+      else acc
+    | .rules (.player (.manaSpent _ units forObj)), _ =>
+      if forObj == some spell then
+        units.foldl collectUnit acc
+      else acc
+    | _, _ => acc) #[]
+
 /-- Conditional haste mana riders (`.gainsHasteIf pred`) spent to cast `spell`
 (CR 106.6 / 106.12, e.g. Carnelian Orb of Dragonkind). -/
 def conditionalHasteManaRidersSpentOn (events : Array GameEvent) (spell : ObjectId) :

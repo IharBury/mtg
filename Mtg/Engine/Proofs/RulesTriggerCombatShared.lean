@@ -728,9 +728,14 @@ def extraTriggerEvOk (g : Game) (o : GameObject) (controller : PlayerId)
     | .facedDilemma _, .rules (.player (.facedDilemma _)) => true
     | .attackedWith pred _, .rules (.combat (.attackersDeclared _ decls)) =>
       decls.any (fun (eo, _) => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred)
-    | .dealtDamage combatOnly noncombatOnly minAmt srcPred?, .rules (.damage (.dealt pkts)) =>
-      pkts.any fun pkt =>
+    | .dealtDamage combatOnly noncombatOnly minAmt srcPred? toPlayerOnly, .rules (.damage (.dealt pkts)) =>
+      let patOk :=
+        match matchedPat? with
+        | none | some (.damageDealt ..) => true
+        | _ => false
+      patOk && pkts.any fun pkt =>
         pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
+          (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
           srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
     | _, _ => false
 
@@ -956,14 +961,15 @@ theorem extraTriggerEvOk_dealtDamage_combat_damagedPlayer_combat (g : Game) (o :
     (cause : EventCause) (matchedPat? : Option TriggerPattern)
     (hamt : amt ≥ minAmt)
     (hsrcPred : srcPred?.all (fun sp =>
-      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject srcEo) sp) = true) :
+      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject srcEo) sp) = true)
+    (hpat : (match matchedPat? with | none | some (.damageDealt ..) => true | _ => false) = true := by rfl) :
     extraTriggerEvOk g o controller (some (.dealtDamage true false minAmt srcPred?))
       (some (GameEvent.damagedPlayer turn srcEo d amt true cause)) matchedPat? = true := by
   unfold extraTriggerEvOk GameEvent.damagedPlayer
   dsimp only [GameEvent.change]
   rw [← Array.any_toList]
   simp only [List.any_cons, List.any_nil, Bool.or_false, decide_eq_true hamt, Bool.not_true,
-    Bool.false_or, Bool.not_false, Bool.true_or, Bool.true_and, hsrcPred]
+    Bool.false_or, Bool.not_false, Bool.true_or, Bool.true_and, hsrcPred, hpat]
 
 theorem extraTriggerEvOk_castSpell (g : Game) (o : GameObject)
     (controller caster : PlayerId) (pred : ObjectPred)

@@ -226,6 +226,17 @@ def castForWarp (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .warp
     | _ => false
 
+/-- `spell` (or the spell it is a stack copy of) was cast via its own printed static alternative cost
+(CR 118.9 / 707.10, e.g. Baleful Mastery). -/
+def wasSelfAltCostPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .selfAltCost
+    | _ => false
+
 /-- `spell` (or the stack spell it resolved from, CR 400.7d) was proposed or announced for its
 blitz cost (CR 702.152a). Uncast stack copies of a blitzed spell were not cast and did not pay
 their own blitz cost (CR 707.10), so this matches only `sid`/`spell` and rejects

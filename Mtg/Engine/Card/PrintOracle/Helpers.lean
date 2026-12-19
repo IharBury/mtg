@@ -945,6 +945,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           match printCountInt v with
           | some n => cardPhrase n
           | none => s!"{printVal ctx v} cards"
+        | .anyNumber, some p => s!"any number of {toOracleStr p { ctx with capitalize := false }} cards"
         | _, some p => s!"{printExprCount ctx ch.count} {toOracleStr p { ctx with capitalize := false }} card"
         | _, none => s!"{printExprCount ctx ch.count} cards"
       let randS := if ch.atRandom then " at random" else ""
@@ -971,13 +972,15 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     (objs : ObjectExpr) (dest : DestZoneSpec) (mods : MoveMods) (subj sfx : String)
     (anaphor0 : Array Nat) : String :=
   match dest with
-  | .battlefield _ =>
+  | .battlefield under =>
     if mods.enterAsCloak then
       s!"cloak {subj}"
     else if mods.enterAsManifest then
       match objs, mods.choice? with
       | .topOfLibrary w (.const 1), none =>
         if w == .you then "manifest the top card of your library"
+        else if under == .controller then
+          s!"you manifest the top card of {printPlayerRef ctx targets w anaphor0}'s library"
         else s!"{printPlayerRef ctx targets w anaphor0} manifests the top card of their library"
       | .inZones zs .anyObject, some { chooser := .controller, count := .exact (.const 1), .. } =>
         if zs == .handOf .you then "manifest a card from your hand"

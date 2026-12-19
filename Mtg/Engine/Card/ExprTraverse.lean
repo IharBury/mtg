@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .wasKickedWith _ _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _
+    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -137,6 +137,7 @@ def foldObjectHistoryPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_h : Ob
 
 def foldObjectPredLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectPred → α
   | .hasSubtype sr => f.foldSubtypeRef acc sr
+  | .hasCardTypeFromStep v => f.onVar v acc
   | .hasColor cr => f.foldColorRef acc cr
   | .statParity _ pr => f.foldParityRef acc pr
   | .counterParity _ pr => f.foldParityRef acc pr
@@ -154,7 +155,7 @@ def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → �
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
-  | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o
+  | .manaSymbols _ o | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
   | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o => some o
   | _ => none
@@ -321,6 +322,9 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
     | none =>
       match ve with
       | .playerMetric _ who => foldPlayerExpr f acc who
+      | .manaSpent o _ _ fs? =>
+        let acc := foldObjectExpr f acc o
+        if f.shortCircuit acc then acc else f.foldOption f.foldSubtypeRef acc fs?
       | .maxControlled pf pred =>
         let acc := foldPlayerFilter f acc pf
         if f.shortCircuit acc then acc else foldObjectPred f acc pred
@@ -354,7 +358,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p
   | .turnedFaceUp p => f.foldObjectPred acc p
-  | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
+  | .dealtDamage _ _ _ sp? _ => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _
   | .descended _ | .committedCrime | .searchedLibrary => acc
@@ -484,6 +488,7 @@ def mapPlayerExprLeaf (tr : ExprTransform) : PlayerExpr → PlayerExpr
 
 def mapObjectPredLeaf (tr : ExprTransform) : ObjectPred → ObjectPred
   | .hasSubtype sr => .hasSubtype (tr.mapSubtypeRef sr)
+  | .hasCardTypeFromStep v => .hasCardTypeFromStep (tr.onVar v)
   | .hasColor cr => .hasColor (tr.mapColorRef cr)
   | .statParity k pr => .statParity k (tr.mapParityRef pr)
   | .counterParity k pr => .counterParity k (tr.mapParityRef pr)
@@ -514,7 +519,6 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .noncreatureSubtypeCount _ => .noncreatureSubtypeCount o'
   | .colorCountAmong _ => .colorCountAmong o'
   | .manaSymbols col? _ => .manaSymbols col? o'
-  | .manaSpent _ dc fa => .manaSpent o' dc fa
   | .castCount k _ => .castCount k o'
   | .spellChosenX _ => .spellChosenX o'
   | .maxSameNameCount _ => .maxSameNameCount o'
@@ -673,6 +677,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | none =>
       match ve with
       | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
+      | .manaSpent o dc fa fs? =>
+        .manaSpent (mapObjectExpr tr o) dc fa (fs?.map tr.mapSubtypeRef)
       | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
       | .countSacrificedThisTurn who pred excl =>
         .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
@@ -711,7 +717,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .milledCard n => .milledCard n
   | .gainedLife n => .gainedLife n
   | .lostLife n => .lostLife n
-  | .dealtDamage co nco minA sp? => .dealtDamage co nco minA (sp?.map tr.mapObjectPred)
+  | .dealtDamage co nco minA sp? tpo => .dealtDamage co nco minA (sp?.map tr.mapObjectPred) tpo
   | .activatedLoyalty => .activatedLoyalty
   | .activatedExhaust => .activatedExhaust
   | .beheld sub => .beheld sub

@@ -181,6 +181,8 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                  st.isOnActiveTeam prop.caster
              | none => false)
       | none => false
+  | .selfAltCostPaid ref =>
+    evalObj ref (GameEvent.wasSelfAltCostPaid st.events)
   | .manaSpentMatches mp ref =>
     evalObj ref fun oid =>
       let units := manaUnitsSpentOn st.events oid
@@ -454,7 +456,7 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       pids.any fun p => GameEvent.lifeGained st.events targetTurn p lo hi ≥ minAmount
     | .lostLife minAmount =>
       pids.any fun p => GameEvent.lifeLost st.events targetTurn p lo hi ≥ minAmount
-    | .dealtDamage combatOnly noncombatOnly minAmount sourcePred? =>
+    | .dealtDamage combatOnly noncombatOnly minAmount sourcePred? _ =>
       let need := max 1 minAmount
       pids.any fun p =>
         let (dmgSum, lifeDmgSum) : Nat × Nat := Id.run do

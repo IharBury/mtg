@@ -1379,6 +1379,10 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
   | .entersAsCopyCreatureUntilEot tid =>
     let nm := ((g.findObject? tid).map g.name).getD "a creature"
     g.logMsg s!"{g.playerName chooser} chooses {nm}"
+  | .mimeoplasmExileCopy copyId powerId =>
+    let nm1 := ((g.findObject? copyId).map g.name).getD "a creature card"
+    let nm2 := ((g.findObject? powerId).map g.name).getD "a creature card"
+    g.logMsg s!"{g.playerName chooser} exiles {nm1} (copy) and {nm2} (counters)"
   | .entersTappedAndAttacking (some tgt) =>
     let tgtName :=
       match tgt with

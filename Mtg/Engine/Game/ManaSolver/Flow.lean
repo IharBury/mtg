@@ -700,6 +700,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         manaValue := g.objectManaValue spellObj
         spellIsColorless := (g.colors spellObj).isColorless
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords spellObj)
+        spellNotOwnedByCaster := spellObj.owner != p
         hasXInManaCost := hasX
         costContainsX := hasX || cost.containsX } none
   let sources :=

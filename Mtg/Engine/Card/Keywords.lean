@@ -211,8 +211,9 @@ inductive KeywordAbility where
   | equip (filter : ObjectPred) (cost : CostSpec)
   /-- Cycling / `[Type]cycling` `[cost]` (CR 702.29). -/
   | cycling (typeFilter? : Option ObjectPred) (cost : CostSpec)
-  /-- Kicker `[cost]` (CR 702.33). -/
-  | kicker (cost : CostSpec)
+  /-- Kicker `[cost]` (CR 702.33). When `xCantBeZero := true` (e.g. Thieving Skydiver),
+  `X` in the kicker cost can't be 0. -/
+  | kicker (cost : CostSpec) (xCantBeZero : Bool := false)
   /-- Gift `[kind]` (CR 702.174). -/
   | gift (kind : GiftKind)
   /-- Flashback `[cost]` (CR 702.34). -/
@@ -529,7 +530,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .affinity _, .param .affinity => true
   | .equip _ _, .param .equip => true
   | .cycling _ _, .param .cycling => true
-  | .kicker _, .param .kicker => true
+  | .kicker _ _, .param .kicker => true
   | .gift _, .param .gift => true
   | .flashback _, .param .flashback => true
   | .morph _, .param .morph => true
@@ -651,7 +652,7 @@ def displayOrder : KeywordAbility → Nat
   | .affinity _ => 83
   | .equip _ _ => 84
   | .cycling _ _ => 85
-  | .kicker _ => 86
+  | .kicker _ _ => 86
   | .gift _ => 87
   | .flashback _ => 88
   | .morph _ => 89

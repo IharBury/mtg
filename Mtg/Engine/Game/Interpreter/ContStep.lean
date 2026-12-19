@@ -460,7 +460,7 @@ namespace Game
       let (g1, targetedCopies) := ids.foldl (fun (acc : Game × Array ObjectId) cid =>
         match acc.1.findObject? cid with
         | some spell =>
-          let (g', cs) :=
+          let (g', _, cs) :=
             copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods?
           (g', acc.2 ++ cs)
         | none => acc) (g, #[])
@@ -1650,26 +1650,28 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           stack := stack.push (.bindClose v startIdx id .noop none)
           ctx := { ctx with oneShotEffectId := id }
         queue := #[step]; pc := 0
-  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched =>
+  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote =>
     let mut vA := votesA
     let mut vB := votesB
+    let verbPl := if isVote then "votes for" else "chooses"
+    let verbImp := if isVote then "vote for" else "choose"
     if let some voter := currentVoter? then
       match deliveredChoice? with
       | some 0 =>
         vA := vA.push voter
-        g := g.logMsg s!"{g.playerName voter} votes for {optA}"
+        g := g.logMsg s!"{g.playerName voter} {verbPl} {optA}"
       | some _ =>
         vB := vB.push voter
-        g := g.logMsg s!"{g.playerName voter} votes for {optB}"
+        g := g.logMsg s!"{g.playerName voter} {verbPl} {optB}"
       | none => pure ()
     let livingRem := remainingVoters.filter g.stillInGame
     if let some nextVoter := livingRem[0]? then
       let restVoters := livingRem.extract 1 livingRem.size
-      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched)
+      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote)
       g := g.beginResolutionChoice nextVoter
         (.chooseOption (.mode (.interp false optA none false 0) #[0, 1]
-          s!"vote for {optA} (mode 0) or {optB} (mode 1)"))
-        s!"{g.playerName nextVoter} votes for {optA} or {optB}"
+          s!"{verbImp} {optA} (mode 0) or {optB} (mode 1)"))
+        s!"{g.playerName nextVoter} {verbPl} {optA} or {optB}"
     else if batched then
       let sentinelIdx := Nat.pow 2 40
       if !vB.isEmpty && onB != .noop then
@@ -1683,6 +1685,52 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         stack := stack.push (.forEachPlayerRest v vB onB)
       if !vA.isEmpty && onA != .noop then
         stack := stack.push (.forEachPlayerRest v vA onA)
+  | .willOfTheCouncilVote candidates currentVoter? remainingVoters votes cause deliveredChoice? =>
+    let mut votes' := votes
+    if let (some voter, some picked) := (currentVoter?, deliveredChoice?) then
+      votes' := votes'.push (voter, picked)
+      let nm := ((g.findObject? picked).map g.name).getD "a permanent"
+      g := g.logMsg s!"{g.playerName voter} votes for {nm}"
+    let liveCands := candidates.filter fun id => (g.findObject? id).any (·.isOnBattlefield)
+    let livingRem := remainingVoters.filter g.stillInGame
+    if let some nextVoter := livingRem[0]? then
+      if liveCands.isEmpty then
+        pure ()
+      else
+        let restVoters := livingRem.extract 1 livingRem.size
+        stack := stack.push (.willOfTheCouncilVote liveCands (some nextVoter) restVoters votes' cause none)
+        g := g.beginResolutionChoice nextVoter
+          (.chooseObjects {
+            candidates := liveCands
+            prompt := "vote for a permanent (choose <id>)"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName nextVoter} votes for a permanent"
+    else if !votes'.isEmpty then
+      let counts : Array (ObjectId × Nat) :=
+        votes'.foldl (fun acc (_, oid) =>
+          match acc.findIdx? (·.1 == oid) with
+          | some i => acc.modify i fun (x, c) => (x, c + 1)
+          | none => acc.push (oid, 1)) #[]
+      let maxVotes : Nat := counts.foldl (fun m (_, c) => max m c) 0
+      let winners : Array ObjectId :=
+        counts.filterMap fun (oid, c) =>
+          if c == maxVotes && (g.findObject? oid).any (·.isOnBattlefield) then some oid else none
+      if !winners.isEmpty then
+        g := g.withBatch (some cause) fun g0 =>
+          winners.foldl (fun acc oid =>
+            match acc.findObject? oid with
+            | some o =>
+              if o.isOnBattlefield then
+                let nm := acc.name o
+                let (acc', _) := acc.move oid .exile none (verb := some .exile)
+                  (actor := some ctx.controller) (cause := some cause)
+                acc'.logMsg s!"{nm} is exiled"
+              else acc
+            | none => acc) g0
   | .payAnyLifeStep payer onYes onNo cause chosenAmount? =>
     let amt := chosenAmount?.getD 0
     if amt > 0 && g.stillInGame payer && g.canPayLife payer amt then
@@ -2729,7 +2777,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .afterDiscardHandDrawLoop .. =>
     stepInterpContLoopSimple g ctx queue pc stack cont
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
-  | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payPlayerCountersStep .. | .payManaXStep .. =>
+  | .councilsDilemmaVote .. | .willOfTheCouncilVote .. | .payAnyLifeStep .. | .payPlayerCountersStep .. | .payManaXStep .. =>
     stepInterpContLoopRandomVote g ctx queue pc stack cont
   | .repeatPayLifeTokensRound .. | .afterRepeatPayLifeTokens .. | .temptingOfferTokensStep .. =>
     stepInterpRepeatPayLife g ctx queue pc stack cont

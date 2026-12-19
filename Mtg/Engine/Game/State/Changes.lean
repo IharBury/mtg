@@ -71,6 +71,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .bandingGroup v => { o with status := { o.status with bandingGroup := v } }
   | .printed v => { o with printed := v }
   | .unprototypedCard v => { o with unprototypedCard := v }
+  | .encodedOn v => { o with encodedOn? := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by

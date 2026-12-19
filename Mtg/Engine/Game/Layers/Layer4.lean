@@ -215,7 +215,8 @@ def nonBfPeerCreatureSubtypeEntries (g : Game) (o : GameObject) :
                   if let some chosenSub := src.status.chosenCreatureType then
                     out := out.push (ts, out.size, true, #[chosenSub])
                 | .modifyTypes tm =>
-                  if tm.mode == .add && tm.types.isEmpty && !tm.subtypes.isEmpty then
+                  if tm.mode == .add && tm.types.isEmpty && !tm.subtypes.isEmpty &&
+                      tm.subtypes.all (·.kind == .creature) then
                     out := out.push (ts, out.size, false, tm.subtypes)
                 | _ => pure ()
           | _ => pure ()
@@ -240,9 +241,35 @@ def applyNonBfPeerCreatureSubtypeMods (g : Game) (o : GameObject) (isCreature : 
           pushDedup nonCr addSubs
         else pushDedup subs addSubs) baseSubtypes
 
+/-- Non-battlefield Layer 4 land-subtype grants from battlefield statics
+(e.g. Dune Chanter: "land cards you own that aren't on the battlefield are Deserts
+in addition to their other types", CR 613.1d / 205.3i). -/
+def nonBfPeerAddedLandSubtypes (g : Game) (o : GameObject) : Array CardSubtype := Id.run do
+  let mut out : Array CardSubtype := #[]
+  if o.printed.isToken || o.isCopy || o.zone == .battlefield then return out
+  for src in g.battlefield do
+    if !isFaceDownMasked src then
+      let srcBc := g.baseCard src
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if o.owner == srcCtrl && !srcBc.staticAbilities.isEmpty then
+        for ab in srcBc.staticAbilities do
+          match ab with
+          | .continuous none sc mod =>
+            if sc.zones.zones.contains o.zone.kind then
+              for m in mod.flatten do
+                match m with
+                | .modifyTypes tm =>
+                  if tm.mode == .add && tm.types.isEmpty && !tm.subtypes.isEmpty &&
+                      tm.subtypes.all (·.kind == .land) then
+                    for st in tm.subtypes do
+                      if !out.contains st then out := out.push st
+                | _ => pure ()
+          | _ => pure ()
+  return out
+
 /-- Non-battlefield Layer 4 evaluation extended with battlefield static abilities that grant
-all creature types, a chosen creature type, or extra non-creature spell card types
-(e.g. Maskwood Nexus, Leyline of Transformation, Conspiracy, Roshan, Secret Arcade). -/
+all creature types, a chosen creature type, extra land subtypes, or extra non-creature spell card types
+(e.g. Maskwood Nexus, Leyline of Transformation, Conspiracy, Roshan, Secret Arcade, Dune Chanter). -/
 def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result :=
   let base := g.evalLayer4NonBattlefield o
   let isCr := base.types.contains .creature
@@ -250,7 +277,12 @@ def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let extraTypes := g.nonBfPeerAddedNonCreatureTypes o base.types
   let types1 := if extraTypes.isEmpty then base.types else pushDedup base.types extraTypes
-  let subs2 := g.applyNonBfPeerCreatureSubtypeMods o isCr base.subtypes
+  let subs1 := g.applyNonBfPeerCreatureSubtypeMods o isCr base.subtypes
+  let subs2 :=
+    if types1.contains .land then
+      let extraLandSubs := g.nonBfPeerAddedLandSubtypes o
+      if extraLandSubs.isEmpty then subs1 else pushDedup subs1 extraLandSubs
+    else subs1
   { base with types := types1, subtypes := subs2 }
 
 /-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/

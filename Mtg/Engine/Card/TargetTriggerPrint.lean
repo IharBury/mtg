@@ -276,6 +276,7 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
     | some pf =>
       if pf == PlayerFilter.opponent then " of an opponent's choice"
       else if pf == PlayerFilter.any then " of a player's choice"
+      else if pf == ({ relation := .anyPlayer, pred := .matchesExpr (.triggerPlayer .damagedPlayer) } : PlayerFilter) then " of that player's choice"
       else s!" of {toOracleStr pf { ctx with capitalize := false }}'s choice"
     | none => ""
   let full :=
@@ -439,7 +440,22 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
             else "a graveyard"
           | _ => "a graveyard"
         if batch then s!"{s} enter from {gy}" else s!"{s} enters from {gy}"
-      else if batch then s!"{s} enter" else s!"{s} enters"
+      else
+        let splitCtrlUnderYou? : Option ObjectPred :=
+          match subj with
+          | .all ps =>
+            if ps.contains (.controlledBy .you) && ps.contains (.ownedBy .opponent) then
+              some (ObjectPred.andAll (ps.filter (· != .controlledBy .you)))
+            else none
+          | _ => none
+        match splitCtrlUnderYou? with
+        | some subjNoCtrl =>
+          let sNoCtrl :=
+            if batch then s!"one or more {subjPhrase ctx subjNoCtrl (plural := true)}"
+            else subjPhrase ctx subjNoCtrl (plural := false)
+          if batch then s!"{sNoCtrl} enter under your control" else s!"{sNoCtrl} enters under your control"
+        | none =>
+          if batch then s!"{s} enter" else s!"{s} enters"
     else if fromZ.isBattlefieldOnly && toZ.isGraveyardOnly then
       match toZ with
       | .inZones { owner := .matching pf, .. } =>

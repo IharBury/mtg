@@ -306,7 +306,7 @@ def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
         let fromStack? :=
           chosenXSourceId.bind fun sid => (g.findObject? sid).bind fun o =>
             o.chosenX.orElse (fun _ => g.chosenXOf? o.id)
-        (fromStack?.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0
+        (fromStack?.orElse fun _ => sourceId.bind (fun sid => (g.monstrosityXOf? sid).orElse (fun _ => g.chosenXOf? sid))).getD 0
     let env : EvalEnv :=
       targetingTriggerEnv g caster sourceId chosenXSourceId priorTargetSlots chosenXVal
     legalTargetsForDomainLeaf g caster domain sourceId selfStackId env
@@ -329,7 +329,7 @@ def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
         chosenXOverride.getD
           ((effStack.bind (fun sid =>
             (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id))
-            |>.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0)
+            |>.orElse fun _ => sourceId.bind (fun sid => (g.monstrosityXOf? sid).orElse (fun _ => g.chosenXOf? sid))).getD 0)
       EvalExpr.evalCondition g (targetingTriggerEnv g caster effSource effStack priorTargetSlots chosenXVal) cond
   if !condOk then #[]
   else
@@ -876,7 +876,7 @@ def pruneInactiveOnlyIfSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
       chosenXOverride.getD
         ((effStack.bind (fun sid =>
           (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id))
-          |>.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0)
+          |>.orElse fun _ => sourceId.bind (fun sid => (g.monstrosityXOf? sid).orElse (fun _ => g.chosenXOf? sid))).getD 0)
     let env : EvalEnv := targetingTriggerEnv g caster effSource effStack #[] chosenXVal
     let keptIdx : Array (Nat × TargetSlot) :=
       (spec.slots.foldl (init := (#[], 0)) fun (acc, i) s =>

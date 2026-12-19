@@ -219,7 +219,11 @@ def hasGift (c : CardDef) : Bool :=
 
 /-- Printed Kicker `CostSpec`, if any (CR 702.33). -/
 def kickerCost? (c : CardDef) : Option CostSpec :=
-  c.keywords.findSome? fun | .kicker cost => some cost | _ => none
+  c.keywords.findSome? fun | .kicker cost _ => some cost | _ => none
+
+/-- True when `c` has a Kicker `{X}` ability specifying "X can't be 0" (CR 702.33, e.g. Thieving Skydiver). -/
+def kickerXCantBeZero (c : CardDef) : Bool :=
+  c.keywords.any fun | .kicker _ true => true | _ => false
 
 /-- Printed Kicker mana cost, if any (CR 702.33). -/
 def kicker (c : CardDef) : Option ManaCost :=
@@ -1104,7 +1108,7 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {
     onValueExpr := fun v acc =>
       match v with
-      | .manaSpent _ distinctColors fromArtifactOnly =>
+      | .manaSpent _ distinctColors fromArtifactOnly _ =>
         let m : StaticManaSpentInterest :=
           if fromArtifactOnly then { fromArtifact := true }
           else if distinctColors then { anyColorCount := true }

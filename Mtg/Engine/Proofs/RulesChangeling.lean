@@ -1216,26 +1216,42 @@ theorem subtypes_nonBattlefield_mem_of_changeling (g : Game) (o : GameObject)
     (hnoSet : (g.nonBfPeerCreatureSubtypeEntries o).any (fun e => e.2.2.1) = false)
     (hsValid : s.Valid) (hsCr : s.isCreatureType = true) :
     s ∈ g.subtypes o := by
-  unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
-    applyNonBfPeerCreatureSubtypeMods
-  simp only [hlki, hnb, Bool.false_eq_true, ↓reduceIte, Bool.not_false, hnoSet]
   have hmem := evalLayer4NonBattlefield_mem_of_changeling g o s hfd hch htype hsValid hsCr
-  split
-  · exact hmem
-  · split
+  have hsubs1 : s ∈ g.applyNonBfPeerCreatureSubtypeMods o
+      ((g.evalLayer4NonBattlefield o).types.contains .creature)
+      (g.evalLayer4NonBattlefield o).subtypes := by
+    unfold applyNonBfPeerCreatureSubtypeMods
+    simp only [hnoSet]
+    split
     · exact hmem
-    · have hfold : ∀ (es : List ((Nat × Nat) × Nat × Bool × Array CardSubtype))
-          (init : Array CardSubtype), s ∈ init →
-          s ∈ es.foldl (fun subs (_, _, _, addSubs) =>
-            addSubs.foldl (fun a x => if a.contains x then a else a.push x) subs) init := by
-        intro es
-        induction es with
-        | nil => intro init h; exact h
-        | cons e rest ih =>
-          intro init h
-          exact ih _ ((array_foldl_pushDedup_mem init e.2.2.2 s).mpr (Or.inl h))
-      rw [← Array.foldl_toList]
-      exact hfold _ _ hmem
+    · split
+      · exact hmem
+      · have hfold : ∀ (es : List ((Nat × Nat) × Nat × Bool × Array CardSubtype))
+            (init : Array CardSubtype), s ∈ init →
+            s ∈ es.foldl (fun subs (_, _, _, addSubs) =>
+              addSubs.foldl (fun a x => if a.contains x then a else a.push x) subs) init := by
+          intro es
+          induction es with
+          | nil => intro init h; exact h
+          | cons e rest ih =>
+            intro init h
+            exact ih _ ((array_foldl_pushDedup_mem init e.2.2.2 s).mpr (Or.inl h))
+        rw [← Array.foldl_toList]
+        exact hfold _ _ hmem
+  unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
+  simp only [hlki, hnb, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
+  by_cases hland : ((if (g.nonBfPeerAddedNonCreatureTypes o (g.evalLayer4NonBattlefield o).types).isEmpty then
+      (g.evalLayer4NonBattlefield o).types
+    else
+      (g.nonBfPeerAddedNonCreatureTypes o (g.evalLayer4NonBattlefield o).types).foldl
+        (fun a x => if a.contains x then a else a.push x)
+        (g.evalLayer4NonBattlefield o).types).contains .land) = true
+  · simp only [hland, ↓reduceIte]
+    split
+    · exact hsubs1
+    · exact (array_foldl_pushDedup_mem _ _ s).mpr (Or.inl hsubs1)
+  · simp only [hland]
+    exact hsubs1
 
 /-- CR 702.73a / 604.3 / 113.6a: In any non-battlefield zone (including `.hand`, `.library`,
 `.graveyard`, `.stack`, `.exile`, `.command`, `.ante`, and `.outside`), an unmasked non-LKI

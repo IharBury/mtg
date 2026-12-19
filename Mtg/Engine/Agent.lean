@@ -535,6 +535,7 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
                         (fromHand := propAlt.original.zone == .hand p) (prop? := some propProbe)
               else
                 nonManaOk gAlt propAlt &&
+                  (propAlt.payLife == 0 || gAlt.canPayLife p propAlt.payLife) &&
                   gAlt.canPaySpellCostFromSources p spellAlt propAlt.cost
                     (fromHand := propAlt.original.zone == .hand p) (prop? := some propAlt)
         !frontAffordable && altAffordable

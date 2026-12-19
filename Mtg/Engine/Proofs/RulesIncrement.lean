@@ -664,7 +664,10 @@ theorem triggerUsesEventAmount_increment :
   have hpred : ef.foldObjectPred false (.hasType .creature) = false := by
     rw [ExprFold.foldObjectPred.eq_def]; rfl
   have hvMana : ef.foldValueExpr false (.manaSpent .triggerSubject false) = false := by
-    rw [ExprFold.foldValueExpr.eq_def]; exact htsubj
+    rw [ExprFold.foldValueExpr.eq_def]
+    change (let acc := ef.foldObjectExpr false .triggerSubject
+      if acc = true then acc else acc) = false
+    rw [htsubj]; rfl
   have hvPow : ef.foldValueExpr false (.objectStat .power .this) = false := by
     rw [ExprFold.foldValueExpr.eq_def]; exact hthis
   have hvTou : ef.foldValueExpr false (.objectStat .toughness .this) = false := by

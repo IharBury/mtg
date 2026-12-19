@@ -802,7 +802,8 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .discard (.count .chosenX) .hand | .discard (.count (.const 0)) .hand
       | .discard (.count .chosenX) (.matching _) | .discard (.count (.const 0)) (.matching _)
       | .exile (.count .chosenX) _ (.filter _) _ | .exile (.count (.const 0)) _ (.filter _) _
-      | .removeCounters (.count .chosenX) _ (.filter _) | .removeCounters (.count (.const 0)) _ (.filter _)
+      | .putIntoGraveyard (.count .chosenX) _ (.filter _) | .putIntoGraveyard (.count (.const 0)) _ (.filter _)
+      | .removeCounters (.count .chosenX) _ (.filter _) _ | .removeCounters (.count (.const 0)) _ (.filter _) _
       | .tapObjects (.count .chosenX) _ | .tapObjects (.count (.const 0)) _
       | .returnToHand (.count .chosenX) (.filter _) | .returnToHand (.count (.const 0)) (.filter _)
       | .putOnLibrary (.count .chosenX) _ (.filter _) _ | .putOnLibrary (.count (.const 0)) _ (.filter _) _
@@ -905,11 +906,13 @@ def isNoManaCostSuspendCard (face : CardDef) : Bool :=
   face.manaCost.symbols.isEmpty &&
     face.keywords.any (fun | .suspend _ _ => true | _ => false)
 
-/-- Active static `CostModification.alternativeCost` / `.alternativeFree` on `spell` (`face`)
-or on a battlefield/command permanent (e.g. Dragon's Smile, Darksteel Monolith), paired with
-`some srcId` when subject to a `onceEachTurn` cap (CR 118.9a). -/
-def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
-    (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId) :=
+/-- Active static `CostModification.alternativeCost` / `.alternativeFree` on `spell` (`face`),
+on a battlefield/command permanent (e.g. Dragon's Smile, Darksteel Monolith), or from an active
+`nextSpellPayLifeEqualManaValue` rule (e.g. Marshland Bloodcaster), paired with `some srcId`
+when subject to a `onceEachTurn` cap and `isSelf = true` when the alternative cost is an ability
+of the spell itself (e.g. Baleful Mastery; CR 118.9a). -/
+def spellStaticAltCostInfo? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
+    (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId × Bool) :=
   let selfEnv : EvalEnv := { controller := p, sourceId := some spell.id }
   let spellObj : GameObject :=
     { spell with
@@ -920,7 +923,7 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
   let selfMatch :=
     (g.staticAbilities spellObj).findSome? fun
       | .costModifier cond? .thisSpell (.alternativeCost cs _) =>
-        if cond?.all (EvalExpr.evalCondition g selfEnv) then some (cs, none) else none
+        if cond?.all (EvalExpr.evalCondition g selfEnv) then some (cs, none, true) else none
       | _ => none
   match selfMatch with
   | some hit => some hit
@@ -928,44 +931,63 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
     let mv := g.actualCastManaValue spell face
     let spellView := EvalExpr.spellFaceView g spell face p mv
     let peerObjs := g.battlefield ++ g.zoneObjects .command
-    peerObjs.findSome? fun o =>
-      let srcCtrl := (g.controllerOf o).getD o.owner
-      if !g.stillInGame srcCtrl then none
-      else
-        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).findSome? fun ab =>
-          match ab with
-          | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) mod =>
-            let fromZOk :=
-              match fromZone?, secondFromZone? with
-              | none, none => true
-              | some z1, none => origZoneKind == z1
-              | none, some z2 => origZoneKind == z2
-              | some z1, some z2 => origZoneKind == z1 || origZoneKind == z2
-            if activeZones.contains o.zone.kind &&
-                EvalExpr.matchesPlayerFilter g env casterFilter p &&
-                (!duringYourTurnOnly ||
-                  (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
-                (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
-                notFrom?.all (fun zk => origZoneKind != zk) &&
-                fromZOk &&
-                nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
-                cond?.all (EvalExpr.evalCondition g env) &&
-                EvalExpr.evalObjectPred g env spellView spellPred then
-              match mod with
-              | .alternativeFree =>
-                some (CostSpec.ofMana ManaCost.zero, if onceEachTurn then some o.id else none)
-              | .alternativeCost cs _ =>
-                let resolvedCs : CostSpec := {
-                  cs with
-                  items := cs.items.map fun
-                    | .payLife (.objectStat .manaValue .this) => .payLife (.const (Int.ofNat mv))
-                    | item => item
-                }
-                some (resolvedCs, if onceEachTurn then some o.id else none)
-              | _ => none
-            else none
-          | _ => none
+    let peerHit :=
+      peerObjs.findSome? fun o =>
+        let srcCtrl := (g.controllerOf o).getD o.owner
+        if !g.stillInGame srcCtrl then none
+        else
+          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+          (g.staticAbilities o).findSome? fun ab =>
+            match ab with
+            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) mod =>
+              let fromZOk :=
+                match fromZone?, secondFromZone? with
+                | none, none => true
+                | some z1, none => origZoneKind == z1
+                | none, some z2 => origZoneKind == z2
+                | some z1, some z2 => origZoneKind == z1 || origZoneKind == z2
+              if activeZones.contains o.zone.kind &&
+                  EvalExpr.matchesPlayerFilter g env casterFilter p &&
+                  (!duringYourTurnOnly ||
+                    (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+                  (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
+                  notFrom?.all (fun zk => origZoneKind != zk) &&
+                  fromZOk &&
+                  nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
+                  cond?.all (EvalExpr.evalCondition g env) &&
+                  EvalExpr.evalObjectPred g env spellView spellPred then
+                match mod with
+                | .alternativeFree =>
+                  some (CostSpec.ofMana ManaCost.zero, if onceEachTurn then some o.id else none, false)
+                | .alternativeCost cs _ =>
+                  let resolvedCs : CostSpec := {
+                    cs with
+                    items := cs.items.map fun
+                      | .payLife (.objectStat .manaValue .this) => .payLife (.const (Int.ofNat mv))
+                      | item => item
+                  }
+                  some (resolvedCs, if onceEachTurn then some o.id else none, false)
+                | _ => none
+              else none
+            | _ => none
+    match peerHit with
+    | some hit => some hit
+    | none =>
+      let ruleEnv : EvalEnv := { controller := p }
+      g.activeEffects.findSome? fun (_, eff) =>
+        match eff with
+        | .playerRule q (.nextSpellPayLifeEqualManaValue spellPred) d =>
+          if q == p && g.durationActive d &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g ruleEnv spellView spellPred) then
+            some (CostSpec.ofItem (.payLife (.const (Int.ofNat mv))), none, false)
+          else none
+        | _ => none
+
+def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
+    (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId) :=
+  (g.spellStaticAltCostInfo? p spell face origZoneKind).map fun (cs, src?, _) => (cs, src?)
 
 /-- Active static `CostModification.alternativeCost` on `spell` (`face`), if any (CR 118.9a). -/
 def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
@@ -1364,6 +1386,7 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
         manaValue := g.objectManaValue o
         spellIsColorless := (g.colors o).isColorless
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
+        spellNotOwnedByCaster := o.owner != p
         hasXInManaCost := hasX
         costContainsX := hasX }
   g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)

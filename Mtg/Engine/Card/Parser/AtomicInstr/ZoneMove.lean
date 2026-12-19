@@ -1027,6 +1027,16 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       unlessMatching? := unlessPred?
     }
     return some (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx)
+  if let some anyPredRest := dropPrefixCI? rest2 "any number of " then
+    if let some np := parseNounPhrase anyPredRest then
+      let ch : MoveChoiceSpec := {
+        chooser := .player .you
+        count := .anyNumber
+        filter? := some np.filter.pred
+        atRandom := atRand
+        unlessMatching? := unlessPred?
+      }
+      return some (.moveZone (.inZones (.handOf .you) np.filter.pred) .graveyard .discard { choice? := some ch }, true, ctx)
   if let some eqStr := dropPrefixCI? rest2 "cards equal to " then
     let v? : Option ValueExpr :=
       if lower eqStr == "its power" && ctx.lastSubject?.isNone && !ctx.isTrigger then
@@ -1199,6 +1209,11 @@ private def extractLibDest (restOwn : String) : Option String :=
 
 @[noinline] private def parsePlayerZoneMove? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `"you manifest the top card of <who>'s library"` (`Orochi Soul-Reaver`, `Thieving Amalgam`)
+  if let some manTail := sl.dropPrefixLow? "you manifest the top card of " then
+    if let some libWho := (dropSuffixCI? manTail "'s library").orElse (fun _ => dropSuffixCI? manTail "’s library") then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx libWho then
+        return some (.moveZone (.topOfLibrary who (.const 1)) (.battlefield .controller) .put { enterAsManifest := true }, true, { ctx1 with lastPlayer? := some who })
   -- `"<who> manifests the top card of their library"` (`Reality Shift`)
   if let some (whoStr, manTail) := sl.splitFirstLow? " manifests " then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then

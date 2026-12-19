@@ -21,8 +21,8 @@ combined `.retargetStackObjects` prompt. -/
 def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : GameObject)
     (copiesN : Nat) (cause : EventCause) (nonlegendary : Bool := false)
     (enterMods? : Option EnterMods := none)
-    (grantKeywordsToBoth : Array KeywordAbility := #[]) : Game × Array ObjectId :=
-  if copiesN == 0 then (g, #[])
+    (grantKeywordsToBoth : Array KeywordAbility := #[]) : Game × Array ObjectId × Array ObjectId :=
+  if copiesN == 0 then (g, #[], #[])
   else if spell.zone == .stack then
     let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
       let (g, cid?) := acc.1.copyStackSpellWithId spell copier (cause := some cause)
@@ -43,10 +43,10 @@ def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : Game
         copies.foldl grantTo g
     let targetedCopies := copies.filter fun cid =>
       ((g.stackEntry? cid).map (!·.targets.isEmpty)).getD false
-    (g, targetedCopies)
+    (g, copies, targetedCopies)
   else if !spell.printed.isToken && spell.zone != .battlefield && spell.zone != .command then
     -- CR 707.12: Copying a card in a non-stack, non-battlefield zone creates castable
-    -- card copies in that same zone (e.g. Panoptic Mirror, Infinite Diversity, Q).
+    -- card copies in that same zone (e.g. Panoptic Mirror, Infinite Diversity, Q, Arcane Bombardment).
     let base0 := g.copiableValues spell
     let base :=
       if nonlegendary then
@@ -55,8 +55,9 @@ def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : Game
           otherFace := base0.otherFace.map fun f =>
             { f with supertypes := f.supertypes.filter (· != .legendary) } }
       else base0
-    let g1 := g.withBatch (some cause) fun g =>
-      (List.range copiesN).foldl (fun g _ =>
+    let (g1, createdIds) := g.withBatchReturn (some cause) fun g =>
+      (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
+        let (g, cids) := acc
         let copyId : ObjectId := ⟨g.nextObjectId⟩
         let copyObj : GameObject := {
           id := copyId
@@ -69,10 +70,11 @@ def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : Game
           timestamp := g.timestamp + 1
           isCopy := true
         }
-        g.record (GameEvent.created g.turnNumber copier (g.snapshot copyObj) (cause := cause))) g
-    (g1, #[])
+        (g.record (GameEvent.created g.turnNumber copier (g.snapshot copyObj) (cause := cause)),
+          cids.push copyId)) (g, #[])
+    (g1, createdIds, #[])
   else
-    (g.logMsg s!"{g.name spell} is no longer on the stack", #[])
+    (g.logMsg s!"{g.name spell} is no longer on the stack", #[], #[])
 
 /-- Copy a single stack spell/ability or non-stack exiled/hand/graveyard card
 (CR 707.10 / 707.12). Used by both `StackOp.copyStackObject` and
@@ -83,7 +85,7 @@ def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
     (grantKeywordsToBoth : Array KeywordAbility := #[]) : Game :=
   if copiesN == 0 || !g.stillInGame copier then g
   else
-    let (g1, targetedCopies) :=
+    let (g1, _, targetedCopies) :=
       copySingleStackOrCardCollecting g copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth
     if !mayNewTargets || targetedCopies.isEmpty then g1
     else
@@ -278,15 +280,21 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                 | none => g) g) g
           (g1, none)
         | none, none =>
-          let (g, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId) spell =>
-            let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth
-            (g1, acc.2 ++ cs)) (g, #[])
+          let (g, allCopies, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId × Array ObjectId) spell =>
+            let (g1, allCs, tgtCs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth
+            (g1, acc.2.1 ++ allCs, acc.2.2 ++ tgtCs)) (g, #[], #[])
           let g1 :=
             if !mayNewTargets || targetedCopies.isEmpty then g
             else
               g.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
                 s!"{g.playerName copier} may choose new targets for the copies"
-          (g1, none)
+          let out : StepOutcome := {
+            objects := allCopies
+            movedCount := allCopies.size
+            createdCount := allCopies.size
+            succeeded := !allCopies.isEmpty
+          }
+          (g1, some out)
   | .chooseNewTargets objsExpr optional none =>
     let g1 :=
       if !g.stillInGame ctx.controller then g
@@ -622,10 +630,10 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               o.zone == .stack && (o.abilityEffect.isSome || o.triggeredAbility.isSome)
           else none
       let (g1, spellCopies) := ctrlSpells.foldl (fun (acc : Game × Array ObjectId) sp =>
-        let (gCur, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller sp 1 cause
+        let (gCur, _, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller sp 1 cause
         (gCur, acc.2 ++ cs)) (g, #[])
       let (g2, allTargeted) := ctrlAbilities.foldl (fun (acc : Game × Array ObjectId) ab =>
-        let (gCur, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller ab 1 cause
+        let (gCur, _, cs) := copySingleStackOrCardCollecting acc.1 ctx.controller ab 1 cause
         (gCur, acc.2 ++ cs)) (g1, spellCopies)
       let g3 :=
         if allTargeted.isEmpty then g2

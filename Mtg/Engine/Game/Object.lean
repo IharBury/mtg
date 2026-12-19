@@ -38,6 +38,7 @@ structure StepOutcome where
   chosenNumber : Int := 0
   dieResult : Nat := 0
   chosenSubtype? : Option CardSubtype := none
+  chosenCardType? : Option CardType := none
   chosenColor? : Option Color := none
   chosenName? : Option String := none
   chosenParity? : Option Bool := none
@@ -237,6 +238,8 @@ structure GameObject where
   /-- The permanent that exiled this card, for permissions tied to it (Null
   Summoner). -/
   exiledBy : Option ObjectId := none
+  /-- The battlefield creature this exiled card is encoded on via Cipher (CR 702.99a). -/
+  encodedOn? : Option ObjectId := none
   /-- Play-from-exile permissions that were active on this card as it departed
   exile (e.g. moving onto the stack to be cast, CR 601.2 / 701.18). -/
   exilePlayPermissions : Option (Array PlayPermission) := none
@@ -477,6 +480,7 @@ inductive ReplacementEffectKind where
   | entersWithSagaLoreChoice (chapters : Nat) -- 702.155a / 715.3a / 616.1e / 614.1c (read ahead)
   | entersUnderControl                   -- 616.1b
   | entersAsCopy                         -- 616.1c / 707.5
+  | mimeoplasmExileCopy (copyId powerId : ObjectId) -- 616.1c / 707.5 (The Mimeoplasm)
   | entersAsCopyCreatureUntilEot (targetId : ObjectId) -- 616.1c / 614.1c / 614.12
   | declineEntersAsCopy                  -- 616.1c / 614.1c / 614.12
   | entersBackFaceUp                     -- 616.1d / 702.145b / 712.11

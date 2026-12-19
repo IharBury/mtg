@@ -613,7 +613,7 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     ((sourceViewWith? ops g env).bind viewChosenPlayer?) == some p
   | .isSeat idx => p.idx == idx
   | .thatPlayer =>
-    match env.triggerPlayers.find? (·.1 == .actor) with
+    match env.triggerPlayers.find? (·.1 == .actor) <|> env.triggerPlayers.find? (·.1 == .damagedPlayer) with
     | some (_, tp) => p == tp
     | none => true
   | .highestSpeedStrict =>
@@ -1056,6 +1056,10 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     (pred : ObjectPred) : Bool :=
   match pred with
   | .hasType t => (viewTypes st v).contains t
+  | .hasCardTypeFromStep sv =>
+    match (env.stepOutcome? sv).bind (·.chosenCardType?) with
+    | some ct => (viewTypes st v).contains ct
+    | none => false
   | .hasSupertype s => (viewSupertypes st v).contains s
   | .hasSubtype (.literal sub) => viewHasSubtype st v sub
   | .hasSubtype .chosenOnSource =>
@@ -1903,9 +1907,9 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
     acc + mc.symbolsIncludingColors cols) 0
   Int.ofNat total
 
-@[noinline] private def evalManaSpentViews (st : Game) (env : EvalEnv)
+@[noinline] private def evalManaSpentViews (ops : CharacteristicOps) (g st : Game) (env : EvalEnv)
     (views : Array ObjectView) (objsExpr : ObjectExpr) (distinctColors : Bool)
-    (fromArtifactOnly : Bool := false) : Int :=
+    (fromArtifactOnly : Bool := false) (fromSubtype? : Option SubtypeRef := none) : Int :=
   let oids0 := views.filterMap ObjectView.id?
   let oids : Array ObjectId :=
     if !oids0.isEmpty then oids0
@@ -1917,7 +1921,19 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
       | .this => match env.sourceId with | some oid => #[oid] | none => #[]
       | _ => #[]
   let units0 := oids.foldl (fun acc oid => acc ++ manaUnitsSpentOn st.events oid) #[]
-  let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+  let units1 := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+  let units :=
+    match fromSubtype? with
+    | none => units1
+    | some (.literal sub) => units1.filter (·.sourceSubtypes.contains sub)
+    | some .chosenOnSource =>
+      match (sourceViewWith? ops g env).bind viewChosenSubtype? with
+      | some sub => units1.filter (·.sourceSubtypes.contains sub)
+      | none => #[]
+    | some (.fromStep sv) =>
+      match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+      | some sub => units1.filter (·.sourceSubtypes.contains sub)
+      | none => #[]
   if distinctColors then
     let cols := units.foldl (fun acc u =>
       match u.mana with
@@ -2009,7 +2025,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
-  | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e
+  | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
   | _ => none
 
@@ -2098,8 +2114,8 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
   | .noncreatureSubtypeCount _ => evalNoncreatureSubtypeCount st views
   | .colorCountAmong _ => evalColorCountAmong ops st views
   | .manaSymbols cols _ => evalManaSymbols st cols views
-  | .manaSpent objsExpr distinctColors fromArtifactOnly =>
-    evalManaSpentViews st env views objsExpr distinctColors fromArtifactOnly
+  | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? =>
+    evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype?
   | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
   | .spellChosenX _ =>
     match (views[0]? : Option ObjectView) with

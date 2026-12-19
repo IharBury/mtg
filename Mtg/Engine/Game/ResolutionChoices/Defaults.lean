@@ -321,6 +321,8 @@ namespace Game
       if optional then .decline else .chooseMode 0
   | .subtype types .. =>
     if types.isEmpty then .decline else .chooseMode 0
+  | .cardType opts _ =>
+    if opts.isEmpty then .decline else .chooseMode 0
   | .parity _ => .chooseMode 0
   | .keyword _ options _ =>
     if options.isEmpty then .decline else .chooseMode 0
@@ -358,7 +360,7 @@ namespace Game
         | none => .decline
       | .putChoice _ =>
         if kinds.isEmpty then .decline else .chooseMode 0
-      | .moveCountersTo _ _ _ _ _ => .decline
+      | .moveCountersTo .. => .decline
       | .moveOneAnyTo destId _ =>
         match g.findObject? destId with
         | none => .decline

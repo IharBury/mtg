@@ -162,6 +162,11 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       let kw := KeywordAbility.scavenge (CostSpec.ofMana scavengeMc)
       (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
         s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
+  | .grantEncoreEqualManaValue =>
+    let mv := g.objectManaValue o
+    let kw := KeywordAbility.encore (CostSpec.ofMana (ManaCost.ofGeneric mv))
+    (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
+      s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
     let ks := ks.map fun
@@ -511,7 +516,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .all _ => g
   | .modifyPT .. | .setBasePT .. | .switchPT | .doublePower | .doublePT | .triplePT =>
     applyContinuousModPT g env o dur mod cause
-  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
+  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
   | .modifyTypes .. | .addAllCreatureTypes | .addAllBasicLandTypes | .addAllLandTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
@@ -946,6 +951,11 @@ termination_by p => sizeOf p
     | .spells who _ _ _ _, .alternativeFree =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g
+    | .spells who pred _ _ _, .alternativeCost cs _ =>
+      if nextOnly && cs.items.any (fun | .payLife (.objectStat .manaValue .this) => true | _ => false) then
+        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+          g.createEffect (.playerRule p (.nextSpellPayLifeEqualManaValue pred) dur) (cause := some cause)) g
+      else g
     | .spells who .anyObject none none _ none false false none, .increaseGeneric amtExpr =>
       let n := (EvalExpr.evalValue g env amtExpr).toNat
       if n == 0 then g
@@ -1004,7 +1014,7 @@ private def modNonBattlefieldGrant : ContinuousModification → Bool
 termination_by m => sizeOf m
 
 private def modValidInGraveyard : ContinuousModification → Bool
-  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost => true
+  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
   | .grantKeywords ks _ => ks.any (keywordFunctionsInZone .graveyard)
   | .all ms => ms.attach.any fun ⟨m, _⟩ => modValidInGraveyard m
   | _ => false
@@ -1042,6 +1052,9 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     g.stillInGame q && (g.findPlayer? q).any (·.isMonarch)
   | .whileInZone oid z =>
     (g.findObject? oid).any (·.zone == z)
+  | .whileEncoded exId crId =>
+    (g.findObject? exId).any (fun o => o.zone == .exile && o.encodedOn? == some crId) &&
+      (g.findObject? crId).any (·.isOnBattlefield)
   | _ => true
 
 @[noinline] private def execInstallOneReplacement (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -1088,6 +1101,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         s!"If a card would be put into {g.playerName p}'s graveyard from anywhere, exile it instead") g
   | .exileSpellOnResolve spellExpr withCtr? becomesPlotted =>
     let objs := resolveLiveObjects g env spellExpr
+    let linkSrc? := if !becomesPlotted && withCtr?.isNone then ctx.sourceId else none
     objs.foldl (fun g o =>
       let rspec : ReplacementSpec := {
         id := {
@@ -1099,7 +1113,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         source := ctx.sourceId
         controller := some ctx.controller
         affectedPlayer := o.owner
-        kind := .exileSpellOnResolve o.id withCtr? becomesPlotted
+        kind := .exileSpellOnResolve o.id withCtr? becomesPlotted linkSrc?
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)) g
   | .preventDamage _ none _ true _ _ _ false _ _ | .preventDamageToPlayer _ none true .. => g

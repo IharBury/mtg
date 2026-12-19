@@ -508,6 +508,16 @@ def otpRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.OtpRulingTests
 
+namespace Mtg.Engine.OtcRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def otcRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.OtcRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

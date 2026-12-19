@@ -499,6 +499,8 @@ structure ManaUnit where
   fromSnow : Bool := false
   /-- True when this mana was produced by a legendary source (MB2 playtest `{L}`). -/
   fromLegendary : Bool := false
+  /-- Subtypes of the source that produced this mana at the time it was produced (e.g. Desert for Cataclysmic Prospecting). -/
+  sourceSubtypes : Array CardSubtype := #[]
   /-- True when this mana was produced by an ability that caused its controller to lose life (*Yawgmoth's Day Planner*). -/
   fromLifeLossAbility : Bool := false
   riders : Array SpellRiderSpec := #[]

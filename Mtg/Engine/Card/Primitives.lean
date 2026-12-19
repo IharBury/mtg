@@ -197,6 +197,7 @@ inductive CostKind where
   | teamwork            -- CR 702.194
   | returnToHand        -- CR 118.3 / 702.190a / 702.196a (sneak / beam me up / return permanent to hand)
   | putOnLibrary        -- CR 118.3 / 401 (put a card on the top or bottom of a library as a cost)
+  | putIntoGraveyard    -- CR 118.3 / 404 (put a card from exile into a graveyard as a cost, e.g. Eldrazi Processors)
   | putCounters         -- CR 118.3 / 122.1
   | cycle               -- CR 702.29
   | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)

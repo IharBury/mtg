@@ -161,12 +161,18 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
           s!"exile any number of {noun}{fromClause} with {englishNumber n} or more card types among them"
         | _ =>
           s!"exile {renderCountedNoun cnt pred (zones.zones != #[.battlefield]) ctx}{fromClause}"
-    | .removeCounters cnt kind? .self =>
+    | .removeCounters cnt kind? .self _ =>
       s!"remove {renderCounterCount cnt kind?} from this"
-    | .removeCounters cnt kind? .grantor =>
+    | .removeCounters cnt kind? .grantor _ =>
       s!"remove {renderCounterCount cnt kind?} from the permanent that granted this ability"
-    | .removeCounters cnt kind? (.filter pred) =>
-      s!"remove {renderCounterCount cnt kind?} from {renderCountedNoun (.exact 1) pred false ctx}"
+    | .removeCounters cnt kind? (.filter pred) zones =>
+      let zoneSfx :=
+        if zones == .battlefield then ""
+        else if zones.zones == #[.exile] then " in exile"
+        else if zones == .yourGraveyard then " in your graveyard"
+        else if zones == .anyGraveyard then " in a graveyard"
+        else ""
+      s!"remove {renderCounterCount cnt kind?} from {renderCountedNoun (.exact 1) pred (zones.zones != #[.battlefield]) ctx}{zoneSfx}"
     | .payPlayerCounters cnt kind =>
       if kind == .energy then
         match cnt with
@@ -219,6 +225,30 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | .grantor => "the permanent that granted this ability"
         | .filter pred => renderCountedNoun cnt pred (zones.zones != #[ZoneKind.battlefield]) ctx
       s!"put {subjStr}{fromStr} {posStr}"
+    | .putIntoGraveyard cnt zones what =>
+      let fromStr :=
+        if zones.zones == #[.exile] then " from exile"
+        else if zones.zones == #[.hand] then " from your hand"
+        else ""
+      let oppOwn :=
+        match zones.owner with
+        | .matching { relation := .opponent, pred := .any } => true
+        | _ => false
+      let subjStr :=
+        match what with
+        | .self => if zones.zones == #[ZoneKind.battlefield] then "this permanent" else "this card"
+        | .grantor => "the permanent that granted this ability"
+        | .filter pred =>
+          if oppOwn && (pred == ObjectPred.isKind .card || pred == ObjectPred.anyObject) then
+            let nStr := match cnt with
+              | .count (.const 1) => "a card"
+              | .count (.const n) => s!"{englishNumber n.toNat} cards"
+              | .count v => s!"{ToOracle.toOracle { ctx with capitalize := false } v} cards"
+              | _ => "cards"
+            s!"{nStr} an opponent owns"
+          else renderCountedNoun cnt pred (zones.zones != #[ZoneKind.battlefield]) ctx
+      let destStr := if oppOwn then "into that player's graveyard" else "into its owner's graveyard"
+      s!"put {subjStr}{fromStr} {destStr}"
     | .behold sub cnt exileBeheld =>
       let core :=
         if cnt == 1 then s!"behold {indefinite sub.englishName} {sub.englishName}"
@@ -367,6 +397,8 @@ def toClause : SpellRiderSpec → String
     ", and when you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game"
   | .copySpellOrAbility =>
     ", and when you spend this mana to cast a spell or activate an ability, copy that spell or ability. You may choose new targets for the copy"
+  | .onCastMayExileLinkedToSource pred =>
+    s!", and when you spend this mana to cast {indefinite pred.label} {pred.label} spell, you may exile that spell instead of putting it into its owner's graveyard as it resolves"
 
 /-- Standalone sentence for an unrestricted mana rider (CR 106.6). -/
 def toStandaloneSentence : SpellRiderSpec → String
@@ -388,6 +420,10 @@ def toStandaloneSentence : SpellRiderSpec → String
     "When you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game."
   | .copySpellOrAbility =>
     "When you spend this mana to cast a spell or activate an ability, copy that spell or ability. You may choose new targets for the copy."
+  | .onCastMayExileLinkedToSource (.and (.or (.hasType .instant) (.hasType .sorcery)) (.manaValueAtMost n)) =>
+    s!"When you spend this mana to cast an instant or sorcery spell with mana value {n} or less, you may exile that spell instead of putting it into its owner's graveyard as it resolves."
+  | .onCastMayExileLinkedToSource pred =>
+    s!"When you spend this mana to cast {indefinite pred.label} {pred.label} spell, you may exile that spell instead of putting it into its owner's graveyard as it resolves."
 
 end SpellRiderSpec
 
@@ -400,6 +436,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   match r with
   | .onlyForSpells .isCommander rs =>
     s!"Spend this mana only to cast your commander{riderText rs}."
+  | .onlyForSpells .notOwnedByCaster rs =>
+    s!"Spend this mana only to cast spells you don't own{riderText rs}."
   | .onlyForSpells (.and (.hasType ty) (.or (.manaValueAtLeast n) .hasXInManaCost)) rs =>
     s!"Spend this mana only to cast {ty.oracleWord} spells with mana value {n} or greater or {ty.oracleWord} spells with \{X} in their mana costs{riderText rs}."
   | .onlyForSpells (.or (.manaValueAtLeast n) .hasXInManaCost) rs =>
@@ -412,6 +450,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     let objPhrase :=
       match pred with
       | .hasDevoid => "a spell with devoid"
+      | .isOutlaw => "outlaw spells"
       | .and (.hasType .creature) .hasChosenSubtype => "a creature spell of the chosen type"
       | .or _ (.or _ _) => s!"{pred.label} spells"
       | .hasSubtype _ =>
@@ -755,7 +794,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .landwalk .. | .affinity .. | .equip .. | .cycling .. | .champion .. =>
       toOracleStrParameterized ctx kw
     | .toxic n => s!"toxic {n}"
-    | .kicker cost => formatCostKeyword "kicker" cost
+    | .kicker cost false => formatCostKeyword "kicker" cost
+    | .kicker cost true => s!"{formatCostKeyword "kicker" cost}. X can't be 0."
     | .gift kind => s!"gift {kind.oraclePhrase}"
     | .flashback cost => formatCostKeyword "flashback" cost
     | .harmonize cost => formatCostKeyword "harmonize" cost
