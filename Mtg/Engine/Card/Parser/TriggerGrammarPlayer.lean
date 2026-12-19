@@ -708,6 +708,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     ("another player ", .opponent),
     ("a player ", .any),
     ("any player ", .any),
+    ("one or more players ", .any),
     ("the chosen player ", { relation := .anyPlayer, pred := .isChosenPlayer }),
     ("enchanted player ", .ofExpr .enchantedPlayer)
   ]

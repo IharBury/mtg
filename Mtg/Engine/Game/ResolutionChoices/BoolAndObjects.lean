@@ -1525,7 +1525,7 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
       match spec.policy with
       | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?, none)
       | .discardOrType n _ => (n, n, false, false, none, none)
-      | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, false, none, none)
+      | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, pick.requiresDistinctNames, none, none)
       | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
     let effMin := Nat.min minCount live.size
     match answer with

@@ -841,6 +841,41 @@ private theorem searchMinTypesSubsetsGo_subset {α : Type} (cands : Array (Objec
       · exact hacc
 termination_by cands.size - start
 
+private theorem searchDistinctNameSubsetsGo_subset {α : Type} (cands : Array (ObjectId × String))
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (P : α → Prop)
+    (honPicked : ∀ picked acc, (∀ x ∈ picked, ∃ nm, (x, nm) ∈ cands) → P acc → P (onPicked picked acc))
+    (start left : Nat) (seenNames : Array String) (picked : Array ObjectId) (acc : α)
+    (hsub : ∀ x ∈ picked, ∃ nm, (x, nm) ∈ cands) (hacc : P acc) :
+    P (searchDistinctNameSubsetsGo cands isDone onPicked start left seenNames picked acc) := by
+  unfold searchDistinctNameSubsetsGo
+  split
+  · exact hacc
+  · split
+    · exact honPicked picked acc hsub hacc
+    · split
+      · exact hacc
+      · rename_i hleft hle
+        have hstart : start < cands.size := by omega
+        dsimp only
+        have hmem : cands[start]'hstart ∈ cands := Array.getElem_mem hstart
+        split
+        · exact searchDistinctNameSubsetsGo_subset cands isDone onPicked P honPicked
+            (start + 1) left seenNames picked acc hsub hacc
+        · have hsub1 : ∀ x ∈ picked.push (cands[start]'hstart).1, ∃ nm, (x, nm) ∈ cands := by
+            intro x hx
+            rcases Array.mem_push.mp hx with hp | rfl
+            · exact hsub x hp
+            · exact ⟨(cands[start]'hstart).2, hmem⟩
+          have hacc1 := searchDistinctNameSubsetsGo_subset cands isDone onPicked P honPicked
+            (start + 1) (left - 1) (seenNames.push (cands[start]'hstart).2)
+            (picked.push (cands[start]'hstart).1) acc hsub1 hacc
+          split
+          · exact hacc1
+          · exact searchDistinctNameSubsetsGo_subset cands isDone onPicked P honPicked
+              (start + 1) left seenNames picked _ hsub hacc1
+termination_by cands.size - start
+
 /-- Running disjointness invariant maintained across `searchDisjointPicks*`. -/
 private def DisjointPicksInv (cfg : CostPickSearchCfg)
     (used tappedIds removedIds : Array ObjectId) : Prop :=
@@ -1029,13 +1064,30 @@ private theorem searchDisjointPicksGo_preserves {α : Type} (g : Game) (p : Play
                 · intro _ h; exact absurd h (by simp)
                 · exact hacc
             · split
-              · exact hacc
-              · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
-                intro picked curAcc _ hsub _ hcur
-                exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
-                  honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
-                  (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
-                  hcur
+              · split
+                · exact hacc
+                · apply searchDistinctNameSubsetsGo_subset _ isDone _ P
+                  · intro picked curAcc hsubN hcur
+                    have hsub : ∀ x ∈ picked, x ∈ costPickStepCands g p picks cfg idx hidx used tappedIds := by
+                      intro x hx
+                      obtain ⟨nm, hmem⟩ := hsubN x hx
+                      obtain ⟨cid, hcid, heq⟩ := Array.mem_map.mp hmem
+                      cases heq
+                      exact hcid
+                    exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+                      honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
+                      (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
+                      hcur
+                  · intro _ h; exact absurd h (by simp)
+                  · exact hacc
+              · split
+                · exact hacc
+                · apply searchCombinations_size_and_subset _ _ acc isDone _ P hacc
+                  intro picked curAcc _ hsub _ hcur
+                  exact searchDisjointPicksGo_preserves g p picks cfg isDone onComplete canContinue P
+                    honComplete (idx + 1) (used ++ picked) _ _ _ curAcc
+                    (disjointPicksInv_step g p picks cfg idx hidx used tappedIds removedIds picked hinv hsub)
+                    hcur
     · exact honComplete firstSlice tappedIds removedIds acc
         hinv.2.2.2.2.2.2 hinv.2.2.2.1 hinv.2.2.2.2.1 hinv.2.2.2.2.2.1 hacc
 termination_by picks.size - idx

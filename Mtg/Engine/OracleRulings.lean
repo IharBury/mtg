@@ -25,11 +25,12 @@ import Mtg.Engine.Mh3OracleTests
 import Mtg.Engine.OtjOracleTests
 import Mtg.Engine.OtpOracleTests
 import Mtg.Engine.OtcOracleTests
+import Mtg.Engine.BigOracleTests
 import Mtg.Engine.CatalogModelTests
 
 /-!
 # Unique Oracle rulings
 
-Facade for the ruling table and the HOB/HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, and OTC checks.
+Facade for the ruling table and the HOB/HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, and BIG checks.
 Importing this module still loads every ruling test.
 -/

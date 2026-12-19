@@ -68,6 +68,7 @@ def mapManaProductionSpec (tr : AstTransform) (m : ManaProductionSpec) : ManaPro
 
 def mapCostCountSpec (tr : AstTransform) : CostCountSpec → CostCountSpec
   | .count n => .count (tr.expr.mapValueExpr n)
+  | .countDistinctNames n => .countDistinctNames (tr.expr.mapValueExpr n)
   | .anyNumber => .anyNumber
   | .oneOrMore => .oneOrMore
   | .totalPowerAtLeast n => .totalPowerAtLeast (tr.expr.mapValueExpr n)
@@ -512,6 +513,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
     .maxSpellsPerTurn (tr.expr.mapPlayerFilter w) lim (tr.expr.mapObjectPred p)
   | .skipStep w st => .skipStep (tr.expr.mapPlayerFilter w) st
   | .cantPlayLands w => .cantPlayLands (tr.expr.mapPlayerFilter w)
+  | .cantPlayFromZone w z => .cantPlayFromZone (tr.expr.mapPlayerFilter w) z
   | .spendManaAsAnyColor w c? thisOnly sp? anyT =>
     .spendManaAsAnyColor (tr.expr.mapPlayerFilter w) c? thisOnly (sp?.map tr.expr.mapObjectPred) anyT
   | .controlWhileSearching w => .controlWhileSearching (tr.expr.mapPlayerFilter w)
@@ -659,7 +661,7 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .legendRuleDisabled w sc? =>
     .legendRuleDisabled (tr.expr.mapPlayerFilter w) (sc?.map tr.expr.mapObjectPred)
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
-  | .cantActivateAbilitiesOf s um => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um
+  | .cantActivateAbilitiesOf s um w => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um (tr.expr.mapPlayerFilter w)
   | .damageCantBePrevented combatOnly sp? =>
     .damageCantBePrevented combatOnly (sp?.map tr.expr.mapObjectPred)
   | .stationByToughness sc onlyGt => .stationByToughness (tr.expr.mapObjectFilter sc) onlyGt

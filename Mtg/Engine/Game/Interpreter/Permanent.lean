@@ -393,6 +393,7 @@ private def scaleValueByNat (e : ValueExpr) (n : Nat) : ValueExpr :=
 private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
   match c with
   | .count e => .count (scaleValueByNat e n)
+  | .countDistinctNames e => .countDistinctNames (scaleValueByNat e n)
   | .totalPowerAtLeast e => .totalPowerAtLeast (scaleValueByNat e n)
   | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
   | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)

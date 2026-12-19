@@ -184,6 +184,8 @@ inductive StaticPlayerRule where
   | skipStep (who : PlayerFilter := .you) (step : Step)
   /-- Matching players can't play lands (CR 305.3 / 101.2, e.g. Ward of Bones). -/
   | cantPlayLands (who : PlayerFilter)
+  /-- Matching players can't play cards (cast spells or play lands) from `zone` (CR 101.2 / 305.3 / 601.2, e.g. Memory Vessel). -/
+  | cantPlayFromZone (who : PlayerFilter) (zone : ZoneKind)
   /-- Matching players may spend mana (optionally of color `fromColor?`) as though it were
   mana of any color (or any type when `anyType := true`, CR 609.4b), optionally restricted to
   activation costs of this permanent's abilities or spells matching `spellPred?`
@@ -539,10 +541,11 @@ inductive StaticGameRule where
   | legendRuleDisabled (who : PlayerFilter := .you) (scope? : Option ObjectPred := none)
   /-- Matching permanents can't be regenerated (CR 701.19, e.g. Disintegrate). -/
   | cantBeRegenerated (subject : StaticSubject := .self)
-  /-- Activated abilities of matching permanents/sources can't be activated (CR 101.2 / 602.5,
-  e.g. Secure Detention, Petrified Hamlet). When `unlessManaAbility := true`, mana abilities
-  remain activatable. -/
+  /-- Activated abilities of matching permanents/sources can't be activated by `activator`
+  (CR 101.2 / 602.5, e.g. Secure Detention, Petrified Hamlet, Grand Abolisher). When
+  `unlessManaAbility := true`, mana abilities remain activatable. -/
   | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
+      (activator : PlayerFilter := .any)
   /-- Damage (or only combat damage when `combatOnly := true`, e.g. Frenzied Baloth;
   optionally restricted to sources matching `sourcePred?`, e.g. Questing Beast / Questing Role)
   can't be prevented (CR 615.12). -/

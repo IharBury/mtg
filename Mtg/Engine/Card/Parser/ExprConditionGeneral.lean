@@ -133,6 +133,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it is not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
     ("it's not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
     ("it isn't a token", .not (.exists (.filter .this .isToken))),
+    ("it's not a token", .not (.exists (.filter .this .isToken))),
+    ("it is not a token", .not (.exists (.filter .this .isToken))),
     ("they're not a token", .not (.exists (.filter .this .isToken))),
     ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
     ("this permanent isn't a token", .not (.exists (.filter .this .isToken))),

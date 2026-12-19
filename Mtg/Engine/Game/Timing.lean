@@ -2112,7 +2112,7 @@ excluding cast-only permissions (Elven Chorus creature-only library top, flashba
 `withoutManaCost`, `payLifeEqualManaValue`, or `prepareSource`; `fromAdventure`
 exile permissions allow playing Adventure lands under CR 716.3d). -/
 def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  isDiscardableCard o && g.isLand o &&
+  isDiscardableCard o && g.isLand o && !g.cantPlayLandFromZoneByRule p o.zone.kind &&
     ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayLandFromExile p o ||
       g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o ||
       g.mayPlayLandFromOtherHand p o)
@@ -2138,7 +2138,9 @@ def playZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
     "That card is not in your hand"
 
 def playLandZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
-  if o.zone == .exile && !g.mayPlayLandFromExile p o then
+  if g.cantPlayLandFromZoneByRule p o.zone.kind then
+    "You can't play cards from that zone (CR 101.2)"
+  else if o.zone == .exile && !g.mayPlayLandFromExile p o then
     "You may not play that card from exile"
   else if o.zone == .graveyard p && !g.mayPlayLandFromGraveyard p o then
     "You may not play that card from your graveyard"

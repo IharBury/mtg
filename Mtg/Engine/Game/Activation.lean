@@ -342,11 +342,13 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     else g
   let manaCost := g.activationManaCost p ab (some o)
   let costHasX := ab.cost.items.any fun
-    | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
-    | .sacrifice (.count .chosenX) _
-    | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
-    | .putIntoGraveyard (.count .chosenX) _ _
-    | .removeCounters (.count .chosenX) _ _ _ => true
+    | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _
+    | .untapObjects (.count .chosenX) _ | .untapObjects (.countDistinctNames .chosenX) _
+    | .sacrifice (.count .chosenX) _ | .sacrifice (.countDistinctNames .chosenX) _
+    | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
+    | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
+    | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
+    | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
     | _ => false
   let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX || costHasX
   let g :=

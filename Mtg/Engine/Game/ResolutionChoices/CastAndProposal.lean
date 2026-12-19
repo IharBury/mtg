@@ -26,6 +26,8 @@ namespace Game
       throw s!"{g.name o} can't be played this way"
   | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery =>
     throw "A land can't be cast"
+  if g.cantPlayLandFromZoneByRule p o.zone.kind then
+    throw "You can't play cards from that zone (CR 101.2)"
   if !g.isOnActiveTeam p then
     throw "You can't play a land during an opponent's turn (CR 305.3)"
   if g.loggedLandsPlayed p ≥ g.landPlaysAllowed p then

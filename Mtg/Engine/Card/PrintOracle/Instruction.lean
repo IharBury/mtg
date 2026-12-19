@@ -2258,6 +2258,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"{if isPlural then "gain" else "gains"} {kindS} of {printObjRef ctx targets (.target i) anaphor0}"
     | .isKind .lastChosenBySource =>
       s!"{if isPlural then "have" else "has"} {kindS} of the last chosen card"
+    | .isKind .exiledWithSource =>
+      s!"{if isPlural then "have" else "has"} {kindS} of the exiled card"
     | _ =>
       s!"{if isPlural then "have" else "has"} {kindS} of {toOracleStr src { ctx with capitalize := false }}"
   | .gainOtherAbilitiesOf src =>
@@ -3209,6 +3211,16 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         some (applyCap ctx s!"{whoS} each mill cards equal to {amtS}")
       else none
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
+      .moveZone (.topOfLibrary (.stepPlayers v1) amt) .exile .exile
+        { grantPlayPerm? := some { duration := .untilNextTurnOf .you, landsAllowed := true, freeCast := false, beneficiary? := some (.stepPlayers v2), .. }, .. } =>
+      if v == v1 && v == v2 then
+        let cardsS := match printCountInt amt with
+          | some 1 => "the top card"
+          | some n => s!"the top {englishNumber n} cards"
+          | none => s!"the top {printVal ctx amt} cards"
+        some (applyCap ctx s!"each player exiles {cardsS} of their library. Until your next turn, players may play cards they exiled this way")
+      else none
+    | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .optional (.stepPlayers v1) (some { items := #[.discard (.count (.const 1)) .hand], .. }) .noop
         (.life (.lose (.stepPlayers v2) amt)) 1 =>
       if v == v1 && v == v2 then
@@ -3981,7 +3993,30 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           s!"{uS} unless {payerS'} {payS}"
       applyCap ctx base
   | .chooseModes spec =>
-    if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 then
+    let createChoiceToks? : Option (Array String) :=
+      if spec.chooseAtResolution && spec.modes.size ≥ 2 && spec.chooser?.isNone then
+        let phrases := spec.modes.filterMap fun m =>
+          if !m.targets.isEmpty then none
+          else
+            match m.body with
+            | .create (.tokens .you (.const 1) sp md) =>
+              if md == {} then
+                let noun := h.printTokenNoun sp
+                some s!"{indefinite noun} {noun}"
+              else none
+            | _ => none
+        if phrases.size == spec.modes.size then some phrases else none
+      else none
+    if let some tokPhrases := createChoiceToks? then
+      let joined :=
+        match tokPhrases.toList with
+        | [a, b] => s!"{a} or {b}"
+        | xs =>
+          match xs.reverse with
+          | last :: revInit => s!"{String.intercalate ", " revInit.reverse}, or {last}"
+          | [] => ""
+      applyCap ctx s!"create your choice of {joined}"
+    else if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 then
       match spec.chooser? with
       | some who =>
         let whoS := printPlayerRef ctx targets who anaphor0

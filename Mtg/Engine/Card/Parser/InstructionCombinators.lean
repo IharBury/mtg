@@ -456,7 +456,10 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           idx := idx + 1 + inspConsumed
         }
     let costIsSacOrBehold := match parsedCost? with
-      | some c0 => c0.items.any fun | .sacrifice .. | .behold .. | .blight .. => true | _ => false
+      | some c0 => c0.items.any fun
+        | .sacrifice .. | .behold .. | .blight .. => true
+        | .exile _ zs _ _ => zs == .yourHand
+        | _ => false
       | none => false
     let costIsPayOnly := match parsedCost? with
       | some c0 => !c0.items.isEmpty && c0.items.all fun | .mana _ | .payLife _ | .payGenericValue _ | .payPlayerCounters _ _ => true | _ => false
@@ -502,11 +505,12 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               items' := items'.push (.havePlayerDraw (.target slotIdx) cnt)
             | other => items' := items'.push other
           ({ cost0 with items := items' }, cCur)
-        let hasSac := cost0.items.any fun | .sacrifice .. | .blight .. => true | _ => false
+        let hasExileCost := cost0.items.any fun | .exile _ zs _ _ => zs == .yourHand | _ => false
+        let hasSac := hasExileCost || cost0.items.any fun | .sacrifice .. | .blight .. => true | _ => false
         let (vSac?, ctxForYes) :=
           if hasSac then
             let (v, c) := ctxWithCostSlots.allocVar
-            (some v, c)
+            (some v, if hasExileCost then { c with lastActionWasExile := true } else c)
           else (none, ctxWithCostSlots)
         let ctxForYes1 := match mayBoundX? with | some xv => { ctxForYes with boundX? := some xv } | none => ctxForYes
         -- Multi-sentence library inspection inside `"you may pay <cost>. If you do, look at / reveal ..."` (`Trail of Crumbs`)
@@ -525,10 +529,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             match vSac? with
             | some v =>
               if instrMentionsVar v onYes then ({ cost0 with bindVar? := some v }, ctx1)
-              else (cost0, { ctx1 with lastActionVar? := ctx.lastActionVar? })
+              else (cost0, { ctx1 with lastActionVar? := ctx.lastActionVar?, lastActionWasExile := ctx.lastActionWasExile })
             | none => (cost0, ctx1)
           let mut onYesFinal := onYes
           let mut ctxNext := ctxBase
+          let mut bindOuter := bYes
           if h2 : idx + 2 < sents.size then
             let s2 := cleanClause sents[idx + 2]
             let s2Low := lower s2
@@ -545,7 +550,16 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 onYesFinal := .stack (.copyStackObject obj cnt true copier? ch1 nonLeg em ft gk)
                 extraConsumed := 1
               | _ => pure ()
-          let (v?, ctxA) := if bYes then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
+            else if bYes && (match onYes with | .moveZone _ _ .mill _ => true | _ => false) &&
+                (s2Low.contains "from among them" || s2Low.contains "from among those cards" || s2Low.contains "from those cards") then
+              let (vMill, ctxMill) := ctxBase.allocVar
+              if let some (fInstr, _, ctx2) := parseSingleClause qp ctxMill s2 then
+                if instrMentionsVar vMill fInstr then
+                  onYesFinal := .bind vMill onYes fInstr
+                  ctxNext := ctx2
+                  bindOuter := false
+                  extraConsumed := 1
+          let (v?, ctxA) := if bindOuter then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
           return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYesFinal onNo maxTimes), idx := idx + 2 + extraConsumed }
     if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
       let (v1?, ctxMid0) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)

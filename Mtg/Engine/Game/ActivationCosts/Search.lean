@@ -109,6 +109,26 @@ def searchMinTypesSubsetsGo {α : Type} (cands : Array (ObjectId × Array CardTy
   else acc
 termination_by cands.size - start
 
+/-- Structural helper for distinct-names cost picks (`CostCountSpec.countDistinctNames`):
+enumerate `left`-element subsets of `cands` with pairwise different non-empty names (CR 201.2a). -/
+def searchDistinctNameSubsetsGo {α : Type} (cands : Array (ObjectId × String))
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (start left : Nat) (seenNames : Array String) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if hleft : left = 0 then onPicked picked acc
+  else if h : start + left > cands.size then acc
+  else
+    have hstart : start < cands.size := by omega
+    let (cid, nm) := cands[start]'hstart
+    if nm.isEmpty || seenNames.contains nm then
+      searchDistinctNameSubsetsGo cands isDone onPicked (start + 1) left seenNames picked acc
+    else
+      let acc1 := searchDistinctNameSubsetsGo cands isDone onPicked (start + 1) (left - 1)
+        (seenNames.push nm) (picked.push cid) acc
+      if isDone acc1 then acc1
+      else searchDistinctNameSubsetsGo cands isDone onPicked (start + 1) left seenNames picked acc1
+termination_by cands.size - start
+
 /-- Configuration for unified disjoint `CostPick` backtracking (`Game.searchDisjointPicks`). -/
 structure CostPickSearchCfg where
   sourceId : Option ObjectId := none
@@ -211,6 +231,19 @@ def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
             searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
               (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
             0 #[] #[] acc
+      else if pick.requiresDistinctNames then
+        let named := cands.map fun cid => (cid, (g.findObject? cid).map g.name |>.getD "")
+        let distinctNames := named.foldl (fun accN (_, nm) =>
+          if nm.isEmpty || accN.contains nm then accN else accN.push nm) #[]
+        if distinctNames.size < pick.count then acc
+        else
+          searchDistinctNameSubsetsGo named isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+            0 pick.count #[] #[] acc
       else if cands.size < pick.count then acc
       else
         searchCombinations cands pick.count acc isDone fun picked curAcc =>
@@ -290,6 +323,19 @@ def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
               searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
                 (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
               0 #[] #[] acc
+        else if pick.requiresDistinctNames then
+          let named := cands.map fun cid => (cid, (g.findObject? cid).map g.name |>.getD "")
+          let distinctNames := named.foldl (fun accN (_, nm) =>
+            if nm.isEmpty || accN.contains nm then accN else accN.push nm) #[]
+          if distinctNames.size < pick.count then acc
+          else
+            searchDistinctNameSubsetsGo named isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+              0 pick.count #[] #[] acc
         else if cands.size < pick.count then acc
         else
           searchCombinations cands pick.count acc isDone fun picked curAcc =>

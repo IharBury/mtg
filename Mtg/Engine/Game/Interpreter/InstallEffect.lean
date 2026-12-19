@@ -496,7 +496,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .game (.cantBeRegenerated _) =>
     (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
       s!"{g.name o} can't be regenerated"
-  | .game (.cantActivateAbilitiesOf _ unlessMana) =>
+  | .game (.cantActivateAbilitiesOf _ unlessMana _) =>
     g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
   | .game (.damageCantBePrevented combatOnly none) =>
     (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
@@ -596,6 +596,11 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantPlayLands dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't play lands") g
+    | .cantPlayFromZone who z =>
+      let zName := match z with | .hand => "their hand" | .graveyard => "their graveyard" | .library => "their library" | .exile => "exile" | _ => "that zone"
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.cantPlayFromZone z) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't play cards from {zName}") g
     | .spendManaAsAnyColor who fromCol? forThis spellPred? anyType =>
       let forSrc? := if forThis then env.sourceId else none
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
@@ -901,7 +906,7 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} can't be regenerated") g
-    | .cantActivateAbilitiesOf subj unlessMana =>
+    | .cantActivateAbilitiesOf subj unlessMana _ =>
       let live : Array GameObject :=
         match subj with
         | .self =>
@@ -1466,13 +1471,20 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
   let (eff, stepEnv) : Effect × Array (VarId × StepOutcome) :=
     match boundPat, ctx.triggerSubjectId with
     | .stepBegins _ _, some tid =>
+      let isCopyTriggerSubj : Bool :=
+        match eff.body with
+        | .create (.tokens _ _ (.copyOf .triggerSubject _) _) => true
+        | _ => false
       let resolvedIds : Array ObjectId :=
         let base := if !ctx.triggerSubjectIds.isEmpty then ctx.triggerSubjectIds else #[tid]
-        base.foldl (fun acc id =>
-          match g.findObject? id with
-          | some o => acc.push o.id
-          | none =>
-            acc ++ (g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)).map (·.id)) #[]
+        if isCopyTriggerSubj then
+          base
+        else
+          base.foldl (fun acc id =>
+            match g.findObject? id with
+            | some o => acc.push o.id
+            | none =>
+              acc ++ (g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)).map (·.id)) #[]
       let freshVar : VarId := ⟨stepEnv.foldl (fun acc (v, _) => max acc (v.idx + 1)) 100⟩
       let tr : AstTransform := {
         expr := {

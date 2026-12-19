@@ -76,6 +76,16 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
   | .count e =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"{ToOracle.toOracle { ctx with capitalize := false } e} {noun}"
+  | .countDistinctNames (.const n) =>
+    let k := n.toNat
+    let noun := renderCostPredNoun pred (k != 1) isCard ctx
+    if k == 1 then
+      if noun.startsWith "another " then s!"{noun} with different names" else s!"{indefinite noun} {noun} with different names"
+    else
+      s!"{englishNumber k} {noun} with different names"
+  | .countDistinctNames e =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"{ToOracle.toOracle { ctx with capitalize := false } e} {noun} with different names"
   | .anyNumber =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"any number of {noun}"

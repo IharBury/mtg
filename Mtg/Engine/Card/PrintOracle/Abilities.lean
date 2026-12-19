@@ -776,6 +776,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard"], [])
     | .isKind .lastChosenBySource =>
       ([s!"{haveVerb} {kindS} of the last chosen card"], [])
+    | .isKind .exiledWithSource =>
+      ([s!"{haveVerb} {kindS} of the exiled card"], [])
     | _ =>
       ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
   | .gainOtherAbilitiesOf src =>
