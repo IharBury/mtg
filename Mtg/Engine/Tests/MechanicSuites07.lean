@@ -2724,9 +2724,10 @@ covering every aspect of CR 702.71 (`702.71a`):
   Deliverance* MV 7 & CR 713.8 dual-card graveyard return vs. melded copy MV 0), `{X}`-cost
   permanent on battlefield (`X = 0`), and copying Transfigure on the stack (both copies use the
   sacrificed permanent's battlefield LKI mana value)
-- Non-mana Transfigure costs, CR 118.3 fail-closed conflict guards (duplicate self-sacrifice,
-  sacrifice + exile-self, sacrifice + return-self, unmodeled `{Q}`, conflicting hand discard, and
-  `cantSacrificeObject`), CR 602.2 / 734.1 proposal reversal, *Opposition Agent*, *Pithing Needle*,
+- Non-mana Transfigure costs, CR 118.3 / 107.6 fail-closed conflict guards (duplicate self-sacrifice,
+  sacrifice + exile-self, sacrifice + return-self, untapped `{Q}` vs. tapped `{Q}` paying `{Q}`
+  before self-sacrifice per CR 601.2h, conflicting hand discard, and `cantSacrificeObject`),
+  CR 602.2 / 734.1 proposal reversal, *Opposition Agent*, *Pithing Needle*,
   Split Second, activated-ability cost reductions (*Training Grounds*), multiple distinct instances
   (CR 113.2c), and tapping self for mana at CR 601.2g before sacrificing self at CR 601.2h
 - CR 613 Layers 1a, 3, and 6 & face-down masking (CR 708.2a / 708.8): Layer 3 text changes,
@@ -3850,6 +3851,12 @@ private def tfPetroglyphs : CardDef :=
   let (gExSelf, esId) := tfAddPerm tfMain tfExileSelf ⟨0⟩ (sick := false)
   let (gRetSelf, rsId) := tfAddPerm tfMain tfReturnSelf ⟨0⟩ (sick := false)
   let (gUntQ, uqId) := tfAddPerm tfMain tfUntapQ ⟨0⟩ (sick := false)
+  let gUntQTapped0 := insertObject (addToLibraryTop tfMain tfCreatureMv2 ⟨0⟩) tfUntapQ ⟨0⟩ .battlefield (some ⟨0⟩)
+    { summoningSick := false, tapped := true }
+  let uqTapId := gUntQTapped0.battlefield.back!.id
+  let uqTapIdx := (tfTransfigureIdx? gUntQTapped0 (gUntQTapped0.object! uqTapId)).get!
+  let gUntQTappedRes := tfPickSearchByName (passBoth (mustApply gUntQTapped0 ⟨0⟩ (.activate uqTapId uqTapIdx)))
+    ⟨0⟩ "Bear Transfigure Test"
   let (gDiscSelf, dscId) := tfAddPerm tfMain tfDiscardSelfConflict ⟨0⟩ (sick := false)
   let (gCantSac, csId) := tfAddPerm (addPermanent (tfEveryColor tfMain ⟨0⟩ 6) tfCantSacCreatures ⟨0⟩ ⟨0⟩)
     tfFleshwrither ⟨0⟩ (sick := false)
@@ -3858,6 +3865,8 @@ private def tfPetroglyphs : CardDef :=
     !(gExSelf.activateAbility ⟨0⟩ esId (tfTransfigureIdx? gExSelf (gExSelf.object! esId)).get!).isOk &&
     !(gRetSelf.activateAbility ⟨0⟩ rsId (tfTransfigureIdx? gRetSelf (gRetSelf.object! rsId)).get!).isOk &&
     !(gUntQ.activateAbility ⟨0⟩ uqId (tfTransfigureIdx? gUntQ (gUntQ.object! uqId)).get!).isOk &&
+    tfInGraveyard gUntQTappedRes ⟨0⟩ "Untap Cost Transfigure Test" &&
+    onBattlefield gUntQTappedRes "Bear Transfigure Test" &&
     !(gDiscSelf.activateAbility ⟨0⟩ dscId (tfTransfigureIdx? gDiscSelf (gDiscSelf.object! dscId)).get!).isOk &&
     !(gCantSac.activateAbility ⟨0⟩ csId (tfTransfigureIdx? gCantSac (gCantSac.object! csId)).get!).isOk
   -- (vii) CR 602.2 / 734.1 proposal reversal: unpayable mana payment reverses cleanly, keeping Fleshwrither unsacrificed!

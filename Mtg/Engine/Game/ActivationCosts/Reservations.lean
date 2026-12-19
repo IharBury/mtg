@@ -66,6 +66,27 @@ def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId
           | _ => false
       | _ => false
 
+/-- Whether `sid` already paid `{Q}` for `forObject` — either by untapping or by
+having a stun counter removed instead of untapping (CR 107.6 / 118.11 / 122.1d / 601.2h). -/
+def sourceUntappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.permanent (.untapped snap)) cause _ =>
+        snap.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .untap _ (some f) => f == fid
+          | _ => false
+      | .rules _ (.permanent (.counters (.object snap) .stun (.removed _) _)) cause _ =>
+        snap.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .untap _ (some f) => f == fid
+          | _ => false
+      | _ => false
+
 /-- Whether `sid` was already exerted to pay an exert cost for `forObject` (CR 701.43a–b). -/
 def sourceExertedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
     (sinceIdx : Nat := 0) : Bool :=
@@ -123,6 +144,7 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
     else
       let forObj := some prop.spellId
       (prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx) ||
+        (prop.untapSource && !g.sourceUntappedForCost sid forObj sinceIdx) ||
         (prop.activation.any (·.cost.exertsSelf) && !g.sourceExertedForCost sid forObj sinceIdx) ||
         ((prop.sacrificeSource || prop.activation.any (·.cost.sacrificeSource)) &&
           !g.sourceSacrificedForCost sid forObj sinceIdx) ||
@@ -153,6 +175,17 @@ def proposedTapReservedIds (g : Game) (prop : ProposedSpell)
       else #[]
     | none => #[]
   srcTap ++ prop.teamworkCreatures
+
+/-- Permanents currently reserved to pay `{Q}` for `prop` (`untapSource` if unpaid;
+CR 107.6 / 601.2g–h). -/
+def proposedUntapReservedIds (g : Game) (prop : ProposedSpell)
+    (sinceIdx : Nat := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size) :
+    Array ObjectId :=
+  match prop.sourceId with
+  | some sid =>
+    if prop.untapSource && !g.sourceUntappedForCost sid (some prop.spellId) sinceIdx then #[sid]
+    else #[]
+  | none => #[]
 
 /-- Permanents currently reserved to remain on the battlefield for `prop`
 (`sourceId` when `proposedNeedsBattlefieldSource`, `teamworkCreatures`, unpaid

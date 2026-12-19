@@ -141,6 +141,8 @@ structure ProposedSpell where
   /-- Source permanent of an activated ability; unused for spells. -/
   sourceId : Option ObjectId := none
   tapSource : Bool := false
+  /-- Untap the source permanent (`{Q}`) as part of an activation cost (CR 107.6 / 602.5a). -/
+  untapSource : Bool := false
   sacrificeSource : Bool := false
   /-- After mana is paid, the player must sacrifice an artifact or creature
   (another, when this is an activated ability). -/

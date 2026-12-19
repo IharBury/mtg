@@ -48,6 +48,7 @@ import Mtg.Engine.Tests.TimeTravel
 import Mtg.Engine.Tests.Descended
 import Mtg.Engine.Tests.Convert
 import Mtg.Engine.Tests.Recover
+import Mtg.Engine.Tests.UntapSymbol
 
 /-!
 # Engine Test Fixtures

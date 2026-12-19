@@ -260,6 +260,7 @@ deriving Inhabited
 namespace ManaAbilityDef
 
 @[inline] def tap (d : ManaAbilityDef) : Bool := d.ability.cost.tap
+@[inline] def untap (d : ManaAbilityDef) : Bool := d.ability.cost.untap
 @[inline] def cost (d : ManaAbilityDef) : ManaCost := d.ability.cost.mana
 @[inline] def payLife (d : ManaAbilityDef) : Nat := d.ability.cost.payLife
 @[inline] def payPlayerCounters (d : ManaAbilityDef) : Array (CounterKind × Nat) :=
@@ -352,6 +353,7 @@ by `manaAbilityDefUsable` and `activateManaAbility`. -/
 private def manaAbilityCostItemModeled : CostItem → Bool
   | .mana _ => true
   | .tapSelf => true
+  | .untapSelf => true
   | .payLife (.const n) => n ≥ 0
   | .payPlayerCounters (.count (.const n)) _ => n ≥ 0
   | .sacrifice (.count (.const 1)) .self => true
@@ -404,7 +406,9 @@ private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
       | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))
       | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]])) => true
       | _ => false
-    cnt (fun | .tapObjects (.totalPowerAtLeast _) _ => true | _ => false) > 1 ||
+    cnt (fun | .tapSelf => true | _ => false) > 1 ||
+      cnt (fun | .untapSelf => true | _ => false) > 1 ||
+      cnt (fun | .tapObjects (.totalPowerAtLeast _) _ => true | _ => false) > 1 ||
       cnt (fun | .tapObjects (.count .chosenX) _ => true | _ => false) > 1 ||
       cnt (fun | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ => true | _ => false) > 1 ||
       cnt (fun | .removeCounters (.count (.const 1)) (some .story) .self => true | _ => false) > 1 ||

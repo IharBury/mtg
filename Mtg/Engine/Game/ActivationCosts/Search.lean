@@ -542,15 +542,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           | .untapSelf =>
             untapSelfCount := untapSelfCount + times
             if untapSelfCount > 1 then return false
-            let ok := (sourceId.bind g.findObject?).any fun o =>
-              o.isOnBattlefield && o.status.tapped &&
-                !(o.status.stun > 0 && g.cantRemoveCounterFrom o .stun) &&
-                !(g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
-                  match r with
-                  | .game (.cantBecomeUntapped rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
-                  | _ => false) &&
-                !((g.cantUntapGrantedBy o).any fun sid =>
-                  (g.findObject? sid).any (·.isOnBattlefield))
+            let ok := (sourceId.bind g.findObject?).any g.canUntapSelfForCost
             if !ok then return false
           | .payLife amtExpr =>
             let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
