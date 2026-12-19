@@ -307,7 +307,13 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
       match toZ with
       | .inZones { zones := #[.graveyard], owner := .matching .opponent } =>
         some (.ownerOf .triggerSubject)
-      | _ => some (.controllerOf .triggerSubject)
+      | _ =>
+        let mentionsOppOwner : ObjectPred → Bool
+          | .ownedBy { relation := .opponent, pred := .any } => true
+          | .all ps => ps.any (· == .ownedBy { relation := .opponent, pred := .any })
+          | _ => false
+        if mentionsOppOwner pred then some (.ownerOf .triggerSubject)
+        else some (.controllerOf .triggerSubject)
   | .attacks pred atkTgt .. =>
     match atkTgt with
     | .player { relation := .you, pred := .any } => some (.controllerOf .triggerSubject)

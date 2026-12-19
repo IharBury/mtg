@@ -1030,17 +1030,18 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       let stack := stack.push (.bindClose v startIdx id .noop none)
       let ctx := { ctx with oneShotEffectId := id }
       (g, { ctx, queue := #[step], pc := 0, stack }, false)
-  | .councilsDilemma optA optB v onA onB batched =>
+  | .councilsDilemma optA optB v onA onB batched votersFilter isVote =>
+    let env := interpEnv g ctx
     let n := g.players.size
     let voters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
-        if g.stillInGame q then some q else none
+        if g.stillInGame q && EvalExpr.matchesPlayerFilter g env votersFilter q then some q else none
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched)
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

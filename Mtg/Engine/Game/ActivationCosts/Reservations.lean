@@ -289,7 +289,11 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
   let perm := o.isOnBattlefield && g.controlledBy o p
   let inHand := o.owner == p && o.zone == .hand p && isDiscardableCard o
   let other := sourceId.all (o.id != ·)
-  let env : EvalEnv := { controller := p, sourceId }
+  let trigPs : Array (TriggerPlayerRole × PlayerId) :=
+    match (g.resolvingAbility.bind g.findObject?).map (·.triggerCausePlayers) with
+    | some ps => (ps.map fun q => (.actor, q)) ++ (ps.map fun q => (.damagedPlayer, q))
+    | none => #[]
+  let env : EvalEnv := { controller := p, sourceId, triggerPlayers := trigPs }
   match item with
   | .sacrifice _ (.filter pred) =>
     perm && !g.cantSacrificeObject p o && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
@@ -304,6 +308,14 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
+  | .putIntoGraveyard _ zones (.filter pred) =>
+    let inZone :=
+      (zones.zones.contains .exile && o.zone == .exile && isDiscardableCard o) ||
+      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o &&
+        (!exileGraveyardSource || other)) ||
+      (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
+      (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
+    inZone && EvalExpr.evalObjectPred g env (.live o) pred
   | .putOnLibrary _ zones (.filter pred) _ =>
     let inZone :=
       (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o &&
@@ -311,20 +323,23 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
-  | .removeCounters _ kind? .self =>
+  | .removeCounters _ kind? .self _ =>
     let remCnt :=
       match kind? with
       | some k => if g.cantRemoveCounterFrom o k then 0 else o.status.counterCount k
       | none => o.status.toCounterBag.foldl (fun acc (k, n) =>
           if g.cantRemoveCounterFrom o k then acc else acc + n) 0
     perm && sourceId == some o.id && remCnt > 0
-  | .removeCounters _ kind? (.filter pred) =>
+  | .removeCounters _ kind? (.filter pred) zones =>
     let remCnt :=
       match kind? with
       | some k => if g.cantRemoveCounterFrom o k then 0 else o.status.counterCount k
       | none => o.status.toCounterBag.foldl (fun acc (k, n) =>
           if g.cantRemoveCounterFrom o k then acc else acc + n) 0
-    perm && EvalExpr.evalObjectPred g env (.live o) pred && remCnt > 0
+    let inZone :=
+      (zones.zones.contains .battlefield && perm) ||
+      (zones.zones.contains .exile && o.zone == .exile && isDiscardableCard o)
+    inZone && EvalExpr.evalObjectPred g env (.live o) pred && remCnt > 0
   | .tapObjects _ pred =>
     perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
   | .untapObjects _ pred =>

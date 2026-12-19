@@ -274,6 +274,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this is the first or second time this ability has resolved this turn",
       .any #[.turnHistory (.nthResolutionThisTurn 1), .turnHistory (.nthResolutionThisTurn 2)]),
     ("there is no monarch", .not (.playerPred (.matching .anyPlayer .isMonarch) .any)),
+    ("an opponent is the monarch", .cmp .ge (.playerMetric .one (.matching .opponent .isMonarch)) (.const 1)),
     ("that player is the monarch", .playerPred (.triggerPlayer .actor) .isMonarch),
     ("that player is the active player", .playerPred (.triggerPlayer .actor) .isActivePlayer),
     ("it isn't that player's turn", .not (.playerPred (.triggerPlayer .actor) .isActivePlayer)),
@@ -292,6 +293,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("during your turn, before attackers are declared", .all #[.isYourTurn, .beforeFirstCombatAttackers]),
     ("this spell's additional cost was paid", .castPred (.additionalCostPaid .this)),
     ("its additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("its alternative cost was paid", .castPred (.selfAltCostPaid .this)),
+    ("this spell's alternative cost was paid", .castPred (.selfAltCostPaid .this)),
     ("her additional cost was paid", .castPred (.additionalCostPaid .this)),
     ("his additional cost was paid", .castPred (.additionalCostPaid .this)),
     ("their additional cost was paid", .castPred (.additionalCostPaid .this)),
@@ -719,6 +722,12 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       | some (.step st) => return some (.duringStep st)
       | some (.phase ph) => return some (.duringPhase ph)
       | none => pure ()
+  -- Baleful Mastery: `"the {1}{B} cost was paid"`
+  if let some preCost := sl.dropPrefixLow? "the " then
+    if let some mcStr := dropSuffixCI? preCost " cost was paid" then
+      let mcClean := mcStr.trimAscii.copy
+      if mcClean.startsWith "{" && mcClean.endsWith "}" then
+        return some (.castPred (.selfAltCostPaid .this))
   -- Cast context (`<color> mana was spent to cast this spell`, `{W}{W} was spent to cast it`, `{C} wasn't spent to cast it`, `kicked with its {cost} kicker`, `cast from <zone>`).
   if let some pre := (sl.dropPrefixLow? "it was kicked with its ").orElse
       (fun _ => sl.dropPrefixLow? "this spell was kicked with its ") then

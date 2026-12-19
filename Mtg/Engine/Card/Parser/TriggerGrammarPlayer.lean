@@ -660,7 +660,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         atkTgtLow == "enchanted player or a planeswalker they control" then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)),
         .oncePerBatch, .unlimited, #[.battlefield])
-    if atkTgtLow == "you or a planeswalker you control" then
+    if atkTgtLow == "you or a planeswalker you control" ||
+        atkTgtLow == "you and/or one or more planeswalkers you control" ||
+        atkTgtLow == "you and/or a planeswalker you control" then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker .you),
         .oncePerBatch, .unlimited, #[.battlefield])
     if atkTgtLow == "an opponent or a planeswalker they control" then

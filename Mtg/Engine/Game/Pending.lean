@@ -197,18 +197,21 @@ def isBfSacRemoval : CostPick → Bool
   | .custom (.tapObjects ..) | .custom (.untapObjects ..) | .custom (.discard ..)
   | .custom (.removeCounters ..) | .custom (.unattach ..) | .custom (.blight ..) => false
   | .custom (.exile _ zones _ _) => zones.zones.contains .battlefield
+  | .custom (.putIntoGraveyard _ zones _) => zones.zones.contains .battlefield
   | _ => true
 
-/-- Whether `pick` removes chosen cards from a non-battlefield zone (hand or graveyard). -/
+/-- Whether `pick` removes chosen cards from a non-battlefield zone (hand, graveyard, or exile). -/
 def isNonBfRemoval : CostPick → Bool
   | .custom (.discard ..) => true
   | .custom (.exile _ zones _ _) => zones.zones.contains .hand || zones.zones.contains .graveyard
+  | .custom (.putIntoGraveyard _ zones _) => zones.zones.contains .exile || zones.zones.contains .hand
   | .custom .forage => true
   | .custom (.putOnLibrary _ zones _ _) => zones.zones.contains .hand || zones.zones.contains .graveyard
   | .custom (.or choices) => choices.any fun cs =>
     cs.items.any fun
       | .discard .. => true
       | .exile _ zones _ _ => zones.zones.contains .hand || zones.zones.contains .graveyard
+      | .putIntoGraveyard _ zones _ => zones.zones.contains .exile || zones.zones.contains .hand
       | .putOnLibrary _ zones _ _ => zones.zones.contains .hand || zones.zones.contains .graveyard
       | _ => false
   | _ => false
@@ -226,7 +229,8 @@ def count : CostPick → Nat
     | .discard (.count (.const n)) _
     | .exile (.count (.const n)) _ _ _
     | .putOnLibrary (.count (.const n)) _ _ _
-    | .removeCounters (.count (.const n)) _ _
+    | .putIntoGraveyard (.count (.const n)) _ _
+    | .removeCounters (.count (.const n)) _ _ _
     | .tapObjects (.count (.const n)) _
     | .untapObjects (.count (.const n)) _
     | .returnToHand (.count (.const n)) _
@@ -239,7 +243,8 @@ def isOneOrMore : CostPick → Bool
     match item with
     | .sacrifice .oneOrMore _ | .discard .oneOrMore _
     | .exile .oneOrMore _ _ _ | .putOnLibrary .oneOrMore _ _ _
-    | .removeCounters .oneOrMore _ _ | .tapObjects .oneOrMore _ | .untapObjects .oneOrMore _
+    | .putIntoGraveyard .oneOrMore _ _
+    | .removeCounters .oneOrMore _ _ _ | .tapObjects .oneOrMore _ | .untapObjects .oneOrMore _
     | .returnToHand .oneOrMore _ | .unattach .oneOrMore _ _ => true
     | _ => false
 
@@ -279,9 +284,12 @@ def instantiateCostItemX (x : Nat) : CostItem → CostItem
   | .discard (.count v) tgt =>
     if v.usesChosenX then .discard (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .discard (.count v) tgt
-  | .removeCounters (.count v) ck tgt =>
-    if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt
-    else .removeCounters (.count v) ck tgt
+  | .removeCounters (.count v) ck tgt zs =>
+    if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs
+    else .removeCounters (.count v) ck tgt zs
+  | .putIntoGraveyard (.count v) zs tgt =>
+    if v.usesChosenX then .putIntoGraveyard (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt
+    else .putIntoGraveyard (.count v) zs tgt
   | .returnToHand (.count v) tgt =>
     if v.usesChosenX then .returnToHand (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .returnToHand (.count v) tgt
@@ -307,15 +315,17 @@ def costPickOfItem? : CostItem → Option CostPick
   | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ =>
     none -- Zemo boast handled separately
   | .sacrifice (.count .chosenX) _ | .discard (.count .chosenX) _
-  | .exile (.count .chosenX) _ _ _ | .removeCounters (.count .chosenX) _ _
+  | .exile (.count .chosenX) _ _ _ | .removeCounters (.count .chosenX) _ _ _
   | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _ | .returnToHand (.count .chosenX) _
-  | .putOnLibrary (.count .chosenX) _ _ _ | .unattach (.count .chosenX) _ _
+  | .putOnLibrary (.count .chosenX) _ _ _ | .putIntoGraveyard (.count .chosenX) _ _
+  | .unattach (.count .chosenX) _ _
   | .blight .chosenX =>
     none
   | .sacrifice (.count (.const 0)) _ | .discard (.count (.const 0)) _
-  | .exile (.count (.const 0)) _ _ _ | .removeCounters (.count (.const 0)) _ _
+  | .exile (.count (.const 0)) _ _ _ | .removeCounters (.count (.const 0)) _ _ _
   | .tapObjects (.count (.const 0)) _ | .untapObjects (.count (.const 0)) _ | .returnToHand (.count (.const 0)) _
-  | .putOnLibrary (.count (.const 0)) _ _ _ | .unattach (.count (.const 0)) _ _
+  | .putOnLibrary (.count (.const 0)) _ _ _ | .putIntoGraveyard (.count (.const 0)) _ _
+  | .unattach (.count (.const 0)) _ _
   | .blight (.const 0) =>
     none
   | item@(.sacrifice _ (.filter _))
@@ -323,8 +333,9 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.discard _ (.matching _))
   | item@(.exile _ _ (.filter _) _)
   | item@(.putOnLibrary _ _ (.filter _) _)
-  | item@(.removeCounters (.count _) _ (.filter _))
-  | item@(.removeCounters (.count _) none .self)
+  | item@(.putIntoGraveyard _ _ (.filter _))
+  | item@(.removeCounters (.count _) _ (.filter _) _)
+  | item@(.removeCounters (.count _) none .self _)
   | item@(.tapObjects (.count _) _)
   | item@(.untapObjects (.count _) _)
   | item@(.returnToHand _ (.filter _))
@@ -609,6 +620,8 @@ inductive ObjectChoiceAction where
       (currentFixed : ObjectId) (remainingFixed : Array ObjectId)
       (remainingPool : Array ObjectId) (chosenPairs : Array (ObjectId × ObjectId))
       (cause : EventCause)
+  /-- CR 702.99a Cipher: controller may choose a creature they control to encode resolving spell card `spellId` onto, or decline to put `spellId` into its owner's graveyard. -/
+  | cipherEncode (spellId : ObjectId) (finishCause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -728,6 +741,8 @@ inductive CounterChoiceMode where
   (e.g. Forgotten Ancient, Resourceful Defense), continuing with `remainingKinds` if non-empty. -/
   | moveCountersTo (destId : ObjectId) (kind : CounterKind) (maxCount : Nat) (cause : EventCause)
       (remainingKinds : Array CounterKind := #[])
+      (remainingSources : Array ObjectId := #[])
+      (sourceKindFilter? : Option CounterKind := none)
   /-- Choose one counter kind on `targetId` and move one counter of that kind onto `destId` (`Nesting Grounds`, CR 122.5). -/
   | moveOneAnyTo (destId : ObjectId) (cause : EventCause)
   /-- Choose `0..maxCount` counters of `kind` to put on `targetId` (e.g. Esper Terra `"put up to three lore counters on it"`). -/
@@ -740,6 +755,8 @@ inductive OptionChoiceKind where
       (prompt : String := "choose one")
   | subtype (types : Array CardSubtype) (mustBeInList : Bool := false)
       (prompt : String := "choose a creature type") (writeToBuddyList : Bool := false)
+  /-- Choose a card type from `options` (CR 205.2a / Winding Way). -/
+  | cardType (options : Array CardType) (prompt : String := "choose a card type")
   | parity (prompt : String := "choose even (0) or odd (1)")
   | keyword (objectId : ObjectId) (options : Array KeywordAbility)
       (prompt : String := "choose a keyword")
@@ -951,6 +968,8 @@ structure ResolutionCastSpec where
   castTransformed : Bool := false
   /-- If Madness cast is declined or illegal, put the exiled card into this owner's graveyard (CR 702.35a). -/
   madnessFallbackOwner? : Option PlayerId := none
+  /-- Stack spell IDs cast so far during this resolution cast prompt (e.g. Finale of Promise X ≥ 10 copying each cast spell). -/
+  castSpellIds : Array ObjectId := #[]
   prompt : String := "may cast a spell"
 deriving Inhabited, BEq
 

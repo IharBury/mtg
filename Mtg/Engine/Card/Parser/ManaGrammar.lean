@@ -43,6 +43,7 @@ private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
   | "planeswalker" | "planeswalkers" => some (.hasType .planeswalker)
   | "sorcery" | "sorceries" => some (.hasType .sorcery)
   | "commander" => some .isCommander
+  | "outlaw" | "outlaws" => some .isOutlaw
   | _ =>
     match dropPrefixCI? s "non-" with
     | some subStr => (CardSubtype.ofOracle? subStr).map fun sub => .not (.hasSubtype sub)
@@ -202,6 +203,8 @@ def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     else if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
         sl.low == "commander spells" then
       some .isCommander
+    else if sl.low == "spells you don't own" || sl.low == "a spell you don't own" then
+      some .notOwnedByCaster
     else if let some (lhs, rhs) := sl.splitFirstLow? " spell or " false then
       let rhsLow := lower rhs.trimAscii.copy
       if rhsLow == "a spell that has freerunning" || rhsLow == "spells that have freerunning" ||
@@ -643,7 +646,9 @@ private def standaloneRiderMap : Std.HashMap String SpellRiderSpec :=
     ("if that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it", .entersWithPlusOneCounters 1),
     ("if you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game", .commanderCastCountPlusOneCounters),
     ("when you spend this mana to cast your commander, scry x, where x is the number of times it's been cast from the command zone this game", .onCommanderCastScryCount),
-    ("when you spend this mana to cast a spell or activate an ability, copy that spell or ability", .copySpellOrAbility)
+    ("when you spend this mana to cast a spell or activate an ability, copy that spell or ability", .copySpellOrAbility),
+    ("when you spend this mana to cast an instant or sorcery spell with mana value 3 or less, you may exile that spell instead of putting it into its owner's graveyard as it resolves",
+      .onCastMayExileLinkedToSource (.and (.or (.hasType .instant) (.hasType .sorcery)) (.manaValueAtMost 3)))
   ]
 
 private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec := Id.run do

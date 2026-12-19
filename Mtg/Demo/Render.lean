@@ -851,6 +851,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
   | .subtype types .. =>
     s!"choose a creature type: {String.intercalate ", " (renderIndexed types toString)}"
+  | .cardType opts prompt =>
+    s!"{prompt}: {String.intercalate ", " (renderIndexed opts CardType.oracleWord)}"
   | .parity prompt => prompt
   | .keyword _ options _ =>
     let names : List String := renderIndexed options (ToOracle.toOracle {})
@@ -886,7 +888,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"choose a counter kind on {objName} to put another of: {opts}"
     | .putChoice _ =>
       s!"choose a counter kind to put on {objName}: {opts}"
-    | .moveCountersTo destId kind maxCount _ _ =>
+    | .moveCountersTo destId kind maxCount _ _ _ _ =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
       s!"choose 0–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
     | .moveOneAnyTo destId _ =>

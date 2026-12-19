@@ -148,7 +148,7 @@ def manaSpecColors : ManaSpec → ColorSet
   | _ => ColorSet.empty
 
 def keywordColors : KeywordAbility → ColorSet
-  | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c | .harmonize c
+  | .ward c | .equip _ c | .cycling _ c | .kicker c _ | .flashback c | .harmonize c
   | .morph c | .megamorph c | .disguise c | .impending _ c | .sneak c | .beamMeUp c | .squad c
   | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c
   | .foretell c | .plot c | .bestow c | .overload c | .cleave c | .entwine c | .escalate c | .buyback c

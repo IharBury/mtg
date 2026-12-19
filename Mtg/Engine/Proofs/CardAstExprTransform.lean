@@ -197,7 +197,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
   | .hasNonbasicLandType | .couldBeTargetedByTriggerSpell _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
-  | .manaCostOneOf _ | .hasSubtypeOnBuddyList => unfold mapObjectPred; rfl
+  | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasCardTypeFromStep _ => unfold mapObjectPred; rfl
   | .adjacentTo r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .hostedAt r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .unlessBracketRemoved _ p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]
@@ -270,6 +270,7 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     rw [id_mapObjectExpr o, rebuildValueExprSingleObj_id hso]
   · split
     · rename_i who _ _; rw [id_mapPlayerExpr who]
+    · rename_i o _ _ fs? _ _; rw [id_mapObjectExpr o]; cases fs? <;> simp [id_mapSubtypeRef]
     · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i who pred _ _ _; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
     · rename_i _ pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]

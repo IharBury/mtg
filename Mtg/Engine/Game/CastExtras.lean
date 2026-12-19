@@ -441,7 +441,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
 
 @[noinline] private def applyCostSpecToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
-  let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+  let some (cs, onceSrc?, isSelfAlt) := g.spellStaticAltCostInfo? prop.caster spell rawFace
       (origZoneKind := prop.original.zone.kind)
     | throw "That spell has no alternative cost"
   let altFace : CardDef := { rawFace with manaCost := cs.mana }
@@ -450,6 +450,9 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       return g
   if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
     throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+  let g :=
+    if isSelfAlt then g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.selfAltCost]))
+    else g
   let g :=
     match onceSrc? with
     | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
@@ -1178,7 +1181,7 @@ def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do
   let rawFace := g.baseCard spell
   let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
   let kickers : Array CostSpec := kwFace.keywords.filterMap fun
-    | .kicker cs => some cs
+    | .kicker cs _ => some cs
     | _ => none
   if kickers.isEmpty then
     if !kick then return g.changeProposals #[.kicked false, .kickerAnnounced true]

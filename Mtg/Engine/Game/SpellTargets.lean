@@ -538,8 +538,17 @@ def markTargetsAnnounced (g : Game) (objectId : ObjectId) (done : Bool) : Game :
 e.g. Diaochan, Artful Beauty). -/
 def targetChooserCandidates (g : Game) (obj : GameObject) (controller : PlayerId)
     (pf : PlayerFilter) : Array PlayerId :=
-  let env : EvalEnv := { controller, sourceId := obj.sourceId.orElse (fun _ => some obj.id) }
-  (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+  let trigPs : Array (TriggerPlayerRole × PlayerId) :=
+    (obj.triggerCausePlayers.map fun q => (.actor, q)) ++
+    (obj.triggerCausePlayers.map fun q => (.damagedPlayer, q))
+  let env : EvalEnv :=
+    { controller, sourceId := obj.sourceId.orElse (fun _ => some obj.id), triggerPlayers := trigPs }
+  let cands := (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+  if cands.isEmpty && pf == ({ relation := .anyPlayer, pred := .matchesExpr (.triggerPlayer .damagedPlayer) } : PlayerFilter) then
+    -- OTC ruling 10930 (Bladegriff Prototype): if the damaged opponent left the game before
+    -- the trigger is put on the stack, another opponent chooses the target.
+    (g.livingOpponents controller).map (·.id)
+  else cands
 
 /-- Next `Pending` prompt and log message for choosing the current target slot of `obj`
 controlled by `controller` (CR 601.2c). Honors `TargetSlot.chooser?` (prompting that player

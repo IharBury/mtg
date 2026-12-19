@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | wasKickedWith _ _ | offspringPaid _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | selfAltCostPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _
   | cleaveBracketRemoved _ _ | controlledSubtypeWhenCast _ _ => exact h.refl _
@@ -119,6 +119,7 @@ private theorem foldObjectPredLeaf_rel {α : Type} {f : ExprFold α} {R : α →
   | hasColor cr => exact foldColorRef_rel h acc cr
   | statParity _ pr | counterParity _ pr => exact foldParityRef_rel h acc pr
   | sameAs r | otherThan r | pairedWith r | adjacentTo r | hostedAt r => exact foldObjectRef_rel h acc r
+  | hasCardTypeFromStep v => exact h.onVar v acc
   | _ => exact h.refl acc
 
 private theorem foldObjectExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -312,6 +313,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasNonbasicLandType
     | .couldBeTargetedByTriggerSpell _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
+    | .hasCardTypeFromStep v => exact h.onVar v _
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
     | .statParity _ pr | .counterParity _ pr => exact foldParityRef_rel h _ pr
@@ -372,6 +374,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     exact foldObjectExpr_rel h _ o
   · split
     · rename_i who _ _; exact foldPlayerExpr_rel h _ who
+    · rename_i o _ _ fs? _ _; exact step_if h.trans (foldObjectExpr_rel h _ o) (f.foldOption_rel R h.refl _ (foldSubtypeRef_rel h) _ fs?)
     · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i who pred _ _ _; exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
     · rename_i _ pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)

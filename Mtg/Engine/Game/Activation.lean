@@ -197,7 +197,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       throw s!"{k.oracleName} counters can't be removed from {g.name o}"
   let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
     match item with
-    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
+    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ => acc + n.toNat
     | _ => acc) 0
   if fixedPlusOnes > 0 && (o.status.plusOnePlusOne < fixedPlusOnes || g.cantRemoveCounterFrom o .plusOnePlusOne) then
     throw s!"{g.name o} doesn't have {fixedPlusOnes} removable +1/+1 counters"
@@ -345,7 +345,8 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     | .tapObjects (.count .chosenX) _ | .untapObjects (.count .chosenX) _
     | .sacrifice (.count .chosenX) _
     | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
-    | .removeCounters (.count .chosenX) _ _ => true
+    | .putIntoGraveyard (.count .chosenX) _ _
+    | .removeCounters (.count .chosenX) _ _ _ => true
     | _ => false
   let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX || costHasX
   let g :=

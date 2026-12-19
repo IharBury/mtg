@@ -2531,10 +2531,10 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       #[.afterRandomIndex (.rollDie roller effSides cause (count - 1) 0 0)]
     (g1, conts)
 
-@[noinline] private def execPlayerDrawCards (g : Game) (env : EvalEnv)
-    (whoExpr : PlayerExpr) (amtExpr : ValueExpr) (upTo : Bool) (cause : EventCause) :
+@[noinline] private def execPlayerDrawCardsFor (g : Game) (env : EvalEnv)
+    (whoExpr : PlayerExpr) (rawPids : Array PlayerId) (amtExpr : ValueExpr) (upTo : Bool)
+    (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
-  let rawPids := EvalExpr.evalPlayer g env whoExpr
   let pids :=
     if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
     else rawPids
@@ -2577,6 +2577,29 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           | .rules (.zone (.moved _ _ (.library _) (.hand q) (.draw _ _) _ _ _)) => q == p
           | _ => false
       (g1, some { players := drewPlayers, succeeded := !drewPlayers.isEmpty }, #[])
+
+@[noinline] private def execPlayerDrawCards (g : Game) (ctx : InterpCtx) (env : EvalEnv)
+    (whoExpr : PlayerExpr) (amtExpr : ValueExpr) (upTo : Bool) (cause : EventCause) :
+    Game × Option StepOutcome × Array InterpCont :=
+  match whoExpr with
+  | .chosenBy whoSel _ pf =>
+    -- OTC ruling 10984 (Baleful Mastery): choose which opponent draws on resolution
+    -- (auto-resolving when only one legal opponent remains in the game).
+    let legal := (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+    if legal.isEmpty then
+      (g, some { players := #[], succeeded := false }, #[])
+    else if h1 : legal.size = 1 then
+      execPlayerDrawCardsFor g env whoExpr #[legal[0]'(by omega)] amtExpr upTo cause
+    else
+      let selector := ((EvalExpr.evalPlayer g env whoSel).find? g.stillInGame).getD ctx.controller
+      let freshVar : VarId := ⟨9000 + env.stepEnv.size⟩
+      let g1 := g.beginResolutionChoice selector
+        (.chooseOption (.player legal none "choose a player"))
+        s!"{g.playerName selector} chooses a player"
+      (g1, none, #[.bindClose freshVar g.events.size ctx.oneShotEffectId
+        (.player (.drawCards (.stepPlayers freshVar) amtExpr upTo))])
+  | _ =>
+    execPlayerDrawCardsFor g env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo cause
 
 @[noinline] private def execPlayerExplore (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objsExpr : ObjectExpr) (cause : EventCause) :
@@ -2819,6 +2842,14 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       (g.beginResolutionChoice chooser
         (.chooseOption (.subtype CardSubtype.allNonbasicLandSubtypes true "choose a nonbasic land type"))
         s!"{g.playerName chooser} chooses a nonbasic land type", none, #[])
+    | .cardType opts =>
+      let optList :=
+        if opts.isEmpty then #[.artifact, .creature, .enchantment, .instant, .land, .planeswalker, .sorcery]
+        else opts
+      let desc := String.intercalate " or " (optList.toList.map CardType.oracleWord)
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.cardType optList s!"choose {desc}"))
+        s!"{g.playerName chooser} chooses {desc}", none, #[])
 
 @[noinline] private def execPlayerCountersAndMisc (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (op : PlayerOp) (cause : EventCause) :
@@ -2970,7 +3001,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   let cause := interpCause g ctx
   match op with
   | .drawCards whoExpr amtExpr upTo =>
-    execPlayerDrawCards g env whoExpr amtExpr upTo cause
+    execPlayerDrawCards g ctx env whoExpr amtExpr upTo cause
   | .scry whoExpr amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
@@ -3060,7 +3091,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             (src.status.chosenDigits.set idx (d, true) hidx, true)
           else (src.status.chosenDigits, false)
       let g := if crossed then g.changeObject src.id (.chosenDigits digits') else g
-      let (g, _, drawConts) := execPlayerDrawCards g env .you (.const 1) false cause
+      let (g, _, drawConts) := execPlayerDrawCards g ctx env .you (.const 1) false cause
       let allCrossed := !digits'.isEmpty && digits'.all Prod.snd
       if allCrossed then
         let (gWin, ov?, winConts) := execPlayerSetStatus g env .you .winGame none cause
@@ -3686,6 +3717,20 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if !g.stillInGame p then (g, some { objects := #[], succeeded := false }, #[])
     else
       (g, none, #[.ext (.revealHandOrTopStep p pred cause none none)])
+  | .willOfTheCouncilExile pred =>
+    -- CR 701.38 / OTC rulings 10881, 10893, 10996, 11003 (Council's Judgment):
+    -- Starting with you, each player votes for a nonland permanent you don't control (matching `pred`).
+    -- Exile each permanent with the most votes or tied for most votes.
+    let n := g.players.size
+    let voters : Array PlayerId :=
+      (List.range n).toArray.filterMap fun offset =>
+        let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
+        if g.stillInGame q then some q else none
+    let cands := (g.battlefield.filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+    if voters.isEmpty || cands.isEmpty then
+      (g, some { objects := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.willOfTheCouncilVote cands none voters #[] cause none])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

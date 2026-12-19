@@ -1427,6 +1427,8 @@ inductive ResolutionChoiceKind where
   | opponentAtRandom (pred : PlayerPred := .any)
   | numberRange (lo hi : Nat)
   | nonbasicLandType
+  /-- Choose a card type (restricted to `options` when non-empty; e.g. Winding Way: creature or land). -/
+  | cardType (options : Array CardType := #[])
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726). -/
@@ -1624,6 +1626,10 @@ inductive PlayerOp where
   all chosen cards are discarded simultaneously; then controller draws a card for each player in `who`
   who didn't discard a card matching `qualifyingPred`. -/
   | eachDiscardThenDrawIfNot (who : PlayerExpr) (qualifyingPred : ObjectPred)
+  /-- Will of the council (CR 701.38, e.g. Council's Judgment): starting with controller in turn order,
+  each player votes for a permanent matching `filter`; then exile each permanent with the most votes
+  or tied for most votes (if any permanent received votes). -/
+  | willOfTheCouncilExile (filter : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

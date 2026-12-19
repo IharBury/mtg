@@ -30,7 +30,7 @@ namespace PrintOracle
     | .self, k, .playerMetric .life who, false =>
       let poss := if who == .you then "your" else s!"{toOracleStr who { ctx with capitalize := false }}'s"
       s!"This permanent enters with X {k.oracleName} counters on it, where X is {poss} life total."
-    | .self, k, .manaSpent .this true false, false =>
+    | .self, k, .manaSpent .this true false none, false =>
       s!"This permanent enters with {k.countersPhrase 1} on it for each color of mana spent to cast it."
     | .self, k, amt@(.binary ..), false =>
       s!"This permanent enters with a number of {k.oracleName} counters on it equal to {toOracleStr amt { ctx with capitalize := false }}."
@@ -48,7 +48,7 @@ namespace PrintOracle
     | .matching sc, k, .const n, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with {englishNumber n.toNat} additional {k.oracleName} counters on them."
-    | .matching sc, k, .manaSpent .candidate false true, true =>
+    | .matching sc, k, .manaSpent .candidate false true none, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with an additional {k.oracleName} counter on them for each mana from an artifact source spent to cast them."
     | .matching sc, k, amt, add =>
@@ -227,6 +227,9 @@ namespace PrintOracle
     let bodyS := if parts.isEmpty then "" else s!" with \"{(String.intercalate " " parts).replace "\"" "'"}\""
     if isStatic then s!"As {ctx.selfRef} transforms into this face, you get an emblem{bodyS}."
     else s!"as {ctx.selfRef} transforms into this face, you get an emblem{bodyS}"
+  | .asEntersExileTwoCopyAndCounters sc =>
+    let scS := toOracleStr sc { ctx with plural := true, capitalize := false }
+    s!"As {ctx.selfRef} enters, you may exile two {scS}. If you do, it enters as a copy of one of those cards with a number of additional +1/+1 counters on it equal to the power of the other card."
   | .asEntersMayCopy f dur mods copyCounters enterCountersIf exileCopied entersTapped embOnly =>
     printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf exileCopied entersTapped embOnly
   | .entersTappedAndAttackingSameDefender =>
@@ -599,6 +602,8 @@ namespace PrintOracle
           (sc.pred == .all #[.hasSubtype .chosenOnSource, .controlledBy .you] ||
            sc.pred == .all #[.controlledBy .you, .hasSubtype .chosenOnSource]) then
         "Double all damage that sources you control of the chosen type would deal."
+      else if sc.zones == .allZones && sc.pred == .controlledBy .you then
+        "If a source you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
       else s!"Double all damage {toOracleStr sc { ctx with plural := false, capitalize := false }} would deal."
     | _, true, .playerOrObject { relation := .opponent, pred := .any } _, 1, .const 1 =>
       "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus 1 instead."
@@ -829,7 +834,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithDesignation ..
   | .entersWithKeywords .. | .asEntersChoosePtAndKeyword ..
   | .asEntersChoose .. | .asTransformsChoose .. | .asTransformsCreateEmblem ..
-  | .asEntersMayCopy .. | .entersTappedAndAttackingSameDefender
+  | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. | .entersTappedAndAttackingSameDefender
   | .entersRemovingAllCounters .. | .entersExilingCardsForCounters .. =>
     printReplEnters h ctx targets spec anaphor0 isStatic
   | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .umbraArmor | .multiplyTokens ..
@@ -1439,6 +1444,12 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
       | .binary .divFloor (.playerMetric .life w2) (.const 2) =>
         let poss := if who == PlayerExpr.you then "your" else "their"
         if w2 == who then s!"half {poss} life, rounded down" else s!"life equal to {printVal ctx amt}"
+      | .binary .divCeil (.playerMetric .life w2) (.const 3) =>
+        let poss := if who == PlayerExpr.you then "your" else "their"
+        if w2 == who then s!"a third of {poss} life, rounded up" else s!"life equal to {printVal ctx amt}"
+      | .binary .divFloor (.playerMetric .life w2) (.const 3) =>
+        let poss := if who == PlayerExpr.you then "your" else "their"
+        if w2 == who then s!"a third of {poss} life, rounded down" else s!"life equal to {printVal ctx amt}"
       | .stepMetric .lifeChanged _ => "that much life"
       | .const _ | .chosenX | .eventAmount | .counterCount _ _ => s!"{printVal ctx amt} life"
       | _ => s!"life equal to {printVal ctx amt}"
@@ -1689,6 +1700,11 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"choose a number between {lo} and {hi}"
   | .choose _ .nonbasicLandType =>
     applyCap ctx "choose a nonbasic land type"
+  | .choose _ (.cardType opts) =>
+    if opts.isEmpty then applyCap ctx "choose a card type"
+    else
+      let optsS := String.intercalate " or " (opts.toList.map CardType.oracleWord)
+      applyCap ctx s!"choose {optsS}"
   | .giveCounters who kind amt =>
     let whoS := printPlayerRef ctx targets who anaphor0
     let verb := if who == .you then "get" else "gets"
@@ -1994,6 +2010,9 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       else if predS.startsWith "with " then s!"a card {predS}"
       else s!"{indefinite predS} {predS} card"
     applyCap ctx s!"{whoS} each discard a card. For each of those opponents who didn't discard {cardS}, draw a card"
+  | .willOfTheCouncilExile pred =>
+    let predS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    applyCap ctx s!"starting with you, each player votes for {indefinite predS} {predS}. Exile each permanent with the most votes or tied for most votes"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2261,6 +2280,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .setCreatureTypeFromStep _ => s!"{if isPlural then "become" else "becomes"} the chosen creature type"
   | .grantEmbalmEqualManaCost => s!"{if isPlural then "gain" else "gains"} embalm"
   | .grantScavengeEqualManaCost => s!"{if isPlural then "gain" else "gains"} scavenge"
+  | .grantEncoreEqualManaValue => s!"{if isPlural then "gain" else "gains"} encore \{X}, where X is its mana value"
   | .setChosenBasicLandType => s!"{if isPlural then "are" else "is"} the chosen type"
   | .loseAllLandTypes => s!"{if isPlural then "lose" else "loses"} all land types"
   | .addAllBasicLandTypes => s!"{if isPlural then "are" else "is"} every basic land type in addition to their other types"
@@ -2423,6 +2443,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | .grantScavengeEqualManaCost =>
       let verb := if isPlural then "gain" else "gains"
       s!"{subj} {verb} scavenge{durSp}. The scavenge cost is equal to its mana cost"
+    | .grantEncoreEqualManaValue =>
+      let verb := if isPlural then "gain" else "gains"
+      s!"{subj} {verb} encore \{X}{durSp}, where X is its mana value"
     | .all ms =>
       if dur == .untilEndOfTurn || dur == .indefinite then
         match ms.toList with
@@ -2552,6 +2575,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"at the beginning of the next upkeep{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .stepYourUpkeep then
       s!"at the beginning of your next upkeep{interS}, {effS}"
+    else if spec.oneShot && spec.pattern == .stepYourFirstMain then
+      s!"at the beginning of your next first main phase{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .or .stepYourFirstMain (.stepBegins .postcombatMain (.player .you)) then
       let thisTurnS := if spec.duration == .untilEndOfTurn then " this turn" else ""
       s!"at the beginning of your next main phase{thisTurnS}{interS}, {effS}"
@@ -2988,7 +3013,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   let whoS := printPlayerRef ctx targets who anaphEff
   let seenWho := mergeSlots anaphEff (playerMentionedSlots who)
   let doS := if who == .you then "do" else "does"
-  let timesS := if maxTimes > 1 then s!" up to {englishNumber maxTimes} times" else ""
+  let timesS := if maxTimes == 0 then " any number of times" else if maxTimes > 1 then s!" up to {englishNumber maxTimes} times" else ""
   let renderScopedOpt (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
     printScopedSemiCore h ctx tgts instr seen (optWho? := some who)
   let base :=
@@ -4080,10 +4105,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       else
         let condS := toOracleStr cond { ctx with capitalize := false }
         applyCap ctx s!"{stepS}. If {condS}, repeat this process"
-  | .councilsDilemma optA optB _ onA onB batched =>
+  | .councilsDilemma optA optB _ onA onB batched voters isVote =>
     let aS := recPrint { ctx with capitalize := false } targets onA anaphor0
     let bS := recPrint { ctx with capitalize := false } targets onB anaphor0
-    if batched then
+    if !isVote then
+      let whoS := if voters == .opponent then "each opponent" else "each player"
+      applyCap ctx s!"{whoS} chooses {optA} or {optB}. For each player who chose {optA}, {aS}. For each player who chose {optB}, {bS}"
+    else if batched then
       applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For {optA} votes, {aS}. For {optB} votes, {bS}"
     else
       applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For each {optA} vote, {aS}. For each {optB} vote, {bS}"

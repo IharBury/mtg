@@ -424,7 +424,10 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .exile c zs (.filter pred) ce => scaleCountedItem c n (fun c' => .exile c' zs (.filter pred) ce)
   | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
   | .exile c zs .grantor ce => Array.replicate n (.exile c zs .grantor ce)
-  | .removeCounters c ck tgt => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt)
+  | .removeCounters c ck tgt zs => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt zs)
+  | .putIntoGraveyard c zs (.filter pred) => scaleCountedItem c n (fun c' => .putIntoGraveyard c' zs (.filter pred))
+  | .putIntoGraveyard c zs .self => Array.replicate n (.putIntoGraveyard c zs .self)
+  | .putIntoGraveyard c zs .grantor => Array.replicate n (.putIntoGraveyard c zs .grantor)
   | .payPlayerCounters c ck => scaleCountedItem c n (fun c' => .payPlayerCounters c' ck)
   | .returnToHand c (.filter pred) => scaleCountedItem c n (fun c' => .returnToHand c' (.filter pred))
   | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
@@ -723,25 +726,35 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                   else
                     g := putMovedCountersStep g ctx cur.id bag cause
           | .moveAnyNumber fromExpr kind? =>
-            if let some src := (resolveLiveObjects g env fromExpr)[0]? then
-              if src.id != cur.id && src.isOnBattlefield then
+            let srcs := (resolveLiveObjects g env fromExpr).filter fun s =>
+              s.id != cur.id && s.isOnBattlefield
+            let rec pickFirstSrc (i : Nat) :
+                Option (GameObject × CounterKind × Nat × Array CounterKind × Array ObjectId) :=
+              if hi : i < srcs.size then
+                let s := srcs[i]'hi
+                let restSrcIds := (srcs.extract (i + 1) srcs.size).map (·.id)
                 match kind? with
                 | some kind =>
                   let avail :=
-                    if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn cur kind then 0
-                    else src.status.counterCount kind
-                  if avail > 0 then
-                    g := g.beginResolutionChoice ctx.controller
-                      (.chooseOption (.counterModify src.id #[kind] (.moveCountersTo cur.id kind avail cause)))
-                      s!"{g.playerName ctx.controller} may move 0 to {avail} {kind.oracleName} counter(s) from {g.name src} onto {g.name cur}"
+                    if g.cantRemoveCounterFrom s kind || g.cantHaveCountersPutOn cur kind then 0
+                    else s.status.counterCount kind
+                  if avail > 0 then some (s, kind, avail, #[], restSrcIds)
+                  else pickFirstSrc (i + 1)
                 | none =>
-                  let bag := src.status.toCounterBag.filter fun (k, cnt) =>
-                    cnt > 0 && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k
-                  if let some (k0, avail0) := bag[0]? then
+                  let bag := s.status.toCounterBag.filter fun (k, cnt) =>
+                    cnt > 0 && !g.cantRemoveCounterFrom s k && !g.cantHaveCountersPutOn cur k
+                  match bag[0]? with
+                  | some (k0, avail0) =>
                     let restKinds := (bag.extract 1 bag.size).map Prod.fst
-                    g := g.beginResolutionChoice ctx.controller
-                      (.chooseOption (.counterModify src.id #[k0] (.moveCountersTo cur.id k0 avail0 cause restKinds)))
-                      s!"{g.playerName ctx.controller} may move 0 to {avail0} {k0.oracleName} counter(s) from {g.name src} onto {g.name cur}"
+                    some (s, k0, avail0, restKinds, restSrcIds)
+                  | none => pickFirstSrc (i + 1)
+              else none
+            termination_by srcs.size - i
+            if let some (src, k0, avail0, restKinds, restSrcIds) := pickFirstSrc 0 then
+              g := g.beginResolutionChoice ctx.controller
+                (.chooseOption (.counterModify src.id #[k0]
+                  (.moveCountersTo cur.id k0 avail0 cause restKinds restSrcIds kind?)))
+                s!"{g.playerName ctx.controller} may move 0 to {avail0} {k0.oracleName} counter(s) from {g.name src} onto {g.name cur}"
           | .copyFromLki fromExpr =>
             let bag? : Option CounterBag :=
               if fromExpr == .triggerSubject then

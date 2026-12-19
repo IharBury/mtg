@@ -290,6 +290,10 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
   if selfLow.contains "from anywhere other than your hand cost" then
     let some k := firstGenericBraceNat? cleaned | return some none
     return some (some #[StaticAbility.costReductionNotFromHand k])
+  if let some restNoOwn := sl.dropPrefixLow? "spells you cast but don't own cost " then
+    if let some amtStr := dropSuffixCI? restNoOwn " less to cast" then
+      if let some k := firstGenericBraceNat? amtStr then
+        return some (some #[.costModifier none (.spells .you (.not (.ownedBy .you))) (.reduceGeneric (.const (Int.ofNat k)))])
   if selfLow.contains " spells you cast cost " &&
       (selfLow.contains "command zone" || sl.startsWithLow "eminence") then
     let some k := firstGenericBraceNat? cleaned | return some none

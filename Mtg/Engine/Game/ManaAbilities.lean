@@ -189,6 +189,7 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
       ({ mana := t, source := some id, restriction := restriction, riders := riders,
          fromTreasure := isTreasure, fromArtifact := isArtifact,
          fromSnow := isSnow, fromLegendary := isLegendary,
+         sourceSubtypes := srcSnap.subtypes,
          keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
     g := g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
     let produced :=

@@ -51,6 +51,15 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
     return some (.colorOrColorlessFromStep ⟨0⟩)
   if lowS == "the chosen color" then return some (.color .chosenOnSource)
   if lowS == "the chosen type" then return some (.subtype .chosenOnSource)
+  if let some mvRest := dropPrefixCI? s "mana value " then
+    if let some nStr := dropSuffixCI? mvRest " or greater" then
+      if let some n := parseNatWord? nStr then
+        return some (.quality (.stat .manaValue .ge (.const (Int.ofNat n))))
+    if let some nStr := dropSuffixCI? mvRest " or less" then
+      if let some n := parseNatWord? nStr then
+        return some (.quality (.stat .manaValue .le (.const (Int.ofNat n))))
+    if let some n := parseNatWord? mvRest then
+      return some (.quality (.stat .manaValue .eq (.const (Int.ofNat n))))
   if let some col := parseColorWord? lowS then return some (.color (.literal col))
   if let some ct := CardType.ofOracle? lowS then return some (.cardType ct)
   if let some sub := CardSubtype.ofOracle? s then return some (.subtype (.literal sub))
@@ -243,9 +252,16 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
         if let some cost := parseCostSpec costStr then
           return some (.emerge cost (some qual))
 
+  -- `Kicker <cost>. X can't be 0` (CR 702.33, e.g. Thieving Skydiver).
+  if let some preX := sl.dropSuffixLow? ". x can't be 0" then
+    let preSl := LowerSlice.of preX
+    if let some rest := dropKeywordCostPrefix? preSl "kicker" then
+      if let some cost := parseCostSpec rest then
+        return some (.kicker cost true)
+
   -- Parameterized cost keywords (`kicker`, `flashback`, `morph`, `sneak`, `beam me up`, `squad`, `multikicker`, `replicate`, `evoke`, `escape`, `overload`, `web-slinging`).
   for (kwName, ctor) in #[
-      ("kicker", KeywordAbility.kicker),
+      ("kicker", fun c => KeywordAbility.kicker c false),
       ("flashback", KeywordAbility.flashback),
       ("harmonize", KeywordAbility.harmonize),
       ("morph", KeywordAbility.morph),

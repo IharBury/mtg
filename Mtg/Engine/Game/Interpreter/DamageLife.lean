@@ -122,7 +122,7 @@ termination_by e => sizeOf e
 private def valExprMentionsThatPlayer : ValueExpr → Bool
   | .aggregate _ _ e | .basicLandTypeCount e | .cardTypeCount e
   | .subtypeCount _ e | .colorCountAmong e | .objectStat _ e
-  | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e =>
+  | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e =>
     objExprMentionsThatPlayer e
   | .playerMetric _ pe =>
     match pe with
@@ -611,13 +611,29 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
           | none => none
         | none => none
       | _ => none
-    let n := reanimateGyMv?.getD (EvalExpr.evalValue g env amtExpr).toNat
-    if n == 0 then
-      match amtExpr with
-      | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .attachedTo .this])) =>
-        if s == .equipment then g.logMsg s!"{g.effectSourceName ctx.sourceId} isn't equipped" else g
-      | _ => g
-    else (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.loseLife p n (cause := some cause)) g
+    match amtExpr with
+    | .binary op (.playerMetric .life w2) (.const d) =>
+      if w2 == whoExpr && (op == .divCeil || op == .divFloor) then
+        -- CR 608.2h / OTC rulings 10902, 10923: "Each player loses half / a third of their life,
+        -- rounded up/down" computes each living player's life loss from their own life total.
+        (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
+          match g.findPlayer? p with
+          | some pl =>
+            let loss := (op.eval pl.life d).toNat
+            if loss == 0 then g else g.loseLife p loss (cause := some cause)
+          | none => g) g
+      else
+        let n := reanimateGyMv?.getD (EvalExpr.evalValue g env amtExpr).toNat
+        if n == 0 then g
+        else (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.loseLife p n (cause := some cause)) g
+    | _ =>
+      let n := reanimateGyMv?.getD (EvalExpr.evalValue g env amtExpr).toNat
+      if n == 0 then
+        match amtExpr with
+        | .aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal s), .attachedTo .this])) =>
+          if s == .equipment then g.logMsg s!"{g.effectSourceName ctx.sourceId} isn't equipped" else g
+        | _ => g
+      else (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.loseLife p n (cause := some cause)) g
   | .set whoExpr amtExpr =>
     let targetLife := EvalExpr.evalValue g env amtExpr
     (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>

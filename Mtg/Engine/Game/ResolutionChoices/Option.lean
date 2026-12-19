@@ -197,6 +197,25 @@ namespace Game
       if types.isEmpty then return g.finishResolutionChoice
       else throw "Choose a creature type"
     | _ => throw "Choose a creature type"
+  | .cardType opts prompt =>
+    let applyCardType (g : Game) (ct : CardType) : Game :=
+      let g := g.logMsg s!"{g.playerName p} chooses {ct.oracleWord}"
+      match g.deliverStepOutcomeToInterp? { chosenCardType? := some ct, succeeded := true } with
+      | some g' => g'.finishResolutionChoice
+      | none => g.finishResolutionChoice
+    match answer with
+    | .mode idx =>
+      let some ct := opts[idx]? | throw s!"Choose a valid card type ({prompt})"
+      return applyCardType g ct
+    | .name nm =>
+      let key := nm.trimAscii.toString.toLower
+      let some ct := opts.find? (fun c => c.oracleWord.toLower == key)
+        | throw s!"{nm} is not a valid choice ({prompt})"
+      return applyCardType g ct
+    | .decline =>
+      if opts.isEmpty then return g.finishResolutionChoice
+      else throw s!"Choose a card type ({prompt})"
+    | _ => throw s!"Choose a card type ({prompt})"
   | .parity _ =>
     match answer with
     | .mode m =>
@@ -453,12 +472,12 @@ namespace Game
         if kinds.isEmpty then return g.finishResolutionChoice
         else throw "Choose a counter kind"
       | _ => throw "Choose a counter kind"
-    | .moveCountersTo destId kind maxCount cause remKinds =>
+    | .moveCountersTo destId kind maxCount cause remKinds remSources srcKindFilter? =>
       let some src := g.findObject? targetId | return g.finishResolutionChoice
       let some dst := g.findObject? destId | return g.finishResolutionChoice
       if !src.isOnBattlefield || !dst.isOnBattlefield then return g.finishResolutionChoice
       let advanceNext (g : Game) : Game :=
-        let nextPair? : Option (CounterKind × Nat × Array CounterKind) := Id.run do
+        let nextOnSame? : Option (ObjectId × CounterKind × Nat × Array CounterKind × Array ObjectId) := Id.run do
           for i in [0:remKinds.size] do
             if let some rk := remKinds[i]? then
               if let (some sCur, some dCur) := (g.findObject? targetId, g.findObject? destId) then
@@ -466,17 +485,37 @@ namespace Game
                     !g.cantRemoveCounterFrom sCur rk && !g.cantHaveCountersPutOn dCur rk then
                   let av := sCur.status.counterCount rk
                   if av > 0 then
-                    return some (rk, av, remKinds.extract (i + 1) remKinds.size)
+                    return some (targetId, rk, av, remKinds.extract (i + 1) remKinds.size, remSources)
           return none
-        match nextPair? with
-        | some (nk, nav, nrest) =>
+        let nextChoiceData? :=
+          nextOnSame?.orElse fun _ => Id.run do
+            for j in [0:remSources.size] do
+              if let some nextSrcId := remSources[j]? then
+                if let (some sCur, some dCur) := (g.findObject? nextSrcId, g.findObject? destId) then
+                  if sCur.id != dCur.id && sCur.isOnBattlefield && dCur.isOnBattlefield then
+                    let restS := remSources.extract (j + 1) remSources.size
+                    match srcKindFilter? with
+                    | some fk =>
+                      if !g.cantRemoveCounterFrom sCur fk && !g.cantHaveCountersPutOn dCur fk then
+                        let av := sCur.status.counterCount fk
+                        if av > 0 then
+                          return some (sCur.id, fk, av, #[], restS)
+                    | none =>
+                      let bag := sCur.status.toCounterBag.filter fun (k, cnt) =>
+                        cnt > 0 && !g.cantRemoveCounterFrom sCur k && !g.cantHaveCountersPutOn dCur k
+                      if let some (k0, av0) := bag[0]? then
+                        return some (sCur.id, k0, av0, (bag.extract 1 bag.size).map Prod.fst, restS)
+            return none
+        match nextChoiceData? with
+        | some (nsrcId, nk, nav, nrestKinds, nrestSrcs) =>
           let nextChoice :=
-            ResolutionChoice.chooseOption (.counterModify targetId #[nk] (.moveCountersTo destId nk nav cause nrest))
+            ResolutionChoice.chooseOption (.counterModify nsrcId #[nk]
+              (.moveCountersTo destId nk nav cause nrestKinds nrestSrcs srcKindFilter?))
           let replPaused := match g.pending with | .chooseReplacement .. => true | _ => false
           if g.sbaPaused || replPaused then
             g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
           else
-            let sNm := (g.findObject? targetId).map g.name |>.getD "permanent"
+            let sNm := (g.findObject? nsrcId).map g.name |>.getD "permanent"
             let dNm := (g.findObject? destId).map g.name |>.getD "permanent"
             g.beginResolutionChoice p nextChoice
               s!"{g.playerName p} may move 0 to {nav} {nk.oracleName} counter(s) from {sNm} onto {dNm}"
@@ -1757,7 +1796,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
   match kind with
   | .mode target available _ => answerChooseOptionMode g p target available answer
-  | .subtype .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color .. =>
+  | .subtype .. | .cardType .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color .. =>
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>
     answerChooseOptionCounters g p resolvingForObj kind answer

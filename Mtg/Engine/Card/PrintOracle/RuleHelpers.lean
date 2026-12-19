@@ -1623,6 +1623,12 @@ def activationTagWord : ActivationMechanicTag → String
       | .self => fin "this creature can't be blocked"
       | .matching sc => fin s!"{(renderScopeSubject ctx sc).1} can't be blocked"
     else s!"{(subjPhrase s).1} can't be blocked"
+  | .cantBeBlockedBy s (.not inner) =>
+    if isStatic then
+      fin s!"{(subjPhrase s).1} can't be blocked except by {toOracleStr inner { ctx with plural := true, capitalize := false }}"
+    else
+      let bpS := toOracleStr (ObjectPred.not inner) { ctx with plural := false, capitalize := false }
+      fin s!"{(subjPhrase s).1} can't be blocked by {bpS}"
   | .cantBeBlockedBy s bp =>
     let bpS :=
       if isStatic && bp == .isToken true then "tokens"
@@ -1733,6 +1739,10 @@ def activationTagWord : ActivationMechanicTag → String
         let spS := toOracleStr (ObjectFilter.mk .stack pred) { ctx with plural := false, capitalize := false }
         let spS := (spS.replace " on the stack" "").trimAscii.copy
         fin s!"if you casting or copying {indefinite spS} {spS} causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+      | some (.dealtDamage true false 1 (some srcPred) true) =>
+        let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+        let srcS := toOracleStr srcPred { ctx with plural := false, capitalize := false }
+        fin s!"if {indefinite srcS} {srcS} dealing combat damage to a player causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some ev =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
@@ -1946,6 +1956,7 @@ def activationTagWord : ActivationMechanicTag → String
         | .hasColor (.literal c) => c.englishName
         | .hasSubtype (.literal s) => s.englishName
         | .not (.hasType t) => s!"non{t.oracleWord}"
+        | .any #[.hasType .instant, .hasType .sorcery] => "instant or sorcery"
         | _ => toOracleStr p { ctx with capitalize := false }
       let whoS :=
         match who with
@@ -1953,6 +1964,7 @@ def activationTagWord : ActivationMechanicTag → String
         | .opponent => "your opponents"
         | _ => toOracleStr who { ctx with capitalize := false }
       let pref := if nextOnly then "the next " else ""
+      let nounW := if nextOnly then "spell" else "spells"
       let pSp := if pS.isEmpty then "" else s!"{pS} "
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       let nfS := match notFrom with | some z => s!" not from {z.englishName}" | none => ""
@@ -1970,7 +1982,7 @@ def activationTagWord : ActivationMechanicTag → String
         else if yourTurn then " during each of your turns"
         else ""
       let onceS := if once then " (once)" else ""
-      s!"{pref}{pSp}spells {whoS} cast{fzS}{turnS}{nthS}{nfS}{onceS}"
+      s!"{pref}{pSp}{nounW} {whoS} cast{fzS}{turnS}{nthS}{nfS}{onceS}"
     | .abilities _ tag? sc _ nth dyt =>
       let tS := match tag? with | some t => activationTagWord t | none => "activated"
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
@@ -1983,9 +1995,12 @@ def activationTagWord : ActivationMechanicTag → String
       if who == PlayerFilter.you then "plotting cards from your hand"
       else s!"plotting cards from {toOracleStr who { ctx with capitalize := false }}'s hand"
   let castSfx := match appliesTo with | .unlockDoors _ | .plotFromHand _ => "" | _ => " to cast"
+  let costV := if nextOnly then "costs" else "cost"
   match mod with
-  | .reduceGeneric (.const n) => fin s!"{subjS} cost \{{n.toNat}} less{castSfx}"
-  | .reduceGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} less{castSfx}"
+  | .reduceGeneric (.const n) => fin s!"{subjS} {costV} \{{n.toNat}} less{castSfx}"
+  | .reduceGeneric v =>
+    if nextOnly then fin s!"{subjS} costs \{X} less{castSfx}, where X is {printVal ctx v}"
+    else fin s!"{subjS} cost \{{printVal ctx v}} less{castSfx}"
   | .reduceGenericMin (.const n) minMana =>
     let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
     fin s!"{subjS} cost \{{n.toNat}} less{castSfx}. This effect can't reduce the mana in that cost to less than {minWord}"
@@ -2001,8 +2016,12 @@ def activationTagWord : ActivationMechanicTag → String
   | .increaseGeneric v => fin s!"{subjS} cost \{{printVal ctx v}} more{castSfx}"
   | .alternativeFree => fin s!"{subjS} can be cast without paying its mana cost"
   | .alternativeCost cs asFlash =>
-    let flashS := if asFlash then ". If you cast a spell this way, you may cast it as though it had flash" else ""
-    fin s!"you may {lowerFirstAscii cs.toNotation} rather than pay {subjS}'s mana cost{flashS}"
+    let isPayLifeMv := cs == CostSpec.ofItem (.payLife (.objectStat .manaValue .this))
+    if isPayLifeMv && !asFlash then
+      fin s!"rather than pay the mana cost of {subjS}, you may pay life equal to that spell's mana value"
+    else
+      let flashS := if asFlash then ". If you cast a spell this way, you may cast it as though it had flash" else ""
+      fin s!"you may {lowerFirstAscii cs.toNotation} rather than pay {subjS}'s mana cost{flashS}"
   | .increaseManaPerExtraTarget mc => fin s!"{subjS} cost {mc} more{castSfx} for each target beyond the first"
   | .increaseLife v => fin s!"{subjS} cost an additional {printVal ctx v} life{castSfx}"
 
@@ -2392,6 +2411,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       (s!"The first spell {whoS}{fromZS} with \{X} in its mana cost {turnS}", true)
     | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
     | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
+    | none, none, .not (.ownedBy .you) => (s!"Spells {whoS} but don't own{fromZS}", false)
     | none, none, .targets (.object obj) =>
       if obj == ObjectExpr.this then
         (s!"Spells {whoS}{fromZS} that target {ctx.selfRef}", false)

@@ -209,6 +209,7 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         sumPower := if ov.sumPower != 0 then ov.sumPower else out.sumPower
         chosenNumber := if ov.chosenNumber != 0 then ov.chosenNumber else out.chosenNumber
         chosenSubtype? := ov.chosenSubtype?.orElse (fun _ => out.chosenSubtype?)
+        chosenCardType? := ov.chosenCardType?.orElse (fun _ => out.chosenCardType?)
         chosenColor? := ov.chosenColor?.orElse (fun _ => out.chosenColor?)
         chosenParity? := ov.chosenParity?.orElse (fun _ => out.chosenParity?)
         chosenName? := ov.chosenName?.orElse (fun _ => out.chosenName?)
@@ -426,7 +427,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     anyMana := spec.anyManaColor
     requireSubtype := reqSub?
     requireCondition? := reqCond?
-    ignoreTiming := spec.castNow || (spec.freeCast && !spec.landsAllowed)
+    ignoreTiming := spec.castNow
     landsAllowed := spec.landsAllowed && !spec.waterbendManaValue && spec.altCost?.isNone
     allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast && !spec.waterbendManaValue && spec.altCost?.isNone
     extraGenericCost := spec.extraGenericCost

@@ -190,7 +190,12 @@ namespace Game
   let isDraw1Gen := pureGen && onYes == .player (.drawCards .you (.const 1))
   let isExtort := mc == { symbols := #[.hybrid .white .black] }
   let isRefl := match onYes with | .queueReflexiveTrigger _ => true | _ => false
-  let timesStr := if maxTimes > 1 then s!" up to {maxTimes} times" else ""
+  let unlimited := maxTimes == 0
+  let effMaxTimes := if unlimited then 999 else maxTimes
+  let timesStr :=
+    if unlimited then " any number of times"
+    else if maxTimes > 1 then s!" up to {maxTimes} times"
+    else ""
   let shown := toString mc
   let defAns : BoolDefault :=
     if isUltron then .decline
@@ -210,7 +215,7 @@ namespace Game
     else if isDraw1Gen then s!"{g.playerName chooser} may pay {shown} to draw a card"
     else s!"{g.playerName chooser} may pay {shown}{timesStr}"
   openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser prompt logMsg onYes onNo
-    (some cost) maxTimes defAns { declineLog? := declLog? } (useAfterCost := true)
+    (some cost) effMaxTimes defAns { declineLog? := declLog? } (useAfterCost := true)
 
 @[noinline] private def stepInterpOptionalLifeCost (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

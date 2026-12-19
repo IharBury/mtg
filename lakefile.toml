@@ -472,14 +472,15 @@ globs = [
   "Mtg.Demo.WelcomeDecks",
 ]
 
-# Both executables set `supportInterpreter = true` so Windows links them
-# against the already-compiled `.c.o.export` objects shared with precompiled
-# libraries instead of recompiling duplicate `.c.o.noexport` objects for the
-# entire transitive `Mtg` graph (invoke directly via `lake env` or `lake exe`).
+# `mtg-demo` links the full transitive `Game` + `Catalog` + `MtgDemo` graph,
+# whose `.c.o.export` symbols exceed the Windows PE/COFF 65,535 export-table
+# limit, so leave `supportInterpreter` at its default `false` (`.c.o.noexport`
+# on Windows). `oracle-roundtrip` stays well below that limit and keeps
+# `supportInterpreter = true` to reuse existing `.c.o.export` objects on Windows
+# (invoke via `lake env` or `lake exe`).
 [[lean_exe]]
 name = "mtg-demo"
 root = "Mtg.Demo"
-supportInterpreter = true
 
 [[lean_exe]]
 name = "oracle-roundtrip"

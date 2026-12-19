@@ -44,80 +44,67 @@ private local instance instLawfulBEqColor : LawfulBEq Color where
   rfl {a} := by
     cases a <;> rfl
 
-private theorem manaObjectPred_beq_eq : ∀ {a b : ManaObjectPred}, (a == b) = true → a = b
-  | .any, .any, _ => rfl
-  | .hasType t1, .hasType t2, h => congrArg ManaObjectPred.hasType (by
-      change (t1 == t2) = true at h
-      cases t1 <;> cases t2 <;> first | rfl | cases h)
-  | .hasSupertype s1, .hasSupertype s2, h => congrArg ManaObjectPred.hasSupertype (by
-      change (s1 == s2) = true at h
-      cases s1 <;> cases s2 <;> first | rfl | cases h)
-  | .hasSubtype s1, .hasSubtype s2, h => congrArg ManaObjectPred.hasSubtype (by
-      cases s1; cases s2
-      rename_i i1 i2
+private theorem manaObjectPred_beq_eq : ∀ {a b : ManaObjectPred}, (a == b) = true → a = b := by
+  intro a
+  induction a with
+  | any => intro b h; cases b <;> first | rfl | exact nomatch h
+  | hasType t1 =>
+    intro b h; cases b with
+    | hasType t2 =>
+      exact congrArg ManaObjectPred.hasType (by
+        change (t1 == t2) = true at h
+        cases t1 <;> cases t2 <;> first | rfl | cases h)
+    | _ => exact nomatch h
+  | hasSupertype s1 =>
+    intro b h; cases b with
+    | hasSupertype s2 =>
+      exact congrArg ManaObjectPred.hasSupertype (by
+        change (s1 == s2) = true at h
+        cases s1 <;> cases s2 <;> first | rfl | cases h)
+    | _ => exact nomatch h
+  | hasSubtype s1 =>
+    intro b h; cases b with
+    | hasSubtype s2 =>
+      cases s1; cases s2; rename_i i1 i2
       change (i1 == i2) = true at h
-      exact congrArg CardSubtype.mk (eq_of_beq h))
-  | .hasChosenSubtype, .hasChosenSubtype, _ => rfl
-  | .isCommander, .isCommander, _ => rfl
-  | .isColorless, .isColorless, _ => rfl
-  | .manaValueAtLeast n1, .manaValueAtLeast n2, h =>
-      congrArg ManaObjectPred.manaValueAtLeast (eq_of_beq (show (n1 == n2) = true from h))
-  | .hasXInManaCost, .hasXInManaCost, _ => rfl
-  | .hasFreerunning, .hasFreerunning, _ => rfl
-  | .hasDevoid, .hasDevoid, _ => rfl
-  | .not p1, .not p2, h =>
-      congrArg ManaObjectPred.not (manaObjectPred_beq_eq (show (p1 == p2) = true from h))
-  | .and a1 b1, .and a2 b2, h => by
+      exact congrArg ManaObjectPred.hasSubtype (congrArg CardSubtype.mk (eq_of_beq h))
+    | _ => exact nomatch h
+  | hasChosenSubtype => intro b h; cases b <;> first | rfl | exact nomatch h
+  | isCommander => intro b h; cases b <;> first | rfl | exact nomatch h
+  | isColorless => intro b h; cases b <;> first | rfl | exact nomatch h
+  | manaValueAtLeast n1 =>
+    intro b h; cases b with
+    | manaValueAtLeast n2 =>
+      exact congrArg ManaObjectPred.manaValueAtLeast (eq_of_beq (show (n1 == n2) = true from h))
+    | _ => exact nomatch h
+  | manaValueAtMost n1 =>
+    intro b h; cases b with
+    | manaValueAtMost n2 =>
+      exact congrArg ManaObjectPred.manaValueAtMost (eq_of_beq (show (n1 == n2) = true from h))
+    | _ => exact nomatch h
+  | hasXInManaCost => intro b h; cases b <;> first | rfl | exact nomatch h
+  | hasFreerunning => intro b h; cases b <;> first | rfl | exact nomatch h
+  | hasDevoid => intro b h; cases b <;> first | rfl | exact nomatch h
+  | isOutlaw => intro b h; cases b <;> first | rfl | exact nomatch h
+  | notOwnedByCaster => intro b h; cases b <;> first | rfl | exact nomatch h
+  | not p1 ih =>
+    intro b h; cases b with
+    | not p2 => exact congrArg ManaObjectPred.not (ih (show (p1 == p2) = true from h))
+    | _ => exact nomatch h
+  | and a1 b1 iha ihb =>
+    intro b h; cases b with
+    | and a2 b2 =>
       change ((a1 == a2) && (b1 == b2)) = true at h
       rw [Bool.and_eq_true] at h
-      rw [manaObjectPred_beq_eq h.1, manaObjectPred_beq_eq h.2]
-  | .or a1 b1, .or a2 b2, h => by
+      rw [iha h.1, ihb h.2]
+    | _ => exact nomatch h
+  | or a1 b1 iha ihb =>
+    intro b h; cases b with
+    | or a2 b2 =>
       change ((a1 == a2) && (b1 == b2)) = true at h
       rw [Bool.and_eq_true] at h
-      rw [manaObjectPred_beq_eq h.1, manaObjectPred_beq_eq h.2]
-  | .any, .hasType _, h | .any, .hasSupertype _, h | .any, .hasSubtype _, h
-  | .any, .hasChosenSubtype, h | .any, .isCommander, h | .any, .isColorless, h | .any, .manaValueAtLeast _, h
-  | .any, .hasXInManaCost, h | .any, .hasFreerunning, h | .any, .hasDevoid, h | .any, .not _, h | .any, .and _ _, h | .any, .or _ _, h
-  | .hasType _, .any, h | .hasType _, .hasSupertype _, h | .hasType _, .hasSubtype _, h
-  | .hasType _, .hasChosenSubtype, h | .hasType _, .isCommander, h | .hasType _, .isColorless, h | .hasType _, .manaValueAtLeast _, h
-  | .hasType _, .hasXInManaCost, h | .hasType _, .hasFreerunning, h | .hasType _, .hasDevoid, h | .hasType _, .not _, h | .hasType _, .and _ _, h | .hasType _, .or _ _, h
-  | .hasSupertype _, .any, h | .hasSupertype _, .hasType _, h | .hasSupertype _, .hasSubtype _, h
-  | .hasSupertype _, .hasChosenSubtype, h | .hasSupertype _, .isCommander, h | .hasSupertype _, .isColorless, h | .hasSupertype _, .manaValueAtLeast _, h
-  | .hasSupertype _, .hasXInManaCost, h | .hasSupertype _, .hasFreerunning, h | .hasSupertype _, .hasDevoid, h | .hasSupertype _, .not _, h | .hasSupertype _, .and _ _, h | .hasSupertype _, .or _ _, h
-  | .hasSubtype _, .any, h | .hasSubtype _, .hasType _, h | .hasSubtype _, .hasSupertype _, h
-  | .hasSubtype _, .hasChosenSubtype, h | .hasSubtype _, .isCommander, h | .hasSubtype _, .isColorless, h | .hasSubtype _, .manaValueAtLeast _, h
-  | .hasSubtype _, .hasXInManaCost, h | .hasSubtype _, .hasFreerunning, h | .hasSubtype _, .hasDevoid, h | .hasSubtype _, .not _, h | .hasSubtype _, .and _ _, h | .hasSubtype _, .or _ _, h
-  | .hasChosenSubtype, .any, h | .hasChosenSubtype, .hasType _, h | .hasChosenSubtype, .hasSupertype _, h
-  | .hasChosenSubtype, .hasSubtype _, h | .hasChosenSubtype, .isCommander, h | .hasChosenSubtype, .isColorless, h | .hasChosenSubtype, .manaValueAtLeast _, h
-  | .hasChosenSubtype, .hasXInManaCost, h | .hasChosenSubtype, .hasFreerunning, h | .hasChosenSubtype, .hasDevoid, h | .hasChosenSubtype, .not _, h | .hasChosenSubtype, .and _ _, h | .hasChosenSubtype, .or _ _, h
-  | .isCommander, .any, h | .isCommander, .hasType _, h | .isCommander, .hasSupertype _, h
-  | .isCommander, .hasSubtype _, h | .isCommander, .hasChosenSubtype, h | .isCommander, .isColorless, h | .isCommander, .manaValueAtLeast _, h
-  | .isCommander, .hasXInManaCost, h | .isCommander, .hasFreerunning, h | .isCommander, .hasDevoid, h | .isCommander, .not _, h | .isCommander, .and _ _, h | .isCommander, .or _ _, h
-  | .isColorless, .any, h | .isColorless, .hasType _, h | .isColorless, .hasSupertype _, h
-  | .isColorless, .hasSubtype _, h | .isColorless, .hasChosenSubtype, h | .isColorless, .isCommander, h | .isColorless, .manaValueAtLeast _, h
-  | .isColorless, .hasXInManaCost, h | .isColorless, .hasFreerunning, h | .isColorless, .hasDevoid, h | .isColorless, .not _, h | .isColorless, .and _ _, h | .isColorless, .or _ _, h
-  | .manaValueAtLeast _, .any, h | .manaValueAtLeast _, .hasType _, h | .manaValueAtLeast _, .hasSupertype _, h
-  | .manaValueAtLeast _, .hasSubtype _, h | .manaValueAtLeast _, .hasChosenSubtype, h | .manaValueAtLeast _, .isCommander, h | .manaValueAtLeast _, .isColorless, h
-  | .manaValueAtLeast _, .hasXInManaCost, h | .manaValueAtLeast _, .hasFreerunning, h | .manaValueAtLeast _, .hasDevoid, h | .manaValueAtLeast _, .not _, h | .manaValueAtLeast _, .and _ _, h | .manaValueAtLeast _, .or _ _, h
-  | .hasXInManaCost, .any, h | .hasXInManaCost, .hasType _, h | .hasXInManaCost, .hasSupertype _, h
-  | .hasXInManaCost, .hasSubtype _, h | .hasXInManaCost, .hasChosenSubtype, h | .hasXInManaCost, .isCommander, h | .hasXInManaCost, .isColorless, h
-  | .hasXInManaCost, .manaValueAtLeast _, h | .hasXInManaCost, .hasFreerunning, h | .hasXInManaCost, .hasDevoid, h | .hasXInManaCost, .not _, h | .hasXInManaCost, .and _ _, h | .hasXInManaCost, .or _ _, h
-  | .hasFreerunning, .any, h | .hasFreerunning, .hasType _, h | .hasFreerunning, .hasSupertype _, h
-  | .hasFreerunning, .hasSubtype _, h | .hasFreerunning, .hasChosenSubtype, h | .hasFreerunning, .isCommander, h | .hasFreerunning, .isColorless, h
-  | .hasFreerunning, .manaValueAtLeast _, h | .hasFreerunning, .hasXInManaCost, h | .hasFreerunning, .hasDevoid, h | .hasFreerunning, .not _, h | .hasFreerunning, .and _ _, h | .hasFreerunning, .or _ _, h
-  | .hasDevoid, .any, h | .hasDevoid, .hasType _, h | .hasDevoid, .hasSupertype _, h
-  | .hasDevoid, .hasSubtype _, h | .hasDevoid, .hasChosenSubtype, h | .hasDevoid, .isCommander, h | .hasDevoid, .isColorless, h
-  | .hasDevoid, .manaValueAtLeast _, h | .hasDevoid, .hasXInManaCost, h | .hasDevoid, .hasFreerunning, h | .hasDevoid, .not _, h | .hasDevoid, .and _ _, h | .hasDevoid, .or _ _, h
-  | .not _, .any, h | .not _, .hasType _, h | .not _, .hasSupertype _, h
-  | .not _, .hasSubtype _, h | .not _, .hasChosenSubtype, h | .not _, .isCommander, h | .not _, .isColorless, h
-  | .not _, .manaValueAtLeast _, h | .not _, .hasXInManaCost, h | .not _, .hasFreerunning, h | .not _, .hasDevoid, h | .not _, .and _ _, h | .not _, .or _ _, h
-  | .and _ _, .any, h | .and _ _, .hasType _, h | .and _ _, .hasSupertype _, h
-  | .and _ _, .hasSubtype _, h | .and _ _, .hasChosenSubtype, h | .and _ _, .isCommander, h | .and _ _, .isColorless, h
-  | .and _ _, .manaValueAtLeast _, h | .and _ _, .hasXInManaCost, h | .and _ _, .hasFreerunning, h | .and _ _, .hasDevoid, h | .and _ _, .not _, h | .and _ _, .or _ _, h
-  | .or _ _, .any, h | .or _ _, .hasType _, h | .or _ _, .hasSupertype _, h
-  | .or _ _, .hasSubtype _, h | .or _ _, .hasChosenSubtype, h | .or _ _, .isCommander, h | .or _ _, .isColorless, h
-  | .or _ _, .manaValueAtLeast _, h | .or _ _, .hasXInManaCost, h | .or _ _, .hasFreerunning, h | .or _ _, .hasDevoid, h | .or _ _, .not _, h | .or _ _, .and _ _, h =>
-      nomatch h
+      rw [iha h.1, ihb h.2]
+    | _ => exact nomatch h
 
 private theorem manaObjectPred_beq_refl : ∀ (a : ManaObjectPred), (a == a) = true
   | .any => rfl
@@ -128,9 +115,12 @@ private theorem manaObjectPred_beq_refl : ∀ (a : ManaObjectPred), (a == a) = t
   | .isCommander => rfl
   | .isColorless => rfl
   | .manaValueAtLeast n => beq_self_eq_true n
+  | .manaValueAtMost n => beq_self_eq_true n
   | .hasXInManaCost => rfl
   | .hasFreerunning => rfl
   | .hasDevoid => rfl
+  | .isOutlaw => rfl
+  | .notOwnedByCaster => rfl
   | .not p => manaObjectPred_beq_refl p
   | .and a b => by
       change ((a == a) && (b == b)) = true
@@ -164,6 +154,10 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
     | commanderCastCountPlusOneCounters => cases b <;> first | rfl | cases h
     | onCommanderCastScryCount => cases b <;> first | rfl | cases h
     | copySpellOrAbility => cases b <;> first | rfl | cases h
+    | onCastMayExileLinkedToSource p1 =>
+      cases b with
+      | onCastMayExileLinkedToSource p2 => rw [manaObjectPred_beq_eq h]
+      | _ => cases h
   rfl {a} := by
     cases a with
     | cantBeCountered => rfl
@@ -178,6 +172,7 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
     | commanderCastCountPlusOneCounters => rfl
     | onCommanderCastScryCount => rfl
     | copySpellOrAbility => rfl
+    | onCastMayExileLinkedToSource p => exact manaObjectPred_beq_refl p
 
 /-! ### 1. `ManaVec` Algebra & Single-Type Classification -/
 
@@ -747,14 +742,14 @@ private theorem costPickStepCands_disjoint (g : Game) (p : PlayerId)
             (g.findObject? cid).any (!·.isOnBattlefield))
   have hInBase : cid ∈ baseCands := by
     change cid ∈ match picks[idx]'hidx with
-      | .custom (.removeCounters _ kind? _) =>
+      | .custom (.removeCounters _ kind? _ _) =>
         baseCands.foldl (fun acc cid =>
           match g.findObject? cid with
           | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
           | none => acc) #[]
       | _ => baseCands at hcid
     split at hcid
-    · rename_i _ kind? _ _
+    · rename_i _ kind? _ _ _
       rcases mem_foldl_removeCounters g kind? baseCands #[] cid hcid with hnil | hmem
       · simp at hnil
       · exact hmem

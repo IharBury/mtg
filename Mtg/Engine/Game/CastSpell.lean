@@ -749,6 +749,9 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
           (g.libraryTopPlayPermissionsFor p prop.original).isEmpty &&
           !g.controlsStaticPlayFromZone p { obj with chosenX := some x } .library then
         throw s!"{g.name obj} can't be cast from the top of your library with X = {x}"
+    if prop.kind == .spell && prop.kicked && x == 0 &&
+        (g.proposedSpellKeywords prop obj).any (fun | .kicker _ true => true | _ => false) then
+      throw "X can't be 0"
     if prop.kind == .activatedAbility && prop.activation.any (·.xCantBeZero) && x == 0 then
       throw "X can't be 0"
     let hasPayXLife : Bool :=

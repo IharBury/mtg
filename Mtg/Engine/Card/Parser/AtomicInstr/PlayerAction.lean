@@ -1306,6 +1306,14 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       lower (cleanClause tail) == "half his or her life, rounded down" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.life (.lose who (.binary .divFloor (.playerMetric .life who) (.const 2))), true, { ctx1 with lastPlayer? := some who })
+  if lower (cleanClause tail) == "a third of their life, rounded up" ||
+      lower (cleanClause tail) == "a third of their life total, rounded up" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.life (.lose who (.binary .divCeil (.playerMetric .life who) (.const 3))), true, { ctx1 with lastPlayer? := some who })
+  if lower (cleanClause tail) == "a third of their life, rounded down" ||
+      lower (cleanClause tail) == "a third of their life total, rounded down" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.life (.lose who (.binary .divFloor (.playerMetric .life who) (.const 3))), true, { ctx1 with lastPlayer? := some who })
   if let some nStr := dropSuffixCI? tail " life" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 nStr then

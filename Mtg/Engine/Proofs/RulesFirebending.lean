@@ -1434,8 +1434,26 @@ theorem addManaUnits_preserves_firebending_fields (g : Game) (p : PlayerId)
         match u.source.bind g.findObject? with
         | some src => g.hasSupertype src .legendary
         | none => false
+    let srcSubs : Array CardSubtype :=
+      if !u.sourceSubtypes.isEmpty then u.sourceSubtypes
+      else
+        match u.source with
+        | some srcId =>
+          match g.findObject? srcId with
+          | some src =>
+            if src.isOnBattlefield then g.subtypes src
+            else
+              match g.lastKnownBefore? srcId with
+              | some eo => eo.subtypes
+              | none => src.printed.subtypes
+          | none =>
+            match g.lastKnownBefore? srcId with
+            | some eo => eo.subtypes
+            | none => #[]
+        | none => #[]
     { u with fromTreasure := isTreasureSrc, fromArtifact := isArtifactSrc,
-             fromSnow := isSnowSrc, fromLegendary := isLegendarySrc }
+             fromSnow := isSnowSrc, fromLegendary := isLegendarySrc,
+             sourceSubtypes := srcSubs }
   refine ⟨units.map enrich, by simp, ?_, rfl⟩
   intro i hi
   simp [enrich]
@@ -2051,7 +2069,7 @@ theorem manaUnit_beq_self_unrestricted (u : ManaUnit)
     (hrest : u.restriction = none) (hriders : u.riders = #[]) :
     (u == u) = true := by
   cases u with
-  | mk m src rest ft fa fs fl fll rid keot keoc =>
+  | mk m src rest ft fa fs fl srcSubs fll rid keot keoc =>
     dsimp only at hrest hriders
     subst hrest; subst hriders
     have hsrc : (src == src) = true := by
@@ -2063,10 +2081,22 @@ theorem manaUnit_beq_self_unrestricted (u : ManaUnit)
           unfold BEq.beq instBEqOption instBEqOption.beq
           unfold BEq.beq instBEqObjectId instBEqObjectId.beq
           simp
+    have hsubs : (srcSubs == srcSubs) = true := by
+      have hsubRefl : ∀ x : CardSubtype, (x == x) = true := fun ⟨i⟩ => beq_self_eq_true i
+      have hlistRefl : ∀ xs : List CardSubtype, (xs == xs) = true := by
+        intro xs; induction xs with
+        | nil => rfl
+        | cons x xs ih =>
+          change (x == x && xs == xs) = true
+          rw [hsubRefl x, ih]; rfl
+      cases srcSubs with | mk xs =>
+      change (Array.isEqv ⟨xs⟩ ⟨xs⟩ (· == ·)) = true
+      rw [Array.isEqv_iff_rel]
+      refine ⟨rfl, fun i hi => hsubRefl _⟩
     have hnone : ((none : Option ManaSpendRestriction) == none) = true := rfl
     have hnil : ((#[] : Array SpellRiderSpec) == #[]) = true := by simp [BEq.beq]
     unfold BEq.beq instBEqManaUnit instBEqManaUnit.beq
-    simp [hnone, hnil]
+    simp [hnone, hnil, hsubs]
 
 /-- Removing `pool.units` from `pool` via `ManaPool.removeUnits` empties `pool` completely
 (`(pool.removeUnits pool.units).units = #[]`) whenever every unit in `pool.units` is `BEq`-reflexive. -/

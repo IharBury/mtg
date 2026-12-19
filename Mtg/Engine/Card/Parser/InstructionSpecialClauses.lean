@@ -320,6 +320,19 @@ def parseDelayedTriggerClause?
         oneShot := true
         effect := eff
       }), false, ctx)
+  if let some bodyAfterFirstMain := (sl0.dropPrefixLow? "at the beginning of your next first main phase, ").orElse
+      (fun _ => (sl0.dropPrefixLow? "at the beginning of your next precombat main phase, ").orElse
+      (fun _ => (sl0.dropPrefixLow? "at the beginning of your first main phase, ").orElse
+      (fun _ => sl0.dropPrefixLow? "at the beginning of your precombat main phase, "))) then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyAfterFirstMain then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .stepYourFirstMain
+        duration := .indefinite
+        oneShot := true
+        effect := eff
+      }), false, ctx)
   if let some bodyAfterMain := (sl0.dropPrefixLow? "at the beginning of your next main phase, ").orElse
       (fun _ => (sl0.dropPrefixLow? "at the beginning of your precombat main phase or your postcombat main phase, ").orElse
       (fun _ => sl0.dropPrefixLow? "at the beginning of your first main phase or your second main phase, ")) then

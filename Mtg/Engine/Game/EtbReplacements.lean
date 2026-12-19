@@ -937,10 +937,14 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                   let (lo, hi) := g.turnEventRange g.turnNumber
                   let spellId := GameEvent.stackSpellIdOf g.events sid
                   GameEvent.spellsCastBefore g.events g.turnNumber (some spellId) lo hi
-              | .manaSpent .this distinctColors fromArtifactOnly =>
+              | .manaSpent .this distinctColors fromArtifactOnly fromSubtype? =>
                 let sid := originStackId?.getD cur.id
-                let units0 := EvalExpr.manaUnitsSpentOn g.events sid
-                let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+                let units0 : Array ManaUnit := EvalExpr.manaUnitsSpentOn g.events sid
+                let units : Array ManaUnit :=
+                  match fromSubtype? with
+                  | some (.literal sub) => units0.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
+                  | some _ => units0
+                  | none => if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
                 if distinctColors then
                   (units.foldl (fun acc u =>
                     match u.mana with
@@ -1221,6 +1225,40 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .declineEntersAsCopy cur.id
           }
+    | .asEntersExileTwoCopyAndCounters cardFilter =>
+      -- CR 616.1c / 614.12 / OTC rulings 11065, 11076 (The Mimeoplasm): may exile two creature
+      -- cards from graveyards to enter as a copy of the first with +1/+1 counters equal to the
+      -- second's power (at least 0).
+      let idDecline : ReplacementId :=
+        { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
+      let copyDecided :=
+        curApplied.contains idDecline ||
+          curApplied.any (fun rid =>
+            rid.object == some cur.id &&
+              match rid.kind with | .mimeoplasmExileCopy _ _ => true | _ => false)
+      if !copyDecided then
+        let matches_ := copyCandidates cardFilter
+        if matches_.size ≥ 2 then
+          for c1 in matches_ do
+            let baseCopy := { board.copiableValues c1 with otherFace := none }
+            for c2 in matches_ do
+              if c1.id != c2.id then
+                let p2 : Int := (board.cdaBasePT c2).1
+                let extraCnt : Nat := if p2 > 0 then p2.toNat else 0
+                specs := specs.push {
+                  id := { kind := .mimeoplasmExileCopy c1.id c2.id, object := some cur.id, player := some ctrl }
+                  source := some cur.id
+                  controller := some ctrl
+                  affectedPlayer := ctrl
+                  kind := .mimeoplasmExileCopy cur.id c1.id c2.id baseCopy extraCnt
+                }
+          specs := specs.push {
+            id := idDecline
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .declineEntersAsCopy cur.id
+          }
     | _ => pure ()
   return specs
 
@@ -1258,10 +1296,14 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                   if applyHope && srcCtrl == ctrl && board.matchesStaticScopeFull src srcCtrl curBf sc then
                     let bonus : Nat :=
                       match amtExpr with
-                      | .manaSpent .candidate distinctColors fromArtifactOnly =>
+                      | .manaSpent .candidate distinctColors fromArtifactOnly fromSubtype? =>
                         let sid := originStackId?.getD cur.id
-                        let units0 := EvalExpr.manaUnitsSpentOn g.events sid
-                        let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+                        let units0 : Array ManaUnit := EvalExpr.manaUnitsSpentOn g.events sid
+                        let units : Array ManaUnit :=
+                          match fromSubtype? with
+                          | some (.literal sub) => units0.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
+                          | some _ => units0
+                          | none => if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
                         if distinctColors then
                           (units.foldl (fun acc u =>
                             match u.mana with
@@ -1563,6 +1605,13 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     (applyEtbEntersAsCopy st spec board flatSelfReps template, #[], false)
   | .entersAsCopyCreatureUntilEot _ targetId =>
     (applyEtbEntersAsCopyUntilEot st board flatSelfReps targetId, #[], false)
+  | .mimeoplasmExileCopy _ copyId powerId template extraCounters =>
+    let st1 := applyEtbEntersAsCopy st spec board flatSelfReps template
+    let st2 :=
+      { st1 with
+        rawCounters := if extraCounters > 0 then st1.rawCounters.add .plusOnePlusOne extraCounters else st1.rawCounters
+        exileCardsOnEnter := st1.exileCardsOnEnter ++ #[(copyId, false), (powerId, false)] }
+    (st2, #[], false)
   | .entersBackFaceUp _ =>
     (applyEtbEntersBackFaceUp st board curBf, #[], false)
   | .asEntersAttachAura _ hid =>
@@ -1693,7 +1742,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
-  | .entersBackFaceUp .. | .asEntersAttachAura .. =>
+  | .mimeoplasmExileCopy .. | .entersBackFaceUp .. | .asEntersAttachAura .. =>
     applyEtbCandidateCopyAndFace g st spec board curBf flatSelfReps
   | .declineEntersAsCopy _ => (st, #[], false)
   | _ =>
