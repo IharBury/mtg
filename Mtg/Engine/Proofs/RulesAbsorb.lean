@@ -53,13 +53,13 @@ snapshot consistency) and proves the complete CR 702.64a–c runtime semantics
     Absorb meets a non-commuting damage multiplier; explicit `replacementOrder` evaluation for
     Absorb-first `(n - a) * factor` vs. Multiplier-first `n * factor - min (n * factor) a`; and
     3-step CR 702.64c interleaved ordering `Absorb a → × factor → Absorb b`.
-- **CR 702.64a–b / CR 120.3c–f,h / CR 120.8 / CR 120.10 / CR 701.14 / CR 702.2 / CR 702.12 /
+- **CR 702.64a–b / CR 120.3c–f,h / CR 120.8 / CR 120.10 / CR 701.14 / CR 702.2 /
   CR 702.15 / CR 702.19b / CR 702.80 / CR 702.90 (Downstream Marking, Combat, Fight & Trample)**:
   - `recordDamagePrevented` zero suppression vs. positive recording; `applyMarkedDamage` zero
     no-op (suppressing `DamageEvent.dealt`, damage triggers, marked damage, Wither/Infect `-1 / -1`
     counters, Deathtouch SBA, Planeswalker loyalty loss, Battle defense loss, and excess damage);
     `markDamageOn` full vs. partial Absorb prevention routing; `dealDamageToPermanentCore` Lifelink
-    scaling to post-Absorb `rep.amount` (and 0 on full prevention); `dealCombatStepToCreature` &
+    suppression to `0` on full prevention; `dealCombatStepToCreature` &
     `dealCombatStepToPlayerOrPw` combat damage routing through `replaceDamage`; `fightCreatures`
     single `2 * power` event on self-fight (CR 701.14c) vs. per-source fight events (CR 701.14a);
     and `lethalRemaining` complete independence from Absorb (CR 702.19b Trample & CR 702.2c
@@ -410,9 +410,9 @@ private theorem list_filterMap_absorb_ids_nodup (o : GameObject) (ctrl? : Option
       rw [absorbPreventionItem?_zero]
       exact ih hnodupRest
 
-/-- CR 702.64c / CR 614.5: All `ReplacementId`s emitted by `absorbPreventionItems` are pairwise
-distinct, ensuring every positive Absorb instance (even duplicate `Absorb N, Absorb N`) applies
-separately once per damage event. -/
+/-- CR 702.64c / CR 615.10 / CR 616.1: All `ReplacementId`s emitted by `absorbPreventionItems` are
+pairwise distinct, ensuring every positive Absorb instance (even duplicate `Absorb N, Absorb N`)
+applies separately during a damage event. -/
 theorem absorbPreventionItems_ids_nodup (g : Game) (o : GameObject) (curAffected : PlayerId) :
     ((g.absorbPreventionItems o curAffected).toList.map
       ReplacementOrPrevention.replacementId).Nodup := by
