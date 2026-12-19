@@ -217,6 +217,25 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       l == "that permanent was dealt excess damage this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.all #[.exists subj, .forAll subj (.history .wasDealtExcessDamageThisTurn)])
+  if l == "it was activated this turn" || l == "that permanent was activated this turn" ||
+      l == "that planeswalker was activated this turn" || l == "that creature was activated this turn" ||
+      l == "that artifact was activated this turn" || l == "that land was activated this turn" ||
+      l == "that enchantment was activated this turn" || l == "that battle was activated this turn" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.all #[.exists subj, .forAll subj (.history .activatedThisTurn)])
+  if l == "it wasn't activated this turn" || l == "it was not activated this turn" ||
+      l == "that permanent wasn't activated this turn" || l == "that permanent was not activated this turn" ||
+      l == "that planeswalker wasn't activated this turn" || l == "that planeswalker was not activated this turn" ||
+      l == "that creature wasn't activated this turn" || l == "that creature was not activated this turn" ||
+      l == "that artifact wasn't activated this turn" || l == "that artifact was not activated this turn" ||
+      l == "that land wasn't activated this turn" || l == "that land was not activated this turn" ||
+      l == "that enchantment wasn't activated this turn" || l == "that enchantment was not activated this turn" ||
+      l == "that battle wasn't activated this turn" || l == "that battle was not activated this turn" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    if subj == .this then
+      return some (.not (.all #[.exists .this, .forAll .this (.history .activatedThisTurn)]))
+    else
+      return some (.all #[.exists subj, .forAll subj (.not (.history .activatedThisTurn))])
   if l == "that land had a nonbasic land type" || l == "that land has a nonbasic land type" ||
       l == "that permanent had a nonbasic land type" then
     return some (.exists (.filter .costPaidObjects .hasNonbasicLandType))

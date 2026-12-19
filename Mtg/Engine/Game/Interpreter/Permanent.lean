@@ -317,7 +317,8 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       types := #[]
       staticAbilities := emb.staticAbilities
       triggeredAbilities := emb.triggeredAbilities
-      activatedAbilities := emb.activatedAbilities
+      activatedAbilities := emb.activatedAbilities.map fun ab =>
+        if ab.activeZones == #[.battlefield] then { ab with activeZones := #[.command] } else ab
     }
     let g := pids.foldl (fun g p =>
       if !g.stillInGame p then g

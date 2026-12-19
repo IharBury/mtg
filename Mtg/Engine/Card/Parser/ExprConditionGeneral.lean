@@ -21,8 +21,38 @@ def condScriedOrSurveilled : Condition :=
 private def condSelfAttackedThisTurn : Condition :=
   .all #[.exists .this, .forAll .this (.history .attackedThisTurn)]
 
+private def condSelfActivatedThisTurn : Condition :=
+  .all #[.exists .this, .forAll .this (.history .activatedThisTurn)]
+
 private def generalExactCondMap : Std.HashMap String Condition :=
   Std.HashMap.ofList [
+    ("this permanent was activated this turn", condSelfActivatedThisTurn),
+    ("this planeswalker was activated this turn", condSelfActivatedThisTurn),
+    ("this creature was activated this turn", condSelfActivatedThisTurn),
+    ("this artifact was activated this turn", condSelfActivatedThisTurn),
+    ("this land was activated this turn", condSelfActivatedThisTurn),
+    ("this enchantment was activated this turn", condSelfActivatedThisTurn),
+    ("this battle was activated this turn", condSelfActivatedThisTurn),
+    ("it was activated this turn", condSelfActivatedThisTurn),
+    ("~ was activated this turn", condSelfActivatedThisTurn),
+    ("this permanent wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this permanent was not activated this turn", .not condSelfActivatedThisTurn),
+    ("this planeswalker wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this planeswalker was not activated this turn", .not condSelfActivatedThisTurn),
+    ("this creature wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this creature was not activated this turn", .not condSelfActivatedThisTurn),
+    ("this artifact wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this artifact was not activated this turn", .not condSelfActivatedThisTurn),
+    ("this land wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this land was not activated this turn", .not condSelfActivatedThisTurn),
+    ("this enchantment wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this enchantment was not activated this turn", .not condSelfActivatedThisTurn),
+    ("this battle wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("this battle was not activated this turn", .not condSelfActivatedThisTurn),
+    ("it wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("it was not activated this turn", .not condSelfActivatedThisTurn),
+    ("~ wasn't activated this turn", .not condSelfActivatedThisTurn),
+    ("~ was not activated this turn", .not condSelfActivatedThisTurn),
     ("this land entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this permanent entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this creature entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),

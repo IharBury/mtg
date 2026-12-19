@@ -631,6 +631,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .playedFromHand => "that was played from your hand"
     | .enteredByThisAbility => "that was put onto the battlefield with this ability"
     | .wasDealtExcessDamageThisTurn => "that was dealt excess damage this turn"
+    | .activatedThisTurn =>
+      if ctx.plural then "that were activated this turn" else "that was activated this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -656,6 +658,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasDesignation .renowned => { acc with preMods := acc.preMods ++ ["non-renowned"] }
   | .castFrom .hand => { acc with thatClauses := acc.thatClauses ++ ["that wasn't cast from your hand"] }
   | .castFrom z => { acc with thatClauses := acc.thatClauses ++ [s!"that wasn't cast from {renderZonePhrase z}"] }
+  | .history .activatedThisTurn =>
+    { acc with thatClauses := acc.thatClauses ++
+        [if ctx.plural then "that weren't activated this turn" else "that wasn't activated this turn"] }
   | .any #[.combatRole .attacking, .combatRole .blocking] =>
     { acc with thatClauses := acc.thatClauses ++ ["that isn't attacking or blocking"] }
   | .shares .name o =>
@@ -1730,6 +1735,18 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .all #[.exists (.target i), .forAll (.target j) (.not (.history .wasDealtDamageThisTurn))] =>
     if i == j then "that creature wasn't dealt damage this turn"
     else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.not (.history .wasDealtDamageThisTurn))].map (printCondition { ctx with capitalize := false }))
+  | .all #[.exists .this, .forAll .this (.history .activatedThisTurn)] =>
+    s!"{ctx.selfRef} was activated this turn"
+  | .all #[.exists (.target i), .forAll (.target j) (.history .activatedThisTurn)] =>
+    if i == j then "that permanent was activated this turn"
+    else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.history .activatedThisTurn)].map (printCondition { ctx with capitalize := false }))
+  | .all #[.exists (.target i), .forAll (.target j) (.not (.history .activatedThisTurn))] =>
+    if i == j then "that permanent wasn't activated this turn"
+    else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.not (.history .activatedThisTurn))].map (printCondition { ctx with capitalize := false }))
+  | .all #[.exists .triggerSubject, .forAll .triggerSubject (.history .activatedThisTurn)] =>
+    "it was activated this turn"
+  | .all #[.exists .triggerSubject, .forAll .triggerSubject (.not (.history .activatedThisTurn))] =>
+    "it wasn't activated this turn"
   | .all #[.exists .this, .forAll .this .wasCast] =>
     "you cast it"
   | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>
@@ -1822,6 +1839,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} isn't renowned"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .saddled)]) =>
     s!"{ctx.selfRef} isn't saddled"
+  | .not (.all #[.exists .this, .forAll .this (.history .activatedThisTurn)]) =>
+    s!"{ctx.selfRef} wasn't activated this turn"
   | .not (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)]) =>
     if i == j then "it isn't renowned"
     else s!"not ({printCondition { ctx with capitalize := false } (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)])})"

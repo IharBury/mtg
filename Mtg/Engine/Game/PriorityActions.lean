@@ -1444,7 +1444,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           if canSuspend || canForetell || canPlot || canCompanion || canUnlockRoomDoor then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
-            let cmdObjs := (g.zoneObjects .command).filter (fun o => o.owner == p && !(g.baseCard o).types.isEmpty)
+            let cmdObjs := (g.zoneObjects .command).filter (fun o => o.owner == p && isDiscardableCard o)
             let otherActPerms := g.battlefield.filter fun o =>
               !g.controlledBy o p && (g.activatedAbilitiesOf o).any fun ab =>
                 ab.anyPlayerCanActivate || ab.opponentsOnlyCanActivate

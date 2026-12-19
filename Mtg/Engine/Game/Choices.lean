@@ -422,7 +422,7 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
     isDiscardableCard src &&
     src.zone == .hand src.owner && src.owner == prop.caster) ||
   (fromCmdAb && !fromGyAb && !fromExileAb && !needsBfSource &&
-    isDiscardableCard src && !(g.baseCard src).types.isEmpty &&
+    isDiscardableCard src && (!fromHandAb || !(g.baseCard src).types.isEmpty) &&
     src.zone == .command && src.owner == prop.caster) ||
   (fromExileAb && !fromGyAb && !fromHandAb && !fromCmdAb && !needsBfSource &&
     isDiscardableCard src &&
