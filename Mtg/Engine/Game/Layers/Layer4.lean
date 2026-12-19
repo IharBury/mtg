@@ -1314,13 +1314,15 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
           bc.staticAbilities.any fun
             | .characteristicDefining .allCreatureTypes => true
             | .characteristicDefining .allNonbasicLandTypes => true
-            | .characteristicDefining (.setTypes tm) => !tm.subtypes.isEmpty
+            | .characteristicDefining (.setTypes tm) =>
+              !tm.subtypes.isEmpty || tm.types.contains .land || tm.types.contains .creature
             | .continuous (some (.not (.exists (.inZones z (.sameAs .this))))) sc mod =>
               z == .battlefield && sc.pred == .sameAs .this && sc.zones.zones.contains o.zone.kind &&
                 mod.flatten.any (fun | .modifyTypes tm => !tm.subtypes.isEmpty | _ => false)
             | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling && !hasSubCda &&
-          !(bc.types.contains .creature && !(g.nonBfPeerCreatureSubtypeEntries o).isEmpty) then false
+          !(bc.types.contains .creature && !(g.nonBfPeerCreatureSubtypeEntries o).isEmpty) &&
+          !(bc.types.contains .land && !(g.nonBfPeerAddedLandSubtypes o).isEmpty) then false
       else (g.subtypes o).contains s
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=

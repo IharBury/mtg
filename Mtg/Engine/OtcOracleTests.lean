@@ -840,6 +840,52 @@ private def testDestroyArtifactOtc : CardDef :=
     g1.hasSubtype (g1.object! p1Gy.id) .desert
   bfCheck && offBfCheck && ctrlChangeCheck
 
+#guard
+  -- Dune Chanter + land cards with NO printed subtypes (Darkslick Shores, Krosan Verge):
+  -- 1) `hasSubtype .desert` must agree with `subtypes` off the battlefield (graveyard, library,
+  --    hand, exile) and on the battlefield (respecting control vs. ownership).
+  -- 2) Milling Darkslick Shores + Krosan Verge triggers Yuma to create 2 Plant Warrior tokens.
+  -- 3) Sand Scout's Desert library search includes Darkslick Shores and puts it onto the battlefield tapped.
+  let g0 := readyBfOtc (addPermanent (addPermanent otcMain duneChanter ⟨0⟩ ⟨0⟩) yumaProudProtector ⟨0⟩ ⟨0⟩)
+  let (g0, dsGy0) := g0.allocObject darkslickShores ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (g0, dsLib0) := g0.allocObject darkslickShores ⟨0⟩ (.library ⟨0⟩) none
+  let (g0, kvLib0) := g0.allocObject krosanVerge ⟨0⟩ (.library ⟨0⟩) none
+  let (g0, dsOppGy) := g0.allocObject darkslickShores ⟨1⟩ (.graveyard ⟨1⟩) none
+  let (g0, dsOppBfCtrl0) := g0.allocObject darkslickShores ⟨1⟩ .battlefield (some ⟨0⟩)
+  let (g0, dsOwnBfCtrl1) := g0.allocObject darkslickShores ⟨0⟩ .battlefield (some ⟨1⟩)
+  let subtypeQueryOk :=
+    g0.hasSubtype (g0.object! dsGy0.id) .desert &&
+    g0.hasSubtype (g0.object! dsLib0.id) .desert &&
+    g0.hasSubtype (g0.object! kvLib0.id) .desert &&
+    !g0.hasSubtype (g0.object! dsOppGy.id) .desert &&
+    g0.hasSubtype (g0.object! dsOppBfCtrl0.id) .desert &&
+    !g0.hasSubtype (g0.object! dsOwnBfCtrl1.id) .desert
+  -- Yuma mill test with subtype-less lands (Darkslick Shores + Krosan Verge on top of library):
+  let gMill0 := readyBfOtc (addPermanent (addPermanent otcMain duneChanter ⟨0⟩ ⟨0⟩) yumaProudProtector ⟨0⟩ ⟨0⟩)
+  let gMill0 := addToLibraryTop (addToLibraryTop gMill0 darkslickShores ⟨0⟩) krosanVerge ⟨0⟩
+  let dc := namedPermanent gMill0 "Dune Chanter"
+  let life0 := (gMill0.player ⟨0⟩).life
+  let gMillDone := Idle.settle (mustApply gMill0 ⟨0⟩ (.activate dc.id 0)) 60
+  let yumaPlants := (gMillDone.permanentsOf ⟨0⟩).filter fun o =>
+    o.printed.isToken && gMillDone.hasSubtype o .plant && gMillDone.power o == 4 && gMillDone.toughness o == 2
+  let yumaOk := yumaPlants.size == 2 && (gMillDone.player ⟨0⟩).life == life0 + 2
+  -- Sand Scout library search with Dune Chanter: opponent controls 1 land, P0 controls 0 lands,
+  -- Darkslick Shores is in P0's library -> Sand Scout search offers Darkslick Shores and puts it
+  -- onto the battlefield tapped!
+  let gSc0 := addPermanent (addPermanent otcMain duneChanter ⟨0⟩ ⟨0⟩) forest ⟨1⟩ ⟨1⟩
+  let gSc0 := addToLibraryTop gSc0 darkslickShores ⟨0⟩
+  let dsInLib := (gSc0.objects.find? fun o => o.zone == .library ⟨0⟩ && gSc0.name o == "Darkslick Shores").get!
+  let gSc0 := withWhiteMana (addToHand (gSc0.addMana ⟨0⟩ .colorless 1) sandScout ⟨0⟩) ⟨0⟩ 1
+  let scCard := handCardNamed gSc0 ⟨0⟩ "Sand Scout"
+  let gSc1 := passBoth (passBoth (mustApply (mustApply gSc0 ⟨0⟩ (.cast scCard.id)) ⟨0⟩ .pay))
+  let searchOffersDs := match gSc1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) => spec.candidates.contains dsInLib.id
+    | _ => false
+  let gScDone := Idle.settle (mustApply gSc1 ⟨0⟩ (.choosePermanents #[dsInLib.id])) 40
+  let dsEnteredTapped := (gScDone.permanentsOf ⟨0⟩).any fun o =>
+    gScDone.name o == "Darkslick Shores" && o.status.tapped && gScDone.hasSubtype o .desert
+  subtypeQueryOk && yumaOk && searchOffersDs && dsEnteredTapped
+
 /-! ### 10. Graywater's Fixer (10907) -/
 
 #guard
