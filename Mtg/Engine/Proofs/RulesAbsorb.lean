@@ -793,6 +793,35 @@ theorem collectBattlefieldDamageReplacements_empty_of_no_statics (g : Game)
       simp [hnoStat bObj hb])
   · rfl
 
+/-- Isolation lemma for Phase 2 (`collectBattlefieldDamageReplacements`): when every permanent in
+`bf` has either empty `staticAbilities` or only explicit CR 702.64a static Absorb
+(`KeywordAbility.absorbStaticAbility a`, i.e., `.preventDamage .self`), Phase 2 emits `#[]`
+(because `.preventDamage .self` statics are collected exclusively in Phase 1). -/
+theorem collectBattlefieldDamageReplacements_empty_of_no_statics_or_absorb (g : Game)
+    (effSrc? : Option GameObject) (srcView? : Option ObjectView)
+    (curPerm? : Option GameObject) (curPlayer? : Option PlayerId)
+    (curAffected : PlayerId) (combat unpreventable : Bool) (bf : Array GameObject)
+    (st : DamageReplacementResult)
+    (hstat : ∀ b ∈ bf, g.staticAbilities b = #[] ∨
+      ∃ a, g.staticAbilities b = #[KeywordAbility.absorbStaticAbility a]) :
+    g.collectBattlefieldDamageReplacements effSrc? srcView? curPerm? curPlayer?
+        curAffected combat unpreventable bf st = #[] := by
+  unfold collectBattlefieldDamageReplacements
+  dsimp only
+  split
+  · exact array_forIn_const_id bf #[] _ (fun bObj hb items => by
+      rcases hstat bObj hb with hempty | ⟨a, habs⟩
+      · simp [hempty]
+      · have hflat : (StaticReplacementSpec.preventDamage .self (some (.const (Int.ofNat a)))).flatten =
+            #[.preventDamage .self (some (.const (Int.ofNat a)))] := by
+          unfold StaticReplacementSpec.flatten; rfl
+        simp only [habs, KeywordAbility.absorbStaticAbility]
+        rw [← Array.forIn_toList]
+        simp only [List.forIn_cons, List.forIn_nil, pure, bind, Option.all_none, ↓reduceIte, hflat]
+        rw [← Array.forIn_toList]
+        simp only [List.forIn_cons, List.forIn_nil, pure, bind])
+  · rfl
+
 /-- Isolation lemma for Phase 3 (`collectActiveEffectDamageReplacements`): when `g.activeEffects`
 is empty, Phase 3 returns `existing` unchanged. -/
 theorem collectActiveEffectDamageReplacements_empty (g : Game)
@@ -1646,7 +1675,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
     (hnoAbsorb : g.absorbValues o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefield, b ≠ o → g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? (some o) none combat false #[] cause
     rep.amount = Int.ofNat (n - min n a) ∧
@@ -1661,6 +1690,12 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
   have hnoProt' : match effDamageSrc? g src? srcEvent? with
       | some src => g.protectedFrom o src = false
       | none => (g.effectiveKeywords o).contains (.protection .everything) = false := hnoProt
+  have hbfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[] ∨
+      ∃ k, g.staticAbilities b = #[KeywordAbility.absorbStaticAbility k] := by
+    intro b hb
+    by_cases hbo : b = o
+    · exact Or.inr ⟨a, by subst hbo; exact hstat⟩
+    · exact Or.inl (hnoBfStat b hb hbo)
   let effSrc? := effDamageSrc? g src? srcEvent?
   let srcView? : Option ObjectView := effSrc?.map fun src =>
     if src.isLkiSnapshot then .lki (g.snapshot src) else .live src
@@ -1690,7 +1725,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
       rw [collectDirectDamagePreventions_explicit_static_only g effSrc? srcView? o curAffected
             combat st curApp a hnoProt' hstat hnoAbsorb hnoShield]
       simp only [ha, ↓reduceIte]
-      rw [collectBattlefieldDamageReplacements_empty_of_no_statics g _ _ _ _ _ _ _ _ _ hnoBfStat,
+      rw [collectBattlefieldDamageReplacements_empty_of_no_statics_or_absorb g _ _ _ _ _ _ _ _ _ hbfStat,
         collectActiveEffectDamageReplacements_empty g _ _ _ _ _ _ _ _ _ _ _ hnoAct]
       simp [cand, item]
     rw [hcolPos _ #[] (ofNat_pos hn) rfl]
@@ -1758,7 +1793,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
       rw [collectDirectDamagePreventions_explicit_static_only g effSrc? srcView? o curAffected
             combat _ #[] 0 hnoProt' hstat hnoAbsorb hnoShield]
       simp only [Nat.lt_irrefl, ↓reduceIte]
-      rw [collectBattlefieldDamageReplacements_empty_of_no_statics g _ _ _ _ _ _ _ _ _ hnoBfStat,
+      rw [collectBattlefieldDamageReplacements_empty_of_no_statics_or_absorb g _ _ _ _ _ _ _ _ _ hbfStat,
         collectActiveEffectDamageReplacements_empty g _ _ _ _ _ _ _ _ _ _ _ hnoAct]
       simp
     rw [hcol0, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
