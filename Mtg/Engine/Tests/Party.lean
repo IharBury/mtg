@@ -536,6 +536,36 @@ private def pLayer4PartySizeStatic : CardDef :=
     "As long as there are two or more creatures in your party, artifacts you control are creatures in addition to their other types and have base power and toughness 2/2."
   ])
 
+private def pLayer4FullPartyLoseTypes : CardDef :=
+  parseOracleCard! (String.intercalate "\n" [
+    "Party Layer4 Full Lose Types",
+    "{2}{U}",
+    "Enchantment",
+    "As long as you have a full party, creatures you control lose all creature types."
+  ])
+
+private def pLayer4PartySizeLoseTypes : CardDef :=
+  parseOracleCard! (String.intercalate "\n" [
+    "Party Layer4 Size Lose Types",
+    "{2}{U}",
+    "Enchantment",
+    "As long as there are two or more creatures in your party, creatures you control lose all creature types."
+  ])
+
+private def pLayer4NotFullPartyElves : CardDef :=
+  parseOracleCard! (String.intercalate "\n" [
+    "Party Layer4 Not Full Elves",
+    "{2}{G}",
+    "Enchantment",
+    "As long as you don't have a full party, creatures you control are Elves in addition to their other types."
+  ])
+
+private def pKindredArtifactWarrior : CardDef :=
+  parseOracleCard! "Test Kindred Artifact Warrior\n{2}\nKindred Artifact — Warrior"
+
+private def pKindredArtifactWizard : CardDef :=
+  parseOracleCard! "Test Kindred Artifact Wizard\n{2}\nKindred Artifact — Wizard"
+
 private def pNoncreatureSpell : CardDef :=
   parseOracleCard! (String.intercalate "\n" [
     "Test Noncreature Draw",
@@ -823,22 +853,97 @@ private def pStickTogetherYou : CardDef :=
     gM2.isCreature (gM2.object! mxId2) &&
     gM2.hasSubtype (gM2.object! mxId2) .angel &&
     gM2.hasSubtype (gM2.object! b1) .angel
-  --   (b) Chained 2-step party-gated Layer-4 fixpoint: 2 Bears + Maskwood + 2 plain Artifacts +
-  --       partySize>=2 artifact animator + full-party Angel anthem!
-  --       Pass 1: Maskwood -> 2 Bears = party 2; Pass 2: animator turns on -> artifacts become
-  --       creatures + Maskwood -> party 4; Pass 3: full-party Angel anthem turns on!
-  let (gCh, cb1) := partyAddPerm g0 pBear ⟨0⟩ ⟨0⟩
-  let (gCh, _) := partyAddPerm gCh pBear ⟨0⟩ ⟨0⟩
-  let (gCh, _) := partyAddPerm gCh pMaskwoodNexus ⟨0⟩ ⟨0⟩
-  let (gCh, ca1) := partyAddPerm gCh pFullPartyActivation ⟨0⟩ ⟨0⟩
-  let (gCh, _) := partyAddPerm gCh pFullPartyActivation ⟨0⟩ ⟨0⟩
-  let (gCh, _) := partyAddPerm gCh pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
-  let (gCh, _) := partyAddPerm gCh pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  --   (b) Chained CR 613.8 party-gated Layer-4 dependency boards:
+  --       (b1) Printed Cleric + Rogue + 2 plain Artifacts + partySize>=2 artifact animator +
+  --            Maskwood + full-party Angel anthem: Maskwood depends on animator (animator adds
+  --            objects to Maskwood's creature scope), so animator applies first -> Maskwood makes
+  --            all animated artifacts every creature type -> party 4 -> full-party Angel anthem ON!
+  let (gCh1, chCl) := partyAddPerm g0 pCleric ⟨0⟩ ⟨0⟩
+  let (gCh1, _) := partyAddPerm gCh1 pRogue ⟨0⟩ ⟨0⟩
+  let (gCh1, _) := partyAddPerm gCh1 pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let (gCh1, chArt) := partyAddPerm gCh1 pFullPartyActivation ⟨0⟩ ⟨0⟩
+  let (gCh1, _) := partyAddPerm gCh1 pFullPartyActivation ⟨0⟩ ⟨0⟩
+  let (gCh1, _) := partyAddPerm gCh1 pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
+  let (gCh1, _) := partyAddPerm gCh1 pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let chainedDepOk :=
+    gCh1.partySize ⟨0⟩ == 4 && gCh1.partySizeL4 ⟨0⟩ == 4 &&
+    gCh1.isCreature (gCh1.object! chArt) &&
+    gCh1.hasSubtype (gCh1.object! chArt) .angel &&
+    gCh1.hasSubtype (gCh1.object! chCl) .angel
+  --       (b2) 2 Bears + Maskwood + Kindred Artifact Warrior & Wizard + animator + Angel anthem:
+  --            Maskwood applies first (2 Bears -> party 2) -> animator animates Kindred Warrior &
+  --            Wizard (party 4) -> full-party Angel anthem ON!
+  let (gCh2, chB1) := partyAddPerm g0 pBear ⟨0⟩ ⟨0⟩
+  let (gCh2, _) := partyAddPerm gCh2 pBear ⟨0⟩ ⟨0⟩
+  let (gCh2, _) := partyAddPerm gCh2 pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let (gCh2, chKw) := partyAddPerm gCh2 pKindredArtifactWarrior ⟨0⟩ ⟨0⟩
+  let (gCh2, _) := partyAddPerm gCh2 pKindredArtifactWizard ⟨0⟩ ⟨0⟩
+  let (gCh2, _) := partyAddPerm gCh2 pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
+  let (gCh2, _) := partyAddPerm gCh2 pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let chainedKindredOk :=
+    gCh2.partySize ⟨0⟩ == 4 && gCh2.partySizeL4 ⟨0⟩ == 4 &&
+    gCh2.isCreature (gCh2.object! chKw) &&
+    gCh2.hasSubtype (gCh2.object! chKw) .angel &&
+    gCh2.hasSubtype (gCh2.object! chB1) .angel
+  --       (b3) 2 Bears + Maskwood + 2 plain Artifacts + animator + Angel anthem:
+  --            CR 613.7/613.8 single-pass: Maskwood applies first (party 0 -> 2), then animator
+  --            animates the artifacts AFTER Maskwood already applied, so party stays 2 and
+  --            `partySize == partySizeL4 == 2` with Angel anthem OFF!
+  let (gCh3, _) := partyAddPerm g0 pBear ⟨0⟩ ⟨0⟩
+  let (gCh3, _) := partyAddPerm gCh3 pBear ⟨0⟩ ⟨0⟩
+  let (gCh3, _) := partyAddPerm gCh3 pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let (gCh3, chArt3) := partyAddPerm gCh3 pFullPartyActivation ⟨0⟩ ⟨0⟩
+  let (gCh3, _) := partyAddPerm gCh3 pFullPartyActivation ⟨0⟩ ⟨0⟩
+  let (gCh3, _) := partyAddPerm gCh3 pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
+  let (gCh3, _) := partyAddPerm gCh3 pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let singlePassPlainArtOk :=
+    gCh3.partySize ⟨0⟩ == 2 && gCh3.partySizeL4 ⟨0⟩ == 2 &&
+    gCh3.isCreature (gCh3.object! chArt3) &&
+    !gCh3.hasSubtype (gCh3.object! chArt3) .angel
+  --   (b4) Self-negating / oscillating party-gated Layer-4 statics (CR 613.8 single-pass: each
+  --        effect applies at most once in dependency order, so `partySize == partySizeL4` always!):
+  --        (i) Printed Cleric+Rogue+Warrior+Wizard + full-party lose-types + full-party Angel anthem
+  --            (both timestamp orders!): lose-types applies first (party 4 -> 0), Angel anthem stays OFF!
+  let (gOsc0, oCl) := partyAddPerm g0 pCleric ⟨0⟩ ⟨0⟩
+  let (gOsc0, _) := partyAddPerm gOsc0 pRogue ⟨0⟩ ⟨0⟩
+  let (gOsc0, _) := partyAddPerm gOsc0 pWarrior ⟨0⟩ ⟨0⟩
+  let (gOsc0, _) := partyAddPerm gOsc0 pWizard ⟨0⟩ ⟨0⟩
+  let (gOsc1, _) := partyAddPerm gOsc0 pLayer4FullPartyLoseTypes ⟨0⟩ ⟨0⟩
+  let (gOsc1, _) := partyAddPerm gOsc1 pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let oscBothA :=
+    gOsc1.partySize ⟨0⟩ == 0 && !gOsc1.hasFullParty ⟨0⟩ && gOsc1.partySizeL4 ⟨0⟩ == 0 &&
+    !gOsc1.hasSubtype (gOsc1.object! oCl) .cleric && !gOsc1.hasSubtype (gOsc1.object! oCl) .angel
+  -- Reversed timestamp: Angel anthem placed BEFORE lose-types; CR 613.8 dependency still applies lose-types first!
+  let (gOsc2, _) := partyAddPerm gOsc0 pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let (gOsc2, _) := partyAddPerm gOsc2 pLayer4FullPartyLoseTypes ⟨0⟩ ⟨0⟩
+  let oscBothB :=
+    gOsc2.partySize ⟨0⟩ == 0 && !gOsc2.hasFullParty ⟨0⟩ && gOsc2.partySizeL4 ⟨0⟩ == 0 &&
+    !gOsc2.hasSubtype (gOsc2.object! oCl) .cleric && !gOsc2.hasSubtype (gOsc2.object! oCl) .angel
+  --        (ii) Lose-types alone (both full-party and partySize>=2) -> partySize == partySizeL4 == 0
+  let (gOscSolo1, _) := partyAddPerm gOsc0 pLayer4FullPartyLoseTypes ⟨0⟩ ⟨0⟩
+  let (gOscSolo2, _) := partyAddPerm gOsc0 pLayer4PartySizeLoseTypes ⟨0⟩ ⟨0⟩
+  let oscSoloOk :=
+    gOscSolo1.partySize ⟨0⟩ == 0 && gOscSolo1.partySizeL4 ⟨0⟩ == 0 &&
+    gOscSolo2.partySize ⟨0⟩ == 0 && gOscSolo2.partySizeL4 ⟨0⟩ == 0
+  --        (iii) 4 Bears + Maskwood + full-party lose-types -> Maskwood (0 -> 4) then lose-types (4 -> 0)
+  let (gOscMx, oB1) := partyAddPerm gM pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let (gOscMx, _) := partyAddPerm gOscMx pLayer4FullPartyLoseTypes ⟨0⟩ ⟨0⟩
+  let oscMaskwoodOk :=
+    gOscMx.partySize ⟨0⟩ == 0 && !gOscMx.hasFullParty ⟨0⟩ && gOscMx.partySizeL4 ⟨0⟩ == 0 &&
+    !gOscMx.hasSubtype (gOscMx.object! oB1) .cleric
+  --        (iv) Negated full-party static placed BEFORE Maskwood on 4 Bears -> CR 613.8 applies
+  --             Maskwood first (0 -> 4), turning negated static OFF!
+  let (gNegDep, _) := partyAddPerm gM pLayer4NotFullPartyElves ⟨0⟩ ⟨0⟩
+  let (gNegDep, _) := partyAddPerm gNegDep pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let negDepOk :=
+    gNegDep.partySize ⟨0⟩ == 4 && gNegDep.partySizeL4 ⟨0⟩ == 4 &&
+    gNegDep.hasSubtype (gNegDep.object! b1) .cleric
   let chainedL4Ok :=
-    gCh.partySize ⟨0⟩ == 4 && gCh.partySizeL4 ⟨0⟩ == 4 &&
-    gCh.isCreature (gCh.object! ca1) &&
-    gCh.hasSubtype (gCh.object! ca1) .angel &&
-    gCh.hasSubtype (gCh.object! cb1) .angel
+    chainedDepOk && chainedKindredOk && singlePassPlainArtOk &&
+    oscBothA && oscBothB && oscSoloOk && oscMaskwoodOk && negDepOk &&
+    partyRoundtripOk pLayer4FullPartyLoseTypes &&
+    partyRoundtripOk pLayer4PartySizeLoseTypes &&
+    partyRoundtripOk pLayer4NotFullPartyElves
   --   (c) Leyline-style chosen creature type (Wizard) completes party for Layer-4 anthem
   let (gLey, _) := partyAddPerm g0 pCleric ⟨0⟩ ⟨0⟩
   let (gLey, _) := partyAddPerm gLey pRogue ⟨0⟩ ⟨0⟩

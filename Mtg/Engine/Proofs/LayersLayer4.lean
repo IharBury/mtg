@@ -208,6 +208,76 @@ private theorem evalLayer4Branch_stripped_sound
   · exact helse
   · intro h; cases h
 
+private theorem applyBoardL4Effect_stripped_inv
+    (matchesObj : Array BoardL4Obj → BoardL4Effect → BoardL4Obj → Bool)
+    (state : Array BoardL4Obj) (e : BoardL4Effect)
+    (hinv : ∀ entry ∈ state, entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true) :
+    ∀ entry ∈ applyBoardL4Effect matchesObj state e, entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true := by
+  intro entry hmem hst
+  unfold applyBoardL4Effect at hmem
+  rcases Array.mem_map.mp hmem with ⟨orig, horig, rfl⟩
+  dsimp only at hst ⊢
+  split at hst
+  · rename_i hm
+    simp only [hm, ↓reduceIte]
+    exact ⟨stepLayer4Stripped_imp_land _ _ _ hst,
+      stepLayer4Stripped_apply_imp_basicLandSubtype _ _ _ hst⟩
+  · rename_i hm
+    simp only [hm, Bool.false_eq_true, ↓reduceIte]
+    exact hinv orig horig hst
+
+theorem evalLayer4BoardLoop_stripped_inv
+    (matchesObj : Array BoardL4Obj → BoardL4Effect → BoardL4Obj → Bool)
+    (fuel : Nat) (rem : Array BoardL4Effect) (state : Array BoardL4Obj)
+    (hinv : ∀ entry ∈ state, entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true) :
+    ∀ entry ∈ evalLayer4BoardLoop matchesObj fuel rem state, entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true := by
+  induction fuel generalizing rem state with
+  | zero =>
+    unfold evalLayer4BoardLoop
+    exact hinv
+  | succ fuel' ih =>
+    unfold evalLayer4BoardLoop
+    dsimp only
+    split
+    · exact ih _ _ (applyBoardL4Effect_stripped_inv matchesObj state _ hinv)
+    · exact hinv
+
+private theorem evalLayer4BoardBranch_stripped_inv
+    (cond : Bool) (initState : Array BoardL4Obj)
+    (matchesObj : Array BoardL4Obj → BoardL4Effect → BoardL4Obj → Bool)
+    (fuel : Nat) (rem : Array BoardL4Effect)
+    (hinit : ∀ entry ∈ initState, entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true) :
+    ∀ entry ∈ (if cond = true then initState else evalLayer4BoardLoop matchesObj fuel rem initState),
+      entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true := by
+  cases cond
+  · exact evalLayer4BoardLoop_stripped_inv matchesObj fuel rem initState hinit
+  · exact hinit
+
+theorem evalLayer4Board_stripped_inv (g : Game) (ls? : Option LayerSummary := none) :
+    ∀ entry ∈ g.evalLayer4Board ls?, entry.stripped = true →
+      entry.cur.1.contains .land = true ∧ entry.cur.2.1.any CardSubtype.isBasicLandType = true := by
+  unfold evalLayer4Board
+  dsimp only
+  apply evalLayer4BoardBranch_stripped_inv
+  intro entry hmem hst
+  rcases Array.mem_map.mp hmem with ⟨o, _, rfl⟩
+  cases hst
+
+theorem evalLayer4FinishWith_stripped_sound (g : Game) (partyOf : PartySizeOracle)
+    (o : GameObject) (prep : Layer4Prepared)
+    (h : (g.evalLayer4FinishWith partyOf o prep).strippedRulesTextByBasicLandSet = true) :
+    (g.evalLayer4FinishWith partyOf o prep).types.contains .land = true := by
+  unfold evalLayer4FinishWith at h ⊢
+  dsimp only at h ⊢
+  exact evalLayer4Branch_stripped_sound _ _ _ _ _
+    (fun hst => (evalLayer4Loop_stripped_inv _ _ _ _ false (fun h0 => by cases h0) hst).1) h
+
 theorem evalLayer4Full_stripped_sound (g : Game) (o : GameObject)
     (ls? : Option LayerSummary := none)
     (h : (g.evalLayer4Full o ls?).strippedRulesTextByBasicLandSet = true) :
@@ -222,10 +292,29 @@ theorem evalLayer4Full_stripped_sound (g : Game) (o : GameObject)
       unfold evalLayer4Full at h ⊢
       rw [ite_eq_right_of_eq_false _ _ (by simp [hlki]),
         ite_eq_right_of_eq_false _ _ (by simp [hbf])] at h ⊢
-      unfold evalLayer4Finish evalLayer4FinishWith at h ⊢
-      dsimp only at h ⊢
-      exact evalLayer4Branch_stripped_sound _ _ _ _ _
-        (fun hst => (evalLayer4Loop_stripped_inv _ _ _ _ false (fun h0 => by cases h0) hst).1) h
+      unfold evalLayer4Finish at h ⊢
+      by_cases hemp : (g.evalLayer4Prepare o ls?).pending.isEmpty = true
+      · simp only [hemp, ↓reduceIte] at h
+        cases h
+      · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        by_cases hparty : g.hasAnyPartyL4Static none = true
+        · simp only [hparty, ↓reduceIte] at h ⊢
+          cases hfind : (g.evalLayer4Board none).find? (fun e => e.obj.id == o.id) with
+          | none =>
+            simp only [hfind] at h ⊢
+            exact evalLayer4FinishWith_stripped_sound g _ o _ h
+          | some e =>
+            simp only [hfind] at h ⊢
+            have hmem : e ∈ g.evalLayer4Board none := Array.mem_of_find?_eq_some hfind
+            exact (evalLayer4Board_stripped_inv g none e hmem h).1
+        · simp only [hparty, Bool.false_eq_true, ↓reduceIte] at h ⊢
+          split at h
+          · rename_i hpu
+            simp only [hpu, ↓reduceIte]
+            exact evalLayer4FinishWith_stripped_sound g _ o _ h
+          · rename_i hpu
+            simp only [hpu, Bool.false_eq_true, ↓reduceIte]
+            exact evalLayer4FinishWith_stripped_sound g _ o _ h
   · rw [g.evalLayer4Full_stripped_lki_false o hlki ls?] at h
     cases h
 

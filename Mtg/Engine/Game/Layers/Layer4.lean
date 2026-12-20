@@ -1341,6 +1341,79 @@ def partySizeFromRoleTable
     else dp) 1
   partyDpMaxSize dp
 
+/-- Per-permanent state tracked during CR 613.1d / 613.7 / 613.8 board-wide Layer-4 evaluation. -/
+structure BoardL4Obj where
+  obj : GameObject
+  bc : CardDef
+  ctrl? : Option PlayerId
+  cur : Array CardType × Array CardSubtype × Array Supertype
+  stripped : Bool
+deriving Inhabited
+
+/-- Single board-wide Layer-4 continuous effect entry (from a battlefield permanent, command-zone
+emblem, or active `.layered sc (.types ...)` effect) with its CR 613.7 timestamp. -/
+structure BoardL4Effect where
+  idx : Nat
+  ts : Nat × Nat
+  srcId? : Option ObjectId := none
+  onlyObjId? : Option ObjectId := none
+  effMeta? : Option (EffectId × ObjectScope × EffectDuration) := none
+  scope : L4Scope
+  mod : TypeSetMod
+deriving Inhabited
+
+/-- Compute player `p`'s CR 700.8 party size (`0..4`) from a board-wide Layer-4 state, optionally
+substituting `cur` for `oid`. -/
+def partySizeOfBoard (state : Array BoardL4Obj) (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Nat :=
+  let dp : UInt32 := state.foldl (fun dp entry =>
+    if entry.ctrl? == some p then
+      let (c, rg, w, wz) :=
+        match curObj? with
+        | some (oid, cur) =>
+          if entry.obj.id == oid then partyRoleFlagsOf (cur.1.contains .creature) cur.2.1.contains
+          else partyRoleFlagsOf (entry.cur.1.contains .creature) entry.cur.2.1.contains
+        | none =>
+          partyRoleFlagsOf (entry.cur.1.contains .creature) entry.cur.2.1.contains
+      if c || rg || w || wz then partyDpStep dp c rg w wz else dp
+    else dp) 1
+  partyDpMaxSize dp
+
+/-- Apply one board-wide Layer-4 effect `e` simultaneously across all matching permanents in `state`
+(computing the match mask against `state` before mutating entries so order of permanents in `state`
+cannot affect applicability). -/
+def applyBoardL4Effect (matchesObj : Array BoardL4Obj → BoardL4Effect → BoardL4Obj → Bool)
+    (state : Array BoardL4Obj) (e : BoardL4Effect) : Array BoardL4Obj :=
+  state.map fun entry =>
+    if matchesObj state e entry then
+      let next := e.mod.apply entry.cur.1 entry.cur.2.1 entry.cur.2.2
+      let stripped' := stepLayer4Stripped e.mod next entry.stripped
+      { entry with cur := next, stripped := stripped' }
+    else entry
+
+/-- CR 613.7 / CR 613.8 board-wide Layer-4 dependency + timestamp loop: each remaining Layer-4
+effect is applied at most once across all battlefield permanents simultaneously in dependency order
+(falling back to CR 613.7 timestamp order for dependency loops), eliminating fixed-point parity
+oscillation on self-negating party-gated Layer-4 statics. -/
+def evalLayer4BoardLoop
+    (matchesObj : Array BoardL4Obj → BoardL4Effect → BoardL4Obj → Bool) :
+    Nat → Array BoardL4Effect → Array BoardL4Obj → Array BoardL4Obj
+  | 0, _, state => state
+  | fuel + 1, rem, state =>
+    let applicable := rem.filter fun e => state.any (matchesObj state e)
+    if hne : 0 < applicable.size then
+      let matchVec (st : Array BoardL4Obj) (e : BoardL4Effect) : Array Bool :=
+        st.map (matchesObj st e)
+      let dependsOn (a b : BoardL4Effect) : Bool :=
+        a.idx != b.idx &&
+          matchVec state a != matchVec (applyBoardL4Effect matchesObj state b) a
+      let chosen :=
+        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+      let nextState := applyBoardL4Effect matchesObj state chosen
+      evalLayer4BoardLoop matchesObj fuel (rem.filter (fun e => e.idx != chosen.idx)) nextState
+    else state
+
 /-- True when any face-up battlefield permanent or active command-zone emblem carries a Layer-4
 static ability whose condition or scope references CR 700.8 party predicates or metrics. -/
 def hasAnyPartyL4Static (g : Game) (ls? : Option LayerSummary := none) : Bool :=
@@ -1364,37 +1437,246 @@ def hasAnyPartyL4Static (g : Game) (ls? : Option LayerSummary := none) : Bool :=
         isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
         cardHasPartyL4 src.printed)
 
-/-- Iteratively compute the battlefield Layer-4 party-role table to a fixed point (1 pass when no
-party-gated Layer-4 static exists on the battlefield/command zone, capturing all peer Layer-4 grants
-such as Maskwood Nexus, Leyline of Transformation, Crew, Living Metal, Reconfigure, Bestow, Auras,
-and active `.types` effects; up to 5 passes with early convergence exit when chained party-gated
-Layer-4 statics exist). -/
-def evalPartyRoleTable (g : Game) (ls? : Option LayerSummary := none) :
-    Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)) :=
+/-- Board-wide CR 613.1d / 613.7 / 613.8 Layer-4 evaluation over all phased-in battlefield
+permanents, used whenever any party-gated Layer-4 static ability is present so every Layer-4
+effect applies at most once in dependency/timestamp order and `partySizeL4` agrees identically
+with post-Layer-4 `Game.partySize`. -/
+@[noinline] def evalLayer4Board (g : Game) (ls? : Option LayerSummary := none) :
+    Array BoardL4Obj :=
+  let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
+    elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let ls := ls?.getD g.layerSummary
-  let baseOracle : PartySizeOracle := fun p cur? => g.partySizeBase p cur?
-  if !g.hasAnyPartyL4Static (some ls) then
-    g.evalPartyRolesPass ls baseOracle
+  let hasCopy := ls.hasCopy
+  let bf := g.battlefield
+  let cmds := g.zoneObjects .command
+  let initState : Array BoardL4Obj := bf.map fun o =>
+    let bc := g.fastBaseCard hasCopy o
+    let oTcs := if ls.hasText then g.evalLayer3 o else #[]
+    let initTypes0 :=
+      if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
+          bc.staticAbilities.any (fun
+            | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
+            | .replacement _ (.asEntersChoose (.cardTypeExcept _ _)) => true
+            | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
+            | _ => false) then bc.types
+      else
+        match o.status.chosenCardType with
+        | some t => if bc.types.contains t then bc.types else bc.types.push t
+        | none => bc.types
+    let rawSubs := bc.subtypes
+    let textSubs := if oTcs.isEmpty then rawSubs else rawSubs.map (TextChange.applySubtype oTcs)
+    let mappedOwnL4 :=
+      if o.status.faceDown || bc.staticAbilities.isEmpty then #[]
+      else if oTcs.isEmpty then bc.staticAbilities
+      else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
+    let (initTypes1, initSubs0, initSups) :=
+      mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
+        match ab with
+        | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
+        | _ => (ts, subs, sups)) (initTypes0, textSubs, bc.supertypes)
+    let (initTypes, initSubs1) :=
+      if isBestowAura o then
+        let ts' := initTypes1.filter (· != .creature)
+        let ts'' := if ts'.contains .enchantment then ts' else ts'.push .enchantment
+        let subs' := pushDedup (initSubs0.filter CardSubtype.isNoncreature) #[.aura]
+        (ts'', subs')
+      else (initTypes1, initSubs0)
+    let hasAllCreatureTypesCda :=
+      bc.hasSimpleKeyword .changeling ||
+        mappedOwnL4.any (fun | .characteristicDefining .allCreatureTypes => true | _ => false)
+    let hasAllNonbasicLandTypesCda :=
+      !o.status.faceDown &&
+        mappedOwnL4.any (fun | .characteristicDefining .allNonbasicLandTypes => true | _ => false)
+    let initSubsA :=
+      if hasAllCreatureTypesCda && (initTypes.contains .creature || initTypes.contains .kindred) then
+        pushDedup initSubs1 CardSubtype.allCreatureSubtypes
+      else initSubs1
+    let initSubs :=
+      if hasAllNonbasicLandTypesCda && initTypes.contains .land then
+        pushDedup initSubsA CardSubtype.allNonbasicLandSubtypes
+      else initSubsA
+    { obj := o, bc := bc, ctrl? := g.controllerOf o
+      cur := (initTypes, initSubs, initSups), stripped := false }
+  let effects : Array BoardL4Effect := Id.run do
+    let mut acc : Array BoardL4Effect := #[]
+    let collectSource (accIn : Array BoardL4Effect) (src : GameObject)
+        (isBf isEmb : Bool) : Array BoardL4Effect := Id.run do
+      let mut out := accIn
+      let srcBc := if isEmb then src.printed else g.fastBaseCard hasCopy src
+      let srcId? : Option ObjectId := if isBf then some src.id else none
+      if !isEmb && srcBc.hasSimpleKeyword (.mechanic .livingMetal) then
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        out := out.push {
+          idx := out.size, ts := (g.baseCardWithTs src).2
+          srcId? := srcId?, onlyObjId? := some src.id
+          scope := .staticScope src srcCtrl (some .isYourTurn) StaticAbility.scopeSelf
+          mod := KeywordAbility.livingMetalTypeMod
+        }
+      if !isEmb && src.attachedTo.isSome && !src.status.faceDown &&
+          srcBc.keywords.any (fun | .reconfigure _ => true | _ => false) then
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        let targetId := src.attachedTo.getD src.id
+        out := out.push {
+          idx := out.size
+          ts := maxTs (g.attachmentTimestamp src targetId) (g.baseCardWithTs src).2
+          srcId? := srcId?, onlyObjId? := some src.id
+          scope := .staticScope src srcCtrl none StaticAbility.scopeSelf
+          mod := { mode := .add, removeTypes := #[.creature], removeAllCreatureTypes := true }
+        }
+      if !srcBc.staticAbilities.isEmpty then
+        let hasL4Mod := srcBc.staticAbilities.any fun
+          | .continuous _ _ mod =>
+            modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .addAllBasicLandTypes | .addAllLandTypes | .copyLinkedCreatureStatsAndTypes _ => true | _ => false) mod
+          | _ => false
+        if hasL4Mod then
+          let srcTcs := if isEmb || !ls.hasText then #[] else g.evalLayer3 src
+          let srcCtrl := (g.controllerOf src).getD src.owner
+          let baseTs := if isEmb then g.objectEntryTimestamp src else (g.baseCardWithTs src).2
+          for ab0 in srcBc.staticAbilities do
+            let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+            match ab with
+            | .continuous cond? sc mod =>
+              let targetAndTs? : Option (Option ObjectId × (Nat × Nat)) :=
+                if StaticAbility.isScopeSelf sc then
+                  if isBf then some (some src.id, baseTs) else none
+                else if StaticAbility.isAttachedHostScope sc then
+                  if isBf then
+                    src.attachedTo.map fun tid =>
+                      (some tid, maxTs (g.attachmentTimestamp src tid) baseTs)
+                  else none
+                else if sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield then
+                  some (none, baseTs)
+                else none
+              if let some (onlyId?, ts) := targetAndTs? then
+                for m in mod.flatten do
+                  let tm? : Option TypeSetMod :=
+                    match m with
+                    | .modifyTypes tm => some tm
+                    | .addAllCreatureTypes =>
+                      some { mode := .addDedup, subtypes := CardSubtype.allCreatureSubtypes }
+                    | .addChosenCreatureType =>
+                      src.status.chosenCreatureType.map fun sub =>
+                        { mode := .addDedup, subtypes := #[sub] }
+                    | .setChosenCreatureType =>
+                      src.status.chosenCreatureType.map fun sub =>
+                        { mode := .addDedup, subtypes := #[sub], removeAllCreatureTypes := true }
+                    | .setChosenBasicLandType =>
+                      src.status.chosenBasicLandType.map fun sub =>
+                        { mode := .set, subtypes := #[sub] }
+                    | .loseAllLandTypes =>
+                      some { mode := .add, removeAllLandTypes := true }
+                    | .addAllBasicLandTypes =>
+                      some { mode := .addDedup, subtypes := CardSubtype.basicLandSubtypes }
+                    | .addAllLandTypes =>
+                      some { mode := .addDedup, subtypes := CardSubtype.allLandSubtypes }
+                    | .copyLinkedCreatureStatsAndTypes keepSubs =>
+                      let lastEx? : Option GameObject :=
+                        (src.leaveTriggerExile ++ src.linkedExile).findSomeRev? fun eid =>
+                          match g.findObject? eid with
+                          | some eo =>
+                            if eo.zone == .exile &&
+                                (g.evalLayer4NonBattlefield eo).types.contains .creature then
+                              some eo
+                            else none
+                          | none => none
+                      lastEx?.map fun exCard =>
+                        let exCreatureSubs :=
+                          ((g.evalLayer4NonBattlefieldWithPeers exCard).subtypes).filter (·.kind == .creature)
+                        let merged := keepSubs.foldl (fun a s => if a.contains s then a else a.push s) exCreatureSubs
+                        { mode := .addDedup, subtypes := merged, removeAllCreatureTypes := true }
+                    | _ => none
+                  if let some tm := tm? then
+                    out := out.push {
+                      idx := out.size, ts := ts
+                      srcId? := srcId?, onlyObjId? := onlyId?
+                      scope := .staticScope src srcCtrl cond? sc
+                      mod := tm
+                    }
+            | _ => pure ()
+      return out
+    for src in bf do
+      if !src.status.faceDown then
+        acc := collectSource acc src true false
+    for src in cmds do
+      if !src.printed.staticAbilities.isEmpty &&
+          isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) then
+        acc := collectSource acc src false true
+    if ls.hasType then
+      for h : pos in [0:g.activeEffects.size] do
+        let (eid, s) := g.activeEffects[pos]'h.upper
+        match s with
+        | .layered sc (.types mode ts subs sups remTs remSubs remSups remAllCr remAllLand) d =>
+          if g.durationActive d then
+            acc := acc.push {
+              idx := acc.size, ts := g.effectTimestamp eid pos
+              effMeta? := some (eid, sc, d)
+              scope := .effScope sc
+              mod := {
+                mode := mode, types := ts, subtypes := subs, supertypes := sups
+                removeTypes := remTs, removeSubtypes := remSubs, removeSupertypes := remSups
+                removeAllCreatureTypes := remAllCr, removeAllLandTypes := remAllLand
+              }
+            }
+        | _ => pure ()
+    return acc
+  if effects.isEmpty then initState
   else
-    let rec go (fuel : Nat)
-        (prevTbl? : Option (Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool))))
-        (partyOf : PartySizeOracle) :
-        Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)) :=
-      match fuel with
-      | 0 => prevTbl?.getD #[]
-      | fuel' + 1 =>
-        let tbl := g.evalPartyRolesPass ls partyOf
-        if prevTbl? == some tbl then tbl
-        else go fuel' (some tbl) (fun p cur? => partySizeFromRoleTable tbl p cur?)
-    go 5 none baseOracle
+    let sorted := effects.qsort fun a b =>
+      if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+      else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+      else a.idx < b.idx
+    let effectiveSubs (ts : Array CardType) (subs : Array CardSubtype) : Array CardSubtype :=
+      if ts.contains .creature || ts.contains .kindred then subs
+      else subs.filter CardSubtype.isNoncreature
+    let matchesObj (st : Array BoardL4Obj) (e : BoardL4Effect) (entry : BoardL4Obj) : Bool :=
+      let targetOk := e.onlyObjId?.all (· == entry.obj.id)
+      let srcAlive := e.srcId?.all fun sid => !st.any (fun s => s.obj.id == sid && s.stripped)
+      let phasingOk := e.effMeta?.all fun (eid, sc, d) => g.effectPhasingAllows entry.obj eid sc d
+      if !targetOk || !srcAlive || !phasingOk then false
+      else
+        match e.scope with
+        | .effScope (.objects ids) => ids.contains entry.obj.id
+        | .effScope (.creaturesControlledBy p) => g.controlledBy entry.obj p && entry.cur.1.contains .creature
+        | .effScope (.creaturesWithout kw) =>
+          entry.cur.1.contains .creature && kw.any (fun k => !entry.bc.keywords.contains k)
+        | .effScope (.permanentsOfSubtype p s) =>
+          g.controlledBy entry.obj p && (effectiveSubs entry.cur.1 entry.cur.2.1).contains s
+        | .staticScope src srcCtrl cond? flt =>
+          let partyAt (p : PlayerId) : Nat := partySizeOfBoard st p none
+          let partyOf : PartySizeOracle := fun p cur? => partySizeOfBoard st p cur?
+          let zoneOk := flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield
+          let ownerOk :=
+            match flt.zones.owner with
+            | .any => true
+            | .matching pf => matchPlayerFilterL4With g partyAt srcCtrl pf entry.obj.owner
+            | .ofPlayer .you => entry.obj.owner == srcCtrl
+            | _ => true
+          let predOk :=
+            if StaticAbility.isScopeEquippedCreature flt || StaticAbility.isScopeEnchantedCreature flt then
+              src.isOnBattlefield && src.attachedTo == some entry.obj.id && entry.cur.1.contains .creature
+            else if StaticAbility.isScopeFortifiedLand flt then
+              src.isOnBattlefield && src.attachedTo == some entry.obj.id && entry.cur.1.contains .land
+            else if StaticAbility.isScopeEnchantedPermanent flt then
+              src.isOnBattlefield && src.attachedTo == some entry.obj.id
+            else
+              evalObjPredL4With g partyAt src srcCtrl entry.obj entry.cur flt.pred
+          zoneOk && ownerOk && predOk &&
+            cond?.all (evalCondL4With g partyOf src srcCtrl entry.obj entry.cur)
+    evalLayer4BoardLoop matchesObj sorted.size sorted initState
 
 /-- Layer-4 party size (`0..4`, CR 700.8a–b) for `matchPlayerFilterL4` / `evalCondL4Atom`,
-incorporating peer battlefield Layer-4 type/subtype grants via `evalPartyRoleTable` (and
-substituting `cur` for `oid` when evaluating `oid`'s own Layer-4 entries). -/
+using `evalLayer4Board` (CR 613.7/613.8 sequential board-wide Layer 4) whenever any party-gated
+Layer-4 static exists, and a single non-party peer Layer-4 pass otherwise, so `partySizeL4` agrees
+identically with post-Layer-4 `Game.partySize`. -/
 def partySizeL4 (g : Game) (p : PlayerId)
     (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
     Nat :=
-  partySizeFromRoleTable (g.evalPartyRoleTable none) p curObj?
+  let ls := g.layerSummary
+  if g.hasAnyPartyL4Static (some ls) then
+    partySizeOfBoard (g.evalLayer4Board (some ls)) p curObj?
+  else
+    let tbl := g.evalPartyRolesPass ls (fun q cur? => g.partySizeBase q cur?)
+    partySizeFromRoleTable tbl p curObj?
 
 def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
     (cand : PlayerId) : Bool :=
@@ -1421,16 +1703,34 @@ battlefield permanent `o`. -/
     (ls? : Option LayerSummary := none) : Layer4Prepared :=
   g.evalLayer4PrepareWith (fun p cur? => g.partySizeL4 p cur?) o ls?
 
-/-- Apply prepared Layer 4 entries in CR 613.7 timestamp and CR 613.8 dependency order,
-precomputing `evalPartyRoleTable` at most once when any pending entry references CR 700.8 party. -/
+/-- Apply prepared Layer 4 entries in CR 613.7 timestamp and CR 613.8 dependency order.
+When any party-gated Layer-4 static ability is active on the battlefield/command zone, delegates
+to `evalLayer4Board` so all Layer-4 effects apply once board-wide in CR 613.8 dependency order. -/
 def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer4Result :=
-  let partyOf : PartySizeOracle :=
-    if !prep.pending.isEmpty && pendingUsesParty prep.pending then
-      let tbl := g.evalPartyRoleTable none
-      fun p cur? => partySizeFromRoleTable tbl p cur?
-    else
-      fun p cur? => g.partySizeBase p cur?
-  g.evalLayer4FinishWith partyOf o prep
+  if prep.pending.isEmpty then
+    { types := prep.initTypes
+      subtypes :=
+        if prep.initTypes.contains .creature || prep.initTypes.contains .kindred then prep.initSubs
+        else prep.initSubs.filter CardSubtype.isNoncreature
+      supertypes := prep.initSups }
+  else if g.hasAnyPartyL4Static none then
+    let board := g.evalLayer4Board none
+    match board.find? (fun e => e.obj.id == o.id) with
+    | some e =>
+      { types := e.cur.1
+        subtypes :=
+          if e.cur.1.contains .creature || e.cur.1.contains .kindred then e.cur.2.1
+          else e.cur.2.1.filter CardSubtype.isNoncreature
+        supertypes := e.cur.2.2
+        strippedRulesTextByBasicLandSet := e.stripped }
+    | none =>
+      g.evalLayer4FinishWith (fun p cur? => partySizeOfBoard board p cur?) o prep
+  else if pendingUsesParty prep.pending then
+    let ls := g.layerSummary
+    let tbl := g.evalPartyRolesPass ls (fun p cur? => g.partySizeBase p cur?)
+    g.evalLayer4FinishWith (fun p cur? => partySizeFromRoleTable tbl p cur?) o prep
+  else
+    g.evalLayer4FinishWith (fun p cur? => g.partySizeBase p cur?) o prep
 
 /-- Unified Layer 4 evaluation of `(types, subtypes, supertypes)` plus CR 305.7
 basic-land-type stripping on `o` in CR 613.7 timestamp order with CR 613.8

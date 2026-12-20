@@ -1277,13 +1277,31 @@ theorem Game.partySizeFromRoleTable_empty (p : PlayerId)
   simp only [Array.foldl_empty]
   decide
 
-/-- CR 700.8a–b: `Game.partySizeL4` (incorporating peer battlefield Layer-4 grants via
-`evalPartyRoleTable`) is always bounded above by 4. -/
+/-- CR 700.8a–b: `Game.partySizeOfBoard` is always bounded above by 4. -/
+theorem Game.partySizeOfBoard_le_four (state : Array Game.BoardL4Obj) (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Game.partySizeOfBoard state p curObj? ≤ 4 := by
+  unfold Game.partySizeOfBoard
+  exact partyDpMaxSize_le_four _
+
+/-- CR 700.8a: An empty board-wide Layer-4 state always produces party size 0. -/
+theorem Game.partySizeOfBoard_empty (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Game.partySizeOfBoard #[] p curObj? = 0 := by
+  unfold Game.partySizeOfBoard
+  simp only [Array.foldl_empty]
+  decide
+
+/-- CR 700.8a–b: `Game.partySizeL4` (using `evalLayer4Board` when party-gated Layer-4 statics
+exist and a single peer Layer-4 pass otherwise) is always bounded above by 4. -/
 theorem Game.partySizeL4_le_four (g : Game) (p : PlayerId)
     (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
     g.partySizeL4 p curObj? ≤ 4 := by
   unfold Game.partySizeL4
-  exact Game.partySizeFromRoleTable_le_four _ p curObj?
+  dsimp only
+  split
+  · exact Game.partySizeOfBoard_le_four _ p curObj?
+  · exact Game.partySizeFromRoleTable_le_four _ p curObj?
 
 /-- CR 700.8c: Parameterized Layer-4 player-filter matching on `.hasFullParty` evaluates
 `partyOf srcCtrl == 4`. -/

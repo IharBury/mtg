@@ -1508,8 +1508,9 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
         apply hifNoop
         simp only [hst, Bool.not_false, Bool.true_and, hlmFalse, Array.isEmpty_empty,
           Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  unfold evalLayer4Finish evalLayer4FinishWith
-  rw [evalLayer4Branch_subtypes_of_empty _ hpend]
+  unfold evalLayer4Finish
+  rw [hpend]
+  simp only [Array.isEmpty_empty, ↓reduceIte]
   have hnoCh : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = false := by
     rw [hfb]
     cases o.status.faceDownWard <;>
@@ -1654,8 +1655,9 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
           apply hifNoop
           simp only [hst, hlmFalse, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true,
             ↓reduceIte]
-    unfold evalLayer4Finish evalLayer4FinishWith
-    rw [evalLayer4Branch_subtypes_of_empty _ hpend]
+    unfold evalLayer4Finish
+    rw [hpend]
+    simp only [Array.isEmpty_empty, ↓reduceIte]
     unfold evalLayer4Prepare evalLayer4PrepareWith
     simp only [Option.getD_none, hfd, Bool.false_eq_true, ↓reduceIte,
       hnotBestow, hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Array.foldl_empty,
@@ -1736,11 +1738,47 @@ theorem evalLayer4Full_battlefield_no_creature_subtypes_of_noncreature_nonkindre
     (hnk : (g.evalLayer4Full o).types.contains .kindred = false)
     (hs : s.isCreatureType = true) :
     s ∉ (g.evalLayer4Full o).subtypes := by
-  unfold evalLayer4Full evalLayer4Finish evalLayer4FinishWith at hnc hnk ⊢
+  have hfilter : ∀ (ts : Array CardType) (subs : Array CardSubtype),
+      ts.contains .creature = false → ts.contains .kindred = false →
+      s ∉ (if (ts.contains .creature || ts.contains .kindred) = true then subs
+           else subs.filter CardSubtype.isNoncreature) := by
+    intro ts subs h1 h2 hmem
+    simp only [h1, h2, Bool.or_self, Bool.false_eq_true, ↓reduceIte, Array.mem_filter] at hmem
+    have hnoncr := hmem.2
+    rw [CardSubtype.isNoncreature_eq_not_isCreatureType, hs] at hnoncr
+    exact Bool.noConfusion hnoncr
+  have hfinishWith : ∀ (partyOf : PartySizeOracle) (prep : Layer4Prepared),
+      (g.evalLayer4FinishWith partyOf o prep).types.contains .creature = false →
+      (g.evalLayer4FinishWith partyOf o prep).types.contains .kindred = false →
+      s ∉ (g.evalLayer4FinishWith partyOf o prep).subtypes := by
+    intro partyOf prep hc hk
+    unfold evalLayer4FinishWith at hc hk ⊢
+    dsimp only at hc hk ⊢
+    exact evalLayer4Branch_no_creature_subtypes _ _ _ _ _ _ _ _ s hs hc hk
+  unfold evalLayer4Full evalLayer4Finish at hnc hnk ⊢
   rw [ite_eq_right_of_eq_false _ _ (by simp [hlki]),
     ite_eq_right_of_eq_false _ _ (by simp [hbf])] at hnc hnk ⊢
-  dsimp only at hnc hnk ⊢
-  exact evalLayer4Branch_no_creature_subtypes _ _ _ _ _ _ _ _ s hs hnc hnk
+  by_cases hemp : (g.evalLayer4Prepare o none).pending.isEmpty = true
+  · simp only [hemp, ↓reduceIte] at hnc hnk ⊢
+    exact hfilter _ _ hnc hnk
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hnc hnk ⊢
+    by_cases hparty : g.hasAnyPartyL4Static none = true
+    · simp only [hparty, ↓reduceIte] at hnc hnk ⊢
+      cases hfind : (g.evalLayer4Board none).find? (fun e => e.obj.id == o.id) with
+      | none =>
+        simp only [hfind] at hnc hnk ⊢
+        exact hfinishWith _ _ hnc hnk
+      | some e =>
+        simp only [hfind] at hnc hnk ⊢
+        exact hfilter _ _ hnc hnk
+    · simp only [hparty, Bool.false_eq_true, ↓reduceIte] at hnc hnk ⊢
+      split at hnc
+      · rename_i hpu
+        simp only [hpu, ↓reduceIte] at hnk ⊢
+        exact hfinishWith _ _ hnc hnk
+      · rename_i hpu
+        simp only [hpu, Bool.false_eq_true, ↓reduceIte] at hnk ⊢
+        exact hfinishWith _ _ hnc hnk
 
 private def layerSummaryStep (ls : LayerSummary) (entry : EffectId × ContinuousEffect) :
     LayerSummary :=
