@@ -700,6 +700,148 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
       (applied := applied) (maxSteps := 32)
   return { res.state with applied := res.applied, choice? := res.choice? }
 
+/-- CR 731.3e: When a token merged permanent (`old.printed.isToken == true`) leaves the
+battlefield for a graveyard, replacement effects that apply to a "card" being put into a
+graveyard without including tokens (e.g. *Leyline of the Void*, *Dauthi Voidwalker*,
+*Necrodominance*, self shuffle-into-library / exile-instead-of-graveyard, and active
+card-only graveyard replacements) still apply to each non-token card component merged
+underneath it. -/
+private def replaceMergedCardComponent (g board : Game) (old boardOld : GameObject)
+    (comp : MergedComponent) (compOrigDest : Zone)
+    (preBattlefield : Option (Array GameObject) := none)
+    (cause : Option EventCause := none)
+    (lkiController? : Option PlayerId := none)
+    (order : Array ReplacementId := g.replacementOrder) :
+    ZoneMoveReplacementResult × Array ReplacementId := Id.run do
+  let compCard : CardDef := adjustTokenCardDef false comp.card
+  let compObj : GameObject := {
+    old with
+    printed := compCard
+    owner := comp.owner
+    controller := none
+    zone := compOrigDest
+    isCopy := false
+    isCommander := comp.isCommander
+    mergedUnder := #[]
+  }
+  let oldCtrl := (board.controllerOf boardOld).orElse (fun _ => lkiController?)
+  let affected := oldCtrl.getD comp.owner
+  let bf := preBattlefield.getD board.battlefield
+  let init : ZoneMoveReplacementResult := { dest := compOrigDest, cause := cause }
+  let res :=
+    g.runReplacementLoop init
+      (fun st _ _ => Id.run do
+        let curDest := st.dest
+        let mut specs : Array (ReplacementSpec × Option GameObject × Bool) := #[]
+        if let .graveyard gyOwner := curDest then
+          -- Self card-only graveyard replacements on `comp.card` (e.g. Blightsteel Colossus, Disturb).
+          let selfEnv : EvalEnv := { controller := affected, sourceId := some old.id }
+          let revealOpt? : Option Bool :=
+            compCard.staticAbilities.findSome? fun ab =>
+              match ab with
+              | .replacement cond? spec =>
+                if cond?.all (EvalExpr.evalCondition board selfEnv) then
+                  spec.flatten.findSome? fun
+                    | .shuffleIntoLibraryInsteadOfGraveyard .self reveal => some reveal
+                    | _ => none
+                else none
+              | _ => none
+          if let some reveal := revealOpt? then
+            specs := specs.push (
+              { id := { kind := .shuffleIntoLibraryInsteadOfGraveyard, object := some old.id }
+                source := some old.id
+                controller := oldCtrl
+                affectedPlayer := affected
+                kind := .shuffleIntoLibraryInsteadOfGraveyard old.id reveal }, none, false)
+          let selfExileInstead : Bool :=
+            compCard.staticAbilities.any fun ab =>
+              match ab with
+              | .replacement cond? spec =>
+                cond?.all (EvalExpr.evalCondition board selfEnv) &&
+                  spec.flatten.any fun
+                    | .exileSelfInsteadOfGraveyard => true
+                    | _ => false
+              | _ => false
+          if selfExileInstead then
+            specs := specs.push (
+              { id := { kind := .exileSelfInsteadOfGraveyard, object := some old.id }
+                source := some old.id
+                controller := oldCtrl
+                affectedPlayer := affected
+                kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
+          -- Global card-only graveyard exile replacements (Leyline of the Void, Dauthi Voidwalker,
+          -- Necrodominance, etc., CR 731.3e).
+          for src in bf do
+            let srcCtrl := (board.controllerOf src).getD src.owner
+            let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+            let exileMatch? : Option (Option CounterKind) :=
+              (board.staticAbilities src).findSome? fun ab =>
+                match ab with
+                | .replacement cond? spec =>
+                  if cond?.all (EvalExpr.evalCondition board env) then
+                    spec.flatten.findSome? fun
+                      | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? cardPred notControlledByYou =>
+                        let notCtrlOk :=
+                          !notControlledByYou || !(board.controllerOf boardOld == some srcCtrl)
+                        if !includeTokens && notCtrlOk &&
+                            EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner &&
+                            (cardPred == .anyObject || EvalExpr.evalObjectPred board env (.live compObj) cardPred) then
+                          some withCtr?
+                        else none
+                      | _ => none
+                  else none
+                | _ => none
+            if let some withCtr? := exileMatch? then
+              specs := specs.push (
+                { id := { kind := .exileAllGraveyard, object := some src.id }
+                  source := some src.id
+                  controller := some srcCtrl
+                  affectedPlayer := affected
+                  kind := .exileInsteadOfGraveyard (some old.id) false withCtr? }, some src, false)
+          -- Active continuous card-only graveyard exile replacements (CR 731.3e).
+          for (_, eff) in g.activeEffects do
+            match eff with
+            | .replacement spec d =>
+              if g.durationActive d then
+                match spec.kind with
+                | .exileInsteadOfGraveyard tid wolf _ ownerOnly? includeTokens =>
+                  if !includeTokens &&
+                      spec.id.kind != .exileInstantSorceryInstead &&
+                      spec.id.kind != .untilEotExileIfDies &&
+                      (tid.isNone || tid == some old.id) &&
+                      ownerOnly?.all (· == gyOwner) then
+                    let srcObj := if wolf then spec.source.bind board.findObject? else none
+                    specs := specs.push ({ spec with affectedPlayer := affected }, srcObj, false)
+                | _ => pure ()
+            | _ => pure ()
+        return (st, specs.map fun (s, hSrc, isFin) =>
+          ((ReplacementOrPrevention.replacement s).toCandidate, (s, hSrc, isFin))))
+      (fun st chosen (spec, hSrc, _) =>
+        let curCause := g.wrapReplacedCause chosen.id st.cause (some affected)
+        let st' :=
+          match spec.kind with
+          | .exileInsteadOfGraveyard _ _ withCtr? _ _ =>
+            let exCtrs :=
+              match withCtr? with
+              | some k => st.exileCounters.push k
+              | none => st.exileCounters
+            { st with
+              dest := .exile
+              exileInstead := true
+              exileCounters := exCtrs
+              headSource := if hSrc.isSome then hSrc else st.headSource
+              cause := curCause }
+          | .shuffleIntoLibraryInsteadOfGraveyard _ reveal =>
+            { st with
+              dest := .library comp.owner
+              shuffleIntoLibrary := true
+              revealOnReplace := st.revealOnReplace || reveal
+              cause := curCause }
+          | _ => { st with cause := curCause }
+        (st', #[], false))
+      (applied := #[]) (order := order) (maxSteps := 16)
+  return ({ res.state with applied := res.applied, choice? := res.choice? }, res.remainingOrder)
+
 private structure MoveArrivalResult where
   fresh : GameObject
   entersWith : CounterBag
@@ -1425,6 +1567,44 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           (libraryPosition := libraryPosition) (preBattlefield := preBattlefield)
           (cause := cause) (lkiController? := lkiController?)
       let dest := moveRep.dest
+      -- CR 731.3e: When a token merged permanent leaves the battlefield for a graveyard,
+      -- card-only graveyard replacements apply individually to each non-token card component
+      -- merged underneath it (participating in CR 616.1 choice ordering before recording).
+      let (mergedUnderReps, mergedUnderChoice?, mergedUnderApplied) :
+          Array (Option ZoneMoveReplacementResult) × Option (PlayerId × Array ReplacementId) × Array ReplacementId :=
+        if old.zone == .battlefield && dest != .battlefield &&
+            !old.mergedUnder.isEmpty && old.printed.isToken then
+          let initOrd :=
+            moveRep.applied.foldl (fun ord rid =>
+              match ord.idxOf? rid with
+              | some idx => ord.eraseIdxIfInBounds idx
+              | none => ord) g.replacementOrder
+          let (reps, ch?, app, _) :=
+            old.mergedUnder.foldl
+              (fun (accReps, accChoice, accApp, curOrd) comp =>
+                if comp.isToken then
+                  (accReps.push none, accChoice, accApp, curOrd)
+                else
+                  let baseCompDest : Zone :=
+                    match dest with
+                    | .graveyard _ => .graveyard comp.owner
+                    | .hand _ => .hand comp.owner
+                    | .library _ => .library comp.owner
+                    | z => z
+                  match baseCompDest with
+                  | .graveyard _ =>
+                    let (cRep, nextOrd) :=
+                      replaceMergedCardComponent g board old boardOld comp baseCompDest
+                        (preBattlefield := preBattlefield) (cause := moveRep.cause)
+                        (lkiController? := lkiController?) (order := curOrd)
+                    let nextChoice := accChoice.orElse (fun _ => cRep.choice?)
+                    let nextApp :=
+                      cRep.applied.foldl (fun a rid => if a.contains rid then a else a.push rid) accApp
+                    (accReps.push (some cRep), nextChoice, nextApp, nextOrd)
+                  | _ => (accReps.push none, accChoice, accApp, curOrd))
+              (#[] , none, #[], initOrd)
+          (reps, ch?, app)
+        else (#[], none, #[])
       let preCheckArrival? :=
         if (quietMove || moveRep.choice?.isNone) && dest == .battlefield then
           some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause)
@@ -1434,7 +1614,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         | some arr =>
           (arr.choice?, arr.stayNoAuraHost, arr.stayInstantSorceryDfc, arr.stayNotDfc, arr.allApplied)
         | none => (none, false, false, false, moveRep.applied)
-      match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?)) with
+      match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?.orElse (fun _ => mergedUnderChoice?))) with
       | some (chooser, choices) =>
         let fromStackTime := fromStackTime?.getD (if origDest == .battlefield && old.zone == .stack then old.status.time else 0)
         (g.promptChooseReplacement chooser choices
@@ -1550,7 +1730,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         match (if old.zone != .battlefield && !finalityExile then preCheckArrival? else none) with
         | some cached => cached
         | none => buildArrival g dest asOf moveRep.applied moveRep.cause
-      let g := g.consumeReplacementOrder arr.allApplied
+      let g := g.consumeReplacementOrder (arr.allApplied ++ mergedUnderApplied)
       let newId := arr.fresh.id
       let g :=
         if exileInstead then
@@ -1625,30 +1805,65 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             (g.record happenedB, some bId)
           | none => (g, none)
         else (g, none)
-      -- CR 731.3c: When a mutated (merged) permanent leaves the battlefield, every
-      -- component card merged underneath moves to the destination zone as part of the
-      -- same leave batch (`meldSplitSecondary := true` so look-back dies/LTB triggers
-      -- fire once for the single permanent while all component cards arrive in `dest`).
+      -- CR 731.3c / 731.3e: When a mutated (merged) permanent leaves the battlefield, every
+      -- component merged underneath moves as part of the same leave batch (`meldSplitSecondary := true`
+      -- so look-back dies/LTB triggers fire once for the single permanent while all components arrive in
+      -- their destination zones). When the merged permanent is not a token, any replacement applied to
+      -- it (including card-only replacements like *Leyline of the Void*) applies to every component
+      -- including token components; when the merged permanent is a token, token components follow `dest`
+      -- while non-token card components apply card-only graveyard replacements (`mergedUnderReps`).
       let g :=
         if old.zone == .battlefield && dest != .battlefield && !old.mergedUnder.isEmpty then
-          let finalVerb : Option ZoneVerb :=
-            if verb == some .sacrifice then some .sacrifice
-            else if finalDiscarded || verb == some .discard then some .discard
-            else if verb == some .mill then some .mill
-            else if verb == some .destroy then some .destroy
-            else if exileInstead then some .exile
-            else verb
-          old.mergedUnder.foldl (fun g comp =>
-            let compDest : Zone :=
+          (old.mergedUnder.foldl (fun (g, idx) comp =>
+            let baseCompDest : Zone :=
               match dest with
               | .graveyard _ => .graveyard comp.owner
               | .hand _ => .hand comp.owner
               | .library _ => .library comp.owner
               | z => z
+            let compRep? : Option ZoneMoveReplacementResult :=
+              match mergedUnderReps[idx]? with
+              | some r? => r?
+              | none => none
+            let compDest : Zone :=
+              match compRep? with
+              | some cRep => cRep.dest
+              | none => baseCompDest
+            let compExileInstead : Bool :=
+              match compRep? with
+              | some cRep => cRep.exileInstead
+              | none => exileInstead
+            let compShuffle : Bool :=
+              match compRep? with
+              | some cRep => cRep.shuffleIntoLibrary
+              | none => false
+            let compReveal : Bool :=
+              match compRep? with
+              | some cRep => cRep.revealOnReplace
+              | none => false
+            let compExileCounters : Array CounterKind :=
+              match compRep? with
+              | some cRep => cRep.exileCounters
+              | none => if !comp.isToken then moveRep.exileCounters else #[]
+            let compHeadSource? : Option GameObject :=
+              match compRep? with
+              | some cRep => cRep.headSource
+              | none => moveRep.headSource
+            let compCause : EventCause :=
+              match compRep? with
+              | some cRep => g.resolveOptionalCause cRep.cause (fallbackCtrl := some comp.owner)
+              | none => resolvedFinalCause
+            let compFinalVerb : Option ZoneVerb :=
+              if verb == some .sacrifice then some .sacrifice
+              else if finalDiscarded || verb == some .discard then some .discard
+              else if verb == some .mill then some .mill
+              else if verb == some .destroy then some .destroy
+              else if compExileInstead then some .exile
+              else verb
             let cid : ObjectId := ⟨g.nextObjectId⟩
             let cObj : GameObject := {
               id := cid
-              printed := { comp.card with isToken := comp.isToken }
+              printed := adjustTokenCardDef comp.isToken comp.card
               owner := comp.owner
               controller := none
               zone := compDest
@@ -1660,13 +1875,44 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               GameEvent.moved g.turnNumber beforeSnap old.zone compDest
                 (discarded := finalDiscarded)
                 (after := some afterCSnap)
-                (verb := finalVerb)
+                (verb := compFinalVerb)
                 (actor := actor)
                 (entersWith := #[])
                 (libraryPosition := effLibPos)
                 (meldSplitSecondary := true)
-                (cause := resolvedFinalCause)
-            g.record happenedC) g
+                (cause := compCause)
+            let g := g.record happenedC
+            let g :=
+              if compRep?.any (·.exileInstead) && compDest == .exile then
+                g.logMsg s!"{comp.card.name} is exiled instead of going to {g.playerName comp.owner}'s graveyard (CR 731.3e)"
+              else g
+            let g :=
+              if compDest == .exile && !compExileCounters.isEmpty && !comp.isToken then
+                compExileCounters.foldl (fun g k =>
+                  match g.findObject? cid with
+                  | some cur =>
+                    if cur.zone == .exile then
+                      g.record (GameEvent.counters g.turnNumber none (g.snapshot cur) k 1
+                        (cause := compCause))
+                    else g
+                  | none => g) g
+              else g
+            let g :=
+              if compExileInstead && compDest == .exile && !comp.isToken then
+                match compHeadSource? with
+                | some hSrc => g.change (.object cid (.exiledBy (some hSrc.id)))
+                | none => g
+              else g
+            let g :=
+              if compShuffle && compDest == .library comp.owner then
+                let revStr := if compReveal then "revealed and " else ""
+                let g :=
+                  if !quietMove then g.chainWork (.finishPostStep (.shuffleLibrary comp.owner))
+                  else g
+                g.logMsg
+                  s!"{comp.card.name} is {revStr}shuffled into {g.playerName comp.owner}'s library instead of going to a graveyard (CR 731.3e)"
+              else g
+            (g, idx + 1)) (g, 0)).1
         else g
       -- CR 607.2a / 713.8c: record `exiledBy` when a permanent's death-to-exile replacement
       -- exiles a card (or both front-face cards of a split melded permanent).

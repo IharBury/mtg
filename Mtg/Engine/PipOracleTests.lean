@@ -908,6 +908,86 @@ private def testGiantGrowthPip : CardDef :=
     !hasPermanentPip gDone ⟨0⟩ "Llanowar Elves" &&
     hasPermanentPip gDone ⟨1⟩ "C.A.M.P."
 
+#guard
+  -- CR 731.3e (card-only graveyard replacement on a TOKEN merged permanent — Leyline of the Void):
+  -- Token Llanowar Elves on top, nontoken Gemrazer underneath; opponent controls Leyline of the Void.
+  -- Destroying the merged token puts the token component into its owner's graveyard (where it ceases
+  -- via CR 704.5d), while the nontoken Gemrazer card underneath is exiled by Leyline of the Void.
+  let elfTok : CardDef := { llanowarElves with isToken := true }
+  let g0 := readyBfPip (addPermanent pipTestMain elfTok ⟨0⟩ ⟨0⟩)
+  let g0 := withGreenMana (addToHand (g0.addMana ⟨0⟩ .colorless 1) gemrazer ⟨0⟩) ⟨0⟩ 2
+  let gem := handCardNamed g0 ⟨0⟩ "Gemrazer"
+  let elf := namedPermanent g0 "Llanowar Elves"
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gem.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent elf.id))) ⟨0⟩ .pay
+  let gMut := addPermanent (Idle.settle (mustApply (passBoth g1) ⟨0⟩ (.chooseMode 1)) 40) leylineOfTheVoid ⟨1⟩ ⟨1⟩
+  let m := gMut.object! elf.id
+  let gKill := withRedMana (addToHand gMut lightningBolt ⟨0⟩) ⟨0⟩ 1
+  let bolt := handCardNamed gKill ⟨0⟩ "Lightning Bolt"
+  let gDone := Idle.settle (mustApply (mustApply (mustApply gKill ⟨0⟩ (.cast bolt.id)) ⟨0⟩ (.target (.permanent m.id))) ⟨0⟩ .pay) 40
+  let gemExiled := gDone.objects.any (fun o => o.zone == .exile && !o.printed.isToken && gDone.name o == "Gemrazer")
+  let gemNotInGy := !gDone.objects.any (fun o => o.zone == .graveyard ⟨0⟩ && gDone.name o == "Gemrazer")
+  let tokWentToGy := gDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ aft .battlefield (.graveyard p) _ _ _ _ _)) => p == ⟨0⟩ && aft.token && aft.name == "Llanowar Elves"
+    | _ => false
+  let tokCeasedFromGy := gDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.ceasedToExist eo)) => eo.token && eo.zone == .graveyard ⟨0⟩ && eo.name == "Llanowar Elves"
+    | _ => false
+  m.printed.isToken && gemExiled && gemNotInGy && tokWentToGy && tokCeasedFromGy
+
+#guard
+  -- CR 731.3e (card-only graveyard replacement with exile counter on TOKEN merged permanent — Dauthi Voidwalker):
+  -- Token Llanowar Elves on top, nontoken Gemrazer underneath; opponent controls Dauthi Voidwalker.
+  -- Destroying the merged token exiles Gemrazer WITH a void counter while the token ceases from graveyard.
+  let elfTok : CardDef := { llanowarElves with isToken := true }
+  let g0 := readyBfPip (addPermanent pipTestMain elfTok ⟨0⟩ ⟨0⟩)
+  let g0 := withGreenMana (addToHand (g0.addMana ⟨0⟩ .colorless 1) gemrazer ⟨0⟩) ⟨0⟩ 2
+  let gem := handCardNamed g0 ⟨0⟩ "Gemrazer"
+  let elf := namedPermanent g0 "Llanowar Elves"
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gem.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent elf.id))) ⟨0⟩ .pay
+  let gMut := addPermanent (Idle.settle (mustApply (passBoth g1) ⟨0⟩ (.chooseMode 1)) 40) dauthiVoidwalker ⟨1⟩ ⟨1⟩
+  let m := gMut.object! elf.id
+  let gKill := withRedMana (addToHand gMut lightningBolt ⟨0⟩) ⟨0⟩ 1
+  let bolt := handCardNamed gKill ⟨0⟩ "Lightning Bolt"
+  let gDone := Idle.settle (mustApply (mustApply (mustApply gKill ⟨0⟩ (.cast bolt.id)) ⟨0⟩ (.target (.permanent m.id))) ⟨0⟩ .pay) 40
+  let gemExiledWithVoid := gDone.objects.any (fun o =>
+    o.zone == .exile && !o.printed.isToken && gDone.name o == "Gemrazer" && o.status.counterCount .void == 1)
+  let gemNotInGy := !gDone.objects.any (fun o => o.zone == .graveyard ⟨0⟩ && gDone.name o == "Gemrazer")
+  m.printed.isToken && gemExiledWithVoid && gemNotInGy
+
+#guard
+  -- CR 731.3e (card-only graveyard replacement on a NONTOKEN merged permanent containing a token — Leyline of the Void):
+  -- Nontoken Gemrazer on top, Token Llanowar Elves underneath; opponent controls Leyline of the Void.
+  -- Because the merged permanent is not a token, Leyline of the Void applies to ALL components,
+  -- exiling BOTH Gemrazer and the Elves token (which then ceases to exist from exile per CR 704.5d,
+  -- never entering any graveyard).
+  let elfTok : CardDef := { llanowarElves with isToken := true }
+  let g0 := readyBfPip (addPermanent pipTestMain elfTok ⟨0⟩ ⟨0⟩)
+  let g0 := withGreenMana (addToHand (g0.addMana ⟨0⟩ .colorless 1) gemrazer ⟨0⟩) ⟨0⟩ 2
+  let gem := handCardNamed g0 ⟨0⟩ "Gemrazer"
+  let elf := namedPermanent g0 "Llanowar Elves"
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gem.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent elf.id))) ⟨0⟩ .pay
+  let gMut := addPermanent (Idle.settle (mustApply (passBoth g1) ⟨0⟩ (.chooseMode 0)) 40) leylineOfTheVoid ⟨1⟩ ⟨1⟩
+  let m := gMut.object! elf.id
+  let gKill := withBlackMana (addToHand gMut murder ⟨0⟩) ⟨0⟩ 3
+  let mur := handCardNamed gKill ⟨0⟩ "Murder"
+  let gDone := Idle.settle (mustApply (mustApply (mustApply gKill ⟨0⟩ (.cast mur.id)) ⟨0⟩ (.target (.permanent m.id))) ⟨0⟩ .pay) 40
+  let gemExiled := gDone.objects.any (fun o => o.zone == .exile && !o.printed.isToken && gDone.name o == "Gemrazer")
+  let tokMovedToExile := gDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ aft .battlefield .exile _ _ _ _ _)) => aft.token && aft.name == "Llanowar Elves"
+    | _ => false
+  let tokNeverToGy := !gDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.moved _ aft .battlefield (.graveyard _) _ _ _ _ _)) => aft.token && aft.name == "Llanowar Elves"
+    | _ => false
+  let tokCeasedFromExile := gDone.events.any fun e =>
+    match e.change with
+    | .rules (.zone (.ceasedToExist eo)) => eo.token && eo.zone == .exile && eo.name == "Llanowar Elves"
+    | _ => false
+  !m.printed.isToken && gemExiled && tokMovedToExile && tokNeverToGy && tokCeasedFromExile
+
 /-! ### 8. Split + Fuse (`Wear // Tear`) & Adventure (`James, Wandering Dad // Follow Him`) -/
 
 #guard
