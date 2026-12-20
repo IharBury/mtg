@@ -261,6 +261,14 @@ def recoverCosts (c : CardDef) : Array CostSpec :=
 def hasRecover (c : CardDef) : Bool :=
   KeywordAbility.hasRecover c.keywords
 
+/-- All printed Fortify `CostSpec`s on `c` (CR 702.67a, c). -/
+def fortifyCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.fortifyCosts c.keywords
+
+/-- True when `c` has any printed Fortify keyword ability (CR 702.67a). -/
+def hasFortify (c : CardDef) : Bool :=
+  KeywordAbility.hasFortify c.keywords
+
 /-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
 def freerunningCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.freerunningCosts c.keywords
@@ -505,6 +513,9 @@ def isAura (c : CardDef) : Bool :=
 /-- Equipment subtype on an Artifact (CR 301.5). -/
 def isEquipment (c : CardDef) : Bool :=
   c.isArtifact && c.hasSubtype .equipment
+/-- Fortification subtype on an Artifact (CR 301.6). -/
+def isFortification (c : CardDef) : Bool :=
+  c.isArtifact && c.hasSubtype .fortification
 
 /-- Resolving spell `Effect` carried by `c.spellAbility`, if any.
 Permanent cards carrying only casting modifiers (such as additional costs on a

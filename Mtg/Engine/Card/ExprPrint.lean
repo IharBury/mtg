@@ -1604,6 +1604,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
         else s!"there is {indefinite noun} {noun}"
   | .exists (.filter .attachedHost (.hasType .creature)) =>
     s!"{ctx.selfRef} is attached to a creature"
+  | .exists (.filter .attachedHost (.hasType .land)) =>
+    s!"{ctx.selfRef} is attached to a land"
   | .exists (.filter .attachedHost (.all #[.hasType .creature, .controlledBy { relation := .you, pred := .any }])) =>
     s!"{ctx.selfRef} is attached to a creature you control"
   | .exists (.filter .attachedHost (.combatRole .attacking)) =>

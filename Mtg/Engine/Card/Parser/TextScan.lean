@@ -1379,7 +1379,7 @@ def parseChapterHeader (line : String) : Option (String × String) :=
 def isSelfObjectPhrase (raw : String) : Bool :=
   match lower (cleanClause raw) with
   | "~" | "this" | "it" | "this permanent" | "this creature" | "this artifact"
-  | "this enchantment" | "this land" | "this planeswalker" | "this equipment"
+  | "this enchantment" | "this land" | "this planeswalker" | "this equipment" | "this fortification"
   | "this vehicle" | "this spacecraft" | "this aura" | "this card" | "this spell"
   | "this saga" | "this case" | "this class" | "this room" | "this token" | "this tokens" | "this emblem"
   | "this battle" | "this siege" => true

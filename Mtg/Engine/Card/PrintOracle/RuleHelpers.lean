@@ -400,6 +400,7 @@ def renderSubjectPhrase (ctx : PrintCtx) (subj : StaticSubject) (pluralDefault :
   | .matching f =>
     if f == StaticAbility.scopeEnchantedCreature then ("Enchanted creature", false)
     else if f == StaticAbility.scopeEquippedCreature then ("Equipped creature", false)
+    else if f == StaticAbility.scopeFortifiedLand then ("Fortified land", false)
     else if f == StaticAbility.scopeEnchantedPermanent then ("Enchanted permanent", false)
     else
       (toOracleStr f { ctx with plural := pluralDefault, capitalize := true }, pluralDefault)
@@ -407,6 +408,7 @@ def renderSubjectPhrase (ctx : PrintCtx) (subj : StaticSubject) (pluralDefault :
 def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
   if sc == StaticAbility.scopeSelf then ("this creature", false)
   else if sc == StaticAbility.scopeEquippedCreature then ("equipped creature", false)
+  else if sc == StaticAbility.scopeFortifiedLand then ("fortified land", false)
   else if sc == StaticAbility.scopeEnchantedCreature then ("enchanted creature", false)
   else if sc == StaticAbility.scopeEnchantedPermanent then ("enchanted permanent", false)
   else if sc == StaticAbility.scopeCreaturesYouControl then ("creatures you control", true)
@@ -594,10 +596,14 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else if cs.isEmpty then "recover"
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .fortify cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else if cs.isEmpty then "fortify"
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -620,7 +626,7 @@ def finishRuleClause (isStatic : Bool) (s : String) : String :=
 
 def activationTagWord : ActivationMechanicTag → String
   | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
-  | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
+  | .equip _ => "equip" | .fortify => "fortify" | .cycling _ => "cycling" | .crew _ => "crew"
   | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
   | .outlast => "outlast" | .ninjutsu => "ninjutsu" | .commanderNinjutsu => "commander ninjutsu"
   | .reinforce _ => "reinforce" | .transfigure => "transfigure" | .transmute => "transmute" | .scavenge => "scavenge"
@@ -1759,6 +1765,8 @@ def activationTagWord : ActivationMechanicTag → String
       | none =>
         if sc == StaticAbility.scopeEquippedCreature then
           fin "if a triggered ability of equipped creature triggers, that ability triggers an additional time"
+        else if sc == StaticAbility.scopeFortifiedLand then
+          fin "if a triggered ability of fortified land triggers, that ability triggers an additional time"
         else if sc.pred == .any #[.sameAs .this, .all #[.hasSubtype (.literal .equipment), .attachedTo .this]] then
           fin s!"if a triggered ability of {ctx.selfRef} or an Equipment attached to it triggers, that ability triggers an additional time"
         else
@@ -1809,6 +1817,7 @@ def activationTagWord : ActivationMechanicTag → String
       | .matching f =>
         f != StaticAbility.scopeEnchantedCreature &&
         f != StaticAbility.scopeEquippedCreature &&
+        f != StaticAbility.scopeFortifiedLand &&
         f != StaticAbility.scopeEnchantedPermanent
       | .self => false
     let (subj, pl) :=

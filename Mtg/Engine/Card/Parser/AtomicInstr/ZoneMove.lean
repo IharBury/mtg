@@ -957,9 +957,9 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         let mut okExcl := !exclParts.isEmpty
         for ep in exclParts do
           let eLow := lower ep
-          if isSelfObjectPhrase ep || eLow == "this equipment" || eLow == "this aura" || eLow == "this artifact" || eLow == "this permanent" then
+          if isSelfObjectPhrase ep || eLow == "this equipment" || eLow == "this fortification" || eLow == "this aura" || eLow == "this artifact" || eLow == "this permanent" then
             refs := refs.push (.otherThan .this)
-          else if eLow == "enchanted creature" || eLow == "equipped creature" ||
+          else if eLow == "enchanted creature" || eLow == "equipped creature" || eLow == "fortified land" ||
               ((eLow == "that creature" || eLow == "that permanent") && ctx.attachedHostCtx) then
             refs := refs.push (.otherThan .attachedHost)
           else if let some (o, _) := parseObjWithCtx ctx ep then

@@ -1891,10 +1891,44 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           bag := bag.add k n'
           curApplied := app'
           curCause := c'
-  let curBase :=
+  let curBase0 :=
     match tempCopy with
     | some (origPrinted, _) => { cur with printed := origPrinted, isCopy := candidate.isCopy }
     | none => cur
+  -- CR 301.5e / 301.6 / 303.4h: If an effect attempts to put an Equipment, Fortification, or
+  -- non-Aura permanent onto the battlefield attached to an object it can't legally be attached to,
+  -- an undefined object, or a player, it enters the battlefield unattached.
+  let curBase :=
+    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc &&
+        !stayInOriginNotDfc && (curBase0.attachedTo.isSome || curBase0.attachedToPlayer.isSome) then
+      let effCtrl := cur.controller.getD cur.owner
+      let enterTarget : GameObject :=
+        { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
+      let board := mkEtbStackCharBoard g
+        (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
+      if board.isAura enterTarget then curBase0
+      else
+        let canAttachNonAura (host : GameObject) : Bool :=
+          enterTarget.isOnBattlefield && host.isOnBattlefield && enterTarget.id != host.id &&
+            if board.isBattle enterTarget then false
+            else if board.isCreature enterTarget then
+              board.isEquipment enterTarget && !board.isFortification enterTarget &&
+                KeywordAbility.hasReconfigure (board.currentKeywords enterTarget) &&
+                board.isCreature host && !board.protectedFrom host enterTarget
+            else if board.isEquipment enterTarget || board.isFortification enterTarget then
+              (!board.isEquipment enterTarget || board.isCreature host) &&
+                (!board.isFortification enterTarget || board.isLand host) &&
+                !board.protectedFrom host enterTarget
+            else false
+        let nextAttachedTo : Option ObjectId :=
+          match curBase0.attachedTo with
+          | none => none
+          | some hid =>
+            match board.findObject? hid with
+            | some host => if canAttachNonAura host then some hid else none
+            | none => none
+        { curBase0 with attachedTo := nextAttachedTo, attachedToPlayer := none }
+    else curBase0
   let finalObj :=
     if bag.isEmpty then curBase
     else { curBase with status := curBase.status.withCounterBag bag }

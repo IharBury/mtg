@@ -152,7 +152,7 @@ private def cleanLow (s : String) : String :=
 def isSelfPhrase (phrase : String) : Bool :=
   match cleanLow phrase with
   | "this" | "this object" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
-  | "this equipment" | "this aura" | "this land" | "this planeswalker" | "this card"
+  | "this equipment" | "this fortification" | "this aura" | "this land" | "this planeswalker" | "this card"
   | "this spell" | "this saga" | "this case" | "this class" | "this room" | "this token" | "this tokens" | "this vehicle"
   | "this spacecraft" | "this emblem" | "this battle" | "this siege" | "this scheme" => true
   | _ => false
@@ -165,7 +165,7 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
   if isSelfPhrase l then
     some .this
   else if l == "enchanted creature" || l == "enchanted permanent" || l == "equipped creature" ||
-      l == "enchanted artifact" || l == "enchanted land" ||
+      l == "enchanted artifact" || l == "enchanted land" || l == "fortified land" ||
       l == "enchanted or equipped permanent" || l == "equipped or enchanted permanent" then
     some .attachedHost
   else if l.startsWith "the objects from step " then
@@ -345,7 +345,7 @@ def resolvePlayerAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Player
       l == "that spell's owner" then
     some (.ownerOf lastObj)
   else if l == "enchanted creature's controller" || l == "enchanted permanent's controller" ||
-      l == "equipped creature's controller" then
+      l == "equipped creature's controller" || l == "fortified land's controller" then
     some (.controllerOf .attachedHost)
   else if l == "the chosen player" || l == "the chosen opponent" then
     match ctx.lastPlayer? with

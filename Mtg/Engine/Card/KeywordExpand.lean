@@ -525,6 +525,10 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.6a: Equip [filter] [cost] (sorcery-speed activated ability)
   | .equip filter cost =>
     { activatedAbilities := #[equipActivatedAbility filter cost] }
+  -- CR 702.67a: Fortify [cost] ("[Cost]: Attach this Fortification to target land you control.
+  -- Activate only as a sorcery.")
+  | .fortify cost =>
+    { activatedAbilities := #[ActivatedAbility.fortifyAbility cost] }
   -- CR 702.29a / 702.29e: Cycling / Typecycling [cost] (hand-zone activated ability)
   | .cycling typeFilter? cost =>
     { activatedAbilities := #[cyclingActivatedAbility typeFilter? cost] }

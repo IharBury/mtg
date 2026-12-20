@@ -1891,6 +1891,11 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     have hzp : (#[ZoneKind.battlefield].isEmpty ||
         #[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by
       rw [Array.contains_eq_any_beq, ← Array.any_toList]; decide
+    have hnotEq : StaticAbility.isScopeEquippedCreature StaticAbility.scopeSelf = false := rfl
+    have hnotEncCr : StaticAbility.isScopeEnchantedCreature StaticAbility.scopeSelf = false := rfl
+    have hnotFort : StaticAbility.isScopeFortifiedLand StaticAbility.scopeSelf = false := rfl
+    have hnotEncP : StaticAbility.isScopeEnchantedPermanent StaticAbility.scopeSelf = false := rfl
+    simp only [hnotEq, hnotEncCr, hnotFort, hnotEncP, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
     simp only [StaticAbility.scopeSelf, ZoneSetSpec.battlefield, hzp, evalObjPredL4_sameAs_this,
       evalCondL4_isYourTurn, Option.all_some, Bool.true_and]
   rw [hresEq]
@@ -2295,6 +2300,11 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     have hzp : (#[ZoneKind.battlefield].isEmpty ||
         #[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by
       rw [Array.contains_eq_any_beq, ← Array.any_toList]; decide
+    have hnotEq : StaticAbility.isScopeEquippedCreature StaticAbility.scopeSelf = false := rfl
+    have hnotEncCr : StaticAbility.isScopeEnchantedCreature StaticAbility.scopeSelf = false := rfl
+    have hnotFort : StaticAbility.isScopeFortifiedLand StaticAbility.scopeSelf = false := rfl
+    have hnotEncP : StaticAbility.isScopeEnchantedPermanent StaticAbility.scopeSelf = false := rfl
+    simp only [hnotEq, hnotEncCr, hnotFort, hnotEncP, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
     simp only [StaticAbility.scopeSelf, ZoneSetSpec.battlefield, hzp, evalObjPredL4_sameAs_this,
       evalCondL4_isYourTurn, Option.all_some, Bool.true_and]
   have hrhs :
@@ -2402,6 +2412,11 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     have hzp : (#[ZoneKind.battlefield].isEmpty ||
         #[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by
       rw [Array.contains_eq_any_beq, ← Array.any_toList]; decide
+    have hnotEq : StaticAbility.isScopeEquippedCreature StaticAbility.scopeSelf = false := rfl
+    have hnotEncCr : StaticAbility.isScopeEnchantedCreature StaticAbility.scopeSelf = false := rfl
+    have hnotFort : StaticAbility.isScopeFortifiedLand StaticAbility.scopeSelf = false := rfl
+    have hnotEncP : StaticAbility.isScopeEnchantedPermanent StaticAbility.scopeSelf = false := rfl
+    simp only [hnotEq, hnotEncCr, hnotFort, hnotEncP, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
     simp only [StaticAbility.scopeSelf, ZoneSetSpec.battlefield, hzp, evalObjPredL4_sameAs_this,
       evalCondL4_isYourTurn, Option.all_some, Bool.true_and]
   rw [hlhs, hrhs]
