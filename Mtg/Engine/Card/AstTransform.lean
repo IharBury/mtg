@@ -1047,6 +1047,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .clash (tr.expr.mapPlayerExpr who) (tr.expr.mapPlayerExpr opp)
   | .airbend objs => .airbend (tr.expr.mapObjectExpr objs)
   | .chooseSubsetTotalPowerThenSacrificeRest mp => .chooseSubsetTotalPowerThenSacrificeRest mp
+  | .choosePartyThenSacrificeRest who => .choosePartyThenSacrificeRest (tr.expr.mapPlayerExpr who)
   | .eachPlayerChoosesThenExile flt mpp dest swno =>
     .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp dest swno
   | .chooseLinkedObject src flt =>

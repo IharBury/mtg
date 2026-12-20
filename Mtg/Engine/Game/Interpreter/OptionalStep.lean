@@ -409,6 +409,11 @@ namespace Game
     | none => (g, { ctx, queue, pc, stack })
   | [.mana mc] =>
     stepInterpOptionalManaCost g ctx queue pc stack whoExpr chooser cost mc onYes onNo maxTimes
+  | [.payGenericValue amtExpr] =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    let mc := ManaCost.ofGeneric n
+    let resolvedCost : CostSpec := { cost with items := #[.mana mc] }
+    stepInterpOptionalManaCost g ctx queue pc stack whoExpr chooser resolvedCost mc onYes onNo maxTimes
   | [.payAnyMana col] =>
     if !g.stillInGame chooser then
       if onNo != .noop then
@@ -1045,6 +1050,13 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
   let mut pc := pc
   let mut stack := stack
   let env := interpEnv g ctx
+  let cost : CostSpec :=
+    if cost.items.any (fun | .payGenericValue _ => true | _ => false) then
+      { cost with
+        items := cost.items.map fun
+          | .payGenericValue v => .mana (ManaCost.ofGeneric (EvalExpr.evalValue g env v).toNat)
+          | other => other }
+    else cost
   let costTxt : String :=
     match cost.soleGenericMana? with
     | some n => s!"\{{n}}"

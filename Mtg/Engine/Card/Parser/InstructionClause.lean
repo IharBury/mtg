@@ -198,6 +198,26 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let mult := ValueExpr.playerMetric .cardsDiscardedThisTurn .you
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
+      if iterLow0 == "creature in your party" then
+        let mult := ValueExpr.playerMetric .partySize .you
+        if let some (innerB, bC, ctxC) := parseSub ctx bodyStr then
+          match innerB with
+          | .create (.tokens who cnt sp mods) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.create (.tokens who total sp mods), bC, ctxC)
+          | .player (.drawCards who cnt) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.player (.drawCards who total), bC, ctxC)
+          | .life (.gain who cnt) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.life (.gain who total), bC, ctxC)
+          | .life (.lose who cnt) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.life (.lose who total), bC, ctxC)
+          | .permanent (.modifyCounters (.put pk cnt) obj ch?) =>
+            let total := if cnt == .const 1 then mult else .binary .mul cnt mult
+            return some (.permanent (.modifyCounters (.put pk total) obj ch?), bC, ctxC)
+          | _ => pure ()
       if iterLow0 == "time you descended this turn" || iterLow0 == "time you've descended this turn" ||
           iterLow0 == "time you have descended this turn" then
         let mult := ValueExpr.playerMetric .timesDescendedThisTurn .you

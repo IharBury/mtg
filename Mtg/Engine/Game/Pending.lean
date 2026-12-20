@@ -505,6 +505,9 @@ inductive ObjectChoicePolicy where
   | costPick (pick : CostPick) (sourceId : Option ObjectId := none) (canDecline : Bool := true)
   /-- Choose any number of creatures whose total power is at most `maxPower` (Destined Confrontation). -/
   | maxTotalPower (maxPower : Int)
+  /-- CR 700.8d (*Stick Together*): choose a valid party (up to one each of Cleric, Rogue, Warrior,
+  and Wizard, each creature filling at most one role). -/
+  | party
 deriving Inhabited, BEq
 
 /-- Default pick heuristic for `ResolutionChoice.chooseObjects`. -/
@@ -526,6 +529,8 @@ inductive ObjectChoiceDefault where
   | agentAll
   | agentCanAttachTo (hostId : ObjectId)
   | agentArtifactOrLastHand
+  /-- CR 700.8d: select a maximum-size valid party via `Game.defaultPartySelection`. -/
+  | maxParty
 deriving DecidableEq, Inhabited, BEq
 
 /-- Search-rendering metadata carried on a CR 701.23 `chooseObjects` prompt. -/
@@ -621,6 +626,11 @@ inductive ObjectChoiceAction where
   /-- Destined Confrontation: each player in APNAP order chooses creatures with total power ≤ `maxPower`,
   then all unchosen creatures are sacrificed simultaneously. -/
   | chooseSubsetTotalPower (maxPower : Int) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
+  /-- CR 700.8d (*Stick Together*): each player in `remaining` (APNAP order) chooses a party from
+  among creatures they control, then all players in `allPlayers` simultaneously sacrifice all
+  other creatures they control. -/
+  | chooseParty (allPlayers : Array PlayerId) (remaining : Array PlayerId)
       (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
   /-- Planetary Annihilation / Fall of the First Civilization: each player in APNAP order chooses
   `keepCount` matching permanents they control, then all other matching permanents are sacrificed

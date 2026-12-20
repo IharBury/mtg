@@ -682,6 +682,31 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveTied
           action := .chooseBolsterTarget q amount cause liveTail liveChosen }))
       else (g, pending)
+  | .chooseParty allPlayers rem chosen cause =>
+    let liveAll := allPlayers.filter g.stillInGame
+    let liveRem := rem.filter g.stillInGame
+    let liveChosen := chosen.filterMap fun (pl, ids) =>
+      if g.stillInGame pl then
+        some (pl, ids.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield))
+      else none
+    if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepChooseParty liveAll liveRem liveChosen cause
+      (g, g.pending)
+    else
+      let liveEligible := g.partyEligibleCreatureIds q
+      if liveEligible.isEmpty then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).stepChooseParty liveAll liveRem (liveChosen.push (q, #[])) cause
+        (g, g.pending)
+      else if liveEligible != spec.candidates || liveAll != allPlayers ||
+          liveRem != rem || liveChosen != chosen then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveEligible
+          action := .chooseParty liveAll liveRem liveChosen cause }))
+      else (g, pending)
   | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
     let searcher := searcher?.getD q
     let libOwner := libraryOwner?.getD searcher
@@ -853,7 +878,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
-  | .sacrificeOne .. | .chooseBolsterTarget .. | .finishSearch .. =>
+  | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty .. | .finishSearch .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec

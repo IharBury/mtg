@@ -153,6 +153,9 @@ inductive PlayerMetric where
   /-- Number of opponents of this player who lost life this turn, including opponents who
   subsequently lost the game (CR 119 / Teysa, Opulent Oligarch ruling 11503). -/
   | opponentsWhoLostLifeThisTurn
+  /-- Number of creatures in this player's party: maximum distinct-creature assignment across
+  Cleric, Rogue, Warrior, and Wizard creatures they control (0–4, CR 700.8a–b). -/
+  | partySize
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/

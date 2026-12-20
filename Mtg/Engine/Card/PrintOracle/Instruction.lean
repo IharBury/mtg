@@ -1903,6 +1903,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"airbend {printObjRef ctx targets objs anaphor0}"
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     applyCap ctx s!"each player chooses any number of creatures they control with total power {maxPower} or less, then sacrifices all other creatures they control"
+  | .choosePartyThenSacrificeRest who =>
+    if who == .eachPlayer then
+      applyCap ctx "each player chooses a party from among creatures they control, then sacrifices the rest"
+    else if who == .you then
+      applyCap ctx "choose a party from among creatures you control, then sacrifice the rest"
+    else
+      let whoS := printPlayerRef ctx targets who anaphor0
+      applyCap ctx s!"{whoS} chooses a party from among creatures they control, then sacrifices the rest"
   | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp =>
     let noun := toOracleStr filter { ctx with plural := maxPerPlayer != 1, capitalize := false }
     let startS := if startWithNextOpp then "starting with the next opponent in turn order" else "starting with you"

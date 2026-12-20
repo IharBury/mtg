@@ -51,6 +51,46 @@ def sacrificePermanentsLoop (g : Game) (remaining : Array (PlayerId × ObjectId)
     else
       runLoop g
 
+/-- CR 700.8d (*Stick Together*): each living player in `remainingPlayers` (APNAP order) chooses
+a party from among creatures they control (up to one each of Cleric, Rogue, Warrior, and Wizard,
+each creature filling at most one role); players with no party-eligible creatures automatically
+have an empty party without opening a prompt; once every player has chosen, all living players in
+`allPlayers` simultaneously sacrifice all other creatures they control via
+`sacrificePermanentsLoop` (pause-safe across CR 616.1 replacements, honoring `cantSacrificeObject`). -/
+def stepChooseParty (g : Game) (allPlayers : Array PlayerId)
+    (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let eligible := g.partyEligibleCreatureIds p
+        if !eligible.isEmpty then
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := eligible
+              prompt := "choose a party from among creatures you control (up to one each of Cleric, Rogue, Warrior, and Wizard)"
+              policy := .party
+              defaultPick := .maxParty
+              action := .chooseParty allPlayers tail chosen cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} chooses a party from among creatures they control"
+  let causeCtrl? : Option PlayerId :=
+    match cause.unreplaced with
+    | .oneShotEffect _ _ c? => c?
+    | _ => none
+  let mut toSac : Array (PlayerId × ObjectId) := #[]
+  for p in allPlayers do
+    if g.stillInGame p then
+      let kept := (chosen.find? (·.1 == p)).map Prod.snd |>.getD #[]
+      for o in g.permanentsOf p do
+        if g.isCreature o && !kept.contains o.id &&
+            !g.cantSacrificeObject p o (causeCtrl? := causeCtrl?) then
+          toSac := toSac.push (p, o.id)
+  if toSac.isEmpty then return g
+  return g.sacrificePermanentsLoop toSac (cause := some cause)
+
 /-- Sacrifice the chosen creatures simultaneously. -/
 def finishChosenSacrifices (g : Game) (chosen : Array ObjectId) : Game :=
   let pairs := chosen.filterMap (fun id =>

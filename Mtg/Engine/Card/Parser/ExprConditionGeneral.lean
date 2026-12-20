@@ -496,6 +496,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you have the city's blessing", .playerPred .you (.hasDesignation .citysBlessing)),
     ("you have an enduring story", .playerPred .you (.hasDesignation .enduringStory)),
     ("you have a full party", .playerPred .you .hasFullParty),
+    ("you don't have a full party", .not (.playerPred .you .hasFullParty)),
+    ("an opponent has a full party", .playerPred (.matching .opponent .hasFullParty) .any),
+    ("a player has a full party", .playerPred (.matching .anyPlayer .hasFullParty) .any),
+    ("no player has a full party", .not (.playerPred (.matching .anyPlayer .hasFullParty) .any)),
+    ("no opponent has a full party", .not (.playerPred (.matching .opponent .hasFullParty) .any)),
     ("its blitz cost was paid", .castPred (.blitzPaid .this)),
     ("that creature was blitzed", .castPred (.blitzPaid .triggerSubject)),
     ("any of those creatures have power or toughness equal to the chosen number",
@@ -1403,6 +1408,19 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           return some (.playerPred (.triggerPlayer .actor) (.controlsMoreThan .you np.filter.pred))
         else if let some pe := parsePlayerExpr? lhs then
           return some (.playerPred pe (.controlsMoreThan .you np.filter.pred))
+  if let some pre := sl.dropSuffixLow? " has a full party" then
+    if let some pe := parsePlayerExpr? pre then
+      return some (.playerPred pe .hasFullParty)
+  if let some pre := sl.dropSuffixLow? " doesn't have a full party" then
+    if let some pe := parsePlayerExpr? pre then
+      return some (.not (.playerPred pe .hasFullParty))
+  if let some rest := sl.dropPrefixLow? "there are " then
+    if let some (boundStr, whoPre) := (splitFirstCI? rest " creatures in ").orElse
+        (fun _ => splitFirstCI? rest " creature in ") then
+      if let some whoRaw := dropSuffixCI? whoPre " party" then
+        let whoStr := (dropSuffixCI? whoRaw "'s").getD whoRaw
+        if let (some (op, vr), some pe) := (parseCmpBound? boundStr, parsePlayerExpr? whoStr) then
+          return some (.cmp op (.playerMetric .partySize pe) vr)
   if let some pre := sl.dropSuffixLow? " is a prime number" then
     if let some v := parseValueExpr pre then
       return some (.isPrime v)

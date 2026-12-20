@@ -384,10 +384,23 @@ def renderCda (ctx : PrintCtx) : CdaSpec → String
     s!"This creature's toughness is equal to {toOracleStr t { ctx with capitalize := false }}."
   | .setPT none none => ""
   | .setTypes m =>
-    let subStr := String.intercalate " " (m.subtypes.toList.map CardSubtype.englishName)
-    let typStr := String.intercalate " " (m.types.toList.map CardType.oracleWord)
-    let combined := String.intercalate " " ([subStr, typStr].filter (!·.isEmpty))
-    s!"This card is {indefinite combined} {combined}."
+    if m.mode == .add && m.types.isEmpty && m.supertypes.isEmpty && !m.subtypes.isEmpty then
+      let names := m.subtypes.toList.map CardSubtype.englishName
+      let joined :=
+        match names with
+        | [] => ""
+        | [a] => a
+        | [a, b] => s!"{a} and {b}"
+        | _ =>
+          let init := names.dropLast
+          let last := names.getLastD ""
+          s!"{String.intercalate ", " init}, and {last}"
+      s!"This card is also {indefinite joined} {joined}."
+    else
+      let subStr := String.intercalate " " (m.subtypes.toList.map CardSubtype.englishName)
+      let typStr := String.intercalate " " (m.types.toList.map CardType.oracleWord)
+      let combined := String.intercalate " " ([subStr, typStr].filter (!·.isEmpty))
+      s!"This card is {indefinite combined} {combined}."
   | .allCreatureTypes => "This card is every creature type."
   | .allNonbasicLandTypes => "This land is every nonbasic land type."
   | .allCardNames => "This card has every card name."
@@ -505,6 +518,8 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
     else none
   | .playerMetric .one (.matching .anyPlayer (.metric .graveyardSize .ge (.const 7))) =>
     some "each graveyard with seven or more cards in it"
+  | .playerMetric .partySize .you =>
+    some "each creature in your party"
   | .counterCount (some k) .this =>
     some s!"each {k.oracleName} counter on this creature"
   | .aggregate .sum .timesAttackedThisTurn .candidate =>

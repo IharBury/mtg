@@ -250,6 +250,23 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some nStr := dropSuffixCI? restPow " or less, then sacrifices all other creatures they control" then
       if let some n := parseNatWord? nStr then
         return some (.player (.chooseSubsetTotalPowerThenSacrificeRest n), false, ctx)
+  -- CR 700.8d (`Stick Together`): `"Each player chooses a party from among creatures they control, then sacrifices the rest."`
+  if sl.low == "choose a party from among creatures you control, then sacrifice the rest" ||
+      sl.low == "choose a party from among the creatures you control, then sacrifice the rest" ||
+      sl.low == "you choose a party from among creatures you control, then sacrifice the rest" ||
+      sl.low == "you choose a party from among the creatures you control, then sacrifice the rest" then
+    return some (.player (.choosePartyThenSacrificeRest .you), false, ctx)
+  if let some (whoStr, tailParty) := (sl.splitFirstLow? " chooses a party from among ").orElse
+      (fun _ => sl.splitFirstLow? " choose a party from among ") then
+    let tl := lower (cleanClause tailParty)
+    if tl == "creatures they control, then sacrifices the rest" ||
+        tl == "the creatures they control, then sacrifices the rest" ||
+        tl == "creatures they control, then sacrifice the rest" ||
+        tl == "the creatures they control, then sacrifice the rest" ||
+        tl == "creatures they control, then sacrifices all other creatures they control" ||
+        tl == "creatures you control, then sacrifice the rest" then
+      if let some (who, ctx') := parsePlayerWithCtx ctx whoStr then
+        return some (.player (.choosePartyThenSacrificeRest who), false, ctx')
   -- `The Legend of Yangchen` Ch I (canonical single-sentence form)
   if let some restY := sl.dropPrefixLow? "starting with you, each player chooses up to " then
     let ySplit? :=

@@ -577,7 +577,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         match spec.policy with
         | .range minC _ cd _ _ => cd || minC == 0
         | .costPick _ _ cd => cd
-        | .discardOrType .. | .maxTotalPower _ => false
+        | .discardOrType .. | .maxTotalPower _ | .party => false
     if !canDecline then throw "Choose a card to discard"
     if hand.isEmpty && drawAfter > 0 && (match spec.policy with | .range minC _ _ _ _ => minC > 0 | _ => false) then
       return (g.draw p drawAfter).finishResolutionChoice
@@ -839,6 +839,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
         })))
   | .chooseSubsetTotalPower maxPower rem chosen cause =>
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, #[])) cause).finishResolutionChoice
+  | .chooseParty allPlayers rem chosen cause =>
+    return (g.stepChooseParty allPlayers rem (chosen.push (p, #[])) cause).finishResolutionChoice
   | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead =>
     return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, #[])) cause destroyInstead).finishResolutionChoice
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
@@ -1038,6 +1040,11 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let totalPw : Int := ids.foldl (fun acc id => acc + ((g.findObject? id).map g.power).getD 0) 0
     if totalPw > maxPw then
       throw s!"Total power of chosen creatures ({totalPw}) exceeds {maxPw}"
+  match spec.policy with
+  | .party =>
+    if !g.isValidPartySelection p ids then
+      throw "Chosen creatures must form a valid party (up to one each of Cleric, Rogue, Warrior, and Wizard)"
+  | _ => pure ()
 
 @[noinline] private def answerChooseObjectsAttachEquipment (g : Game) (p : PlayerId)
     (hostId : ObjectId) (anyNumber : Bool) (ids : Array ObjectId) : Except String Game := do
@@ -1324,6 +1331,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
         })))
   | .chooseSubsetTotalPower maxPower rem chosen cause =>
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, ids)) cause).finishResolutionChoice
+  | .chooseParty allPlayers rem chosen cause =>
+    return (g.stepChooseParty allPlayers rem (chosen.push (p, ids)) cause).finishResolutionChoice
   | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead =>
     return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, ids)) cause destroyInstead).finishResolutionChoice
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
@@ -1590,6 +1599,7 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
       | .discardOrType n _ => (n, n, false, false, none, none)
       | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, pick.requiresDistinctNames, none, none)
       | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
+      | .party => (0, Nat.min 4 live.size, true, false, none, none)
     let effMin := Nat.min minCount live.size
     match answer with
     | .decline => answerChooseObjectsGeneralDecline g p spec canDecline effMin
@@ -1892,6 +1902,82 @@ theorem answerChooseBool_interp_putCountersSelf_accept_pos (g : Game) (p : Playe
   simp only [List.forIn_cons, List.forIn_nil, hevalN, htoNat, hsrc, hbf,
     hnotCant, hpos, Bool.not_false, Bool.or_true, Bool.and_true, ↓reduceIte,
     bind, Except.bind, pure, Except.pure]
+  rfl
+
+/-- CR 700.8d: Declining a `.chooseParty` prompt chooses an empty party (`#[]`) for `p`,
+advances `stepChooseParty` with `(p, #[])`, and finishes the resolution choice. -/
+theorem answerChooseObjects_chooseParty_decline_ok (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec)
+    (allPlayers remaining : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause)
+    (hact : spec.action = .chooseParty allPlayers remaining chosen cause)
+    (hpol : spec.policy = .party) :
+    answerChooseObjects g p resolvingForObj spec .decline =
+      .ok ((g.stepChooseParty allPlayers remaining (chosen.push (p, #[])) cause).finishResolutionChoice) := by
+  unfold answerChooseObjects answerChooseObjectsGeneralDecline
+  simp only [hact, hpol, Nat.zero_min, Nat.not_lt_zero, Bool.not_true]
+  rfl
+
+/-- CR 700.8d: Answering a `.chooseParty` prompt with a selection that fails
+`Game.isValidPartySelection` is rejected with an error. -/
+theorem answerChooseObjects_chooseParty_invalid_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec)
+    (allPlayers remaining : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) (ids : Array ObjectId)
+    (hact : spec.action = .chooseParty allPlayers remaining chosen cause)
+    (hpol : spec.policy = .party)
+    (hlz : spec.liveZone? = some .battlefield)
+    (huntap : spec.requireUntapped = false)
+    (hdp : spec.distinctPowers = false)
+    (hdmv : spec.distinctManaValues = false)
+    (hmct : spec.minCardTypes? = none)
+    (hslt : spec.shareLandType = false)
+    (hnodup : ids.toList.eraseDups.length = ids.size)
+    (hle : ids.size ≤ Nat.min 4 (g.liveObjectCandidates p spec).size)
+    (hcands : ids.all (spec.candidates.contains ·) = true)
+    (hlive : ∀ id ∈ ids, ∃ o, g.findObject? id = some o ∧ o.isOnBattlefield = true)
+    (hinvalid : g.isValidPartySelection p ids = false) :
+    answerChooseObjects g p resolvingForObj spec (.objects ids) =
+      .error "Chosen creatures must form a valid party (up to one each of Cleric, Rogue, Warrior, and Wizard)" := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  have hng : ¬ Nat.min 4 (g.liveObjectCandidates p spec).size < ids.size := Nat.not_lt.mpr hle
+  simp only [hact, hpol, hlz, hdp, hdmv, hmct, hslt, hnodup, hng, hcands, hinvalid,
+    bne_self_eq_false, Bool.false_eq_true, Bool.not_true, Bool.not_false, Bool.false_and,
+    ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  rw [forIn_ok_of_step ids _ (fun id hid => by
+    rcases hlive id hid with ⟨o, hfind, hbf⟩
+    simp [hfind, hbf, huntap])]
+  rfl
+
+/-- CR 700.8d: Answering a `.chooseParty` prompt with a valid party selection advances
+`stepChooseParty` with `(p, ids)` and finishes the resolution choice. -/
+theorem answerChooseObjects_chooseParty_valid_ok (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec)
+    (allPlayers remaining : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) (ids : Array ObjectId)
+    (hact : spec.action = .chooseParty allPlayers remaining chosen cause)
+    (hpol : spec.policy = .party)
+    (hlz : spec.liveZone? = some .battlefield)
+    (huntap : spec.requireUntapped = false)
+    (hdp : spec.distinctPowers = false)
+    (hdmv : spec.distinctManaValues = false)
+    (hmct : spec.minCardTypes? = none)
+    (hslt : spec.shareLandType = false)
+    (hnodup : ids.toList.eraseDups.length = ids.size)
+    (hle : ids.size ≤ Nat.min 4 (g.liveObjectCandidates p spec).size)
+    (hcands : ids.all (spec.candidates.contains ·) = true)
+    (hlive : ∀ id ∈ ids, ∃ o, g.findObject? id = some o ∧ o.isOnBattlefield = true)
+    (hvalid : g.isValidPartySelection p ids = true) :
+    answerChooseObjects g p resolvingForObj spec (.objects ids) =
+      .ok ((g.stepChooseParty allPlayers remaining (chosen.push (p, ids)) cause).finishResolutionChoice) := by
+  unfold answerChooseObjects answerChooseObjectsGeneralPick validateGeneralObjectPick
+  have hng : ¬ Nat.min 4 (g.liveObjectCandidates p spec).size < ids.size := Nat.not_lt.mpr hle
+  simp only [hact, hpol, hlz, hdp, hdmv, hmct, hslt, hnodup, hng, hcands, hvalid,
+    bne_self_eq_false, Bool.false_eq_true, Bool.not_true, Bool.false_and,
+    ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  rw [forIn_ok_of_step ids _ (fun id hid => by
+    rcases hlive id hid with ⟨o, hfind, hbf⟩
+    simp [hfind, hbf, huntap])]
   rfl
 
 end Game

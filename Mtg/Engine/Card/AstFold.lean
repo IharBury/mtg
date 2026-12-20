@@ -905,6 +905,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     if f.sc acc then acc else f.expr.foldPlayerExpr acc opp
   | .airbend objs => f.expr.foldObjectExpr acc objs
   | .chooseSubsetTotalPowerThenSacrificeRest _ => acc
+  | .choosePartyThenSacrificeRest who => f.expr.foldPlayerExpr acc who
   | .eachPlayerChoosesThenExile flt _ _ _ => f.expr.foldObjectPred acc flt
   | .chooseLinkedObject src flt =>
     let acc := f.expr.foldObjectExpr acc src

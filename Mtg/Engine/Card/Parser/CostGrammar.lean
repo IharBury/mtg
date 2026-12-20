@@ -539,6 +539,10 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if lowS == "forage" then return some .forage
   if let some sym := parseLoyaltySymbol? s then return some (.loyalty sym)
   if let some mc := parseManaCost? s then return some (.mana mc)
+  if let some (baseStr, eachPart) := sl.splitFirstLow? " plus an additional {1} for each " then
+    if let some { symbols := #[.generic n] } := parseManaCost? (cleanClause baseStr) then
+      if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
+        return some (.payGenericValue (.binary .add (.const (Int.ofNat n)) v))
   if let some eachPart := sl.dropPrefixLow? "{1} for each " then
     let eLow := lower eachPart
     if eLow == "{e} paid this way" || eLow == "that amount" then
@@ -576,6 +580,10 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
           return some (.payPlayerCounters (.exact n) .energy)
         if let some v := parseValueExpr preE then
           return some (.payPlayerCounters (.count v) .energy)
+    if let some (baseStr, eachPart) := splitFirstCI? rest " plus an additional {1} for each " then
+      if let some { symbols := #[.generic n] } := parseManaCost? (cleanClause baseStr) then
+        if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
+          return some (.payGenericValue (.binary .add (.const (Int.ofNat n)) v))
     if let some eachPart := dropPrefixCI? rest "{1} for each " then
       let eLow := lower eachPart
       if eLow == "{e} paid this way" || eLow == "that amount" then

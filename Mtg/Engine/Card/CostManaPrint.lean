@@ -138,6 +138,9 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .payLife (.binary .divFloor (.playerMetric .life .you) (.const 2)) => "pay half your life, rounded down"
     | .payLife e => s!"pay life equal to {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .payGenericValue (.playerMetric .graveyardSize .you) => "pay {1} for each card in your graveyard"
+    | .payGenericValue (.playerMetric .partySize .you) => "pay {1} for each creature in your party"
+    | .payGenericValue (.binary .add (.const k) (.playerMetric .partySize .you)) =>
+      s!"pay \{{k.toNat}} plus an additional \{1} for each creature in your party"
     | .payGenericValue e => s!"pay \{1} for each {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .payAnyLife => "pay any amount of life"
     | .payAnyMana c => s!"pay any amount of \{{c.letter}}"

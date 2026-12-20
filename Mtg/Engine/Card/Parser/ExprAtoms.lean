@@ -234,6 +234,8 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
           some { relation := rel, pred := .isMonarch }
         else if predStr == "has a full party" || predStr == "have a full party" then
           some { relation := rel, pred := .hasFullParty }
+        else if predStr == "doesn't have a full party" || predStr == "don't have a full party" then
+          some { relation := rel, pred := .not .hasFullParty }
         else if predStr == "lost life this turn" || predStr == "has life lost this turn 1 or greater" then
           some { relation := rel, pred := .metric .lifeLostThisTurn .ge (.const 1) }
         else if predStr == "gained life this turn" || predStr == "has life gained this turn 1 or greater" then
