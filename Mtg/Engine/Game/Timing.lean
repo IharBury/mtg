@@ -950,7 +950,7 @@ def exiledPlayable (g : Game) (p : PlayerId) : Array GameObject :=
   g.objects.filter (fun o => g.mayPlayFromExile p o || g.mayCastExiledBySource p o)
 
 /-- True when `p` controls a permanent with an active static `.play` rule matching `pred`. -/
-private def anyControlledPlayRule (g : Game) (p : PlayerId)
+def anyControlledPlayRule (g : Game) (p : PlayerId)
     (pred : GameObject → EvalEnv → StaticPlayRule → Bool) : Bool :=
   (g.permanentsOf p).any fun src =>
     let env : EvalEnv := { controller := p, sourceId := some src.id }

@@ -97,7 +97,7 @@ def spellPaidTeamwork (g : Game) : Bool :=
 
 /-! ### Unified `TargetDomain` / `TargetSlot` / `TargetSpec` Evaluation (CR 115) -/
 
-private def pushUniqueTarget (acc : Array Target) (t : Target) : Array Target :=
+def pushUniqueTarget (acc : Array Target) (t : Target) : Array Target :=
   if acc.contains t then acc else acc.push t
 
 /-- Resolve conditional domain relaxation (`altDomainIf?`, e.g. Teamwork
@@ -119,7 +119,7 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
     let env : EvalEnv := { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots }
     if EvalExpr.evalCondition g env cond then altDomain else slot.domain
 
-private def targetingTriggerEnv (g : Game) (caster : PlayerId)
+def targetingTriggerEnv (g : Game) (caster : PlayerId)
     (sourceId : Option ObjectId) (stackObjId? : Option ObjectId)
     (priorTargetSlots : Array (Array Target) := #[]) (chosenX : Nat := 0) : EvalEnv :=
   let effStackId? := stackObjId?.orElse fun _ => g.resolvingAbility
@@ -148,7 +148,7 @@ private def targetingTriggerEnv (g : Game) (caster : PlayerId)
     triggerPlayers := trigPlayers
     chosenX }
 
-@[noinline] private def legalTargetsForDomainLeaf (g : Game) (caster : PlayerId)
+@[noinline] def legalTargetsForDomainLeaf (g : Game) (caster : PlayerId)
     (domain : TargetDomain) (sourceId : Option ObjectId) (selfStackId : Option ObjectId)
     (env : EvalEnv) : Array Target :=
   match domain with

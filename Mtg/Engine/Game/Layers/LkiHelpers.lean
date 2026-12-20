@@ -145,6 +145,18 @@ private def mentionsKeywordFold : ExprFold Bool := {
 def predMentionsKeyword (p : ObjectPred) : Bool :=
   mentionsKeywordFold.foldObjectPred false p
 
+theorem predMentionsKeyword_hasType (t : CardType) :
+    predMentionsKeyword (.hasType t) = false := by
+  unfold predMentionsKeyword; rw [ExprFold.foldObjectPred.eq_def]; rfl
+
+theorem predMentionsKeyword_hasSupertype (s : Supertype) :
+    predMentionsKeyword (.hasSupertype s) = false := by
+  unfold predMentionsKeyword; rw [ExprFold.foldObjectPred.eq_def]; rfl
+
+theorem predMentionsKeyword_hasSubtype_literal (s : CardSubtype) :
+    predMentionsKeyword (.hasSubtype (.literal s)) = false := by
+  unfold predMentionsKeyword; rw [ExprFold.foldObjectPred.eq_def]; rfl
+
 def playerPredMentionsKeyword (p : PlayerPred) : Bool :=
   mentionsKeywordFold.foldPlayerPred false p
 

@@ -103,6 +103,8 @@ import Mtg.Engine.Proofs.RulesHasteCombat
 import Mtg.Engine.Proofs.RulesHaste
 import Mtg.Engine.Proofs.RulesHexproofLayer6
 import Mtg.Engine.Proofs.RulesHexproof
+import Mtg.Engine.Proofs.RulesHistoricCore
+import Mtg.Engine.Proofs.RulesHistoric
 import Mtg.Engine.Proofs.RulesHorsemanship
 import Mtg.Engine.Proofs.RulesIncrementLayer6
 import Mtg.Engine.Proofs.RulesIncrement
