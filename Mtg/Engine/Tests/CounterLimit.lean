@@ -36,9 +36,10 @@ Gatherer rulings and interactions across:
      unrelated `+1/+1` counters on the same permanent
    - Time Travel (CR 701.56a) rejecting adding a time counter at limit while still
      allowing removal and subsequent re-addition
-   - Counter-putting activation costs (CR 118.3 / 606.4): both `"Put a -1 / -1 counter
-     on this creature:"` and planeswalker `+1` loyalty abilities blocked at/above cap
-     while `-1` loyalty remains legal
+   - Counter-putting activation costs (CR 118.3 / 606.4): `"Put a -1 / -1 counter
+     on this creature:"`, planeswalker `+1` loyalty blocked at/above cap while `-1`
+     remains legal, and `[+X]` loyalty rejecting `X > headroom` at `announceX` while
+     keeping `X = 0` legal and bounding `Agent.chooseX` by remaining loyalty headroom
    - Endure N (CR 701.63a), Blight N spell-cost and effect paths (CR 701.68a–b), and
      Fabricate N (CR 702.123a) under both full-cap (`headroom = 0`) and partial-headroom
      (`0 < headroom < N`) counter limits
@@ -215,6 +216,19 @@ private def clCappedPlaneswalker : CardDef :=
     "+1: You gain 1 life.",
     "-1: Draw a card."
   ]
+
+private def clCappedPlusXWalker : CardDef := {
+  name := "Capped PlusX Walker"
+  manaCost := ManaCost.ofGeneric 3
+  types := #[.planeswalker]
+  supertypes := #[.legendary]
+  loyalty := some 3
+  staticAbilities := #[.ruleModifying none (.game (.maxCounters .self .loyalty 3))]
+  activatedAbilities := #[
+    { cost := CostSpec.ofItems #[.loyalty .plusX], effect := Effect.gainLife 1 },
+    { cost := CostSpec.ofItems #[.mana { symbols := #[.x] }, .loyalty .plusX], effect := Effect.gainLife 1 }
+  ]
+}
 
 private def clPutDreamSpell : CardDef :=
   fromOracle [
@@ -645,6 +659,44 @@ private def clLoseAllAbilities : CardDef :=
       (gB2StaleOk.object! cid).status.counterCount .minusOneMinusOne == 0
   blight2OnlyBlocked && blight1OnlyOk && blight2AutoUncapped &&
     blight2PromptExcludesCap && blight2PickOk && staleCapRejected && staleUncappedOk
+
+-- 2i. CR 118.3 / 606.4 / 122.4 `[+X]` loyalty activation at and below cap (`announceX` + `Agent.choose`)
+#guard
+  let (g0, pwId) := clAddPerm clMain clCappedPlusXWalker ⟨0⟩ ⟨0⟩
+  let life0 := (g0.player ⟨0⟩).life
+  -- At cap (3/3 loyalty, headroom = 0):
+  -- `+X` opens `.chooseX`; `X = 1` is rejected immediately in `announceX`; `Agent.choose` picks `X = 0`
+  let gAtCap := g0.recordPutCounters pwId .loyalty 3
+  let gAtCapAsk := mustApply gAtCap ⟨0⟩ (.activate pwId 0)
+  let atCapPendingX := gAtCapAsk.pending == .chooseX ⟨0⟩
+  let atCapX1Rejected := match gAtCapAsk.apply ⟨0⟩ (.chooseX 1) with | .error _ => true | .ok _ => false
+  let atCapAgentZero := match Agent.choose gAtCapAsk ⟨0⟩ with | some (.chooseX 0) => true | _ => false
+  let gAtCapDone := clPassAll (mustApply gAtCapAsk ⟨0⟩ (.chooseX 0))
+  let atCapZeroOk :=
+    gAtCapDone.pending == .none &&
+      (gAtCapDone.object! pwId).status.loyaltyCounters == 3 &&
+      (gAtCapDone.player ⟨0⟩).life == life0 + 1 &&
+      gAtCapDone.loyaltyActivatedThisTurn pwId
+  -- Below cap (2/3 loyalty, headroom = 1):
+  -- `X = 2` is rejected immediately in `announceX`; `Agent.choose` picks `X = 1`; both `X = 0` and `X = 1` succeed
+  let gBelow := g0.recordPutCounters pwId .loyalty 2
+  let gBelowAsk := mustApply gBelow ⟨0⟩ (.activate pwId 0)
+  let belowX2Rejected := match gBelowAsk.apply ⟨0⟩ (.chooseX 2) with | .error _ => true | .ok _ => false
+  let belowAgentOne := match Agent.choose gBelowAsk ⟨0⟩ with | some (.chooseX 1) => true | _ => false
+  let gBelowX0 := clPassAll (mustApply gBelowAsk ⟨0⟩ (.chooseX 0))
+  let belowX0Ok := (gBelowX0.object! pwId).status.loyaltyCounters == 2 && (gBelowX0.player ⟨0⟩).life == life0 + 1
+  let gBelowX1 := clPassAll (mustApply gBelowAsk ⟨0⟩ (.chooseX 1))
+  let belowX1Ok := (gBelowX1.object! pwId).status.loyaltyCounters == 3 && (gBelowX1.player ⟨0⟩).life == life0 + 1
+  -- Combined `{X}, [+X]` at 2/3 loyalty with 5 mana available: `Agent.choose` bounds X by headroom 1 (not mana 5)
+  let gManaBelow := withMana gBelow ⟨0⟩ .white 5
+  let gManaAsk := mustApply gManaBelow ⟨0⟩ (.activate pwId 1)
+  let manaX2Rejected := match gManaAsk.apply ⟨0⟩ (.chooseX 2) with | .error _ => true | .ok _ => false
+  let manaAgentOne := match Agent.choose gManaAsk ⟨0⟩ with | some (.chooseX 1) => true | _ => false
+  let gManaDone := clPassAll (mustApply (mustApply gManaAsk ⟨0⟩ (.chooseX 1)) ⟨0⟩ .pay)
+  let manaX1Ok := (gManaDone.object! pwId).status.loyaltyCounters == 3 && (gManaDone.player ⟨0⟩).life == life0 + 1
+  atCapPendingX && atCapX1Rejected && atCapAgentZero && atCapZeroOk &&
+    belowX2Rejected && belowAgentOne && belowX0Ok && belowX1Ok &&
+    manaX2Rejected && manaAgentOne && manaX1Ok
 
 /-! ### 3. Core CR 122.4 / CR 704.5r Counter-Limit SBA (*Rasputin Dreamweaver* Ruling 2) -/
 

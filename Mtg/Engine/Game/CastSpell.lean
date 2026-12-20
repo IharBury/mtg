@@ -793,6 +793,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       let some src := prop.sourceId.bind g.findObject?
         | throw "The planeswalker left the battlefield"
       if let some k := prop.activation.bind (·.cost.netLoyaltyDelta x) then
+        if k > 0 && g.cantPutCountersOn src .loyalty k.natAbs then
+          throw s!"loyalty counters can't be put on {g.name src} (CR 118.3 / 606.4 / 122.4)"
         if k < 0 && (src.status.loyaltyCounters : Int) < -k then
           throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
     if prop.removePlusOneX then
