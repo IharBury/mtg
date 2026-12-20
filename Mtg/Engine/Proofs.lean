@@ -129,6 +129,7 @@ import Mtg.Engine.Proofs.RulesLivingWeapon
 import Mtg.Engine.Proofs.RulesMeleeLayer6
 import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
+import Mtg.Engine.Proofs.RulesParty
 import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous
 import Mtg.Engine.Proofs.RulesProvokeLayer6

@@ -3326,6 +3326,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseSubsetTotalPower maxPower pids #[] cause, none, #[])
+  | .choosePartyThenSacrificeRest who =>
+    let evalPids := (EvalExpr.evalPlayer g env who).filter g.stillInGame
+    let pids := g.apnapOrder.filter evalPids.contains
+    (g.stepChooseParty pids pids #[] cause, none, #[])
   | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead =>
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseUpToKeepThenSacrificeRest filter maxKeep pids #[] cause destroyInstead, none, #[])

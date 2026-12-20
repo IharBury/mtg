@@ -333,6 +333,81 @@ private def cmpOpEvalL4 : CmpOp → Int → Int → Bool
   | .gt, a, b => a > b
   | .ge, a, b => a ≥ b
 
+/-- Four CR 700.8 party creature subtypes. -/
+def partySubtypes : Array CardSubtype := #[.cleric, .rogue, .warrior, .wizard]
+
+/-- Single-creature CR 700.8b DP step over the 16-bit bitset of reachable party-role subsets
+(bit `m` of `dp` is set iff role subset `m ∈ [0..15]` can be filled by distinct creatures seen
+so far, with bit 0 = Cleric, bit 1 = Rogue, bit 2 = Warrior, bit 3 = Wizard). Because each branch
+shifts from the previous `dp`, a single creature fills at most one role even when it has multiple
+party subtypes or Changeling. -/
+def partyDpStep (dp : UInt32) (isCleric isRogue isWarrior isWizard : Bool) : UInt32 :=
+  dp
+    ||| (if isCleric  then (dp &&& 0x5555) <<< 1 else 0)
+    ||| (if isRogue   then (dp &&& 0x3333) <<< 2 else 0)
+    ||| (if isWarrior then (dp &&& 0x0F0F) <<< 4 else 0)
+    ||| (if isWizard  then (dp &&& 0x00FF) <<< 8 else 0)
+
+/-- Maximum number of party roles (0–4) reachable in the 16-bit DP state `dp` (CR 700.8a–b). -/
+def partyDpMaxSize (dp : UInt32) : Nat :=
+  if (dp &&& 0x8000) != 0 then 4
+  else if (dp &&& 0x6880) != 0 then 3
+  else if (dp &&& 0x1668) != 0 then 2
+  else if (dp &&& 0x0116) != 0 then 1
+  else 0
+
+/-- Whether all four party roles (mask `0b1111 = 15`) are simultaneously reachable (CR 700.8c). -/
+@[inline] def partyDpIsFull (dp : UInt32) : Bool :=
+  (dp &&& 0x8000) != 0
+
+/-- Pure fold computing the reachable party-role DP bitset over an array of per-creature
+`(isCleric, isRogue, isWarrior, isWizard)` role tuples (CR 700.8a–b). -/
+def partyDpOfRoles (roles : Array (Bool × Bool × Bool × Bool)) : UInt32 :=
+  roles.foldl (fun dp (c, rg, w, wz) => partyDpStep dp c rg w wz) 1
+
+/-- Exact maximum party size (0–4) for a sequence of per-creature role tuples (CR 700.8a–b). -/
+def partySizeOfRoles (roles : Array (Bool × Bool × Bool × Bool)) : Nat :=
+  partyDpMaxSize (partyDpOfRoles roles)
+
+/-- Whether a sequence of distinct chosen creatures' role tuples admits an injective assignment
+into `{Cleric, Rogue, Warrior, Wizard}` (CR 700.8d). -/
+def rolesFormValidParty (roles : Array (Bool × Bool × Bool × Bool)) : Bool :=
+  roles.size ≤ 4 && partySizeOfRoles roles == roles.size
+
+/-- Four-bit party-role flags `(isCleric, isRogue, isWarrior, isWizard)` for an object given
+creature-type and subtype predicates (CR 700.8: non-creatures contribute all `false`). -/
+def partyRoleFlagsOf (isCreature : Bool) (hasSub : CardSubtype → Bool) :
+    Bool × Bool × Bool × Bool :=
+  if isCreature then
+    (hasSub .cleric, hasSub .rogue, hasSub .warrior, hasSub .wizard)
+  else
+    (false, false, false, false)
+
+/-- Non-recursive Layer-4 party-size approximation for `matchPlayerFilterL4` / `evalCondL4Atom`,
+evaluating the object under Layer-4 evaluation via its tentative `cur` state (when supplied) and
+all other battlefield permanents via `evalLayer4NonBattlefield` (covering copy chains, face-down
+masking, Layer-3 text changes, Changeling, and type/subtype CDAs without recursing into
+`evalLayer4Full`). -/
+def partySizeL4 (g : Game) (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Nat :=
+  let dp : UInt32 := g.battlefield.foldl (fun dp x =>
+    if g.controllerOf x == some p then
+      let (isCre, subs) :=
+        match curObj? with
+        | some (oid, cur) =>
+          if x.id == oid then (cur.1.contains .creature, cur.2.1)
+          else
+            let r := g.evalLayer4NonBattlefield x
+            (r.types.contains .creature, r.subtypes)
+        | none =>
+          let r := g.evalLayer4NonBattlefield x
+          (r.types.contains .creature, r.subtypes)
+      let (c, rg, w, wz) := partyRoleFlagsOf isCre subs.contains
+      if c || rg || w || wz then partyDpStep dp c rg w wz else dp
+    else dp) 1
+  partyDpMaxSize dp
+
 def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
     (cand : PlayerId) : Bool :=
   let relOk :=
@@ -367,6 +442,12 @@ def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
       cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn cand)) n
     | .not (.metric .timesDescendedThisTurn op (.const n)) =>
       !cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn cand)) n
+    | .hasFullParty => g.partySizeL4 cand == 4
+    | .not .hasFullParty => g.partySizeL4 cand != 4
+    | .metric .partySize op (.const n) =>
+      cmpOpEvalL4 op (Int.ofNat (g.partySizeL4 cand)) n
+    | .not (.metric .partySize op (.const n)) =>
+      !cmpOpEvalL4 op (Int.ofNat (g.partySizeL4 cand)) n
     | _ => true
 
 def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -522,6 +603,11 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .playerPred .you (.hasDesignation .enduringStory) => (g.findPlayer? srcCtrl).any (·.enduringStory)
   | .playerPred .you .isMonarch => (g.findPlayer? srcCtrl).any (·.isMonarch)
   | .playerPred .you .isActivePlayer => g.activePlayer == srcCtrl
+  | .playerPred .you .hasFullParty => g.partySizeL4 srcCtrl (some (o.id, cur)) == 4
+  | .playerPred (.matching .opponent .hasFullParty) .any =>
+    g.livingOpponents srcCtrl |>.any (fun q => g.partySizeL4 q.id (some (o.id, cur)) == 4)
+  | .playerPred (.matching .anyPlayer .hasFullParty) .any =>
+    g.livingPlayers.any (fun pl => g.partySizeL4 pl.id (some (o.id, cur)) == 4)
   | .playerPred .you .mostLife =>
     let living := g.livingPlayers
     match g.findPlayer? srcCtrl with
@@ -532,6 +618,8 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     cmpOpEvalL4 op (Int.ofNat spd) n
   | .cmp op (.playerMetric .timesDescendedThisTurn .you) (.const n) =>
     cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn srcCtrl)) n
+  | .cmp op (.playerMetric .partySize .you) (.const n) =>
+    cmpOpEvalL4 op (Int.ofNat (g.partySizeL4 srcCtrl (some (o.id, cur)))) n
   | .exists .this => true
   | .forAll .this pred =>
     let srcBc := g.baseCard src
@@ -1348,13 +1436,107 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
           | _ => false
       if !g.isReconfiguredAttached o ls.hasCopy &&
           bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling &&
-          !(bc.staticAbilities.any fun | .characteristicDefining .allNonbasicLandTypes => true | _ => false) &&
+          !(bc.staticAbilities.any fun
+            | .characteristicDefining .allCreatureTypes => true
+            | .characteristicDefining .allNonbasicLandTypes => true
+            | .characteristicDefining (.setTypes tm) =>
+              !tm.subtypes.isEmpty || tm.types.contains .land || tm.types.contains .creature
+            | _ => false) &&
           !(ls.hasType && g.activeEffects.any (fun (_, sp) =>
             match sp with | .layered _ (.types ..) d => g.durationActive d | _ => false)) &&
           !g.hasAnyL4StaticMatching o modChangesSubs ls.hasCopy then
         false
       else
         (g.evalLayer4Full o (some ls)).subtypes.contains s
+
+/-- Party-role flags `(isCleric, isRogue, isWarrior, isWizard)` of a live battlefield permanent `o`
+after full Layer-4 evaluation (CR 700.8). Off-battlefield, phased-out, and non-creature objects
+return all `false`. -/
+def permanentPartyRoles (g : Game) (o : GameObject) : Bool × Bool × Bool × Bool :=
+  if !o.isOnBattlefield then (false, false, false, false)
+  else partyRoleFlagsOf (g.isCreature o) (g.hasSubtype o)
+
+/-- Exact number of creatures in player `p`'s party (0–4, CR 700.8a–b), computed automatically via
+16-state bitmask DP over phased-in battlefield creatures controlled by `p`. -/
+def partySize (g : Game) (p : PlayerId) : Nat :=
+  let dp : UInt32 := g.battlefield.foldl (fun dp o =>
+    if g.controllerOf o == some p then
+      let (c, rg, w, wz) := g.permanentPartyRoles o
+      if c || rg || w || wz then partyDpStep dp c rg w wz else dp
+    else dp) 1
+  partyDpMaxSize dp
+
+/-- Whether player `p` has a full party (four distinct creatures filling Cleric, Rogue, Warrior,
+and Wizard; CR 700.8c). -/
+def hasFullParty (g : Game) (p : PlayerId) : Bool :=
+  g.partySize p == 4
+
+/-- Whether permanent `o` can fill at least one CR 700.8 party role for `p` (is a phased-in
+battlefield creature controlled by `p` with at least one of Cleric, Rogue, Warrior, or Wizard). -/
+def isPartyEligibleCreature (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  o.isOnBattlefield && g.controllerOf o == some p &&
+    let (c, rg, w, wz) := g.permanentPartyRoles o
+    c || rg || w || wz
+
+/-- All phased-in battlefield creatures controlled by `p` that have at least one party subtype
+(CR 700.8d). -/
+def partyEligibleCreatureIds (g : Game) (p : PlayerId) : Array ObjectId :=
+  (g.permanentsOf p).filterMap fun o =>
+    if g.isPartyEligibleCreature p o then some o.id else none
+
+/-- CR 700.8d: Whether `ids` is a valid party chosen by `p` from among creatures they control
+(distinct phased-in battlefield creatures controlled by `p` admitting an injective assignment
+into `{Cleric, Rogue, Warrior, Wizard}`). -/
+def isValidPartySelection (g : Game) (p : PlayerId) (ids : Array ObjectId) : Bool :=
+  if ids.size > 4 then false
+  else
+    let rec hasDup (i : Nat) : Bool :=
+      if hi : i < ids.size then
+        let x := ids[i]
+        let rec check (j : Nat) : Bool :=
+          if hj : j < ids.size then
+            if ids[j] == x then true else check (j + 1)
+          else false
+        termination_by ids.size - j
+        if check (i + 1) then true else hasDup (i + 1)
+      else false
+    termination_by ids.size - i
+    if hasDup 0 then false
+    else
+      let roles? : Option (Array (Bool × Bool × Bool × Bool)) :=
+        ids.foldl (fun acc? oid =>
+          acc?.bind fun acc =>
+            match g.findObject? oid with
+            | some o =>
+              if o.isOnBattlefield && g.controllerOf o == some p && g.isCreature o then
+                let r := g.permanentPartyRoles o
+                if r.1 || r.2.1 || r.2.2.1 || r.2.2.2 then some (acc.push r) else none
+              else none
+            | none => none) (some #[])
+      match roles? with
+      | some roles => rolesFormValidParty roles
+      | none => false
+
+/-- CR 700.8d default/heuristic choice: greedy transversal-matroid basis selection over
+`candidates`, guaranteed to return a valid party selection of maximum possible size. -/
+def defaultPartySelection (g : Game) (p : PlayerId) (candidates : Array ObjectId) : Array ObjectId :=
+  let (kept, _) := candidates.foldl (fun (acc : Array ObjectId × UInt32) oid =>
+    let (kept, dp) := acc
+    if kept.size ≥ 4 || kept.contains oid then acc
+    else
+      match g.findObject? oid with
+      | some o =>
+        if o.isOnBattlefield && g.controllerOf o == some p && g.isCreature o then
+          let (c, rg, w, wz) := g.permanentPartyRoles o
+          if c || rg || w || wz then
+            let nextDp := partyDpStep dp c rg w wz
+            if partyDpMaxSize nextDp > kept.size then
+              (kept.push oid, nextDp)
+            else acc
+          else acc
+        else acc
+      | none => acc) (#[], 1)
+  kept
 
 def cantAttackJace (g : Game) (attacker : PlayerId) (pw : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>

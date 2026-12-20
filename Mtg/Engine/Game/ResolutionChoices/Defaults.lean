@@ -223,6 +223,9 @@ namespace Game
         match (g.discardableHandIds p).reverse.find? (spec.candidates.contains ·) with
         | some id => .discard id
         | none => .decline
+  | .maxParty =>
+    let picked := g.defaultPartySelection p live
+    if picked.isEmpty then .decline else .choosePermanents picked
 
 @[noinline] private def defaultGyCastPermAction (g : Game) (p : PlayerId)
     (options : Array GyCastOption) (forAgent : Bool) : Action :=

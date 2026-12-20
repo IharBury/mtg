@@ -643,34 +643,8 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     | some pl => if strict then pl.life * 2 < pl.startingLife else pl.life * 2 ≤ pl.startingLife
     | none => false
   | .hasFullParty =>
-    -- CR 700.8b: exact 16-state bitmask DP over distinct creatures controlled by `p`
-    -- (bit 0 = Cleric, bit 1 = Rogue, bit 2 = Warrior, bit 3 = Wizard).
-    Id.run do
-      let mut dp : UInt32 := 1
-      for o in st.battlefield do
-        if st.controllerOf o == some p then
-          let v := ObjectView.live o
-          if (viewTypes st v).contains .creature then
-            let mut next := dp
-            if viewHasSubtype st v .cleric then
-              for m in [0:16] do
-                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 1) == 0 then
-                  next := next ||| (1 <<< (m ||| 1).toUInt32)
-            if viewHasSubtype st v .rogue then
-              for m in [0:16] do
-                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 2) == 0 then
-                  next := next ||| (1 <<< (m ||| 2).toUInt32)
-            if viewHasSubtype st v .warrior then
-              for m in [0:16] do
-                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 4) == 0 then
-                  next := next ||| (1 <<< (m ||| 4).toUInt32)
-            if viewHasSubtype st v .wizard then
-              for m in [0:16] do
-                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 8) == 0 then
-                  next := next ||| (1 <<< (m ||| 8).toUInt32)
-            dp := next
-            if ((dp >>> 15) &&& 1) != 0 then return true
-      return ((dp >>> 15) &&& 1) != 0
+    -- CR 700.8c: A player has a full party iff there are four creatures in that player's party.
+    st.hasFullParty p
   | .notAttackedByThisLastCombat =>
     match (sourceViewWith? ops g env).bind ObjectView.id? with
     | none => true
