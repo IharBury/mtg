@@ -1469,10 +1469,14 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
       libraryPlacement ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
-/-- Hide draws and library rearrangements that `viewer` is not allowed to see
-(CR 401.2, 402.3, 103.5, 701.22, 701.25, 701.29, 724.4). Other log lines are public. -/
+/-- Hide draws, library rearrangements, and face-down exile card names that `viewer`
+is not allowed to see (CR 401.2, 402.3, 406.3, 103.5, 701.22, 701.25, 701.29, 724.4).
+Other log lines are public. -/
 def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
   Id.run do
+    let canSeeFaceDownName (cardName : String) : Bool :=
+      (g.zoneObjects .exile).any fun o =>
+        o.status.faceDown && o.printed.name == cardName && canSeeExiledObject g o (some viewer)
     for pl in g.players do
       if pl.id != viewer then
         let drawPrefix := s!"{pl.name} draws "
@@ -1491,6 +1495,18 @@ def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
                 return s!"{pl.name} puts a card on the bottom of {opp.name}'s library"
               if line.endsWith s!" on top of {opp.name}'s library" then
                 return s!"{pl.name} puts a card on top of {opp.name}'s library"
+      let exilePrefix := s!"{pl.name} exiles "
+      let impulseFdSuffix := " face down and may play it until the end of their next turn"
+      if line.startsWith exilePrefix && line.endsWith impulseFdSuffix then
+        let rest := (line.drop exilePrefix.length).copy
+        let cardName := (rest.dropEnd impulseFdSuffix.length).copy
+        if cardName != "a card" && !canSeeFaceDownName cardName then
+          return s!"{pl.name} exiles a card face down and may play it until the end of their next turn"
+    let fdSuffix := " is exiled face down"
+    if line.endsWith fdSuffix then
+      let cardName := (line.dropEnd fdSuffix.length).copy
+      if cardName != "A card" && !canSeeFaceDownName cardName then
+        return "A card is exiled face down"
     return line
 
 /-- New log lines starting at `startIdx`, optionally redacted for `viewer`. -/

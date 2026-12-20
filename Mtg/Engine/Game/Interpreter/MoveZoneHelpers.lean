@@ -208,9 +208,16 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | some gp =>
         if gp.castNow then g else grantPlayPermToMoved g env fromId gp cause
       | none => g
+    let isFaceDown := movedAll.any (·.status.faceDown)
     let impulseNextTurn := mods.grantPlayPerm?.any fun gp =>
       !gp.castNow && match gp.duration with | .untilEndOfNextTurnOf _ => true | _ => false
-    if impulseNextTurn then
+    -- CR 406.3: Never publish the hidden card name in the public game log for face-down exiles.
+    if isFaceDown then
+      if impulseNextTurn then
+        g.logMsg s!"{g.playerName ctx.controller} exiles a card face down and may play it until the end of their next turn"
+      else
+        g.logMsg "A card is exiled face down"
+    else if impulseNextTurn then
       g.logMsg s!"{g.playerName ctx.controller} exiles {cardName} and may play it until the end of their next turn"
     else
       g.logMsg s!"{cardName} is exiled"
