@@ -492,9 +492,19 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
       g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .expireAtStepBegin))) g
 
 /-- Whether `st` is the first step of its phase (CR 500.1). -/
-private def isPhaseStartStep : Step → Bool
+def isPhaseStartStep : Step → Bool
   | .untap | .precombatMain | .beginningOfCombat | .postcombatMain | .end => true
   | _ => false
+
+/-- Clear every remaining CR 734.1 `.proposalScope` frame from `g.tasks` using
+a total `fuel`-bounded loop (each `.clearProposalScope` strictly decreases
+`g.tasks.size`, so `g.tasks.size` iterations always suffice). -/
+def clearProposalScopesFuel (g : Game) : Nat → Game
+  | 0 => g
+  | fuel + 1 =>
+    if g.tasks.any TaskFrame.isProposalScope then
+      clearProposalScopesFuel (g.change .clearProposalScope) fuel
+    else g
 
 /-- Untap each remaining permanent in `ids` during the active player's untap step
 (CR 502.3), pausing on `Pending.chooseReplacement` (`WorkStep.untapStepPermanents`)
@@ -1005,11 +1015,7 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         let g := g.chainTask (.driver (.turnStep (.beginStep .untap)))
         g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
     | .beginStep step =>
-      let g := Id.run do
-        let mut g := g
-        while g.tasks.any TaskFrame.isProposalScope do
-          g := g.change .clearProposalScope
-        return g
+      let g := g.clearProposalScopesFuel g.tasks.size
       let g := g.changes #[
         .pending .none,
         .consecutivePasses 0,
