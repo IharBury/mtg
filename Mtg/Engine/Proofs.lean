@@ -119,6 +119,7 @@ import Mtg.Engine.Proofs.RulesJobSelectLayer6
 import Mtg.Engine.Proofs.RulesJobSelect
 import Mtg.Engine.Proofs.RulesJumpStartLayer6
 import Mtg.Engine.Proofs.RulesJumpStart
+import Mtg.Engine.Proofs.RulesLearn
 import Mtg.Engine.Proofs.RulesLivingMetal
 import Mtg.Engine.Proofs.RulesLivingWeaponLayer6
 import Mtg.Engine.Proofs.RulesLivingWeapon

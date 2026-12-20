@@ -113,6 +113,10 @@ def fateseal (n : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instructio
 def timeTravel (times : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
   .player (.timeTravel who times)
 
+/-- CR 701.48a: `who` learns `times` time(s). -/
+def learn (times : ValueExpr := .const 1) (who : PlayerExpr := .you) : Instruction :=
+  .player (.learn who times)
+
 def gainLife (n : ValueExpr) (who : PlayerExpr := .you) : Instruction :=
   .life (.gain who n)
 
@@ -258,6 +262,8 @@ def movesToOrFromLibraryFold : AstFold Bool := {
       | .moveZone objs dest _ _ => destIsLibrary dest || objExprReadsLibrary objs
       | .player (.drawCards _ (.const 0) _) => false
       | .player (.drawCards _ _ _) => true
+      | .player (.learn _ (.const 0)) => false
+      | .player (.learn _ _) => true
       | .player (.surveil _ _) => true
       | .player (.inspectLibrary spec) => inspectMovesLibrary spec
       | .player (.searchLibrary spec) =>

@@ -1467,6 +1467,10 @@ inductive PlayerOp where
   one or more time counters on them and, for each of those objects, putting a time counter on
   it or removing a time counter from it. -/
   | timeTravel (who : PlayerExpr) (times : ValueExpr := .const 1)
+  /-- CR 701.48a: `who` learns `times` time(s) — each time, `who` may discard a card to draw
+  a card; if they didn't discard a card, they may reveal a Lesson card they own from outside
+  the game and put it into their hand. -/
+  | learn (who : PlayerExpr := .you) (times : ValueExpr := .const 1)
   | temptWithRing (who : PlayerExpr)
   | explore (objs : ObjectExpr)
   | amass (who : PlayerExpr) (subtype : CardSubtype) (amount : ValueExpr)

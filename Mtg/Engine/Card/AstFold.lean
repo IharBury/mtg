@@ -887,7 +887,7 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ | .scry w a | .surveil w a | .fateseal w a | .timeTravel w a
-  | .amass w _ a | .discover w a
+  | .learn w a | .amass w _ a | .discover w a
   | .giveCounters w _ a | .rollDie w _ a | .flipCoin w a | .blight w a | .bolster w a =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc a
@@ -1069,7 +1069,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .discardToLibraryTop w _ _
   | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
-  | .modifyProliferate w _ | .multiplyTappedMana w _
+  | .modifyProliferate w _ | .replaceLearnReturnSelf w _ | .multiplyTappedMana w _
   | .replaceLifeLossWithLinkedShield w | .replaceCoinFlipWithD20 w | .replaceD20WithCoinFlip w =>
     f.expr.foldPlayerFilter acc w
   | .exileInsteadOfGraveyard w _ _ pred _ =>

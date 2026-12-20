@@ -583,6 +583,24 @@ inductive InterpContExt where
   the top card of their library (`decline`); if it matches `pred`, put it onto the battlefield. -/
   | revealHandOrTopStep (who : PlayerId) (pred : ObjectPred) (cause : EventCause)
       (fromHand? : Option Bool := none) (chosenHandIds? : Option (Array ObjectId) := none)
+  /-- CR 701.48a Learn loop across `queue` (each entry is one player learning once).
+  Phases:
+  - `0`: check active graveyard `replaceLearnReturnSelf` replacements (e.g. *Retriever Phoenix*);
+    prompt if any exist, otherwise advance to phase `2`.
+  - `1`: apply chosen graveyard replacement (returning card to battlefield and replacing this learn
+    event per CR 614.1a / 614.6) or, on decline, advance to phase `2`.
+  - `2`: optional discard prompt (`"You may discard a card."`); skips to phase `5` if hand is empty.
+  - `3`: execute chosen discard via `discardFromHand` (pause-safe across discard replacements)
+    and transition to phase `4`; on decline, advance to phase `5`.
+  - `4`: post-discard check (`GameEvent.discards > discardsBefore`): if a card was discarded
+    (CR 701.9c, including replacement redirects), draw 1 card and advance to `idx + 1`; otherwise
+    advance to phase `5`.
+  - `5`: optional outside-the-game Lesson prompt (`"If you didn't discard a card, you may reveal
+    a Lesson card you own from outside the game and put it into your hand."`), honoring CR 724.5b
+    (`canLearnOutsideLesson`) and CR 400.11b (`materializeSideboard`).
+  - `6`: reveal chosen Lesson card (CR 701.20a) and put it into hand, then advance to `idx + 1`. -/
+  | learnStep (queue : Array PlayerId) (idx : Nat) (phase : Nat) (discardsBefore : Nat)
+      (didLearn : Bool) (cause : EventCause) (chosenIds? : Option (Array ObjectId) := none)
   /-- Expert-Level Safe (PIP): controller chooses `lo..hi`, then `opponent` chooses `lo..hi`;
   reveal both and deliver `succeeded := (c1 == c2)`. -/
   | secretNumberMatchStep (opponent : PlayerId) (lo hi : Nat)

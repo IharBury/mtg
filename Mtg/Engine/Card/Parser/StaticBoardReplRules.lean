@@ -1057,6 +1057,32 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         | _ => parsePlayerFilter? whoStr
       if let (some who, some factor) := (who?, factor?) then
         return some #[.replacement none (.modifyProliferate who factor)]
+    if let some (whoStr, tailLearn) := splitFirstCI? rest " would learn, " then
+      let tLow := lower (cleanClause tailLearn)
+      let opt? : Option Bool :=
+        if tLow == "you may instead return this card to the battlefield" ||
+            tLow == "you may instead return this creature to the battlefield" ||
+            tLow == "you may instead return it to the battlefield" ||
+            tLow == "they may instead return this card to the battlefield" ||
+            tLow == "they may instead return it to the battlefield" ||
+            tLow == "that player may instead return this card to the battlefield" ||
+            tLow == "that player may instead return it to the battlefield" then
+          some true
+        else if tLow == "instead return this card to the battlefield" ||
+            tLow == "instead return this creature to the battlefield" ||
+            tLow == "instead return it to the battlefield" ||
+            tLow == "return this card to the battlefield instead" ||
+            tLow == "return it to the battlefield instead" then
+          some false
+        else none
+      let who? : Option PlayerFilter :=
+        match lower whoStr with
+        | "you" => some .you
+        | "an opponent" | "opponent" => some .opponent
+        | "a player" | "any player" => some .any
+        | _ => parsePlayerFilter? whoStr
+      if let (some who, some optional) := (who?, opt?) then
+        return some #[.replacement none (.replaceLearnReturnSelf who optional)]
     if let some (preOn, afterOn) := splitFirstCI? rest " counters on " then
       let preLow := lower preOn
       let afterLow := lower afterOn

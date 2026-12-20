@@ -3143,6 +3143,17 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
       let (g', cs) := execTimeTravelLoopStep g pids times (some cause)
       (g', none, cs)
+  | .learn whoExpr timesExpr =>
+    -- CR 701.48a: Learn means "You may discard a card. If you do, draw a card. If you didn't
+    -- discard a card, you may reveal a Lesson card you own from outside the game and put it
+    -- into your hand."
+    let times := (EvalExpr.evalValue g env timesExpr).toNat
+    if times == 0 then (g, some { succeeded := false }, #[])
+    else
+      let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+      let learnQueue := buildLearnQueue pids times
+      if learnQueue.isEmpty then (g, some { succeeded := false }, #[])
+      else (g, none, #[.ext (.learnStep learnQueue 0 0 0 false cause none)])
   | .temptWithRing whoExpr =>
     ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.temptWithTheRing p) g, none, #[])
   | .explore objsExpr =>

@@ -1078,6 +1078,68 @@ def materializeSideboard (g : Game) (p : PlayerId) : Game :=
   let g := g.changePlayer p (.sideboard #[])
   side.foldl (fun g card => (g.allocObject card p (.outside p)).1) g
 
+/-- Whether `o` is a Lesson card owned by `p` outside the game
+(CR 701.48a / 205.3k / 400.11b / 712.6a). Lesson is a spell subtype (CR 205.3k),
+not a creature type, so Changeling does not grant it; double-faced cards outside
+the game have only their front-face characteristics (CR 712.6a). -/
+def isOutsideLessonCard (p : PlayerId) (o : GameObject) : Bool :=
+  o.zone == .outside p && o.owner == p && isDiscardableCard o &&
+    o.printed.subtypes.contains .lesson
+
+/-- Lesson cards owned by `p` currently materialized in `Zone.outside p` (CR 701.48a). -/
+def outsideLessonCards (g : Game) (p : PlayerId) : Array GameObject :=
+  (g.outsideCards p).filter (isOutsideLessonCard p)
+
+/-- Object IDs of Lesson cards owned by `p` currently materialized in `Zone.outside p`
+(CR 701.48a). -/
+def outsideLessonCardIds (g : Game) (p : PlayerId) : Array ObjectId :=
+  (g.outsideLessonCards p).map (·.id)
+
+/-- Whether the decision-maker for `p` may choose a Lesson card from outside the game
+(CR 701.48a / 724.5b): another player controlling `p` cannot choose a card from outside
+the game for `p`. -/
+def canLearnOutsideLesson (g : Game) (p : PlayerId) : Bool :=
+  g.canChooseOutsideGame ((g.controllingPlayerOf? p).getD p) p
+
+/-- Whether static ability `ab` on graveyard card `o` owned by `p` is an active
+CR 614.1a / 701.48a learn-replacement ability returning `o` to the battlefield
+(e.g. *Retriever Phoenix*), returning `some optional` when applicable. -/
+def learnReplacementOptional? (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : StaticAbility) : Option Bool :=
+  let env : EvalEnv := { controller := p, sourceId := some o.id }
+  match ab with
+  | .replacement cond? spec =>
+    if cond?.all (EvalExpr.evalCondition g env) then
+      let opts := spec.flatten.filterMap fun
+        | .replaceLearnReturnSelf who optional =>
+          if EvalExpr.matchesPlayerFilter g env who p then some optional else none
+        | _ => none
+      if opts.isEmpty then none else some (opts.all id)
+    else none
+  | _ => none
+
+/-- Eligible `(cardId, optional)` graveyard learn-replacement entries owned by `p`
+(CR 614.1a / 614.4 / 701.48a, e.g. *Retriever Phoenix*). Each entry must currently
+be a real card in `p`'s graveyard (`Zone.graveyard p`) owned by `p` whose active
+Layer-6 static abilities include a matching `replaceLearnReturnSelf`. -/
+def learnReplacementEntries (g : Game) (p : PlayerId) : Array (ObjectId × Bool) :=
+  match g.findPlayer? p with
+  | none => #[]
+  | some pl =>
+    pl.graveyard.filterMap fun cid =>
+      match g.findObject? cid with
+      | none => none
+      | some o =>
+        if o.zone == .graveyard p && o.owner == p && isDiscardableCard o then
+          let opts := (g.staticAbilities o).filterMap (g.learnReplacementOptional? p o)
+          if opts.isEmpty then none else some (cid, opts.all id)
+        else none
+
+/-- Expand an ordered list of players `pids` (e.g., APNAP-ordered by `execPlayer`)
+into a per-learn-event queue repeating each player `times` consecutive times (CR 701.48a). -/
+def buildLearnQueue (pids : Array PlayerId) (times : Nat) : Array PlayerId :=
+  pids.foldl (fun acc p => (List.range times).foldl (fun a _ => a.push p) acc) #[]
+
 /-- Cards named `cardName` in `p`'s graveyard. -/
 def graveyardCardsNamed (g : Game) (p : PlayerId) (cardName : String) : Array ObjectId :=
   (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id =>

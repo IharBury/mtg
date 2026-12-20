@@ -165,6 +165,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.benthicAnomalyStep opps idx picked pickingTemplate cause (some ids)))
     | .ext (.revealHandOrTopStep who pred cause fh _) =>
       some (.ext (.revealHandOrTopStep who pred cause fh (some ids)))
+    | .ext (.learnStep q idx ph db dl cause _) =>
+      some (.ext (.learnStep q idx ph db dl cause (some ids)))
     | .ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause _) =>
       some (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause (some ids)))
     | .ext (.enterAsEnchantStep cardId dstP slot mods cause _) =>
@@ -394,6 +396,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.temptingOfferCopySpellStep ..))
       | some (.ext (.eachMayExileHandAndDrawStep ..))
       | some (.ext (.revealHandOrTopStep ..))
+      | some (.ext (.learnStep ..))
       | some (.ext (.secretNumberMatchStep ..))
       | some (.ext (.drawThenDiscardCompareStep ..))
       | some (.ext (.enterAsEnchantStep ..))
@@ -472,6 +475,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
           if fh.isNone then .ext (.revealHandOrTopStep who pred cause (some false) none)
           else .ext (.revealHandOrTopStep who pred cause fh (some #[]))
         g.updateTopInterp { st with stack := st.stack.pop.push nextFrame }
+      | some (.ext (.learnStep q idx ph db dl cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.learnStep q idx ph db dl cause (some #[]))) }
       | some (.willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.willOfTheCouncilVote cands cur rem votes cause none secret upToOne destroyInstead true) }

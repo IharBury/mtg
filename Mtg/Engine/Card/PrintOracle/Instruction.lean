@@ -800,6 +800,19 @@ namespace PrintOracle
     let actS := if who == .you then "proliferate" else "they proliferate"
     let timesS := if factor == 2 then "twice" else s!"{timesPhrase factor}"
     fin s!"if {whoS} would proliferate, {actS} {timesS} instead"
+  | .replaceLearnReturnSelf who optional =>
+    let whoS :=
+      if who == .you then "you"
+      else if who == .opponent then "an opponent"
+      else if who == .any then "a player"
+      else toOracleStr who { ctx with capitalize := false }
+    let retS :=
+      if optional then
+        if who == .you then "you may instead return this card to the battlefield"
+        else "they may instead return this card to the battlefield"
+      else
+        "instead return this card to the battlefield"
+    fin s!"if {whoS} would learn, {retS}"
   | .unspentManaBecomesColorless _ none =>
     if isStatic then "If you would lose unspent mana, that mana becomes colorless instead."
     else "you don't lose unspent mana; it becomes colorless"
@@ -863,6 +876,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .healOtherDamageWhenDealt .. | .preventCombatDamageToPlayerDrawHalf .. =>
     printReplDamage h ctx targets spec anaphor0 isStatic
   | .modifyCountersPut .. | .modifyPlayerCounters .. | .skipExtraTurn .. | .modifyProliferate ..
+  | .replaceLearnReturnSelf ..
   | .unspentManaBecomesColorless .. | .modifyLifeGain ..
   | .modifyLifeLoss .. | .modifyMill .. =>
     printReplCountersLifeMill ctx spec isStatic
@@ -1643,6 +1657,24 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | .opponents => s!"each opponent time travels{timesSuffix}"
       | .eachPlayer => s!"each player time travels{timesSuffix}"
       | p => s!"{printPlayerRef ctx targets p anaphor0} time travels{timesSuffix}"
+    applyCap ctx base
+  | .learn who amt =>
+    let timesSuffix : String :=
+      match printCountInt amt with
+      | some 1 => ""
+      | some 2 => " twice"
+      | some n => s!" {n} times"
+      | none =>
+        match amt with
+        | .chosenX => " X times"
+        | .eventAmount | .stepMetric .. => s!" {printVal ctx amt} times"
+        | _ => s!" X times, where X is {printVal ctx amt}"
+    let base :=
+      match who with
+      | .you => s!"learn{timesSuffix}"
+      | .opponents => s!"each opponent learns{timesSuffix}"
+      | .eachPlayer => s!"each player learns{timesSuffix}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} learns{timesSuffix}"
     applyCap ctx base
   | .temptWithRing _ =>
     applyCap ctx "the Ring tempts you"

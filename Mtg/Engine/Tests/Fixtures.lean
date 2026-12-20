@@ -54,6 +54,7 @@ import Mtg.Engine.Tests.Recover
 import Mtg.Engine.Tests.Fortify
 import Mtg.Engine.Tests.UntapSymbol
 import Mtg.Engine.Tests.ActivatedThisTurn
+import Mtg.Engine.Tests.Learn
 
 /-!
 # Engine Test Fixtures

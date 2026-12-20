@@ -226,6 +226,9 @@ inductive StaticReplacementSpec where
   /-- CR 701.34 / 614.1a: If `who` would proliferate, they proliferate `factor` times instead
   (e.g. Tekuthal, Inquiry Dominus). -/
   | modifyProliferate (who : PlayerFilter := .you) (factor : Nat := 2)
+  /-- CR 701.48a / 614.1a (e.g. Retriever Phoenix): If `who` would learn, `who` may (when
+  `optional`) instead return this card from their graveyard to the battlefield. -/
+  | replaceLearnReturnSelf (who : PlayerFilter := .you) (optional : Bool := true)
   /-- CR 614.1c: As this permanent enters, remove all counters from any number of permanents
   matching `scope`; it enters with `multiplier` times the number of counters removed this way
   `addKind` counters on it (e.g. Sin, Unending Cataclysm). -/

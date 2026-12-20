@@ -1017,7 +1017,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PlayerOp) :
     R acc (f.foldPlayerOp acc op) := by
   cases op with
-  | drawCards w a _ | scry w a | surveil w a | fateseal w a | timeTravel w a | amass w _ a | discover w a
+  | drawCards w a _ | scry w a | surveil w a | fateseal w a | timeTravel w a | learn w a | amass w _ a | discover w a
   | giveCounters w _ a | rollDie w _ a | flipCoin w a | blight w a | bolster w a =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ a)
   | chooseObjects ch o cnt _ _ _ =>
@@ -1175,7 +1175,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyLifeGain w _ _ | modifyLifeLoss w _ _ | replaceDrawWithRevealUntil w _
   | modifyMill w _ _ | discardToLibraryTop w _ _
   | winOnEmptyLibraryDraw w | exileFoundWhileSearching w _ _ | skipExtraTurn w
-  | modifyProliferate w _
+  | modifyProliferate w _ | replaceLearnReturnSelf w _
   | replaceLifeLossWithLinkedShield w | replaceCoinFlipWithD20 w | replaceD20WithCoinFlip w =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | exileInsteadOfGraveyard w _ _ pred =>
