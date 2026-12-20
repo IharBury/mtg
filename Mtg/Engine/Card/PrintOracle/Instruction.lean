@@ -515,6 +515,7 @@ namespace PrintOracle
         | .self => "this creature"
         | .matching sc =>
           if sc == StaticAbility.scopeEquippedCreature then "equipped creature"
+          else if sc == StaticAbility.scopeFortifiedLand then "fortified land"
           else if sc == StaticAbility.scopeEnchantedCreature then "enchanted creature"
           else toOracleStr sc { ctx with plural := false, capitalize := false }
       fin s!"if {subj} would be dealt damage, prevent that damage and put that many {k.oracleName} counters on it"
@@ -2257,7 +2258,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
     let hasQuotedKw := ks.any fun
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let kwText :=
       if hasQuotedKw then renderKeywordsAndWards ks

@@ -298,6 +298,7 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
       else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
       else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+      else if lower subjStr == "fortified land" then some (.matching ObjectFilter.fortifiedLand)
       else (parseNounPhrase subjStr).map fun np => .matching np.filter
     if let some subj := subj? then
       return some #[.ruleModifying none (.all #[
@@ -339,6 +340,7 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
       else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
       else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+      else if lower subjStr == "fortified land" then some (.matching ObjectFilter.fortifiedLand)
       else (parseNounPhrase subjStr).map fun np => .matching np.filter
     if let some subj := subj? then
       return some #[.ruleModifying none (.game (.cantTransform subj))]
@@ -371,6 +373,7 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
         else if subjLow == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
         else if subjLow == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
         else if subjLow == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+        else if subjLow == "fortified land" then some (.matching ObjectFilter.fortifiedLand)
         else if subjLow == "sources with the chosen name" then
           some (.matching { zones := .allZones, pred := .named .chosenOnSource })
         else (parseNounPhrase subjStr).map fun np =>
@@ -986,7 +989,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
               | _, _ => none
             else (parsePlayerFilter? fromStr).map RecipientFilter.player
           let toObj? : Option ObjectExpr :=
-            if lower toStr == "enchanted creature" || lower toStr == "enchanted permanent" || lower toStr == "equipped creature" then
+            if lower toStr == "enchanted creature" || lower toStr == "enchanted permanent" ||
+                lower toStr == "equipped creature" || lower toStr == "fortified land" then
               some .attachedHost
             else if isSelfObjectPhrase toStr then some .this
             else none

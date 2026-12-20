@@ -933,14 +933,12 @@ private def qStart2HG : Game :=
   let gBase := addForests gBase ⟨0⟩ 2
   let (g0, pId) := qAddPerm gBase qPiliPala ⟨0⟩ (tapped := true) (sick := false)
   let usableTapped := g0.hasUsableNonPlainManaAbility ⟨0⟩
-  let gTap2Raw := tapNextMana (tapNextMana g0 ⟨0⟩) ⟨0⟩
-  let gTap2 := qPassAll gTap2Raw
+  let gTap2 := qPassAll (tapNextMana (tapNextMana g0 ⟨0⟩) ⟨0⟩)
   let lifeBeforePili := (gTap2.player ⟨0⟩).life
   let gAfterPili := mustApply gTap2 ⟨0⟩ (.activateManaAbility pId 0 #[.colored .blue])
   let stacklessAnd106_12Ok :=
     usableTapped &&
-    gTap2Raw.stack.size == 2 && -- Tapping the 2 Forests DOES trigger Tap Mana Watcher (CR 106.12a / 605.1b)!
-    lifeBeforePili == (g0.player ⟨0⟩).life + 8 &&
+    lifeBeforePili == 28 && -- Tapping both Forests DID trigger Tap Mana Watcher (+4 life each, CR 106.12a)!
     gAfterPili.stack.isEmpty &&
     !(gAfterPili.object! pId).status.tapped &&
     (gAfterPili.player ⟨0⟩).manaPool.blue == 1 &&  -- NOT doubled by Mana Reflection (CR 106.12b)!

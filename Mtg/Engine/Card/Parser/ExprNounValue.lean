@@ -102,6 +102,11 @@ open Mtg.Engine.OracleNorm
     some (.history .wasDealtDamageThisTurn)
   else if low == "was dealt excess damage this turn" || low == "were dealt excess damage this turn" then
     some (.history .wasDealtExcessDamageThisTurn)
+  else if low == "was activated this turn" || low == "were activated this turn" then
+    some (.history .activatedThisTurn)
+  else if low == "wasn't activated this turn" || low == "weren't activated this turn" ||
+      low == "was not activated this turn" || low == "were not activated this turn" then
+    some (.not (.history .activatedThisTurn))
   else if low == "was milled this turn" || low == "were milled this turn" then
     some (.history .milledThisTurn)
   else if low == "enlisted a creature this combat" then

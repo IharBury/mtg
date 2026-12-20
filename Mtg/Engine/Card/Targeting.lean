@@ -656,6 +656,10 @@ def creature : TargetDomain :=
 def creatureYouControl : TargetDomain :=
   .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
 
+/-- Target land you control on the battlefield (CR 702.67a Fortify). -/
+def landYouControl : TargetDomain :=
+  .object .battlefield (.all #[.hasType .land, .controlledBy .you])
+
 def anotherCreature : TargetDomain :=
   .object .battlefield (.all #[.otherThan .this, .hasType .creature])
 
@@ -753,6 +757,7 @@ def permanent : TargetSpec := ofDomain .permanent
 def artifact : TargetSpec := ofDomain .artifact
 def artifactToken : TargetSpec := ofDomain .artifactToken
 def land : TargetSpec := ofDomain .land
+def landYouControl : TargetSpec := ofDomain .landYouControl
 def noncreatureArtifact : TargetSpec := ofDomain .noncreatureArtifact
 def noncreatureArtifactOrEnchantment : TargetSpec := ofDomain .noncreatureArtifactOrEnchantment
 def worthyCreatureYouControl : TargetSpec := ofDomain .worthyCreatureYouControl

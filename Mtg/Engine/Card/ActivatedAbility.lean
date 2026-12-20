@@ -121,17 +121,19 @@ def isEquip (ab : ActivatedAbility) : Bool :=
       match ab.effect.targetSpec.slots[0]? with
       | some slot =>
         match slot.domain with
-        | .object .battlefield (.all ps) => ps.any (· == .controlledBy .you)
+        | .object .battlefield (.all ps) =>
+          ps.any (· == .controlledBy .you) && !ps.any (· == .hasType .land)
         | _ => false
       | none => false
+
+/-- A fortify ability (CR 702.67a): attach this Fortification to target land you control,
+only as a sorcery. Distinct from equip abilities (CR 301.6). -/
+def isFortify (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .fortify
 
 /-- A reconfigure attach or unattach ability (CR 702.151a). -/
 def isReconfigure (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .reconfigureAttach || ab.tag? == some .reconfigureUnattach
-
-/-- A fortify activated ability (CR 702.67a). -/
-def isFortify (ab : ActivatedAbility) : Bool :=
-  ab.tag? == some .fortify
 
 /-- Creature subtype restriction on an Equip `<Subtype>` ability, if any (CR 702.6c). -/
 def equipSubtype? (ab : ActivatedAbility) : Option CardSubtype :=
@@ -306,6 +308,17 @@ def outlastAbility (cost : CostSpec) : ActivatedAbility :=
     }
     timing := .sorcery
     tag? := some .outlast }
+
+/-- The fortify activated ability of a permanent with Fortify `[cost]` (CR 702.67a):
+`"[Cost]: Attach this Fortification to target land you control. Activate only as a sorcery."` -/
+def fortifyAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost
+    effect := {
+      targets := .landYouControl
+      body := .permanent (.attach .this (.target 0))
+    }
+    timing := .sorcery
+    tag? := some .fortify }
 
 /-- The reinforce activated ability of a card with Reinforce `N`/`X`—`[cost]` (CR 702.77a–b;
 `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`, e.g. Swell of Courage):

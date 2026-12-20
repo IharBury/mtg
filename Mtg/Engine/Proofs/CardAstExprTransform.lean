@@ -154,7 +154,7 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | .drawnThisTurn | .discardedThisTurn | .milledThisTurn | .enlistedThisCombat
   | .firstCounterPutThisTurn | .playedFromHand
-  | .enteredByThisAbility => unfold mapObjectHistoryPred; rfl
+  | .enteredByThisAbility | .activatedThisTurn => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
     match rec? with

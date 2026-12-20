@@ -1816,34 +1816,19 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             match kind, actKind with
             | .any, _ => (true, none)
             | .manaAbility, .mana .. => (true, none)
-            | .tappedForMana mType?, .mana .. =>
-              let wasTappedInBatch := batch.any fun ev =>
+            | .tappedForMana mType?, .mana _ _ _ tappedForCost =>
+              let wasTapped := tappedForCost || batch.any fun ev =>
                 match ev.change with
                 | .rules (.permanent (.tapped toObj _)) => toObj.id == sourceSnap.id
                 | _ => false
-              let wasTappedAsCost : Bool := Id.run do
-                if wasTappedInBatch then return true
-                let mut i := pre.events.size
-                while i > 0 do
-                  let idx := i - 1
-                  i := idx
-                  if hlt : idx < pre.events.size then
-                    let ev := pre.events[idx]'hlt
-                    match ev.change with
-                    | .rules (.permanent (.tapped toObj _)) =>
-                      if toObj.id == sourceSnap.id && ev.cause? == some (.costPayment .tap ctrl sourceSnap.id) then
-                        return true
-                    | .rules (.permanent (.untapped uObj)) =>
-                      if uObj.id == sourceSnap.id then return false
-                    | .rules (.cast (.abilityActivated _ aSnap _ _)) =>
-                      if aSnap.id == sourceSnap.id then return false
-                    | .rules (.turn (.stepBegan ..)) => return false
-                    | _ => pure ()
-                return false
-              let wasTapped := wasTappedInBatch || wasTappedAsCost
               let producedOk :=
                 match mType? with
-                | none => true
+                | none =>
+                  batch.any fun ev =>
+                    match ev.change with
+                    | .rules (.player (.manaAdded mp units)) =>
+                      mp == ctrl && units.any (fun u => u.source == sourceSnap.id)
+                    | _ => false
                 | some mt =>
                   batch.any fun ev =>
                     match ev.change with
@@ -1855,8 +1840,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             | .loyalty minRem, .nonMana (some k) .. =>
               let removed := if k < 0 then (-k).toNat else 0
               (removed ≥ minRem, if minRem > 0 then some (Int.ofNat removed) else none)
-            | .powerUp, .nonMana _ _ true .. | .powerUp, .mana _ true _ => (true, none)
-            | .exhaust, .nonMana _ _ _ _ _ true _ | .exhaust, .mana _ _ true => (true, none)
+            | .powerUp, .nonMana _ _ true .. | .powerUp, .mana _ true _ _ => (true, none)
+            | .exhaust, .nonMana _ _ _ _ _ true _ | .exhaust, .mana _ _ true _ => (true, none)
             | .exhaustNonMana, .nonMana _ _ _ _ _ true _ => (true, none)
             | _, _ => (false, none)
           let hasXOk :=

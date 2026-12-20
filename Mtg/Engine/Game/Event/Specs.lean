@@ -1191,10 +1191,11 @@ inductive ActivationKind where
       (abilityIdx : Option Nat := none) (exhaust : Bool := false)
       (hasXInManaCost : Bool := false)
   | mana (abilityIdx : Option Nat := none) (powerUp : Bool := false) (exhaust : Bool := false)
+      (tapped : Bool := false)
 deriving DecidableEq, Inhabited, BEq
 
 def ActivationKind.abilityIdx? : ActivationKind → Option Nat
   | .nonMana _ _ _ _ idx _ _ => idx
-  | .mana idx _ _ => idx
+  | .mana idx _ _ _ => idx
 
 end Mtg.Engine

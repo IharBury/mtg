@@ -65,12 +65,16 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     return some (.sameAs .this, isBatch)
   if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" || rLow == "fortified land" then
     return some (.sameAs .attachedHost, isBatch)
+  if rLow == "fortified land" then
+    return some (.all #[.hasType .land, .sameAs .attachedHost], isBatch)
   if rLow == "the chosen creature" || rLow == "the chosen permanent" then
     return some (.sameAs .chosenObject, isBatch)
   if let some rhs := thisOrOtherPrefixes.findSome? (dropPrefixCI? rest ·) then
     let rhsLow := lower rhs
     if rhsLow == "enchanted creature" || rhsLow == "enchanted permanent" || rhsLow == "enchanted land" || rhsLow == "equipped creature" then
       return some (.any #[.sameAs .this, .sameAs .attachedHost], isBatch)
+    if rhsLow == "fortified land" then
+      return some (.any #[.sameAs .this, .all #[.hasType .land, .sameAs .attachedHost]], isBatch)
     if let some np := parseNounPhrase rhs then
       return some (.any #[.sameAs .this, np.filter.pred], isBatch)
   for andOrPfx in #[

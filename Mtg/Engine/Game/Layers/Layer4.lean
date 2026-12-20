@@ -459,6 +459,8 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
            let attBc := g.baseCard att
            let attL4 := (attBc.types, attBc.subtypes, attBc.supertypes)
            evalObjPredL4 g src srcCtrl att attL4 fpred)
+  | .history .activatedThisTurn =>
+    cand.zone == .battlefield && g.wasActivatedThisTurn cand.id
   | _ => false
 termination_by sizeOf pred
 
@@ -587,6 +589,8 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         | .otherThan .this => eo.id != some src.id
         | .controlledBy pf => eo.controller.any (matchPlayerFilterL4 g srcCtrl pf)
         | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf eo.owner
+        | .history .activatedThisTurn =>
+          eo.zone == .battlefield && eo.id.any g.wasActivatedThisTurn
         | _ => false
       go pred
     let evalHistOnTurn (targetTurn : Nat) (who : PlayerFilter) (pat : EventPattern) : Bool :=
@@ -1089,8 +1093,16 @@ def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer
           | .matching pf => matchPlayerFilterL4 g srcCtrl pf o.owner
           | .ofPlayer .you => o.owner == srcCtrl
           | _ => true
-        zoneOk && ownerOk &&
-          evalObjPredL4 g src srcCtrl o cur flt.pred &&
+        let predOk :=
+          if StaticAbility.isScopeEquippedCreature flt || StaticAbility.isScopeEnchantedCreature flt then
+            src.isOnBattlefield && src.attachedTo == some o.id && cur.1.contains .creature
+          else if StaticAbility.isScopeFortifiedLand flt then
+            src.isOnBattlefield && src.attachedTo == some o.id && cur.1.contains .land
+          else if StaticAbility.isScopeEnchantedPermanent flt then
+            src.isOnBattlefield && src.attachedTo == some o.id
+          else
+            evalObjPredL4 g src srcCtrl o cur flt.pred
+        zoneOk && ownerOk && predOk &&
           cond?.all (evalCondL4 g src srcCtrl o cur)
     let needTs := prep.pending.size >= 2
     let sorted : Array Layer4Entry :=
@@ -1357,6 +1369,7 @@ def isAura (g : Game) (o : GameObject) : Bool :=
 def isEquipment (g : Game) (o : GameObject) : Bool :=
   g.isArtifact o && g.hasSubtype o .equipment
 
+/-- True when `o` is a Fortification artifact after Layer 4 (CR 301.6 / 613.1d). -/
 def isFortification (g : Game) (o : GameObject) : Bool :=
   g.isArtifact o && g.hasSubtype o .fortification
 
@@ -1391,6 +1404,11 @@ def graveyardCardsOfSubtype (g : Game) (p : PlayerId) (subtype : CardSubtype) :
 def attachedEquipmentCount (g : Game) (o : GameObject) : Nat :=
   g.battlefield.filter (fun eq =>
     g.isEquipment eq && eq.attachedTo == some o.id) |>.size
+
+/-- Fortifications attached to `o` after Layer 4 (CR 301.6 / 613.1d). -/
+def attachedFortificationCount (g : Game) (o : GameObject) : Nat :=
+  g.battlefield.filter (fun fort =>
+    g.isFortification fort && fort.attachedTo == some o.id) |>.size
 
 -- Layer 5: Base color + CR 604.3 color CDA evaluation (CR 202.2 / 305.7 / 613.1e / 613.3 / 708.2a)
 

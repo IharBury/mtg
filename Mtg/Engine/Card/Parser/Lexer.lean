@@ -247,7 +247,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "ninjutsu" || low == "blitz" || low == "dash" || low == "spectacle" ||
     low == "transfigure" || low == "transmute" ||
     low == "scavenge" || low == "freerunning" || low == "surge" || low == "offspring" || low == "prowl" ||
-    low == "madness" || low == "emerge" || low == "disturb" || low == "level up" || low == "reconfigure" || low == "recover" ||
+    low == "madness" || low == "emerge" || low == "disturb" || low == "level up" || low == "reconfigure" || low == "recover" || low == "fortify" ||
     low == "equipment swap" || low == "shackle" || low == "library ninjutsu" ||
     low == "multicleave" || low == "assist kicker" || low == "flashforward" ||
     low == "host" || low == "teach" || low == "negamorph" ||
@@ -463,9 +463,9 @@ private def safeShortAlias? (cardName : String) : Option String :=
                   al == "lose" || al == "target" || al == "fight" || al == "mill" ||
                   al == "scry" || al == "surveil" || al == "fateseal" || al == "bolster" || al == "move" || al == "remove" ||
                   al == "attach" || al == "prevent" || al == "transform" || al == "convert" || al == "goad" ||
-                  al == "equip" || al == "enchant" || al == "time"
+                  al == "equip" || al == "fortify" || al == "enchant" || al == "time"
                 if a.length >= 3 && (a.front?.map Char.isUpper |>.getD false) && !isActionVerb &&
-                    al != "enchanted" && al != "equipped" && al != "the" && al != "a" && al != "an" then
+                    al != "enchanted" && al != "equipped" && al != "fortified" && al != "the" && al != "a" && al != "an" then
                   some a.trimAscii.copy
                 else none
               | title :: _ :: rest =>
@@ -490,7 +490,7 @@ private def safeShortAlias? (cardName : String) : Option String :=
       if s.isEmpty || s == cn || sl == "the" || sl == "a" || sl == "an" || sl == "this" ||
           sl == "way" || sl == "eye" || sl == "call" || sl == "dawn" || sl == "path" ||
           sl == "staff" || sl == "part" || sl == "last" || sl == "mount" || sl == "clash" ||
-          sl == "case" || sl == "enchanted" || sl == "equipped" ||
+          sl == "case" || sl == "enchanted" || sl == "equipped" || sl == "fortified" ||
           sl == "turtle" || sl == "ninja" || sl == "mutant" || sl == "foot" then
         none
       else some s

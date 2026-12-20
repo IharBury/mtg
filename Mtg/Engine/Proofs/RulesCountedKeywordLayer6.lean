@@ -238,7 +238,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | counted c n =>
       rw [applyTextChanges_counted]
     | simple _ | hexproof _ | ward _ | protection _ | landwalk _ | toxic _ | affinity _
-    | equip _ _ | reconfigure _ | cycling _ _ | kicker _ | offspring _ | gift _ | flashback _ | morph _ | megamorph _ | disguise _ | impending _ _
+    | equip _ _ | fortify _ | reconfigure _ | cycling _ _ | kicker _ | offspring _ | gift _ | flashback _ | morph _ | megamorph _ | disguise _ | impending _ _
     | sneak _ | crew _ | teamwork _ | beamMeUp _ | squad _ | multikicker _ | suspend _ _
     | replicate _ | livingWeapon | assist | demonstrate | startYourEngines | evoke _
     | escape _ | champion _ | overload _ | cleave _ | webSlinging _ | mayhem _ | unearth _
@@ -247,7 +247,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
     | reinforce _ _ | transfigure _ | transmute _ | harmonize _ | eternalize _
     | embalm _ | firebendingX _ | mobilizeX _ | annihilatorX _ | prototype _ _ _ | madness _ | emerge _ _ | disturb _
-    | splice _ _ | freerunning _ | surge _ | prowl _ | levelUp _ | scavenge _ | buyback _ | plot _ | recover _ | fortify _ | mutate _ | playtest _ =>
+    | splice _ _ | freerunning _ | surge _ | prowl _ | levelUp _ | scavenge _ | buyback _ | plot _ | recover _ | mutate _ | playtest _ =>
       change KeywordAbility.countedVal? ck (if tcs.isEmpty then _ else _) = none
       simp only [hemp, Bool.false_eq_true, ↓reduceIte]
       rfl

@@ -402,7 +402,7 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       anyEventOnTurn fun _ e =>
         match e.change with
         | .rules (.cast (.abilityActivated _ _ q (.nonMana _ _ _ _ _ true _))) => pids.contains q
-        | .rules (.cast (.abilityActivated _ _ q (.mana _ _ true))) => pids.contains q
+        | .rules (.cast (.abilityActivated _ _ q (.mana _ _ true _))) => pids.contains q
         | _ => false
     | .castSpell pred notFromZ? warpedOnly fromZone? =>
       anyEventOnTurn fun i e =>
@@ -1060,6 +1060,8 @@ def matchesStaticScopeCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
       (target.zone != .battlefield || !target.status.phasedOut)
   else if StaticAbility.isScopeEquippedCreature sc || StaticAbility.isScopeEnchantedCreature sc then
     target.isOnBattlefield && src.attachedTo == some target.id && g.isCreature target
+  else if StaticAbility.isScopeFortifiedLand sc then
+    target.isOnBattlefield && src.attachedTo == some target.id && g.isLand target
   else if StaticAbility.isScopeEnchantedPermanent sc then
     target.isOnBattlefield && src.attachedTo == some target.id
   else

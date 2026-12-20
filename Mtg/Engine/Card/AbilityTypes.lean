@@ -37,7 +37,7 @@ Loyalty CR 606) identify it directly. -/
 inductive ActivationMechanicTag where
   /-- Equip (CR 702.6), with an optional extra creature filter. -/
   | equip (filter? : Option ObjectPred := none)
-  /-- Fortify (CR 702.67). -/
+  /-- Fortify (CR 702.67): attach this Fortification to target land you control as a sorcery. -/
   | fortify
   /-- Cycling / typecycling (CR 702.29). -/
   | cycling (subtype? : Option String := none)

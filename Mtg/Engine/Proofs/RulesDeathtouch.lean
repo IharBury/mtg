@@ -556,10 +556,11 @@ theorem runSingleSbaPassWith_congr_of_deathtouch_victims (g : Game)
     (runSweep runSweep' : Game → Array SbaGraveyardMove → Array GameObject →
       Array SbaGraveyardMove → Array SbaGraveyardMove → Array ObjectId →
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
-      Array (ObjectId × ObjectId) → Array (PlayerId × String × Array ObjectId) →
+      Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
+      Array (PlayerId × String × Array ObjectId) →
       Bool → Game × (Bool × Bool))
     (hcongr : ∀ (g0 st : Game) victims pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
       (∀ o ∈ g0.battlefield,
         g0.isCreature o = true → 0 < g0.toughness o →
         g0.deathtouchDealtSinceLastSba o.id = true → g0.hasIndestructible o = false →
@@ -568,16 +569,16 @@ theorem runSingleSbaPassWith_congr_of_deathtouch_victims (g : Game)
           (m.sba = .deathtouchDamage ∨ m.sba = .lethalDamage) ∧
           m.verb = some .destroy) →
       runSweep st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed =
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =
       runSweep' st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed) :
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed) :
     g.runSingleSbaPassWith flushLinkedExile runSweep =
       g.runSingleSbaPassWith flushLinkedExile runSweep' :=
   runSingleSbaPassWith_congr_of_victims_spec g flushLinkedExile runSweep runSweep'
     (fun g0 st victims pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed hspec =>
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed hspec =>
       hcongr g0 st victims pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed
         (fun o hbf hcr htpos hdt hnoInd =>
           hspec.deathtouch_destroys_non_indestructible_creature o hbf hcr htpos hdt hnoInd))
 

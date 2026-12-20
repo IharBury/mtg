@@ -1982,11 +1982,13 @@ theorem canAttachSourceTo_aura_of_hexproof (g : Game) (auraObj host : GameObject
     (hnotCr : g.isCreature auraObj = false)
     (hnotBat : g.isBattle auraObj = false)
     (haura : g.isAura auraObj = true)
+    (hnotEq : g.isEquipment auraObj = false)
+    (hnotFort : g.isFortification auraObj = false)
     (hcan : g.auraObjCanEnchant host auraObj = true)
     (_hhx : g.hasHexproofFrom host (some auraObj) = true) :
     g.canAttachSourceTo auraObj host = true := by
   unfold canAttachSourceTo
-  simp [hauraBf, hhostBf, hne, hnotCr, hnotBat, haura, hcan]
+  simp [hauraBf, hhostBf, hne, hnotCr, hnotBat, haura, hnotEq, hnotFort, hcan]
 
 /-- CR 115.10a / 301.5c / 702.11b: Non-targeted Equipment attachment legality
 (`Game.canAttachEquipmentTo`, e.g., an effect attaching an Equipment without targeting) does
@@ -2016,12 +2018,13 @@ theorem canAttachSourceTo_equipment_of_hexproof (g : Game) (eq host : GameObject
     (hnotBat : g.isBattle eq = false)
     (hnotAura : g.isAura eq = false)
     (heq : g.isEquipment eq = true)
+    (hnotFort : g.isFortification eq = false)
     (hcr : g.isCreature host = true)
     (hnoProt : g.protectedFrom host eq = false)
     (_hhx : g.hasHexproofFrom host (some eq) = true) :
     g.canAttachSourceTo eq host = true := by
   unfold canAttachSourceTo
-  simp [heqBf, hhostBf, hne, hnotCr, hnotBat, hnotAura, heq, hcr, hnoProt]
+  simp [heqBf, hhostBf, hne, hnotCr, hnotBat, hnotAura, heq, hnotFort, hcr, hnoProt]
 
 end Game
 end Mtg.Engine

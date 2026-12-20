@@ -18,17 +18,33 @@ def canAttachEquipmentTo (g : Game) (eq host : GameObject) : Bool :=
     (!g.isCreature eq || KeywordAbility.hasReconfigure (g.currentKeywords eq)) && !g.isBattle eq &&
     !g.protectedFrom host eq
 
+/-- Whether `fort` can legally become attached to `host` as a Fortification
+(CR 301.6 / 701.3a–b / 702.16d / 702.26b). Note CR 301.6's clarification: a Fortification
+that's also a creature (not a land) can't fortify a land, and a Fortification can't fortify
+itself (`fort.id != host.id`). -/
+def canAttachFortificationTo (g : Game) (fort host : GameObject) : Bool :=
+  fort.isOnBattlefield && host.isOnBattlefield && fort.id != host.id &&
+    g.isFortification fort && g.isLand host &&
+    !g.isCreature fort && !g.isBattle fort &&
+    !g.protectedFrom host fort
+
 /-- Whether `src` can legally be attached to `host` on the battlefield
-(CR 301.5c / 303.4 / 701.3a–b / 702.16d / 702.26b / 702.151b). -/
+(CR 301.5c / 301.6 / 303.4 / 310.10 / 701.3a–b / 702.16d / 702.26b / 702.151b). -/
 def canAttachSourceTo (g : Game) (src host : GameObject) : Bool :=
   src.isOnBattlefield && host.isOnBattlefield && src.id != host.id &&
     if g.isBattle src then false
     else if g.isCreature src then
-      g.isEquipment src && KeywordAbility.hasReconfigure (g.currentKeywords src) &&
+      g.isEquipment src && !g.isFortification src &&
+        KeywordAbility.hasReconfigure (g.currentKeywords src) &&
         g.isCreature host && !g.protectedFrom host src
-    else if g.isAura src then g.auraObjCanEnchant host src
-    else if g.isEquipment src then g.isCreature host && !g.protectedFrom host src
-    else if g.isFortification src then g.isLand host && !g.protectedFrom host src
+    else if g.isAura src then
+      g.auraObjCanEnchant host src &&
+        (!g.isEquipment src || (g.isCreature host && !g.protectedFrom host src)) &&
+        (!g.isFortification src || (g.isLand host && !g.protectedFrom host src))
+    else if g.isEquipment src || g.isFortification src then
+      (!g.isEquipment src || g.isCreature host) &&
+        (!g.isFortification src || g.isLand host) &&
+        !g.protectedFrom host src
     else false
 
 /-- Attach `src` to `host` (CR 301.5 / 303.4 / 701.3a–b). Does nothing if either

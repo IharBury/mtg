@@ -190,9 +190,13 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
          fromSnow := isSnow, fromLegendary := isLegendary,
          sourceSubtypes := srcSnap.subtypes,
          keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
-    g := g.withBatch (some (.gameRule .abilityActivated)) fun g0 =>
-      let g1 := g0.record (GameEvent.abilityActivated g0.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
-      g1.record (GameEvent.manaAdded g1.turnNumber p addedUnits)
+    -- Record `abilityActivated` and `manaAdded` in one atomic batch so CR 106.12a
+    -- non-mana `"tapped for mana"` triggers observe both the `{T}` mana activation
+    -- and the mana it produced.
+    g := g.withBatchCore (some (.gameRule .abilityActivated)) fun g =>
+      let g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p
+        (.mana activatedIdx powerUp exhaust tap))
+      g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
     let produced :=
       match effMana[0]? with
       | some t =>
@@ -207,7 +211,8 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     if tap && !effMana.isEmpty then
       g := g.applyTriggeredTapForMana p srcSnap effMana prevPending
   else
-    g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
+    g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p
+      (.mana activatedIdx powerUp exhaust tap))
     g := g.logMsg s!"{g.playerName p} {verb} {oname}'s mana ability"
   if tap then
     g := match g.proposedSpell with

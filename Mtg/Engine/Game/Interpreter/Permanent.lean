@@ -328,7 +328,8 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       types := #[]
       staticAbilities := emb.staticAbilities
       triggeredAbilities := emb.triggeredAbilities
-      activatedAbilities := emb.activatedAbilities
+      activatedAbilities := emb.activatedAbilities.map fun ab =>
+        if ab.activeZones == #[.battlefield] then { ab with activeZones := #[.command] } else ab
     }
     let g := pids.foldl (fun g p =>
       if !g.stillInGame p then g
@@ -1238,13 +1239,13 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       match atts[0]? with
       | none => (g, #[])
       | some att =>
-        -- CR 301.5c / 701.3a–b: Only offer created permanents that `att` can legally attach to
-        -- (so e.g. an extra Food token from a replacement effect or an animated Equipment does
+        -- CR 301.5c / 301.6 / 701.3a–b: Only offer created permanents that `att` can legally attach to
+        -- (so e.g. an extra Food token from a replacement effect or an animated Equipment/Fortification does
         -- not create a bogus choice or let the controller skip a mandatory attachment). When
-        -- multiple legal hosts exist for an Equipment, the Equipment's controller chooses which
-        -- creature it equips (CR 301.5c).
+        -- multiple legal hosts exist for an Equipment or Fortification, its controller chooses which
+        -- permanent it attaches to (CR 301.5c / 301.6).
         let chooser :=
-          if g.isEquipment att then (g.controllerOf att).getD ctx.controller
+          if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller
           else ctx.controller
         let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
         match legalHosts[0]? with
@@ -1255,16 +1256,17 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           else if !g.stillInGame chooser then (g, #[])
           else
             let hostIds := legalHosts.map (·.id)
+            let hostKind := if g.isFortification att && !g.isEquipment att then "land" else "creature"
             (g.beginResolutionChoice chooser
               (.chooseObjects {
                 candidates := hostIds
-                prompt := s!"choose a creature to attach {g.name att} to"
+                prompt := s!"choose a {hostKind} to attach {g.name att} to"
                 policy := .range 1 1 false
                 defaultPick := .first 1
                 action := .resumeInterp
                 liveZone? := some .battlefield
               })
-              s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+              s!"{g.playerName chooser} chooses a {hostKind} to attach {g.name att} to",
              #[.onObjectsChoice (.attachObjectToChosen att.id)])
     else if chooseFromPool then
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
@@ -1289,7 +1291,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
            else s!"{g.playerName ctx.controller} may attach an Equipment to {g.name host}"), #[])
     else
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
-      if atts.isEmpty && attExpr == .target 0 && toExpr == .target 1 then
+      if atts.isEmpty && (match attExpr, toExpr with | .target 0, .target 1 => true | _, _ => false) then
         (if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
          else g.logMsg "The Equipment won't move", #[])
       else
@@ -2357,7 +2359,7 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
         | none => (g, none, #[])
         | some att =>
           let chooser :=
-            if g.isEquipment att then (g.controllerOf att).getD ctx.controller
+            if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller
             else ctx.controller
           let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
           match legalHosts[0]? with
@@ -2368,16 +2370,17 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
             else if !g.stillInGame chooser then (g, none, #[])
             else
               let hostIds := legalHosts.map (·.id)
+              let hostKind := if g.isFortification att && !g.isEquipment att then "land" else "creature"
               (g.beginResolutionChoice chooser
                 (.chooseObjects {
                   candidates := hostIds
-                  prompt := s!"choose a creature to attach {g.name att} to"
+                  prompt := s!"choose a {hostKind} to attach {g.name att} to"
                   policy := .range 1 1 false
                   defaultPick := .first 1
                   action := .resumeInterp
                   liveZone? := some .battlefield
                 })
-                s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+                s!"{g.playerName chooser} chooses a {hostKind} to attach {g.name att} to",
                none,
                #[.onObjectsChoice (.attachObjectToChosen att.id)]) := by
   have h : execPermanentAttach g ctx (interpEnv g ctx) .this (.stepObjects v) true =
@@ -2391,7 +2394,7 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
         | none => (g, #[])
         | some att =>
           let chooser :=
-            if g.isEquipment att then (g.controllerOf att).getD ctx.controller
+            if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller
             else ctx.controller
           let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
           match legalHosts[0]? with
@@ -2402,16 +2405,17 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
             else if !g.stillInGame chooser then (g, #[])
             else
               let hostIds := legalHosts.map (·.id)
+              let hostKind := if g.isFortification att && !g.isEquipment att then "land" else "creature"
               (g.beginResolutionChoice chooser
                 (.chooseObjects {
                   candidates := hostIds
-                  prompt := s!"choose a creature to attach {g.name att} to"
+                  prompt := s!"choose a {hostKind} to attach {g.name att} to"
                   policy := .range 1 1 false
                   defaultPick := .first 1
                   action := .resumeInterp
                   liveZone? := some .battlefield
                 })
-                s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+                s!"{g.playerName chooser} chooses a {hostKind} to attach {g.name att} to",
                #[.onObjectsChoice (.attachObjectToChosen att.id)]) := by
     unfold execPermanentAttach
     dsimp only
@@ -2442,8 +2446,52 @@ theorem execPermanent_attach_this_stepObjects_pool (g : Game) (ctx : InterpCtx) 
         cases isSingle with
         | true => rfl
         | false =>
-          generalize (!g.stillInGame (if g.isEquipment att then (g.controllerOf att).getD ctx.controller else ctx.controller)) = departed
+          generalize (!g.stillInGame (if g.isEquipment att || g.isFortification att then (g.controllerOf att).getD ctx.controller else ctx.controller)) = departed
           cases departed <;> rfl
+
+/-- CR 301.5b / 301.6 / 701.3a–b / 702.6a / 702.67a: Exact unfolding of
+`execPermanent g ctx (.attach .this (.target 0) false)` (used by Equip and Fortify resolution):
+resolves live phased-in hosts from `.target 0` and source `.this`, and attaches each live source
+to `host` via `Game.attachSourceToWithExpiry` when both remain phased in on the battlefield. -/
+theorem execPermanent_attach_this_target0 (g : Game) (ctx : InterpCtx) :
+    execPermanent g ctx (.attach .this (.target 0) false) =
+      let env := interpEnv g ctx
+      let hosts := (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+      match hosts[0]? with
+      | none => (g, none, #[])
+      | some host =>
+        let atts := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+        (atts.foldl (fun g att =>
+          match g.findObject? att.id, g.findObject? host.id with
+          | some liveAtt, some liveHost =>
+            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
+              g.attachSourceToWithExpiry liveAtt liveHost
+            else g
+          | _, _ => g) g, none, #[]) := by
+  have h : execPermanentAttach g ctx (interpEnv g ctx) .this (.target 0) false =
+      let env := interpEnv g ctx
+      let hosts := (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+      match hosts[0]? with
+      | none => (g, #[])
+      | some host =>
+        let atts := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+        (atts.foldl (fun g att =>
+          match g.findObject? att.id, g.findObject? host.id with
+          | some liveAtt, some liveHost =>
+            if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
+              g.attachSourceToWithExpiry liveAtt liveHost
+            else g
+          | _, _ => g) g, #[]) := by
+    unfold execPermanentAttach
+    dsimp only
+    generalize ((resolveLiveObjects g (interpEnv g ctx) (.target 0)).filter (·.isOnBattlefield)) = hosts
+    cases hosts[0]? <;> simp
+  unfold execPermanent
+  dsimp only
+  rw [h]
+  dsimp only
+  generalize ((resolveLiveObjects g (interpEnv g ctx) (.target 0)).filter (·.isOnBattlefield)) = hosts
+  cases hosts[0]? <;> rfl
 
 end Game
 end Mtg.Engine

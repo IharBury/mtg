@@ -106,6 +106,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
     (illegalAuras : Array ObjectId := #[])
     (illegalEquips : Array (ObjectId × ObjectId) := #[])
     (illegalCreatureAtts : Array (ObjectId × ObjectId) := #[])
+    (illegalPlayerAtts : Array (ObjectId × PlayerId × StateBasedAction) := #[])
     (legendGroups : Array (PlayerId × String × Array ObjectId) := #[])
     (changedIn : Bool := false) :
     Game × (Bool × Bool) := Id.run do
@@ -134,7 +135,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               if g.sbaPaused then
                 return (g.chainWork (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
                   pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                  illegalEquips illegalCreatureAtts legendGroups), (true, true))
+                  illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
         | none => pure ()
   if isCounterStage || stage == .dyingCreatures then
     for i in [0:moves.size] do
@@ -154,7 +155,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               let rem := moves.extract (i + 1) moves.size
               return (g.chainWork (.finishSbaSweep rem preBf .dyingCreatures
                 pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts legendGroups), (true, true))
+                illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
         | none => pure ()
     g := g.change .sbaChecked
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend then
@@ -174,7 +175,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               let rem := pwList.extract (i + 1) pwList.size
               return (g.chainWork (.finishSbaSweep rem preBf .planeswalkersAndLegend
                 #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts legendGroups), (true, true))
+                illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
         | none => pure ()
     -- Legend rule (CR 704.5j): groups captured at the start of the pass before
     -- `playerLost`, CR 704.5q counter annihilation, `dyingCreatures`, and `pwMoves`
@@ -193,7 +194,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
                 s!"{g.playerName p} chooses which {name} to keep (legend rule, CR 704.5j)"
               g := g.chainWork (.finishSbaSweep #[] preBf .planeswalkersAndLegend
                 #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts restGroups)
+                illegalEquips illegalCreatureAtts illegalPlayerAtts restGroups)
               return (g, (true, true))
             else
               let keptId := g.defaultLegendToKeep ids (by omega)
@@ -214,7 +215,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
                         let remOthers := others.extract (oi + 1) others.size
                         let tail := WorkStep.finishSbaSweep #[] preBf .planeswalkersAndLegend
                           #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                          illegalEquips illegalCreatureAtts restGroups
+                          illegalEquips illegalCreatureAtts illegalPlayerAtts restGroups
                         if !remOthers.isEmpty then
                           g := g.chainWork (.moveSimultaneousToGraveyard remOthers (some preBf)
                             (some (.stateBased .legendRule)))
@@ -236,7 +237,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               let remToks := tokensOutsideBf.extract (ti + 1) tokensOutsideBf.size
               return (g.chainWork (.finishSbaSweep #[] preBf .tokensOutside
                 #[] sagaMoves remToks copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts #[]), (true, true))
+                illegalEquips illegalCreatureAtts illegalPlayerAtts #[]), (true, true))
         | none => pure ()
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
       stage == .tokensOutside || stage == .copiesOutside then
@@ -257,7 +258,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               let remCopies := copiesOutside.extract (ci + 1) copiesOutside.size
               return (g.chainWork (.finishSbaSweep #[] preBf .copiesOutside
                 #[] sagaMoves #[] remCopies illegalAuras
-                illegalEquips illegalCreatureAtts #[]), (true, true))
+                illegalEquips illegalCreatureAtts illegalPlayerAtts #[]), (true, true))
         | none => pure ()
   if stage != .illegalAttachments then
     -- Saga with lore at or past its final chapter and no chapter on the
@@ -276,7 +277,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
             if let .chooseReplacement _ _ := g.pending then
               let rem := sagaList.extract (i + 1) sagaList.size
               return (g.chainWork (.finishSbaSweep rem preBf .finalChapterSagas
-                #[] #[] #[] #[] illegalAuras illegalEquips illegalCreatureAtts #[]), (true, true))
+                #[] #[] #[] #[] illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts #[]), (true, true))
         | none => pure ()
   do
     -- Unattached or illegally attached Auras captured at start of pass (CR 704.5m).
@@ -321,9 +322,9 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               if let .chooseReplacement _ _ := g.pending then
                 let rem := auraList.extract (i + 1) auraList.size
                 return (g.chainWork (.finishSbaSweep rem preBf .illegalAttachments
-                  #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts #[]), (true, true))
+                  #[] #[] #[] #[] #[] illegalEquips illegalCreatureAtts illegalPlayerAtts #[]), (true, true))
         | none => pure ()
-  -- Illegally attached Equipment captured at start of pass (CR 704.5n / 702.16d).
+  -- Illegally attached Equipment or Fortifications captured at start of pass (CR 704.5n / 301.5c / 301.6 / 702.16d).
   for (eqId, hostId) in illegalEquips do
     match g.findObject? eqId with
     | some o =>
@@ -336,7 +337,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
         g := g.logMsg s!"{g.name o} becomes unattached (CR 704.5n)"
         changed := true
     | none => pure ()
-  -- Creatures, battles, or non-Aura/non-Equipment permanents attached to an object (CR 704.5p).
+  -- Creatures, battles, or non-Aura/non-Equipment/non-Fortification permanents attached to an object (CR 704.5p).
   for (attId, hostId) in illegalCreatureAtts do
     match g.findObject? attId with
     | some o =>
@@ -347,6 +348,21 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
         g := g.expireWhileAttachedEffects o.id none
           (cause := some (.stateBased .illegalCreatureAttachment)) (preState? := some preUn)
         g := g.logMsg s!"{g.name o} becomes unattached (CR 704.5p)"
+        changed := true
+    | none => pure ()
+  -- Equipment/Fortifications (CR 704.5n) and creatures/battles/non-Auras (CR 704.5p) attached to a player.
+  for (attId, attachedP, sba) in illegalPlayerAtts do
+    match g.findObject? attId with
+    | some o =>
+      if o.isOnBattlefield && o.attachedToPlayer == some attachedP then
+        let preUn := g
+        g := g.record (GameEvent.unattachedFromPlayer g.turnNumber (g.snapshot o) attachedP
+          (cause := .stateBased sba))
+        g := g.expireWhileAttachedEffects o.id none
+          (cause := some (.stateBased sba)) (preState? := some preUn)
+        let crLabel :=
+          if sba == .illegalEquipmentOrFortification then "CR 704.5n" else "CR 704.5p"
+        g := g.logMsg s!"{g.name o} becomes unattached ({crLabel})"
         changed := true
     | none => pure ()
   match g.decideGameIfFinished with
@@ -578,7 +594,8 @@ def runSingleSbaPassWith (g : Game)
     (runSweep : Game → Array SbaGraveyardMove → Array GameObject →
       Array SbaGraveyardMove → Array SbaGraveyardMove → Array ObjectId →
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
-      Array (ObjectId × ObjectId) → Array (PlayerId × String × Array ObjectId) →
+      Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
+      Array (PlayerId × String × Array ObjectId) →
       Bool → Game × (Bool × Bool)) : Game × Bool :=
   if g.over || g.sbaPaused then (g, false)
   else
@@ -768,9 +785,9 @@ def runSingleSbaPassWith (g : Game)
       let illegalAuras : Array ObjectId := illegalAuras0 ++ supersededRoles
       let illegalEquips : Array (ObjectId × ObjectId) :=
         preBfL4.filterMap (fun (o, ts, subs) =>
-          let isEq := ts.contains .artifact && subs.contains .equipment
+          let isEquip := ts.contains .artifact && subs.contains .equipment
           let isFort := ts.contains .artifact && subs.contains .fortification
-          if !isEq && !isFort then none
+          if !isEquip && !isFort then none
           else
             match o.attachedTo with
             | none => none
@@ -778,8 +795,8 @@ def runSingleSbaPassWith (g : Game)
               let legal :=
                 match g.findObject? hostId with
                 | some host =>
-                  host.isOnBattlefield && !g.protectedFrom host o &&
-                    ((isEq && g.isCreature host) || (isFort && g.isLand host))
+                  host.isOnBattlefield && host.id != o.id && !g.protectedFrom host o &&
+                    (!isEquip || g.isCreature host) && (!isFort || g.isLand host)
                 | none => false
               if !legal then some (o.id, hostId) else none)
       let illegalCreatureAtts : Array (ObjectId × ObjectId) :=
@@ -793,6 +810,22 @@ def runSingleSbaPassWith (g : Game)
             if ts.contains .creature || ts.contains .battle || (!isAura && !isEquip && !isFort) then
               some (o.id, hostId)
             else none)
+      let illegalPlayerAtts : Array (ObjectId × PlayerId × StateBasedAction) :=
+        preBfL4.filterMap (fun (o, ts, subs) =>
+          match o.attachedToPlayer with
+          | none => none
+          | some attachedP =>
+            let isAura := ts.contains .enchantment && subs.contains .aura
+            let isEquip := ts.contains .artifact && subs.contains .equipment
+            let isFort := ts.contains .artifact && subs.contains .fortification
+            if ts.contains .creature || ts.contains .battle then
+              some (o.id, attachedP, .illegalCreatureAttachment)
+            else if isAura then
+              none
+            else if isEquip || isFort then
+              some (o.id, attachedP, .illegalEquipmentOrFortification)
+            else
+              some (o.id, attachedP, .illegalCreatureAttachment))
       let (g, changed) := sbaApplySoulbondUnpair preBf g false
       let (g, changed) := sbaApplySiegeProtectors preBf g changed
       let (g, changed) := sbaApplyStartYourEngines preBf g changed
@@ -803,7 +836,8 @@ def runSingleSbaPassWith (g : Game)
         if g.pending != .none then (g, (changed, true))
         else
           runSweep g victims preBf pwMoves sagaMoves tokensOutsideBf
-            copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups changed
+            copiesOutside illegalAuras illegalEquips illegalCreatureAtts
+            illegalPlayerAtts legendGroups changed
     let g := flushLinkedExile g
     (g, changed || g.sbaPaused)
 
@@ -813,10 +847,10 @@ Returns `(g, didAnyAction)`. -/
 def runSingleSbaPass (g : Game) : Game × Bool :=
   g.runSingleSbaPassWith Game.flushQueuedLinkedExile
     (fun g victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts legendGroups changed =>
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =>
       g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves
         tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts
-        legendGroups (changedIn := changed))
+        illegalPlayerAtts legendGroups (changedIn := changed))
 
 private def chainSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
   match g.currentBatch with

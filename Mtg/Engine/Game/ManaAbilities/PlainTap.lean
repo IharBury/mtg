@@ -77,7 +77,7 @@ def powerUpActivationsThisTurn (g : Game) (p : PlayerId) : Nat :=
       if let some ev := g.events[i]? then
         match ev.change with
         | .rules (.cast (.abilityActivated _ _ act (.nonMana _ _ true ..)))
-        | .rules (.cast (.abilityActivated _ _ act (.mana _ true _))) =>
+        | .rules (.cast (.abilityActivated _ _ act (.mana _ true _ _))) =>
           if act == p then n := n + 1
         | _ => pure ()
     return n
@@ -719,7 +719,7 @@ def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : Acti
     if !inHand && !inCmd then
       throw s!"{oname}'s ability can be activated only from your hand or the command zone"
   else if fromCmd then
-    if !(o.zone == .command && o.owner == p && !(g.baseCard o).types.isEmpty && isDiscardableCard o) then
+    if !(o.zone == .command && o.owner == p && isDiscardableCard o) then
       throw s!"{oname}'s ability can be activated only from the command zone"
   else if fromGy then
     if !(o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o) then

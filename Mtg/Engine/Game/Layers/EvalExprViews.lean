@@ -602,6 +602,8 @@ def viewHasKeywordWith (ops : CharacteristicOps) (st : Game) (v : ObjectView) (k
           | .param .ward => !(KeywordAbility.wardCosts kws).isEmpty
           | .param .equip =>
             !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.any (·.isEquip)
+          | .param .fortify =>
+            !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.any (·.isFortify)
           | _ => false
   | .lki eo =>
     if KeywordAbility.hasTag eo.keywords kw then true
@@ -616,6 +618,9 @@ def viewHasKeywordWith (ops : CharacteristicOps) (st : Game) (v : ObjectView) (k
       | .param .equip =>
         (retains && bc?.any (fun c => c.allActivatedAbilities.any (·.isEquip))) ||
           (eo.activatedAbilities.getD #[]).any (·.isEquip)
+      | .param .fortify =>
+        (retains && bc?.any (fun c => c.allActivatedAbilities.any (·.isFortify))) ||
+          (eo.activatedAbilities.getD #[]).any (·.isFortify)
       | _ => false
 
 def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationTag) : Bool :=

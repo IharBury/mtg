@@ -45,6 +45,7 @@ import Mtg.Engine.Proofs.RulesDecisions
 import Mtg.Engine.Proofs.RulesCombat
 import Mtg.Engine.Proofs.RulesAbsorbLayer6
 import Mtg.Engine.Proofs.RulesAbsorb
+import Mtg.Engine.Proofs.RulesActivatedThisTurn
 import Mtg.Engine.Proofs.RulesAffinityLayer6
 import Mtg.Engine.Proofs.RulesAffinity
 import Mtg.Engine.Proofs.RulesAfflictLayer6
@@ -56,6 +57,8 @@ import Mtg.Engine.Proofs.RulesAnnihilatorLayer6
 import Mtg.Engine.Proofs.RulesAnnihilator
 import Mtg.Engine.Proofs.RulesBattleCryLayer6
 import Mtg.Engine.Proofs.RulesBattleCry
+import Mtg.Engine.Proofs.RulesBloodthirstLayer6
+import Mtg.Engine.Proofs.RulesBloodthirst
 import Mtg.Engine.Proofs.RulesBolster
 import Mtg.Engine.Proofs.RulesBushidoLayer6
 import Mtg.Engine.Proofs.RulesBushido
@@ -87,6 +90,8 @@ import Mtg.Engine.Proofs.RulesFlash
 import Mtg.Engine.Proofs.RulesFlying
 import Mtg.Engine.Proofs.RulesForMirrodinLayer6
 import Mtg.Engine.Proofs.RulesForMirrodin
+import Mtg.Engine.Proofs.RulesFortifyLayer6
+import Mtg.Engine.Proofs.RulesFortify
 import Mtg.Engine.Proofs.RulesFreerunning
 import Mtg.Engine.Proofs.RulesFrenzyLayer6
 import Mtg.Engine.Proofs.RulesFrenzy

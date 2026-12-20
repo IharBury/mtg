@@ -261,6 +261,14 @@ def recoverCosts (c : CardDef) : Array CostSpec :=
 def hasRecover (c : CardDef) : Bool :=
   KeywordAbility.hasRecover c.keywords
 
+/-- All printed Fortify `CostSpec`s on `c` (CR 702.67a, c). -/
+def fortifyCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.fortifyCosts c.keywords
+
+/-- True when `c` has any printed Fortify keyword ability (CR 702.67a). -/
+def hasFortify (c : CardDef) : Bool :=
+  KeywordAbility.hasFortify c.keywords
+
 /-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
 def freerunningCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.freerunningCosts c.keywords

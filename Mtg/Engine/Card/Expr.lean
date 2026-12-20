@@ -163,6 +163,8 @@ inductive ObjectHistoryPred where
   | enteredByThisAbility
   /-- This permanent was dealt excess damage this turn (CR 120.10, e.g. Overclocked Electromancer). -/
   | wasDealtExcessDamageThisTurn
+  /-- This permanent was the source of an ability that was activated this turn (CR 700.10, e.g. Cut Short). -/
+  | activatedThisTurn
   /-- This card in a graveyard was milled this turn (CR 701.17, e.g. Raul, Tato Farmer, The Master). -/
   | milledThisTurn
   /-- This creature enlisted a creature this combat (CR 702.154, e.g. Aradesh, the Founder). -/
@@ -634,6 +636,14 @@ def equippedCreature : ObjectFilter :=
     .hasType .creature,
     .hasAttachment { zones := .battlefield
                      pred := .all #[.sameAs .this, .hasSubtype (.literal .equipment)] }
+  ])
+
+/-- Canonical battlefield filter matching the land fortified by this Fortification (CR 301.6). -/
+def fortifiedLand : ObjectFilter :=
+  onBattlefield (.all #[
+    .hasType .land,
+    .hasAttachment { zones := .battlefield
+                     pred := .all #[.sameAs .this, .hasSubtype (.literal .fortification)] }
   ])
 
 /-- Canonical battlefield filter matching the creature enchanted by this Aura. -/

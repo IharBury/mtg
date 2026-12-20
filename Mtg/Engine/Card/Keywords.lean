@@ -398,7 +398,7 @@ inductive KeywordAbility where
   [cost]. If you do, return this card from your graveyard to your hand. Otherwise, exile this card."` -/
   | recover (cost : CostSpec)
   /-- Fortify `[cost]` (CR 702.67a): `"[Cost]: Attach this Fortification to target land you control.
-  Fortify only as a sorcery."` -/
+  Activate only as a sorcery."` -/
   | fortify (cost : CostSpec)
   /-- Mutate `[cost]` (CR 702.140a): alternative casting cost targeting a non-Human creature you own;
   on resolution, merges over or under that permanent (CR 731). -/
@@ -1137,6 +1137,19 @@ def recoverCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasRecover (ks : Array KeywordAbility) : Bool :=
   ks.any isRecover
 
+/-- True when `k` is a Fortify keyword ability (CR 702.67a). -/
+def isFortify : KeywordAbility → Bool
+  | .fortify _ => true
+  | _ => false
+
+/-- All fortify `CostSpec`s in `ks` (CR 702.67a, c). -/
+def fortifyCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .fortify c => some c | _ => none
+
+/-- True when `ks` contains any Fortify keyword ability (CR 702.67a). -/
+def hasFortify (ks : Array KeywordAbility) : Bool :=
+  ks.any isFortify
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -1267,6 +1280,7 @@ def surge (cost : CostSpec) : KeywordAbility := .surge cost
 def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
 def cleave (cost : CostSpec) : KeywordAbility := .cleave cost
 def recover (cost : CostSpec) : KeywordAbility := .recover cost
+def fortify (cost : CostSpec) : KeywordAbility := .fortify cost
 def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : KeywordAbility :=
   .emerge cost fromQuality?
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=

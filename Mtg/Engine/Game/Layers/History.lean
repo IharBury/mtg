@@ -1307,7 +1307,7 @@ def abilityActivationsSinceEntered (g : Game) (id : ObjectId) (idx : Nat)
           match kind with
           | .nonMana _ _ pu _ _ ex _ =>
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
-          | .mana _ pu ex =>
+          | .mana _ pu ex _ =>
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
     | _ => n) 0
 
@@ -1319,6 +1319,12 @@ def loyaltyActivatedThisTurn (g : Game) (id : ObjectId) : Bool :=
     | .rules (.cast (.abilityActivated _ src _ (.nonMana (some _) ..))) =>
       src.id == some id
     | _ => false) lo hi
+
+/-- True when permanent `id` was the source of an ability that was activated
+this turn (CR 700.10 / 602.2 / 605.3b). -/
+def wasActivatedThisTurn (g : Game) (id : ObjectId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.permanentWasActivatedThisTurn g.events g.turnNumber id lo hi
 
 /-- True when a boast ability of `id` was activated this turn (CR 702.142a). -/
 def boastUsedThisTurn (g : Game) (id : ObjectId) : Bool :=
@@ -1338,7 +1344,7 @@ def powerUpActivations (g : Game) (id : ObjectId) : Nat :=
     | .rules (.zone (.created obj _)) =>
       if obj.zone == .battlefield && obj.id == some id then 0 else n
     | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ true ..)))
-    | .rules (.cast (.abilityActivated _ src _ (.mana _ true _))) =>
+    | .rules (.cast (.abilityActivated _ src _ (.mana _ true _ _))) =>
       if src.id == some id then n + 1 else n
     | _ => n) 0
 
@@ -1355,7 +1361,7 @@ def exhaustUsed (g : Game) (id : ObjectId) : Bool :=
     | .rules (.zone (.created obj _)) =>
       if obj.zone == .battlefield && obj.id == some id then false else used
     | .rules (.cast (.abilityActivated _ src _ (.nonMana _ _ _ _ _ true _)))
-    | .rules (.cast (.abilityActivated _ src _ (.mana _ _ true))) =>
+    | .rules (.cast (.abilityActivated _ src _ (.mana _ _ true _))) =>
       used || src.id == some id
     | _ => used) false
 

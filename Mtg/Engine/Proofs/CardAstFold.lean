@@ -413,9 +413,9 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
     R acc (f.foldActivationMechanicTag acc t) := by
   cases t with
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
-  | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
+  | fortify | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
   | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute | scavenge
-  | levelUp | shackle | host | equipmentSwap | libraryNinjutsu | fortify
+  | levelUp | shackle | host | equipmentSwap | libraryNinjutsu
   | reconfigureAttach | reconfigureUnattach =>
     exact h.expr.refl acc
 

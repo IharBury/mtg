@@ -453,6 +453,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
     else
       let baseDot := if base.endsWith "." then base else s!"{base}."
       s!"{solvedPfx}{baseDot} {String.intercalate " " limParts}"
+  else if ab.isFortify then
+    KeywordAbility.toOracleStr { capitalize := true } (.fortify ab.cost)
   else
   match ab.typecyclingLabel? with
   | some t => s!"{t}cycling {ab.cost.mana}"

@@ -2431,6 +2431,7 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   let (cond?, body1Raw) := peelStaticCond normForPeel cardName
   let condAboutAttachedHost : Bool :=
     normSl.startsWithLow "as long as equipped creature " ||
+    normSl.startsWithLow "as long as fortified land " ||
     normSl.startsWithLow "as long as enchanted creature " ||
     match cond? with
     | some (.exists (.filter .attachedHost _)) => true
@@ -2438,6 +2439,8 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   let attachedHostLabel :=
     if normSl.startsWithLow "as long as enchanted creature " || normSl.low.contains "enchanted creature" then
       "enchanted creature "
+    else if normSl.startsWithLow "as long as fortified land " || normSl.low.contains "fortified land" then
+      "fortified land "
     else if normSl.low.contains "enchanted permanent" then
       "enchanted permanent "
     else "equipped creature "
@@ -2502,7 +2505,7 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           pbl.startsWith "is " || pbl.startsWith "gets " || pbl.startsWith "attacks " ||
           pbl.startsWith "gains " || pbl.startsWith "loses "
         if isBareVerb then
-          let subjPfx? := #["this permanent ", "this creature ", "equipped creature ", "enchanted creature ", "enchanted permanent "].find? fun p =>
+          let subjPfx? := #["this permanent ", "this creature ", "equipped creature ", "fortified land ", "enchanted creature ", "enchanted permanent "].find? fun p =>
             (lower partA).startsWith p
           match subjPfx? with
           | some p => p ++ partB

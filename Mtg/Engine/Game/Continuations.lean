@@ -849,9 +849,9 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.drawSubDraws p remaining applied (cause := cause)
   | .connive controller sourceId count =>
     g.applyConnive controller sourceId count
-  | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups =>
+  | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups =>
     (g.finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf
-      copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups).1
+      copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups).1
   | .untapPermanent targetId duringUntapStep logUntap cause =>
     match g.findObject? targetId with
     | some tgt =>
