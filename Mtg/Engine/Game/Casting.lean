@@ -1960,7 +1960,7 @@ def proposalCanChooseBestow (g : Game) (prop : ProposedSpell) : Bool :=
         | none => false
 
 /-- Whether `prop` may legally offer choosing Mutate at CR 601.2b (CR 702.140a / 118.9a).
-Requires a legal non-Human creature target owned by the caster. -/
+Requires a legal non-Human creature target with the same owner as the spell. -/
 def proposalCanChooseMutate (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.mutateAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&

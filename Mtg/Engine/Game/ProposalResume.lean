@@ -2514,7 +2514,7 @@ private def ProposalStage.rank : ProposalStage → Nat
         (extraLog := some s!"{face.name} has no legal target and can't be cast")
     else
       let what :=
-        if prop.chosenAltCast == some .mutate then "a non-Human creature you own to mutate onto"
+        if prop.chosenAltCast == some .mutate then "a non-Human creature with the same owner as this spell to mutate onto"
         else if g.isAura spell then "a target to enchant"
         else "a target"
       let (tPend, tMsg) := g.nextTargetPromptFor spell p what

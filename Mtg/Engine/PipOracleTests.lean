@@ -988,6 +988,49 @@ private def testGiantGrowthPip : CardDef :=
     | _ => false
   !m.printed.isToken && gemExiled && tokMovedToExile && tokNeverToGy && tokCeasedFromExile
 
+#guard
+  -- CR 702.140a–c (mutate targets a non-Human creature with the SAME OWNER as the spell, NOT the caster):
+  -- On player 1's turn, player 1 casts Gemrazer owned by player 0 (from exile with play permission) for
+  -- its mutate cost while player 1 controls Grizzly Bears (owned by player 1) and player 0 controls
+  -- Llanowar Elves (owned by player 0). Targeting Grizzly Bears (owned by player 1) must be rejected;
+  -- targeting Llanowar Elves (owned by player 0) must succeed and merge on resolution (rather than
+  -- falling back to CR 702.140b), keeping player 0 in control (CR 731.2c).
+  let gTurn1 := emptyHand (emptyHand (skipTo (passBoth (skipTo pipTestMain .end 80)) .precombatMain 80) ⟨0⟩) ⟨1⟩
+  -- Without any non-Human creature owned by player 0, player 1 has NO legal mutate targets for player 0's Gemrazer:
+  let gBearOnly := readyBfPip (addPermanent gTurn1 grizzlyBears ⟨1⟩ ⟨1⟩)
+  let gBearOnly := insertObject gBearOnly gemrazer ⟨0⟩ .exile
+  let gemBearOnly := (gBearOnly.objects.filter (fun o => o.zone == .exile && gBearOnly.name o == "Gemrazer"))[0]!
+  let noTargetOk := (gBearOnly.legalMutateTargetsOf ⟨1⟩ gemBearOnly).isEmpty
+  -- With player 0's Llanowar Elves on the battlefield alongside player 1's Grizzly Bears:
+  let g0 := readyBfPip (addPermanent (addPermanent gTurn1 llanowarElves ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let g0 := withGreenMana (g0.addMana ⟨1⟩ .colorless 1) ⟨1⟩ 2
+  let g0 := insertObject g0 gemrazer ⟨0⟩ .exile
+  let gemObj := (g0.objects.filter (fun o => o.zone == .exile && g0.name o == "Gemrazer"))[0]!
+  let gemId := gemObj.id
+  let g0 := g0.createEffect (.playPermission gemId { player := ⟨1⟩, landsAllowed := false }) (cause := some (.gameRule .spellCast))
+  let elf := namedPermanent g0 "Llanowar Elves"
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let legalTargetsOk := gTurn1.activePlayer == ⟨1⟩ &&
+    g0.legalMutateTargetsOf ⟨1⟩ gemObj == #[.permanent elf.id]
+  let g1 := mustApply g0 ⟨1⟩ (.cast gemId)
+  let g2 := mustApply g1 ⟨1⟩ (.announceAlternativeCast true)
+  -- Targeting player 1's Grizzly Bears must fail as illegal:
+  let bearRejected :=
+    match g2.apply ⟨1⟩ (.target (.permanent bear.id)) with
+    | .error _ => true
+    | .ok _ => false
+  -- Targeting player 0's Llanowar Elves succeeds and resolves by merging (player 1 chooses over = 0):
+  let g3 := mustApply (mustApply g2 ⟨1⟩ (.target (.permanent elf.id))) ⟨1⟩ .pay
+  let gChoice := passBoth g3
+  let gDone := Idle.settle (mustApply gChoice ⟨1⟩ (.chooseMode 0)) 40
+  let merged := gDone.object! elf.id
+  let mergeOk := gDone.name merged == "Gemrazer" &&
+    merged.mergedUnder.size == 1 &&
+    gDone.controlledBy merged ⟨0⟩ &&
+    !hasPermanentPip gDone ⟨1⟩ "Gemrazer" &&
+    hasPermanentPip gDone ⟨1⟩ "Grizzly Bears"
+  noTargetOk && legalTargetsOk && bearRejected && mergeOk
+
 /-! ### 8. Split + Fuse (`Wear // Tear`) & Adventure (`James, Wandering Dad // Follow Him`) -/
 
 #guard

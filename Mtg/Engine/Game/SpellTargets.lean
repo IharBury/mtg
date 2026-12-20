@@ -45,16 +45,20 @@ def legalAuraTargetsOf (g : Game) (caster : PlayerId) (obj : GameObject) : Array
   g.legalTargetsForSpec caster (g.auraTargetSpecOf obj) (some obj.id)
 
 /-- Target specification for a spell cast for its mutate cost (CR 702.140a):
-`"target non-Human creature you own"`. -/
-def mutateTargetSpec : TargetSpec :=
+`"target non-Human creature with the same owner as this spell"`. -/
+def mutateTargetSpec (owner : PlayerId) : TargetSpec :=
   { slots := #[{
-      domain := .object .battlefield (.all #[.hasType .creature, .not (.hasSubtype (.literal .human)), .ownedBy .you])
+      domain := .object .battlefield (.all #[
+        .hasType .creature,
+        .not (.hasSubtype (.literal .human)),
+        .ownedBy { relation := .anyPlayer, pred := .isSeat owner.idx }
+      ])
       count := .exact 1
     }] }
 
 /-- Legal targets for casting `obj` for its mutate cost (CR 702.140a). -/
 def legalMutateTargetsOf (g : Game) (caster : PlayerId) (obj : GameObject) : Array Target :=
-  g.legalTargetsForSpec caster mutateTargetSpec (some obj.id)
+  g.legalTargetsForSpec caster (mutateTargetSpec obj.owner) (some obj.id)
 
 /-- Chosen mode of `o` if it is a modal spell on the stack (CR 700.2). -/
 def chosenModeOf (g : Game) (o : GameObject) : Option Nat :=
@@ -473,7 +477,7 @@ def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
           | none =>
             if GameEvent.castWithMutate g.events obj.id ||
                 g.proposedSpell.any (fun pr => pr.spellId == obj.id && pr.chosenAltCast == some .mutate) then
-              mutateTargetSpec
+              mutateTargetSpec obj.owner
             else if g.isAura obj then g.auraTargetSpecOf obj
             else .none
         if obj.splicedEffects.isEmpty then baseSpec
