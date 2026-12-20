@@ -4,6 +4,7 @@ import Mtg.Engine.Game.Movement
 import Mtg.Engine.Game.Casting.Completion
 import Mtg.Engine.Game.ResolutionHelpers
 import Mtg.Engine.Game.Mulligans
+import Mtg.Engine.Game.Interpreter.MoveZoneHelpers
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 
 /-!
@@ -14,10 +15,10 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
 - **CR 304.4** (*"Instants can't enter the battlefield. If an instant would enter the battlefield, it remains in its previous zone instead."*),
 - **CR 307.4** (*"Sorceries can't enter the battlefield. If a sorcery would enter the battlefield, it remains in its previous zone instead."*),
 - **CR 400.4a** (*"If an instant or sorcery card would enter the battlefield, it remains in its previous zone."*), and
-- Companion boundaries **CR 111.5** (instant/sorcery tokens are never created),
+- Companion boundaries **CR 111.5** (instant/sorcery tokens are never created, including via replacement effects or DFC bonus-token replacements),
   **CR 701.40g / 701.58g** (face-down manifested/cloaked instants and sorceries reveal and stay face down),
   **CR 701.27e / 701.28e** (permanents cannot transform or convert into instant/sorcery faces), and
-  **CR 701.27j / 701.28h / 712.11b / 608.2n** (DFC stack spells and resolving spells go to owner's graveyard while non-stack cards and non-resolving single-faced stack spells stay in their previous zone):
+  **CR 701.27j / 701.28h / 712.11b / 608.2n / 608.3e** (DFC stack spells and resolving spells go to owner's graveyard while non-stack cards and non-resolving single-faced stack spells stay in their previous zone):
 
 1. **CR 110.4 / 110.4a–c — Permanent Types & Typeless-Permanent Persistence**:
    - `CardType.isPermanentType_iff`, `CardType.isInstantOrSorcery_iff`,
@@ -25,7 +26,7 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `CardType.isPermanentType_false_of_isInstantOrSorcery`,
      `CardType.isPermanentType_kindred_false`,
      `GameObject.isOnBattlefield_typeless_permanent` (CR 110.4c).
-2. **CR 304.4 / 307.4 / 400.4a / 709.4b — `cardFaceIsInstantOrSorcery` Classification**:
+2. **CR 304.4 / 307.4 / 400.4a / 709.4 / 709.4c — `cardFaceIsInstantOrSorcery` Classification**:
    - `cardFaceIsInstantOrSorcery_iff`,
      `cardFaceIsInstantOrSorcery_of_instant`, `cardFaceIsInstantOrSorcery_of_sorcery`,
      `cardFaceIsInstantOrSorcery_of_kindred_instant`, `cardFaceIsInstantOrSorcery_of_kindred_sorcery`,
@@ -33,10 +34,8 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `cardFaceIsInstantOrSorcery_of_nonRoom_split_instant`, `cardFaceIsInstantOrSorcery_of_nonRoom_split_sorcery`,
      `cardFaceIsInstantOrSorcery_false_of_permanent_noSplit`,
      `cardFaceIsInstantOrSorcery_false_of_room`,
-     `cardFaceIsInstantOrSorcery_false_of_adventure_front`,
-     `cardFaceIsInstantOrSorcery_false_of_omen_front`,
-     `cardFaceIsInstantOrSorcery_false_of_prepare_front`.
-3. **CR 304.4 / 307.4 / 400.4a / 616.1 — `etbBlockedAsInstantOrSorcery` ETB Guard**:
+     `cardFaceIsInstantOrSorcery_false_of_nonSplit_subFaces`.
+3. **CR 304.4 / 307.4 / 400.4a / 616.1 — `etbBlockedAsInstantOrSorcery`, `hasEnteringBackFaceUpReplacement`, & `enteringMoveBlockedAsInstantOrSorcery`**:
    - `etbBlockedAsInstantOrSorcery_iff`,
      `etbBlockedAsInstantOrSorcery_false_of_faceDown`,
      `etbBlockedAsInstantOrSorcery_false_of_nonInstantSorcery`,
@@ -44,7 +43,14 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `etbBlockedAsInstantOrSorcery_ignores_other_tier`,
      `etbBlockedAsInstantOrSorcery_false_of_pending_backFaceUp`,
      `etbBlockedAsInstantOrSorcery_false_of_pending_copy`,
-     `etbBlockedAsInstantOrSorcery_false_of_pending_control`.
+     `etbBlockedAsInstantOrSorcery_false_of_pending_control`,
+     `hasEnteringBackFaceUpReplacement_false_of_modalDfc`,
+     `hasEnteringBackFaceUpReplacement_false_of_singleFaced`,
+     `hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_faceDown`,
+     `enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_back`,
+     `enteringMoveBlockedAsInstantOrSorcery_of_singleFaced_instantOrSorcery`,
+     `enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery`.
 4. **CR 304.4 / 307.4 / 400.4a / 712.11b / 608.2n — `instantOrSorceryStackGoesToGraveyard`**:
    - `instantOrSorceryStackGoesToGraveyard_iff`,
      `instantOrSorceryStackGoesToGraveyard_false_of_nonStack`,
@@ -57,17 +63,19 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `instantOrSorceryStackGoesToGraveyard_of_stack_dfc`,
      `instantOrSorceryStackGoesToGraveyard_of_stack_resolve_verb`,
      `instantOrSorceryStackGoesToGraveyard_of_stack_resolve_cause`.
-5. **CR 111.5 / 304.4 / 307.4 — Token Creation Prohibition**:
+5. **CR 111.5 / 304.4 / 307.4 — Complete Token Creation & Replacement Prohibition**:
    - `predefinedTokenPrinted_not_instantOrSorcery`,
      `namedCardTokenPrinted_not_instantOrSorcery`,
-     `tokenPrintedProhibited_iff`,
-     `tokenPrintedProhibited_of_singleFaced`,
-     `tokenPrintedProhibited_of_both_faces`,
-     `tokenPrintedProhibited_false_of_permanent_back`,
+     `tokenProhibited_iff`,
+     `tokenProhibited_false_of_nonInstantSorcery`,
+     `tokenProhibited_of_singleFaced`,
+     `tokenProhibited_of_modalDfc`,
+     `tokenProhibited_of_both_faces`,
      `tokenPrinted?_not_instantOrSorcery`,
      `finalizeCopyTokenPrinted_none_of_source`,
      `finalizeCopyTokenPrinted_none_of_modified`,
      `finalizeCopyTokenPrinted_not_instantOrSorcery`,
+     `resolveReplacementTokenCard?_not_instantOrSorcery`,
      `resolveTokenPrinted?_not_instantOrSorcery`,
      `createOneToken_prohibited_noop`,
      `createToken_prohibited_noop`.
@@ -77,7 +85,6 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `turnPermanentFaceUp_instantOrSorcery_inBatch_records_revealed`,
      `turnPermanentFaceUp_instantOrSorcery_preserves_coreInv`,
      `transformPermanent_cardFaceIsInstantOrSorcery_noop`,
-     `transformPermanent_cardFaceIsInstantOrSorcery_events_eq`,
      `finishBeginOnBattlefieldWith_not_entered_skips_exile`.
 -/
 
@@ -124,7 +131,7 @@ theorem GameObject.isOnBattlefield_typeless_permanent (o : GameObject)
   simp only [GameObject.isOnBattlefield, hz, hpo, Bool.not_false, Bool.and_true]
   rfl
 
-/-! ### 2. CR 304.4 / 307.4 / 400.4a / 709.4b: `cardFaceIsInstantOrSorcery` -/
+/-! ### 2. CR 304.4 / 307.4 / 400.4a / 709.4 / 709.4c: `cardFaceIsInstantOrSorcery` -/
 
 theorem cardFaceIsInstantOrSorcery_iff (c : CardDef) :
     cardFaceIsInstantOrSorcery c = true ↔
@@ -178,7 +185,7 @@ theorem cardFaceIsInstantOrSorcery_of_multiType_sorcery (c : CardDef) (pt : Card
     cardFaceIsInstantOrSorcery c = true :=
   cardFaceIsInstantOrSorcery_of_sorcery c (by simp [ht])
 
-/-- CR 304.4 / 709.4b: Any non-Room split card with an `.instant` split half is rejected. -/
+/-- CR 304.4 / 709.4 / 709.4c: Any non-Room split card with an `.instant` split half is rejected. -/
 theorem cardFaceIsInstantOrSorcery_of_nonRoom_split_instant (c : CardDef) (sf : SubFace)
     (hroom : c.isRoomCard = false) (hsf : sf ∈ c.splitFaces) (hi : .instant ∈ sf.types) :
     cardFaceIsInstantOrSorcery c = true := by
@@ -192,7 +199,7 @@ theorem cardFaceIsInstantOrSorcery_of_nonRoom_split_instant (c : CardDef) (sf : 
   obtain ⟨k, hk, hkget⟩ := Array.mem_iff_getElem.mp hi
   exact ⟨k, hk, by simp [hkget, CardType.isInstantOrSorcery]⟩
 
-/-- CR 307.4 / 709.4b: Any non-Room split card with a `.sorcery` split half is rejected. -/
+/-- CR 307.4 / 709.4 / 709.4c: Any non-Room split card with a `.sorcery` split half is rejected. -/
 theorem cardFaceIsInstantOrSorcery_of_nonRoom_split_sorcery (c : CardDef) (sf : SubFace)
     (hroom : c.isRoomCard = false) (hsf : sf ∈ c.splitFaces) (hs : .sorcery ∈ sf.types) :
     cardFaceIsInstantOrSorcery c = true := by
@@ -399,6 +406,80 @@ theorem etbBlockedAsInstantOrSorcery_false_of_pending_copy (cur : GameObject)
     · rw [hnotApp] at happ; cases happ
     · rw [htier] at hle; exact absurd hle (by decide)
 
+/-- CR 616.1b: A pending control-changing (`ReplacementTier.control`) replacement defers
+instant/sorcery rejection until control is settled. -/
+theorem etbBlockedAsInstantOrSorcery_false_of_pending_control (cur : GameObject)
+    (specs : Array ReplacementSpec) (curApplied : Array ReplacementId) (s : ReplacementSpec)
+    (hmem : s ∈ specs) (hnotApp : curApplied.contains s.id = false)
+    (htier : s.tier = .control) :
+    etbBlockedAsInstantOrSorcery cur specs curApplied = false := by
+  cases h : etbBlockedAsInstantOrSorcery cur specs curApplied with
+  | false => rfl
+  | true =>
+    exfalso
+    rcases (etbBlockedAsInstantOrSorcery_iff cur specs curApplied).mp h with ⟨_, _, hall⟩
+    rcases hall s hmem with happ | ⟨hle, _⟩
+    · rw [hnotApp] at happ; cases happ
+    · rw [htier] at hle; exact absurd hle (by decide)
+
+/-- CR 712.14a: A modal double-faced card can never enter transformed via `.entersBackFaceUp`. -/
+theorem hasEnteringBackFaceUpReplacement_false_of_modalDfc (g : Game) (printed : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId) (hmdfc : printed.isModalDfc = true) :
+    g.hasEnteringBackFaceUpReplacement printed ctrl id? = false := by
+  simp [hasEnteringBackFaceUpReplacement, hmdfc]
+
+/-- CR 712.11a: A single-faced card (`otherFace = none`) has no `.entersBackFaceUp` replacement. -/
+theorem hasEnteringBackFaceUpReplacement_false_of_singleFaced (g : Game) (printed : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId) (hsingle : printed.otherFace = none) :
+    g.hasEnteringBackFaceUpReplacement printed ctrl id? = false := by
+  unfold hasEnteringBackFaceUpReplacement
+  cases printed.isModalDfc <;> simp [hsingle]
+
+/-- A DFC whose back face is also an instant or sorcery cannot enter via `.entersBackFaceUp`
+as a permanent. -/
+theorem hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back (g : Game)
+    (printed back : CardDef) (ctrl : PlayerId) (id? : Option ObjectId)
+    (hother : printed.otherFace = some back) (hb : cardFaceIsInstantOrSorcery back = true) :
+    g.hasEnteringBackFaceUpReplacement printed ctrl id? = false := by
+  unfold hasEnteringBackFaceUpReplacement
+  cases printed.isModalDfc <;> simp [hother, hb]
+
+/-- Face-down entry (Manifest/Cloak) is never pre-blocked by `enteringMoveBlockedAsInstantOrSorcery`. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_faceDown (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.enterFaceDown = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false := by
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd]
+
+/-- Entering transformed into an instant or sorcery back face is blocked by
+`enteringMoveBlockedAsInstantOrSorcery`. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_back
+    (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods) (back : CardDef)
+    (hfd : mods.enterFaceDown = false) (htr : mods.enterTransformed = true)
+    (hother : o.printed.otherFace = some back) (hb : cardFaceIsInstantOrSorcery back = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, hother, hb]
+
+/-- Entering face up with a single-faced instant or sorcery is unconditionally blocked by
+`enteringMoveBlockedAsInstantOrSorcery`. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_of_singleFaced_instantOrSorcery
+    (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods)
+    (hfd : mods.enterFaceDown = false) (htr : mods.enterTransformed = false)
+    (his : cardFaceIsInstantOrSorcery o.printed = true) (hsingle : o.printed.otherFace = none) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, his,
+    hasEnteringBackFaceUpReplacement_false_of_singleFaced g o.printed dstP (some o.id) hsingle]
+
+/-- CR 712.14a / 304.4 / 307.4: Entering face up with a modal DFC whose front face is an
+instant or sorcery (e.g. *Sink into Stupor*) is unconditionally blocked by
+`enteringMoveBlockedAsInstantOrSorcery`, skipping `enterAsEnchant?` and attack prompts. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery
+    (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods)
+    (hfd : mods.enterFaceDown = false) (htr : mods.enterTransformed = false)
+    (his : cardFaceIsInstantOrSorcery o.printed = true) (hmdfc : o.printed.isModalDfc = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, his,
+    hasEnteringBackFaceUpReplacement_false_of_modalDfc g o.printed dstP (some o.id) hmdfc]
+
 /-! ### 4. CR 304.4 / 307.4 / 400.4a / 712.11b / 608.2n: `instantOrSorceryStackGoesToGraveyard` -/
 
 private theorem zone_beq_stack_iff (z : Zone) :
@@ -548,35 +629,41 @@ theorem namedCardTokenPrinted_not_instantOrSorcery (c : NamedCardToken) :
       (by simp [namedCardTokenPrinted, NamedCardToken.toCardDef, CardType.isInstantOrSorcery])
       rfl
 
-theorem tokenPrintedProhibited_iff (printed : CardDef) :
-    tokenPrintedProhibited printed = true ↔
+theorem tokenProhibited_iff (g : Game) (ctrl : PlayerId) (printed : CardDef) :
+    g.tokenProhibited ctrl printed = true ↔
       cardFaceIsInstantOrSorcery printed = true ∧
-        printed.otherFace.all cardFaceIsInstantOrSorcery = true := by
-  simp [tokenPrintedProhibited]
+        g.hasEnteringBackFaceUpReplacement printed ctrl = false := by
+  simp [tokenProhibited]
+
+/-- Any non-instant/non-sorcery token is never prohibited by `tokenProhibited`. -/
+theorem tokenProhibited_false_of_nonInstantSorcery (g : Game) (ctrl : PlayerId) (printed : CardDef)
+    (hno : cardFaceIsInstantOrSorcery printed = false) :
+    g.tokenProhibited ctrl printed = false := by
+  simp [tokenProhibited, hno]
 
 /-- Any single-faced or split instant/sorcery token definition is prohibited unconditionally. -/
-theorem tokenPrintedProhibited_of_singleFaced (printed : CardDef)
+theorem tokenProhibited_of_singleFaced (g : Game) (ctrl : PlayerId) (printed : CardDef)
     (his : cardFaceIsInstantOrSorcery printed = true)
     (hsingle : printed.otherFace = none) :
-    tokenPrintedProhibited printed = true := by
-  simp [tokenPrintedProhibited, his, hsingle]
+    g.tokenProhibited ctrl printed = true := by
+  simp [tokenProhibited, his, hasEnteringBackFaceUpReplacement_false_of_singleFaced g printed ctrl none hsingle]
+
+/-- CR 712.14a / 111.5: Any modal DFC token whose front face is an instant or sorcery is
+prohibited unconditionally. -/
+theorem tokenProhibited_of_modalDfc (g : Game) (ctrl : PlayerId) (printed : CardDef)
+    (his : cardFaceIsInstantOrSorcery printed = true)
+    (hmdfc : printed.isModalDfc = true) :
+    g.tokenProhibited ctrl printed = true := by
+  simp [tokenProhibited, his, hasEnteringBackFaceUpReplacement_false_of_modalDfc g printed ctrl none hmdfc]
 
 /-- A DFC token whose front and back faces are both instant or sorcery is prohibited. -/
-theorem tokenPrintedProhibited_of_both_faces (printed back : CardDef)
+theorem tokenProhibited_of_both_faces (g : Game) (ctrl : PlayerId) (printed back : CardDef)
     (hf : cardFaceIsInstantOrSorcery printed = true)
     (hother : printed.otherFace = some back)
     (hb : cardFaceIsInstantOrSorcery back = true) :
-    tokenPrintedProhibited printed = true := by
-  simp [tokenPrintedProhibited, hf, hother, hb]
-
-/-- A DFC with a permanent back face is not pre-blocked by `tokenPrintedProhibited`, so
-CR 616.1d `.entersBackFaceUp` replacements can flip it (and `createOneTokenCommit` still
-rejects it via `etb.stayInOriginInstantOrSorcery` if it stays on its instant/sorcery face). -/
-theorem tokenPrintedProhibited_false_of_permanent_back (printed back : CardDef)
-    (hother : printed.otherFace = some back)
-    (hb : cardFaceIsInstantOrSorcery back = false) :
-    tokenPrintedProhibited printed = false := by
-  simp [tokenPrintedProhibited, hother, hb]
+    g.tokenProhibited ctrl printed = true := by
+  simp [tokenProhibited, hf,
+    hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back g printed back ctrl none hother hb]
 
 /-- CR 111.5 / 304.4 / 307.4: `tokenPrinted?` never produces an instant or sorcery token. -/
 theorem tokenPrinted?_not_instantOrSorcery (spec : TokenSpec) (x : Nat) (c : CardDef)
@@ -729,6 +816,42 @@ private theorem resolveCopyTokenCandidates_all_not_instantOrSorcery
     rw [← hent]
     exact finalizeCopyTokenPrinted_not_instantOrSorcery _ mods _ c hc
 
+/-- CR 111.5 / 304.4 / 307.4: `resolveReplacementTokenCard?` never returns an instant or
+sorcery token (and returns `none` rather than substituting an unrelated fallback token). -/
+theorem resolveReplacementTokenCard?_not_instantOrSorcery (g : Game) (env : EvalEnv)
+    (tok : TokenSpec) (c : CardDef)
+    (h : g.resolveReplacementTokenCard? env tok = some c) :
+    cardFaceIsInstantOrSorcery c = false := by
+  unfold resolveReplacementTokenCard? at h
+  cases tok with
+  | predefined p =>
+    simp only [Option.some.injEq] at h
+    rw [← h]
+    exact predefinedTokenPrinted_not_instantOrSorcery p
+  | namedCard nc =>
+    simp only [Option.some.injEq] at h
+    rw [← h]
+    exact namedCardTokenPrinted_not_instantOrSorcery nc
+  | custom s =>
+    dsimp only at h
+    split at h
+    · cases h
+    · rename_i hnot
+      simp only [Option.some.injEq] at h
+      rw [← h]
+      exact Bool.eq_false_iff.mpr hnot
+  | copyOf ref mods =>
+    dsimp only at h
+    cases hl : (EvalExpr.evalObjects g env ref).toList with
+    | nil => simp [hl] at h
+    | cons hd _ =>
+      rw [hl] at h
+      cases hd with
+      | live src =>
+        exact finalizeCopyTokenPrinted_not_instantOrSorcery _ mods _ c h
+      | lki eo =>
+        exact finalizeCopyTokenPrinted_not_instantOrSorcery _ mods _ c h
+
 /-- CR 111.5 / 304.4 / 307.4: `Game.resolveTokenPrinted?` never returns an instant or
 sorcery token definition, across `.predefined`, `.namedCard`, `.custom`, and `.copyOf`. -/
 theorem resolveTokenPrinted?_not_instantOrSorcery (g : Game) (spec : TokenSpec) (x : Nat)
@@ -790,7 +913,7 @@ theorem createOneToken_prohibited_noop (g : Game) (controller : PlayerId) (print
     (extraCounters : CounterBag) (recordRecent : Bool) (cause : Option EventCause)
     (attachToPlayer : Option PlayerId) (attachToHost : Option ObjectId) (isEmbalmed : Bool)
     (hpaused : g.sbaPaused = false) (hlive : g.stillInGame controller = true)
-    (hprohib : tokenPrintedProhibited printed = true) :
+    (hprohib : g.tokenProhibited controller printed = true) :
     let res := g.createOneToken controller printed tapped attacking attackingTarget
       extraCounters recordRecent cause attachToPlayer attachToHost isEmbalmed
     res.1.objects = g.objects ∧
@@ -803,16 +926,17 @@ theorem createOneToken_prohibited_noop (g : Game) (controller : PlayerId) (print
 
 /-- CR 111.5 / 304.4 / 307.4: Calling `createToken` (even with `applyFoodBonus = true` and
 `count > 0`, where token doublers or bonus-token replacements like *Chatterfang* exist)
-with a prohibited instant/sorcery `CardDef` creates zero tokens (and zero bonus tokens),
-returning `noTokenCreated`, leaving `objects` and `players` unchanged, and recording no
-rules events (only a single engine log entry). -/
+with a prohibited instant/sorcery `CardDef` (including single-faced, split, MDFC, or TDFC
+without an applicable `.entersBackFaceUp` replacement) creates zero tokens (and zero bonus
+tokens), returning `noTokenCreated`, leaving `objects` and `players` unchanged, and
+recording no rules events (only a single engine log entry). -/
 theorem createToken_prohibited_noop (g : Game) (controller : PlayerId) (printed : CardDef)
     (tapped batch attacking : Bool) (attackingTarget : Option AttackTarget)
     (applyFoodBonus : Bool) (extraCounters : CounterBag) (recordRecent : Bool)
     (cause : Option EventCause) (count : Nat)
     (attachToPlayer : Option PlayerId) (attachToHost : Option ObjectId) (isEmbalmed : Bool)
     (hcnt : count ≠ 0) (hpaused : g.sbaPaused = false) (hlive : g.stillInGame controller = true)
-    (hprohib : tokenPrintedProhibited printed = true) :
+    (hprohib : g.tokenProhibited controller printed = true) :
     let res := g.createToken controller printed tapped batch attacking attackingTarget
       applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed
     res.1.objects = g.objects ∧

@@ -13,7 +13,7 @@ namespace Mtg.Engine
 namespace Game
 
 /-- True when printed card face `c` has the instant or sorcery card type on its
-face (or on any non-Room split half, CR 709.4b), and therefore cannot enter the
+face (or on any non-Room split half, CR 709.4 / 709.4c), and therefore cannot enter the
 battlefield face up or become a token (CR 304.4 / 307.4 / 400.4a / 111.5). -/
 def cardFaceIsInstantOrSorcery (c : CardDef) : Bool :=
   c.isInstantOrSorcery ||
@@ -28,6 +28,60 @@ def etbBlockedAsInstantOrSorcery (cur : GameObject)
   !cur.status.faceDown && cardFaceIsInstantOrSorcery cur.printed &&
     !(specs.any (fun s => !curApplied.contains s.id &&
       (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp)))
+
+/-- True when `printed` is a transforming double-faced card with a non-instant/sorcery
+back face and an applicable CR 616.1d `.entersBackFaceUp` replacement exists in `g`
+for an object entering under `controller` (optionally with existing `id?`). Modal
+double-faced cards (CR 712.14a), single-faced cards, and DFCs whose back face is also
+an instant or sorcery always return `false`. -/
+def hasEnteringBackFaceUpReplacement (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : Bool :=
+  if printed.isModalDfc then false
+  else
+    match printed.otherFace with
+    | none => false
+    | some back =>
+      if cardFaceIsInstantOrSorcery back then false
+      else
+        let probeId : ObjectId := id?.getD ⟨g.nextObjectId⟩
+        let probe : GameObject := {
+          id := probeId
+          printed := printed
+          owner := controller
+          controller := some controller
+          defaultController := some controller
+          zone := .battlefield
+        }
+        let board := g.putObject probe
+        let selfRep :=
+          printed.staticAbilities.any fun
+            | .replacement cond? spec =>
+              cond?.all (fun c => board.evalStaticCondFull probe controller c (fun _ => true)) &&
+                spec.flatten.any fun | .entersBackFaceUp .self => true | _ => false
+            | _ => false
+        let dayboundNight := printed.daybound && g.isNight
+        let bfRep :=
+          g.battlefield.any fun src =>
+            src.id != probeId &&
+              let srcCtrl := (board.controllerOf src).getD src.owner
+              (board.staticAbilities src).any fun
+                | .replacement cond? spec =>
+                  cond?.all (fun c => board.evalStaticCondFull src srcCtrl c (fun _ => true)) &&
+                    spec.flatten.any fun
+                      | .entersBackFaceUp (.matching sc) =>
+                        board.matchesStaticScopeFull src srcCtrl probe sc
+                      | _ => false
+                | _ => false
+        let effRep :=
+          g.activeEffects.any fun (_, eff) =>
+            match eff with
+            | .replacement spec d =>
+              g.durationActive d &&
+                match spec.kind with
+                | .entersBackFaceUp tid => tid.isNone || (id?.isSome && tid == id?)
+                | _ => false
+            | _ => false
+        selfRep || dayboundNight || bfRep || effRep
 
 /-- Result of applying CR 616.1a–g enters-the-battlefield replacement effects
 to a permanent or token about to enter the battlefield. -/

@@ -1766,8 +1766,8 @@ theorem createToken_forMirrodin_replacement_pause (g : Game) (p : PlayerId)
       g.promptChooseReplacement chooser choices
         (.createToken p forMirrodinRebelPrinted false false none true #[] true cause 1 none none false) := by
   unfold createToken
-  have hproh : tokenPrintedProhibited forMirrodinRebelPrinted = false := by
-    simp [tokenPrintedProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+  have hproh : g.tokenProhibited p forMirrodinRebelPrinted = false := by
+    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
   simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
@@ -1792,8 +1792,8 @@ theorem createToken_forMirrodin_replacement_applied (g : Game) (p : PlayerId)
         (attacking := false) (attackingTarget := none) (extraCounters := #[])
         (recordRecent := true) (cause := cause) := by
   unfold createToken
-  have hproh : tokenPrintedProhibited forMirrodinRebelPrinted = false := by
-    simp [tokenPrintedProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+  have hproh : g.tokenProhibited p forMirrodinRebelPrinted = false := by
+    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
   simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]

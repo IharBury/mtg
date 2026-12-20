@@ -2748,8 +2748,8 @@ theorem createToken_fabricate_replacement_pause (g : Game) (p : PlayerId) (n : N
         (.createToken p fabricateServoPrinted false false none true #[] true cause n none none false) := by
   unfold createToken
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  have hproh : tokenPrintedProhibited fabricateServoPrinted = false := by
-    simp [tokenPrintedProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+  have hproh : g.tokenProhibited p fabricateServoPrinted = false := by
+    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, fabricateServoPrinted]
   simp only [hne, hnotPaused, hlive, hproh, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold fabricateProposedBatch at hrep
@@ -2775,8 +2775,8 @@ theorem createToken_fabricate_replacement_applied (g : Game) (p : PlayerId) (n :
         (recordRecent := true) (cause := cause) := by
   unfold createToken
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  have hproh : tokenPrintedProhibited fabricateServoPrinted = false := by
-    simp [tokenPrintedProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+  have hproh : g.tokenProhibited p fabricateServoPrinted = false := by
+    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, fabricateServoPrinted]
   simp only [hne, hnotPaused, hlive, hproh, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold fabricateProposedBatch at hrep

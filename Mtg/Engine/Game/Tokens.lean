@@ -57,13 +57,21 @@ def dragon55flyingToken : CardDef :=
 def humanSoldierToken : CardDef :=
   creatureToken "Human Soldier" #[.human, .soldier] 1 1 (some .white)
 
-/-- CR 111.5 / 304.4 / 307.4: True when a token printed as `printed` cannot ever
-enter the battlefield because `printed` is an instant or sorcery (including any
-non-Room split half) and has no permanent back face that a CR 616.1d
-`.entersBackFaceUp` replacement could flip to. -/
-def tokenPrintedProhibited (printed : CardDef) : Bool :=
+/-- CR 111.5 / 304.4 / 307.4: True when a token printed as `printed` cannot enter
+the battlefield under `controller` in `g` because its front face is an instant or
+sorcery (including any non-Room split half, CR 709.4 / 709.4c) and no applicable
+CR 616.1d `.entersBackFaceUp` replacement in `g` flips it to a non-instant/sorcery
+back face. -/
+def tokenProhibited (g : Game) (controller : PlayerId) (printed : CardDef) : Bool :=
   cardFaceIsInstantOrSorcery printed &&
-    printed.otherFace.all cardFaceIsInstantOrSorcery
+    !g.hasEnteringBackFaceUpReplacement printed controller
+
+/-- Sentinel prohibited instant `CardDef` carried inside `.artifactTokensBecome` when
+a `.replaceTokens` replacement would create an instant/sorcery or unresolvable copy
+token (CR 111.5 / 111.12), causing the replacement to drop matching batches rather
+than substituting an unrelated fallback token. -/
+private def prohibitedReplacementToken : CardDef :=
+  { name := "", types := #[.instant], isToken := true }
 
 /-- Off-battlefield placeholder returned when token creation produces 0 tokens,
 pauses on `Pending.chooseReplacement`, or is skipped under CR 800.4b / 111.5.
@@ -223,7 +231,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
-  else if tokenPrintedProhibited printed then
+  else if g.tokenProhibited controller printed then
     (g.logMsg s!"{printed.name} token can't enter the battlefield and isn't created (CR 111.5 / 304.4 / 307.4)",
      noTokenCreated controller printed)
   else
@@ -627,25 +635,26 @@ def finalizeCopyTokenPrinted (cv : CardDef) (mods : Array CopyModification)
     else some modified
 
 /-- Resolve a `TokenSpec` produced by a token-creation replacement effect
-(`.replaceTokens` / `.extraTokenWith`) into its printed `CardDef`. -/
-private def resolveReplacementTokenCard (g : Game) (env : EvalEnv) (tok : TokenSpec)
-    (fallback : CardDef) : CardDef :=
+(`.replaceTokens` / `.extraTokenWith` / `.replaceTokensWithSet`) into its printed
+`CardDef`, returning `none` when CR 111.5 / 304.4 / 307.4 prohibit creating an
+instant/sorcery token or when a `.copyOf` reference has no object (CR 111.12). -/
+def resolveReplacementTokenCard? (g : Game) (env : EvalEnv) (tok : TokenSpec) : Option CardDef :=
   match tok with
-  | .predefined p => predefinedTokenPrinted p
+  | .predefined p => some (predefinedTokenPrinted p)
   | .custom s =>
     let printed := resolveCustomTokenPrinted g env s
-    if cardFaceIsInstantOrSorcery printed then fallback else printed
-  | .namedCard nc => namedCardTokenPrinted nc
+    if cardFaceIsInstantOrSorcery printed then none else some printed
+  | .namedCard nc => some (namedCardTokenPrinted nc)
   | .copyOf ref mods =>
     match (EvalExpr.evalObjects g env ref).toList with
     | ObjectView.live src :: _ =>
       let cv := g.copiableValues src
-      (finalizeCopyTokenPrinted cv mods (some (g.power src, g.toughness src))).getD fallback
+      finalizeCopyTokenPrinted cv mods (some (g.power src, g.toughness src))
     | ObjectView.lki eo :: _ =>
       let cv := eo.copiable.getD eo.toCardDef
       let pt? := match eo.power, eo.toughness with | some p, some t => some (p, t) | _, _ => none
-      (finalizeCopyTokenPrinted cv mods pt?).getD fallback
-    | [] => fallback
+      finalizeCopyTokenPrinted cv mods pt?
+    | [] => none
 
 /-- Synthetic off-battlefield token probe reflecting active wildcard
 `entersAsCopy` replacements so `replaceTokenCreationChoice` evaluates the created
@@ -749,14 +758,17 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                           else probed.any fun (_, pr) =>
                             EvalExpr.evalObjectPred g env (.live pr) triggerPred
                         if matchesBatch then
-                          let extraCard := g.resolveReplacementTokenCard env extraTok treasureToken
-                          specs := specs.push {
-                            id := { kind := .foodAlsoCreatesTreasure, object := some o.id, abilityIdx := replAbIdx }
-                            source := some o.id
-                            controller := some oCtrl
-                            affectedPlayer := ctrl
-                            kind := .createExtraTokenWithFood ctrl extraCard extraCount triggerPred perEvent
-                          }
+                          match g.resolveReplacementTokenCard? env extraTok with
+                          | some extraCard =>
+                            if !g.tokenProhibited ctrl extraCard then
+                              specs := specs.push {
+                                id := { kind := .foodAlsoCreatesTreasure, object := some o.id, abilityIdx := replAbIdx }
+                                source := some o.id
+                                controller := some oCtrl
+                                affectedPlayer := ctrl
+                                kind := .createExtraTokenWithFood ctrl extraCard extraCount triggerPred perEvent
+                              }
+                          | none => pure ()
                     | .replaceTokens who fromPred toTok optional firstTimeEachTurn =>
                       let firstTimeOk :=
                         if !firstTimeEachTurn then true
@@ -774,7 +786,8 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                           else probed.any fun (_, pr) =>
                             EvalExpr.evalObjectPred g env (.live pr) fromPred
                         if matchesBatch then
-                          let newCard := g.resolveReplacementTokenCard env toTok dragon55flyingToken
+                          let newCard :=
+                            (g.resolveReplacementTokenCard? env toTok).getD prohibitedReplacementToken
                           let kindId : ReplacementEffectKind :=
                             if fromPred == .hasType .artifact then .artifactTokensBecomeDragons
                             else .artifactTokensBecome
@@ -812,8 +825,8 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                           else probed.any fun (_, pr) =>
                             EvalExpr.evalObjectPred g env (.live pr) fromPred
                         if matchesBatch then
-                          let repCards := toTokens.map fun tok =>
-                            g.resolveReplacementTokenCard env tok foodToken
+                          let repCards := toTokens.filterMap fun tok =>
+                            (g.resolveReplacementTokenCard? env tok).filter (!g.tokenProhibited ctrl ·)
                           specs := specs.push {
                             id := { kind := .academyManufactor, object := some o.id, abilityIdx := replAbIdx }
                             source := some o.id
@@ -839,12 +852,13 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
             | .replacement spec d =>
               if g.durationActive d then
                 match spec.kind with
-                | .createExtraTokenWithFood p _ extraCount triggerPred _ =>
+                | .createExtraTokenWithFood p extraCard extraCount triggerPred _ =>
                   let matchesBatch :=
                     if triggerPred == .hasSubtype (.literal .food) then hasFood
                     else probed.any fun (_, pr) =>
                       EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) triggerPred
-                  if includeKindReplacements && extraCount > 0 && p == ctrl && matchesBatch then
+                  if includeKindReplacements && extraCount > 0 && p == ctrl && matchesBatch &&
+                      !g.tokenProhibited ctrl extraCard then
                     specs := specs.push { spec with affectedPlayer := ctrl }
                 | .artifactTokensBecome p _ fromPred =>
                   let matchesBatch :=
@@ -854,12 +868,12 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                       EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) fromPred
                   if includeKindReplacements && p == ctrl && matchesBatch then
                     specs := specs.push { spec with affectedPlayer := ctrl }
-                | .replaceTokensWithSet p fromPred reps =>
+                | .replaceTokensWithSet p fromPred _ =>
                   let matchesBatch :=
                     if fromPred == .anyObject then true
                     else probed.any fun (_, pr) =>
                       EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) fromPred
-                  if includeKindReplacements && !reps.isEmpty && p == ctrl && matchesBatch then
+                  if includeKindReplacements && p == ctrl && matchesBatch then
                     specs := specs.push { spec with affectedPlayer := ctrl }
                 | .multiplyTokenCreation p _ =>
                   if includeMultiplier && p == ctrl then
@@ -888,7 +902,8 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
               if matchesB then
                 let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
                 updated := updated.push { b with cause := c' }
-                if !bonusAdded && extraCount > 0 && b.count > 0 then
+                if !bonusAdded && extraCount > 0 && b.count > 0 &&
+                    !g.tokenProhibited b.controller extraCard then
                   bonusAdded := true
                   bonuses := bonuses.push {
                     controller := b.controller
@@ -916,7 +931,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
               if matchesB then
                 let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
                 updated := updated.push { b with cause := c' }
-                if extraCount > 0 then
+                if extraCount > 0 && !g.tokenProhibited b.controller extraCard then
                   bonuses := bonuses.push {
                     controller := b.controller
                     printed := extraCard
@@ -932,21 +947,23 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                 updated := updated.push b
           return (updated ++ bonuses, #[], false)
         | .artifactTokensBecome _ newCard fromPred =>
-          let nextBatches := batches.map (fun b =>
+          let nextBatches := batches.filterMap (fun b =>
             let pr := g.tokenBatchProbe b.controller b.printed
             let matchesB :=
               if fromPred == .hasType .artifact then g.isArtifact pr
               else if fromPred == .anyObject then true
               else EvalExpr.evalObjectPred g { controller := b.controller, sourceId := spec.source } (.live pr) fromPred
             if matchesB then
-              let keepAttachPlayer := if newCard.subtypes.contains .aura then b.attachToPlayer else none
-              let keepAttachHost := if newCard.subtypes.contains .aura then b.attachToHost else none
-              { b with
-                printed := newCard
-                attachToPlayer := keepAttachPlayer
-                attachToHost := keepAttachHost
-                cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
-            else b)
+              if g.tokenProhibited b.controller newCard then none
+              else
+                let keepAttachPlayer := if newCard.subtypes.contains .aura then b.attachToPlayer else none
+                let keepAttachHost := if newCard.subtypes.contains .aura then b.attachToHost else none
+                some { b with
+                  printed := newCard
+                  attachToPlayer := keepAttachPlayer
+                  attachToHost := keepAttachHost
+                  cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
+            else some b)
           let extraApplied : Array ReplacementId :=
             match chosen.id.object with
             | some oid => #[{ kind := .declineReplaceTokens, object := some oid, abilityIdx := chosen.id.abilityIdx }]
@@ -963,15 +980,16 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
             if matchesB && b.count > 0 then
               let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
               for rc in repCards do
-                let keepAttachPlayer := if rc.subtypes.contains .aura then b.attachToPlayer else none
-                let keepAttachHost := if rc.subtypes.contains .aura then b.attachToHost else none
-                nextBatches := nextBatches.push {
-                  b with
-                  printed := rc
-                  attachToPlayer := keepAttachPlayer
-                  attachToHost := keepAttachHost
-                  cause := c'
-                }
+                if !g.tokenProhibited b.controller rc then
+                  let keepAttachPlayer := if rc.subtypes.contains .aura then b.attachToPlayer else none
+                  let keepAttachHost := if rc.subtypes.contains .aura then b.attachToHost else none
+                  nextBatches := nextBatches.push {
+                    b with
+                    printed := rc
+                    attachToPlayer := keepAttachPlayer
+                    attachToHost := keepAttachHost
+                    cause := c'
+                  }
             else
               nextBatches := nextBatches.push b
           return (nextBatches, #[], false)
@@ -1072,7 +1090,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
-  else if tokenPrintedProhibited printed then
+  else if g.tokenProhibited controller printed then
     (g.logMsg s!"{printed.name} token can't enter the battlefield and isn't created (CR 111.5 / 304.4 / 307.4)",
      noTokenCreated controller printed)
   else if !applyFoodBonus then

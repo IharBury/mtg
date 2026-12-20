@@ -608,7 +608,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
             g.resolveOmenSpell entry obj
           else if g.isAura obj && !g.isInstantOrSorcery obj then
             g.resolveAuraSpell entry obj
-          else if GameEvent.castWithMutate g.events obj.id then
+          else if GameEvent.castWithMutate g.events obj.id && !g.isInstantOrSorcery obj then
             g.resolveMutateSpell entry obj
           else if g.isPermanentCard obj && !g.isLand obj && !g.isInstantOrSorcery obj then
             let copyMods? := obj.spellCopyEnterMods?

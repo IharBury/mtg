@@ -544,6 +544,20 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
         else
           finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
 
+/-- CR 304.4 / 307.4 / 400.4a / 712.11b: True when moving `o` onto `.battlefield`
+under `dstP` with `mods` is blocked because the entering face is an instant or sorcery
+(and no applicable `.entersBackFaceUp` replacement flips it to a permanent back face).
+Used to avoid opening spurious Aura-host (`enterAsEnchant?`) or attack-target prompts
+for cards that will remain in their previous zone. -/
+def enteringMoveBlockedAsInstantOrSorcery (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) : Bool :=
+  if mods.enterFaceDown then false
+  else if mods.enterTransformed then
+    o.printed.otherFace.any cardFaceIsInstantOrSorcery
+  else
+    cardFaceIsInstantOrSorcery o.printed &&
+      !g.hasEnteringBackFaceUpReplacement o.printed dstP (some o.id)
+
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
     (discardChooser? : Option PlayerId := none)
@@ -681,10 +695,10 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     let dstP := resolveDestPlayer g env o under
     match mods.enterAsEnchant? with
     | some enchantSlot =>
-      if o.printed.isToken || !g.stillInGame dstP ||
-          (!mods.enterTransformed && cardFaceIsInstantOrSorcery o.printed && o.printed.otherFace.isNone) then
+      let blockedInstantSorcery := g.enteringMoveBlockedAsInstantOrSorcery o dstP mods
+      if o.printed.isToken || !g.stillInGame dstP || blockedInstantSorcery then
         let g1 :=
-          if !mods.enterTransformed && cardFaceIsInstantOrSorcery o.printed && o.printed.otherFace.isNone then
+          if blockedInstantSorcery then
             g.logMsg s!"{oName} remains in its current zone (an instant or sorcery can't enter the battlefield; CR 304.4 / 307.4 / 400.4a)"
           else g
         ((g1.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g1, none)
@@ -783,8 +797,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               #[.player opp] ++ permTargets
           | none => #[]
         | none => g.legalEnteringAttackTargets dstP
-      if options.isEmpty ||
-          (!mods.enterTransformed && cardFaceIsInstantOrSorcery o.printed && o.printed.otherFace.isNone) then
+      if options.isEmpty || g.enteringMoveBlockedAsInstantOrSorcery o dstP mods then
         let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
         let (g, _) := g.putOntoBattlefield o.id dstP
           (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)

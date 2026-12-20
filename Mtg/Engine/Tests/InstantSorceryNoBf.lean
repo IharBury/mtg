@@ -27,7 +27,7 @@ and **CR 103.6**:
      its owner's graveyard (never entering the battlefield) per CR 300.2 / 304.4 / 307.4 / 608.2n;
      Kindred Enchantment enters normally (CR 110.4).
    - Non-Room split cards (Instant // Sorcery and Creature // Instant) remain in their previous
-     zone (CR 709.4b); Room split enchantments (*Walk-In Closet // Forgotten Cellar*) enter
+     zone (CR 709.4 / 709.4c); Room split enchantments (*Walk-In Closet // Forgotten Cellar*) enter
      normally (CR 709.5).
    - Adventure, Omen, and Prepare cards with permanent front faces enter normally (CR 715.4 / 721.4).
    - MDFC (*Sink into Stupor // Soporific Springs*): entering front-face-up stays in its previous
@@ -264,7 +264,7 @@ private def countCreatedEvents (g : Game) : Nat :=
 /-! ### 2. Kindred, Multi-Type, Split, Room, Adventure, Omen, Prepare, MDFC, & TDFC -/
 
 #guard
-  -- CR 110.4 / 300.2 / 304.4 / 307.4 / 709.4b / 709.5 / 715.4 / 721.4:
+  -- CR 110.4 / 300.2 / 304.4 / 307.4 / 709.4 / 709.4c / 709.5 / 715.4 / 721.4:
   -- Prohibited cards stay in graveyard; allowed permanent cards enter normally.
   let blocked : Array CardDef := #[
     testKindredInstant,
@@ -312,7 +312,46 @@ private def countCreatedEvents (g : Game) : Nat :=
     !onBattlefield g3 "Test Artifact Sorcery" &&
     (g3.player ⟨0⟩).graveyard.any (fun id => (g3.findObject? id).any (·.printed.name == "Test Artifact Sorcery")) &&
     (g3.player ⟨0⟩).hand.size == 1
-  ciOk && asOk
+  -- Mutate merge (CR 304.4 / 307.4 / 608.2n / 608.3e): a synthetic Creature Instant cast with
+  -- mutate onto a legal non-Human creature (Grizzly Bears) must NOT merge onto the battlefield;
+  -- it goes to its owner's graveyard and leaves Grizzly Bears unmerged.
+  let mutateInstantBeast : CardDef := {
+    name := "Mutate Instant Beast"
+    manaCost := ManaCost.ofGenericAndColor 2 .red
+    types := #[.creature, .instant]
+    subtypes := #[.beast]
+    power := some (.fixed 4)
+    toughness := some (.fixed 4)
+    keywords := #[.mutate (CostSpec.ofMana (ManaCost.ofColor .red))]
+  }
+  let mutateNormalBeast : CardDef := {
+    mutateInstantBeast with
+    name := "Mutate Normal Beast"
+    types := #[.creature]
+  }
+  let gMut0 := withRedMana (addToHand (addPermanent isMain grizzlyBears ⟨0⟩ ⟨0⟩) mutateInstantBeast ⟨0⟩) ⟨0⟩ 2
+  let mutInstCard := handCardNamed gMut0 ⟨0⟩ "Mutate Instant Beast"
+  let mutBear := namedPermanent gMut0 "Grizzly Bears"
+  let gMut1 := mustApply (mustApply (mustApply (mustApply gMut0 ⟨0⟩ (.cast mutInstCard.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent mutBear.id))) ⟨0⟩ .pay
+  let gMutDone := Idle.settle gMut1 40
+  let mutateInstantBlockedOk :=
+    gMutDone.pending == .none &&
+    gMutDone.stack.isEmpty &&
+    (gMutDone.findObject? mutBear.id).any (fun o =>
+      o.isOnBattlefield && gMutDone.name o == "Grizzly Bears" && o.mergedUnder.isEmpty) &&
+    !onBattlefield gMutDone "Mutate Instant Beast" &&
+    (gMutDone.player ⟨0⟩).graveyard.any (fun id => (gMutDone.findObject? id).any (·.printed.name == "Mutate Instant Beast"))
+  -- Positive control: normal Creature with mutate DOES prompt over/under and merge onto Grizzly Bears.
+  let gMutPos0 := withRedMana (addToHand (addPermanent isMain grizzlyBears ⟨0⟩ ⟨0⟩) mutateNormalBeast ⟨0⟩) ⟨0⟩ 2
+  let mutNormCard := handCardNamed gMutPos0 ⟨0⟩ "Mutate Normal Beast"
+  let mutPosBear := namedPermanent gMutPos0 "Grizzly Bears"
+  let gMutPos1 := mustApply (mustApply (mustApply (mustApply gMutPos0 ⟨0⟩ (.cast mutNormCard.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent mutPosBear.id))) ⟨0⟩ .pay
+  let gMutPos2 := passBoth gMutPos1
+  let gMutPosDone := Idle.settle (mustApply gMutPos2 ⟨0⟩ (.chooseMode 0)) 40
+  let mutatePositiveOk :=
+    (gMutPosDone.findObject? mutPosBear.id).any (fun o =>
+      o.isOnBattlefield && gMutPosDone.name o == "Mutate Normal Beast" && o.mergedUnder.size == 1)
+  ciOk && asOk && mutateInstantBlockedOk && mutatePositiveOk
 
 #guard
   -- CR 304.4 / 307.4 / 712.11–12: MDFC (*Sink into Stupor // Soporific Springs*) and TDFC
@@ -429,23 +468,114 @@ private def countCreatedEvents (g : Game) : Nat :=
     (gGy.resolveTokenPrinted? copyGySpec 0 copyGyEnv ⟨0⟩).isNone &&
     (Game.finalizeCopyTokenPrinted grizzlyBears #[.addTypes #[.instant]]).isNone
   -- (b) Direct `createOneToken` and `createToken` (even with Chatterfang on the battlefield!)
-  --     create ZERO instant/sorcery tokens AND ZERO bonus Squirrel tokens.
+  --     create ZERO instant/sorcery tokens AND ZERO bonus Squirrel tokens — including for DFC
+  --     tokens whose front face is an instant or sorcery (Esper Origins TDFC without an
+  --     `.entersBackFaceUp` replacement, and Sink into Stupor MDFC).
   let gChat := addPermanent isMain chatterfangSquirrelGeneral ⟨0⟩ ⟨0⟩
   let createdBefore := countCreatedEvents gChat
   let bfBefore := gChat.battlefield.size
   let (gChat1, tok1) := gChat.createOneToken ⟨0⟩ lightningBolt
   let (gChat2, tok2) := gChat1.createToken ⟨0⟩ testSorcery (count := 2) (applyFoodBonus := true)
   let (gChat3, tok3) := gChat2.createToken ⟨0⟩ testSplitInstantSorcery (count := 1) (applyFoodBonus := true)
+  let (gChat4, tok4) := gChat3.createToken ⟨0⟩ esperOrigins (count := 1) (applyFoodBonus := true)
+  let (gChat5, tok5) := gChat4.createToken ⟨0⟩ sinkIntoStupor (count := 1) (applyFoodBonus := true)
   let directTokensOk :=
-    tok1.id == noSourceSentinelId && tok2.id == noSourceSentinelId && tok3.id == noSourceSentinelId &&
-    gChat3.battlefield.size == bfBefore &&
-    countCreatedEvents gChat3 == createdBefore
-  -- (c) `conjureCards` onto `.battlefield` refuses single-faced instant and sorcery cards.
+    tok1.id == noSourceSentinelId && tok2.id == noSourceSentinelId &&
+    tok3.id == noSourceSentinelId && tok4.id == noSourceSentinelId && tok5.id == noSourceSentinelId &&
+    gChat5.battlefield.size == bfBefore &&
+    countCreatedEvents gChat5 == createdBefore
+  -- (c) CR 111.5 token replacement effects (`.extraTokenWith`, `.replaceTokens`,
+  --     `.replaceTokensWithSet`) whose replacement token is an instant/sorcery (custom or
+  --     `.copyOf` an instant) create ZERO prohibited tokens and NEVER substitute a Treasure,
+  --     Dragon, or Food fallback!
+  let bonusBoltSpec : TokenSpec := .custom { name? := some "Bonus Bolt", types := #[.instant], abilities := #[] }
+  let extraBoltEnch : CardDef := {
+    name := "Extra Bolt Ench"
+    manaCost := ManaCost.ofGeneric 2
+    types := #[.enchantment]
+    staticAbilities := #[
+      .replacement none (.extraTokenWith .you .anyObject bonusBoltSpec 1 false)
+    ]
+  }
+  let gExBolt0 := addPermanent isMain extraBoltEnch ⟨0⟩ ⟨0⟩
+  let (gExBolt1, _) := gExBolt0.createToken ⟨0⟩ Game.bearToken (count := 1) (applyFoodBonus := true)
+  let extraBoltOk :=
+    gExBolt1.battlefield.size == 2 &&
+    onBattlefield gExBolt1 "Bear" &&
+    !onBattlefield gExBolt1 "Treasure" &&
+    !onBattlefield gExBolt1 "Bonus Bolt"
+  let replBoltEnch : CardDef := {
+    name := "Replace Bolt Ench"
+    manaCost := ManaCost.ofGeneric 2
+    types := #[.enchantment]
+    staticAbilities := #[
+      .replacement none (.replaceTokens .you (.hasType .creature) bonusBoltSpec false false)
+    ]
+  }
+  let gRepBolt0 := addPermanent isMain replBoltEnch ⟨0⟩ ⟨0⟩
+  let (gRepBolt1, _) := gRepBolt0.createToken ⟨0⟩ Game.bearToken (count := 1) (applyFoodBonus := true)
+  let replaceBoltOk :=
+    gRepBolt1.battlefield.size == 1 &&
+    !onBattlefield gRepBolt1 "Bear" &&
+    !onBattlefield gRepBolt1 "Dragon" &&
+    !onBattlefield gRepBolt1 "Bonus Bolt"
+  let copyBoltSpec : TokenSpec :=
+    .copyOf (.inZones { zones := #[.graveyard], owner := .any } (.hasType .instant)) #[]
+  let replCopyBoltEnch : CardDef := {
+    name := "Replace Copy Bolt Ench"
+    manaCost := ManaCost.ofGeneric 2
+    types := #[.enchantment]
+    staticAbilities := #[
+      .replacement none (.replaceTokens .you (.hasType .creature) copyBoltSpec false false)
+    ]
+  }
+  let gRepCopy0 := addPermanent isMain replCopyBoltEnch ⟨0⟩ ⟨0⟩
+  let (gRepCopy0, _) := gRepCopy0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (gRepCopy1, _) := gRepCopy0.createToken ⟨0⟩ Game.bearToken (count := 1) (applyFoodBonus := true)
+  let replaceCopyBoltOk :=
+    gRepCopy1.battlefield.size == 1 &&
+    !onBattlefield gRepCopy1 "Bear" &&
+    !onBattlefield gRepCopy1 "Dragon" &&
+    !onBattlefield gRepCopy1 "Lightning Bolt"
+  let replSetMixedEnch : CardDef := {
+    name := "Replace Set Mixed Ench"
+    manaCost := ManaCost.ofGeneric 2
+    types := #[.enchantment]
+    staticAbilities := #[
+      .replacement none (.replaceTokensWithSet .you (.hasType .creature) #[.predefined .clue, bonusBoltSpec])
+    ]
+  }
+  let gSetMix0 := addPermanent isMain replSetMixedEnch ⟨0⟩ ⟨0⟩
+  let (gSetMix1, _) := gSetMix0.createToken ⟨0⟩ Game.bearToken (count := 1) (applyFoodBonus := true)
+  let replaceSetMixedOk :=
+    gSetMix1.battlefield.size == 2 &&
+    onBattlefield gSetMix1 "Clue" &&
+    !onBattlefield gSetMix1 "Food" &&
+    !onBattlefield gSetMix1 "Bear" &&
+    !onBattlefield gSetMix1 "Bonus Bolt"
+  let replSetOnlyBoltEnch : CardDef := {
+    name := "Replace Set Bolt Ench"
+    manaCost := ManaCost.ofGeneric 2
+    types := #[.enchantment]
+    staticAbilities := #[
+      .replacement none (.replaceTokensWithSet .you (.hasType .creature) #[bonusBoltSpec])
+    ]
+  }
+  let gSetBolt0 := addPermanent isMain replSetOnlyBoltEnch ⟨0⟩ ⟨0⟩
+  let (gSetBolt1, _) := gSetBolt0.createToken ⟨0⟩ Game.bearToken (count := 1) (applyFoodBonus := true)
+  let replaceSetOnlyBoltOk :=
+    gSetBolt1.battlefield.size == 1 &&
+    !onBattlefield gSetBolt1 "Food" &&
+    !onBattlefield gSetBolt1 "Bear" &&
+    !onBattlefield gSetBolt1 "Bonus Bolt"
+  let replacementTokensOk :=
+    extraBoltOk && replaceBoltOk && replaceCopyBoltOk && replaceSetMixedOk && replaceSetOnlyBoltOk
+  -- (d) `conjureCards` onto `.battlefield` refuses single-faced instant and sorcery cards.
   let (gConj, conjIds) := isMain.conjureCards ⟨0⟩ #[lightningBolt, testSorcery] .battlefield
   let conjureOk :=
     conjIds.isEmpty &&
     !gConj.battlefield.any (fun o => o.printed.name == "Lightning Bolt" || o.printed.name == "Test Divination")
-  resolvedNoneOk && directTokensOk && conjureOk
+  resolvedNoneOk && directTokensOk && replacementTokensOk && conjureOk
 
 /-! ### 5. Stack Non-Resolve, ETB Suppression, `StepOutcome`, Opening Hand, CR 110.4c, & Replay -/
 
@@ -553,6 +683,28 @@ private def countCreatedEvents (g : Game) : Nat :=
     (gEnch1.findObject? gyBoltEnch.id).any (·.zone == .graveyard ⟨0⟩) &&
     !onBattlefield gEnch1 "Lightning Bolt" &&
     (gEnch1.player ⟨0⟩).hand.isEmpty
+  -- MDFC (*Sink into Stupor*) and TDFC (*Esper Origins*) with two Forests on the battlefield:
+  -- `enterAsEnchant?` must also skip host prompts and leave them in graveyard!
+  let gEnchM0 := addPermanent (addPermanent (withRedMana (addToHand isMain reanimateAsEnchant ⟨0⟩) ⟨0⟩ 2) forest ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩
+  let (gEnchM0, gySinkEnch) := gEnchM0.allocObject sinkIntoStupor ⟨0⟩ (.graveyard ⟨0⟩) none
+  let enchSpellM := handCardNamed gEnchM0 ⟨0⟩ "Reanimate Enchant Test"
+  let gEnchM1 := Idle.settle (mustApply (proposeTargeted gEnchM0 ⟨0⟩ enchSpellM.id (.card gySinkEnch.id)) ⟨0⟩ .pay) 40
+  let enterAsEnchantMdfcOk :=
+    gEnchM1.stack.isEmpty &&
+    gEnchM1.pending == .none &&
+    (gEnchM1.findObject? gySinkEnch.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gEnchM1 "Sink into Stupor" &&
+    (gEnchM1.player ⟨0⟩).hand.isEmpty
+  let gEnchT0 := addPermanent (addPermanent (withRedMana (addToHand isMain reanimateAsEnchant ⟨0⟩) ⟨0⟩ 2) forest ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩
+  let (gEnchT0, gyEspEnch) := gEnchT0.allocObject esperOrigins ⟨0⟩ (.graveyard ⟨0⟩) none
+  let enchSpellT := handCardNamed gEnchT0 ⟨0⟩ "Reanimate Enchant Test"
+  let gEnchT1 := Idle.settle (mustApply (proposeTargeted gEnchT0 ⟨0⟩ enchSpellT.id (.card gyEspEnch.id)) ⟨0⟩ .pay) 40
+  let enterAsEnchantTdfcOk :=
+    gEnchT1.stack.isEmpty &&
+    gEnchT1.pending == .none &&
+    (gEnchT1.findObject? gyEspEnch.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gEnchT1 "Esper Origins" &&
+    (gEnchT1.player ⟨0⟩).hand.isEmpty
   let reanimateAttacking : CardDef := {
     name := "Reanimate Attacking Test"
     manaCost := ManaCost.ofGeneric 1
@@ -576,6 +728,19 @@ private def countCreatedEvents (g : Game) : Nat :=
     (gAtk1.player ⟨0⟩).graveyard.any (fun id => (gAtk1.findObject? id).any (·.printed.name == "Reanimate Attacking Test")) &&
     (gAtk1.findObject? gySorcAtk.id).any (·.zone == .graveyard ⟨0⟩) &&
     !onBattlefield gAtk1 "Test Divination"
+  -- MDFC (*Sink into Stupor*) entering attacking during combat with opponent planeswalker:
+  -- skips attack-target prompt and stays in graveyard!
+  let gAtkM0 := skipTo isMain .declareAttackers 40
+  let gAtkM0 := addPermanent (withRedMana (addToHand gAtkM0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
+    { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 } ⟨1⟩ ⟨1⟩
+  let (gAtkM0, gySinkAtk) := gAtkM0.allocObject sinkIntoStupor ⟨0⟩ (.graveyard ⟨0⟩) none
+  let atkSpellM := handCardNamed gAtkM0 ⟨0⟩ "Reanimate Attacking Test"
+  let gAtkM1 := Idle.settle (mustApply (proposeTargeted gAtkM0 ⟨0⟩ atkSpellM.id (.card gySinkAtk.id)) ⟨0⟩ .pay) 40
+  let enterAttackingMdfcOk :=
+    gAtkM1.stack.isEmpty &&
+    gAtkM1.pending == .none &&
+    (gAtkM1.findObject? gySinkAtk.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gAtkM1 "Sink into Stupor"
   -- (g) CR 701.27e / 701.28e: Transforming a permanent whose back face is an instant or a
   --     non-Room split card with an instant half leaves it untransformed on the battlefield.
   let creatureSplitInstantDfc : CardDef := {
@@ -625,7 +790,8 @@ private def countCreatedEvents (g : Game) : Nat :=
     Game.replayEvents gRev1.events == gRev1 &&
     Game.replayEvents gOpen2.events == gOpen2
   stackStayOk && etbSuppressedOk && interpOutcomeOk && interpPositiveOk && openingHandOk &&
-    typelessOk && enterAsEnchantOk && enterAttackingOk && transformBlockedOk &&
+    typelessOk && enterAsEnchantOk && enterAsEnchantMdfcOk && enterAsEnchantTdfcOk &&
+    enterAttackingOk && enterAttackingMdfcOk && transformBlockedOk &&
     revealSplitOk && replayOk
 
 end Mtg.Engine.Tests.InstantSorceryNoBf
