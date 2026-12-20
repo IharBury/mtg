@@ -1389,7 +1389,7 @@ def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred
             let msg := g.formatWinMessage winners (fun q hq => by
               simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
               exact hq.2)
-            let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+            let g := g.revealFaceDownAtGameEnd
             (g.record (GameEvent.gameEnded g.turnNumber (.won controller) (cause := some cause))).logMsg msg
           else g
         else g

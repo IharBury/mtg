@@ -310,7 +310,7 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
           let msg := g.formatWinMessage winners (fun q hq => by
             simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
             exact hq.2)
-          let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+          let g := g.revealFaceDownAtGameEnd
           (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := cause'))).logMsg msg
       | .skipEmptyLibraryDraw _ =>
         g.logMsg s!"{g.playerName p} skips drawing a card from an empty library"

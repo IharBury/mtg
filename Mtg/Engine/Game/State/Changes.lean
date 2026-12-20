@@ -55,6 +55,8 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
   | .bestowed v => { o with status := { o.status with bestowed := v } }
   | .faceDown v => { o with status := { o.status with faceDown := v } }
+  | .clearFaceDownStatus =>
+    { o with status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } }
   | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
   | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
   | .blocking attackers => { o with status := { o.status with blocking := attackers } }

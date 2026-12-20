@@ -2958,17 +2958,25 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
                 owner := spell.owner
                 isToken := spellIsToken
                 isCommander := spell.isCommander
+                faceDown := spell.status.faceDown
               }
               let tgtTopComp : MergedComponent := {
                 card := tgt.printed
                 owner := tgt.owner
                 isToken := tgt.printed.isToken
                 isCommander := tgt.isCommander
+                faceDown := tgt.status.faceDown
               }
               let g :=
                 if onTop then
                   let g := g.changeObject targetId (.printed spellPrinted)
-                  g.changeObject targetId (.mergedUnder (#[tgtTopComp] ++ tgt.mergedUnder))
+                  let g := g.changeObject targetId (.mergedUnder (#[tgtTopComp] ++ tgt.mergedUnder))
+                  -- CR 731.2e: A merged permanent's face-up/face-down status is determined
+                  -- by its topmost component, and becoming face up via merge does not count
+                  -- as turning face up (so "turned face up" abilities do not trigger).
+                  if tgt.status.faceDown && !spell.status.faceDown then
+                    g.changeObject targetId .clearFaceDownStatus
+                  else g
                 else
                   g.changeObject targetId (.mergedUnder (tgt.mergedUnder.push spellComp))
               -- CR 400.7a: carry over characteristic/ability grants placed on a resolving

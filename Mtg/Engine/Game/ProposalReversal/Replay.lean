@@ -552,7 +552,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .revealed p cardIds =>
     let mappedIds := cardIds.map ro
     let validIds :=
-      if fromAction then mappedIds.filter (fun cid => (gCur.findObject? cid).isSome)
+      if fromAction || cause == .gameRule .faceDownReveal ||
+          cause == .gameRule .playerLeftGame || cause == .gameRule .gameEnded then
+        mappedIds.filter (fun cid => (gCur.findObject? cid).isSome)
       else mappedIds.filter (replayInLibraryObjs gCur.objects ·)
     if validIds.isEmpty then st
     else

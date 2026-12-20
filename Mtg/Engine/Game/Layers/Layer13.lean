@@ -199,17 +199,21 @@ def activeLayer1CopyChain (g : Game) (o : GameObject)
     (ignoreDurationFor : Array EffectId := #[]) : Array (EffectId × CardDef) :=
   (g.evalLayer1CopyChain o ignoreDurationFor).map fun (eid, card, _) => (eid, card)
 
-/-- CR 731.2a: Merge all abilities from `under` (cards mutated beneath the top component)
-onto `top` in Layer 1a copiable values (keywords, activated, triggered, static abilities). -/
+/-- CR 731.2a / 731.2e: Merge all abilities from face-up components in `under`
+(cards mutated beneath the top component) onto `top` in Layer 1a copiable values
+(keywords, activated, triggered, static abilities). Face-down components have no
+printed abilities (CR 708.2a). -/
 private def mergeUnderAbilities (top : CardDef) (under : Array MergedComponent) : CardDef :=
   if under.isEmpty then top
   else
     under.foldl (fun acc u =>
-      { acc with
-        keywords := acc.keywords ++ u.card.keywords
-        activatedAbilities := acc.activatedAbilities ++ u.card.activatedAbilities
-        triggeredAbilities := acc.triggeredAbilities ++ u.card.triggeredAbilities
-        staticAbilities := acc.staticAbilities ++ u.card.staticAbilities }) top
+      if u.faceDown then acc
+      else
+        { acc with
+          keywords := acc.keywords ++ u.card.keywords
+          activatedAbilities := acc.activatedAbilities ++ u.card.activatedAbilities
+          triggeredAbilities := acc.triggeredAbilities ++ u.card.triggeredAbilities
+          staticAbilities := acc.staticAbilities ++ u.card.staticAbilities }) top
 
 /-- Layer 1a copiable values of `o` before Layer 1b face-down masking, paired with
 the CR 613.7a base ability timestamp (`max(objectEntryTimestamp,

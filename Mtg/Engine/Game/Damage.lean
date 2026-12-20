@@ -2087,7 +2087,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
                 if reflectedFrom.contains refKey then
                   -- CR 104.4b: infinite mandatory damage-reflection loop (e.g. two Comeuppances)
                   -- with no way to stop ends the game in a draw.
-                  let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+                  let g := g.revealFaceDownAtGameEnd
                   (g.record (GameEvent.gameEnded g.turnNumber .draw (cause := some backCause))).logMsg
                     "The game is a draw (CR 104.4b)"
                 else
