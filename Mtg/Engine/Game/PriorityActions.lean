@@ -138,7 +138,7 @@ def additionalCostChoosesGeneric (g : Game) (p : PlayerId) (prop : ProposedSpell
       | none, some amtExpr =>
         let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
         let n := (EvalExpr.evalValue g env amtExpr).toNat
-        n > 0 && (gSneak.blightCandidates p (some prop.spellId)).isEmpty
+        n > 0 && (gSneak.blightCandidates p (some prop.spellId) n).isEmpty
       | none, none =>
         if hasDiscard then (gSneak.discardableHandIds p).isEmpty
         else !hasSacChoice
@@ -255,7 +255,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
         let gSneak := g.probeAfterUnpaidSneak prop
         let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
         let n := (EvalExpr.evalValue g env amtExpr).toNat
-        if n > 0 && (gSneak.blightCandidates p (some prop.spellId)).isEmpty then
+        if n > 0 && (gSneak.blightCandidates p (some prop.spellId) n).isEmpty then
           throw s!"{g.name spell} requires blighting {n} (no creature can receive -1/-1 counters)"
         let g := g.changeProposals #[
           .additionalGeneric 0,

@@ -538,6 +538,8 @@ inductive StaticGameRule where
   | planeswalkersSurviveZeroLoyalty (scope : ObjectFilter)
   /-- Matching permanents can't have counters of `counterKind?` (`none` = any) put on them (CR 122.1). -/
   | cantHaveCountersPutOn (scope : ObjectFilter) (counterKind? : Option CounterKind)
+  /-- Matching permanents can't have more than `limit` counters of `kind` on them (CR 122.4 / 704.5r, e.g. Rasputin Dreamweaver). -/
+  | maxCounters (subject : StaticSubject := .self) (kind : CounterKind) (limit : Nat)
   /-- Counters of `counterKind?` (`none` = any) can't be removed from matching permanents (CR 122.1, e.g. Fear of Sleep Paralysis). -/
   | cantRemoveCounters (scope : ObjectFilter) (counterKind? : Option CounterKind)
   /-- The legend rule doesn't apply to permanents controlled by `who` (optionally limited

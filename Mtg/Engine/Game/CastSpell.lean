@@ -786,7 +786,7 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       prop.kind == .spell &&
         (g.baseCard obj).additionalCosts.any fun ac =>
           !ac.optional && ac.cost.items.any fun | .blight .chosenX => true | _ => false
-    if hasBlightX && x > 0 && (g.blightCandidates p (some prop.spellId)).isEmpty then
+    if hasBlightX && x > 0 && (g.blightCandidates p (some prop.spellId) x).isEmpty then
       throw "You control no creature to blight (CR 701.68b)"
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (x := some x))
     if prop.loyaltyX then

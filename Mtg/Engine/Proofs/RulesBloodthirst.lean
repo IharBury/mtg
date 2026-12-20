@@ -1067,6 +1067,7 @@ theorem replaceCountersPutChoice_bloodthirst_clean (g : Game) (target : GameObje
     (originStackId? : Option ObjectId)
     (hn : n > 0)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
+    (hnoLim : g.maxCountersLimit target .plusOnePlusOne entering = none)
     (hnoBf : g.battlefield = #[])
     (hnoEff : g.activeEffects = #[]) :
     g.replaceCountersPutChoice target .plusOnePlusOne n
@@ -1077,7 +1078,10 @@ theorem replaceCountersPutChoice_bloodthirst_clean (g : Game) (target : GameObje
   unfold Game.replaceCountersPutChoice
   have hne0 : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hn)
   have hnotLoy : (CounterKind.plusOnePlusOne == CounterKind.loyalty) = false := rfl
-  simp only [hne0, hcan, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have hhr : g.maxCountersHeadroom target .plusOnePlusOne entering = none := by
+    simp [Game.maxCountersHeadroom, hnoLim]
+  have hnone0 : ((none : Option Nat) == some 0) = false := rfl
+  simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self]
   rw [runReplacementLoopPure_empty_bt g (n, cause) _ _ applied order 31]
   cases entering with
   | none =>
@@ -1101,6 +1105,7 @@ theorem replaceCountersPutChoice_bloodthirst_single_active_modifier (g : Game)
     (preBattlefield : Option (Array GameObject)) (originStackId? : Option ObjectId)
     (hn : n > 0) (hposRes : n * mult + add > 0)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
+    (hnoLim : g.maxCountersLimit target .plusOnePlusOne entering = none)
     (hnoBf : g.battlefield = #[])
     (hdur : g.durationActive dur = true)
     (hnotApp : applied.contains spec.id = false)
@@ -1126,7 +1131,10 @@ theorem replaceCountersPutChoice_bloodthirst_single_active_modifier (g : Game)
   have hneRes : (n * mult + add == 0) = false := beq_false_of_ne (Nat.ne_of_gt hposRes)
   have hbt : (g.controllerOf target).orElse (fun _ => g.controllerOf target) = g.controllerOf target := by
     cases g.controllerOf target <;> rfl
-  simp only [hne0, hcan, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hbt]
+  have hhr : g.maxCountersHeadroom target .plusOnePlusOne entering = none := by
+    simp [Game.maxCountersHeadroom, hnoLim]
+  have hnone0 : ((none : Option Nat) == some 0) = false := rfl
+  simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self, hbt]
   let affected := (g.controllerOf target).getD target.owner
   let spec' : ReplacementSpec := { spec with affectedPlayer := affected }
   let cand : ReplacementCandidate := (ReplacementOrPrevention.replacement spec').toCandidate

@@ -245,7 +245,7 @@ namespace Game
           let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
           match sourceId.bind g.findObject? with
           | some o =>
-            if o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o ck) then
+            if o.isOnBattlefield && (n == 0 || !g.cantPutCountersOn o ck n) then
               if n > 0 then
                 let forObj :=
                   if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
@@ -1179,8 +1179,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"
     let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
     if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
-        !g.cantHaveCountersPutOn perm .minusOneMinusOne) then
-      throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b)"
+        !g.cantPutCountersOn perm .minusOneMinusOne amount) then
+      throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b / 122.4)"
     let cause := EventCause.costPayment .blight p (some spellId)
     let g := g.changes #[.pending .none, .proposal (.needsBlight 0)]
     let g := g.record (GameEvent.announced g.turnNumber spellId
@@ -1402,8 +1402,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"
     let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
     if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
-        !g.cantHaveCountersPutOn perm .minusOneMinusOne) then
-      throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b)"
+        !g.cantPutCountersOn perm .minusOneMinusOne 1) then
+      throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b / 122.4)"
     let blighted' := blighted.push cid
     let g := g.putCountersDeferredLog cid .minusOneMinusOne amount (some p)
       (.playerPutsOn p) (cause := some cause)
@@ -1831,7 +1831,7 @@ theorem answerChooseBool_interp_putCountersSelf_accept_zero (g : Game) (p : Play
 
 /-- CR 118.12 / CR 614.16 / CR 702.123a: Accepting a `.chooseBool` prompt for a positive
 self-counter-placement cost (`n > 0`, e.g. `Fabricate N`) with `sourceId` pointing to a phased-in
-battlefield object `o` that can receive `ck` counters (`!g.cantHaveCountersPutOn o ck`) and
+battlefield object `o` that can receive `n` counters of kind `ck` (`!g.cantPutCountersOn o ck n`) and
 `guard.optionalOnceSource? = none` invokes `putCountersDeferredLog o.id ck n (some p) (.playerPutsOn p)`
 with `cause := some (.costPayment .putCounters p forObj)` (CR 614.16 cost-payment cause) and
 delivers `(true, 1)` to the interpreter. -/
@@ -1842,7 +1842,7 @@ theorem answerChooseBool_interp_putCountersSelf_accept_pos (g : Game) (p : Playe
     (honce : guard.optionalOnceSource? = none)
     (hsrc : sourceId.bind g.findObject? = some o)
     (hbf : o.isOnBattlefield = true)
-    (hnotCant : g.cantHaveCountersPutOn o ck = false)
+    (hnotCant : g.cantPutCountersOn o ck n = false)
     (hcan : g.canPayResolutionNonManaCost p
       (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) sourceId guard 1 = true) :
     let cost := CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)

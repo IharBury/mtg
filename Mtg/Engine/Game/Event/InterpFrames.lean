@@ -211,6 +211,7 @@ deriving Inhabited, BEq
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/
 inductive SbaSweepStage where
   | counterAnnihilation (startIdx : Nat)
+  | counterLimit (startIdx : Nat)
   | dyingCreatures
   | planeswalkersAndLegend
   | tokensOutside

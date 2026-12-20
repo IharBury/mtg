@@ -1670,7 +1670,7 @@ theorem canPayResolutionNonManaCost_fabricate_eq (g : Game) (p : PlayerId) (n : 
     (sourceId : Option ObjectId) (guard : BoolChoiceGuard) :
     g.canPayResolutionNonManaCost p (KeywordAbility.fabricateCounterCost n) sourceId guard 1 =
       (sourceId.bind g.findObject?).any fun o =>
-        o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o .plusOnePlusOne) := by
+        o.isOnBattlefield && (n == 0 || !g.cantPutCountersOn o .plusOnePlusOne n) := by
   unfold canPayResolutionNonManaCost
   rw [splitResolutionNonManaCost_fabricateCounterCost]
   dsimp only [KeywordAbility.fabricateCounterCost, CostSpec.ofItem, Id.run]
@@ -1681,21 +1681,21 @@ theorem canPayResolutionNonManaCost_fabricate_eq (g : Game) (p : PlayerId) (n : 
   have hmul : (Int.ofNat n).toNat * 1 = n := Nat.mul_one n
   rw [hmul]
   cases h : (sourceId.bind g.findObject?).any fun o =>
-      o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o .plusOnePlusOne) with
+      o.isOnBattlefield && (n == 0 || !g.cantPutCountersOn o .plusOnePlusOne n) with
   | false => rfl
   | true =>
     simp; rfl
 
-/-- CR 702.123a / CR 101.2 / CR 118.12 / CR 122.6 / CR 400.7 / CR 614.17b / CR 702.26b: Exact iff
-characterization of when Fabricate's CR 118.12 counter-placement cost is payable during resolution:
-iff `sourceId.bind g.findObject?` resolves to a phased-in battlefield permanent `o` and either
-`n = 0` or `g.cantHaveCountersPutOn o .plusOnePlusOne = false`. -/
+/-- CR 702.123a / CR 101.2 / CR 118.12 / CR 122.4 / CR 122.6 / CR 400.7 / CR 614.17b / CR 702.26b:
+Exact iff characterization of when Fabricate's CR 118.12 counter-placement cost is payable during
+resolution: iff `sourceId.bind g.findObject?` resolves to a phased-in battlefield permanent `o` and
+either `n = 0` or `g.cantPutCountersOn o .plusOnePlusOne n = false`. -/
 theorem canPayResolutionNonManaCost_fabricate_iff (g : Game) (p : PlayerId) (n : Nat)
     (sourceId : Option ObjectId) (guard : BoolChoiceGuard) :
     g.canPayResolutionNonManaCost p (KeywordAbility.fabricateCounterCost n) sourceId guard 1 = true ↔
       ∃ o, sourceId.bind g.findObject? = some o ∧
         o.isOnBattlefield = true ∧
-        (n = 0 ∨ g.cantHaveCountersPutOn o .plusOnePlusOne = false) := by
+        (n = 0 ∨ g.cantPutCountersOn o .plusOnePlusOne n = false) := by
   rw [canPayResolutionNonManaCost_fabricate_eq]
   cases hsrc : sourceId.bind g.findObject? with
   | none =>
@@ -1756,7 +1756,10 @@ theorem canPayResolutionNonManaCost_fabricate_cantHave_pos_false (g : Game) (p :
       false := by
   rw [canPayResolutionNonManaCost_fabricate_eq, hsrc]
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  simp [hne, hcant]
+  have hcp : g.cantPutCountersOn o .plusOnePlusOne n = true := by
+    unfold Game.cantPutCountersOn
+    simp [hpos, hcant]
+  simp [hne, hcp]
 
 /-- CR 122.6 / CR 702.123a: For `Fabricate 0` (`n = 0`), a phased-in battlefield permanent
 satisfies `canPayResolutionNonManaCost = true` even when `cantHaveCountersPutOn` is `true`
@@ -1924,7 +1927,7 @@ theorem answerChooseBool_fabricate_accept_pos (g : Game) (p : PlayerId)
     (honce : guard.optionalOnceSource? = none)
     (hsrc : sourceId.bind g.findObject? = some o)
     (hbf : o.isOnBattlefield = true)
-    (hnotCant : g.cantHaveCountersPutOn o .plusOnePlusOne = false) :
+    (hnotCant : g.cantPutCountersOn o .plusOnePlusOne n = false) :
     let forObj :=
       if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
       else g.resolvingAbility <|> g.resolvingSpell
@@ -2269,6 +2272,7 @@ theorem replaceCountersPutChoice_fabricate_clean (g : Game) (target : GameObject
     (order : Array ReplacementId)
     (hn : n > 0)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
+    (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
     (hnoEff : g.activeEffects = #[]) :
     g.replaceCountersPutChoice target .plusOnePlusOne n
@@ -2276,7 +2280,10 @@ theorem replaceCountersPutChoice_fabricate_clean (g : Game) (target : GameObject
       (order := order) = (n, applied, cause, none, order) := by
   unfold Game.replaceCountersPutChoice
   have hne0 : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hn)
-  simp only [hne0, hcan, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have hhr : g.maxCountersHeadroom target .plusOnePlusOne none = none := by
+    simp [Game.maxCountersHeadroom, hnoLim]
+  have hnone0 : ((none : Option Nat) == some 0) = false := rfl
+  simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self]
   rw [runReplacementLoopPure_empty_fab g (n, cause) _ _ applied order 31]
   simp [hne0, hnoBf, hnoEff]
 
@@ -2291,6 +2298,7 @@ theorem replaceCountersPutChoice_fabricate_cost_effectOnly_skipped (g : Game)
     (applied : Array ReplacementId) (order : Array ReplacementId)
     (hn : n > 0)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
+    (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
     (hdur : g.durationActive dur = true)
     (hspecKind : spec.kind =
@@ -2303,7 +2311,10 @@ theorem replaceCountersPutChoice_fabricate_cost_effectOnly_skipped (g : Game)
   intro cause
   unfold Game.replaceCountersPutChoice
   have hne0 : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hn)
-  simp only [hne0, hcan, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have hhr : g.maxCountersHeadroom target .plusOnePlusOne none = none := by
+    simp [Game.maxCountersHeadroom, hnoLim]
+  have hnone0 : ((none : Option Nat) == some 0) = false := rfl
+  simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self]
   rw [runReplacementLoopPure_empty_fab g (n, cause) _ _ applied order 31]
   simp [cause, hne0, hnoBf, heffs, hdur, hspecKind]
 
@@ -2318,6 +2329,7 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_applies (g : Game)
     (applied : Array ReplacementId)
     (hn : n > 0) (hposRes : n * mult + add > 0)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
+    (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
     (hdur : g.durationActive dur = true)
     (hnotApp : applied.contains spec.id = false)
@@ -2343,7 +2355,10 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_applies (g : Game)
   have hne0 : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hn)
   have hneRes : (n * mult + add == 0) = false := beq_false_of_ne (Nat.ne_of_gt hposRes)
   have hwho : (some p : Option PlayerId).orElse (fun _ => g.counterPutter (g.controllerOf target)) = some p := rfl
-  simp only [hne0, hcan, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hwho]
+  have hhr : g.maxCountersHeadroom target .plusOnePlusOne none = none := by
+    simp [Game.maxCountersHeadroom, hnoLim]
+  have hnone0 : ((none : Option Nat) == some 0) = false := rfl
+  simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self, hwho]
   let affected := ((g.controllerOf target).orElse (fun _ => some p)).getD target.owner
   let spec' : ReplacementSpec := { spec with affectedPlayer := affected }
   let cand : ReplacementCandidate := (ReplacementOrPrevention.replacement spec').toCandidate
@@ -2380,6 +2395,7 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_then_effectOnly (g
     (hpos1 : n * mult1 + add1 > 0)
     (hpos2 : (n * mult1 + add1) * mult2 + add2 > 0)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
+    (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
     (hdur1 : g.durationActive dur1 = true)
     (hdur2 : g.durationActive dur2 = true)
@@ -2416,7 +2432,10 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_then_effectOnly (g
   have hne1 : (n * mult1 + add1 == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos1)
   have hne2 : ((n * mult1 + add1) * mult2 + add2 == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos2)
   have hwho : (some p : Option PlayerId).orElse (fun _ => g.counterPutter (g.controllerOf target)) = some p := rfl
-  simp only [hne0, hcan, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hwho]
+  have hhr : g.maxCountersHeadroom target .plusOnePlusOne none = none := by
+    simp [Game.maxCountersHeadroom, hnoLim]
+  have hnone0 : ((none : Option Nat) == some 0) = false := rfl
+  simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self, hwho]
   let affected := ((g.controllerOf target).orElse (fun _ => some p)).getD target.owner
   let spec1' : ReplacementSpec := { spec1 with affectedPlayer := affected }
   let spec2' : ReplacementSpec := { spec2 with affectedPlayer := affected }

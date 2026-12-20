@@ -723,7 +723,7 @@ def stepBlightPlayers (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
       if g.stillInGame p then
         let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
         let cands := ((g.permanentsOf p).filter fun o =>
-          g.isCreature o && !g.cantHaveCountersPutOn o .minusOneMinusOne).map (·.id)
+          g.isCreature o && !g.cantPutCountersOn o .minusOneMinusOne 1).map (·.id)
         if !cands.isEmpty then
           if h1 : cands.size = 1 then
             let cid := cands[0]'(by omega)

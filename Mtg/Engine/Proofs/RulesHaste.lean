@@ -372,6 +372,7 @@ theorem validateActivation_not_ok_of_tapUntap_not_ok (g : Game) (p : PlayerId)
         dsimp only
         apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
         apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
+        apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
         exact hstep _
     · exact hstep _
   · exact hstep _

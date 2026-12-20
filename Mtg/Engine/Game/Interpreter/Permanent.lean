@@ -514,6 +514,18 @@ private def interpKeywordCounterSpecs : Array ((Game → GameObject → Bool) ×
   (Game.hasVigilance, .vigilance)
 ]
 
+/-- Counter bag movable from `src` onto `cur` under CR 122.5 / 122.4 / 101.2,
+excluding counters blocked from removal or placement and capping by `maxCountersHeadroom`. -/
+def movableCounterBag (g : Game) (src cur : GameObject) (kind? : Option CounterKind) : CounterBag :=
+  src.status.toCounterBag.filterMap fun (k, cnt) =>
+    if cnt > 0 && kind?.all (· == k) && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k then
+      let take :=
+        match g.maxCountersHeadroom cur k with
+        | some room => min cnt room
+        | none => cnt
+      if take > 0 then some (k, take) else none
+    else none
+
 def putMovedCountersStep (g : Game) (ctx : InterpCtx) (targetId : ObjectId)
     (bag : Array (CounterKind × Nat)) (cause : EventCause) : Game := Id.run do
   let mut g := g
@@ -682,8 +694,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
           | .moveAll fromExpr kind? =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
               if src.id != cur.id && src.isOnBattlefield && src.status.hasCounters then
-                let bag := src.status.toCounterBag.filter fun (k, cnt) =>
-                  cnt > 0 && kind?.all (· == k) && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k
+                let bag := movableCounterBag g src cur kind?
                 if !bag.isEmpty then
                   g := g.recordRemoveCountersMulti src.id bag (cause := some cause)
                   if g.sbaPaused then
@@ -694,7 +705,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
           | .moveOne fromExpr kind =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
               if src.id != cur.id && src.isOnBattlefield && src.status.counters.count kind > 0 &&
-                  !g.cantRemoveCounterFrom src kind && !g.cantHaveCountersPutOn cur kind then
+                  !g.cantRemoveCounterFrom src kind && !g.cantPutCountersOn cur kind 1 then
                 g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
                 let bag := #[(kind, 1)]
                 if g.sbaPaused then
@@ -710,7 +721,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               if src.id != cur.id && src.isOnBattlefield && cur.isOnBattlefield && src.status.hasCounters then
                 let movableKinds : Array CounterKind :=
                   src.status.toCounterBag.filterMap fun (k, cnt) =>
-                    if cnt > 0 && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k then some k else none
+                    if cnt > 0 && !g.cantRemoveCounterFrom src k && !g.cantPutCountersOn cur k 1 then some k else none
                 if h1 : movableKinds.size = 1 then
                   let k := movableKinds[0]'(by omega)
                   g := g.recordRemoveCounters src.id k 1 (byPlayer := some ctx.controller) (cause := some cause)
@@ -731,7 +742,11 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               if let some src := (resolveLiveObjects g env fromExpr)[0]? then
                 let avail :=
                   if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn cur kind then 0
-                  else src.status.counters.count kind
+                  else
+                    let base := src.status.counters.count kind
+                    match g.maxCountersHeadroom cur kind with
+                    | some room => min base room
+                    | none => base
                 let n := min req avail
                 if src.id != cur.id && src.isOnBattlefield && n > 0 then
                   g := g.recordRemoveCounters src.id kind n (cause := some cause)
@@ -753,12 +768,15 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                 | some kind =>
                   let avail :=
                     if g.cantRemoveCounterFrom s kind || g.cantHaveCountersPutOn cur kind then 0
-                    else s.status.counterCount kind
+                    else
+                      let base := s.status.counterCount kind
+                      match g.maxCountersHeadroom cur kind with
+                      | some room => min base room
+                      | none => base
                   if avail > 0 then some (s, kind, avail, #[], restSrcIds)
                   else pickFirstSrc (i + 1)
                 | none =>
-                  let bag := s.status.toCounterBag.filter fun (k, cnt) =>
-                    cnt > 0 && !g.cantRemoveCounterFrom s k && !g.cantHaveCountersPutOn cur k
+                  let bag := movableCounterBag g s cur none
                   match bag[0]? with
                   | some (k0, avail0) =>
                     let restKinds := (bag.extract 1 bag.size).map Prod.fst
@@ -1985,7 +2003,7 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
       | some cur =>
         let ctrl := (g.controllerOf cur).getD ctx.controller
         if !g.stillInGame ctrl then (g, #[])
-        else if !g.cantHaveCountersPutOn cur .plusOnePlusOne then
+        else if !g.cantPutCountersOn cur .plusOnePlusOne 1 then
           (g.beginResolutionChoice ctrl
             (.chooseOption (.endure cur.id ctrl n cause))
             s!"{g.playerName ctrl} chooses whether {g.name cur} endures {n} with +1/+1 counters or a Spirit token",
@@ -2203,8 +2221,7 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     match live[0]?, (resolveLiveObjects g env fromExpr)[0]? with
     | some cur, some src =>
       if src.id != cur.id && src.isOnBattlefield && src.status.hasCounters then
-        let bag := src.status.toCounterBag.filter fun (k, cnt) =>
-          cnt > 0 && kind?.all (· == k) && !g.cantRemoveCounterFrom src k && !g.cantHaveCountersPutOn cur k
+        let bag := movableCounterBag g src cur kind?
         let removedCount := bag.foldl (fun acc (_, c) => acc + c) 0
         if removedCount == 0 then
           (g, none, #[])

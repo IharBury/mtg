@@ -65,6 +65,7 @@ import Mtg.Engine.Proofs.RulesBushido
 import Mtg.Engine.Proofs.RulesBuyback
 import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesConvert
+import Mtg.Engine.Proofs.RulesCounterLimit
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
 import Mtg.Engine.Proofs.RulesDefender
