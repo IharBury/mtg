@@ -186,16 +186,16 @@ delimited `.proposalScope` boundary is reached, or `g.tasks.size ≤ g.activeSto
 Tracks `stopDepth` live on `Game.taskStopDepths` (clamped at or above any
 enclosing stop depth), saves and restores `Game.taskInsertBase`, propagates
 newly departed players to lower waiting frames, and flushes `pendingPfeCheck` at
-the top-level exit boundary. Executes up to four bounded steps via total
+the top-level exit boundary. Executes up to 24 bounded steps via total
 `runTrampolineLoopFuelWith` before delegating to `runTrampolineLoop`, preserving
-exact runtime semantics while making idle and single-cycle priority-granting
-drains transparent to the kernel. -/
+exact runtime semantics while making idle, priority-granting, and auto-stacking
+trigger drains transparent to the kernel. -/
 def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
   let drain : TrampolineDrain := fun st depth => runUntilIdleOrPromptCore st depth
   let prevBase := g.taskInsertBase
   let preTasks := g.tasks
   let g0 := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
-  let (g1, stopped) := g0.runTrampolineLoopFuelWith drain 4
+  let (g1, stopped) := g0.runTrampolineLoopFuelWith drain 24
   let g := if stopped then g1 else runTrampolineLoop g1
   finishRunUntilIdleOrPromptWith g drain prevBase preTasks
 

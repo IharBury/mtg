@@ -1,6 +1,7 @@
 import Mtg.Engine.Game.Actions
 import Mtg.Engine.Proofs.Primitives
 import Mtg.Engine.Proofs.RulesCoreActions
+import Mtg.Engine.Proofs.RulesTriggerCombatShared
 
 /-!
 # CR 508.8 Skipping Declare Blockers and Combat Damage Proofs (`Mtg.Engine.Proofs.RulesNoAttackersSkip`)
@@ -125,7 +126,8 @@ The suite is organized across these proof layers:
      `Game.recordEnteredAttackingIfNeeded_makes_hadAttackersThisCombat`,
      `Game.finishMoveArrivalBecameAttacking_makes_hadAttackersThisCombat`,
      `Game.createOneTokenCommit_attacking_makes_hadAttackersThisCombat`,
-     `Game.createOneToken_attacking_makes_hadAttackersThisCombat`,
+     `Game.createOneToken_attacking_makes_hadAttackersThisCombat` (arbitrary `etb.tempCopyUntilEot`, outermost),
+     `Game.createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat`,
      `Game.createOneToken_attacking_inBatch_makes_hadAttackersThisCombat`,
      `Game.answerChooseOption_attackTarget_makes_hadAttackersThisCombat`.
 
@@ -165,12 +167,26 @@ The suite is organized across these proof layers:
      `Game.stepTrampolineOnceWith_beginStepAfterPhaseBegan_endOfCombat`,
      `Game.stepTrampolineOnceWith_beginStepBody_endOfCombat`.
 
-7. **Real `trampolineDrain` Preservation & End-to-End Hook-Free `Game.declareAttackers` /
+7. **Real `trampolineDrain` Preservation (Including CR 603.3b–d Auto-Stacking
+   Waiting Triggers) & End-to-End Hook-Free `Game.declareAttackers` /
    Post-Enlist Skip & Non-Skip Compositions (`Trampoline.lean`, `Entering.lean`,
-   `StateBasedActions.lean`, `Leaving/PlayerLeave.lean`, `Combat.lean`,
-   `ResolutionChoices/BoolAndObjects.lean`, CR 508.8 / 702.154a / 704.3 / 603.3b)**:
+   `Triggers.lean`, `Expiry/Core.lean`, `StateBasedActions.lean`,
+   `Leaving/PlayerLeave.lean`, `Combat.lean`,
+   `ResolutionChoices/BoolAndObjects.lean`, CR 508.8 / 603.3b–d / 702.154a /
+   704.3)**:
    - `Game.PriorityCheckCore`,
      `Game.priorityCheckCore`,
+     `Game.ActiveEffectIdsBelow`,
+     `Game.AllObjectIdsBelow`,
+     `Game.AllObjsAboveBoundOnStack`,
+     `Game.StackIdsAtLeast`,
+     `Game.CombatSliceEventPreserved`,
+     `Game.CombatSliceEventPreserved.refl`,
+     `Game.CombatSliceEventPreserved.trans`,
+     `Game.CombatSlicePreserved.toEventPreserved`,
+     `Game.CombatSliceEventPreserved.toSliceTruePreserved`,
+     `Game.CombatSliceEventPreserved.preserves_hadAttackersThisCombat_of_slice_any`,
+     `Game.PostDeclDrainInv`,
      `Game.finishRunUntilIdleOrPromptWith_combatSlicePreserved`,
      `Game.stepTrampolineOnceWith_preserves_combatSlice`,
      `Game.runTrampolineLoopFuelWith_preserves_combatSlice`,
@@ -179,12 +195,21 @@ The suite is organized across these proof layers:
      `Game.trampolineDrain_stopped_combatSlicePreserved`,
      `Game.trampolineDrain_receivePriority_clean_combatSlicePreserved`,
      `Game.trampolineDrain_receivePriority_chooseTriggerToStack_combatSlicePreserved`,
+     `Game.trampolineDrain_postDeclDrain_combatSliceEventPreserved`,
+     `Game.trampolineDrain_receivePriority_autoStack_prompt_combatSliceEventPreserved`,
+     `Game.trampolineDrain_receivePriority_autoStack_priority_combatSliceEventPreserved`,
+     `Game.putTriggerBatch_soleCheckedTargetlessNonModal`,
+     `Game.trampolineDrain_soleCheckedTargetlessNonModal_combatSliceEventPreserved`,
+     `Game.trampolineDrain_enlistReflexive_sole_combatSliceEventPreserved`,
      `Game.CleanPostDeclarationDrainState`,
-     `Game.trampolineDrain_cleanPostDeclaration_combatSlicePreserved`,
+     `Game.trampolineDrain_cleanPostDeclaration_combatSliceEventPreserved`,
+     `Game.enlistReflexiveAbility`,
+     `Game.commitDeclaredAttackersWith_nonempty_ok_derives_preDrain`,
      `Game.declareAttackers_empty_ok_advanceStep_skips`,
      `Game.commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip`,
      `Game.declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip`,
-     `Game.answerChooseObjects_enlistCreature_final_ok_advanceStep_noSkip`.
+     `Game.answerChooseObjects_enlistCreature_final_ok_advanceStep_noSkip`,
+     `Game.answerChooseObjects_enlistCreature_final_pick_soleEnlist_advanceStep_noSkip`.
 -/
 
 namespace Mtg.Engine
@@ -2881,6 +2906,124 @@ private abbrev BatchMeta := Array ObjectId × Array StackEntry
 
 private def batchMeta (g : Game) : BatchMeta := (g.queuedLinkedExile, g.stack)
 
+abbrev PlayerSeatSig := PlayerId × Bool × Bool
+
+def playerSeatSig (pl : Player) : PlayerSeatSig :=
+  (pl.id, pl.lost, pl.leftTheGame)
+
+def NoWhileControlledByEffects (g : Game) : Prop :=
+  g.activeEffects.all (fun (_, e) =>
+    match e.duration with
+    | .whileControlledBy .. => false
+    | _ => true) = true
+
+private structure CoreGameMeta where
+  playersSig : Array PlayerSeatSig
+  activePlayer : PlayerId
+  result : Option GameResult
+  afterRandom : AfterRandom
+  queuedLinkedExile : Array ObjectId
+  continuations : Array ContinuationFrame
+  proposedSpell : Option ProposedSpell
+  tasks : Array TaskFrame
+  taskStopDepths : Array Nat
+  taskInsertBase : Option Nat
+  activeEffects : Array (EffectId × ContinuousEffect)
+
+private def coreGameMeta (g : Game) : CoreGameMeta where
+  playersSig := g.players.map playerSeatSig
+  activePlayer := g.activePlayer
+  result := g.result
+  afterRandom := g.afterRandom
+  queuedLinkedExile := g.queuedLinkedExile
+  continuations := g.continuations
+  proposedSpell := g.proposedSpell
+  tasks := g.tasks
+  taskStopDepths := g.taskStopDepths
+  taskInsertBase := g.taskInsertBase
+  activeEffects := g.activeEffects
+
+private theorem array_map_set_eq_of_proj {α β : Type} (xs : Array α) (f : α → β)
+    (i : Nat) (v : α) (hi : i < xs.size) (hv : f v = f (xs[i]'hi)) :
+    (xs.set i v hi).map f = xs.map f := by
+  apply Array.ext
+  · simp
+  · intro k hk1 hk2
+    simp only [Array.getElem_map, Array.getElem_set]
+    split
+    · rename_i heq; subst heq; exact hv
+    · rfl
+
+private theorem array_map_map_eq_of_proj {α β : Type} (xs : Array α) (g : α → α) (f : α → β)
+    (hg : ∀ x, f (g x) = f x) :
+    (xs.map g).map f = xs.map f := by
+  apply Array.ext
+  · simp
+  · intro k hk1 hk2
+    simp only [Array.getElem_map]
+    exact hg _
+
+private theorem applyChange_rules_coreGameMeta (g : Game) (r : RulesEvent) (evIdx? : Option Nat) :
+    coreGameMeta (g.applyChange (.rules r) evIdx?) = coreGameMeta (g.applyRulesEvent r evIdx?) :=
+  applyChange_proj_nas coreGameMeta (fun _ _ _ _ _ _ _ _ _ => rfl) g (.rules r) evIdx?
+
+private theorem applyChange_engine_coreGameMeta (g : Game) (e : EngineChange) (evIdx? : Option Nat) :
+    coreGameMeta (g.applyChange (.engine e) evIdx?) = coreGameMeta (g.applyEngineChange e evIdx?) :=
+  applyChange_proj_nas coreGameMeta (fun _ _ _ _ _ _ _ _ _ => rfl) g (.engine e) evIdx?
+
+private theorem applyChange_rules_pending (g : Game) (r : RulesEvent) (evIdx? : Option Nat) :
+    (g.applyChange (.rules r) evIdx?).pending = (g.applyRulesEvent r evIdx?).pending :=
+  applyChange_proj_nas (·.pending) (fun _ _ _ _ _ _ _ _ _ => rfl) g (.rules r) evIdx?
+
+private theorem applyChange_engine_pending (g : Game) (e : EngineChange) (evIdx? : Option Nat) :
+    (g.applyChange (.engine e) evIdx?).pending = (g.applyEngineChange e evIdx?).pending :=
+  applyChange_proj_nas (·.pending) (fun _ _ _ _ _ _ _ _ _ => rfl) g (.engine e) evIdx?
+
+private theorem applyChange_rules_currentBatch (g : Game) (r : RulesEvent) (evIdx? : Option Nat) :
+    (g.applyChange (.rules r) evIdx?).currentBatch = (g.applyRulesEvent r evIdx?).currentBatch :=
+  applyChange_proj_nas (·.currentBatch) (fun _ _ _ _ _ _ _ _ _ => rfl) g (.rules r) evIdx?
+
+private theorem applyChange_engine_currentBatch (g : Game) (e : EngineChange) (evIdx? : Option Nat) :
+    (g.applyChange (.engine e) evIdx?).currentBatch = (g.applyEngineChange e evIdx?).currentBatch :=
+  applyChange_proj_nas (·.currentBatch) (fun _ _ _ _ _ _ _ _ _ => rfl) g (.engine e) evIdx?
+
+private theorem players_all_not_left_eq_of_sig {g1 g2 : Game}
+    (hsig : g1.players.map playerSeatSig = g2.players.map playerSeatSig) :
+    g1.players.all (fun pl => !pl.leftTheGame) = g2.players.all (fun pl => !pl.leftTheGame) := by
+  have hsz : g1.players.size = g2.players.size := by
+    have h := congrArg Array.size hsig; simp at h; exact h
+  apply Bool.eq_iff_iff.mpr
+  simp only [Array.all_eq_true]
+  constructor
+  · intro h i hi
+    have hi1 : i < g1.players.size := by omega
+    have hget := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi1, Array.getElem?_eq_getElem hi,
+      Option.map_some, Option.some.injEq] at hget
+    have hleft : (g1.players[i]'hi1).leftTheGame = (g2.players[i]'hi).leftTheGame :=
+      congrArg (fun x => x.2.2) hget
+    rw [← hleft]; exact h i hi1
+  · intro h i hi
+    have hi2 : i < g2.players.size := by omega
+    have hget := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem hi2,
+      Option.map_some, Option.some.injEq] at hget
+    have hleft : (g1.players[i]'hi).leftTheGame = (g2.players[i]'hi2).leftTheGame :=
+      congrArg (fun x => x.2.2) hget
+    rw [hleft]; exact h i hi2
+
+private theorem findPlayer?_any_left_false_of_all_not_left (g : Game)
+    (hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true) (p : PlayerId) :
+    (g.findPlayer? p).any (·.leftTheGame) = false := by
+  unfold Game.findPlayer? Game.HasPlayer Game.playerOf
+  by_cases hlt : p.idx < g.players.size
+  · simp only [hlt, ↓reduceDIte]
+    have hnot := Array.all_eq_true.mp hnoLeft p.idx hlt
+    simp only [Bool.not_eq_true'] at hnot
+    simp [hnot]
+  · simp only [hlt, ↓reduceDIte]
+    rfl
+
 private theorem applyChange_rules_batchMeta (g : Game) (r : RulesEvent) (evIdx? : Option Nat) :
     batchMeta (g.applyChange (.rules r) evIdx?) = batchMeta (g.applyRulesEvent r evIdx?) :=
   applyChange_proj_nas batchMeta (fun _ _ _ _ _ _ _ _ _ => rfl) g (.rules r) evIdx?
@@ -3088,6 +3231,228 @@ private theorem finishOpenBatchSync_batchMeta (g : Game) (batchId : BatchId)
   · simp only [hsup, ↓reduceIte]; exact hg3
   · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
     exact (flushPendingPfeCheck_batchMeta g3 g3.hasPendingPfeWork).trans hg3
+
+private abbrev FullGameMeta := CoreGameMeta × Pending × Option (BatchId × Option EventCause)
+
+private def fullGameMeta (g : Game) : FullGameMeta :=
+  (coreGameMeta g, g.pending, g.currentBatch)
+
+private theorem applyChange_rules_fullGameMeta (g : Game) (r : RulesEvent) (evIdx? : Option Nat) :
+    fullGameMeta (g.applyChange (.rules r) evIdx?) = fullGameMeta (g.applyRulesEvent r evIdx?) :=
+  Prod.ext (applyChange_rules_coreGameMeta g r evIdx?)
+    (Prod.ext (applyChange_rules_pending g r evIdx?) (applyChange_rules_currentBatch g r evIdx?))
+
+private theorem applyChange_engine_fullGameMeta (g : Game) (e : EngineChange) (evIdx? : Option Nat) :
+    fullGameMeta (g.applyChange (.engine e) evIdx?) = fullGameMeta (g.applyEngineChange e evIdx?) :=
+  Prod.ext (applyChange_engine_coreGameMeta g e evIdx?)
+    (Prod.ext (applyChange_engine_pending g e evIdx?) (applyChange_engine_currentBatch g e evIdx?))
+
+private theorem closeBatch_fullMeta (g : Game) (pre : GameSnapshot)
+    (batchId : BatchId) (batchEvents : Array GameEvent) :
+    coreGameMeta (g.closeBatch pre batchId batchEvents) = coreGameMeta g ∧
+    (g.closeBatch pre batchId batchEvents).pending = g.pending ∧
+    (g.closeBatch pre batchId batchEvents).currentBatch = g.currentBatch := by
+  suffices fullGameMeta (g.closeBatch pre batchId batchEvents) = fullGameMeta g from
+    ⟨congrArg Prod.fst this, congrArg (fun x => x.2.1) this, congrArg (fun x => x.2.2) this⟩
+  have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+      (∀ acc x, fullGameMeta (f acc x) = fullGameMeta acc) → fullGameMeta (xs.foldl f init) = fullGameMeta init := by
+    intro α xs init f hf
+    rw [← Array.foldl_toList]
+    generalize xs.toList = ls
+    induction ls generalizing init with
+    | nil => rfl
+    | cons x rest ih => simp only [List.foldl_cons]; exact (ih (f init x)).trans (hf init x)
+  have h1 : ∀ acc pl, fullGameMeta (closeBatchPlayerDesignations batchId acc pl) = fullGameMeta acc := by
+    intro acc pl
+    have hdesig : ∀ (st : Game) (p : PlayerId) (d : PlayerDesignation),
+        fullGameMeta (pushInBatch batchId st
+          (GameEvent.gainedDesignation st.turnNumber p d (cause := some (.gameRule .staticAbility)))) = fullGameMeta st := by
+      intro st p d
+      unfold pushInBatch
+      dsimp only [GameEvent.gainedDesignation, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_fullGameMeta]
+      dsimp only [applyRulesEvent, applyPlayerEvent, applyPlayerStatusEvent,
+        applyPlayerRingMonarchDesignationEvent]
+      split
+      · rename_i hp
+        dsimp only [fullGameMeta, coreGameMeta]
+        congr 2
+        apply array_map_set_eq_of_proj
+        cases d <;> rfl
+      · rfl
+    have hlog : ∀ (st : Game) (msg : String),
+        fullGameMeta (pushInBatch batchId st (GameEvent.engine st.turnNumber (.logMsg msg))) = fullGameMeta st := by
+      intro st msg
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_engine_fullGameMeta]
+      dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; rfl
+    unfold closeBatchPlayerDesignations
+    dsimp only
+    split
+    · split
+      · rw [hlog, hdesig, hlog, hdesig]
+      · rw [hlog, hdesig]
+    · split
+      · rw [hlog, hdesig]
+      · rfl
+  have h2 : ∀ acc pl, fullGameMeta (closeBatchRingBearer batchId acc pl) = fullGameMeta acc := by
+    intro acc pl
+    unfold closeBatchRingBearer
+    have hstep : ∀ st snap, fullGameMeta (pushInBatch batchId st
+        (GameEvent.designation st.turnNumber snap .ringBearer false (cause := .gameRule .staticAbility))) = fullGameMeta st := by
+      intro st snap
+      unfold pushInBatch; dsimp only [GameEvent.designation, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_fullGameMeta]
+      dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+      split
+      · cases snap.controller.orElse _ <;>
+        · dsimp only [fullGameMeta, coreGameMeta]; congr 2
+          apply array_map_map_eq_of_proj; intro x; split <;> rfl
+      · cases snap.id with
+        | none => rfl
+        | some _ =>
+          dsimp only [fullGameMeta, coreGameMeta]; congr 2
+          apply array_map_map_eq_of_proj; intro x; split <;> rfl
+    cases pl.ringBearerId with
+    | none => rfl
+    | some rid =>
+      dsimp only
+      cases acc.findObject? rid with
+      | none => exact hstep _ _
+      | some o =>
+        dsimp only; split
+        · rfl
+        · exact hstep _ _
+  have h3 : ∀ acc o, fullGameMeta (closeBatchNonCreatureCombat pre batchId acc o) = fullGameMeta acc := by
+    intro acc o
+    unfold closeBatchNonCreatureCombat
+    split
+    · unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_fullGameMeta]; dsimp only [applyRulesEvent, applyCombatEvent]; split <;> rfl
+    · rfl
+  have h4 : ∀ acc d, fullGameMeta (closeBatchConsumeDelayed batchId acc d) = fullGameMeta acc := by
+    intro acc ⟨ctrl, k, c⟩
+    unfold closeBatchConsumeDelayed; dsimp only
+    cases acc.delayedTriggers.find? (fun dt => dt.controller == ctrl && dt.kind == k && dt.cause == c) with
+    | none => rfl
+    | some dt =>
+      dsimp only; unfold pushInBatch
+      dsimp only [GameEvent.delayedTriggerConsumed, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_fullGameMeta]; dsimp only [applyRulesEvent, applyDelayedTriggerEvent]; split <;> rfl
+  have h5 : ∀ preWt st wt, fullGameMeta (closeBatchEnqueueStep batchId preWt st wt).1 = fullGameMeta st.1 := by
+    intro preWt st wt
+    unfold closeBatchEnqueueStep; dsimp only
+    split
+    · split
+      · rfl
+      · unfold pushInBatch; dsimp only [GameEvent.change]
+        rw [applyChange_engine_fullGameMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; rfl
+    · unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_fullGameMeta]; dsimp only [applyRulesEvent, applyTriggerQueueEvent]; rfl
+  unfold closeBatch
+  split
+  · rfl
+  · dsimp only
+    have hg1 := hfold g.players g (closeBatchPlayerDesignations batchId) h1
+    let g1 := g.players.foldl (closeBatchPlayerDesignations batchId) g
+    have hg2 := hfold g1.players g1 (closeBatchRingBearer batchId) h2
+    let g2 := g1.players.foldl (closeBatchRingBearer batchId) g1
+    have hg3 := hfold g2.battlefield g2 (closeBatchNonCreatureCombat pre batchId) h3
+    let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2
+    have h13 : fullGameMeta g3 = fullGameMeta g := (hg3.trans hg2).trans hg1
+    generalize hwts : ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller)) = wts
+    cases hwtsEmp : wts.isEmpty with
+    | true => simp only [↓reduceIte]; exact h13
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      let firedDelayed := wts.filterMap
+        (fun wt => match wt.delayedTrigger with | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none | none => none)
+      have hg4 := hfold firedDelayed g3 (closeBatchConsumeDelayed batchId) h4
+      let g4 := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g3
+      have hg5 : ∀ (ls : List WaitingTrigger)
+          (st : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility)),
+          fullGameMeta (ls.foldl (closeBatchEnqueueStep batchId g4.waitingTriggers) st).1 = fullGameMeta st.1 := by
+        intro ls
+        induction ls with
+        | nil => intro st; rfl
+        | cons wt rest ih =>
+          intro st; simp only [List.foldl_cons]
+          exact (ih _).trans (h5 g4.waitingTriggers st wt)
+      have h5' : fullGameMeta (wts.foldl (closeBatchEnqueueStep batchId g4.waitingTriggers) (g4, #[], #[])).1 = fullGameMeta g4 := by
+        rw [← Array.foldl_toList]; exact hg5 wts.toList (g4, #[], #[])
+      have henq : ∀ st ts, fullGameMeta (st.enqueueWaitingTriggers ts) = fullGameMeta st := by
+        intro st ts; unfold enqueueWaitingTriggers; dsimp only
+        split
+        · rfl
+        · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
+      split
+      · exact h5'.trans (hg4.trans h13)
+      · exact ((henq _ _).trans h5').trans (hg4.trans h13)
+
+private theorem flushPendingPfeCheck_fullMeta (g : Game) (keepStillPlayable : Bool) :
+    coreGameMeta (g.flushPendingPfeCheck keepStillPlayable) = coreGameMeta g ∧
+    (g.flushPendingPfeCheck keepStillPlayable).pending = g.pending ∧
+    (g.flushPendingPfeCheck keepStillPlayable).currentBatch = g.currentBatch := by
+  suffices fullGameMeta (g.flushPendingPfeCheck keepStillPlayable) = fullGameMeta g from
+    ⟨congrArg Prod.fst this, congrArg (fun x => x.2.1) this, congrArg (fun x => x.2.2) this⟩
+  have hstep : ∀ st oid, fullGameMeta (flushPfeStep keepStillPlayable st oid).1 = fullGameMeta st.1 := by
+    intro st oid; unfold flushPfeStep; dsimp only
+    cases st.1.findObject? oid with
+    | none => rfl
+    | some o =>
+      dsimp only; split
+      · split
+        · unfold recordEngineInline; dsimp only [GameEvent.change]
+          rw [applyChange_engine_fullGameMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyPfeChange]; rfl
+        · split <;> rfl
+      · rfl
+  have hfold : ∀ (ls : List ObjectId) (st : Game × Array ObjectId),
+      fullGameMeta (ls.foldl (flushPfeStep keepStillPlayable) st).1 = fullGameMeta st.1 := by
+    intro ls
+    induction ls with
+    | nil => intro st; rfl
+    | cons oid rest ih => intro st; simp only [List.foldl_cons]; exact (ih _).trans (hstep st oid)
+  unfold flushPendingPfeCheck
+  split
+  · rfl
+  · dsimp only
+    have hf : fullGameMeta (g.pendingPfeCheck.foldl (flushPfeStep keepStillPlayable) (g, #[])).1 = fullGameMeta g := by
+      rw [← Array.foldl_toList]; exact hfold g.pendingPfeCheck.toList (g, #[])
+    split
+    · exact hf
+    · unfold recordEngineInline; dsimp only [GameEvent.change]
+      rw [applyChange_engine_fullGameMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyPfeChange]
+      split <;> exact hf
+
+private theorem finishOpenBatchSync_fullMeta (g : Game) (batchId : BatchId)
+    (startIdx : Nat) (suppressInteractive : Bool := false) :
+    coreGameMeta (g.finishOpenBatchSync batchId startIdx suppressInteractive) = coreGameMeta g ∧
+    (g.finishOpenBatchSync batchId startIdx suppressInteractive).pending = g.pending ∧
+    (g.finishOpenBatchSync batchId startIdx suppressInteractive).currentBatch = none := by
+  unfold finishOpenBatchSync
+  let g2 : Game := { g with currentBatch := none, openBatch := {}, openBatchSuppressInteractive := false }
+  let slice := g2.events.extract (min startIdx g2.events.size) g2.events.size
+  let batchEvents := slice.filter (fun ev =>
+    match ev.change with | .rules _ => ev.batch == some batchId | .engine _ => false)
+  let g3 : Game :=
+    if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+    else g2.closeBatch (g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)) batchId batchEvents
+  have hg3 : coreGameMeta g3 = coreGameMeta g ∧ g3.pending = g.pending ∧ g3.currentBatch = none := by
+    by_cases hcond : (suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty) = true
+    · simp only [g3, hcond, ↓reduceIte]; exact ⟨rfl, rfl, rfl⟩
+    · simp only [g3, hcond, Bool.false_eq_true, ↓reduceIte]
+      exact closeBatch_fullMeta g2 _ batchId batchEvents
+  change coreGameMeta (if suppressInteractive || g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)) = coreGameMeta g ∧
+    (if suppressInteractive || g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)).pending = g.pending ∧
+    (if suppressInteractive || g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)).currentBatch = none
+  by_cases hsup : (suppressInteractive || g3.suppressInteractiveReplay) = true
+  · simp only [hsup, ↓reduceIte]; exact hg3
+  · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+    have hp := flushPendingPfeCheck_fullMeta g3 g3.hasPendingPfeWork
+    exact ⟨hp.1.trans hg3.1, hp.2.1.trans hg3.2.1, hp.2.2.trans hg3.2.2⟩
 
 private theorem change_clean_engine_preserves (g : Game) (ec : EngineChange)
     (hnonMat : (match ec with | .materializeObject .. => false | _ => true) = true)
@@ -5296,23 +5661,632 @@ private theorem createEffect_nonControlCopy_batchMeta (g : Game) (eff : Continuo
     | _ => exact hr
   exact hrec movementHooks _ (hpair g)
 
+private theorem array_filterMap_eq_empty_of_all_none {α β : Type} (xs : Array α)
+    (f : α → Option β) (hnone : ∀ x ∈ xs, f x = none) :
+    xs.filterMap f = #[] := by
+  have hlen : (xs.filterMap f).size = 0 := by
+    cases hsz : (xs.filterMap f).size with
+    | zero => rfl
+    | succ n =>
+      have hpos : 0 < (xs.filterMap f).size := by omega
+      have hmem : (xs.filterMap f)[0]'hpos ∈ xs.filterMap f := Array.getElem_mem hpos
+      rcases Array.mem_filterMap.mp hmem with ⟨x, hx, hfx⟩
+      rw [hnone x hx] at hfx
+      cases hfx
+  exact Array.eq_empty_of_size_eq_zero hlen
+
+private theorem record_rules_of_single_coreMeta (g : Game) (e : GameEvent)
+    (hRules : ∃ t r c b, e = .rules t r c b)
+    (hsingle : ∀ (st : Game) (bid : BatchId),
+      CombatSlicePreserved st (st.applySingleRulesEventInBatch bid e).1 ∧
+      coreGameMeta (st.applySingleRulesEventInBatch bid e).1 = coreGameMeta st ∧
+      (st.applySingleRulesEventInBatch bid e).1.pending = st.pending) :
+    CombatSlicePreserved g (g.record e) ∧
+    coreGameMeta (g.record e) = coreGameMeta g ∧
+    (g.record e).pending = g.pending ∧
+    (g.currentBatch = none → (g.record e).currentBatch = none) := by
+  rcases hRules with ⟨t, r, c, b, rfl⟩
+  unfold record applyEvent
+  cases hcb : g.currentBatch with
+  | some pair =>
+    have h1 := hsingle g pair.1
+    exact ⟨h1.1, h1.2.1, h1.2.2, fun h => by cases h⟩
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules t r c b) = res at h1 ⊢
+    have h1p : CombatSlicePreserved g { res.1 with currentBatch := none } :=
+      combatSlicePreserved_congr h1.1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have hclP := closeBatch_combatSlicePreserved { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    have hclM := closeBatch_fullMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hclP hclM ⊢
+    have hp3 : CombatSlicePreserved g g3 := h1p.trans hclP
+    have hcm3 : coreGameMeta g3 = coreGameMeta g := hclM.1.trans h1.2.1
+    have hpend3 : g3.pending = g.pending := hclM.2.1.trans h1.2.2
+    have hcb3 : g3.currentBatch = none := hclM.2.2
+    by_cases hsup : g3.suppressInteractiveReplay = true
+    · simp only [hsup, ↓reduceIte]
+      exact ⟨hp3, hcm3, hpend3, fun _ => hcb3⟩
+    · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+      have hpP := (flushPendingPfeCheck_preserves_hadAttackersThisCombat g3 g3.hasPendingPfeWork).1
+      have hpM := flushPendingPfeCheck_fullMeta g3 g3.hasPendingPfeWork
+      exact ⟨hp3.trans hpP, hpM.1.trans hcm3, hpM.2.1.trans hpend3, fun _ => hpM.2.2.trans hcb3⟩
+
+private theorem record_rules_of_single_meta (g : Game) (e : GameEvent)
+    (hRules : ∃ t r c b, e = .rules t r c b)
+    (hsingle : ∀ (st : Game) (bid : BatchId),
+      CombatSlicePreserved st (st.applySingleRulesEventInBatch bid e).1 ∧
+      coreGameMeta (st.applySingleRulesEventInBatch bid e).1 = coreGameMeta st ∧
+      (st.applySingleRulesEventInBatch bid e).1.stack = st.stack ∧
+      (st.applySingleRulesEventInBatch bid e).1.pending = st.pending) :
+    CombatSlicePreserved g (g.record e) ∧
+    coreGameMeta (g.record e) = coreGameMeta g ∧
+    (g.record e).stack = g.stack ∧
+    (g.record e).pending = g.pending ∧
+    (g.currentBatch = none → (g.record e).currentBatch = none) := by
+  have hcore := record_rules_of_single_coreMeta g e hRules (fun st bid =>
+    let h := hsingle st bid; ⟨h.1, h.2.1, h.2.2.2⟩)
+  refine ⟨hcore.1, hcore.2.1, ?_, hcore.2.2.1, hcore.2.2.2⟩
+  rcases hRules with ⟨t, r, c, b, rfl⟩
+  unfold record applyEvent
+  cases hcb : g.currentBatch with
+  | some pair => exact (hsingle g pair.1).2.2.1
+  | none =>
+    dsimp only
+    have h1 := (hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩).2.2.1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules t r c b) = res at h1 ⊢
+    have hclB := closeBatch_batchMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hclB ⊢
+    have hstk3 : g3.stack = g.stack := (congrArg Prod.snd hclB).trans h1
+    by_cases hsup : g3.suppressInteractiveReplay = true
+    · simp only [hsup, ↓reduceIte]; exact hstk3
+    · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+      exact (congrArg Prod.snd (flushPendingPfeCheck_batchMeta g3 g3.hasPendingPfeWork)).trans hstk3
+
+private theorem record_ringBearer_false_preserves_meta (g : Game) (snap : EventObject)
+    (cause : EventCause) :
+    CombatSlicePreserved g (g.record (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))) ∧
+    coreGameMeta (g.record (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))) = coreGameMeta g ∧
+    (g.record (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))).stack = g.stack ∧
+    (g.record (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))).pending = g.pending ∧
+    (g.currentBatch = none → (g.record (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))).currentBatch = none) := by
+  apply record_rules_of_single_meta g (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))
+    ⟨_, _, _, _, rfl⟩
+  intro st bid
+  unfold applySingleRulesEventInBatch GameEvent.designation
+  dsimp only [GameEvent.change]
+  let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+  let ev' : GameEvent := .rules g.turnNumber (.permanent (.designation snap .ringBearer false)) resCause.1 (some bid)
+  let st1 : Game := { st.pushEvent ev' with
+    nextBatchId := max st.nextBatchId (bid.raw + 1)
+    currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+  have hcc : combatCoreFields (st1.applyChange (.rules (.permanent (.designation snap .ringBearer false))) (some st.events.size)) =
+      { combatCoreFields st with events := st.events.push ev' } := by
+    rw [applyChange_rules_combatCoreFields]
+    dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+    split
+    · cases snap.controller.orElse _ <;> exact pushEvent_combatCoreFields st ev'
+    · cases snap.id <;> exact pushEvent_combatCoreFields st ev'
+  have hcm : coreGameMeta (st1.applyChange (.rules (.permanent (.designation snap .ringBearer false))) (some st.events.size)) =
+      coreGameMeta st := by
+    rw [applyChange_rules_coreGameMeta]
+    dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+    split
+    · cases snap.controller.orElse _ <;>
+      · dsimp only [coreGameMeta]; congr 1
+        apply array_map_map_eq_of_proj; intro x; split <;> rfl
+    · cases snap.id with
+      | none => rfl
+      | some _ =>
+        dsimp only [coreGameMeta]; congr 1
+        apply array_map_map_eq_of_proj; intro x; split <;> rfl
+  have hstk : (st1.applyChange (.rules (.permanent (.designation snap .ringBearer false))) (some st.events.size)).stack = st.stack := by
+    have hb := applyChange_rules_batchMeta st1 (.permanent (.designation snap .ringBearer false)) (some st.events.size)
+    have hbs : batchMeta (st1.applyRulesEvent (.permanent (.designation snap .ringBearer false)) (some st.events.size)) = batchMeta st := by
+      dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+      split
+      · cases snap.controller.orElse _ <;> rfl
+      · cases snap.id <;> rfl
+    exact congrArg Prod.snd (hb.trans hbs)
+  have hpend : (st1.applyChange (.rules (.permanent (.designation snap .ringBearer false))) (some st.events.size)).pending = st.pending := by
+    rw [applyChange_rules_pending]
+    dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+    split
+    · cases snap.controller.orElse _ <;> rfl
+    · cases snap.id <;> rfl
+  have hpres := combatSlicePreserved_of_same_fields_and_sig ev' hcc
+    ⟨isCombatPhaseBoundaryEvent_of_permanent .., isDeclareAttackersStepBeganEvent_of_permanent .., rfl⟩
+  cases resCause.2.1 with
+  | none => exact ⟨hpres, hcm, hstk, hpend⟩
+  | some _ =>
+    exact ⟨combatSlicePreserved_congr hpres ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+           hcm, hstk, hpend⟩
+
+private theorem record_removedFromCombat_preserves_meta (g : Game) (eo : EventObject)
+    (cause : EventCause) :
+    CombatSlicePreserved g (g.record (GameEvent.removedFromCombat g.turnNumber eo cause)) ∧
+    coreGameMeta (g.record (GameEvent.removedFromCombat g.turnNumber eo cause)) = coreGameMeta g ∧
+    (g.record (GameEvent.removedFromCombat g.turnNumber eo cause)).stack = g.stack ∧
+    (g.record (GameEvent.removedFromCombat g.turnNumber eo cause)).pending = g.pending ∧
+    (g.currentBatch = none → (g.record (GameEvent.removedFromCombat g.turnNumber eo cause)).currentBatch = none) := by
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      coreGameMeta (st.applySingleRulesEventInBatch bid (GameEvent.removedFromCombat st.turnNumber eo cause)).1 = coreGameMeta st ∧
+      (st.applySingleRulesEventInBatch bid (GameEvent.removedFromCombat st.turnNumber eo cause)).1.stack = st.stack ∧
+      (st.applySingleRulesEventInBatch bid (GameEvent.removedFromCombat st.turnNumber eo cause)).1.pending = st.pending := by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.removedFromCombat
+    dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+    let ev' : GameEvent := .rules st.turnNumber (.combat (.removedFromCombat eo)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcm : coreGameMeta (st1.applyChange (.rules (.combat (.removedFromCombat eo))) (some st.events.size)) = coreGameMeta st := by
+      rw [applyChange_rules_coreGameMeta]; dsimp only [applyRulesEvent, applyCombatEvent]; split <;> rfl
+    have hstk : (st1.applyChange (.rules (.combat (.removedFromCombat eo))) (some st.events.size)).stack = st.stack := by
+      have hb := applyChange_rules_batchMeta st1 (.combat (.removedFromCombat eo)) (some st.events.size)
+      have hbs : batchMeta (st1.applyRulesEvent (.combat (.removedFromCombat eo)) (some st.events.size)) = batchMeta st := by
+        dsimp only [applyRulesEvent, applyCombatEvent]; split <;> rfl
+      exact congrArg Prod.snd (hb.trans hbs)
+    have hpend : (st1.applyChange (.rules (.combat (.removedFromCombat eo))) (some st.events.size)).pending = st.pending := by
+      rw [applyChange_rules_pending]; dsimp only [applyRulesEvent, applyCombatEvent]; split <;> rfl
+    cases resCause.2.1 <;> exact ⟨hcm, hstk, hpend⟩
+  refine ⟨record_removedFromCombat_combatSlicePreserved g eo cause, ?_⟩
+  unfold record applyEvent
+  dsimp only [GameEvent.removedFromCombat]
+  cases hcb : g.currentBatch with
+  | some pair =>
+    have h1 := hsingle g pair.1
+    exact ⟨h1.1, h1.2.1, h1.2.2, fun h => by cases h⟩
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    dsimp only [GameEvent.removedFromCombat] at h1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules g.turnNumber (.combat (.removedFromCombat eo)) cause none) = res at h1 ⊢
+    have hclM := closeBatch_fullMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    have hclB := closeBatch_batchMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hclM hclB ⊢
+    have hcm3 : coreGameMeta g3 = coreGameMeta g := hclM.1.trans h1.1
+    have hstk3 : g3.stack = g.stack := (congrArg Prod.snd hclB).trans h1.2.1
+    have hpend3 : g3.pending = g.pending := hclM.2.1.trans h1.2.2
+    have hcb3 : g3.currentBatch = none := hclM.2.2
+    by_cases hsup : g3.suppressInteractiveReplay = true
+    · simp only [hsup, ↓reduceIte]
+      exact ⟨hcm3, hstk3, hpend3, fun _ => hcb3⟩
+    · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+      have hpM := flushPendingPfeCheck_fullMeta g3 g3.hasPendingPfeWork
+      have hpB := flushPendingPfeCheck_batchMeta g3 g3.hasPendingPfeWork
+      exact ⟨hpM.1.trans hcm3, (congrArg Prod.snd hpB).trans hstk3, hpM.2.1.trans hpend3, fun _ => hpM.2.2.trans hcb3⟩
+
+private theorem removeFromCombat_preserves_meta (g : Game) (o : GameObject)
+    (cause : Option EventCause := none) :
+    CombatSlicePreserved g (g.removeFromCombat o cause) ∧
+    coreGameMeta (g.removeFromCombat o cause) = coreGameMeta g ∧
+    (g.removeFromCombat o cause).stack = g.stack ∧
+    (g.removeFromCombat o cause).pending = g.pending ∧
+    (g.currentBatch = none → (g.removeFromCombat o cause).currentBatch = none) := by
+  unfold removeFromCombat
+  split
+  · exact record_removedFromCombat_preserves_meta g _ _
+  · exact ⟨CombatSlicePreserved.refl g, rfl, rfl, rfl, fun h => h⟩
+
+private def ReconcileCleanPost (post gOut : Game) : Prop :=
+  CombatSlicePreserved post gOut ∧
+  coreGameMeta gOut = coreGameMeta post ∧
+  gOut.stack = post.stack ∧
+  gOut.pending = post.pending ∧
+  (post.currentBatch = none → gOut.currentBatch = none)
+
+private theorem reconcileControlWithSnapshotCore_clean (preCtrls : Array PreControlEntry)
+    (post : Game) (hooks : MovementHooks) (runWhileCtrlLoop : Game → Game)
+    (cause : Option EventCause := none) (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[]) (suppressInteractive : Bool := false)
+    (combatCause? : Option EventCause := none)
+    (hnoWhile : post.activeEffects.any (fun (eid, eff) => reconcileWhileCtrlLost post eid eff) = false)
+    (hnoLeft : post.players.all (fun pl => !pl.leftTheGame) = true) :
+    ReconcileCleanPost post
+      (reconcileControlWithSnapshotCore preCtrls post hooks runWhileCtrlLoop
+        cause includePhasedOut extraSkipIds suppressInteractive combatCause?) := by
+  have hP_refl : ∀ a, ReconcileCleanPost a a := fun a => ⟨CombatSlicePreserved.refl a, rfl, rfl, rfl, fun h => h⟩
+  have hP_trans : ∀ {a b c}, ReconcileCleanPost a b → ReconcileCleanPost b c → ReconcileCleanPost a c := fun h1 h2 =>
+    ⟨h1.1.trans h2.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1,
+     h2.2.2.2.1.trans h1.2.2.2.1, fun hb => h2.2.2.2.2 (h1.2.2.2.2 hb)⟩
+  have hiteNot : ∀ (a : Game) (b : Bool) (t e : Game),
+      ReconcileCleanPost a t → ReconcileCleanPost a e → ReconcileCleanPost a (if !b then t else e) := by
+    intro a b t e ht he; cases b <;> assumption
+  have hite : ∀ (a : Game) (b : Bool) (t e : Game),
+      ReconcileCleanPost a t → ReconcileCleanPost a e → ReconcileCleanPost a (if b then t else e) := by
+    intro a b t e ht he; cases b <;> assumption
+  have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+      (∀ acc x, ReconcileCleanPost acc (f acc x)) → ReconcileCleanPost init (xs.foldl f init) := by
+    intro α xs init f hf
+    rw [← Array.foldl_toList]
+    generalize xs.toList = ls
+    induction ls generalizing init with
+    | nil => exact hP_refl init
+    | cons x rest ih => simp only [List.foldl_cons]; exact hP_trans (hf init x) (ih (f init x))
+  have hrem : ∀ (st : Game),
+      ReconcileCleanPost st (removeFromCombatOnControlChangeWithSnapshot preCtrls st (cause := combatCause?.orElse (fun _ => cause))) := by
+    intro st
+    unfold removeFromCombatOnControlChangeWithSnapshot
+    apply hfold st.battlefield st
+    intro acc o
+    dsimp only
+    apply hite acc _ _ _ _ (hP_refl acc)
+    cases acc.findObject? o.id with
+    | none => exact hP_refl acc
+    | some cur => exact removeFromCombat_preserves_meta acc cur (combatCause?.orElse (fun _ => cause))
+  unfold reconcileControlWithSnapshotCore
+  extract_lets alreadyQueuedForExile matchesBf hasWhileCtrlLost g0 g1 g2 exileQueue
+  have hg0 : g0 = post := by
+    change (if !hasWhileCtrlLost post then post else _) = post
+    have hw : hasWhileCtrlLost post = false := hnoWhile
+    simp [hw]
+  have h1 : ReconcileCleanPost post g1 := by
+    change ReconcileCleanPost post (g0.objects.foldl _ g0)
+    rw [hg0]
+    apply hfold post.objects post
+    intro acc o
+    dsimp only
+    apply hiteNot acc (matchesBf o) acc _ (hP_refl acc)
+    cases preCtrls.find? (·.id == o.id) with
+    | none => exact hP_refl acc
+    | some entry =>
+      cases acc.findObject? o.id with
+      | none => exact hP_refl acc
+      | some cur =>
+        dsimp only
+        apply hiteNot acc (matchesBf cur) acc _ (hP_refl acc)
+        cases (if entry.onBattlefield || includePhasedOut then entry.controller?
+            else (acc.players.find? (fun pl => pl.ringBearerId == some cur.id)).map (·.id)) with
+        | none => exact hP_refl acc
+        | some prev =>
+          dsimp only
+          apply hite acc _ _ acc _ (hP_refl acc)
+          exact record_ringBearer_false_preserves_meta acc _ _
+  have h12 : ReconcileCleanPost post g2 := hP_trans h1 (hrem g1)
+  have hg2NoLeft : g2.players.all (fun pl => !pl.leftTheGame) = true := by
+    rw [players_all_not_left_eq_of_sig (congrArg CoreGameMeta.playersSig h12.2.1)]
+    exact hnoLeft
+  have hexileEmpty : exileQueue = #[] := by
+    apply array_filterMap_eq_empty_of_all_none
+    intro cur _
+    dsimp only
+    cases hm : matchesBf cur with
+    | false => rfl
+    | true =>
+      cases preCtrls.find? (·.id == cur.id) with
+      | none => rfl
+      | some entry =>
+        dsimp only
+        cases (entry.onBattlefield || includePhasedOut) with
+        | true =>
+          simp only [↓reduceIte, findPlayer?_any_left_false_of_all_not_left g2 hg2NoLeft,
+            Bool.false_and, Bool.false_eq_true, ite_self]
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, findPlayer?_any_left_false_of_all_not_left g2 hg2NoLeft,
+            Bool.not_false, Bool.true_or, ite_self]
+  have hfin : ∀ (q : Array (ObjectId × String × Option PlayerId)) (t e : Game),
+      q = #[] → ReconcileCleanPost post t → ReconcileCleanPost post (if q.isEmpty then t else e) := by
+    intro q t e hq ht; subst hq; exact ht
+  exact hfin exileQueue g2 _ hexileEmpty h12
+
+private theorem reconcileControlAfterTransitionWith_clean (pre post : Game) (hooks : MovementHooks)
+    (cause : Option EventCause := none) (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[]) (suppressInteractive : Bool := false)
+    (hnoWhile : post.activeEffects.any (fun (eid, eff) => reconcileWhileCtrlLost post eid eff) = false)
+    (hnoLeft : post.players.all (fun pl => !pl.leftTheGame) = true) :
+    ReconcileCleanPost post
+      (reconcileControlAfterTransitionWith pre post hooks cause includePhasedOut extraSkipIds suppressInteractive) := by
+  unfold reconcileControlAfterTransitionWith
+  exact reconcileControlWithSnapshotCore_clean pre.capturePreControlSnapshot post hooks _ cause
+    includePhasedOut extraSkipIds suppressInteractive none hnoWhile hnoLeft
+
+private def EffectCreatedCopyClean (g gRec : Game) : Prop :=
+  batchMeta gRec = batchMeta g ∧
+  gRec.players.all (fun pl => !pl.leftTheGame) = true ∧
+  gRec.activeEffects.any (fun (id, eff) => reconcileWhileCtrlLost gRec id eff) = false
+
+private theorem record_effectCreated_copyUntilEot_clean (g : Game) (eid : EffectId)
+    (newId : ObjectId) (copyTok : CardDef) (cause : EventCause)
+    (hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile : NoWhileControlledByEffects g) :
+    EffectCreatedCopyClean g
+      (g.record (GameEvent.effectCreated g.turnNumber eid
+        (.layered (.objects #[newId]) (.copy copyTok) .untilEndOfTurn) (cause := cause))) := by
+  let eff : ContinuousEffect := .layered (.objects #[newId]) (.copy copyTok) .untilEndOfTurn
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      (st.applySingleRulesEventInBatch bid (GameEvent.effectCreated st.turnNumber eid eff (cause := cause))).1.players.map playerSeatSig = st.players.map playerSeatSig ∧
+      (st.applySingleRulesEventInBatch bid (GameEvent.effectCreated st.turnNumber eid eff (cause := cause))).1.activeEffects = st.activeEffects.push (eid, eff) := by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.effectCreated
+    dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+    let ev' : GameEvent := .rules st.turnNumber (.continuousEffect (.created eid eff)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcm := applyChange_rules_coreGameMeta st1 (.continuousEffect (.created eid eff)) (some st.events.size)
+    dsimp only [applyRulesEvent, applyContinuousEffectEvent] at hcm
+    cases resCause.2.1 <;> exact ⟨congrArg CoreGameMeta.playersSig hcm, congrArg CoreGameMeta.activeEffects hcm⟩
+  have hmeta : (g.record (GameEvent.effectCreated g.turnNumber eid eff (cause := cause))).players.map playerSeatSig =
+      g.players.map playerSeatSig ∧
+      (g.record (GameEvent.effectCreated g.turnNumber eid eff (cause := cause))).activeEffects =
+        g.activeEffects.push (eid, eff) := by
+    unfold record applyEvent
+    dsimp only [GameEvent.effectCreated]
+    cases hcb : g.currentBatch with
+    | some pair => exact hsingle g pair.1
+    | none =>
+      dsimp only
+      have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+      dsimp only [GameEvent.effectCreated] at h1
+      generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+        ⟨g.nextBatchId⟩ (.rules g.turnNumber (.continuousEffect (.created eid eff)) cause none) = res at h1 ⊢
+      have hcl := closeBatch_fullMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+      generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hcl ⊢
+      have hps3 : g3.players.map playerSeatSig = g.players.map playerSeatSig := (congrArg CoreGameMeta.playersSig hcl.1).trans h1.1
+      have hae3 : g3.activeEffects = g.activeEffects.push (eid, eff) := (congrArg CoreGameMeta.activeEffects hcl.1).trans h1.2
+      by_cases hsup : g3.suppressInteractiveReplay = true
+      · simp only [hsup, ↓reduceIte]; exact ⟨hps3, hae3⟩
+      · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+        have hp := flushPendingPfeCheck_fullMeta g3 g3.hasPendingPfeWork
+        exact ⟨(congrArg CoreGameMeta.playersSig hp.1).trans hps3, (congrArg CoreGameMeta.activeEffects hp.1).trans hae3⟩
+  refine ⟨(record_effectCreated_preserves_all g eid eff cause).2, ?_, ?_⟩
+  · rw [players_all_not_left_eq_of_sig hmeta.1]; exact hnoLeft
+  · rw [hmeta.2, Array.any_eq_false]
+    intro i hi
+    rw [Array.size_push] at hi
+    by_cases hlt : i < g.activeEffects.size
+    · rw [Array.getElem_push_lt hlt]
+      have hdur := Array.all_eq_true.mp hnoWhile i hlt
+      unfold reconcileWhileCtrlLost
+      cases h : (g.activeEffects[i]'hlt).2.duration with
+      | whileControlledBy _ _ => simp [h] at hdur
+      | _ => simp [h]
+    · have heq : i = g.activeEffects.size := by omega
+      subst heq
+      rw [Array.getElem_push_eq]
+      simp [reconcileWhileCtrlLost, eff, ContinuousEffectSpec.duration]
+
+private theorem batchMeta_eq_of_reconcileCleanPost {a b : Game}
+    (h : ReconcileCleanPost a b) : batchMeta b = batchMeta a :=
+  Prod.ext (congrArg CoreGameMeta.queuedLinkedExile h.2.1) h.2.2.1
+
+private theorem reconcileControlAfterTransitionWith_clean_batchMeta (pre post : Game) (hooks : MovementHooks)
+    (cause : Option EventCause := none) (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[]) (suppressInteractive : Bool := false)
+    (hnoWhile : post.activeEffects.any (fun (eid, eff) => reconcileWhileCtrlLost post eid eff) = false)
+    (hnoLeft : post.players.all (fun pl => !pl.leftTheGame) = true) :
+    batchMeta (reconcileControlAfterTransitionWith pre post hooks cause includePhasedOut extraSkipIds suppressInteractive) =
+      batchMeta post :=
+  batchMeta_eq_of_reconcileCleanPost
+    (reconcileControlAfterTransitionWith_clean pre post hooks cause includePhasedOut extraSkipIds suppressInteractive hnoWhile hnoLeft)
+
+private theorem createEffectWith_copyUntilEot_step (st : Game) (hooks : MovementHooks)
+    (newId : ObjectId) (copyTok : CardDef) (effCause : EventCause)
+    (hnoLeft : st.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile : NoWhileControlledByEffects st) :
+    batchMeta (reconcileControlAfterTransitionWith st
+      (st.record (GameEvent.effectCreated st.turnNumber ⟨st.nextEffectId⟩
+        (.layered (.objects #[newId]) (.copy copyTok) .untilEndOfTurn) (cause := effCause)))
+      hooks (cause := some effCause)) = batchMeta st := by
+  have hcr := record_effectCreated_copyUntilEot_clean st ⟨st.nextEffectId⟩ newId copyTok effCause hnoLeft hnoWhile
+  exact (reconcileControlAfterTransitionWith_clean_batchMeta st _ hooks (some effCause) false #[] false hcr.2.2 hcr.2.1).trans hcr.1
+
+private theorem createEffectWith_layeredCopy_batchMeta_clean (g : Game) (hooks : MovementHooks)
+    (newId : ObjectId) (copyTok : CardDef) (cause : Option EventCause)
+    (hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile : NoWhileControlledByEffects g) :
+    batchMeta (g.createEffectWith hooks (.layered (.objects #[newId]) (.copy copyTok) .untilEndOfTurn) cause) = batchMeta g := by
+  have hnext : ∀ (st : Game) (n : Nat),
+      batchMeta (st.change (.nextEffectId n)) = batchMeta st ∧
+      (st.change (.nextEffectId n)).players = st.players ∧
+      (st.change (.nextEffectId n)).activeEffects = st.activeEffects := fun st n =>
+    ⟨(change_clean_engine_preserves st (.nextEffectId n) rfl rfl rfl rfl rfl rfl (pushEvent_objIndexSig st _) rfl rfl).2,
+     rfl, rfl⟩
+  have hiteTrue : ∀ (a b : Game), (if (true : Bool) = true then a else b) = a := fun _ _ => rfl
+  have hclose : ∀ (st : Game) (effCause : EventCause),
+      batchMeta st = batchMeta g ∧ st.players = g.players ∧ st.activeEffects = g.activeEffects →
+      batchMeta (reconcileControlAfterTransitionWith st
+        (st.record (GameEvent.effectCreated st.turnNumber ⟨st.nextEffectId⟩
+          (.layered (.objects #[newId]) (.copy copyTok) .untilEndOfTurn) (cause := effCause)))
+        hooks (cause := some effCause)) = batchMeta g := by
+    intro st effCause ⟨hbm, hpl, hae⟩
+    have hstLeft : st.players.all (fun pl => !pl.leftTheGame) = true := by rw [hpl]; exact hnoLeft
+    have hstWhile : NoWhileControlledByEffects st := by unfold NoWhileControlledByEffects at hnoWhile ⊢; rw [hae]; exact hnoWhile
+    exact (createEffectWith_copyUntilEot_step st hooks newId copyTok effCause hstLeft hstWhile).trans hbm
+  unfold createEffectWith
+  extract_lets batchCause?
+  dsimp only
+  rw [hiteTrue]
+  apply hclose
+  cases cause with
+  | some c =>
+    cases c with
+    | oneShotEffect cid? src ctrl =>
+      cases cid? with
+      | some cid =>
+        dsimp only; split
+        · exact hnext g (cid.raw + 1)
+        · exact ⟨rfl, rfl, rfl⟩
+      | none =>
+        dsimp only
+        cases (g.resolveCauseInBatch batchCause? (.oneShotEffect none src ctrl)).2.1 with
+        | some cid => exact hnext g (max g.nextEffectId (cid.raw + 1))
+        | none => exact ⟨rfl, rfl, rfl⟩
+    | _ => exact ⟨rfl, rfl, rfl⟩
+  | none =>
+    cases batchCause? with
+    | some bc =>
+      cases bc with
+      | oneShotEffect cid? src ctrl =>
+        cases cid? with
+        | some _ => exact ⟨rfl, rfl, rfl⟩
+        | none =>
+          dsimp only
+          cases (g.resolveCauseInBatch (some (.oneShotEffect none src ctrl)) (.oneShotEffect none src ctrl)).2.1 with
+          | some cid => exact hnext g (max g.nextEffectId (cid.raw + 1))
+          | none => exact ⟨rfl, rfl, rfl⟩
+      | _ => exact ⟨rfl, rfl, rfl⟩
+    | none =>
+      cases g.currentResolvingContext? with
+      | some _ => unfold allocDelayedCause; exact hnext g (g.nextEffectId + 1)
+      | none => exact ⟨rfl, rfl, rfl⟩
+
+private theorem createEffect_copyUntilEot_batchMeta_clean (g : Game) (newId : ObjectId)
+    (copyTok : CardDef) (cause : Option EventCause)
+    (hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile : NoWhileControlledByEffects g) :
+    batchMeta (g.createEffect (.copy newId copyTok (untilEot := true)) cause) = batchMeta g := by
+  have heff : ContinuousEffectSpec.copy newId copyTok (untilEot := true) =
+      .layered (.objects #[newId]) (.copy copyTok) .untilEndOfTurn := rfl
+  unfold createEffect
+  rw [heff]
+  exact createEffectWith_layeredCopy_batchMeta_clean g movementHooks newId copyTok cause hnoLeft hnoWhile
+
+private theorem record_zoneCreated_playersSig_activeEffects (g : Game) (controller : PlayerId)
+    (snap : EventObject) (cause : EventCause) :
+    (g.record (GameEvent.created g.turnNumber controller snap (cause := cause))).players.map playerSeatSig =
+      g.players.map playerSeatSig ∧
+    (g.record (GameEvent.created g.turnNumber controller snap (cause := cause))).activeEffects =
+      g.activeEffects := by
+  have hMod : ∀ (s : Game) (pl : PlayerId) (f : Player → Player),
+      (∀ x, playerSeatSig (f x) = playerSeatSig x) →
+      coreGameMeta (s.modifyPlayer pl f) = coreGameMeta s := by
+    intro s pl f hf
+    unfold modifyPlayer
+    split
+    · rename_i hlt
+      dsimp only [coreGameMeta]; congr 1
+      apply array_map_set_eq_of_proj; exact hf _
+    · rfl
+  have hIns : ∀ (s : Game) (oid : ObjectId) (z : Zone),
+      coreGameMeta (s.insertIntoZoneList oid z) = coreGameMeta s := by
+    intro s oid z
+    unfold insertIntoZoneList
+    cases z with
+    | hand pl => exact hMod s pl _ (fun _ => rfl)
+    | graveyard pl => exact hMod s pl _ (fun _ => rfl)
+    | library pl => exact hMod s pl _ (fun _ => rfl)
+    | _ => rfl
+  have hPut : ∀ (s : Game) (o : GameObject), coreGameMeta (s.putObject o) = coreGameMeta s := by
+    intro s o
+    unfold putObject
+    have hm : ∀ (s1 : Game) (hcnt : s1.stateIndex.objCount = s1.objects.size),
+        coreGameMeta (match h : s1.findObjectIdx? o.id with
+          | some i =>
+            have hi : i < s1.objects.size := s1.findObjectIdx?_lt o.id i h
+            { s1 with objects := s1.objects.set i o hi, stateIndex := s1.stateIndex.recordReplace (s1.objects[i]'hi) o i }
+          | none =>
+            let idx := s1.objects.size
+            { s1 with objects := s1.objects.push o, stateIndex := s1.stateIndex.recordInsert o idx hcnt.symm }) =
+        coreGameMeta s1 := by
+      intro s1 hcnt; split <;> rfl
+    have hs1 := hm (if s.stateIndex.objCount == s.objects.size then s else { s with stateIndex := s.stateIndex.rebuildObjects s.objects }) (by
+      split
+      · rename_i h; exact beq_iff_eq.mp h
+      · exact StateIndex.rebuildObjects_objCount _ _)
+    have hs0 : coreGameMeta (if s.stateIndex.objCount == s.objects.size then s else { s with stateIndex := s.stateIndex.rebuildObjects s.objects }) = coreGameMeta s := by
+      split <;> rfl
+    exact hs1.trans hs0
+  have hzc : ∀ (s : Game) (obj' : EventObject) (evIdx? : Option Nat),
+      coreGameMeta (s.applyRulesEvent (.zone (.created obj' controller)) evIdx?) = coreGameMeta s := by
+    intro s obj' evIdx?
+    dsimp only [applyRulesEvent, applyZoneEvent, applyZoneCreatedEvent]
+    have hboth : ∀ (o : GameObject) (nid ts' : Nat) (oid : ObjectId) (z : Zone),
+        let s1 := s.putObject o
+        let s2 := { s1 with nextObjectId := max s1.nextObjectId nid, timestamp := max s1.timestamp ts' }
+        coreGameMeta (s2.insertIntoZoneList oid z) = coreGameMeta s := fun o nid ts' oid z =>
+      (hIns _ oid z).trans (hPut s o)
+    exact hboth _ _ _ _ _
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      (st.applySingleRulesEventInBatch bid (GameEvent.created st.turnNumber controller snap (cause := cause))).1.players.map playerSeatSig = st.players.map playerSeatSig ∧
+      (st.applySingleRulesEventInBatch bid (GameEvent.created st.turnNumber controller snap (cause := cause))).1.activeEffects = st.activeEffects := by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.created
+    dsimp only [GameEvent.change]
+    let obj' : EventObject := if snap.id.isNone then { snap with id := some ⟨st.nextObjectId⟩ } else snap
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+    let ev' : GameEvent := .rules st.turnNumber (.zone (.created obj' controller)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcm : coreGameMeta (st1.applyChange (.rules (.zone (.created obj' controller))) (some st.events.size)) = coreGameMeta st :=
+      (applyChange_rules_coreGameMeta st1 (.zone (.created obj' controller)) (some st.events.size)).trans (hzc st1 obj' (some st.events.size))
+    have hrEq : (if snap.id.isNone then
+          let newId : ObjectId := ⟨st.nextObjectId⟩
+          RulesEvent.zone (.created { snap with id := some newId } controller)
+        else RulesEvent.zone (.created snap controller)) = RulesEvent.zone (.created obj' controller) := by
+      dsimp only [obj']; split <;> rfl
+    simp only [hrEq]
+    cases resCause.2.1 <;> exact ⟨congrArg CoreGameMeta.playersSig hcm, congrArg CoreGameMeta.activeEffects hcm⟩
+  unfold record applyEvent
+  dsimp only [GameEvent.created]
+  cases hcb : g.currentBatch with
+  | some pair => exact hsingle g pair.1
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    dsimp only [GameEvent.created] at h1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules g.turnNumber (.zone (.created snap controller)) cause none) = res at h1 ⊢
+    have hcl := closeBatch_fullMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hcl ⊢
+    have hps3 : g3.players.map playerSeatSig = g.players.map playerSeatSig := (congrArg CoreGameMeta.playersSig hcl.1).trans h1.1
+    have hae3 : g3.activeEffects = g.activeEffects := (congrArg CoreGameMeta.activeEffects hcl.1).trans h1.2
+    by_cases hsup : g3.suppressInteractiveReplay = true
+    · simp only [hsup, ↓reduceIte]; exact ⟨hps3, hae3⟩
+    · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+      have hp := flushPendingPfeCheck_fullMeta g3 g3.hasPendingPfeWork
+      exact ⟨(congrArg CoreGameMeta.playersSig hp.1).trans hps3, (congrArg CoreGameMeta.activeEffects hp.1).trans hae3⟩
+
+private theorem consumeReplacementOrder_playersSig_activeEffects (g : Game)
+    (applied : Array ReplacementId) :
+    (g.consumeReplacementOrder applied).players.map playerSeatSig = g.players.map playerSeatSig ∧
+    (g.consumeReplacementOrder applied).activeEffects = g.activeEffects := by
+  have hchg : ∀ (xs : Array ReplacementId),
+      (g.change (.replacementOrder xs)).players.map playerSeatSig = g.players.map playerSeatSig ∧
+      (g.change (.replacementOrder xs)).activeEffects = g.activeEffects := by
+    intro xs
+    have hcm := applyChange_engine_coreGameMeta (g.pushEvent (GameEvent.engine g.turnNumber (.replacementOrder xs)))
+      (.replacementOrder xs) (some g.events.size)
+    exact ⟨congrArg CoreGameMeta.playersSig hcm, congrArg CoreGameMeta.activeEffects hcm⟩
+  unfold consumeReplacementOrder
+  split
+  · exact ⟨rfl, rfl⟩
+  · dsimp only; split
+    · exact ⟨rfl, rfl⟩
+    · exact hchg _
+
 private theorem createOneTokenCommit_batchMeta (g : Game) (controller : PlayerId)
     (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult) (recordRecent : Bool)
     (hnoAura : etb.stayInOriginNoAuraHost = false)
     (hnoDfc : etb.stayInOriginInstantOrSorceryDfc = false)
-    (hnoTempCopy : etb.tempCopyUntilEot = none) :
+    (htempClean : etb.tempCopyUntilEot.isSome = true →
+      g.players.all (fun pl => !pl.leftTheGame) = true ∧ NoWhileControlledByEffects g) :
     batchMeta (createOneTokenCommit g controller printed newId etb recordRecent).1 = batchMeta g := by
   unfold createOneTokenCommit
-  simp only [hnoAura, hnoDfc, hnoTempCopy, Bool.false_eq_true, ↓reduceIte]
+  simp only [hnoAura, hnoDfc, Bool.false_eq_true, ↓reduceIte]
   have hchain : ∀ (snapObj : EventObject) (effTgt? : Option AttackTarget) (m1 m2 : String),
       let resolvedEtbCause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
       let g1 := g.record (GameEvent.created g.turnNumber controller snapObj (cause := resolvedEtbCause))
       let happenedCause := (g1.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
       let baseHappenedCause := happenedCause.unreplaced
+      let g2 := match etb.tempCopyUntilEot with
+        | some (_, copyCard) =>
+          let copyTok := { copyCard with
+            isToken := true
+            otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+          g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
+        | none => g1
       let g3 := if etb.riotHaste then
-          g1.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
             (cause := some baseHappenedCause)
-        else g1
+        else g2
       let g4 := g3.recordEnteredAttackingIfNeeded effTgt? newId resolvedEtbCause
       let g5 := g4.logMsg m1
       let g6 := if etb.weaverBonus > 0 then g5.logMsg m2 else g5
@@ -5327,6 +6301,28 @@ private theorem createOneTokenCommit_batchMeta (g : Game) (controller : PlayerId
     have h1 : batchMeta (g.record (GameEvent.created g.turnNumber controller snapObj
         (cause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)))) = batchMeta g :=
       (record_zoneCreated_sliceTruePreserved g controller snapObj _).2
+    have h1m := record_zoneCreated_playersSig_activeEffects g controller snapObj
+      (g.resolveOptionalCause etb.cause (fallbackCtrl := some controller))
+    have h15 : ∀ (st : Game) (c : EventCause),
+        st.players.map playerSeatSig = g.players.map playerSeatSig →
+        st.activeEffects = g.activeEffects →
+        batchMeta (match etb.tempCopyUntilEot with
+          | some (_, copyCard) =>
+            let copyTok := { copyCard with
+              isToken := true
+              otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+            st.createEffect (.copy newId copyTok (untilEot := true)) (cause := some c)
+          | none => st) = batchMeta st := by
+      intro st c hps hae
+      cases htc : etb.tempCopyUntilEot with
+      | none => rfl
+      | some pair =>
+        rcases htempClean (by rw [htc]; rfl) with ⟨hnoL, hnoW⟩
+        have hstL : st.players.all (fun pl => !pl.leftTheGame) = true := by
+          rw [players_all_not_left_eq_of_sig hps]; exact hnoL
+        have hstW : NoWhileControlledByEffects st := by
+          unfold NoWhileControlledByEffects at hnoW ⊢; rw [hae]; exact hnoW
+        exact createEffect_copyUntilEot_batchMeta_clean st newId _ (some c) hstL hstW
     have h2 : ∀ (st : Game) (c : EventCause),
         batchMeta (if etb.riotHaste then
             st.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
@@ -5359,18 +6355,22 @@ private theorem createOneTokenCommit_batchMeta (g : Game) (controller : PlayerId
       intro st; split
       · exact (change_recentTokenIds_sliceTruePreserved st _).2
       · rfl
-    exact ((((((h7 _).trans (h6 _)).trans (h5 _)).trans (h4 _)).trans (h3 _ _)).trans (h2 _ _)).trans h1
+    exact (((((((h7 _).trans (h6 _)).trans (h5 _)).trans (h4 _)).trans (h3 _ _)).trans (h2 _ _)).trans
+      (h15 _ _ h1m.1 h1m.2)).trans h1
   exact hchain _ _ _ _
 
-private theorem createOneTokenCommit_attacking_noTempCopy_and_qle
+private theorem createOneTokenCommit_attacking_and_qle
     (gOpen gOrig : Game) (controller : PlayerId) (printed : CardDef) (newId : ObjectId)
     (etb : EtbReplacementResult) (recordRecent : Bool)
     (tgt : AttackTarget) (curObj : GameObject)
     (hbmOpen : batchMeta gOpen = batchMeta gOrig)
+    (hplOpen : gOpen.players = gOrig.players)
+    (haeOpen : gOpen.activeEffects = gOrig.activeEffects)
     (hqle : gOrig.queuedLinkedExile = #[])
     (hnoAura : etb.stayInOriginNoAuraHost = false)
     (hnoDfc : etb.stayInOriginInstantOrSorceryDfc = false)
-    (hnoTempCopy : etb.tempCopyUntilEot = none)
+    (htempClean : etb.tempCopyUntilEot.isSome = true →
+      gOrig.players.all (fun pl => !pl.leftTheGame) = true ∧ NoWhileControlledByEffects gOrig)
     (heffTgt : (createOneTokenProbeAndSnap (gOpen.consumeReplacementOrder etb.applied) controller newId etb.candidate etb).2.1 = some tgt)
     (hfind :
       let gCons := gOpen.consumeReplacementOrder etb.applied
@@ -5379,34 +6379,45 @@ private theorem createOneTokenCommit_attacking_noTempCopy_and_qle
       let g1 := gCons.record (GameEvent.created gCons.turnNumber controller snapObj (cause := resolvedEtbCause))
       let happenedCause := (g1.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
       let baseHappenedCause := happenedCause.unreplaced
+      let g2 := match etb.tempCopyUntilEot with
+        | some (_, copyCard) =>
+          let copyTok := { copyCard with
+            isToken := true
+            otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+          g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
+        | none => g1
       let g3 := if etb.riotHaste then
-          g1.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
             (cause := some baseHappenedCause)
-        else g1
+        else g2
       g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
     (createOneTokenCommit (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent).1.currentCombatEventSlice.any
       isAttackerEnteredCombatEvent = true ∧
     (createOneTokenCommit (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent).1.queuedLinkedExile = #[] := by
   have hcom := createOneTokenCommit_attacking_makes_hadAttackersThisCombat
     (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent tgt curObj
-    hnoAura hnoDfc heffTgt
-    (by
-      dsimp only
-      rw [hnoTempCopy]
-      exact hfind)
+    hnoAura hnoDfc heffTgt hfind
+  have hconsM := consumeReplacementOrder_playersSig_activeEffects gOpen etb.applied
   have hbmCom := createOneTokenCommit_batchMeta
     (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent
-    hnoAura hnoDfc hnoTempCopy
+    hnoAura hnoDfc (fun hsome => by
+      rcases htempClean hsome with ⟨hnoL, hnoW⟩
+      refine ⟨?_, ?_⟩
+      · rw [players_all_not_left_eq_of_sig hconsM.1, hplOpen]; exact hnoL
+      · unfold NoWhileControlledByEffects at hnoW ⊢; rw [hconsM.2, haeOpen]; exact hnoW)
   have hbmCons := consumeReplacementOrder_batchMeta gOpen etb.applied
   exact ⟨hcom.1, (congrArg Prod.fst ((hbmCom.trans hbmCons).trans hbmOpen)).trans hqle⟩
 
 /-- CR 508.8 / 508.4 (Runtime Put-Onto-Battlefield-Attacking Path 3 — `Tokens.lean` Entry Point):
 When `Game.createOneToken` runs without SBA pause on a living controller with
 `g.queuedLinkedExile = #[]`, no pending ETB replacement choice, no aura-host or
-DFC restriction, `etb.tempCopyUntilEot = none`, an attacking `effectiveAttackTarget = some tgt`,
+DFC restriction, **arbitrary `etb.tempCopyUntilEot`** (both `none` unconditionally
+and `some (_, copyCard)` temporary copies whenever no player has left the game and
+no `.whileControlledBy` effect is active), an attacking `effectiveAttackTarget = some tgt`,
 and the created token still on the battlefield before `recordEnteredAttackingIfNeeded`,
 it genuinely composes `createOneTokenCommit_attacking_makes_hadAttackersThisCombat`
-and guarantees `(g.createOneToken ...).1` satisfies
+across both open-batch and outermost (`g.currentBatch = none`) invocations and
+guarantees `(g.createOneToken ...).1` satisfies
 `currentCombatEventSlice.any isAttackerEnteredCombatEvent = true` and
 `hadAttackersThisCombat = true`. -/
 theorem createOneToken_attacking_makes_hadAttackersThisCombat
@@ -5453,14 +6464,24 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
       let g1 := gCons.record (GameEvent.created gCons.turnNumber controller snapObj (cause := resolvedEtbCause))
       let happenedCause := (g1.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
       let baseHappenedCause := happenedCause.unreplaced
+      let g2 := match etb.tempCopyUntilEot with
+        | some (_, copyCard) =>
+          let copyTok := { copyCard with
+            isToken := true
+            otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+          g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
+        | none => g1
       let g3 := if etb.riotHaste then
-          g1.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
             (cause := some baseHappenedCause)
-        else g1
+        else g2
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorceryDfc = false ∧
-      etb.tempCopyUntilEot = none ∧
+      (etb.tempCopyUntilEot.isSome = true →
+        g.players.all (fun pl => !pl.leftTheGame) = true ∧
+        g.activeEffects.all (fun (_, e) =>
+          match e.duration with | .whileControlledBy .. => false | _ => true) = true) ∧
       (createOneTokenProbeAndSnap gCons controller newId etb.candidate etb).2.1 = some tgt ∧
       g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
     let g' := (g.createOneToken controller printed tapped attacking attackingTarget
@@ -5502,8 +6523,8 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
     rw [hcb] at hetb
     dsimp only at hetb ⊢
     rw [hetb.1]
-    exact createOneTokenCommit_attacking_noTempCopy_and_qle
-      _ g controller _ _ _ recordRecent tgt curObj hopenMeta hqle
+    exact createOneTokenCommit_attacking_and_qle
+      _ g controller _ _ _ recordRecent tgt curObj hopenMeta rfl rfl hqle
       hetb.2.1 hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2
   | none =>
     have hopenEq : withBatchOpenState g cause false =
@@ -5516,9 +6537,87 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
     rw [hcb] at hetb
     dsimp only at hetb ⊢
     rw [hetb.1]
-    exact createOneTokenCommit_attacking_noTempCopy_and_qle
-      _ g controller _ _ _ recordRecent tgt curObj hopenMeta hqle
+    exact createOneTokenCommit_attacking_and_qle
+      _ g controller _ _ _ recordRecent tgt curObj hopenMeta rfl rfl hqle
       hetb.2.1 hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2
+
+/-- CR 508.8 / 508.4 (Runtime Put-Onto-Battlefield-Attacking Path 3 — Outermost
+Temporary-Copy Token Specialization):
+When outermost `Game.createOneToken` (`g.currentBatch = none`) opens its own
+batch and creates an attacking token with `etb.tempCopyUntilEot = some (origCard, copyCard)`
+(where no player has left the game and no `.whileControlledBy` effect is active),
+control reconciliation via `reconcileControlAfterTransitionWith` preserves
+`queuedLinkedExile = #[]` and `(g.createOneToken ...).1` satisfies
+`currentCombatEventSlice.any isAttackerEnteredCombatEvent = true` and
+`hadAttackersThisCombat = true`. -/
+theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
+    (g : Game) (controller : PlayerId) (printed : CardDef)
+    (tapped : Bool := false) (attacking : Bool := false)
+    (attackingTarget : Option AttackTarget := none)
+    (extraCounters : CounterBag := #[]) (recordRecent : Bool := false)
+    (cause : Option EventCause := none) (attachToPlayer : Option PlayerId := none)
+    (isEmbalmed : Bool := false)
+    (origCard copyCard : CardDef) (tgt : AttackTarget) (curObj : GameObject)
+    (hsba : g.sbaPaused = false)
+    (halive : g.stillInGame controller = true)
+    (hbatch : g.currentBatch = none)
+    (hqle : g.queuedLinkedExile = #[])
+    (hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile : g.activeEffects.all (fun (_, e) =>
+      match e.duration with | .whileControlledBy .. => false | _ => true) = true)
+    (hetb :
+      let gOpen : Game :=
+        { g with
+          currentBatch := some (⟨g.nextBatchId⟩, cause)
+          openBatch := g.captureOpenBatchSnapshot
+          openBatchSuppressInteractive := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay }
+      let printed' : CardDef := { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+      let newId : ObjectId := ⟨gOpen.nextObjectId⟩
+      let resolvedAttackTarget := gOpen.resolveEnteringAttackTarget? controller attacking attackingTarget
+      let baseObj : GameObject := {
+        id := newId, printed := printed', owner := controller,
+        controller := some controller, defaultController := some controller,
+        zone := .battlefield, attachedTo := none, attachedToPlayer := attachToPlayer,
+        status := {
+          tapped := tapped
+          summoningSick := true
+          attackingTarget := resolvedAttackTarget
+          prepared := printed'.entersPrepared
+          isEmbalmed := isEmbalmed },
+        timestamp := gOpen.timestamp + 1 }
+      let etb := gOpen.applyEtbReplacements baseObj (asOf := gOpen.timestamp) (extraCounters := extraCounters)
+        (cause := cause) (nonCastBattlefield := true)
+      let gCons := gOpen.consumeReplacementOrder etb.applied
+      let snapObj := (createOneTokenProbeAndSnap gCons controller newId etb.candidate etb).2.2
+      let resolvedEtbCause := gCons.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
+      let g1 := gCons.record (GameEvent.created gCons.turnNumber controller snapObj (cause := resolvedEtbCause))
+      let happenedCause := (g1.events.findSomeRev? (·.cause?)).getD resolvedEtbCause
+      let baseHappenedCause := happenedCause.unreplaced
+      let copyTok := { copyCard with
+        isToken := true
+        otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+      let g2 := g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
+      let g3 := if etb.riotHaste then
+          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+            (cause := some baseHappenedCause)
+        else g2
+      etb.choice? = none ∧
+      etb.stayInOriginNoAuraHost = false ∧
+      etb.stayInOriginInstantOrSorceryDfc = false ∧
+      etb.tempCopyUntilEot = some (origCard, copyCard) ∧
+      (createOneTokenProbeAndSnap gCons controller newId etb.candidate etb).2.1 = some tgt ∧
+      g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
+    let g' := (g.createOneToken controller printed tapped attacking attackingTarget
+      extraCounters recordRecent cause attachToPlayer none isEmbalmed).1
+    g'.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+    g'.hadAttackersThisCombat = true := by
+  apply createOneToken_attacking_makes_hadAttackersThisCombat g controller printed tapped attacking
+    attackingTarget extraCounters recordRecent cause attachToPlayer isEmbalmed tgt curObj hsba halive hqle
+  rw [hbatch]
+  dsimp only at hetb ⊢
+  refine ⟨hetb.1, hetb.2.1, hetb.2.2.1, fun _ => ⟨hnoLeft, hnoWhile⟩, hetb.2.2.2.2.1, ?_⟩
+  rw [hetb.2.2.2.1]
+  exact hetb.2.2.2.2.2
 
 /-- CR 508.8 / 508.4 (Runtime Put-Onto-Battlefield-Attacking Path 3 — `Tokens.lean` Open-Batch Variant):
 When `Game.createOneToken` runs inside an already-open event batch
@@ -7675,10 +8774,31 @@ theorem runUntilIdleOrPromptFuelWith_preserves_sliceTrue (g : Game) (drain : Tra
   exact ⟨hexit.step_eq.trans hl.1, hexit.extraSteps_eq.trans hl.2.1,
          (h0.trans hl.2.2).trans hexit.toSliceTruePreserved⟩
 
+private theorem runTrampolineLoopFuelWith_add (g : Game) (drain : TrampolineDrain) (n m : Nat)
+    (g1 : Game) (h : g.runTrampolineLoopFuelWith drain n = (g1, true)) :
+    g.runTrampolineLoopFuelWith drain (n + m) = (g1, true) := by
+  induction n generalizing g with
+  | zero => simp [runTrampolineLoopFuelWith] at h
+  | succ k ih =>
+    rw [Nat.succ_add]
+    unfold runTrampolineLoopFuelWith at h ⊢
+    rcases hs : g.stepTrampolineOnceWith drain with ⟨s, stopped⟩
+    simp only [hs] at h ⊢
+    cases stopped with
+    | true => exact h
+    | false => exact ih s h
+
+private theorem runTrampolineLoopFuelWith_of_le (g : Game) (drain : TrampolineDrain) {n k : Nat}
+    (hle : n ≤ k) (g1 : Game) (h : g.runTrampolineLoopFuelWith drain n = (g1, true)) :
+    g.runTrampolineLoopFuelWith drain k = (g1, true) := by
+  have hk : n + (k - n) = k := Nat.add_sub_cancel' hle
+  rw [← hk]
+  exact runTrampolineLoopFuelWith_add g drain n (k - n) g1 h
+
 private theorem runUntilIdleOrPrompt_eq_finish (g : Game) (stopDepth : Nat)
     (h : ∀ drain : TrampolineDrain,
       ∃ g1 : Game,
-        (({ g with taskInsertBase := none }).pushStopDepth stopDepth |>.runTrampolineLoopFuelWith drain 4) = (g1, true) ∧
+        (({ g with taskInsertBase := none }).pushStopDepth stopDepth |>.runTrampolineLoopFuelWith drain 24) = (g1, true) ∧
         CombatSlicePreserved g (finishRunUntilIdleOrPromptWith g1 drain g.taskInsertBase g.tasks)) :
     CombatSlicePreserved g (trampolineDrain g stopDepth) := by
   unfold trampolineDrain runUntilIdleOrPrompt
@@ -7732,7 +8852,8 @@ theorem trampolineDrain_stopped_combatSlicePreserved (g : Game) (stopDepth : Nat
           cases fr with
           | proposalScope a b c => rfl
           | work _ | interp _ | sbaFixpoint _ | driver _ => simp [TaskFrame.isProposalScope] at hback
-  have hloop : g0.runTrampolineLoopFuelWith drain 4 = (g0, true) := by
+  have hloop : g0.runTrampolineLoopFuelWith drain 24 = (g0, true) := by
+    apply runTrampolineLoopFuelWith_of_le g0 drain (n := 1) (by omega)
     unfold runTrampolineLoopFuelWith
     rw [hstep1]; rfl
   have hnoOrphan0 : g0.proposedSpell = none ∨ g0.over = true ∨ g0.pending ≠ .none ∨ g0.afterRandom ≠ .none := by
@@ -8242,7 +9363,7 @@ theorem trampolineDrain_receivePriority_clean_combatSlicePreserved (g : Game) (p
         have hs4 : s3.stepTrampolineOnceWith drain = (s3, true) := by
           unfold stepTrampolineOnceWith
           simp [hs3Over, h3Tasks, hs3Stop]
-        have hloop : g0.runTrampolineLoopFuelWith drain 4 = (s3, true) := by
+        have hloop4 : g0.runTrampolineLoopFuelWith drain 4 = (s3, true) := by
           unfold runTrampolineLoopFuelWith
           rw [hs1]; dsimp only
           unfold runTrampolineLoopFuelWith
@@ -8251,6 +9372,8 @@ theorem trampolineDrain_receivePriority_clean_combatSlicePreserved (g : Game) (p
           rw [hs3]; dsimp only
           unfold runTrampolineLoopFuelWith
           rw [hs4]; rfl
+        have hloop : g0.runTrampolineLoopFuelWith drain 24 = (s3, true) :=
+          runTrampolineLoopFuelWith_of_le g0 drain (by omega) s3 hloop4
         have h3Prop : s3.proposedSpell = none := (congrArg PriorityCheckCore.proposedSpell h3CoreG).trans hprop
         refine ⟨s3, hloop, ?_⟩
         exact ((((combatSlicePreserved_withTaskMeta g none _).trans h1Pres).trans h2Pres).trans h3Pres).trans
@@ -8357,7 +9480,7 @@ theorem trampolineDrain_receivePriority_chooseTriggerToStack_combatSlicePreserve
           unfold stepTrampolineOnceWith
           have hpne : (s3.pending != .none) = true := by rw [h3Pend]; rfl
           simp [h3Over, hpne]
-        have hloop : g0.runTrampolineLoopFuelWith drain 4 = (s3, true) := by
+        have hloop4 : g0.runTrampolineLoopFuelWith drain 4 = (s3, true) := by
           unfold runTrampolineLoopFuelWith
           rw [hs1]; dsimp only
           unfold runTrampolineLoopFuelWith
@@ -8366,17 +9489,4606 @@ theorem trampolineDrain_receivePriority_chooseTriggerToStack_combatSlicePreserve
           rw [hs3]; dsimp only
           unfold runTrampolineLoopFuelWith
           rw [hs4]; rfl
+        have hloop : g0.runTrampolineLoopFuelWith drain 24 = (s3, true) :=
+          runTrampolineLoopFuelWith_of_le g0 drain (by omega) s3 hloop4
         have h3PendNe : s3.pending ≠ .none := by rw [h3Pend]; intro h; cases h
         refine ⟨s3, hloop, ?_⟩
         exact ((((combatSlicePreserved_withTaskMeta g none _).trans h1Pres).trans h2Pres).trans h3Pres).trans
           (finishRunUntilIdleOrPromptWith_combatSlicePreserved s3 drain g.taskInsertBase g.tasks (Or.inr (Or.inr (Or.inl h3PendNe))))
 
-/-- Clean real-`trampolineDrain` exit characterization for post-declaration states:
-either the trampoline stops immediately (`trampolineDrain_stopped_combatSlicePreserved`),
-completes the 4-step clean priority-granting cycle
-(`trampolineDrain_receivePriority_clean_combatSlicePreserved`), or completes the
-4-step cycle pausing on `Pending.chooseTriggerToStack`
-(`trampolineDrain_receivePriority_chooseTriggerToStack_combatSlicePreserved`). -/
+/-! ### CR 603.3b–d Auto-Stacking Trigger Drain Proofs (`Triggers.lean`, `Entering.lean`, `Trampoline.lean`) -/
+
+private abbrev ObjIdZoneMeta := Array (ObjectId × Zone) × Nat
+
+private def objIdZoneMeta (g : Game) : ObjIdZoneMeta :=
+  (g.objects.map (fun o => (o.id, o.zone)), g.nextObjectId)
+
+private theorem applyChange_rules_objIdZoneMeta (g : Game) (r : RulesEvent) (evIdx? : Option Nat) :
+    objIdZoneMeta (g.applyChange (.rules r) evIdx?) = objIdZoneMeta (g.applyRulesEvent r evIdx?) := by
+  apply applyChange_proj_nas objIdZoneMeta
+  intro st i o' hi h1 h2 _ _ _
+  unfold objIdZoneMeta Game.setObjectAt
+  dsimp only
+  congr 1
+  apply array_map_set_eq_of_proj
+  exact Prod.ext h1.symm h2.symm
+
+private theorem applyChange_engine_objIdZoneMeta (g : Game) (e : EngineChange) (evIdx? : Option Nat) :
+    objIdZoneMeta (g.applyChange (.engine e) evIdx?) = objIdZoneMeta (g.applyEngineChange e evIdx?) := by
+  apply applyChange_proj_nas objIdZoneMeta
+  intro st i o' hi h1 h2 _ _ _
+  unfold objIdZoneMeta Game.setObjectAt
+  dsimp only
+  congr 1
+  apply array_map_set_eq_of_proj
+  exact Prod.ext h1.symm h2.symm
+
+private theorem setObjectAt_objIdZoneMeta (g : Game) (i : Nat) (o' : GameObject)
+    (hi : i < g.objects.size) (h1 : (g.objects[i]'hi).id = o'.id) (h2 : (g.objects[i]'hi).zone = o'.zone) :
+    objIdZoneMeta (g.setObjectAt i o' hi h1 h2) = objIdZoneMeta g := by
+  unfold objIdZoneMeta Game.setObjectAt
+  dsimp only
+  congr 1
+  apply array_map_set_eq_of_proj
+  exact Prod.ext h1.symm h2.symm
+
+private theorem closeBatch_objIdZoneMeta (g : Game) (pre : GameSnapshot)
+    (batchId : BatchId) (batchEvents : Array GameEvent) :
+    objIdZoneMeta (g.closeBatch pre batchId batchEvents) = objIdZoneMeta g := by
+  have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+      (∀ acc x, objIdZoneMeta (f acc x) = objIdZoneMeta acc) → objIdZoneMeta (xs.foldl f init) = objIdZoneMeta init := by
+    intro α xs init f hf
+    rw [← Array.foldl_toList]
+    generalize xs.toList = ls
+    induction ls generalizing init with
+    | nil => rfl
+    | cons x rest ih => simp only [List.foldl_cons]; exact (ih (f init x)).trans (hf init x)
+  have h1 : ∀ acc pl, objIdZoneMeta (closeBatchPlayerDesignations batchId acc pl) = objIdZoneMeta acc := by
+    intro acc pl
+    have hdesig : ∀ (st : Game) (p : PlayerId) (d : PlayerDesignation),
+        objIdZoneMeta (pushInBatch batchId st
+          (GameEvent.gainedDesignation st.turnNumber p d (cause := some (.gameRule .staticAbility)))) = objIdZoneMeta st := by
+      intro st p d
+      unfold pushInBatch; dsimp only [GameEvent.gainedDesignation, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_objIdZoneMeta]
+      dsimp only [applyRulesEvent, applyPlayerEvent, applyPlayerStatusEvent, applyPlayerRingMonarchDesignationEvent]
+      split <;> rfl
+    have hlog : ∀ (st : Game) (msg : String),
+        objIdZoneMeta (pushInBatch batchId st (GameEvent.engine st.turnNumber (.logMsg msg))) = objIdZoneMeta st := by
+      intro st msg
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_engine_objIdZoneMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; rfl
+    unfold closeBatchPlayerDesignations; dsimp only
+    split
+    · split
+      · rw [hlog, hdesig, hlog, hdesig]
+      · rw [hlog, hdesig]
+    · split
+      · rw [hlog, hdesig]
+      · rfl
+  have h2 : ∀ acc pl, objIdZoneMeta (closeBatchRingBearer batchId acc pl) = objIdZoneMeta acc := by
+    intro acc pl
+    have hstep : ∀ st snap, objIdZoneMeta (pushInBatch batchId st
+        (GameEvent.designation st.turnNumber snap .ringBearer false (cause := .gameRule .staticAbility))) = objIdZoneMeta st := by
+      intro st snap
+      unfold pushInBatch; dsimp only [GameEvent.designation, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_objIdZoneMeta]
+      dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+      split
+      · cases snap.controller.orElse _ <;> rfl
+      · cases snap.id <;> rfl
+    unfold closeBatchRingBearer
+    cases pl.ringBearerId with
+    | none => rfl
+    | some rid =>
+      dsimp only
+      cases acc.findObject? rid with
+      | none => exact hstep _ _
+      | some o => dsimp only; split; rfl; exact hstep _ _
+  have h3 : ∀ acc o, objIdZoneMeta (closeBatchNonCreatureCombat pre batchId acc o) = objIdZoneMeta acc := by
+    intro acc o
+    unfold closeBatchNonCreatureCombat
+    split
+    · unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_objIdZoneMeta]; dsimp only [applyRulesEvent, applyCombatEvent]
+      split
+      · exact setObjectAt_objIdZoneMeta ..
+      · rfl
+    · rfl
+  have h4 : ∀ acc d, objIdZoneMeta (closeBatchConsumeDelayed batchId acc d) = objIdZoneMeta acc := by
+    intro acc ⟨ctrl, k, c⟩
+    unfold closeBatchConsumeDelayed; dsimp only
+    cases acc.delayedTriggers.find? (fun dt => dt.controller == ctrl && dt.kind == k && dt.cause == c) with
+    | none => rfl
+    | some dt =>
+      dsimp only; unfold pushInBatch; dsimp only [GameEvent.delayedTriggerConsumed, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_objIdZoneMeta]; dsimp only [applyRulesEvent, applyDelayedTriggerEvent]; split <;> rfl
+  have h5 : ∀ preWt st wt, objIdZoneMeta (closeBatchEnqueueStep batchId preWt st wt).1 = objIdZoneMeta st.1 := by
+    intro preWt st wt
+    unfold closeBatchEnqueueStep; dsimp only
+    split
+    · split
+      · rfl
+      · unfold pushInBatch; dsimp only [GameEvent.change]
+        rw [applyChange_engine_objIdZoneMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; rfl
+    · unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_objIdZoneMeta]; dsimp only [applyRulesEvent, applyTriggerQueueEvent]; rfl
+  unfold closeBatch
+  split
+  · rfl
+  · dsimp only
+    have hg1 := hfold g.players g (closeBatchPlayerDesignations batchId) h1
+    let g1 := g.players.foldl (closeBatchPlayerDesignations batchId) g
+    have hg2 := hfold g1.players g1 (closeBatchRingBearer batchId) h2
+    let g2 := g1.players.foldl (closeBatchRingBearer batchId) g1
+    have hg3 := hfold g2.battlefield g2 (closeBatchNonCreatureCombat pre batchId) h3
+    let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2
+    have h13 : objIdZoneMeta g3 = objIdZoneMeta g := (hg3.trans hg2).trans hg1
+    generalize hwts : ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller)) = wts
+    cases hwtsEmp : wts.isEmpty with
+    | true => simp only [↓reduceIte]; exact h13
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      let firedDelayed := wts.filterMap
+        (fun wt => match wt.delayedTrigger with | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none | none => none)
+      have hg4 := hfold firedDelayed g3 (closeBatchConsumeDelayed batchId) h4
+      let g4 := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g3
+      have hg5 : ∀ (ls : List WaitingTrigger)
+          (st : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility)),
+          objIdZoneMeta (ls.foldl (closeBatchEnqueueStep batchId g4.waitingTriggers) st).1 = objIdZoneMeta st.1 := by
+        intro ls; induction ls with
+        | nil => intro st; rfl
+        | cons wt rest ih => intro st; simp only [List.foldl_cons]; exact (ih _).trans (h5 g4.waitingTriggers st wt)
+      have h5' : objIdZoneMeta (wts.foldl (closeBatchEnqueueStep batchId g4.waitingTriggers) (g4, #[], #[])).1 = objIdZoneMeta g4 := by
+        rw [← Array.foldl_toList]; exact hg5 wts.toList (g4, #[], #[])
+      have henq : ∀ st ts, objIdZoneMeta (st.enqueueWaitingTriggers ts) = objIdZoneMeta st := by
+        intro st ts; unfold enqueueWaitingTriggers; dsimp only
+        split
+        · rfl
+        · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
+      split
+      · exact h5'.trans (hg4.trans h13)
+      · exact ((henq _ _).trans h5').trans (hg4.trans h13)
+
+private theorem flushPendingPfeCheck_objIdZoneMeta (g : Game) (keepStillPlayable : Bool) :
+    objIdZoneMeta (g.flushPendingPfeCheck keepStillPlayable) = objIdZoneMeta g := by
+  have hstep : ∀ st oid, objIdZoneMeta (flushPfeStep keepStillPlayable st oid).1 = objIdZoneMeta st.1 := by
+    intro st oid; unfold flushPfeStep; dsimp only
+    cases st.1.findObject? oid with
+    | none => rfl
+    | some o =>
+      dsimp only; split
+      · split
+        · unfold recordEngineInline; dsimp only [GameEvent.change]
+          rw [applyChange_engine_objIdZoneMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyPfeChange]; rfl
+        · split <;> rfl
+      · rfl
+  have hfold : ∀ (ls : List ObjectId) (st : Game × Array ObjectId),
+      objIdZoneMeta (ls.foldl (flushPfeStep keepStillPlayable) st).1 = objIdZoneMeta st.1 := by
+    intro ls; induction ls with
+    | nil => intro st; rfl
+    | cons oid rest ih => intro st; simp only [List.foldl_cons]; exact (ih _).trans (hstep st oid)
+  unfold flushPendingPfeCheck
+  split
+  · rfl
+  · dsimp only
+    have hf : objIdZoneMeta (g.pendingPfeCheck.foldl (flushPfeStep keepStillPlayable) (g, #[])).1 = objIdZoneMeta g := by
+      rw [← Array.foldl_toList]; exact hfold g.pendingPfeCheck.toList (g, #[])
+    split
+    · exact hf
+    · unfold recordEngineInline; dsimp only [GameEvent.change]
+      rw [applyChange_engine_objIdZoneMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyPfeChange]
+      split <;> exact hf
+
+private theorem finishOpenBatchSync_objIdZoneMeta (g : Game) (batchId : BatchId)
+    (startIdx : Nat) (suppressInteractive : Bool := false) :
+    objIdZoneMeta (g.finishOpenBatchSync batchId startIdx suppressInteractive) = objIdZoneMeta g := by
+  unfold finishOpenBatchSync
+  let g2 : Game := { g with currentBatch := none, openBatch := {}, openBatchSuppressInteractive := false }
+  let slice := g2.events.extract (min startIdx g2.events.size) g2.events.size
+  let batchEvents := slice.filter (fun ev =>
+    match ev.change with | .rules _ => ev.batch == some batchId | .engine _ => false)
+  let g3 : Game :=
+    if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+    else g2.closeBatch (g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)) batchId batchEvents
+  have hg3 : objIdZoneMeta g3 = objIdZoneMeta g := by
+    by_cases hcond : (suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty) = true
+    · simp only [g3, hcond, ↓reduceIte]; rfl
+    · simp only [g3, hcond, Bool.false_eq_true, ↓reduceIte]; exact closeBatch_objIdZoneMeta g2 _ batchId batchEvents
+  change objIdZoneMeta (if suppressInteractive || g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)) = objIdZoneMeta g
+  by_cases hsup : (suppressInteractive || g3.suppressInteractiveReplay) = true
+  · simp only [hsup, ↓reduceIte]; exact hg3
+  · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+    exact (flushPendingPfeCheck_objIdZoneMeta g3 g3.hasPendingPfeWork).trans hg3
+
+private theorem record_rules_of_single_objIdZoneMeta (g : Game) (e : GameEvent)
+    (hRules : ∃ t r c b, e = .rules t r c b)
+    (hsingle : ∀ (st : Game) (bid : BatchId),
+      objIdZoneMeta (st.applySingleRulesEventInBatch bid e).1 = objIdZoneMeta st) :
+    objIdZoneMeta (g.record e) = objIdZoneMeta g := by
+  rcases hRules with ⟨t, r, c, b, rfl⟩
+  unfold record applyEvent
+  cases hcb : g.currentBatch with
+  | some pair => exact hsingle g pair.1
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules t r c b) = res at h1 ⊢
+    have hcl := closeBatch_objIdZoneMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hcl ⊢
+    have hm3 : objIdZoneMeta g3 = objIdZoneMeta g := hcl.trans h1
+    by_cases hsup : g3.suppressInteractiveReplay = true
+    · simp only [hsup, ↓reduceIte]; exact hm3
+    · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+      exact (flushPendingPfeCheck_objIdZoneMeta g3 g3.hasPendingPfeWork).trans hm3
+
+private theorem record_ringBearer_false_objIdZoneMeta (g : Game) (snap : EventObject) (cause : EventCause) :
+    objIdZoneMeta (g.record (GameEvent.designation g.turnNumber snap .ringBearer false (cause := cause))) = objIdZoneMeta g := by
+  apply record_rules_of_single_objIdZoneMeta g _ ⟨_, _, _, _, rfl⟩
+  intro st bid
+  unfold applySingleRulesEventInBatch
+  dsimp only [GameEvent.change]
+  let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+  let ev' : GameEvent := .rules g.turnNumber (.permanent (.designation snap .ringBearer false)) resCause.1 (some bid)
+  let st1 : Game := { st.pushEvent ev' with
+    nextBatchId := max st.nextBatchId (bid.raw + 1)
+    currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+  have hm : objIdZoneMeta (st1.applyChange (.rules (.permanent (.designation snap .ringBearer false))) (some st.events.size)) = objIdZoneMeta st := by
+    rw [applyChange_rules_objIdZoneMeta]
+    dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentDesignationEvent]
+    split
+    · cases snap.controller.orElse _ <;> rfl
+    · cases snap.id <;> rfl
+  cases resCause.2.1 <;> exact hm
+
+private theorem record_removedFromCombat_objIdZoneMeta (g : Game) (eo : EventObject) (cause : EventCause) :
+    objIdZoneMeta (g.record (GameEvent.removedFromCombat g.turnNumber eo cause)) = objIdZoneMeta g := by
+  apply record_rules_of_single_objIdZoneMeta g _ ⟨_, _, _, _, rfl⟩
+  intro st bid
+  unfold applySingleRulesEventInBatch
+  dsimp only [GameEvent.change]
+  let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+  let ev' : GameEvent := .rules g.turnNumber (.combat (.removedFromCombat eo)) resCause.1 (some bid)
+  let st1 : Game := { st.pushEvent ev' with
+    nextBatchId := max st.nextBatchId (bid.raw + 1)
+    currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+  have hm : objIdZoneMeta (st1.applyChange (.rules (.combat (.removedFromCombat eo))) (some st.events.size)) = objIdZoneMeta st := by
+    rw [applyChange_rules_objIdZoneMeta]; dsimp only [applyRulesEvent, applyCombatEvent]
+    split
+    · exact setObjectAt_objIdZoneMeta ..
+    · rfl
+  cases resCause.2.1 <;> exact hm
+
+private theorem reconcileControlAfterTransitionWith_clean_objIdZoneMeta (pre post : Game) (hooks : MovementHooks)
+    (cause : Option EventCause := none) (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[]) (suppressInteractive : Bool := false)
+    (hnoWhile : post.activeEffects.any (fun (eid, eff) => reconcileWhileCtrlLost post eid eff) = false)
+    (hnoLeft : post.players.all (fun pl => !pl.leftTheGame) = true) :
+    objIdZoneMeta (reconcileControlAfterTransitionWith pre post hooks cause includePhasedOut extraSkipIds suppressInteractive) =
+      objIdZoneMeta post := by
+  have hcore : ∀ (preCtrls : Array PreControlEntry) (runLoop : Game → Game),
+      objIdZoneMeta (reconcileControlWithSnapshotCore preCtrls post hooks runLoop
+        cause includePhasedOut extraSkipIds suppressInteractive none) = objIdZoneMeta post := by
+    intro preCtrls runLoop
+    have hiteNot : ∀ (a : Game) (b : Bool) (t e : Game),
+        objIdZoneMeta t = objIdZoneMeta a → objIdZoneMeta e = objIdZoneMeta a →
+        objIdZoneMeta (if !b then t else e) = objIdZoneMeta a := by
+      intro a b t e ht he; cases b <;> assumption
+    have hite : ∀ (a : Game) (b : Bool) (t e : Game),
+        objIdZoneMeta t = objIdZoneMeta a → objIdZoneMeta e = objIdZoneMeta a →
+        objIdZoneMeta (if b then t else e) = objIdZoneMeta a := by
+      intro a b t e ht he; cases b <;> assumption
+    have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+        (∀ acc x, objIdZoneMeta (f acc x) = objIdZoneMeta acc) →
+        objIdZoneMeta (xs.foldl f init) = objIdZoneMeta init := by
+      intro α xs init f hf
+      rw [← Array.foldl_toList]
+      generalize xs.toList = ls
+      induction ls generalizing init with
+      | nil => rfl
+      | cons x rest ih => simp only [List.foldl_cons]; exact (ih (f init x)).trans (hf init x)
+    have hrem : ∀ (st : Game),
+        objIdZoneMeta (removeFromCombatOnControlChangeWithSnapshot preCtrls st (cause := none.orElse (fun _ => cause))) = objIdZoneMeta st := by
+      intro st
+      unfold removeFromCombatOnControlChangeWithSnapshot
+      apply hfold st.battlefield st
+      intro acc o; dsimp only
+      apply hite acc _ _ _ _ rfl
+      cases acc.findObject? o.id with
+      | none => rfl
+      | some cur =>
+        unfold removeFromCombat
+        exact hite acc _ _ _ (record_removedFromCombat_objIdZoneMeta acc _ _) rfl
+    have hrbSig : ∀ (acc : Game) (o : GameObject) (matchesBf : GameObject → Bool),
+        let r := if !matchesBf o then acc else
+          match preCtrls.find? (·.id == o.id), acc.findObject? o.id with
+          | some entry, some cur =>
+            if !matchesBf cur then acc else
+              match (if entry.onBattlefield || includePhasedOut then entry.controller?
+                else (acc.players.find? (fun pl => pl.ringBearerId == some cur.id)).map (·.id)) with
+              | some prev =>
+                if acc.controllerOf cur != some prev && (acc.findPlayer? prev).any (·.ringBearerId == some cur.id) then
+                  acc.record (GameEvent.designation acc.turnNumber
+                    { acc.snapshot cur with controller := some prev, ringBearer := true }
+                    .ringBearer false (cause := cause.getD (.gameRule .staticAbility)))
+                else acc
+              | none => acc
+          | _, _ => acc
+        objIdZoneMeta r = objIdZoneMeta acc ∧ r.players.map playerSeatSig = acc.players.map playerSeatSig := by
+      intro acc o matchesBf
+      dsimp only
+      cases matchesBf o with
+      | false => exact ⟨rfl, rfl⟩
+      | true =>
+        cases preCtrls.find? (·.id == o.id) with
+        | none => exact ⟨rfl, rfl⟩
+        | some entry =>
+          cases acc.findObject? o.id with
+          | none => exact ⟨rfl, rfl⟩
+          | some cur =>
+            dsimp only
+            cases matchesBf cur with
+            | false => exact ⟨rfl, rfl⟩
+            | true =>
+              cases (if entry.onBattlefield || includePhasedOut then entry.controller?
+                  else (acc.players.find? (fun pl => pl.ringBearerId == some cur.id)).map (·.id)) with
+              | none => exact ⟨rfl, rfl⟩
+              | some prev =>
+                by_cases hcond : (acc.controllerOf cur != some prev && (acc.findPlayer? prev).any (·.ringBearerId == some cur.id)) = true
+                · simp only [hcond, ↓reduceIte]
+                  exact ⟨record_ringBearer_false_objIdZoneMeta acc _ _,
+                         congrArg CoreGameMeta.playersSig (record_ringBearer_false_preserves_meta acc _ _).2.1⟩
+                · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+                  exact ⟨rfl, rfl⟩
+    unfold reconcileControlWithSnapshotCore
+    extract_lets alreadyQueuedForExile matchesBf hasWhileCtrlLost g0 g1 g2 exileQueue
+    have hg0 : g0 = post := by
+      change (if !hasWhileCtrlLost post then post else _) = post
+      have hw : hasWhileCtrlLost post = false := hnoWhile
+      simp [hw]
+    have h1 : objIdZoneMeta g1 = objIdZoneMeta post ∧ g1.players.map playerSeatSig = post.players.map playerSeatSig := by
+      change objIdZoneMeta (g0.objects.foldl _ g0) = objIdZoneMeta post ∧
+        (g0.objects.foldl _ g0).players.map playerSeatSig = post.players.map playerSeatSig
+      rw [hg0]
+      rw [← Array.foldl_toList]
+      generalize post.objects.toList = ls
+      suffices ∀ init : Game, objIdZoneMeta (ls.foldl _ init) = objIdZoneMeta init ∧
+          (ls.foldl _ init).players.map playerSeatSig = init.players.map playerSeatSig from this post
+      induction ls with
+      | nil => intro init; exact ⟨rfl, rfl⟩
+      | cons o rest ih =>
+        intro init; simp only [List.foldl_cons]
+        have hs := hrbSig init o matchesBf
+        exact ⟨(ih _).1.trans hs.1, (ih _).2.trans hs.2⟩
+    have hremSig : g2.players.map playerSeatSig = g1.players.map playerSeatSig := by
+      change (removeFromCombatOnControlChangeWithSnapshot preCtrls g1 (cause := none.orElse (fun _ => cause))).players.map playerSeatSig = _
+      unfold removeFromCombatOnControlChangeWithSnapshot
+      rw [← Array.foldl_toList]
+      generalize g1.battlefield.toList = ls
+      suffices ∀ init : Game, (ls.foldl _ init).players.map playerSeatSig = init.players.map playerSeatSig from this g1
+      induction ls with
+      | nil => intro _; rfl
+      | cons o rest ih =>
+        intro init; simp only [List.foldl_cons]
+        have hs : ∀ (c : Bool), (if c = true then match init.findObject? o.id with
+            | some cur => init.removeFromCombat cur (cause := none.orElse (fun _ => cause)) | none => init else init).players.map playerSeatSig =
+            init.players.map playerSeatSig := by
+          intro c; cases c with
+          | false => rfl
+          | true =>
+            cases init.findObject? o.id with
+            | none => rfl
+            | some cur => exact congrArg CoreGameMeta.playersSig (removeFromCombat_preserves_meta init cur _).2.1
+        exact (ih _).trans (hs _)
+    have hg2Meta : objIdZoneMeta g2 = objIdZoneMeta post := (hrem g1).trans h1.1
+    have hg2NoLeft : g2.players.all (fun pl => !pl.leftTheGame) = true := by
+      rw [players_all_not_left_eq_of_sig (hremSig.trans h1.2)]; exact hnoLeft
+    have hexileEmpty : exileQueue = #[] := by
+      apply array_filterMap_eq_empty_of_all_none
+      intro cur _; dsimp only
+      cases hm : matchesBf cur with
+      | false => rfl
+      | true =>
+        cases preCtrls.find? (·.id == cur.id) with
+        | none => rfl
+        | some entry =>
+          dsimp only
+          cases (entry.onBattlefield || includePhasedOut) with
+          | true =>
+            simp only [↓reduceIte, findPlayer?_any_left_false_of_all_not_left g2 hg2NoLeft,
+              Bool.false_and, Bool.false_eq_true, ite_self]
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte, findPlayer?_any_left_false_of_all_not_left g2 hg2NoLeft,
+              Bool.not_false, Bool.true_or, ite_self]
+    have hfin : ∀ (q : Array (ObjectId × String × Option PlayerId)) (t e : Game),
+        q = #[] → objIdZoneMeta t = objIdZoneMeta post →
+        objIdZoneMeta (if q.isEmpty then t else e) = objIdZoneMeta post := by
+      intro q t e hq ht; subst hq; exact ht
+    exact hfin exileQueue g2 _ hexileEmpty hg2Meta
+  unfold reconcileControlAfterTransitionWith
+  exact hcore pre.capturePreControlSnapshot _
+
+/-- Every object ID referenced as an expiry target or perpetual subject in
+`g.activeEffects` is strictly below `bound` (holds at every reachable game
+state for `bound = g.nextObjectId`, since effects only reference already-allocated
+objects). -/
+def ActiveEffectIdsBelow (g : Game) (bound : Nat) : Prop :=
+  g.activeEffects.all (fun (_, e) =>
+    (match effectObject? e with | some oid => decide (oid.raw < bound) | none => true) &&
+    (match e.duration with
+     | .whileInZone did _ => decide (did.raw < bound)
+     | .whileControlledBy s _ => decide (s.raw < bound)
+     | _ => true) &&
+    (match e with
+     | .layered (.objects ids) _ _ => ids.all (fun x => decide (x.raw < bound))
+     | _ => true)) = true
+
+/-- Every live `GameObject` in `g.objects` has `o.id.raw < bound`. -/
+def AllObjectIdsBelow (g : Game) (bound : Nat) : Prop :=
+  ∀ o ∈ g.objects, o.id.raw < bound
+
+/-- Every live `GameObject` with `bound ≤ o.id.raw` resides on `.stack`
+(holds vacuously whenever `AllObjectIdsBelow g bound`, and is preserved when
+only fresh stack triggers with IDs `≥ bound` are allocated). -/
+def AllObjsAboveBoundOnStack (bound : Nat) (g : Game) : Prop :=
+  ∀ o ∈ g.objects, bound ≤ o.id.raw → o.zone = .stack
+
+/-- Every `StackEntry` on `g.stack` has `bound ≤ se.objectId.raw`
+(holds vacuously when `g.stack = #[]`). -/
+def StackIdsAtLeast (bound : Nat) (g : Game) : Prop :=
+  ∀ se ∈ g.stack, bound ≤ se.objectId.raw
+
+private theorem allObjsAboveBoundOnStack_of_allBelow {bound : Nat} {g : Game}
+    (h : g.AllObjectIdsBelow bound) : AllObjsAboveBoundOnStack bound g :=
+  fun o hmem hge => absurd (h o hmem) (Nat.not_lt.mpr hge)
+
+private theorem objectId_beq_iff_eq (a b : ObjectId) : (a == b) = true ↔ a = b := by
+  cases a with | mk r1 =>
+  cases b with | mk r2 =>
+  change (r1 == r2) = true ↔ ObjectId.mk r1 = ObjectId.mk r2
+  rw [beq_iff_eq]
+  exact ⟨fun h => by subst h; rfl, fun h => by cases h; rfl⟩
+
+private theorem objectId_beq_false_of_lt {a b : ObjectId} (h : a.raw < b.raw) : (a == b) = false := by
+  cases hbeq : (a == b) with
+  | false => rfl
+  | true =>
+    have heq := (objectId_beq_iff_eq a b).mp hbeq
+    subst heq
+    omega
+
+private theorem array_contains_objectId_mem {ids : Array ObjectId} {id : ObjectId}
+    (h : ids.contains id = true) : id ∈ ids := by
+  unfold Array.contains at h
+  rcases Array.any_eq_true.mp h with ⟨k, hk, hbeq⟩
+  have heq : id = ids[k]'hk := (objectId_beq_iff_eq _ _).mp hbeq
+  rw [heq]
+  exact Array.getElem_mem hk
+
+private theorem isCombatPhaseBoundaryEvent_of_cast (turn evTurn : Nat) (ce : CastEvent)
+    (cause : EventCause) (b : Option BatchId) :
+    isCombatPhaseBoundaryEvent turn (.rules evTurn (.cast ce) cause b) = false := by
+  dsimp only [isCombatPhaseBoundaryEvent, GameEvent.change]; exact Bool.and_false _
+
+private theorem isDeclareAttackersStepBeganEvent_of_cast (turn evTurn : Nat) (ce : CastEvent)
+    (cause : EventCause) (b : Option BatchId) :
+    isDeclareAttackersStepBeganEvent turn (.rules evTurn (.cast ce) cause b) = false := by
+  dsimp only [isDeclareAttackersStepBeganEvent, GameEvent.change]; exact Bool.and_false _
+
+private theorem isCombatPhaseBoundaryEvent_of_zone (turn evTurn : Nat) (ze : ZoneEvent)
+    (cause : EventCause) (b : Option BatchId) :
+    isCombatPhaseBoundaryEvent turn (.rules evTurn (.zone ze) cause b) = false := by
+  dsimp only [isCombatPhaseBoundaryEvent, GameEvent.change]; exact Bool.and_false _
+
+private theorem isDeclareAttackersStepBeganEvent_of_zone (turn evTurn : Nat) (ze : ZoneEvent)
+    (cause : EventCause) (b : Option BatchId) :
+    isDeclareAttackersStepBeganEvent turn (.rules evTurn (.zone ze) cause b) = false := by
+  dsimp only [isDeclareAttackersStepBeganEvent, GameEvent.change]; exact Bool.and_false _
+
+private theorem allObjsAboveBoundOnStack_of_objIdZoneMeta {bound : Nat} {g1 g2 : Game}
+    (h : objIdZoneMeta g2 = objIdZoneMeta g1) (h1 : AllObjsAboveBoundOnStack bound g1) :
+    AllObjsAboveBoundOnStack bound g2 := by
+  intro o hmem hge
+  have h1' : g2.objects.map (fun x => (x.id, x.zone)) = g1.objects.map (fun x => (x.id, x.zone)) :=
+    congrArg Prod.fst h
+  have hmap : (o.id, o.zone) ∈ g1.objects.map (fun x => (x.id, x.zone)) := by
+    rw [← h1']
+    exact Array.mem_map.mpr ⟨o, hmem, rfl⟩
+  rcases Array.mem_map.mp hmap with ⟨o1, ho1, heq⟩
+  have hid : o1.id = o.id := congrArg Prod.fst heq
+  have hzn : o1.zone = o.zone := congrArg Prod.snd heq
+  rw [← hzn]
+  exact h1 o1 ho1 (by rw [hid]; exact hge)
+
+private theorem findObject?_mem_objects {g : Game} {id : ObjectId} {o : GameObject}
+    (h : g.findObject? id = some o) : o ∈ g.objects := by
+  unfold findObject? at h
+  cases hfi : g.findObjectIdx? id with
+  | none => rw [hfi] at h; cases h
+  | some i =>
+    rw [hfi] at h
+    have hi : i < g.objects.size := g.findObjectIdx?_lt id i hfi
+    simp only [Array.getElem?_eq_getElem hi, Option.some.injEq] at h
+    rw [← h]
+    exact Array.getElem_mem hi
+
+private theorem findObject?_zone_stack_of_bound {bound : Nat} {g : Game} {id : ObjectId} {o : GameObject}
+    (hstk : AllObjsAboveBoundOnStack bound g) (hge : bound ≤ id.raw) (hf : g.findObject? id = some o) :
+    o.zone = .stack := by
+  have hid : o.id = id := findObject?_get_id g id o hf
+  exact hstk o (findObject?_mem_objects hf) (by rw [hid]; exact hge)
+
+private theorem prunePerpetualEffects_eq_self_of_activeEffectIdsBelow {bound : Nat} (g : Game)
+    (id : ObjectId) (heff : g.ActiveEffectIdsBelow bound) (hge : bound ≤ id.raw) :
+    g.prunePerpetualEffects id = g := by
+  have hany : (g.activeEffects.any fun (_, e) =>
+      match e with
+      | .layered (.objects ids) _ .perpetual => ids.contains id
+      | _ => false) = false := by
+    rw [Array.any_eq_false]
+    intro i hi
+    have hall := Array.all_eq_true.mp heff i hi
+    dsimp only at hall
+    simp only [Bool.and_eq_true] at hall
+    have hids := hall.2
+    cases he : (g.activeEffects[i]'hi).2 with
+    | layered scope le dur =>
+      cases scope with
+      | objects ids =>
+        cases dur with
+        | perpetual =>
+          rw [he] at hids
+          simp only [Array.all_eq_true, decide_eq_true_eq] at hids
+          have hnc : ids.contains id = false := by
+            cases hc : ids.contains id with
+            | false => rfl
+            | true =>
+              have hmem : id ∈ ids := array_contains_objectId_mem hc
+              rcases Array.mem_iff_getElem.mp hmem with ⟨k, hk, hkEq⟩
+              have hlt := hids k hk
+              rw [hkEq] at hlt
+              omega
+          simp [he, hnc]
+        | _ => simp [he]
+      | _ => simp [he]
+    | _ => simp [he]
+  unfold prunePerpetualEffects
+  have hiteNot : ∀ (c : Bool) (t e : Game), c = false → (if (!c) = true then t else e) = t :=
+    fun _ _ _ hc => by rw [hc]; rfl
+  exact hiteNot _ _ _ hany
+
+private theorem effectExpiresWithLeavingObj_stack_false_of_activeEffectIdsBelow {bound : Nat}
+    (g : Game) (oid : ObjectId) (e : ContinuousEffect) (i : Nat) (hi : i < g.activeEffects.size)
+    (heq : (g.activeEffects[i]'hi).2 = e)
+    (heff : g.ActiveEffectIdsBelow bound) (hge : bound ≤ oid.raw) :
+    g.effectExpiresWithLeavingObj oid .stack #[oid] e = false := by
+  have hall := Array.all_eq_true.mp heff i hi
+  dsimp only at hall
+  rw [heq] at hall
+  simp only [Bool.and_eq_true] at hall
+  rcases hall with ⟨⟨hobj, hdur⟩, hids⟩
+  have h1 : (effectObject? e == some oid) = false := by
+    cases ho : effectObject? e with
+    | none => rfl
+    | some x =>
+      rw [ho] at hobj
+      simp only [decide_eq_true_eq] at hobj
+      change (x == oid) = false
+      exact objectId_beq_false_of_lt (Nat.lt_of_lt_of_le hobj hge)
+  have h2 : (match e.duration with
+      | .whileInZone did dz => did == oid && (Zone.stack == dz || !(g.findObject? did).any (·.zone == dz))
+      | .whileSourceOnBattlefield s | .whileTapped s | .whileAttached s _ | .untilSourceLeaves s | .whileSourceHasCounter s _ =>
+        Zone.stack == .command && s == oid
+      | .whileControlledBy s _ =>
+        (Zone.stack == .command || Zone.stack == .stack) && s == oid
+      | _ => false) = false := by
+    cases hd : e.duration with
+    | whileInZone did dz =>
+      rw [hd] at hdur; simp only [decide_eq_true_eq] at hdur
+      have hne : (did == oid) = false := objectId_beq_false_of_lt (Nat.lt_of_lt_of_le hdur hge)
+      simp [hne]
+    | whileControlledBy s _ =>
+      rw [hd] at hdur; simp only [decide_eq_true_eq] at hdur
+      have hne : (s == oid) = false := objectId_beq_false_of_lt (Nat.lt_of_lt_of_le hdur hge)
+      simp [hne]
+    | whileSourceOnBattlefield _ | whileTapped _ | whileAttached _ _ | untilSourceLeaves _ | whileSourceHasCounter _ => rfl
+    | _ => rfl
+  have h3 : (match e with
+      | .layered (.objects ids) _ _ =>
+        ids.contains oid &&
+          ids.all (fun xid => xid == oid || #[oid].contains xid || (g.findObject? xid).isNone)
+      | _ => false) = false := by
+    cases e with
+    | layered scope le dur =>
+      cases scope with
+      | objects ids =>
+        dsimp only at hids ⊢
+        simp only [Array.all_eq_true, decide_eq_true_eq] at hids
+        have hnc : ids.contains oid = false := by
+          cases hc : ids.contains oid with
+          | false => rfl
+          | true =>
+            rcases Array.mem_iff_getElem.mp (array_contains_objectId_mem hc) with ⟨k, hk, hkEq⟩
+            have hlt := hids k hk; rw [hkEq] at hlt; omega
+        simp [hnc]
+      | _ => rfl
+    | _ => rfl
+  unfold effectExpiresWithLeavingObj
+  cases hper : (e.duration == .perpetual) with
+  | true => rfl
+  | false =>
+    rw [ite_eq_right (fun h => absurd h Bool.false_ne_true), Bool.or_eq_false_iff, Bool.or_eq_false_iff]
+    exact ⟨⟨h1, h2⟩, h3⟩
+
+/-- Event-journal and step-level combat-slice preservation: preserves `step`,
+`turnNumber`, `result`, `pendingExtraSteps`, all prior events, and appends no
+combat-phase boundary, `stepBegan .declareAttackers`, or attacker-entered-combat
+events. Implied by every `CombatSlicePreserved`, implies `CombatSliceTruePreserved`,
+preserves `currentCombatEventSlice.any isAttackerEnteredCombatEvent` bidirectionally,
+and preserves `hadAttackersThisCombat = true` from any recorded attacker-entered-combat
+event. -/
+structure CombatSliceEventPreserved (g1 g2 : Game) : Prop where
+  step_eq : g2.step = g1.step
+  turn_eq : g2.turnNumber = g1.turnNumber
+  result_eq : g2.result = g1.result
+  extraSteps_eq : g2.pendingExtraSteps = g1.pendingExtraSteps
+  events_size_le : g1.events.size ≤ g2.events.size
+  events_prefix : ∀ (i : Nat) (hi : i < g1.events.size),
+    g2.events[i]'(Nat.lt_of_lt_of_le hi events_size_le) = g1.events[i]'hi
+  events_suffix_clean : ∀ (i : Nat) (hi : i < g2.events.size), g1.events.size ≤ i →
+    isCombatPhaseBoundaryEvent g1.turnNumber (g2.events[i]'hi) = false ∧
+    isDeclareAttackersStepBeganEvent g1.turnNumber (g2.events[i]'hi) = false ∧
+    isAttackerEnteredCombatEvent (g2.events[i]'hi) = false
+
+theorem CombatSliceEventPreserved.refl (g : Game) : CombatSliceEventPreserved g g where
+  step_eq := rfl
+  turn_eq := rfl
+  result_eq := rfl
+  extraSteps_eq := rfl
+  events_size_le := Nat.le_refl _
+  events_prefix := fun _ _ => rfl
+  events_suffix_clean := fun _ hi hge => absurd hi (Nat.not_lt.mpr hge)
+
+theorem CombatSliceEventPreserved.trans {g1 g2 g3 : Game}
+    (h12 : CombatSliceEventPreserved g1 g2) (h23 : CombatSliceEventPreserved g2 g3) :
+    CombatSliceEventPreserved g1 g3 where
+  step_eq := h23.step_eq.trans h12.step_eq
+  turn_eq := h23.turn_eq.trans h12.turn_eq
+  result_eq := h23.result_eq.trans h12.result_eq
+  extraSteps_eq := h23.extraSteps_eq.trans h12.extraSteps_eq
+  events_size_le := Nat.le_trans h12.events_size_le h23.events_size_le
+  events_prefix := fun i hi => (h23.events_prefix i (Nat.lt_of_lt_of_le hi h12.events_size_le)).trans (h12.events_prefix i hi)
+  events_suffix_clean := fun i hi hge => by
+    by_cases hlt : i < g2.events.size
+    · rw [h23.events_prefix i hlt]; exact h12.events_suffix_clean i hlt hge
+    · have hc := h23.events_suffix_clean i hi (Nat.le_of_not_lt hlt)
+      rw [h12.turn_eq] at hc; exact hc
+
+theorem CombatSlicePreserved.toEventPreserved {g1 g2 : Game}
+    (h : CombatSlicePreserved g1 g2) : CombatSliceEventPreserved g1 g2 where
+  step_eq := h.step_eq
+  turn_eq := h.turn_eq
+  result_eq := h.result_eq
+  extraSteps_eq := h.extraSteps_eq
+  events_size_le := h.events_size_le
+  events_prefix := h.events_prefix
+  events_suffix_clean := h.events_suffix_clean
+
+theorem CombatSliceEventPreserved.toSliceTruePreserved {g1 g2 : Game}
+    (h : CombatSliceEventPreserved g1 g2) : CombatSliceTruePreserved g1 g2 where
+  turn_eq := h.turn_eq
+  events_size_le := h.events_size_le
+  events_prefix := h.events_prefix
+  events_suffix_no_boundary := fun i hi hge =>
+    let hc := h.events_suffix_clean i hi hge; ⟨hc.1, hc.2.1⟩
+
+theorem CombatSliceEventPreserved.preserves_hadAttackersThisCombat_of_slice_any {g1 g2 : Game}
+    (h : CombatSliceEventPreserved g1 g2)
+    (hslice : g1.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true) :
+    g2.hadAttackersThisCombat = true :=
+  h.toSliceTruePreserved.preserves_hadAttackersThisCombat_true hslice
+
+private theorem combatSliceEventPreserved_of_pushEvent {g g2 : Game} (ev : GameEvent)
+    (hstep : g2.step = g.step) (hturn : g2.turnNumber = g.turnNumber)
+    (hres : g2.result = g.result) (hextra : g2.pendingExtraSteps = g.pendingExtraSteps)
+    (hevs : g2.events = g.events.push ev)
+    (hevClean : isCombatPhaseBoundaryEvent g.turnNumber ev = false ∧
+      isDeclareAttackersStepBeganEvent g.turnNumber ev = false ∧
+      isAttackerEnteredCombatEvent ev = false) :
+    CombatSliceEventPreserved g g2 where
+  step_eq := hstep
+  turn_eq := hturn
+  result_eq := hres
+  extraSteps_eq := hextra
+  events_size_le := by rw [hevs, Array.size_push]; exact Nat.le_succ _
+  events_prefix := fun i hi => by simp only [hevs, Array.getElem_push_lt hi]
+  events_suffix_clean := fun i hi hge => by
+    have hsz : g2.events.size = g.events.size + 1 := by rw [hevs, Array.size_push]
+    have heq : i = g.events.size := by omega
+    subst heq
+    have hget : g2.events[g.events.size]'hi = ev := by simp only [hevs, Array.getElem_push_eq]
+    rw [hget]; exact hevClean
+
+private theorem combatSliceEventPreserved_congr {g1 g2 g1' g2' : Game}
+    (h : CombatSliceEventPreserved g1 g2)
+    (h1 : g1'.step = g1.step ∧ g1'.turnNumber = g1.turnNumber ∧ g1'.result = g1.result ∧
+          g1'.pendingExtraSteps = g1.pendingExtraSteps ∧ g1'.events = g1.events)
+    (h2 : g2'.step = g2.step ∧ g2'.turnNumber = g2.turnNumber ∧ g2'.result = g2.result ∧
+          g2'.pendingExtraSteps = g2.pendingExtraSteps ∧ g2'.events = g2.events) :
+    CombatSliceEventPreserved g1' g2' where
+  step_eq := h2.1.trans (h.step_eq.trans h1.1.symm)
+  turn_eq := h2.2.1.trans (h.turn_eq.trans h1.2.1.symm)
+  result_eq := h2.2.2.1.trans (h.result_eq.trans h1.2.2.1.symm)
+  extraSteps_eq := h2.2.2.2.1.trans (h.extraSteps_eq.trans h1.2.2.2.1.symm)
+  events_size_le := by rw [h1.2.2.2.2, h2.2.2.2.2]; exact h.events_size_le
+  events_prefix := fun i hi => by
+    have hi1 : i < g1.events.size := by rw [← h1.2.2.2.2]; exact hi
+    have hp := h.events_prefix i hi1
+    simp only [h1.2.2.2.2, h2.2.2.2.2] at hp ⊢
+    exact hp
+  events_suffix_clean := fun i hi hge => by
+    have hi2 : i < g2.events.size := by rw [← h2.2.2.2.2]; exact hi
+    have hge1 : g1.events.size ≤ i := by rw [← h1.2.2.2.2]; exact hge
+    have hc := h.events_suffix_clean i hi2 hge1
+    simp only [h1.2.1, h2.2.2.2.2] at hc ⊢
+    exact hc
+
+private structure TriggerStackClean (bound : Nat) (g : Game) : Prop where
+  noLeft : g.players.all (fun pl => !pl.leftTheGame) = true
+  noWhile : g.NoWhileControlledByEffects
+  effBelow : g.ActiveEffectIdsBelow bound
+  bound_le : bound ≤ g.nextObjectId
+  aboveOnStack : AllObjsAboveBoundOnStack bound g
+  stackIds : StackIdsAtLeast bound g
+  currentBatch_none : g.currentBatch = none
+
+private structure TriggerStackInv (bound : Nat) (g1 g2 : Game) : Prop where
+  slice : CombatSliceEventPreserved g1 g2
+  playersSig : g2.players.map playerSeatSig = g1.players.map playerSeatSig
+  activePlayer : g2.activePlayer = g1.activePlayer
+  result : g2.result = g1.result
+  queuedLinkedExile : g2.queuedLinkedExile = g1.queuedLinkedExile
+  proposedSpell : g2.proposedSpell = g1.proposedSpell
+  tasks : g2.tasks = g1.tasks
+  taskStopDepths : g2.taskStopDepths = g1.taskStopDepths
+  taskInsertBase : g2.taskInsertBase = g1.taskInsertBase
+  activeEffects : g2.activeEffects = g1.activeEffects
+  currentBatch_none : g1.currentBatch = none → g2.currentBatch = none
+  pending_mono : g1.pending ≠ .none → g2.pending ≠ .none
+  cont_of_idle : g2.pending = .none → g2.continuations = g1.continuations
+  nextObjectId_le : g1.nextObjectId ≤ g2.nextObjectId
+  aboveOnStack : AllObjsAboveBoundOnStack bound g1 → AllObjsAboveBoundOnStack bound g2
+  stackIds : StackIdsAtLeast bound g1 → StackIdsAtLeast bound g2
+
+private theorem TriggerStackInv.refl (bound : Nat) (g : Game) : TriggerStackInv bound g g where
+  slice := CombatSliceEventPreserved.refl g
+  playersSig := rfl
+  activePlayer := rfl
+  result := rfl
+  queuedLinkedExile := rfl
+  proposedSpell := rfl
+  tasks := rfl
+  taskStopDepths := rfl
+  taskInsertBase := rfl
+  activeEffects := rfl
+  currentBatch_none := fun h => h
+  pending_mono := fun h => h
+  cont_of_idle := fun _ => rfl
+  nextObjectId_le := Nat.le_refl _
+  aboveOnStack := fun h => h
+  stackIds := fun h => h
+
+private theorem TriggerStackInv.trans {bound : Nat} {g1 g2 g3 : Game}
+    (h12 : TriggerStackInv bound g1 g2) (h23 : TriggerStackInv bound g2 g3) :
+    TriggerStackInv bound g1 g3 where
+  slice := h12.slice.trans h23.slice
+  playersSig := h23.playersSig.trans h12.playersSig
+  activePlayer := h23.activePlayer.trans h12.activePlayer
+  result := h23.result.trans h12.result
+  queuedLinkedExile := h23.queuedLinkedExile.trans h12.queuedLinkedExile
+  proposedSpell := h23.proposedSpell.trans h12.proposedSpell
+  tasks := h23.tasks.trans h12.tasks
+  taskStopDepths := h23.taskStopDepths.trans h12.taskStopDepths
+  taskInsertBase := h23.taskInsertBase.trans h12.taskInsertBase
+  activeEffects := h23.activeEffects.trans h12.activeEffects
+  currentBatch_none := fun hb => h23.currentBatch_none (h12.currentBatch_none hb)
+  pending_mono := fun hp => h23.pending_mono (h12.pending_mono hp)
+  cont_of_idle := fun hp3 => by
+    have hp2 : g2.pending = .none := by
+      cases hp : g2.pending with
+      | none => rfl
+      | _ => exact absurd hp3 (h23.pending_mono (by rw [hp]; intro h; cases h))
+    exact (h23.cont_of_idle hp3).trans (h12.cont_of_idle hp2)
+  nextObjectId_le := Nat.le_trans h12.nextObjectId_le h23.nextObjectId_le
+  aboveOnStack := fun h => h23.aboveOnStack (h12.aboveOnStack h)
+  stackIds := fun h => h23.stackIds (h12.stackIds h)
+
+private theorem TriggerStackInv.preserves_clean {bound : Nat} {g1 g2 : Game}
+    (h : TriggerStackInv bound g1 g2) (hc : TriggerStackClean bound g1) :
+    TriggerStackClean bound g2 where
+  noLeft := by rw [players_all_not_left_eq_of_sig h.playersSig]; exact hc.noLeft
+  noWhile := by unfold NoWhileControlledByEffects; rw [h.activeEffects]; exact hc.noWhile
+  effBelow := by unfold ActiveEffectIdsBelow; rw [h.activeEffects]; exact hc.effBelow
+  bound_le := Nat.le_trans hc.bound_le h.nextObjectId_le
+  aboveOnStack := h.aboveOnStack hc.aboveOnStack
+  stackIds := h.stackIds hc.stackIds
+  currentBatch_none := h.currentBatch_none hc.currentBatch_none
+
+private theorem triggerStackInv_of_meta_eq {bound : Nat} {g1 g2 : Game}
+    (hslice : CombatSlicePreserved g1 g2)
+    (hcore : coreGameMeta g2 = coreGameMeta g1)
+    (hpend : g2.pending = g1.pending)
+    (hcb : g1.currentBatch = none → g2.currentBatch = none)
+    (hobj : objIdZoneMeta g2 = objIdZoneMeta g1)
+    (hstk : g2.stack = g1.stack) :
+    TriggerStackInv bound g1 g2 where
+  slice := hslice.toEventPreserved
+  playersSig := congrArg CoreGameMeta.playersSig hcore
+  activePlayer := congrArg CoreGameMeta.activePlayer hcore
+  result := congrArg CoreGameMeta.result hcore
+  queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile hcore
+  proposedSpell := congrArg CoreGameMeta.proposedSpell hcore
+  tasks := congrArg CoreGameMeta.tasks hcore
+  taskStopDepths := congrArg CoreGameMeta.taskStopDepths hcore
+  taskInsertBase := congrArg CoreGameMeta.taskInsertBase hcore
+  activeEffects := congrArg CoreGameMeta.activeEffects hcore
+  currentBatch_none := hcb
+  pending_mono := fun h => by rw [hpend]; exact h
+  cont_of_idle := fun _ => congrArg CoreGameMeta.continuations hcore
+  nextObjectId_le := by
+    have hnid : g2.nextObjectId = g1.nextObjectId := congrArg Prod.snd hobj
+    rw [hnid]; exact Nat.le_refl _
+  aboveOnStack := allObjsAboveBoundOnStack_of_objIdZoneMeta hobj
+  stackIds := fun h => by unfold StackIdsAtLeast; rw [hstk]; exact h
+
+private theorem list_forIn_id_inv {α β : Type} (P : β → Prop)
+    (ls : List α) (init : β) (f : α → β → Id (ForInStep β))
+    (hinit : P init)
+    (hstep : ∀ a b, P b → match (f a b : ForInStep β) with | .done b' => P b' | .yield b' => P b') :
+    P (forIn (m := Id) ls init f) := by
+  induction ls generalizing init with
+  | nil => exact hinit
+  | cons a rest ih =>
+    rw [List.forIn_cons]
+    have hs := hstep a init hinit
+    cases hf : (f a init : ForInStep β) with
+    | done b' => rw [hf] at hs; exact hs
+    | yield b' => rw [hf] at hs; exact ih b' hs
+
+private theorem range_forIn_id_inv {β : Type} (P : β → Prop)
+    (r : Std.Legacy.Range) (init : β) (f : Nat → β → Id (ForInStep β))
+    (hinit : P init)
+    (hstep : ∀ i b, P b → match (f i b : ForInStep β) with | .done b' => P b' | .yield b' => P b') :
+    P (forIn (m := Id) r init f) := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  exact list_forIn_id_inv P _ init f hinit hstep
+
+private theorem logMsg_triggerStackInv (bound : Nat) (g : Game) (msg : String) :
+    TriggerStackInv bound g (g.logMsg msg) :=
+  triggerStackInv_of_meta_eq (logMsg_preserves_all g msg).1 rfl rfl (fun h => h) rfl rfl
+
+private theorem change_waitingTriggers_triggerStackInv (bound : Nat) (g : Game) (wts : Array WaitingTrigger) :
+    TriggerStackInv bound g (g.change (.waitingTriggers wts)) :=
+  triggerStackInv_of_meta_eq
+    (change_clean_engine_preserves g (.waitingTriggers wts) rfl rfl rfl rfl rfl rfl (pushEvent_objIndexSig g _) rfl rfl).1
+    rfl rfl (fun h => h) rfl rfl
+
+private theorem removeWaitingTrigger_triggerStackInv (bound : Nat) (g : Game) (wt : WaitingTrigger) :
+    TriggerStackInv bound g (g.removeWaitingTrigger wt) := by
+  unfold removeWaitingTrigger
+  split
+  · exact TriggerStackInv.refl bound g
+  · exact change_waitingTriggers_triggerStackInv bound g _
+
+private theorem recordTriggeredWithOrigin_triggerStackInv (bound : Nat) (g : Game)
+    (src : EventObject) (ctrl : PlayerId) (ab : TriggeredAbility) (orig : BatchId) :
+    TriggerStackInv bound g (g.recordTriggeredWithOrigin src ctrl ab orig) := by
+  have h1 : coreGameMeta (g.recordTriggeredWithOrigin src ctrl ab orig) = coreGameMeta g := by
+    unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+    rw [applyChange_rules_coreGameMeta]; rfl
+  have h2 : (g.recordTriggeredWithOrigin src ctrl ab orig).pending = g.pending := by
+    unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+    rw [applyChange_rules_pending]; rfl
+  have h3 : (g.recordTriggeredWithOrigin src ctrl ab orig).currentBatch = g.currentBatch := by
+    unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+    rw [applyChange_rules_currentBatch]; rfl
+  have h4 : objIdZoneMeta (g.recordTriggeredWithOrigin src ctrl ab orig) = objIdZoneMeta g := by
+    unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+    rw [applyChange_rules_objIdZoneMeta]; rfl
+  have h5 : (g.recordTriggeredWithOrigin src ctrl ab orig).stack = g.stack := by
+    unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+    exact applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+  exact triggerStackInv_of_meta_eq (recordTriggeredWithOrigin_combatSlicePreserved g src ctrl ab orig)
+    h1 h2 (fun hb => h3.trans hb) h4 h5
+
+private theorem change_object_abilityEffect_triggerStackInv (bound : Nat) (g : Game)
+    (id : ObjectId) (eff : Option Effect) :
+    TriggerStackInv bound g (g.change (.object id (.abilityEffect eff))) := by
+  have hobj : ∀ (st : Game),
+      let r := st.applyEngineChange (.object id (.abilityEffect eff)) (some g.events.size)
+      r.step = st.step ∧ r.turnNumber = st.turnNumber ∧ r.result = st.result ∧
+      r.pendingExtraSteps = st.pendingExtraSteps ∧ r.events = st.events ∧
+      objIndexSig r.stateIndex = objIndexSig st.stateIndex ∧
+      r.objects.map objCombatSig = st.objects.map objCombatSig ∧
+      batchMeta r = batchMeta st ∧
+      coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      r.currentBatch = st.currentBatch ∧ objIdZoneMeta r = objIdZoneMeta st := by
+    intro st
+    dsimp only [applyEngineChange, applyObjectOrStackChange]
+    split
+    · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, ?_⟩
+      · apply setObjectAt_combatSig_eq <;> rfl
+      · exact setObjectAt_objIdZoneMeta ..
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hp := hobj (g.pushEvent (GameEvent.engine g.turnNumber (.object id (.abilityEffect eff))))
+  have hpres := change_clean_engine_preserves g (.object id (.abilityEffect eff)) rfl
+    hp.1 hp.2.1 hp.2.2.1 hp.2.2.2.1 hp.2.2.2.2.1
+    (hp.2.2.2.2.2.1.trans (pushEvent_objIndexSig g _))
+    hp.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.1
+  have hchg : g.change (.object id (.abilityEffect eff)) =
+      (g.pushEvent (GameEvent.engine g.turnNumber (.object id (.abilityEffect eff)))).applyChange
+        (.engine (.object id (.abilityEffect eff))) (some g.events.size) := rfl
+  refine triggerStackInv_of_meta_eq hpres.1 ?_ ?_ (fun hb => ?_) ?_ (congrArg Prod.snd hpres.2)
+  · rw [hchg, applyChange_engine_coreGameMeta]; exact hp.2.2.2.2.2.2.2.2.1
+  · rw [hchg, applyChange_engine_pending]; exact hp.2.2.2.2.2.2.2.2.2.1
+  · rw [hchg, applyChange_engine_currentBatch]; exact hp.2.2.2.2.2.2.2.2.2.2.1.trans hb
+  · rw [hchg, applyChange_engine_objIdZoneMeta]; exact hp.2.2.2.2.2.2.2.2.2.2.2
+
+private theorem change_stackEntry_triggerStackInv (bound : Nat) (g : Game)
+    (oid : ObjectId) (sc : StackEntryChange) :
+    TriggerStackInv bound g (g.change (.stackEntry oid sc)) := by
+  have hchg : g.change (.stackEntry oid sc) =
+      (g.pushEvent (GameEvent.engine g.turnNumber (.stackEntry oid sc))).applyChange
+        (.engine (.stackEntry oid sc)) (some g.events.size) := rfl
+  have hcore : combatCoreFields (g.change (.stackEntry oid sc)) =
+      { combatCoreFields g with events := g.events.push (GameEvent.engine g.turnNumber (.stackEntry oid sc)) } := by
+    rw [hchg, applyChange_engine_combatCoreFields]
+    dsimp only [applyEngineChange, applyObjectOrStackChange, applyStackEntryChange]
+    split <;> exact pushEvent_combatCoreFields g _
+  have hslice := combatSlicePreserved_of_same_fields_and_sig (GameEvent.engine g.turnNumber (.stackEntry oid sc)) hcore
+    ⟨isCombatPhaseBoundaryEvent_of_engine .., isDeclareAttackersStepBeganEvent_of_engine .., rfl⟩
+  have hcm : coreGameMeta (g.change (.stackEntry oid sc)) = coreGameMeta g := by
+    rw [hchg, applyChange_engine_coreGameMeta]
+    dsimp only [applyEngineChange, applyObjectOrStackChange, applyStackEntryChange]; split <;> rfl
+  have hpend : (g.change (.stackEntry oid sc)).pending = g.pending := by
+    rw [hchg, applyChange_engine_pending]
+    dsimp only [applyEngineChange, applyObjectOrStackChange, applyStackEntryChange]; split <;> rfl
+  have hcb : (g.change (.stackEntry oid sc)).currentBatch = g.currentBatch := by
+    rw [hchg, applyChange_engine_currentBatch]
+    dsimp only [applyEngineChange, applyObjectOrStackChange, applyStackEntryChange]; split <;> rfl
+  have hoz : objIdZoneMeta (g.change (.stackEntry oid sc)) = objIdZoneMeta g := by
+    rw [hchg, applyChange_engine_objIdZoneMeta]
+    dsimp only [applyEngineChange, applyObjectOrStackChange, applyStackEntryChange]; split <;> rfl
+  have hstkIds : StackIdsAtLeast bound g → StackIdsAtLeast bound (g.change (.stackEntry oid sc)) := by
+    intro hse se hmem
+    have hst : (g.change (.stackEntry oid sc)).stack =
+        (g.pushEvent (GameEvent.engine g.turnNumber (.stackEntry oid sc)) |>.applyEngineChange
+          (.stackEntry oid sc) (some g.events.size)).stack :=
+      applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+    rw [hst] at hmem
+    dsimp only [applyEngineChange, applyObjectOrStackChange, applyStackEntryChange] at hmem
+    split at hmem
+    · rename_i i hfi
+      have hi : i < g.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp hfi).1
+      rcases Array.mem_iff_getElem.mp hmem with ⟨k, hk, hkEq⟩
+      rw [Array.size_set] at hk
+      rw [← hkEq, Array.getElem_set]
+      split
+      · cases sc <;> dsimp only
+        · split <;> exact hse (g.stack[i]'hi) (Array.getElem_mem hi)
+        · exact hse (g.stack[i]'hi) (Array.getElem_mem hi)
+        · exact hse (g.stack[i]'hi) (Array.getElem_mem hi)
+        · exact hse (g.stack[i]'hi) (Array.getElem_mem hi)
+      · exact hse (g.stack[k]'hk) (Array.getElem_mem hk)
+    · exact hse se hmem
+  exact {
+    slice := hslice.toEventPreserved
+    playersSig := congrArg CoreGameMeta.playersSig hcm
+    activePlayer := congrArg CoreGameMeta.activePlayer hcm
+    result := congrArg CoreGameMeta.result hcm
+    queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile hcm
+    proposedSpell := congrArg CoreGameMeta.proposedSpell hcm
+    tasks := congrArg CoreGameMeta.tasks hcm
+    taskStopDepths := congrArg CoreGameMeta.taskStopDepths hcm
+    taskInsertBase := congrArg CoreGameMeta.taskInsertBase hcm
+    activeEffects := congrArg CoreGameMeta.activeEffects hcm
+    currentBatch_none := fun hb => hcb.trans hb
+    pending_mono := fun hp => by rw [hpend]; exact hp
+    cont_of_idle := fun _ => congrArg CoreGameMeta.continuations hcm
+    nextObjectId_le := by
+      have hnid : (g.change (.stackEntry oid sc)).nextObjectId = g.nextObjectId := congrArg Prod.snd hoz
+      rw [hnid]; exact Nat.le_refl _
+    aboveOnStack := allObjsAboveBoundOnStack_of_objIdZoneMeta hoz
+    stackIds := hstkIds
+  }
+
+private theorem change_pending_ne_none_triggerStackInv (bound : Nat) (g : Game) (pend : Pending)
+    (hne : pend ≠ .none) :
+    TriggerStackInv bound g (g.change (.pending pend)) where
+  slice := (change_pending_preserves g pend).1.toEventPreserved
+  playersSig := rfl
+  activePlayer := rfl
+  result := rfl
+  queuedLinkedExile := rfl
+  proposedSpell := rfl
+  tasks := rfl
+  taskStopDepths := rfl
+  taskInsertBase := rfl
+  activeEffects := rfl
+  currentBatch_none := fun h => h
+  pending_mono := fun _ => hne
+  cont_of_idle := fun hp => absurd hp hne
+  nextObjectId_le := Nat.le_refl _
+  aboveOnStack := fun h => h
+  stackIds := fun h => h
+
+private theorem beginResolutionChoice_triggerStackInv (bound : Nat) (g : Game)
+    (p : PlayerId) (choice : ResolutionChoice) (msg : String := "") :
+    TriggerStackInv bound g (g.beginResolutionChoice p choice msg) := by
+  have hpush : ∀ st : Game,
+      CombatSlicePreserved st (st.change (.pushContinuationFrame {})) ∧
+      (st.change (.pushContinuationFrame {})).players = st.players ∧
+      (st.change (.pushContinuationFrame {})).activePlayer = st.activePlayer ∧
+      (st.change (.pushContinuationFrame {})).result = st.result ∧
+      (st.change (.pushContinuationFrame {})).queuedLinkedExile = st.queuedLinkedExile ∧
+      (st.change (.pushContinuationFrame {})).proposedSpell = st.proposedSpell ∧
+      (st.change (.pushContinuationFrame {})).tasks = st.tasks ∧
+      (st.change (.pushContinuationFrame {})).taskStopDepths = st.taskStopDepths ∧
+      (st.change (.pushContinuationFrame {})).taskInsertBase = st.taskInsertBase ∧
+      (st.change (.pushContinuationFrame {})).activeEffects = st.activeEffects ∧
+      (st.change (.pushContinuationFrame {})).currentBatch = st.currentBatch ∧
+      (st.change (.pushContinuationFrame {})).nextObjectId = st.nextObjectId ∧
+      (st.change (.pushContinuationFrame {})).objects = st.objects ∧
+      (st.change (.pushContinuationFrame {})).stack = st.stack := fun st =>
+    ⟨(change_clean_engine_preserves st (.pushContinuationFrame {}) rfl rfl rfl rfl rfl rfl (pushEvent_objIndexSig st _) rfl rfl).1,
+     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hstep : ∀ g1 : Game,
+      CombatSlicePreserved g g1 → g1.players = g.players → g1.activePlayer = g.activePlayer →
+      g1.result = g.result → g1.queuedLinkedExile = g.queuedLinkedExile →
+      g1.proposedSpell = g.proposedSpell → g1.tasks = g.tasks →
+      g1.taskStopDepths = g.taskStopDepths → g1.taskInsertBase = g.taskInsertBase →
+      g1.activeEffects = g.activeEffects → g1.currentBatch = g.currentBatch →
+      g1.nextObjectId = g.nextObjectId →
+      g1.objects = g.objects → g1.stack = g.stack →
+      let g2 := g1.change (.pending (.resolutionChoice p choice))
+      TriggerStackInv bound g (if msg.isEmpty then g2 else g2.logMsg msg) := by
+    intro g1 hsl hpl hap hres hqle hprop hts hsd htb hae hcb hnid hobjs hstk
+    have h2 : TriggerStackInv bound g (g1.change (.pending (.resolutionChoice p choice))) := {
+      slice := (hsl.trans (change_pending_preserves g1 _).1).toEventPreserved
+      playersSig := by change g1.players.map playerSeatSig = g.players.map playerSeatSig; rw [hpl]
+      activePlayer := hap
+      result := hres
+      queuedLinkedExile := hqle
+      proposedSpell := hprop
+      tasks := hts
+      taskStopDepths := hsd
+      taskInsertBase := htb
+      activeEffects := hae
+      currentBatch_none := fun h => hcb.trans h
+      pending_mono := fun _ h => by cases h
+      cont_of_idle := fun hp => by cases hp
+      nextObjectId_le := by change g.nextObjectId ≤ g1.nextObjectId; rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := fun h => by unfold AllObjsAboveBoundOnStack; change ∀ o ∈ g1.objects, _; rw [hobjs]; exact h
+      stackIds := fun h => by unfold StackIdsAtLeast; change ∀ se ∈ g1.stack, _; rw [hstk]; exact h
+    }
+    dsimp only
+    split
+    · exact h2
+    · exact h2.trans (logMsg_triggerStackInv bound _ msg)
+  unfold beginResolutionChoice
+  dsimp only
+  cases hc : g.continuations.isEmpty with
+  | true =>
+    simp only [↓reduceIte]
+    have hp := hpush g
+    exact hstep _ hp.1 hp.2.1 hp.2.2.1 hp.2.2.2.1 hp.2.2.2.2.1 hp.2.2.2.2.2.1 hp.2.2.2.2.2.2.1
+      hp.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.2.1
+      hp.2.2.2.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.2.2.2.2
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact hstep g (CombatSlicePreserved.refl g) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+
+private theorem withContinuationFrame_resolveRandom_triggerStackInv (bound : Nat) (g : Game)
+    (rq : RandomRequest) (ar : AfterRandom) :
+    TriggerStackInv bound g
+      (g.withContinuationFrame fun st => st.changes #[.pending (.resolveRandom rq), .afterRandom ar]) := by
+  have har : ∀ s : Game,
+      let r := s.change (.afterRandom ar)
+      CombatSlicePreserved s r ∧
+      r.players = s.players ∧ r.activePlayer = s.activePlayer ∧ r.result = s.result ∧
+      r.queuedLinkedExile = s.queuedLinkedExile ∧ r.proposedSpell = s.proposedSpell ∧
+      r.tasks = s.tasks ∧ r.taskStopDepths = s.taskStopDepths ∧ r.taskInsertBase = s.taskInsertBase ∧
+      r.activeEffects = s.activeEffects ∧ r.currentBatch = s.currentBatch ∧
+      r.pending = s.pending ∧ r.nextObjectId = s.nextObjectId ∧
+      r.objects = s.objects ∧ r.stack = s.stack := by
+    intro s
+    have hmf : ∀ (s1 : Game) (f : ContinuationFrame → ContinuationFrame),
+        (s1.modifyTopFrame f).step = s1.step ∧ (s1.modifyTopFrame f).turnNumber = s1.turnNumber ∧
+        (s1.modifyTopFrame f).result = s1.result ∧ (s1.modifyTopFrame f).pendingExtraSteps = s1.pendingExtraSteps ∧
+        (s1.modifyTopFrame f).events = s1.events ∧ (s1.modifyTopFrame f).stateIndex = s1.stateIndex ∧
+        (s1.modifyTopFrame f).objects = s1.objects ∧ batchMeta (s1.modifyTopFrame f) = batchMeta s1 ∧
+        (s1.modifyTopFrame f).players = s1.players ∧ (s1.modifyTopFrame f).activePlayer = s1.activePlayer ∧
+        (s1.modifyTopFrame f).queuedLinkedExile = s1.queuedLinkedExile ∧
+        (s1.modifyTopFrame f).proposedSpell = s1.proposedSpell ∧
+        (s1.modifyTopFrame f).tasks = s1.tasks ∧ (s1.modifyTopFrame f).taskStopDepths = s1.taskStopDepths ∧
+        (s1.modifyTopFrame f).taskInsertBase = s1.taskInsertBase ∧
+        (s1.modifyTopFrame f).activeEffects = s1.activeEffects ∧
+        (s1.modifyTopFrame f).currentBatch = s1.currentBatch ∧
+        (s1.modifyTopFrame f).pending = s1.pending ∧ (s1.modifyTopFrame f).nextObjectId = s1.nextObjectId ∧
+        (s1.modifyTopFrame f).stack = s1.stack := by
+      intro s1 f; unfold modifyTopFrame; split <;>
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have h0 := hmf (s.pushEvent (GameEvent.engine s.turnNumber (.afterRandom ar)))
+      (fun x => applyContinuationChange x (.afterRandom ar))
+    have hslice := (change_clean_engine_preserves s (.afterRandom ar) rfl
+      h0.1 h0.2.1 h0.2.2.1 h0.2.2.2.1 h0.2.2.2.2.1
+      (by change objIndexSig ((s.pushEvent _).modifyTopFrame _).stateIndex = _; rw [h0.2.2.2.2.2.1]; exact pushEvent_objIndexSig s _)
+      (by change ((s.pushEvent _).modifyTopFrame _).objects.map objCombatSig = _; rw [h0.2.2.2.2.2.2.1]; rfl)
+      h0.2.2.2.2.2.2.2.1).1
+    exact ⟨hslice, h0.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.2.1, h0.2.2.1,
+      h0.2.2.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.2.2.2.1,
+      h0.2.2.2.2.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      h0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      h0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      h0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h0.2.2.2.2.2.2.1,
+      h0.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  have hchanges : ∀ st : Game,
+      let r := st.changes #[.pending (.resolveRandom rq), .afterRandom ar]
+      CombatSlicePreserved st r ∧
+      r.players = st.players ∧ r.activePlayer = st.activePlayer ∧ r.result = st.result ∧
+      r.queuedLinkedExile = st.queuedLinkedExile ∧ r.proposedSpell = st.proposedSpell ∧
+      r.tasks = st.tasks ∧ r.taskStopDepths = st.taskStopDepths ∧ r.taskInsertBase = st.taskInsertBase ∧
+      r.activeEffects = st.activeEffects ∧ r.currentBatch = st.currentBatch ∧
+      r.pending = .resolveRandom rq ∧ r.nextObjectId = st.nextObjectId ∧
+      r.objects = st.objects ∧ r.stack = st.stack := by
+    intro st
+    have h1 := (change_pending_preserves st (.resolveRandom rq)).1
+    have h2 := har (st.change (.pending (.resolveRandom rq)))
+    exact ⟨h1.trans h2.1, h2.2.1, h2.2.2.1, h2.2.2.2.1, h2.2.2.2.2.1, h2.2.2.2.2.2.1,
+      h2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.2.1,
+      h2.2.2.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      h2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  unfold withContinuationFrame
+  split
+  · rcases hchanges g with ⟨hsl, hpl, hap, hre, hqle, hps, hts, htsd, htib, hae, hcb, hpnd, hnid, hobj, hstk⟩
+    exact {
+      slice := hsl.toEventPreserved, playersSig := by rw [hpl]
+      activePlayer := hap, result := hre, queuedLinkedExile := hqle, proposedSpell := hps
+      tasks := hts, taskStopDepths := htsd, taskInsertBase := htib, activeEffects := hae
+      currentBatch_none := fun h => hcb.trans h
+      pending_mono := fun _ h => by rw [hpnd] at h; cases h
+      cont_of_idle := fun hp => by rw [hpnd] at hp; cases hp
+      nextObjectId_le := by rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := fun h => by unfold AllObjsAboveBoundOnStack; rw [hobj]; exact h
+      stackIds := fun h => by unfold StackIdsAtLeast; rw [hstk]; exact h
+    }
+  · dsimp only
+    have hp := (change_clean_engine_preserves g (.pushContinuationFrame {}) rfl rfl rfl rfl rfl rfl (pushEvent_objIndexSig g _) rfl rfl).1
+    rcases hchanges (g.change (.pushContinuationFrame {})) with ⟨hsl, hpl, hap, hre, hqle, hps, hts, htsd, htib, hae, hcb, hpnd, hnid, hobj, hstk⟩
+    have hpne : (((g.change (.pushContinuationFrame {})).changes #[.pending (.resolveRandom rq), .afterRandom ar]).pending != .none) = true := by
+      rw [hpnd]; rfl
+    simp only [hpne, Bool.true_or, ↓reduceIte]
+    exact {
+      slice := (hp.trans hsl).toEventPreserved, playersSig := by rw [hpl]; rfl
+      activePlayer := hap, result := hre, queuedLinkedExile := hqle, proposedSpell := hps
+      tasks := hts, taskStopDepths := htsd, taskInsertBase := htib, activeEffects := hae
+      currentBatch_none := fun h => hcb.trans h
+      pending_mono := fun _ h => by rw [hpnd] at h; cases h
+      cont_of_idle := fun hp0 => by rw [hpnd] at hp0; cases hp0
+      nextObjectId_le := by rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := fun h => by unfold AllObjsAboveBoundOnStack; rw [hobj]; exact h
+      stackIds := fun h => by unfold StackIdsAtLeast; rw [hstk]; exact h
+    }
+
+private theorem flushPendingPfeCheck_triggerStackInv (bound : Nat) (g : Game) (hasPending : Bool) :
+    TriggerStackInv bound g (g.flushPendingPfeCheck hasPending) ∧
+    (g.flushPendingPfeCheck hasPending).pending = g.pending := by
+  have hpS := (flushPendingPfeCheck_preserves_hadAttackersThisCombat g hasPending).1
+  have hpM := flushPendingPfeCheck_fullMeta g hasPending
+  have hpB := flushPendingPfeCheck_batchMeta g hasPending
+  have hpO := flushPendingPfeCheck_objIdZoneMeta g hasPending
+  exact ⟨triggerStackInv_of_meta_eq hpS hpM.1 hpM.2.1 (fun hb => hpM.2.2.trans hb) hpO (congrArg Prod.snd hpB), hpM.2.1⟩
+
+private theorem closeBatch_triggerStackInv (bound : Nat) (g pre : Game) (bid : BatchId) (evs : Array GameEvent) :
+    TriggerStackInv bound g (g.closeBatch pre bid evs) ∧
+    (g.closeBatch pre bid evs).pending = g.pending ∧
+    (g.closeBatch pre bid evs).currentBatch = g.currentBatch := by
+  have hclS := closeBatch_combatSlicePreserved g pre bid evs
+  have hclM := closeBatch_fullMeta g pre bid evs
+  have hclB := closeBatch_batchMeta g pre bid evs
+  have hclO := closeBatch_objIdZoneMeta g pre bid evs
+  exact ⟨triggerStackInv_of_meta_eq hclS hclM.1 hclM.2.1 (fun hb => hclM.2.2.trans hb) hclO (congrArg Prod.snd hclB),
+    hclM.2.1, hclM.2.2⟩
+
+private theorem finishOpenBatchSync_triggerStackInv (bound : Nat) (g : Game)
+    (bid : BatchId) (startIdx : Nat) (suppress : Bool) :
+    TriggerStackInv bound g (finishOpenBatchSync g bid startIdx suppress) ∧
+    (finishOpenBatchSync g bid startIdx suppress).pending = g.pending ∧
+    (finishOpenBatchSync g bid startIdx suppress).currentBatch = none := by
+  have hfinS := finishOpenBatchSync_combatSlicePreserved g bid startIdx suppress
+  have hfinM := finishOpenBatchSync_fullMeta g bid startIdx suppress
+  have hfinB := finishOpenBatchSync_batchMeta g bid startIdx suppress
+  have hfinO := finishOpenBatchSync_objIdZoneMeta g bid startIdx suppress
+  exact ⟨triggerStackInv_of_meta_eq hfinS hfinM.1 hfinM.2.1 (fun _ => hfinM.2.2) hfinO (congrArg Prod.snd hfinB),
+    hfinM.2.1, hfinM.2.2⟩
+
+private theorem triggerStackInv_closeAndFlush (bound : Nat) (g gRes : Game) (bid : BatchId) (evs : Array GameEvent)
+    (hres : TriggerStackInv bound g { gRes with currentBatch := none })
+    (hpend : gRes.pending = g.pending) :
+    let g3 := { gRes with currentBatch := none }.closeBatch g bid evs
+    let gOut := if g3.suppressInteractiveReplay then g3 else g3.flushPendingPfeCheck g3.hasPendingPfeWork
+    TriggerStackInv bound g gOut ∧ gOut.pending = g.pending := by
+  dsimp only
+  have hcl := closeBatch_triggerStackInv bound { gRes with currentBatch := none } g bid evs
+  generalize hg3 : { gRes with currentBatch := none }.closeBatch g bid evs = g3 at hcl ⊢
+  have h13 : TriggerStackInv bound g g3 := hres.trans hcl.1
+  have hp3 : g3.pending = g.pending := hcl.2.1.trans hpend
+  by_cases hsup : g3.suppressInteractiveReplay = true
+  · simp only [hsup, ↓reduceIte]; exact ⟨h13, hp3⟩
+  · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+    have hfl := flushPendingPfeCheck_triggerStackInv bound g3 g3.hasPendingPfeWork
+    exact ⟨h13.trans hfl.1, hfl.2.trans hp3⟩
+
+private theorem withNextEffectId_singleMeta {bound : Nat} {st r : Game} {n : Nat}
+    (h : CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      objIdZoneMeta r = objIdZoneMeta st ∧ (StackIdsAtLeast bound st → StackIdsAtLeast bound r)) :
+    CombatSliceEventPreserved st { r with nextEffectId := n } ∧
+      coreGameMeta { r with nextEffectId := n } = coreGameMeta st ∧
+      ({ r with nextEffectId := n } : Game).pending = st.pending ∧
+      objIdZoneMeta { r with nextEffectId := n } = objIdZoneMeta st ∧
+      (StackIdsAtLeast bound st → StackIdsAtLeast bound { r with nextEffectId := n }) :=
+  ⟨combatSliceEventPreserved_congr h.1 ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩,
+   h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+
+private theorem withNextEffectId_singleObj {bound : Nat} {st r : Game} {n : Nat}
+    (h : CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      st.nextObjectId ≤ r.nextObjectId ∧
+      (AllObjsAboveBoundOnStack bound st → AllObjsAboveBoundOnStack bound r) ∧
+      (StackIdsAtLeast bound st → StackIdsAtLeast bound r)) :
+    CombatSliceEventPreserved st { r with nextEffectId := n } ∧
+      coreGameMeta { r with nextEffectId := n } = coreGameMeta st ∧
+      ({ r with nextEffectId := n } : Game).pending = st.pending ∧
+      st.nextObjectId ≤ ({ r with nextEffectId := n } : Game).nextObjectId ∧
+      (AllObjsAboveBoundOnStack bound st → AllObjsAboveBoundOnStack bound { r with nextEffectId := n }) ∧
+      (StackIdsAtLeast bound st → StackIdsAtLeast bound { r with nextEffectId := n }) :=
+  ⟨combatSliceEventPreserved_congr h.1 ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩,
+   h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩
+
+private theorem list_forIn_earlyReturn_inv {α β γ : Type} (P : β → Prop) (Q : γ → Prop)
+    (ls : List α) (init : β) (f : α → Option γ × β → ForInStep (Option γ × β))
+    (post : β → γ)
+    (hinit : P init)
+    (hpost : ∀ b, P b → Q (post b))
+    (hstep : ∀ a b, P b → match f a (none, b) with
+      | ForInStep.done (some r, _) => Q r
+      | ForInStep.done (none, b') => P b'
+      | ForInStep.yield (none, b') => P b'
+      | ForInStep.yield (some _, _) => False) :
+    Q (match (forIn (m := Id) ls ((none : Option γ), init) f).1 with
+      | some r => r
+      | none => post (forIn (m := Id) ls ((none : Option γ), init) f).2) := by
+  induction ls generalizing init with
+  | nil => exact hpost init hinit
+  | cons a rest ih =>
+    rw [List.forIn_cons]
+    dsimp only [Bind.bind, Pure.pure, Id.instMonad]
+    have hs := hstep a init hinit
+    cases hf : f a (none, init) with
+    | done p =>
+      rw [hf] at hs; rcases p with ⟨o, b'⟩
+      cases o with
+      | some r => exact hs
+      | none => exact hpost b' hs
+    | yield p =>
+      rw [hf] at hs; rcases p with ⟨o, b'⟩
+      cases o with
+      | some r => exact False.elim hs
+      | none => exact ih b' hs
+
+private theorem range_forIn_earlyReturn_inv {β γ : Type} (P : β → Prop) (Q : γ → Prop)
+    (r : Std.Legacy.Range) (init : β) (f : Nat → Option γ × β → ForInStep (Option γ × β))
+    (post : β → γ)
+    (hinit : P init)
+    (hpost : ∀ b, P b → Q (post b))
+    (hstep : ∀ a b, P b → match f a (none, b) with
+      | ForInStep.done (some res, _) => Q res
+      | ForInStep.done (none, b') => P b'
+      | ForInStep.yield (none, b') => P b'
+      | ForInStep.yield (some _, _) => False) :
+    Q (match (forIn (m := Id) r ((none : Option γ), init) f).1 with
+      | some res => res
+      | none => post (forIn (m := Id) r ((none : Option γ), init) f).2) := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  exact list_forIn_earlyReturn_inv P Q _ init f post hinit hpost hstep
+
+private theorem record_committedCrime_triggerStackInv (bound : Nat) (g : Game)
+    (actor : PlayerId) (cause : EventCause) :
+    TriggerStackInv bound g (g.record (GameEvent.committedCrime g.turnNumber actor cause)) ∧
+    (g.record (GameEvent.committedCrime g.turnNumber actor cause)).pending = g.pending := by
+  have hm := record_rules_of_single_meta g (GameEvent.committedCrime g.turnNumber actor cause) ⟨_, _, _, _, rfl⟩ (by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.committedCrime; dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+    let ev' : GameEvent := .rules g.turnNumber (.player (.committedCrime actor)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcc : combatCoreFields (st1.applyChange (.rules (.player (.committedCrime actor))) (some st.events.size)) =
+        { combatCoreFields st with events := st.events.push ev' } := by
+      rw [applyChange_rules_combatCoreFields]; exact pushEvent_combatCoreFields st ev'
+    have hcm : coreGameMeta (st1.applyChange (.rules (.player (.committedCrime actor))) (some st.events.size)) = coreGameMeta st := by
+      rw [applyChange_rules_coreGameMeta]; rfl
+    have hstk : (st1.applyChange (.rules (.player (.committedCrime actor))) (some st.events.size)).stack = st.stack :=
+      applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+    have hpend : (st1.applyChange (.rules (.player (.committedCrime actor))) (some st.events.size)).pending = st.pending := by
+      rw [applyChange_rules_pending]; rfl
+    have hpres := combatSlicePreserved_of_same_fields_and_sig ev' hcc
+      ⟨isCombatPhaseBoundaryEvent_of_player .., isDeclareAttackersStepBeganEvent_of_player .., isAttackerEnteredCombatEvent_player ..⟩
+    cases resCause.2.1 with
+    | none => exact ⟨hpres, hcm, hstk, hpend⟩
+    | some _ => exact ⟨combatSlicePreserved_congr hpres ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, hcm, hstk, hpend⟩)
+  have hoz := record_rules_of_single_objIdZoneMeta g (GameEvent.committedCrime g.turnNumber actor cause) ⟨_, _, _, _, rfl⟩ (by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.committedCrime; dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+    let ev' : GameEvent := .rules g.turnNumber (.player (.committedCrime actor)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have h : objIdZoneMeta (st1.applyChange (.rules (.player (.committedCrime actor))) (some st.events.size)) = objIdZoneMeta st := by
+      rw [applyChange_rules_objIdZoneMeta]; rfl
+    cases resCause.2.1 <;> exact h)
+  exact ⟨triggerStackInv_of_meta_eq hm.1 hm.2.1 hm.2.2.2.1 hm.2.2.2.2 hoz hm.2.2.1, hm.2.2.2.1⟩
+
+private theorem record_announced_triggerStackInv (bound : Nat) (g : Game)
+    (obj : ObjectId) (modes : Array Nat) (x : Option Nat := none) (costs : Array AdditionalCostChoice := #[])
+    (cause : Option EventCause := none) :
+    TriggerStackInv bound g (g.record (GameEvent.announced g.turnNumber obj modes x costs cause)) := by
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      let r := (st.applySingleRulesEventInBatch bid (GameEvent.announced g.turnNumber obj modes x costs cause)).1
+      CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      objIdZoneMeta r = objIdZoneMeta st ∧ (StackIdsAtLeast bound st → StackIdsAtLeast bound r) := by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.announced; dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join (cause.getD (.gameRule .spellCast))
+    let ev' : GameEvent := .rules g.turnNumber (.cast (.announced obj modes x costs)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcoreA := applyChange_rules_combatCoreFields st1 (.cast (.announced obj modes x costs)) (some st.events.size)
+    have hcmA := applyChange_rules_coreGameMeta st1 (.cast (.announced obj modes x costs)) (some st.events.size)
+    have hpendA := applyChange_rules_pending st1 (.cast (.announced obj modes x costs)) (some st.events.size)
+    have hozA := applyChange_rules_objIdZoneMeta st1 (.cast (.announced obj modes x costs)) (some st.events.size)
+    have hstkA : (st1.applyChange (.rules (.cast (.announced obj modes x costs))) (some st.events.size)).stack =
+        (st1.applyRulesEvent (.cast (.announced obj modes x costs)) (some st.events.size)).stack :=
+      applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+    dsimp only [applyRulesEvent, applyCastEvent, applyCastAnnouncedEvent] at hcoreA hcmA hpendA hozA hstkA
+    have hgA_props : ∀ s : Game,
+        let gA : Game := match h : s.findObjectIdx? obj with
+          | some i =>
+            have hi : i < s.objects.size := s.findObjectIdx?_lt obj i h
+            let o := s.objects[i]
+            let chosenX := x.orElse (fun _ => o.chosenX)
+            let status := match costs.findSome? (fun | .impending n => some n | _ => none) with
+              | some n => { o.status with counters := o.status.counters.set .time n }
+              | none => o.status
+            let status := if costs.contains .disguise then { status with faceDown := true, faceDownWard := true }
+              else if costs.contains .morph then { status with faceDown := true } else status
+            s.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
+          | none => s
+        gA.step = s.step ∧ gA.turnNumber = s.turnNumber ∧ gA.result = s.result ∧
+        gA.pendingExtraSteps = s.pendingExtraSteps ∧ gA.events = s.events ∧
+        coreGameMeta gA = coreGameMeta s ∧ gA.pending = s.pending ∧
+        objIdZoneMeta gA = objIdZoneMeta s ∧ gA.stack = s.stack := by
+      intro s; dsimp only; split
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, setObjectAt_objIdZoneMeta .., rfl⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have hmode_props : ∀ s : Game,
+        let gM : Game := if hmodes : 0 < modes.size then
+          match h : s.stack.findIdx? (·.objectId == obj) with
+          | some i =>
+            have hi : i < s.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+            let se := s.stack[i]
+            { s with stack := s.stack.set i { se with chosenMode := some (modes[0]'hmodes), extraModes := modes.extract 1 modes.size } hi }
+          | none => s else s
+        gM.step = s.step ∧ gM.turnNumber = s.turnNumber ∧ gM.result = s.result ∧
+        gM.pendingExtraSteps = s.pendingExtraSteps ∧ gM.events = s.events ∧
+        coreGameMeta gM = coreGameMeta s ∧ gM.pending = s.pending ∧
+        objIdZoneMeta gM = objIdZoneMeta s ∧ (StackIdsAtLeast bound s → StackIdsAtLeast bound gM) := by
+      intro s; dsimp only; split
+      · rename_i hmodes; split
+        · rename_i i hfi
+          have hi : i < s.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp hfi).1
+          refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hst se hmem => ?_⟩
+          rcases Array.mem_iff_getElem.mp hmem with ⟨k, hk, hkEq⟩
+          rw [Array.size_set] at hk
+          rw [← hkEq, Array.getElem_set]
+          split
+          · exact hst (s.stack[i]'hi) (Array.getElem_mem hi)
+          · exact hst (s.stack[k]'hk) (Array.getElem_mem hk)
+        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+    have ha := hgA_props st1
+    have hm := hmode_props (match h : st1.findObjectIdx? obj with
+      | some i =>
+        have hi : i < st1.objects.size := st1.findObjectIdx?_lt obj i h
+        let o := st1.objects[i]
+        let chosenX := x.orElse (fun _ => o.chosenX)
+        let status := match costs.findSome? (fun | .impending n => some n | _ => none) with
+          | some n => { o.status with counters := o.status.counters.set .time n }
+          | none => o.status
+        let status := if costs.contains .disguise then { status with faceDown := true, faceDownWard := true }
+          else if costs.contains .morph then { status with faceDown := true } else status
+        st1.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
+      | none => st1)
+    have hslice := @combatSliceEventPreserved_of_pushEvent st _ ev'
+      ((congrArg CombatCoreFields.step hcoreA).trans (hm.1.trans ha.1))
+      ((congrArg CombatCoreFields.turnNumber hcoreA).trans (hm.2.1.trans ha.2.1))
+      ((congrArg CombatCoreFields.result hcoreA).trans (hm.2.2.1.trans ha.2.2.1))
+      ((congrArg CombatCoreFields.pendingExtraSteps hcoreA).trans (hm.2.2.2.1.trans ha.2.2.2.1))
+      ((congrArg CombatCoreFields.events hcoreA).trans (hm.2.2.2.2.1.trans ha.2.2.2.2.1))
+      ⟨isCombatPhaseBoundaryEvent_of_cast .., isDeclareAttackersStepBeganEvent_of_cast .., rfl⟩
+    have happ :
+        let r := st1.applyChange (.rules (.cast (.announced obj modes x costs))) (some st.events.size)
+        CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+        objIdZoneMeta r = objIdZoneMeta st ∧ (StackIdsAtLeast bound st → StackIdsAtLeast bound r) :=
+      ⟨hslice, hcmA.trans (hm.2.2.2.2.2.1.trans ha.2.2.2.2.2.1),
+       hpendA.trans (hm.2.2.2.2.2.2.1.trans ha.2.2.2.2.2.2.1),
+       hozA.trans (hm.2.2.2.2.2.2.2.1.trans ha.2.2.2.2.2.2.2.1),
+       fun h => by unfold StackIdsAtLeast; rw [hstkA]; exact hm.2.2.2.2.2.2.2.2 (by unfold StackIdsAtLeast; rw [ha.2.2.2.2.2.2.2.2]; exact h)⟩
+    cases resCause.2.1 with
+    | none => exact happ
+    | some _ => exact withNextEffectId_singleMeta happ
+  unfold record applyEvent GameEvent.announced
+  cases hcb : g.currentBatch with
+  | some pair =>
+    dsimp only
+    have h1 := hsingle g pair.1
+    dsimp only [GameEvent.announced] at h1
+    exact {
+      slice := h1.1, playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun h => by rw [hcb] at h; cases h
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := by
+        have hnid : (g.applySingleRulesEventInBatch pair.1 (.rules g.turnNumber (.cast (.announced obj modes x costs)) (cause.getD (.gameRule .spellCast)) none)).1.nextObjectId = g.nextObjectId :=
+          congrArg Prod.snd h1.2.2.2.1
+        rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := allObjsAboveBoundOnStack_of_objIdZoneMeta h1.2.2.2.1
+      stackIds := h1.2.2.2.2
+    }
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    dsimp only [GameEvent.announced] at h1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules g.turnNumber (.cast (.announced obj modes x costs)) (cause.getD (.gameRule .spellCast)) none) = res at h1 ⊢
+    have hresInv : TriggerStackInv bound g { res.1 with currentBatch := none } := {
+      slice := combatSliceEventPreserved_congr h1.1 ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
+      playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun _ => rfl
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := by
+        have hnid : res.1.nextObjectId = g.nextObjectId := congrArg Prod.snd h1.2.2.2.1
+        change g.nextObjectId ≤ res.1.nextObjectId; rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := allObjsAboveBoundOnStack_of_objIdZoneMeta h1.2.2.2.1
+      stackIds := h1.2.2.2.2
+    }
+    exact (triggerStackInv_closeAndFlush bound g res.1 ⟨g.nextBatchId⟩ #[res.2] hresInv h1.2.2.1).1
+
+private theorem record_targeted_triggerStackInv (bound : Nat) (g : Game)
+    (obj : ObjectId) (targets : Array Target) (division skipped : Array Nat)
+    (cause : Option EventCause := none) :
+    TriggerStackInv bound g (g.record (GameEvent.targeted g.turnNumber obj targets division skipped cause)) ∧
+    (g.record (GameEvent.targeted g.turnNumber obj targets division skipped cause)).pending = g.pending := by
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      let r := (st.applySingleRulesEventInBatch bid (GameEvent.targeted g.turnNumber obj targets division skipped cause)).1
+      CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      objIdZoneMeta r = objIdZoneMeta st ∧ (StackIdsAtLeast bound st → StackIdsAtLeast bound r) := by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.targeted; dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join (cause.getD (.gameRule .spellCast))
+    let ev' : GameEvent := .rules g.turnNumber (.cast (.targeted obj targets division skipped)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcoreA := applyChange_rules_combatCoreFields st1 (.cast (.targeted obj targets division skipped)) (some st.events.size)
+    have hcmA := applyChange_rules_coreGameMeta st1 (.cast (.targeted obj targets division skipped)) (some st.events.size)
+    have hpendA := applyChange_rules_pending st1 (.cast (.targeted obj targets division skipped)) (some st.events.size)
+    have hozA := applyChange_rules_objIdZoneMeta st1 (.cast (.targeted obj targets division skipped)) (some st.events.size)
+    have hstkA : (st1.applyChange (.rules (.cast (.targeted obj targets division skipped))) (some st.events.size)).stack =
+        (st1.applyRulesEvent (.cast (.targeted obj targets division skipped)) (some st.events.size)).stack :=
+      applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+    dsimp only [applyRulesEvent, applyCastEvent, applyCastTargetedEvent] at hcoreA hcmA hpendA hozA hstkA
+    have htgt_props : ∀ s : Game,
+        let gT : Game := match h : s.stack.findIdx? (·.objectId == obj) with
+          | some i =>
+            have hi : i < s.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+            let se := s.stack[i]
+            let se' : StackEntry :=
+              { se with
+                targets := targets
+                dividedDamage := division
+                skippedOptionalSlots := if skipped.isEmpty then se.skippedOptionalSlots else skipped
+                targetsAnnounced := true }
+            { s with stack := s.stack.set i se' hi }
+          | none => s
+        gT.step = s.step ∧ gT.turnNumber = s.turnNumber ∧ gT.result = s.result ∧
+        gT.pendingExtraSteps = s.pendingExtraSteps ∧ gT.events = s.events ∧
+        coreGameMeta gT = coreGameMeta s ∧ gT.pending = s.pending ∧
+        objIdZoneMeta gT = objIdZoneMeta s ∧ (StackIdsAtLeast bound s → StackIdsAtLeast bound gT) := by
+      intro s; dsimp only; split
+      · rename_i i hfi
+        have hi : i < s.stack.size := (Array.findIdx?_eq_some_iff_getElem.mp hfi).1
+        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hst se hmem => ?_⟩
+        rcases Array.mem_iff_getElem.mp hmem with ⟨k, hk, hkEq⟩
+        rw [Array.size_set] at hk
+        rw [← hkEq, Array.getElem_set]
+        split
+        · exact hst (s.stack[i]'hi) (Array.getElem_mem hi)
+        · exact hst (s.stack[k]'hk) (Array.getElem_mem hk)
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+    have ht := htgt_props st1
+    have hslice := @combatSliceEventPreserved_of_pushEvent st _ ev'
+      ((congrArg CombatCoreFields.step hcoreA).trans ht.1)
+      ((congrArg CombatCoreFields.turnNumber hcoreA).trans ht.2.1)
+      ((congrArg CombatCoreFields.result hcoreA).trans ht.2.2.1)
+      ((congrArg CombatCoreFields.pendingExtraSteps hcoreA).trans ht.2.2.2.1)
+      ((congrArg CombatCoreFields.events hcoreA).trans ht.2.2.2.2.1)
+      ⟨isCombatPhaseBoundaryEvent_of_cast .., isDeclareAttackersStepBeganEvent_of_cast .., rfl⟩
+    have happ :
+        let r := st1.applyChange (.rules (.cast (.targeted obj targets division skipped))) (some st.events.size)
+        CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+        objIdZoneMeta r = objIdZoneMeta st ∧ (StackIdsAtLeast bound st → StackIdsAtLeast bound r) :=
+      ⟨hslice, hcmA.trans ht.2.2.2.2.2.1, hpendA.trans ht.2.2.2.2.2.2.1,
+       hozA.trans ht.2.2.2.2.2.2.2.1,
+       fun h => by unfold StackIdsAtLeast; rw [hstkA]; exact ht.2.2.2.2.2.2.2.2 h⟩
+    cases resCause.2.1 with
+    | none => exact happ
+    | some _ => exact withNextEffectId_singleMeta happ
+  unfold record applyEvent GameEvent.targeted
+  cases hcb : g.currentBatch with
+  | some pair =>
+    dsimp only
+    have h1 := hsingle g pair.1
+    dsimp only [GameEvent.targeted] at h1
+    exact ⟨{
+      slice := h1.1, playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun h => by rw [hcb] at h; cases h
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := by
+        have hnid : (g.applySingleRulesEventInBatch pair.1 (.rules g.turnNumber (.cast (.targeted obj targets division skipped)) (cause.getD (.gameRule .spellCast)) none)).1.nextObjectId = g.nextObjectId :=
+          congrArg Prod.snd h1.2.2.2.1
+        rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := allObjsAboveBoundOnStack_of_objIdZoneMeta h1.2.2.2.1
+      stackIds := h1.2.2.2.2
+    }, h1.2.2.1⟩
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    dsimp only [GameEvent.targeted] at h1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules g.turnNumber (.cast (.targeted obj targets division skipped)) (cause.getD (.gameRule .spellCast)) none) = res at h1 ⊢
+    have hresInv : TriggerStackInv bound g { res.1 with currentBatch := none } := {
+      slice := combatSliceEventPreserved_congr h1.1 ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
+      playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun _ => rfl
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := by
+        have hnid : res.1.nextObjectId = g.nextObjectId := congrArg Prod.snd h1.2.2.2.1
+        change g.nextObjectId ≤ res.1.nextObjectId; rw [hnid]; exact Nat.le_refl _
+      aboveOnStack := allObjsAboveBoundOnStack_of_objIdZoneMeta h1.2.2.2.1
+      stackIds := h1.2.2.2.2
+    }
+    exact triggerStackInv_closeAndFlush bound g res.1 ⟨g.nextBatchId⟩ #[res.2] hresInv h1.2.2.1
+
+private theorem record_triggerPutOnStack_triggerStackInv (bound : Nat) (g : Game)
+    (newId : ObjectId) (srcSnap : EventObject) (controller : PlayerId)
+    (spec : StackTriggerSpec) (cause : Option EventCause := none)
+    (hge : bound ≤ newId.raw) :
+    TriggerStackInv bound g (g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller spec cause)) ∧
+    (g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller spec cause)).pending = g.pending := by
+  have hPutStep : ∀ (s : Game) (o : GameObject), o.zone = .stack →
+      (s.putObject o).step = s.step ∧ (s.putObject o).turnNumber = s.turnNumber ∧
+      (s.putObject o).result = s.result ∧ (s.putObject o).pendingExtraSteps = s.pendingExtraSteps ∧
+      (s.putObject o).events = s.events ∧ coreGameMeta (s.putObject o) = coreGameMeta s ∧
+      (s.putObject o).pending = s.pending ∧ (s.putObject o).nextObjectId = s.nextObjectId ∧
+      (s.putObject o).stack = s.stack ∧
+      (AllObjsAboveBoundOnStack bound s → AllObjsAboveBoundOnStack bound (s.putObject o)) := by
+    intro s o hoz
+    have hm : ∀ (s1 : Game) (hcnt : s1.stateIndex.objCount = s1.objects.size),
+        let r : Game := match h : s1.findObjectIdx? o.id with
+          | some i =>
+            have hi : i < s1.objects.size := s1.findObjectIdx?_lt o.id i h
+            { s1 with objects := s1.objects.set i o hi, stateIndex := s1.stateIndex.recordReplace (s1.objects[i]'hi) o i }
+          | none =>
+            let idx := s1.objects.size
+            { s1 with objects := s1.objects.push o, stateIndex := s1.stateIndex.recordInsert o idx hcnt.symm }
+        r.step = s1.step ∧ r.turnNumber = s1.turnNumber ∧ r.result = s1.result ∧
+        r.pendingExtraSteps = s1.pendingExtraSteps ∧ r.events = s1.events ∧
+        coreGameMeta r = coreGameMeta s1 ∧ r.pending = s1.pending ∧ r.nextObjectId = s1.nextObjectId ∧
+        r.stack = s1.stack ∧
+        (AllObjsAboveBoundOnStack bound s1 → AllObjsAboveBoundOnStack bound r) := by
+      intro s1 hcnt; dsimp only; split
+      · rename_i i hfi
+        have hi : i < s1.objects.size := s1.findObjectIdx?_lt o.id i hfi
+        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        intro hst x hmem hgeX
+        rcases Array.mem_iff_getElem.mp hmem with ⟨k, hk, hkEq⟩
+        rw [Array.size_set] at hk; rw [← hkEq, Array.getElem_set]
+        split
+        · exact hoz
+        · exact hst (s1.objects[k]'hk) (Array.getElem_mem hk) (by rw [← hkEq, Array.getElem_set] at hgeX; split at hgeX; contradiction; exact hgeX)
+      · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        intro hst x hmem hgeX
+        rcases Array.mem_push.mp hmem with hOld | rfl
+        · exact hst x hOld hgeX
+        · exact hoz
+    unfold putObject
+    have hs1 := hm (if s.stateIndex.objCount == s.objects.size then s else { s with stateIndex := s.stateIndex.rebuildObjects s.objects }) (by
+      split
+      · rename_i h; exact beq_iff_eq.mp h
+      · exact StateIndex.rebuildObjects_objCount _ _)
+    have hs0 : (let s1 := if s.stateIndex.objCount == s.objects.size then s else { s with stateIndex := s.stateIndex.rebuildObjects s.objects }
+        s1.step = s.step ∧ s1.turnNumber = s.turnNumber ∧ s1.result = s.result ∧
+        s1.pendingExtraSteps = s.pendingExtraSteps ∧ s1.events = s.events ∧
+        coreGameMeta s1 = coreGameMeta s ∧ s1.pending = s.pending ∧ s1.nextObjectId = s.nextObjectId ∧
+        s1.stack = s.stack ∧ s1.objects = s.objects) := by
+      dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨hs1.1.trans hs0.1, hs1.2.1.trans hs0.2.1, hs1.2.2.1.trans hs0.2.2.1,
+      hs1.2.2.2.1.trans hs0.2.2.2.1, hs1.2.2.2.2.1.trans hs0.2.2.2.2.1,
+      hs1.2.2.2.2.2.1.trans hs0.2.2.2.2.2.1, hs1.2.2.2.2.2.2.1.trans hs0.2.2.2.2.2.2.1,
+      hs1.2.2.2.2.2.2.2.1.trans hs0.2.2.2.2.2.2.2.1, hs1.2.2.2.2.2.2.2.2.1.trans hs0.2.2.2.2.2.2.2.2.1,
+      fun h => hs1.2.2.2.2.2.2.2.2.2 (by unfold AllObjsAboveBoundOnStack; rw [hs0.2.2.2.2.2.2.2.2.2]; exact h)⟩
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      let r := (st.applySingleRulesEventInBatch bid (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller spec cause)).1
+      CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      st.nextObjectId ≤ r.nextObjectId ∧
+      (AllObjsAboveBoundOnStack bound st → AllObjsAboveBoundOnStack bound r) ∧
+      (StackIdsAtLeast bound st → StackIdsAtLeast bound r) := by
+    intro st bid
+    unfold applySingleRulesEventInBatch GameEvent.triggerPutOnStack; dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join (cause.getD (.gameRule .triggeredAbility))
+    let ev' : GameEvent := .rules g.turnNumber (.triggerQueue (.putOnStack newId srcSnap controller spec)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcoreA := applyChange_rules_combatCoreFields st1 (.triggerQueue (.putOnStack newId srcSnap controller spec)) (some st.events.size)
+    have hcmA := applyChange_rules_coreGameMeta st1 (.triggerQueue (.putOnStack newId srcSnap controller spec)) (some st.events.size)
+    have hpendA := applyChange_rules_pending st1 (.triggerQueue (.putOnStack newId srcSnap controller spec)) (some st.events.size)
+    have hozA := applyChange_rules_objIdZoneMeta st1 (.triggerQueue (.putOnStack newId srcSnap controller spec)) (some st.events.size)
+    have hstkA : (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap controller spec))) (some st.events.size)).stack =
+        (st1.applyRulesEvent (.triggerQueue (.putOnStack newId srcSnap controller spec)) (some st.events.size)).stack :=
+      applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+    dsimp only [applyRulesEvent, applyTriggerQueueEvent] at hcoreA hcmA hpendA hozA hstkA
+    have happ :
+        let r := st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap controller spec))) (some st.events.size)
+        CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+        st.nextObjectId ≤ r.nextObjectId ∧
+        (AllObjsAboveBoundOnStack bound st → AllObjsAboveBoundOnStack bound r) ∧
+        (StackIdsAtLeast bound st → StackIdsAtLeast bound r) := by
+      cases hfi : (st1.findObjectIdx? newId).isSome with
+      | true =>
+        simp only [hfi, ↓reduceIte] at hcoreA hcmA hpendA hozA hstkA
+        have hslice := @combatSliceEventPreserved_of_pushEvent st _ ev'
+          (congrArg CombatCoreFields.step hcoreA) (congrArg CombatCoreFields.turnNumber hcoreA)
+          (congrArg CombatCoreFields.result hcoreA) (congrArg CombatCoreFields.pendingExtraSteps hcoreA)
+          (congrArg CombatCoreFields.events hcoreA)
+          ⟨isCombatPhaseBoundaryEvent_of_trigger .., isDeclareAttackersStepBeganEvent_of_trigger .., rfl⟩
+        have hnidA : (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap controller spec))) (some st.events.size)).nextObjectId = st.nextObjectId :=
+          congrArg Prod.snd hozA
+        exact ⟨hslice, hcmA, hpendA, by rw [hnidA]; exact Nat.le_refl _,
+          allObjsAboveBoundOnStack_of_objIdZoneMeta hozA,
+          fun h => by unfold StackIdsAtLeast; rw [hstkA]; exact h⟩
+      | false =>
+        simp only [hfi, Bool.false_eq_true, ↓reduceIte] at hcoreA hcmA hpendA hozA hstkA
+        let ts : Nat := st1.timestamp + 1
+        let abilityName := spec.abilityName.getD s!"{srcSnap.name}'s ability"
+        let fresh : GameObject :=
+          { id := newId, printed := { name := abilityName, types := #[] },
+            owner := srcSnap.owner, controller := some controller, zone := .stack,
+            timestamp := ts, entryEventIdx := some st.events.size,
+            abilityEffect := spec.abilityEffect, triggeredAbility := spec.triggeredAbility,
+            isReflexive := spec.isReflexive, chosenX := spec.chosenX,
+            sourceId := spec.sourceId.orElse (fun _ => srcSnap.id),
+            grantorId? := spec.grantorId?, triggerCauseId := spec.triggerCauseId,
+            triggerCauseIds := spec.triggerCauseIds,
+            triggerCauseAttachmentId? := spec.triggerCauseAttachmentId?,
+            triggerCauseController := spec.triggerCauseController,
+            triggerCausePlayers := spec.triggerCausePlayers,
+            triggerCausePower := spec.triggerCausePower,
+            triggerCauseStatus := spec.triggerCauseStatus,
+            triggerCauseCounters := spec.triggerCauseCounters,
+            sourceTransformCount? := spec.sourceTransformCount? }
+        have hp := hPutStep st1 fresh rfl
+        have hslice := @combatSliceEventPreserved_of_pushEvent st _ ev'
+          ((congrArg CombatCoreFields.step hcoreA).trans hp.1)
+          ((congrArg CombatCoreFields.turnNumber hcoreA).trans hp.2.1)
+          ((congrArg CombatCoreFields.result hcoreA).trans hp.2.2.1)
+          ((congrArg CombatCoreFields.pendingExtraSteps hcoreA).trans hp.2.2.2.1)
+          ((congrArg CombatCoreFields.events hcoreA).trans hp.2.2.2.2.1)
+          ⟨isCombatPhaseBoundaryEvent_of_trigger .., isDeclareAttackersStepBeganEvent_of_trigger .., rfl⟩
+        have hnidA : (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap controller spec))) (some st.events.size)).nextObjectId =
+            max (st1.putObject fresh).nextObjectId (newId.raw + 1) :=
+          congrArg Prod.snd hozA
+        refine ⟨hslice, hcmA.trans hp.2.2.2.2.2.1, hpendA.trans hp.2.2.2.2.2.2.1, ?_, ?_, ?_⟩
+        · rw [hnidA, hp.2.2.2.2.2.2.2.1]; exact Nat.le_max_left _ _
+        · intro hst; exact allObjsAboveBoundOnStack_of_objIdZoneMeta hozA (hp.2.2.2.2.2.2.2.2.2 hst)
+        · intro hst se hmem
+          rw [hstkA] at hmem
+          rcases Array.mem_push.mp hmem with hOld | rfl
+          · rw [hp.2.2.2.2.2.2.2.2.1] at hOld; exact hst se hOld
+          · exact hge
+    cases resCause.2.1 with
+    | none => exact happ
+    | some _ => exact withNextEffectId_singleObj happ
+  unfold record applyEvent GameEvent.triggerPutOnStack
+  cases hcb : g.currentBatch with
+  | some pair =>
+    dsimp only
+    have h1 := hsingle g pair.1
+    dsimp only [GameEvent.triggerPutOnStack] at h1
+    exact ⟨{
+      slice := h1.1, playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun h => by rw [hcb] at h; cases h
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := h1.2.2.2.1, aboveOnStack := h1.2.2.2.2.1, stackIds := h1.2.2.2.2.2
+    }, h1.2.2.1⟩
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩
+    dsimp only [GameEvent.triggerPutOnStack] at h1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules g.turnNumber (.triggerQueue (.putOnStack newId srcSnap controller spec))
+        (cause.getD (.gameRule .triggeredAbility)) none) = res at h1 ⊢
+    have hresInv : TriggerStackInv bound g { res.1 with currentBatch := none } := {
+      slice := combatSliceEventPreserved_congr h1.1 ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
+      playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun _ => rfl
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := h1.2.2.2.1, aboveOnStack := h1.2.2.2.2.1, stackIds := h1.2.2.2.2.2
+    }
+    exact triggerStackInv_closeAndFlush bound g res.1 ⟨g.nextBatchId⟩ #[res.2] hresInv h1.2.2.1
+
+private theorem record_ceasedToExist_freshStack_triggerStackInv (bound : Nat) (g : Game)
+    (snap : EventObject) (cause : EventCause) (id : ObjectId)
+    (hsid : snap.id = some id) (heff : g.ActiveEffectIdsBelow bound) (hge : bound ≤ id.raw) :
+    TriggerStackInv bound g (g.record (GameEvent.ceasedToExist g.turnNumber snap cause)) ∧
+    (g.record (GameEvent.ceasedToExist g.turnNumber snap cause)).pending = g.pending := by
+  have hModCore : ∀ (s : Game) (pl : PlayerId) (f : Player → Player),
+      (∀ x, playerSeatSig (f x) = playerSeatSig x) →
+      coreGameMeta (s.modifyPlayer pl f) = coreGameMeta s ∧
+      (s.modifyPlayer pl f).pending = s.pending ∧ (s.modifyPlayer pl f).stack = s.stack ∧
+      (s.modifyPlayer pl f).objects = s.objects ∧ (s.modifyPlayer pl f).nextObjectId = s.nextObjectId ∧
+      (s.modifyPlayer pl f).step = s.step ∧ (s.modifyPlayer pl f).turnNumber = s.turnNumber ∧
+      (s.modifyPlayer pl f).pendingExtraSteps = s.pendingExtraSteps ∧ (s.modifyPlayer pl f).events = s.events := by
+    intro s pl f hf
+    unfold modifyPlayer; split
+    · refine ⟨by dsimp only [coreGameMeta]; congr 1; apply array_map_set_eq_of_proj; exact hf _,
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hStrip : ∀ (s : Game) (oid : ObjectId) (z : Zone),
+      coreGameMeta (s.stripFromZoneList oid z) = coreGameMeta s ∧
+      (s.stripFromZoneList oid z).pending = s.pending ∧
+      (s.stripFromZoneList oid z).objects = s.objects ∧ (s.stripFromZoneList oid z).nextObjectId = s.nextObjectId ∧
+      (s.stripFromZoneList oid z).step = s.step ∧ (s.stripFromZoneList oid z).turnNumber = s.turnNumber ∧
+      (s.stripFromZoneList oid z).pendingExtraSteps = s.pendingExtraSteps ∧ (s.stripFromZoneList oid z).events = s.events ∧
+      (StackIdsAtLeast bound s → StackIdsAtLeast bound (s.stripFromZoneList oid z)) := by
+    intro s oid z
+    unfold stripFromZoneList
+    cases z with
+    | library p =>
+      have hm := hModCore s p (fun pl => { pl with library := pl.library.filter (· != oid) }) (fun _ => rfl)
+      exact ⟨hm.1, hm.2.1, hm.2.2.2.1, hm.2.2.2.2.1, hm.2.2.2.2.2.1, hm.2.2.2.2.2.2.1,
+        hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2, fun h => by unfold StackIdsAtLeast; rw [hm.2.2.1]; exact h⟩
+    | hand p =>
+      have hm := hModCore s p (fun pl => { pl with hand := pl.hand.filter (· != oid) }) (fun _ => rfl)
+      exact ⟨hm.1, hm.2.1, hm.2.2.2.1, hm.2.2.2.2.1, hm.2.2.2.2.2.1, hm.2.2.2.2.2.2.1,
+        hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2, fun h => by unfold StackIdsAtLeast; rw [hm.2.2.1]; exact h⟩
+    | graveyard p =>
+      have hm := hModCore s p (fun pl => { pl with graveyard := pl.graveyard.filter (· != oid) }) (fun _ => rfl)
+      exact ⟨hm.1, hm.2.1, hm.2.2.2.1, hm.2.2.2.2.1, hm.2.2.2.2.2.1, hm.2.2.2.2.2.2.1,
+        hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2, fun h => by unfold StackIdsAtLeast; rw [hm.2.2.1]; exact h⟩
+    | stack =>
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h se hmem => h se (Array.mem_filter.mp hmem).1⟩
+    | _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+  have hRem : ∀ (s : Game) (oid : ObjectId),
+      let r := s.removeObjectById oid
+      r.step = s.step ∧ r.turnNumber = s.turnNumber ∧ r.result = s.result ∧
+      r.pendingExtraSteps = s.pendingExtraSteps ∧ r.events = s.events ∧
+      coreGameMeta r = coreGameMeta s ∧ r.pending = s.pending ∧ r.nextObjectId = s.nextObjectId ∧
+      r.stack = s.stack ∧
+      (AllObjsAboveBoundOnStack bound s → AllObjsAboveBoundOnStack bound r) := by
+    intro s oid
+    unfold removeObjectById
+    have hm : ∀ (s1 : Game),
+        let r : Game := match h : s1.findObjectIdx? oid with
+          | some k =>
+            have hk : k < s1.objects.size := s1.findObjectIdx?_lt oid k h
+            let oldObj := s1.objects[k]
+            let objs' := s1.objects.eraseIdx k hk
+            { s1 with objects := objs', stateIndex := s1.stateIndex.recordRemove oldObj k objs' }
+          | none => s1
+        r.step = s1.step ∧ r.turnNumber = s1.turnNumber ∧ r.result = s1.result ∧
+        r.pendingExtraSteps = s1.pendingExtraSteps ∧ r.events = s1.events ∧
+        coreGameMeta r = coreGameMeta s1 ∧ r.pending = s1.pending ∧ r.nextObjectId = s1.nextObjectId ∧
+        r.stack = s1.stack ∧
+        (AllObjsAboveBoundOnStack bound s1 → AllObjsAboveBoundOnStack bound r) := by
+      intro s1; dsimp only; split
+      · rename_i k hfk
+        have hk : k < s1.objects.size := s1.findObjectIdx?_lt oid k hfk
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hst x hmem hgeX =>
+          hst x (Array.mem_of_mem_eraseIdx hmem) hgeX⟩
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+    have hs1 := hm (if s.stateIndex.objCount == s.objects.size then s else { s with stateIndex := s.stateIndex.rebuildObjects s.objects })
+    have hs0 : (let s1 := if s.stateIndex.objCount == s.objects.size then s else { s with stateIndex := s.stateIndex.rebuildObjects s.objects }
+        s1.step = s.step ∧ s1.turnNumber = s.turnNumber ∧ s1.result = s.result ∧
+        s1.pendingExtraSteps = s.pendingExtraSteps ∧ s1.events = s.events ∧
+        coreGameMeta s1 = coreGameMeta s ∧ s1.pending = s.pending ∧ s1.nextObjectId = s.nextObjectId ∧
+        s1.stack = s.stack ∧ s1.objects = s.objects) := by
+      dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨hs1.1.trans hs0.1, hs1.2.1.trans hs0.2.1, hs1.2.2.1.trans hs0.2.2.1,
+      hs1.2.2.2.1.trans hs0.2.2.2.1, hs1.2.2.2.2.1.trans hs0.2.2.2.2.1,
+      hs1.2.2.2.2.2.1.trans hs0.2.2.2.2.2.1, hs1.2.2.2.2.2.2.1.trans hs0.2.2.2.2.2.2.1,
+      hs1.2.2.2.2.2.2.2.1.trans hs0.2.2.2.2.2.2.2.1, hs1.2.2.2.2.2.2.2.2.1.trans hs0.2.2.2.2.2.2.2.2.1,
+      fun h => hs1.2.2.2.2.2.2.2.2.2 (by unfold AllObjsAboveBoundOnStack; rw [hs0.2.2.2.2.2.2.2.2.2]; exact h)⟩
+  have hsingle : ∀ (st : Game) (bid : BatchId), st.activeEffects = g.activeEffects →
+      let r := (st.applySingleRulesEventInBatch bid (GameEvent.ceasedToExist g.turnNumber snap cause)).1
+      CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+      st.nextObjectId ≤ r.nextObjectId ∧
+      (AllObjsAboveBoundOnStack bound st → AllObjsAboveBoundOnStack bound r) ∧
+      (StackIdsAtLeast bound st → StackIdsAtLeast bound r) := by
+    intro st bid hae
+    unfold applySingleRulesEventInBatch GameEvent.ceasedToExist; dsimp only [GameEvent.change]
+    let resCause := st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join cause
+    let ev' : GameEvent := .rules g.turnNumber (.zone (.ceasedToExist snap)) resCause.1 (some bid)
+    let st1 : Game := { st.pushEvent ev' with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, resCause.2.2)) }
+    have hcoreA := applyChange_rules_combatCoreFields st1 (.zone (.ceasedToExist snap)) (some st.events.size)
+    have hcmA := applyChange_rules_coreGameMeta st1 (.zone (.ceasedToExist snap)) (some st.events.size)
+    have hpendA := applyChange_rules_pending st1 (.zone (.ceasedToExist snap)) (some st.events.size)
+    have hozA := applyChange_rules_objIdZoneMeta st1 (.zone (.ceasedToExist snap)) (some st.events.size)
+    have hstkA : (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)).stack =
+        (st1.applyRulesEvent (.zone (.ceasedToExist snap)) (some st.events.size)).stack :=
+      applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl) _ _ _
+    dsimp only [applyRulesEvent, applyZoneEvent, applyZoneCeasedEvent] at hcoreA hcmA hpendA hozA hstkA
+    rw [hsid] at hcoreA hcmA hpendA hozA hstkA
+    dsimp only at hcoreA hcmA hpendA hozA hstkA
+    have hsA : ∀ s : Game,
+        let s1 := match s.findObject? id with | some cur => s.stripFromZoneList id cur.zone | none => s
+        let s2 := s1.stripFromZoneList id snap.zone
+        coreGameMeta s2 = coreGameMeta s ∧ s2.pending = s.pending ∧
+        s2.objects = s.objects ∧ s2.nextObjectId = s.nextObjectId ∧
+        s2.step = s.step ∧ s2.turnNumber = s.turnNumber ∧ s2.pendingExtraSteps = s.pendingExtraSteps ∧
+        s2.events = s.events ∧ (StackIdsAtLeast bound s → StackIdsAtLeast bound s2) := by
+      intro s
+      cases s.findObject? id with
+      | none => exact hStrip s id snap.zone
+      | some cur =>
+        have h1 := hStrip s id cur.zone
+        have h2 := hStrip (s.stripFromZoneList id cur.zone) id snap.zone
+        exact ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1, h2.2.2.2.1.trans h1.2.2.2.1,
+          h2.2.2.2.2.1.trans h1.2.2.2.2.1, h2.2.2.2.2.2.1.trans h1.2.2.2.2.2.1,
+          h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.1,
+          fun h => h2.2.2.2.2.2.2.2.2 (h1.2.2.2.2.2.2.2.2 h)⟩
+    have hss := hsA st1
+    let st2 := (match st1.findObject? id with | some cur => st1.stripFromZoneList id cur.zone | none => st1).stripFromZoneList id snap.zone
+    have hst2Ae : st2.activeEffects = st.activeEffects := congrArg CoreGameMeta.activeEffects hss.1
+    have hprune : st2.prunePerpetualEffects id = st2 :=
+      prunePerpetualEffects_eq_self_of_activeEffectIdsBelow st2 id (by
+        unfold ActiveEffectIdsBelow; rw [hst2Ae, hae]; exact heff) hge
+    change combatCoreFields (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)) =
+        combatCoreFields ((st2.prunePerpetualEffects id).removeObjectById id) at hcoreA
+    change coreGameMeta (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)) =
+        coreGameMeta ((st2.prunePerpetualEffects id).removeObjectById id) at hcmA
+    change (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)).pending =
+        ((st2.prunePerpetualEffects id).removeObjectById id).pending at hpendA
+    change objIdZoneMeta (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)) =
+        objIdZoneMeta ((st2.prunePerpetualEffects id).removeObjectById id) at hozA
+    change (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)).stack =
+        ((st2.prunePerpetualEffects id).removeObjectById id).stack at hstkA
+    have hcoreA' : combatCoreFields (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)) =
+        combatCoreFields (st2.removeObjectById id) := by rw [hcoreA, hprune]
+    have hcmA' : coreGameMeta (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)) =
+        coreGameMeta (st2.removeObjectById id) := by rw [hcmA, hprune]
+    have hpendA' : (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)).pending =
+        (st2.removeObjectById id).pending := by rw [hpendA, hprune]
+    have hozA' : objIdZoneMeta (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)) =
+        objIdZoneMeta (st2.removeObjectById id) := by rw [hozA, hprune]
+    have hstkA' : (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)).stack =
+        (st2.removeObjectById id).stack := by rw [hstkA, hprune]
+    have hrm := hRem st2 id
+    have hslice := @combatSliceEventPreserved_of_pushEvent st _ ev'
+      ((congrArg CombatCoreFields.step hcoreA').trans (hrm.1.trans hss.2.2.2.2.1))
+      ((congrArg CombatCoreFields.turnNumber hcoreA').trans (hrm.2.1.trans hss.2.2.2.2.2.1))
+      ((congrArg CombatCoreFields.result hcoreA').trans (hrm.2.2.1.trans (congrArg CoreGameMeta.result hss.1)))
+      ((congrArg CombatCoreFields.pendingExtraSteps hcoreA').trans (hrm.2.2.2.1.trans hss.2.2.2.2.2.2.1))
+      ((congrArg CombatCoreFields.events hcoreA').trans (hrm.2.2.2.2.1.trans hss.2.2.2.2.2.2.2.1))
+      ⟨isCombatPhaseBoundaryEvent_of_zone .., isDeclareAttackersStepBeganEvent_of_zone .., rfl⟩
+    have hnidA : (st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)).nextObjectId = (st2.removeObjectById id).nextObjectId :=
+      congrArg Prod.snd hozA'
+    have happ :
+        let r := st1.applyChange (.rules (.zone (.ceasedToExist snap))) (some st.events.size)
+        CombatSliceEventPreserved st r ∧ coreGameMeta r = coreGameMeta st ∧ r.pending = st.pending ∧
+        st.nextObjectId ≤ r.nextObjectId ∧
+        (AllObjsAboveBoundOnStack bound st → AllObjsAboveBoundOnStack bound r) ∧
+        (StackIdsAtLeast bound st → StackIdsAtLeast bound r) :=
+      ⟨hslice, hcmA'.trans (hrm.2.2.2.2.2.1.trans hss.1), hpendA'.trans (hrm.2.2.2.2.2.2.1.trans hss.2.1),
+       by rw [hnidA, hrm.2.2.2.2.2.2.2.1, hss.2.2.2.1]; exact Nat.le_refl _,
+       fun h => allObjsAboveBoundOnStack_of_objIdZoneMeta hozA' (hrm.2.2.2.2.2.2.2.2.2 (by unfold AllObjsAboveBoundOnStack; rw [hss.2.2.1]; exact h)),
+       fun h => by unfold StackIdsAtLeast; rw [hstkA', hrm.2.2.2.2.2.2.2.2.1]; exact hss.2.2.2.2.2.2.2.2 h⟩
+    cases resCause.2.1 with
+    | none => exact happ
+    | some _ => exact withNextEffectId_singleObj happ
+  unfold record applyEvent GameEvent.ceasedToExist
+  cases hcb : g.currentBatch with
+  | some pair =>
+    dsimp only
+    have h1 := hsingle g pair.1 rfl
+    dsimp only [GameEvent.ceasedToExist] at h1
+    exact ⟨{
+      slice := h1.1, playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun h => by rw [hcb] at h; cases h
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := h1.2.2.2.1, aboveOnStack := h1.2.2.2.2.1, stackIds := h1.2.2.2.2.2
+    }, h1.2.2.1⟩
+  | none =>
+    dsimp only
+    have h1 := hsingle { g with currentBatch := some (⟨g.nextBatchId⟩, none) } ⟨g.nextBatchId⟩ rfl
+    dsimp only [GameEvent.ceasedToExist] at h1
+    generalize hres : ({ g with currentBatch := some (⟨g.nextBatchId⟩, none) } : Game).applySingleRulesEventInBatch
+      ⟨g.nextBatchId⟩ (.rules g.turnNumber (.zone (.ceasedToExist snap)) cause none) = res at h1 ⊢
+    have hresInv : TriggerStackInv bound g { res.1 with currentBatch := none } := {
+      slice := combatSliceEventPreserved_congr h1.1 ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
+      playersSig := congrArg CoreGameMeta.playersSig h1.2.1
+      activePlayer := congrArg CoreGameMeta.activePlayer h1.2.1, result := congrArg CoreGameMeta.result h1.2.1
+      queuedLinkedExile := congrArg CoreGameMeta.queuedLinkedExile h1.2.1
+      proposedSpell := congrArg CoreGameMeta.proposedSpell h1.2.1, tasks := congrArg CoreGameMeta.tasks h1.2.1
+      taskStopDepths := congrArg CoreGameMeta.taskStopDepths h1.2.1
+      taskInsertBase := congrArg CoreGameMeta.taskInsertBase h1.2.1
+      activeEffects := congrArg CoreGameMeta.activeEffects h1.2.1
+      currentBatch_none := fun _ => rfl
+      pending_mono := fun hp => by rw [h1.2.2.1]; exact hp
+      cont_of_idle := fun _ => congrArg CoreGameMeta.continuations h1.2.1
+      nextObjectId_le := h1.2.2.2.1, aboveOnStack := h1.2.2.2.2.1, stackIds := h1.2.2.2.2.2
+    }
+    exact triggerStackInv_closeAndFlush bound g res.1 ⟨g.nextBatchId⟩ #[res.2] hresInv h1.2.2.1
+
+private theorem withBatchCore_sync_triggerStackInv (bound : Nat) (g : Game)
+    (cause : Option EventCause) (f : Game → Game)
+    (hcb : g.currentBatch = none)
+    (hpend : g.pending = .none)
+    (hf : ∀ g0 : Game, g0.pending = .none →
+      TriggerStackInv bound g0 (f g0) ∧ (f g0).pending = .none) :
+    TriggerStackInv bound g (g.withBatchCore cause f) := by
+  unfold withBatchCore withBatchCoreReturn
+  rw [hcb]
+  dsimp only
+  generalize hg0 : ({ g with
+      currentBatch := some (⟨g.nextBatchId⟩, cause)
+      openBatch := g.captureOpenBatchSnapshot
+      openBatchSuppressInteractive := false || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay } : Game) = g0
+  have h1 := hf g0 (by rw [← hg0]; exact hpend)
+  rw [h1.2]
+  dsimp only
+  rw [Bool.and_false, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+  dsimp only
+  have hfin := finishOpenBatchSync_triggerStackInv bound (f g0) ⟨g.nextBatchId⟩ g.events.size
+    (false || g.openBatchSuppressInteractive || (f g0).suppressInteractiveReplay)
+  exact {
+    slice := (combatSliceEventPreserved_congr h1.1.slice
+      ⟨by rw [← hg0], by rw [← hg0], by rw [← hg0], by rw [← hg0], by rw [← hg0]⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩).trans hfin.1.slice
+    playersSig := hfin.1.playersSig.trans (h1.1.playersSig.trans (by rw [← hg0]))
+    activePlayer := hfin.1.activePlayer.trans (h1.1.activePlayer.trans (by rw [← hg0]))
+    result := hfin.1.result.trans (h1.1.result.trans (by rw [← hg0]))
+    queuedLinkedExile := hfin.1.queuedLinkedExile.trans (h1.1.queuedLinkedExile.trans (by rw [← hg0]))
+    proposedSpell := hfin.1.proposedSpell.trans (h1.1.proposedSpell.trans (by rw [← hg0]))
+    tasks := hfin.1.tasks.trans (h1.1.tasks.trans (by rw [← hg0]))
+    taskStopDepths := hfin.1.taskStopDepths.trans (h1.1.taskStopDepths.trans (by rw [← hg0]))
+    taskInsertBase := hfin.1.taskInsertBase.trans (h1.1.taskInsertBase.trans (by rw [← hg0]))
+    activeEffects := hfin.1.activeEffects.trans (h1.1.activeEffects.trans (by rw [← hg0]))
+    currentBatch_none := fun _ => hfin.2.2
+    pending_mono := fun hp => absurd hpend hp
+    cont_of_idle := fun hp =>
+      (hfin.1.cont_of_idle hp).trans ((h1.1.cont_of_idle (by rw [← hfin.2.1]; exact hp)).trans (by rw [← hg0]))
+    nextObjectId_le := by
+      have hnid0 : g.nextObjectId = g0.nextObjectId := by rw [← hg0]
+      rw [hnid0]
+      exact Nat.le_trans h1.1.nextObjectId_le hfin.1.nextObjectId_le
+    aboveOnStack := fun h => hfin.1.aboveOnStack (h1.1.aboveOnStack (by unfold AllObjsAboveBoundOnStack; rw [← hg0]; exact h))
+    stackIds := fun h => hfin.1.stackIds (h1.1.stackIds (by unfold StackIdsAtLeast; rw [← hg0]; exact h))
+  }
+
+private theorem withBatchCore_id_triggerStackInv (bound : Nat) (g : Game)
+    (cause : Option EventCause) (hcb : g.currentBatch = none) (hpend : g.pending = .none) :
+    TriggerStackInv bound g (g.withBatchCore cause (fun st => st)) :=
+  withBatchCore_sync_triggerStackInv bound g cause (fun st => st) hcb hpend
+    (fun g0 hp => ⟨TriggerStackInv.refl bound g0, hp⟩)
+
+private theorem expireLeavingObjectEffectsWithLogsWith_freshStack_triggerStackInv
+    (bound : Nat) (g : Game) (hooks : MovementHooks) (old : GameObject)
+    (cause : Option EventCause) (preState? : Option Game) (suppressEmblemLog suppressReturnLog : Bool)
+    (skipLogIds : Array ObjectId)
+    (hoz : old.zone = .stack) (hge : bound ≤ old.id.raw)
+    (heff : g.ActiveEffectIdsBelow bound) (hcb : g.currentBatch = none)
+    (hpend : g.pending = .none) :
+    TriggerStackInv bound g
+      (g.expireLeavingObjectEffectsWithLogsWith hooks old cause preState? suppressEmblemLog
+        suppressReturnLog skipLogIds #[] (old.zone == .battlefield)) := by
+  have hbfFalse : (old.zone == .battlefield) = false := by rw [hoz]; rfl
+  unfold expireLeavingObjectEffectsWithLogsWith
+  extract_lets pre matchesWhileSrc baseLeavingIds zoneOfLeaving pred
+  have hbase : baseLeavingIds = #[old.id] := rfl
+  have hany : (g.activeEffects.any fun (eid, ce) => pred g eid ce) = false := by
+    rw [Array.any_eq_false]
+    intro i hi
+    dsimp only [pred, matchesWhileSrc]
+    rw [hbase, hbfFalse, Bool.false_and, Bool.false_and, Bool.false_or]
+    intro hany
+    rcases Array.any_eq_true.mp hany with ⟨k, hk, htrue⟩
+    have hk0 : k = 0 := by simp at hk; omega
+    subst hk0
+    change g.effectExpiresWithLeavingObj old.id (if (old.id == old.id) = true then old.zone else _) #[old.id] (g.activeEffects[i]'hi).2 = true at htrue
+    have hself : (old.id == old.id) = true := (objectId_beq_iff_eq old.id old.id).mpr rfl
+    have hiteZ : ∀ (t e : Zone), (if (true : Bool) = true then t else e) = t := fun _ _ => rfl
+    rw [hself, hiteZ, hoz] at htrue
+    rw [effectExpiresWithLeavingObj_stack_false_of_activeEffectIdsBelow g old.id (g.activeEffects[i]'hi).2 i hi rfl heff hge] at htrue
+    cases htrue
+  have hiteT : ∀ (c : Bool) (t e : Game), c = true → (if c = true then t else e) = t := fun _ _ _ hc => by rw [hc]; rfl
+  have hiteF : ∀ (c : Bool) (t e : Game), c = false → (if c = true then t else e) = e := fun _ _ _ hc => by rw [hc]; rfl
+  rw [hiteT _ _ _ (by rw [hany]; rfl)]
+  rw [hiteF _ _ _ (by rw [hcb]; rfl)]
+  exact withBatchCore_id_triggerStackInv bound g cause hcb hpend
+
+private theorem noWhile_reconcileWhileCtrlLost_false (g : Game) (h : g.NoWhileControlledByEffects) :
+    g.activeEffects.any (fun (eid, eff) => reconcileWhileCtrlLost g eid eff) = false := by
+  rw [Array.any_eq_false]
+  intro i hi
+  have hall := Array.all_eq_true.mp h i hi
+  unfold reconcileWhileCtrlLost
+  cases hd : (g.activeEffects[i]'hi).2.duration with
+  | whileControlledBy _ _ => simp [hd] at hall
+  | _ => simp [hd]
+
+private theorem ceaseToExistWith_freshStack_triggerStackInv (bound : Nat) (g : Game)
+    (hooks : MovementHooks) (id : ObjectId) (cause : Option EventCause)
+    (hclean : TriggerStackClean bound g) (hge : bound ≤ id.raw)
+    (hpend : g.pending = .none) :
+    TriggerStackInv bound g (g.ceaseToExistWith hooks id cause) := by
+  have hreconcileInv : ∀ (pre post : Game) (c : Option EventCause),
+      post.players.all (fun pl => !pl.leftTheGame) = true → post.NoWhileControlledByEffects →
+      TriggerStackInv bound post (reconcileControlAfterTransitionWith pre post hooks c) := by
+    intro pre post c hnoL hnoW
+    have hw := noWhile_reconcileWhileCtrlLost_false post hnoW
+    have hrc := reconcileControlAfterTransitionWith_clean pre post hooks c false #[] false hw hnoL
+    have hoz := reconcileControlAfterTransitionWith_clean_objIdZoneMeta pre post hooks c false #[] false hw hnoL
+    exact triggerStackInv_of_meta_eq hrc.1 hrc.2.1 hrc.2.2.2.1 hrc.2.2.2.2 hoz hrc.2.2.1
+  unfold ceaseToExistWith
+  extract_lets effCause
+  cases hfind : g.findObject? id with
+  | none =>
+    exact (record_ceasedToExist_freshStack_triggerStackInv bound g { id := some id } _ id rfl hclean.effBelow hge).1
+  | some old =>
+    have holdId : old.id = id := findObject?_get_id g id old hfind
+    have holdZone : old.zone = .stack := findObject?_zone_stack_of_bound hclean.aboveOnStack hge hfind
+    have hcmd : (old.zone == .command) = false := by rw [holdZone]; rfl
+    dsimp only
+    have hiteG : ∀ (t e : Game), (if (true : Bool) = true then t else e) = t := fun _ _ => rfl
+    rw [hiteG]
+    let snap : EventObject :=
+      { ((none.getD g).snapshot (((none.getD g).findObject? id).getD old)) with id := some old.id, zone := old.zone }
+    have h1 := record_ceasedToExist_freshStack_triggerStackInv bound g snap effCause
+      old.id rfl hclean.effBelow (by rw [holdId]; exact hge)
+    change TriggerStackInv bound g
+      ((none.getD g).reconcileControlAfterTransitionWith
+        ((g.record (GameEvent.ceasedToExist g.turnNumber snap effCause)).expireLeavingObjectEffectsWithLogsWith
+          hooks old _ (some (none.getD g)) false false _
+          ((#[] : Array ObjectId).foldl (fun acc cid => if acc.contains cid = true then acc else acc.push cid)
+            (if (old.zone == .command) = true then _ else #[]))
+          (old.zone == .battlefield))
+        hooks _)
+    generalize hg1 : g.record (GameEvent.ceasedToExist g.turnNumber snap effCause) = g1 at h1 ⊢
+    have h1c : TriggerStackClean bound g1 := h1.1.preserves_clean hclean
+    have h1p : g1.pending = .none := h1.2.trans hpend
+    have hallEmb : ((#[] : Array ObjectId).foldl (fun acc cid => if acc.contains cid = true then acc else acc.push cid)
+        (if (old.zone == .command) = true then g1.expandTransitiveCommandEmblems #[id] else #[])) = #[] := by
+      rw [hcmd]; rfl
+    rw [hallEmb]
+    have hstep : ∀ (ec : Option EventCause) (skipIds : Array ObjectId),
+        TriggerStackInv bound g
+          ((none.getD g).reconcileControlAfterTransitionWith
+            (g1.expireLeavingObjectEffectsWithLogsWith hooks old ec (some (none.getD g)) false false skipIds #[] (old.zone == .battlefield))
+            hooks ec) := by
+      intro ec skipIds
+      have h2 := expireLeavingObjectEffectsWithLogsWith_freshStack_triggerStackInv bound g1 hooks old
+        ec (some (none.getD g)) false false skipIds
+        holdZone (by rw [holdId]; exact hge) h1c.effBelow h1c.currentBatch_none h1p
+      have h12 := h1.1.trans h2
+      have h2c := h12.preserves_clean hclean
+      exact h12.trans (hreconcileInv (none.getD g) _ ec h2c.noLeft h2c.noWhile)
+    exact hstep _ _
+
+private theorem ceaseToExist_freshStack_triggerStackInv (bound : Nat) (g : Game)
+    (id : ObjectId) (cause : Option EventCause)
+    (hclean : TriggerStackClean bound g) (hge : bound ≤ id.raw) (hpend : g.pending = .none) :
+    TriggerStackInv bound g (g.ceaseToExist id cause) := by
+  unfold ceaseToExist
+  exact ceaseToExistWith_freshStack_triggerStackInv bound g movementHooks id cause hclean hge hpend
+
+private theorem nextTargetPromptFor_ne_none (g : Game) (obj : GameObject)
+    (controller : PlayerId) (what : String := "a target") :
+    (g.nextTargetPromptFor obj controller what).1 ≠ .none := by
+  unfold nextTargetPromptFor
+  extract_lets spec curPos slot
+  cases slot.chooser? with
+  | none => intro h; cases h
+  | some pf =>
+    dsimp only
+    cases g.proposedSpell.bind (·.chosenTargetChooser?) with
+    | some q =>
+      by_cases h0 : (g.targetChooserCandidates obj controller pf).contains q = true
+      · simp only [h0, ↓reduceIte]; intro h; cases h
+      · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+        by_cases h1 : (g.targetChooserCandidates obj controller pf).size = 1
+        · simp only [h1, ↓reduceDIte]; intro h; cases h
+        · simp only [h1, ↓reduceDIte]
+          by_cases h2 : (g.targetChooserCandidates obj controller pf).size > 1
+          · simp only [h2, ↓reduceIte]; intro h; cases h
+          · simp only [h2, ↓reduceIte]; intro h; cases h
+    | none =>
+      by_cases h1 : (g.targetChooserCandidates obj controller pf).size = 1
+      · simp only [h1, ↓reduceDIte]; intro h; cases h
+      · simp only [h1, ↓reduceDIte]
+        by_cases h2 : (g.targetChooserCandidates obj controller pf).size > 1
+        · simp only [h2, ↓reduceIte]; intro h; cases h
+        · simp only [h2, ↓reduceIte]; intro h; cases h
+
+private theorem promptTriggerTargetsLoop_triggerStackInv (bound : Nat) :
+    ∀ (fuel : Nat) (g : Game), TriggerStackClean bound g →
+      TriggerStackInv bound g (promptTriggerTargetsLoop fuel g)
+  | 0, g, _ => TriggerStackInv.refl bound g
+  | fuel + 1, g, hclean => by
+    unfold promptTriggerTargetsLoop
+    cases htrig : g.triggerNeedingTargets with
+    | none => exact TriggerStackInv.refl bound g
+    | some e =>
+      dsimp only
+      by_cases hpne : (g.pending != .none) = true
+      · simp only [hpne, ↓reduceIte]; exact TriggerStackInv.refl bound g
+      · simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+        have hpend : g.pending = .none := by
+          cases hp : g.pending with
+          | none => rfl
+          | _ => exfalso; apply hpne; rw [hp]; rfl
+        have heMem : e ∈ g.stack := by
+          unfold triggerNeedingTargets at htrig
+          exact Array.mem_of_find?_eq_some htrig
+        have heGe : bound ≤ e.objectId.raw := hclean.stackIds e heMem
+        cases hslot : (g.findObject? e.objectId).bind (fun o =>
+            let spec : TargetSpec := (o.abilityEffect.map (·.effectiveTargetSpec)).orElse (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
+            (spec.slots[e.targets.size]?).bind fun slot => if slot.atRandom then some (o, slot) else none) with
+        | some pair =>
+          rcases pair with ⟨o, slot⟩
+          dsimp only
+          have hiteE : ∀ (c : Bool) (t e : Game),
+              (c = true → TriggerStackInv bound g t) → (c = false → TriggerStackInv bound g e) →
+              TriggerStackInv bound g (if c = true then t else e) := by
+            intro c t e ht he; cases c; exact he rfl; exact ht rfl
+          apply hiteE
+          · intro _
+            have h1 := ceaseToExist_freshStack_triggerStackInv bound g e.objectId (some (.gameRule .noLegalMode)) hclean heGe hpend
+            have hlog : ∀ (msg : String), TriggerStackInv bound g
+                (promptTriggerTargetsLoop fuel ((g.ceaseToExist e.objectId (some (.gameRule .noLegalMode))).logMsg msg)) := by
+              intro msg
+              have h2 := h1.trans (logMsg_triggerStackInv bound _ msg)
+              exact h2.trans (promptTriggerTargetsLoop_triggerStackInv bound fuel _ (h2.preserves_clean hclean))
+            exact hlog _
+          · intro _
+            have hditeE : ∀ {P : Prop} [inst : Decidable P] (t : P → Game) (e : ¬P → Game),
+                (∀ hp, TriggerStackInv bound g (t hp)) → (∀ hnp, TriggerStackInv bound g (e hnp)) →
+                TriggerStackInv bound g (if hp : P then t hp else e hp) := by
+              intro P inst t e ht he; cases inst with | isTrue hp => exact ht hp | isFalse hnp => exact he hnp
+            apply hditeE
+            · intro _
+              have hrec : ∀ (g2 : Game) (msg : String), TriggerStackInv bound g g2 →
+                  TriggerStackInv bound g (promptTriggerTargetsLoop fuel (g2.logMsg msg)) := by
+                intro g2 msg hg2
+                have hlog := hg2.trans (logMsg_triggerStackInv bound g2 msg)
+                exact hlog.trans (promptTriggerTargetsLoop_triggerStackInv bound fuel _ (hlog.preserves_clean hclean))
+              apply hrec
+              have hdone : ∀ (P : Prop) [Decidable P] (g1 : Game), TriggerStackInv bound g g1 →
+                  TriggerStackInv bound g (if P then g1.change (.stackEntry e.objectId (.targetsAnnounced true)) else g1) := by
+                intro P inst g1 hg1; cases inst with
+                | isTrue _ => exact hg1.trans (change_stackEntry_triggerStackInv bound g1 e.objectId (.targetsAnnounced true))
+                | isFalse _ => exact hg1
+              apply hdone
+              apply hiteE
+              · intro _
+                have hwb : ∀ (newTargets : Array Target),
+                    TriggerStackInv bound g
+                      (g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+                        let g := g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
+                          (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
+                        g.recordCrimeIfCommitted e.controller newTargets (.gameRule .triggeredAbility)) := by
+                  intro newTargets
+                  apply withBatchCore_sync_triggerStackInv bound g (some (.gameRule .triggeredAbility)) _ hclean.currentBatch_none hpend
+                  intro g0 h0p
+                  have ht := record_targeted_triggerStackInv bound g0 e.objectId newTargets e.dividedDamage e.skippedOptionalSlots
+                  have hcr : ∀ st : Game, st.pending = .none →
+                      TriggerStackInv bound st (st.recordCrimeIfCommitted e.controller newTargets (.gameRule .triggeredAbility)) ∧
+                      (st.recordCrimeIfCommitted e.controller newTargets (.gameRule .triggeredAbility)).pending = .none := by
+                    intro st hsp
+                    unfold recordCrimeIfCommitted; split
+                    · have hc := record_committedCrime_triggerStackInv bound st e.controller (.gameRule .triggeredAbility)
+                      exact ⟨hc.1, hc.2.trans hsp⟩
+                    · exact ⟨TriggerStackInv.refl bound st, hsp⟩
+                  have h2 := hcr _ (ht.2.trans h0p)
+                  exact ⟨ht.1.trans h2.1, h2.2⟩
+                exact hwb _
+              · intro _
+                exact (record_targeted_triggerStackInv bound g e.objectId _ e.dividedDamage e.skippedOptionalSlots).1
+            · intro _
+              exact withContinuationFrame_resolveRandom_triggerStackInv bound g _ _
+        | none =>
+          dsimp only
+          have htPend : (match (g.findObject? e.objectId).bind (fun o =>
+              o.abilityEffect.bind (·.targets.divisionInfo?) <|> o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
+            | some (.damage, n, maxTargets) =>
+              (Pending.chooseTargets e.controller, s!"{g.playerName e.controller} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
+            | some (.counters k, n, maxTargets) =>
+              (.chooseTargets e.controller, s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")
+            | none =>
+              match g.findObject? e.objectId with
+              | some trigObj =>
+                let (tp, _) := g.nextTargetPromptFor trigObj e.controller
+                let whoName := match tp with | .chooseTargets q => g.playerName q | _ => g.playerName e.controller
+                let m := match tp with
+                  | .resolutionChoice .. => s!"{g.playerName e.controller} must choose a player to choose a target (CR 603.3d / 601.2c)"
+                  | _ => s!"{whoName} must choose a target (CR 603.3d / 601.2c)"
+                (tp, m)
+              | none => (.chooseTargets e.controller, s!"{g.playerName e.controller} must choose a target (CR 603.3d / 601.2c)")).1 ≠ .none := by
+            cases (g.findObject? e.objectId).bind (fun o =>
+                o.abilityEffect.bind (·.targets.divisionInfo?) <|> o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
+            | some info =>
+              rcases info with ⟨kind, n, maxTargets⟩
+              cases kind <;> (intro h; cases h)
+            | none =>
+              cases g.findObject? e.objectId with
+              | none => intro h; cases h
+              | some trigObj => exact nextTargetPromptFor_ne_none g trigObj e.controller
+          exact (change_pending_ne_none_triggerStackInv bound g _ htPend).trans (logMsg_triggerStackInv bound _ _)
+
+private theorem promptTriggerTargetsIfNeeded_triggerStackInv (bound : Nat) (g : Game)
+    (hclean : TriggerStackClean bound g) :
+    TriggerStackInv bound g g.promptTriggerTargetsIfNeeded := by
+  unfold promptTriggerTargetsIfNeeded
+  exact promptTriggerTargetsLoop_triggerStackInv bound _ g hclean
+
+private theorem beginTriggerModeChoice_triggerStackInv (bound : Nat) (g : Game)
+    (p : PlayerId) (obj : GameObject) (minTotal maxTotal : Nat)
+    (hclean : TriggerStackClean bound g) (hge : bound ≤ obj.id.raw) (hpend : g.pending = .none) :
+    TriggerStackInv bound g (g.beginTriggerModeChoice p obj minTotal maxTotal) := by
+  unfold beginTriggerModeChoice
+  dsimp only
+  split
+  · exact (ceaseToExist_freshStack_triggerStackInv bound g obj.id (some (.gameRule .noLegalMode)) hclean hge hpend).trans
+      (logMsg_triggerStackInv bound _ _)
+  · split
+    · let g1 := g.record (GameEvent.announced g.turnNumber obj.id #[])
+      let g2 := g1.change (.object obj.id (.abilityEffect (some { body := .noop })))
+      have h1 : TriggerStackInv bound g g1 := record_announced_triggerStackInv bound g obj.id #[]
+      have h2 : TriggerStackInv bound g1 g2 := change_object_abilityEffect_triggerStackInv bound g1 obj.id (some { body := .noop })
+      have h3 := change_stackEntry_triggerStackInv bound g2 obj.id (.targetsAnnounced true)
+      exact ((h1.trans h2).trans h3).trans (logMsg_triggerStackInv bound _ _)
+    · exact beginResolutionChoice_triggerStackInv bound g p _ _
+
+private theorem putTriggeredAbilityOnStack_triggerStackInv (bound : Nat) (g : Game)
+    (controller : PlayerId) (source : GameObject) (ab : TriggeredAbility) (event : String)
+    (lkp lkt : Option Int) (cause : Option GameObject) (causeId : Option ObjectId)
+    (causeController : Option PlayerId) (causeIds : Array ObjectId) (causePlayers : Array PlayerId)
+    (causeCounters : CounterBag) (eventCause : Option EventCause)
+    (delayedTrigger : Option (DelayedTriggerKind × EventCause))
+    (delayedStepEnv : Array (VarId × StepOutcome))
+    (triggerLkiObjects : Array (ObjectId × EventObject))
+    (abilityEffectOverride : Option Effect) (isReflexive : Bool)
+    (sourceTransformCount? : Option Nat) (grantorId? : Option ObjectId)
+    (causedByAttack : Bool) (causeAttachmentId? : Option ObjectId)
+    (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
+    TriggerStackInv bound g
+      (g.putTriggeredAbilityOnStack controller source ab event lkp lkt cause causeId causeController
+        causeIds causePlayers causeCounters eventCause delayedTrigger delayedStepEnv
+        triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
+        grantorId? causedByAttack causeAttachmentId?) := by
+  unfold putTriggeredAbilityOnStack
+  cases hst : g.stillInGame controller with
+  | false => simp only [Bool.not_false, ↓reduceIte]; exact TriggerStackInv.refl bound g
+  | true =>
+    rw [ite_eq_right (fun h => absurd h (by decide))]
+    extract_lets srcIdOpt srcMonX? needsMaterialize abilityEffect _ srcSnap srcTransformCount? newId spec g1
+    have h1 := record_triggerPutOnStack_triggerStackInv bound g newId srcSnap controller spec eventCause hclean.bound_le
+    have h1c : TriggerStackClean bound g1 := h1.1.preserves_clean hclean
+    have h1p : g1.pending = .none := h1.2.trans hpend
+    cases hf : g1.findObject? newId with
+    | none => exact h1.1
+    | some obj =>
+      have hobjId : obj.id = newId := findObject?_get_id g1 newId obj hf
+      have hobjGe : bound ≤ obj.id.raw := by rw [hobjId]; exact hclean.bound_le
+      dsimp only
+      let g2 := g1.logMsg s!"{if srcIdOpt.isNone then source.name else srcSnap.name}'s {event} is put on the stack"
+      have h2 : TriggerStackInv bound g g2 := h1.1.trans (logMsg_triggerStackInv bound g1 _)
+      have h2c : TriggerStackClean bound g2 := h2.preserves_clean hclean
+      have h2p : g2.pending = .none := h1p
+      cases (obj.abilityEffect.bind (·.modalSpec?)).orElse (fun _ => if abilityEffectOverride.isSome then none else ab.modalSpec?) with
+      | none => exact h2
+      | some ms =>
+        dsimp only
+        by_cases hres : ms.chooseAtResolution = true
+        · simp only [hres, ↓reduceIte]; exact h2
+        · simp only [hres, Bool.false_eq_true, ↓reduceIte]
+          by_cases hcap : (ms.maxModes == .eventAmount || ms.maxModes == .chosenX) = true
+          · simp only [hcap, ↓reduceIte]
+            exact h2.trans (beginTriggerModeChoice_triggerStackInv bound g2 controller obj 0 _ h2c hobjGe h2p)
+          · simp only [hcap, Bool.false_eq_true, ↓reduceIte]
+            have hiteG : ∀ (c : Bool) (t e : Game),
+                (c = true → TriggerStackInv bound g t) → (c = false → TriggerStackInv bound g e) →
+                TriggerStackInv bound g (if c = true then t else e) := by
+              intro c t e ht he; cases c; exact he rfl; exact ht rfl
+            by_cases hun : (ms.unusedThisTurn || ms.unusedEver) = true
+            · simp only [hun, ↓reduceIte]
+              apply hiteG
+              · intro _
+                exact h2.trans ((ceaseToExist_freshStack_triggerStackInv bound g2 obj.id (some (.gameRule .noLegalMode)) h2c hobjGe h2p).trans
+                  (logMsg_triggerStackInv bound _ _))
+              · intro _
+                exact h2.trans (beginResolutionChoice_triggerStackInv bound g2 controller _ _)
+            · simp only [hun, Bool.false_eq_true, ↓reduceIte]
+              apply hiteG
+              · intro _
+                apply hiteG
+                · intro _
+                  exact h2.trans ((ceaseToExist_freshStack_triggerStackInv bound g2 obj.id (some (.gameRule .noLegalMode)) h2c hobjGe h2p).trans
+                    (logMsg_triggerStackInv bound _ _))
+                · intro _
+                  exact h2.trans (withContinuationFrame_resolveRandom_triggerStackInv bound g2 _ _)
+              · intro _
+                exact h2.trans (beginTriggerModeChoice_triggerStackInv bound g2 controller obj _ _ h2c hobjGe h2p)
+
+private theorem putTriggerOrFizzle_triggerStackInv (bound : Nat) (g : Game)
+    (controller : PlayerId) (source : GameObject) (ab : TriggeredAbility) (event : String)
+    (lkp lkt : Option Int) (cause : Option GameObject) (causeId : Option ObjectId)
+    (causeController : Option PlayerId) (causeIds : Array ObjectId) (causePlayers : Array PlayerId)
+    (causeCounters : CounterBag) (eventCause : Option EventCause)
+    (delayedTrigger : Option (DelayedTriggerKind × EventCause))
+    (delayedStepEnv : Array (VarId × StepOutcome))
+    (triggerLkiObjects : Array (ObjectId × EventObject))
+    (abilityEffectOverride : Option Effect) (isReflexive : Bool)
+    (sourceTransformCount? : Option Nat) (grantorId? : Option ObjectId)
+    (causedByAttack : Bool) (causeAttachmentId? : Option ObjectId)
+    (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
+    TriggerStackInv bound g
+      (g.putTriggerOrFizzle controller source ab event lkp lkt cause causeId causeController
+        causeIds causePlayers causeCounters eventCause delayedTrigger delayedStepEnv
+        triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
+        grantorId? causedByAttack causeAttachmentId?) := by
+  unfold putTriggerOrFizzle
+  extract_lets srcMonX?
+  by_cases hno : g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX? = true
+  · simp only [hno, ↓reduceIte]
+    split <;> exact logMsg_triggerStackInv bound g _
+  · simp only [hno, Bool.false_eq_true, ↓reduceIte]
+    exact putTriggeredAbilityOnStack_triggerStackInv bound g controller source ab event lkp lkt
+      cause causeId causeController causeIds causePlayers causeCounters eventCause delayedTrigger
+      delayedStepEnv triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
+      grantorId? causedByAttack causeAttachmentId? hclean hpend
+
+private theorem putQueuedTrigger_triggerStackInv (bound : Nat) (g : Game)
+    (controller : PlayerId) (source : GameObject) (ab : TriggeredAbility) (pattern : TriggerPattern)
+    (lkp lkt : Option Int) (cause : Option GameObject) (causeId : Option ObjectId)
+    (causeController : Option PlayerId) (causeIds : Array ObjectId) (causePlayers : Array PlayerId)
+    (causeCounters : CounterBag) (eventCause : Option EventCause)
+    (delayedTrigger : Option (DelayedTriggerKind × EventCause))
+    (delayedStepEnv : Array (VarId × StepOutcome))
+    (triggerLkiObjects : Array (ObjectId × EventObject))
+    (abilityEffectOverride : Option Effect) (isReflexive : Bool)
+    (sourceTransformCount? : Option Nat) (grantorId? : Option ObjectId)
+    (causedByAttack : Bool) (causeAttachmentId? : Option ObjectId)
+    (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
+    TriggerStackInv bound g
+      (g.putQueuedTrigger controller source ab pattern lkp lkt cause causeId causeController
+        causeIds causePlayers causeCounters eventCause delayedTrigger delayedStepEnv
+        triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
+        grantorId? causedByAttack causeAttachmentId?) := by
+  unfold putQueuedTrigger
+  cases hst : g.stillInGame controller with
+  | false => simp only [Bool.not_false, ↓reduceIte]; exact TriggerStackInv.refl bound g
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    by_cases hreq : (abilityEffectOverride.isSome || ab.requiresTarget) = true
+    · simp only [hreq, ↓reduceIte]
+      exact putTriggerOrFizzle_triggerStackInv bound g controller source ab _ lkp lkt
+        cause causeId causeController causeIds causePlayers causeCounters eventCause delayedTrigger
+        delayedStepEnv triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
+        grantorId? causedByAttack causeAttachmentId? hclean hpend
+    · simp only [hreq, Bool.false_eq_true, ↓reduceIte]
+      exact putTriggeredAbilityOnStack_triggerStackInv bound g controller source ab _ lkp lkt
+        cause causeId causeController causeIds causePlayers causeCounters eventCause delayedTrigger
+        delayedStepEnv triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
+        grantorId? causedByAttack causeAttachmentId? hclean hpend
+
+private theorem putWaitingTrigger_triggerStackInv (bound : Nat) (g : Game)
+    (wt : WaitingTrigger) (pattern : TriggerPattern)
+    (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
+    TriggerStackInv bound g (g.putWaitingTrigger wt pattern) := by
+  unfold putWaitingTrigger
+  cases hst : g.stillInGame wt.controller with
+  | false => simp only [Bool.not_false, ↓reduceIte]; exact TriggerStackInv.refl bound g
+  | true =>
+    rw [ite_eq_right (fun h => absurd h (by decide))]
+    cases hchk : wt.checked with
+    | true =>
+      dsimp only
+      have h1 := putQueuedTrigger_triggerStackInv bound g wt.controller wt.source wt.ability pattern
+          wt.lastKnownPower wt.lastKnownToughness wt.cause wt.causeId wt.causeController
+          wt.causeIds wt.causePlayers wt.causeCounters wt.eventCause wt.delayedTrigger wt.delayedStepEnv
+          wt.triggerLkiObjects wt.abilityEffect wt.isReflexive wt.sourceTransformCount?
+          wt.grantorId? wt.causedByAttack wt.causeAttachmentId? hclean hpend
+      exact h1.trans (promptTriggerTargetsIfNeeded_triggerStackInv bound _ (h1.preserves_clean hclean))
+    | false =>
+      have hiteG : ∀ (c : Bool) (e : Game), TriggerStackInv bound g e →
+          TriggerStackInv bound g (if c = true then g else e) := by
+        intro c e he; cases c; exact he; exact TriggerStackInv.refl bound g
+      dsimp -zeta -zetaHave only
+      extract_lets put originBatch _ srcSnap copies0 copies
+      rw [ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+      apply hiteG; apply hiteG; apply hiteG; apply hiteG; apply hiteG
+      dsimp only [Id.run, Bind.bind, Pure.pure, Id.instMonad]
+      have hloop1 :
+          let g1 := forIn (m := Id) [0:copies] g (fun _ acc =>
+            ForInStep.yield (acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability originBatch))
+          TriggerStackInv bound g g1 ∧ g1.pending = .none := by
+        apply range_forIn_id_inv (fun acc => TriggerStackInv bound g acc ∧ acc.pending = .none)
+          [0:copies] g _ ⟨TriggerStackInv.refl bound g, hpend⟩
+        intro _ acc ⟨hacc, haccP⟩
+        have hr := recordTriggeredWithOrigin_triggerStackInv bound acc srcSnap wt.controller wt.ability originBatch
+        have hrP : (acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability originBatch).pending = .none := by
+          unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+          rw [applyChange_rules_pending]; exact haccP
+        exact ⟨hacc.trans hr, hrP⟩
+      generalize hg1 : forIn (m := Id) [0:copies] g (fun _ acc =>
+        ForInStep.yield (acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability originBatch)) = g1 at hloop1 ⊢
+      rcases hloop1 with ⟨h1inv, h1p⟩
+      apply range_forIn_earlyReturn_inv
+        (fun st => TriggerStackInv bound g st ∧ st.pending = .none)
+        (fun st => TriggerStackInv bound g st)
+        [0:copies] g1 _ id ⟨h1inv, h1p⟩ (fun _ h => h.1)
+      intro i st ⟨hst, hstP⟩
+      dsimp only
+      have hstC : TriggerStackClean bound st := hst.preserves_clean hclean
+      have hq : TriggerStackInv bound st (put st) :=
+        putQueuedTrigger_triggerStackInv bound st wt.controller wt.source wt.ability pattern
+          wt.lastKnownPower wt.lastKnownToughness wt.cause wt.causeId wt.causeController
+          wt.causeIds wt.causePlayers wt.causeCounters wt.eventCause wt.delayedTrigger wt.delayedStepEnv
+          wt.triggerLkiObjects wt.abilityEffect wt.isReflexive wt.sourceTransformCount?
+          wt.grantorId? wt.causedByAttack wt.causeAttachmentId? hstC hstP
+      have hp := hq.trans (promptTriggerTargetsIfNeeded_triggerStackInv bound (put st) (hq.preserves_clean hstC))
+      have hall := hst.trans hp
+      by_cases hpne : ((put st).promptTriggerTargetsIfNeeded.pending != .none) = true
+      · simp only [hpne, ↓reduceIte]
+        by_cases hrem : copies - (i + 1) > 0
+        · simp only [hrem, ↓reduceIte]
+          exact hall.trans (change_waitingTriggers_triggerStackInv bound _ _)
+        · simp only [hrem, ↓reduceIte]
+          exact hall
+      · simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+        have hp2 : (put st).promptTriggerTargetsIfNeeded.pending = .none := by
+          cases hpEq : (put st).promptTriggerTargetsIfNeeded.pending with
+          | none => rfl
+          | _ => exfalso; apply hpne; rw [hpEq]; rfl
+        exact ⟨hall, hp2⟩
+
+private theorem putTriggerBatch_triggerStackInv (bound : Nat) (g : Game)
+    (wts : Array WaitingTrigger)
+    (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
+    TriggerStackInv bound g (g.putTriggerBatch wts) := by
+  unfold putTriggerBatch
+  cases hemp : wts.isEmpty with
+  | true => simp only [↓reduceIte]; exact TriggerStackInv.refl bound g
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [Id.run, Bind.bind, Pure.pure, Id.instMonad]
+    apply range_forIn_earlyReturn_inv
+      (fun st => TriggerStackInv bound g st ∧ st.pending = .none)
+      (fun st => TriggerStackInv bound g st)
+      [0:wts.size] g _ Game.promptTriggerTargetsIfNeeded
+      ⟨TriggerStackInv.refl bound g, hpend⟩
+      (fun st ⟨hst, _⟩ => hst.trans (promptTriggerTargetsIfNeeded_triggerStackInv bound st (hst.preserves_clean hclean)))
+    intro i st ⟨hst, hstP⟩
+    dsimp only
+    cases wts[i]? with
+    | none => exact ⟨hst, hstP⟩
+    | some wt =>
+      dsimp only
+      have hstC : TriggerStackClean bound st := hst.preserves_clean hclean
+      have hrem1 := removeWaitingTrigger_triggerStackInv bound st wt
+      have hrem1P : (st.removeWaitingTrigger wt).pending = .none := by
+        unfold removeWaitingTrigger; split; exact hstP; exact hstP
+      have hput := putWaitingTrigger_triggerStackInv bound (st.removeWaitingTrigger wt) wt wt.pattern
+        (hrem1.preserves_clean hstC) hrem1P
+      have hacc2 := (hst.trans hrem1).trans hput
+      by_cases hpne : (((st.removeWaitingTrigger wt).putWaitingTrigger wt wt.pattern).pending != .none) = true
+      · simp only [hpne, ↓reduceIte]
+        by_cases hremE : (!(wts.extract (i + 1) wts.size).isEmpty) = true
+        · simp only [hremE, ↓reduceIte]
+          have h2 : ∀ (rem : Array WaitingTrigger) (s : Game),
+              TriggerStackInv bound s (forIn (m := Id) rem s (fun r acc => ForInStep.yield (acc.removeWaitingTrigger r))) := by
+            intro rem s
+            rw [← Array.forIn_toList]
+            apply list_forIn_id_inv (fun acc => TriggerStackInv bound s acc) rem.toList s _
+              (TriggerStackInv.refl bound s)
+            intro r acc hacc
+            exact hacc.trans (removeWaitingTrigger_triggerStackInv bound acc r)
+          exact ((hacc2.trans (change_waitingTriggers_triggerStackInv bound _ _)).trans (h2 _ _)).trans
+            (change_waitingTriggers_triggerStackInv bound _ _)
+        · simp only [hremE, Bool.false_eq_true, ↓reduceIte]
+          exact hacc2
+      · simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+        have hp2 : ((st.removeWaitingTrigger wt).putWaitingTrigger wt wt.pattern).pending = .none := by
+          cases hpEq : ((st.removeWaitingTrigger wt).putWaitingTrigger wt wt.pattern).pending with
+          | none => rfl
+          | _ => exfalso; apply hpne; rw [hpEq]; rfl
+        exact ⟨hacc2, hp2⟩
+
+/-! ### Phase 2A-2: Real `trampolineDrain` Auto-Stacking Trigger Drain & Concrete CR 702.154a Enlist Reflexive Trigger Proofs -/
+
+private theorem playerSeatsAligned_of_sig {p1 p2 : Array Player}
+    (hsig : p2.map playerSeatSig = p1.map playerSeatSig)
+    (hal : PlayerSeatsAligned p1) : PlayerSeatsAligned p2 := by
+  intro i hi
+  have hsz : p2.size = p1.size := by have h := congrArg Array.size hsig; simp at h; exact h
+  have hi1 : i < p1.size := by omega
+  have hget := congrArg (fun a => a[i]?) hsig
+  simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem hi1,
+    Option.map_some, Option.some.injEq] at hget
+  have hid : (p2[i]'hi).id = (p1[i]'hi1).id := congrArg Prod.fst hget
+  rw [hid]
+  exact hal i hi1
+
+private theorem players_any_lost_eq_of_sig {g1 g2 : Game}
+    (hsig : g2.players.map playerSeatSig = g1.players.map playerSeatSig) :
+    g2.players.any (·.lost) = g1.players.any (·.lost) := by
+  have hsz : g2.players.size = g1.players.size := by have h := congrArg Array.size hsig; simp at h; exact h
+  apply Bool.eq_iff_iff.mpr
+  simp only [Array.any_eq_true]
+  constructor
+  · rintro ⟨i, hi, hl⟩
+    have hi1 : i < g1.players.size := by omega
+    have hget := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem hi1,
+      Option.map_some, Option.some.injEq] at hget
+    have hlEq : (g2.players[i]'hi).lost = (g1.players[i]'hi1).lost := congrArg (fun x => x.2.1) hget
+    exact ⟨i, hi1, by rw [← hlEq]; exact hl⟩
+  · rintro ⟨i, hi1, hl⟩
+    have hi : i < g2.players.size := by omega
+    have hget := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem hi1,
+      Option.map_some, Option.some.injEq] at hget
+    have hlEq : (g2.players[i]'hi).lost = (g1.players[i]'hi1).lost := congrArg (fun x => x.2.1) hget
+    exact ⟨i, hi, by rw [hlEq]; exact hl⟩
+
+private theorem players_all_not_left_of_not_lost_left {pls : Array Player}
+    (h : pls.all (fun pl => !pl.lost && !pl.leftTheGame) = true) :
+    pls.all (fun pl => !pl.leftTheGame) = true := by
+  rw [Array.all_eq_true] at h ⊢
+  intro i hi
+  have hi' := h i hi
+  simp only [Bool.and_eq_true] at hi'
+  exact hi'.2
+
+private theorem players_any_lost_false_of_not_lost_left {pls : Array Player}
+    (h : pls.all (fun pl => !pl.lost && !pl.leftTheGame) = true) :
+    pls.any (·.lost) = false := by
+  rw [Array.any_eq_false]
+  intro i hi
+  have hi' := Array.all_eq_true.mp h i hi
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hi'
+  simp [hi'.1]
+
+private theorem newlyDeparted_empty_of_all_not_left {gBefore g2 : Game}
+    (hnoLeft : g2.players.all (fun pl => !pl.leftTheGame) = true) :
+    (g2.players.foldl (fun acc pl =>
+      if pl.leftTheGame && !(gBefore.findPlayer? pl.id).any (·.leftTheGame) &&
+          !acc.contains pl.id then
+        acc.push pl.id
+      else acc) #[]) = #[] := by
+  have hmem : ∀ pl ∈ g2.players, pl.leftTheGame = false := by
+    intro pl hpl
+    rcases Array.mem_iff_getElem.mp hpl with ⟨i, hi, rfl⟩
+    have h := Array.all_eq_true.mp hnoLeft i hi
+    simpa [Bool.not_eq_true'] using h
+  rw [← Array.foldl_toList]
+  have hmemL : ∀ pl ∈ g2.players.toList, pl.leftTheGame = false := fun pl hp =>
+    hmem pl (Array.mem_toList_iff.mp hp)
+  generalize g2.players.toList = ls at hmemL
+  induction ls with
+  | nil => rfl
+  | cons pl rest ih =>
+    simp only [List.foldl_cons]
+    have hpl : pl.leftTheGame = false := hmemL pl (List.mem_cons_self ..)
+    simp only [hpl, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    exact ih (fun x hx => hmemL x (List.mem_cons_of_mem pl hx))
+
+private theorem runUntilIdleOrPrompt_eq_finish_event (g : Game) (stopDepth : Nat)
+    (h : ∀ drain : TrampolineDrain,
+      ∃ g1 : Game,
+        (({ g with taskInsertBase := none }).pushStopDepth stopDepth |>.runTrampolineLoopFuelWith drain 24) = (g1, true) ∧
+        CombatSliceEventPreserved g (finishRunUntilIdleOrPromptWith g1 drain g.taskInsertBase g.tasks)) :
+    CombatSliceEventPreserved g (trampolineDrain g stopDepth) := by
+  unfold trampolineDrain runUntilIdleOrPrompt
+  dsimp only
+  rcases h _ with ⟨g1, hloop, hpres⟩
+  rw [hloop]
+  exact hpres
+
+/-- Loop invariant preserved across every real `trampolineDrain` step during
+post-declaration priority checks and CR 603.3b–d waiting-trigger auto-stacking
+(including multi-round / multi-player / multi-part batches, mode/target/random
+prompts, and non-empty stack re-checks). -/
+structure PostDeclDrainInv (bound : Nat) (g0 g : Game) : Prop where
+  slice : CombatSliceEventPreserved g0 g
+  playersSig : g.players.map playerSeatSig = g0.players.map playerSeatSig
+  activePlayer : g.activePlayer = g0.activePlayer
+  result : g.result = g0.result
+  queuedLinkedExile : g.queuedLinkedExile = g0.queuedLinkedExile
+  proposedSpell : g.proposedSpell = g0.proposedSpell
+  activeEffects : g.activeEffects = g0.activeEffects
+  currentBatch_none : g.currentBatch = none
+  bound_le : bound ≤ g.nextObjectId
+  aboveOnStack : AllObjsAboveBoundOnStack bound g
+  stackIds : StackIdsAtLeast bound g
+
+private theorem PostDeclDrainInv.refl {bound : Nat} {g0 : Game}
+    (hcb : g0.currentBatch = none) (hbound : bound ≤ g0.nextObjectId)
+    (habove : AllObjsAboveBoundOnStack bound g0) (hstk : StackIdsAtLeast bound g0) :
+    PostDeclDrainInv bound g0 g0 where
+  slice := CombatSliceEventPreserved.refl g0
+  playersSig := rfl
+  activePlayer := rfl
+  result := rfl
+  queuedLinkedExile := rfl
+  proposedSpell := rfl
+  activeEffects := rfl
+  currentBatch_none := hcb
+  bound_le := hbound
+  aboveOnStack := habove
+  stackIds := hstk
+
+private theorem PostDeclDrainInv.trans_triggerStackInv {bound : Nat} {g0 g1 g2 : Game}
+    (h1 : PostDeclDrainInv bound g0 g1) (h12 : TriggerStackInv bound g1 g2) :
+    PostDeclDrainInv bound g0 g2 where
+  slice := h1.slice.trans h12.slice
+  playersSig := h12.playersSig.trans h1.playersSig
+  activePlayer := h12.activePlayer.trans h1.activePlayer
+  result := h12.result.trans h1.result
+  queuedLinkedExile := h12.queuedLinkedExile.trans h1.queuedLinkedExile
+  proposedSpell := h12.proposedSpell.trans h1.proposedSpell
+  activeEffects := h12.activeEffects.trans h1.activeEffects
+  currentBatch_none := h12.currentBatch_none h1.currentBatch_none
+  bound_le := Nat.le_trans h1.bound_le h12.nextObjectId_le
+  aboveOnStack := h12.aboveOnStack h1.aboveOnStack
+  stackIds := h12.stackIds h1.stackIds
+
+private theorem PostDeclDrainInv.trans_priorityCore {bound : Nat} {g0 g1 g2 : Game}
+    (h1 : PostDeclDrainInv bound g0 g1)
+    (hpres : CombatSlicePreserved g1 g2)
+    (hcore : priorityCheckCore g2 = priorityCheckCore g1)
+    (hnid : g2.nextObjectId = g1.nextObjectId) :
+    PostDeclDrainInv bound g0 g2 where
+  slice := h1.slice.trans hpres.toEventPreserved
+  playersSig := by
+    have hpl : g2.players = g1.players := congrArg PriorityCheckCore.players hcore
+    rw [hpl]; exact h1.playersSig
+  activePlayer := (congrArg PriorityCheckCore.activePlayer hcore).trans h1.activePlayer
+  result := (congrArg PriorityCheckCore.result hcore).trans h1.result
+  queuedLinkedExile := (congrArg PriorityCheckCore.queuedLinkedExile hcore).trans h1.queuedLinkedExile
+  proposedSpell := (congrArg PriorityCheckCore.proposedSpell hcore).trans h1.proposedSpell
+  activeEffects := (congrArg PriorityCheckCore.activeEffects hcore).trans h1.activeEffects
+  currentBatch_none := (congrArg PriorityCheckCore.currentBatch hcore).trans h1.currentBatch_none
+  bound_le := by rw [hnid]; exact h1.bound_le
+  aboveOnStack := by
+    have hobj : g2.objects = g1.objects := congrArg PriorityCheckCore.objects hcore
+    unfold AllObjsAboveBoundOnStack; rw [hobj]; exact h1.aboveOnStack
+  stackIds := by
+    have hstk : g2.stack = g1.stack := congrArg PriorityCheckCore.stack hcore
+    unfold StackIdsAtLeast; rw [hstk]; exact h1.stackIds
+
+private theorem PostDeclDrainInv.toTriggerStackClean {bound : Nat} {g0 g : Game}
+    (hinv : PostDeclDrainInv bound g0 g)
+    (hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects)
+    (heff0 : g0.ActiveEffectIdsBelow bound) :
+    TriggerStackClean bound g where
+  noLeft := by rw [players_all_not_left_eq_of_sig hinv.playersSig]; exact hnoLeft0
+  noWhile := by unfold NoWhileControlledByEffects at hnoWhile0 ⊢; rw [hinv.activeEffects]; exact hnoWhile0
+  effBelow := by unfold ActiveEffectIdsBelow at heff0 ⊢; rw [hinv.activeEffects]; exact heff0
+  currentBatch_none := hinv.currentBatch_none
+  bound_le := hinv.bound_le
+  aboveOnStack := hinv.aboveOnStack
+  stackIds := hinv.stackIds
+
+private theorem PostDeclDrainInv.withTaskMeta {bound : Nat} {g0 g : Game}
+    (hinv : PostDeclDrainInv bound g0 g) (base : Option Nat) (sds : Array Nat) :
+    PostDeclDrainInv bound g0 { g with taskInsertBase := base, taskStopDepths := sds } where
+  slice := hinv.slice.trans (combatSlicePreserved_withTaskMeta g base sds).toEventPreserved
+  playersSig := hinv.playersSig
+  activePlayer := hinv.activePlayer
+  result := hinv.result
+  queuedLinkedExile := hinv.queuedLinkedExile
+  proposedSpell := hinv.proposedSpell
+  activeEffects := hinv.activeEffects
+  currentBatch_none := hinv.currentBatch_none
+  bound_le := hinv.bound_le
+  aboveOnStack := hinv.aboveOnStack
+  stackIds := hinv.stackIds
+
+private theorem change_popTask_triggerStackInv (g : Game) :
+    CombatSlicePreserved g (g.change .popTask) ∧
+    priorityCheckCore (g.change .popTask) = priorityCheckCore g ∧
+    (g.change .popTask).nextObjectId = g.nextObjectId ∧
+    (g.change .popTask).tasks = g.tasks.pop ∧
+    (g.change .popTask).taskStopDepths = g.taskStopDepths.map (min · g.tasks.pop.size) ∧
+    (g.change .popTask).taskInsertBase = g.taskInsertBase.map (min · g.tasks.pop.size) :=
+  let h := change_popTask_preserves_all g
+  ⟨h.1, h.2.1, rfl, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+
+private theorem completeActiveResolutions_triggerStackInv (bound : Nat) (g : Game)
+    (hover : g.over = false) (hcont : g.continuations = #[])
+    (hclean : TriggerStackClean bound g) :
+    TriggerStackInv bound g g.completeActiveResolutions := by
+  unfold completeActiveResolutions
+  split
+  · exact TriggerStackInv.refl bound g
+  · rw [hcont]
+    simp only [Array.back?_empty, hover, Bool.false_eq_true, ↓reduceIte]
+    exact promptTriggerTargetsIfNeeded_triggerStackInv bound g hclean
+
+private theorem completeActiveResolutions_eq_self_of_noTargets (g : Game)
+    (hover : g.over = false) (hcont : g.continuations = #[])
+    (hnoTgt : g.triggerNeedingTargets = none) :
+    g.completeActiveResolutions = g := by
+  unfold completeActiveResolutions
+  split
+  · rfl
+  · rw [hcont]
+    simp only [Array.back?_empty, hover, Bool.false_eq_true, ↓reduceIte]
+    exact promptTriggerTargetsIfNeeded_of_triggerNeedingTargets_none g hnoTgt
+
+private def PostDeclDrainStepInv (bound : Nat) (g0 g : Game) : Prop :=
+  PostDeclDrainInv bound g0 g ∧
+  g.taskStopDepths = #[0] ∧
+  g.taskInsertBase = none ∧
+  (g.pending ≠ .none ∨
+   g.tasks = #[] ∨
+   (g.pending = .none ∧ g.continuations = #[] ∧
+     ((∃ p stage, g.tasks = #[.driver (.receivePriority p stage)]) ∨
+      (∃ p, g.tasks = #[.driver (.receivePriority p .afterSba), .sbaFixpoint {}]))))
+
+private theorem stepTrampolineOnceWith_receivePriority_full_postDecl {bound : Nat}
+    (g0 g : Game) (drain : TrampolineDrain) (p : PlayerId)
+    (hover0 : g0.over = false) (hprop0 : g0.proposedSpell = none)
+    (hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects) (heff0 : g0.ActiveEffectIdsBelow bound)
+    (hinv : PostDeclDrainInv bound g0 g)
+    (hpend : g.pending = .none) (hcont : g.continuations = #[])
+    (hstop : g.taskStopDepths = #[0]) (hbase : g.taskInsertBase = none)
+    (htasks : g.tasks = #[.driver (.receivePriority p .full)]) :
+    let res := g.stepTrampolineOnceWith drain
+    res.2 = false ∧
+    PostDeclDrainStepInv bound g0 res.1 ∧
+    (g.triggerNeedingTargets = none →
+      priorityCheckCore res.1 = priorityCheckCore g ∧
+      res.1.nextObjectId = g.nextObjectId ∧
+      res.1.tasks = #[.driver (.receivePriority (g.priorityInstead (g.priorityInstead p)) .afterSba), .sbaFixpoint {}]) := by
+  have hover : g.over = false := by unfold Game.over at hover0 ⊢; rw [hinv.result]; exact hover0
+  have hrand : g.afterRandom = .none := by unfold afterRandom topFrame; rw [hcont]; rfl
+  have hstop0 : g.activeStopDepth = 0 := by unfold activeStopDepth; rw [hstop]; rfl
+  have hpne : (g.pending != .none) = false := by rw [hpend]; rfl
+  have hrne : (g.afterRandom != .none) = false := by rw [hrand]; rfl
+  have hle : ¬(g.tasks.size ≤ g.activeStopDepth) := by rw [htasks, hstop0]; simp
+  have hback : g.tasks.back? = some (.driver (.receivePriority p .full)) := by rw [htasks]; rfl
+  unfold stepTrampolineOnceWith
+  dsimp only
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hpne, hrne, Bool.false_and,
+    Bool.false_or, hle, decide_false, hback]
+  rw [popEmptyTopContinuationFrames_of_empty g hcont]
+  have hPop := change_popTask_triggerStackInv g
+  let gPop := g.change .popTask
+  have hPopInv : PostDeclDrainInv bound g0 gPop := hinv.trans_priorityCore hPop.1 hPop.2.1 hPop.2.2.1
+  have hPopTasks : gPop.tasks = #[] := by rw [hPop.2.2.2.1, htasks]; rfl
+  have hPopSd : gPop.taskStopDepths = #[0] := by rw [hPop.2.2.2.2.1, hstop]; simp
+  have hPopBase : gPop.taskInsertBase = none := by rw [hPop.2.2.2.2.2, hbase]; rfl
+  let gScoped : Game := { gPop with taskInsertBase := some gPop.tasks.size }
+  have hScInv : PostDeclDrainInv bound g0 gScoped := hPopInv.withTaskMeta (some gPop.tasks.size) gPop.taskStopDepths
+  have hScCore : priorityCheckCore gScoped = priorityCheckCore g := hPop.2.1
+  have hScOver : gScoped.over = false := by unfold Game.over at hover0 ⊢; rw [hScInv.result]; exact hover0
+  have hScPend : gScoped.pending = .none := (congrArg PriorityCheckCore.pending hScCore).trans hpend
+  have hScRand : gScoped.afterRandom = .none := (congrArg PriorityCheckCore.afterRandom hScCore).trans hrand
+  have hScCont : gScoped.continuations = #[] := (congrArg PriorityCheckCore.continuations hScCore).trans hcont
+  have hScProp : gScoped.proposedSpell = none := hScInv.proposedSpell.trans hprop0
+  have hScMfe : gScoped.pendingMayCastFromExile = none := by unfold pendingMayCastFromExile topFrame; rw [hScCont]; rfl
+  have hScFc : gScoped.pendingFreeCopies = none := by unfold pendingFreeCopies topFrame; rw [hScCont]; rfl
+  have hScTasks : gScoped.tasks = #[] := hPopTasks
+  have hScBase : gScoped.taskInsertBase = some 0 := by change some gPop.tasks.size = some 0; rw [hPopTasks]; rfl
+  have hScSd : gScoped.taskStopDepths = #[0] := hPopSd
+  have hScClean : TriggerStackClean bound gScoped := hScInv.toTriggerStackClean hnoLeft0 hnoWhile0 heff0
+  have hPendBne : (Pending.none != Pending.none) = false := rfl
+  have hRandBne : (AfterRandom.none != AfterRandom.none) = false := rfl
+  let gFinal := gScoped.stepTaskFrameWith drain (.driver (.receivePriority p .full))
+  have hFinal :
+      PostDeclDrainInv bound g0 gFinal ∧
+      gFinal.taskStopDepths = #[0] ∧
+      (gFinal.pending ≠ .none ∨
+        (gFinal.pending = .none ∧ gFinal.continuations = #[] ∧
+          ((∃ p' stage', gFinal.tasks = #[.driver (.receivePriority p' stage')]) ∨
+           (∃ p', gFinal.tasks = #[.driver (.receivePriority p' .afterSba), .sbaFixpoint {}])))) ∧
+      (g.triggerNeedingTargets = none →
+        priorityCheckCore gFinal = priorityCheckCore g ∧
+        gFinal.nextObjectId = g.nextObjectId ∧
+        gFinal.tasks = #[.driver (.receivePriority (g.priorityInstead (g.priorityInstead p)) .afterSba), .sbaFixpoint {}]) := by
+    dsimp only [gFinal]
+    unfold stepTaskFrameWith stepReceivePriority
+    simp only [hScOver, hScPend, hScRand, hPendBne, hRandBne, hScProp, Option.isNone_none,
+      hScMfe, hScFc, Option.isSome_none, Bool.or_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    have hCompInv : TriggerStackInv bound gScoped gScoped.completeActiveResolutions :=
+      completeActiveResolutions_triggerStackInv bound gScoped hScOver hScCont hScClean
+    have hNoTgtComp : g.triggerNeedingTargets = none → gScoped.completeActiveResolutions = gScoped := by
+      intro hnt
+      have hScNt : gScoped.triggerNeedingTargets = none := by
+        have hstk : gScoped.stack = g.stack := congrArg PriorityCheckCore.stack hScCore
+        have hobj : gScoped.objects = g.objects := congrArg PriorityCheckCore.objects hScCore
+        have hidx : objIndexSig gScoped.stateIndex = objIndexSig g.stateIndex := congrArg PriorityCheckCore.idxSig hScCore
+        have hfo : ∀ oid, gScoped.findObject? oid = g.findObject? oid := fun oid => by
+          unfold findObject?
+          rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+            (congrArg Prod.fst hidx) (congrArg (fun x => x.2.1) hidx) (congrArg (fun x => x.2.2.1) hidx)
+            (congrArg Array.size hobj) (fun k hk => by simp [hobj]) oid, hobj]
+        unfold triggerNeedingTargets at hnt ⊢
+        simp only [hstk, hfo]; exact hnt
+      exact completeActiveResolutions_eq_self_of_noTargets gScoped hScOver hScCont hScNt
+    generalize hgC : gScoped.completeActiveResolutions = gC at hCompInv hNoTgtComp ⊢
+    have hgCInv : PostDeclDrainInv bound g0 gC := hScInv.trans_triggerStackInv hCompInv
+    have hgCOver : gC.over = false := by unfold Game.over at hover0 ⊢; rw [hgCInv.result]; exact hover0
+    have hgCTasks : gC.tasks = #[] := hCompInv.tasks.trans hScTasks
+    have hgCSd : gC.taskStopDepths = #[0] := hCompInv.taskStopDepths.trans hScSd
+    have hgCBase : gC.taskInsertBase = some 0 := hCompInv.taskInsertBase.trans hScBase
+    have hgCClean : TriggerStackClean bound gC := hgCInv.toTriggerStackClean hnoLeft0 hnoWhile0 heff0
+    simp only [hgCOver, Bool.false_eq_true, ↓reduceIte]
+    by_cases hpC : (gC.pending != .none) = true
+    · have hpCne : gC.pending ≠ .none := by intro h; rw [h] at hpC; cases hpC
+      simp only [hpC, Bool.true_or, ↓reduceIte]
+      have hch : gC.chainTask (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full)) =
+          gC.change (.pushTask (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full))) := by
+        unfold chainTask; rw [hgCBase]; dsimp only; rw [hgCTasks]; rfl
+      rw [hch]
+      have hpush := change_pushTask_meta gC (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full))
+      refine ⟨hgCInv.trans_priorityCore hpush.1 hpush.2.1 rfl, hpush.2.2.2.1.trans hgCSd,
+        Or.inl (by change gC.pending ≠ .none; exact hpCne), fun hnt => ?_⟩
+      exfalso; have := hNoTgtComp hnt; rw [this, hScPend] at hpCne; exact hpCne rfl
+    · have hpCeq : gC.pending = .none := by
+        cases h : gC.pending with | none => rfl | _ => exfalso; apply hpC; rw [h]; rfl
+      have hpCf : (gC.pending != .none) = false := by rw [hpCeq]; rfl
+      have hcontC : gC.continuations = #[] := (hCompInv.cont_of_idle hpCeq).trans hScCont
+      have hrandC : gC.afterRandom = .none := by unfold afterRandom topFrame; rw [hcontC]; rfl
+      simp only [hpCf, hrandC, hRandBne, hcontC, Array.isEmpty_empty, Bool.not_true,
+        Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      by_cases htgt : gC.triggerNeedingTargets.isSome = true
+      · simp only [htgt, ↓reduceIte]
+        have hch : gC.chainTask (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full)) =
+            gC.change (.pushTask (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full))) := by
+          unfold chainTask; rw [hgCBase]; dsimp only; rw [hgCTasks]; rfl
+        rw [hch]
+        let gCh := gC.change (.pushTask (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full)))
+        have hpush := change_pushTask_meta gC (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full))
+        have hgChInv : PostDeclDrainInv bound g0 gCh := hgCInv.trans_priorityCore hpush.1 hpush.2.1 rfl
+        have hgChClean : TriggerStackClean bound gCh := hgChInv.toTriggerStackClean hnoLeft0 hnoWhile0 heff0
+        have hgChTasks : gCh.tasks = #[.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .full)] := by
+          rw [hpush.2.2.1, hgCTasks]; rfl
+        have hgChSd : gCh.taskStopDepths = #[0] := hpush.2.2.2.1.trans hgCSd
+        have hpr := promptTriggerTargetsIfNeeded_triggerStackInv bound gCh hgChClean
+        refine ⟨hgChInv.trans_triggerStackInv hpr, hpr.taskStopDepths.trans hgChSd, ?_, fun hnt => ?_⟩
+        · by_cases hp2 : gCh.promptTriggerTargetsIfNeeded.pending = .none
+          · exact Or.inr ⟨hp2, (hpr.cont_of_idle hp2).trans hcontC,
+              Or.inl ⟨_, _, hpr.tasks.trans hgChTasks⟩⟩
+          · exact Or.inl hp2
+        · exfalso
+          have hceq := hNoTgtComp hnt
+          rw [hceq] at htgt
+          have hScNt : gScoped.triggerNeedingTargets = none := by
+            have hstk : gScoped.stack = g.stack := congrArg PriorityCheckCore.stack hScCore
+            have hobj : gScoped.objects = g.objects := congrArg PriorityCheckCore.objects hScCore
+            have hidx : objIndexSig gScoped.stateIndex = objIndexSig g.stateIndex := congrArg PriorityCheckCore.idxSig hScCore
+            have hfo : ∀ oid, gScoped.findObject? oid = g.findObject? oid := fun oid => by
+              unfold findObject?
+              rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+                (congrArg Prod.fst hidx) (congrArg (fun x => x.2.1) hidx) (congrArg (fun x => x.2.2.1) hidx)
+                (congrArg Array.size hobj) (fun k hk => by simp [hobj]) oid, hobj]
+            unfold triggerNeedingTargets at hnt ⊢
+            simp only [hstk, hfo]; exact hnt
+          rw [hScNt] at htgt; cases htgt
+      · simp only [htgt, Bool.false_eq_true, ↓reduceIte]
+        have hch1 : gC.chainTask (.sbaFixpoint {}) = gC.change (.pushTask (.sbaFixpoint {})) := by
+          unfold chainTask; rw [hgCBase]; dsimp only; rw [hgCTasks]; rfl
+        rw [hch1]
+        have h1 := change_pushTask_meta gC (.sbaFixpoint {})
+        have h1Base : (gC.change (.pushTask (.sbaFixpoint {}))).taskInsertBase = some 0 := h1.2.2.2.2.trans hgCBase
+        have h1Tasks : (gC.change (.pushTask (.sbaFixpoint {}))).tasks = #[.sbaFixpoint {}] := by
+          rw [h1.2.2.1, hgCTasks]; rfl
+        have hch2 : (gC.change (.pushTask (.sbaFixpoint {}))).chainTask
+              (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .afterSba)) =
+            (gC.change (.pushTask (.sbaFixpoint {}))).change
+              (.insertTask 0 (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .afterSba))) := by
+          unfold chainTask; rw [h1Base]; dsimp only; rw [h1Tasks]; rfl
+        rw [hch2]
+        have h2 := change_insertTask_meta (gC.change (.pushTask (.sbaFixpoint {}))) 0
+          (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .afterSba))
+        have hInv2 : PostDeclDrainInv bound g0 _ :=
+          (hgCInv.trans_priorityCore h1.1 h1.2.1 rfl).trans_priorityCore h2.1 h2.2.1 rfl
+        have hTasks2 : ((gC.change (.pushTask (.sbaFixpoint {}))).change
+            (.insertTask 0 (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .afterSba)))).tasks =
+            #[.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .afterSba), .sbaFixpoint {}] := by
+          rw [h2.2.2.1, h1Tasks]; rfl
+        have hSd2 : ((gC.change (.pushTask (.sbaFixpoint {}))).change
+            (.insertTask 0 (.driver (.receivePriority (gC.priorityInstead (gScoped.priorityInstead p)) .afterSba)))).taskStopDepths = #[0] := by
+          rw [h2.2.2.2.1, h1.2.2.2.1, hgCSd, h1Tasks]; simp
+        refine ⟨hInv2, hSd2, Or.inr ⟨hpCeq, hcontC, Or.inr ⟨_, hTasks2⟩⟩, fun hnt => ?_⟩
+        have hceq := hNoTgtComp hnt
+        have hPrioEq : ∀ q, gScoped.priorityInstead q = g.priorityInstead q :=
+          priorityInstead_eq_of_players (congrArg PriorityCheckCore.players hScCore)
+        refine ⟨(h2.2.1.trans h1.2.1).trans (by rw [hceq]; exact hScCore), by change gC.nextObjectId = g.nextObjectId; rw [hceq]; exact hPop.2.2.1, ?_⟩
+        rw [hTasks2, hceq, hPrioEq, hPrioEq]
+  have hEqStep : gScoped.stepTaskFrameWith drain (.driver (.receivePriority p .full)) = gFinal := rfl
+  rw [withFreshTaskScope_unit_eq_of_step hEqStep]
+  dsimp only
+  have hNoLeftF : gFinal.players.all (fun pl => !pl.leftTheGame) = true := by
+    rw [players_all_not_left_eq_of_sig hFinal.1.playersSig]; exact hnoLeft0
+  rw [newlyDeparted_empty_of_all_not_left hNoLeftF]
+  simp only [Array.isEmpty_empty, ↓reduceIte]
+  have hBaseF : gPop.taskInsertBase.map (remapTaskInsertBase gPop.tasks gFinal.tasks) = none := by
+    rw [hPopBase]; rfl
+  refine ⟨trivial, ⟨hFinal.1.withTaskMeta _ gFinal.taskStopDepths, hFinal.2.1, hBaseF, ?_⟩, fun hnt => ?_⟩
+  · rcases hFinal.2.2.1 with hp | ⟨hp, hc, ht⟩
+    · exact Or.inl hp
+    · exact Or.inr (Or.inr ⟨hp, hc, ht⟩)
+  · rcases hFinal.2.2.2 hnt with ⟨hcf, hnf, htf⟩
+    exact ⟨hcf, hnf, htf⟩
+
+private theorem stepTrampolineOnceWith_sbaFixpoint_postDecl {bound : Nat}
+    (g0 g : Game) (drain : TrampolineDrain) (p : PlayerId)
+    (hover0 : g0.over = false)
+    (hnoLostLeft0 : g0.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hinv : PostDeclDrainInv bound g0 g)
+    (hpend : g.pending = .none) (hcont : g.continuations = #[])
+    (hstop : g.taskStopDepths = #[0]) (hbase : g.taskInsertBase = none)
+    (htasks : g.tasks = #[.driver (.receivePriority p .afterSba), .sbaFixpoint {}])
+    (hnoSba : ∀ st : Game, PostDeclDrainInv bound g0 st → st.runSingleSbaPass = (st, false)) :
+    let res := g.stepTrampolineOnceWith drain
+    res.2 = false ∧
+    PostDeclDrainStepInv bound g0 res.1 ∧
+    priorityCheckCore res.1 = priorityCheckCore g ∧
+    res.1.nextObjectId = g.nextObjectId ∧
+    res.1.tasks = #[.driver (.receivePriority p .afterSba)] := by
+  have hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true :=
+    players_all_not_left_of_not_lost_left hnoLostLeft0
+  have hover : g.over = false := by unfold Game.over at hover0 ⊢; rw [hinv.result]; exact hover0
+  have hrand : g.afterRandom = .none := by unfold afterRandom topFrame; rw [hcont]; rfl
+  have hnoLost : g.players.any (·.lost) = false := by
+    rw [players_any_lost_eq_of_sig hinv.playersSig]
+    exact players_any_lost_false_of_not_lost_left hnoLostLeft0
+  have hstop0 : g.activeStopDepth = 0 := by unfold activeStopDepth; rw [hstop]; rfl
+  have hpne : (g.pending != .none) = false := by rw [hpend]; rfl
+  have hrne : (g.afterRandom != .none) = false := by rw [hrand]; rfl
+  have hle : ¬(g.tasks.size ≤ g.activeStopDepth) := by rw [htasks, hstop0]; simp
+  have hback : g.tasks.back? = some (.sbaFixpoint {}) := by rw [htasks]; rfl
+  unfold stepTrampolineOnceWith
+  dsimp only
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hpne, hrne, Bool.false_and,
+    Bool.false_or, hle, decide_false, hback]
+  rw [popEmptyTopContinuationFrames_of_empty g hcont]
+  have hPop := change_popTask_triggerStackInv g
+  let gPop := g.change .popTask
+  have hPopInv : PostDeclDrainInv bound g0 gPop := hinv.trans_priorityCore hPop.1 hPop.2.1 hPop.2.2.1
+  have hPopTasks : gPop.tasks = #[.driver (.receivePriority p .afterSba)] := by rw [hPop.2.2.2.1, htasks]; rfl
+  have hPopCore : priorityCheckCore gPop = priorityCheckCore g := hPop.2.1
+  have hPopSd : gPop.taskStopDepths = #[0] := by rw [hPop.2.2.2.2.1, hstop]; simp
+  have hPopBase : gPop.taskInsertBase = none := by rw [hPop.2.2.2.2.2, hbase]; rfl
+  let gScoped : Game := { gPop with taskInsertBase := some gPop.tasks.size }
+  have hScInv : PostDeclDrainInv bound g0 gScoped := hPopInv.withTaskMeta (some gPop.tasks.size) gPop.taskStopDepths
+  have hScCore : priorityCheckCore gScoped = priorityCheckCore g := hPopCore
+  have hScOver : gScoped.over = false := by unfold Game.over at hover0 ⊢; rw [hScInv.result]; exact hover0
+  have hScPend : gScoped.pending = .none := (congrArg PriorityCheckCore.pending hScCore).trans hpend
+  have hScRand : gScoped.afterRandom = .none := (congrArg PriorityCheckCore.afterRandom hScCore).trans hrand
+  have hScCont : gScoped.continuations = #[] := (congrArg PriorityCheckCore.continuations hScCore).trans hcont
+  have hScBatch : gScoped.currentBatch = none := hScInv.currentBatch_none
+  have hScSba : gScoped.sbaPaused = false := by unfold sbaPaused; rw [hScPend]
+  have hScNoLost : gScoped.players.any (·.lost) = false := by
+    rw [players_any_lost_eq_of_sig hScInv.playersSig]; exact players_any_lost_false_of_not_lost_left hnoLostLeft0
+  have hScNoPendingLosers : gScoped.players.any (fun r => r.lost && !r.leftTheGame) = false := by
+    rw [Array.any_eq_false]; intro i hi
+    have hall := Array.any_eq_false.mp hScNoLost i hi; simp [hall]
+  have hScTasks : gScoped.tasks = #[.driver (.receivePriority p .afterSba)] := hPopTasks
+  have hPendBne : (Pending.none != Pending.none) = false := rfl
+  have hPendBeq : (Pending.none == Pending.none) = true := rfl
+  have hRandBeq : (AfterRandom.none == AfterRandom.none) = true := rfl
+  have hFlush : ∀ (saved? : Option Pending) (hdr : Bool),
+      gScoped.flushDismissedPausedBatchWith drain saved? hdr = gScoped := by
+    intro saved? hdr; unfold flushDismissedPausedBatchWith
+    simp only [hScOver, hScSba, hScPend, hPendBne, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    split; rfl; split; rfl; split; rfl; rw [hScBatch]
+  have hSbaStep : gScoped.runSbaFixpointCoreWith drain {} = (gScoped, {}, true) := by
+    have hleave : gScoped.leavePlayersWhoLostCoreWith drain none #[] false false = (gScoped, none, #[], false) := by
+      unfold leavePlayersWhoLostCoreWith; simp [hScOver, hScSba, hScNoLost]
+    have hBatchBne : ((none : Option (BatchId × Option EventCause)) != none) = false := rfl
+    have hgen : ∀ cont, gScoped.runSbaFixpointStepWith drain {} cont = (gScoped, {}, true) := by
+      intro cont; unfold runSbaFixpointStepWith normalizePendingLegendChoice; dsimp only
+      simp only [hScOver, hScPend, hScSba, Bool.false_eq_true, Bool.or_false,
+        Bool.false_and, ↓reduceIte, hFlush, hScBatch, Option.isSome_none, hBatchBne,
+        hPendBne, hScNoPendingLosers, hnoSba gScoped hScInv, hleave, bne_self_eq_false,
+        Nat.lt_irrefl, decide_false]
+    exact hgen _
+  have hStep : gScoped.stepTaskFrameWith drain (.sbaFixpoint {}) = gScoped := by
+    unfold stepTaskFrameWith stepSbaFixpointWith; dsimp only; rw [hSbaStep]
+    simp only [hScOver, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+    unfold restoreSavedPostLeaveWith
+    simp only [Bool.not_false, ↓reduceIte, hFlush, hScOver, hScPend, hScRand, hPendBeq, hRandBeq,
+      Bool.and_self, hScTasks]; rfl
+  rw [withFreshTaskScope_unit_eq_of_step hStep]
+  dsimp only
+  have hNoLeftSc : gScoped.players.all (fun pl => !pl.leftTheGame) = true := by
+    rw [players_all_not_left_eq_of_sig hScInv.playersSig]; exact hnoLeft0
+  rw [newlyDeparted_empty_of_all_not_left hNoLeftSc]
+  simp only [Array.isEmpty_empty, ↓reduceIte]
+  have hBaseF : gPop.taskInsertBase.map (remapTaskInsertBase gPop.tasks gScoped.tasks) = none := by
+    rw [hPopBase]; rfl
+  exact ⟨trivial, ⟨hScInv.withTaskMeta _ gScoped.taskStopDepths, hPopSd, hBaseF,
+      Or.inr (Or.inr ⟨hScPend, hScCont, Or.inl ⟨p, .afterSba, hScTasks⟩⟩)⟩,
+    hScCore, hPop.2.2.1, hScTasks⟩
+
+private theorem stepReceivePriority_postSba_body_postDecl {bound : Nat}
+    (g0 gScoped : Game) (p : PlayerId) (stage : PriorityStage)
+    (hstage : stage = .afterSba ∨ stage = .stackingTriggers)
+    (hover0 : g0.over = false)
+    (hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects) (heff0 : g0.ActiveEffectIdsBelow bound)
+    (hScInv : PostDeclDrainInv bound g0 gScoped)
+    (hScPend : gScoped.pending = .none) (hScCont : gScoped.continuations = #[])
+    (hScTasks : gScoped.tasks = #[]) (hScSd : gScoped.taskStopDepths = #[0])
+    (hScBase : gScoped.taskInsertBase = some 0)
+    (hQst : gScoped.queueStateTriggers = gScoped) :
+    let r := gScoped.stepReceivePriority p stage
+    PostDeclDrainInv bound g0 r ∧
+    r.taskStopDepths = #[0] ∧
+    (r.pending ≠ .none ∨
+     r.tasks = #[] ∨
+     (r.pending = .none ∧ r.continuations = #[] ∧
+       (∃ p' stage', r.tasks = #[.driver (.receivePriority p' stage')]))) := by
+  have hScOver : gScoped.over = false := by unfold Game.over at hover0 ⊢; rw [hScInv.result]; exact hover0
+  have hScRand : gScoped.afterRandom = .none := by unfold afterRandom topFrame; rw [hScCont]; rfl
+  have hScClean : TriggerStackClean bound gScoped := hScInv.toTriggerStackClean hnoLeft0 hnoWhile0 heff0
+  have hPendBne : (Pending.none != Pending.none) = false := rfl
+  have hRandBne : (AfterRandom.none != AfterRandom.none) = false := rfl
+  have hStepEq : gScoped.stepReceivePriority p stage =
+      (if gScoped.triggerNeedingTargets.isSome then
+        (gScoped.chainTask (.driver (.receivePriority (gScoped.priorityInstead p) stage))).promptTriggerTargetsIfNeeded
+      else
+        match gScoped.nextTriggerStackingPlayer? with
+        | none =>
+          if gScoped.waitingTriggers.isEmpty then
+            if stage == .afterSba then gScoped.changes #[.priority (gScoped.priorityInstead p), .consecutivePasses 0]
+            else gScoped.chainTask (.driver (.receivePriority (gScoped.priorityInstead p) .full))
+          else
+            let g1 := gScoped.putTriggerBatch gScoped.currentTriggerBatch
+            let p1 := g1.priorityInstead (gScoped.priorityInstead p)
+            if g1.over then g1.completeActiveResolutions
+            else g1.chainTask (.driver (.receivePriority p1 .full))
+        | some q =>
+          let mine := gScoped.waitingTriggersOf q
+          let allIdentical :=
+            match mine[0]? with
+            | none => true
+            | some first =>
+              mine.size ≤ 1 ||
+                mine.all (fun w =>
+                  w.source.id == first.source.id && w.ability == first.ability &&
+                    w.pattern == first.pattern && w.causeId == first.causeId &&
+                    w.causeIds == first.causeIds && w.causeController == first.causeController &&
+                    w.lastKnownPower == first.lastKnownPower && w.lastKnownToughness == first.lastKnownToughness &&
+                    w.delayedTrigger == first.delayedTrigger && w.abilityEffect == first.abilityEffect &&
+                    w.isReflexive == first.isReflexive)
+          if allIdentical || mine.all (·.ordered) then
+            let g1 := gScoped.putTriggerBatch mine
+            let p1 := g1.priorityInstead (gScoped.priorityInstead p)
+            if g1.over then g1.completeActiveResolutions
+            else g1.chainTask (.driver (.receivePriority p1 .stackingTriggers))
+          else
+            let g1 := gScoped.chainTask (.driver (.receivePriority (gScoped.priorityInstead p) .stackingTriggers))
+            (g1.change (.pending (.chooseTriggerToStack q))).logMsg
+              s!"{g1.playerName q} chooses the order of triggered abilities (CR 603.3b)") := by
+    rcases hstage with rfl | rfl <;> (
+      unfold stepReceivePriority
+      simp only [hScOver, hScPend, hScRand, hPendBne, hRandBne, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hQst]
+      rfl)
+  dsimp only
+  rw [hStepEq]
+  by_cases htgt : gScoped.triggerNeedingTargets.isSome = true
+  · simp only [htgt, ↓reduceIte]
+    have hch : gScoped.chainTask (.driver (.receivePriority (gScoped.priorityInstead p) stage)) =
+        gScoped.change (.pushTask (.driver (.receivePriority (gScoped.priorityInstead p) stage))) := by
+      unfold chainTask; rw [hScBase]; dsimp only; rw [hScTasks]; rfl
+    rw [hch]
+    let gCh := gScoped.change (.pushTask (.driver (.receivePriority (gScoped.priorityInstead p) stage)))
+    have hpush := change_pushTask_meta gScoped (.driver (.receivePriority (gScoped.priorityInstead p) stage))
+    have hgChInv : PostDeclDrainInv bound g0 gCh := hScInv.trans_priorityCore hpush.1 hpush.2.1 rfl
+    have hgChClean : TriggerStackClean bound gCh := hgChInv.toTriggerStackClean hnoLeft0 hnoWhile0 heff0
+    have hgChTasks : gCh.tasks = #[.driver (.receivePriority (gScoped.priorityInstead p) stage)] := by
+      rw [hpush.2.2.1, hScTasks]; rfl
+    have hgChSd : gCh.taskStopDepths = #[0] := hpush.2.2.2.1.trans hScSd
+    have hpr := promptTriggerTargetsIfNeeded_triggerStackInv bound gCh hgChClean
+    refine ⟨hgChInv.trans_triggerStackInv hpr, hpr.taskStopDepths.trans hgChSd, ?_⟩
+    by_cases hp2 : gCh.promptTriggerTargetsIfNeeded.pending = .none
+    · exact Or.inr (Or.inr ⟨hp2, (hpr.cont_of_idle hp2).trans hScCont, _, _, hpr.tasks.trans hgChTasks⟩)
+    · exact Or.inl hp2
+  · simp only [htgt, Bool.false_eq_true, ↓reduceIte]
+    cases hnext : gScoped.nextTriggerStackingPlayer? with
+    | none =>
+      dsimp only
+      by_cases hemp : gScoped.waitingTriggers.isEmpty = true
+      · simp only [hemp, ↓reduceIte]
+        rcases hstage with rfl | rfl
+        · simp only [show (PriorityStage.afterSba == PriorityStage.afterSba) = true from rfl, ↓reduceIte]
+          have h1 := change_priority_meta gScoped (gScoped.priorityInstead p)
+          have h2 := change_consecutivePasses_meta (gScoped.change (.priority (gScoped.priorityInstead p))) 0
+          have hInv2 := (hScInv.trans_priorityCore h1.1 h1.2.1 rfl).trans_priorityCore h2.1 h2.2.1 rfl
+          exact ⟨hInv2, (h2.2.2.2.trans h1.2.2.2).trans hScSd,
+            Or.inr (Or.inl ((h2.2.2.1.trans h1.2.2.1).trans hScTasks))⟩
+        · simp only [show (PriorityStage.stackingTriggers == PriorityStage.afterSba) = false from rfl,
+            Bool.false_eq_true, ↓reduceIte]
+          have hch : gScoped.chainTask (.driver (.receivePriority (gScoped.priorityInstead p) .full)) =
+              gScoped.change (.pushTask (.driver (.receivePriority (gScoped.priorityInstead p) .full))) := by
+            unfold chainTask; rw [hScBase]; dsimp only; rw [hScTasks]; rfl
+          rw [hch]
+          have hpush := change_pushTask_meta gScoped (.driver (.receivePriority (gScoped.priorityInstead p) .full))
+          exact ⟨hScInv.trans_priorityCore hpush.1 hpush.2.1 rfl, hpush.2.2.2.1.trans hScSd,
+            Or.inr (Or.inr ⟨hScPend, hScCont, _, _, by rw [hpush.2.2.1, hScTasks]; rfl⟩)⟩
+      · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+        have hput := putTriggerBatch_triggerStackInv bound gScoped gScoped.currentTriggerBatch hScClean hScPend
+        generalize hg1 : gScoped.putTriggerBatch gScoped.currentTriggerBatch = g1 at hput ⊢
+        have hg1Inv : PostDeclDrainInv bound g0 g1 := hScInv.trans_triggerStackInv hput
+        have hg1Over : g1.over = false := by unfold Game.over at hover0 ⊢; rw [hg1Inv.result]; exact hover0
+        have hg1Tasks : g1.tasks = #[] := hput.tasks.trans hScTasks
+        have hg1Sd : g1.taskStopDepths = #[0] := hput.taskStopDepths.trans hScSd
+        have hg1Base : g1.taskInsertBase = some 0 := hput.taskInsertBase.trans hScBase
+        simp only [hg1Over, Bool.false_eq_true, ↓reduceIte]
+        have hch : g1.chainTask (.driver (.receivePriority (g1.priorityInstead (gScoped.priorityInstead p)) .full)) =
+            g1.change (.pushTask (.driver (.receivePriority (g1.priorityInstead (gScoped.priorityInstead p)) .full))) := by
+          unfold chainTask; rw [hg1Base]; dsimp only; rw [hg1Tasks]; rfl
+        rw [hch]
+        have hpush := change_pushTask_meta g1 (.driver (.receivePriority (g1.priorityInstead (gScoped.priorityInstead p)) .full))
+        refine ⟨hg1Inv.trans_priorityCore hpush.1 hpush.2.1 rfl, hpush.2.2.2.1.trans hg1Sd, ?_⟩
+        by_cases hp1 : g1.pending = .none
+        · exact Or.inr (Or.inr ⟨hp1, (hput.cont_of_idle hp1).trans hScCont, _, _, by rw [hpush.2.2.1, hg1Tasks]; rfl⟩)
+        · exact Or.inl hp1
+    | some q =>
+      dsimp only
+      have hiteB : ∀ (c : Bool) (t e : Game),
+          (c = true → PostDeclDrainInv bound g0 t ∧ t.taskStopDepths = #[0] ∧
+            (t.pending ≠ .none ∨ t.tasks = #[] ∨ (t.pending = .none ∧ t.continuations = #[] ∧ ∃ p' stage', t.tasks = #[.driver (.receivePriority p' stage')]))) →
+          (c = false → PostDeclDrainInv bound g0 e ∧ e.taskStopDepths = #[0] ∧
+            (e.pending ≠ .none ∨ e.tasks = #[] ∨ (e.pending = .none ∧ e.continuations = #[] ∧ ∃ p' stage', e.tasks = #[.driver (.receivePriority p' stage')]))) →
+          let r := if c = true then t else e
+          PostDeclDrainInv bound g0 r ∧ r.taskStopDepths = #[0] ∧
+            (r.pending ≠ .none ∨ r.tasks = #[] ∨ (r.pending = .none ∧ r.continuations = #[] ∧ ∃ p' stage', r.tasks = #[.driver (.receivePriority p' stage')])) := by
+        intro c t e ht he; cases c; exact he rfl; exact ht rfl
+      apply hiteB
+      · intro _
+        have hput := putTriggerBatch_triggerStackInv bound gScoped (gScoped.waitingTriggersOf q) hScClean hScPend
+        generalize hg1 : gScoped.putTriggerBatch (gScoped.waitingTriggersOf q) = g1 at hput ⊢
+        have hg1Inv : PostDeclDrainInv bound g0 g1 := hScInv.trans_triggerStackInv hput
+        have hg1Over : g1.over = false := by unfold Game.over at hover0 ⊢; rw [hg1Inv.result]; exact hover0
+        have hg1Tasks : g1.tasks = #[] := hput.tasks.trans hScTasks
+        have hg1Sd : g1.taskStopDepths = #[0] := hput.taskStopDepths.trans hScSd
+        have hg1Base : g1.taskInsertBase = some 0 := hput.taskInsertBase.trans hScBase
+        simp only [hg1Over, Bool.false_eq_true, ↓reduceIte]
+        have hch : g1.chainTask (.driver (.receivePriority (g1.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers)) =
+            g1.change (.pushTask (.driver (.receivePriority (g1.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers))) := by
+          unfold chainTask; rw [hg1Base]; dsimp only; rw [hg1Tasks]; rfl
+        rw [hch]
+        have hpush := change_pushTask_meta g1 (.driver (.receivePriority (g1.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers))
+        refine ⟨hg1Inv.trans_priorityCore hpush.1 hpush.2.1 rfl, hpush.2.2.2.1.trans hg1Sd, ?_⟩
+        by_cases hp1 : g1.pending = .none
+        · exact Or.inr (Or.inr ⟨hp1, (hput.cont_of_idle hp1).trans hScCont, _, _, by rw [hpush.2.2.1, hg1Tasks]; rfl⟩)
+        · exact Or.inl hp1
+      · intro _
+        have hch : gScoped.chainTask (.driver (.receivePriority (gScoped.priorityInstead p) .stackingTriggers)) =
+            gScoped.change (.pushTask (.driver (.receivePriority (gScoped.priorityInstead p) .stackingTriggers))) := by
+          unfold chainTask; rw [hScBase]; dsimp only; rw [hScTasks]; rfl
+        rw [hch]
+        let g1 := gScoped.change (.pushTask (.driver (.receivePriority (gScoped.priorityInstead p) .stackingTriggers)))
+        have h1 := change_pushTask_meta gScoped (.driver (.receivePriority (gScoped.priorityInstead p) .stackingTriggers))
+        have hInv1 : PostDeclDrainInv bound g0 g1 := hScInv.trans_priorityCore h1.1 h1.2.1 rfl
+        have h2 := change_pending_ne_none_triggerStackInv bound g1 (.chooseTriggerToStack q) (by intro h; cases h)
+        have h3 := logMsg_triggerStackInv bound (g1.change (.pending (.chooseTriggerToStack q)))
+          s!"{g1.playerName q} chooses the order of triggered abilities (CR 603.3b)"
+        have h23 := h2.trans h3
+        refine ⟨hInv1.trans_triggerStackInv h23, h23.taskStopDepths.trans (h1.2.2.2.1.trans hScSd), Or.inl ?_⟩
+        intro h; cases h
+
+private theorem stepTrampolineOnceWith_receivePriority_afterSba_or_stacking_postDecl {bound : Nat}
+    (g0 g : Game) (drain : TrampolineDrain) (p : PlayerId) (stage : PriorityStage)
+    (hstage : stage = .afterSba ∨ stage = .stackingTriggers)
+    (hover0 : g0.over = false)
+    (hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects) (heff0 : g0.ActiveEffectIdsBelow bound)
+    (hinv : PostDeclDrainInv bound g0 g)
+    (hpend : g.pending = .none) (hcont : g.continuations = #[])
+    (hstop : g.taskStopDepths = #[0]) (hbase : g.taskInsertBase = none)
+    (htasks : g.tasks = #[.driver (.receivePriority p stage)])
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv bound g0 st → st.queueStateTriggers = st) :
+    let res := g.stepTrampolineOnceWith drain
+    res.2 = false ∧
+    PostDeclDrainStepInv bound g0 res.1 := by
+  have hover : g.over = false := by unfold Game.over at hover0 ⊢; rw [hinv.result]; exact hover0
+  have hrand : g.afterRandom = .none := by unfold afterRandom topFrame; rw [hcont]; rfl
+  have hstop0 : g.activeStopDepth = 0 := by unfold activeStopDepth; rw [hstop]; rfl
+  have hpne : (g.pending != .none) = false := by rw [hpend]; rfl
+  have hrne : (g.afterRandom != .none) = false := by rw [hrand]; rfl
+  have hle : ¬(g.tasks.size ≤ g.activeStopDepth) := by rw [htasks, hstop0]; simp
+  have hback : g.tasks.back? = some (.driver (.receivePriority p stage)) := by rw [htasks]; rfl
+  unfold stepTrampolineOnceWith
+  dsimp only
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hpne, hrne, Bool.false_and,
+    Bool.false_or, hle, decide_false, hback]
+  rw [popEmptyTopContinuationFrames_of_empty g hcont]
+  have hPop := change_popTask_triggerStackInv g
+  let gPop := g.change .popTask
+  have hPopInv : PostDeclDrainInv bound g0 gPop := hinv.trans_priorityCore hPop.1 hPop.2.1 hPop.2.2.1
+  have hPopTasks : gPop.tasks = #[] := by rw [hPop.2.2.2.1, htasks]; rfl
+  have hPopSd : gPop.taskStopDepths = #[0] := by rw [hPop.2.2.2.2.1, hstop]; simp
+  have hPopBase : gPop.taskInsertBase = none := by rw [hPop.2.2.2.2.2, hbase]; rfl
+  let gScoped : Game := { gPop with taskInsertBase := some gPop.tasks.size }
+  have hScInv : PostDeclDrainInv bound g0 gScoped := hPopInv.withTaskMeta (some gPop.tasks.size) gPop.taskStopDepths
+  have hScCore : priorityCheckCore gScoped = priorityCheckCore g := hPop.2.1
+  have hScPend : gScoped.pending = .none := (congrArg PriorityCheckCore.pending hScCore).trans hpend
+  have hScCont : gScoped.continuations = #[] := (congrArg PriorityCheckCore.continuations hScCore).trans hcont
+  have hScTasks : gScoped.tasks = #[] := hPopTasks
+  have hScBase : gScoped.taskInsertBase = some 0 := by change some gPop.tasks.size = some 0; rw [hPopTasks]; rfl
+  have hScSd : gScoped.taskStopDepths = #[0] := hPopSd
+  have hQst : gScoped.queueStateTriggers = gScoped := hnoStateTrig gScoped hScInv
+  have hFinal := stepReceivePriority_postSba_body_postDecl g0 gScoped p stage hstage hover0 hnoLeft0
+    hnoWhile0 heff0 hScInv hScPend hScCont hScTasks hScSd hScBase hQst
+  have hEqStep : gScoped.stepTaskFrameWith drain (.driver (.receivePriority p stage)) =
+      gScoped.stepReceivePriority p stage := rfl
+  rw [withFreshTaskScope_unit_eq_of_step hEqStep]
+  generalize hgFin : gScoped.stepReceivePriority p stage = gFinal at hFinal ⊢
+  have hNoLeftF : gFinal.players.all (fun pl => !pl.leftTheGame) = true := by
+    rw [players_all_not_left_eq_of_sig hFinal.1.playersSig]; exact hnoLeft0
+  rw [newlyDeparted_empty_of_all_not_left hNoLeftF]
+  simp only [Array.isEmpty_empty, ↓reduceIte]
+  have hBaseF : gPop.taskInsertBase.map (remapTaskInsertBase gPop.tasks gFinal.tasks) = none := by
+    rw [hPopBase]; rfl
+  refine ⟨trivial, hFinal.1.withTaskMeta _ gFinal.taskStopDepths, hFinal.2.1, hBaseF, ?_⟩
+  rcases hFinal.2.2 with hp | ht | ⟨hp, hc, hfr⟩
+  · exact Or.inl hp
+  · exact Or.inr (Or.inl ht)
+  · exact Or.inr (Or.inr ⟨hp, hc, Or.inl hfr⟩)
+
+private theorem stepTrampolineOnceWith_postDeclDrain_step {bound : Nat}
+    (g0 g : Game) (drain : TrampolineDrain)
+    (hover0 : g0.over = false) (hprop0 : g0.proposedSpell = none)
+    (hnoLostLeft0 : g0.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects) (heff0 : g0.ActiveEffectIdsBelow bound)
+    (hnoSba : ∀ st : Game, PostDeclDrainInv bound g0 st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv bound g0 st → st.queueStateTriggers = st)
+    (hstepInv : PostDeclDrainStepInv bound g0 g) :
+    let res := g.stepTrampolineOnceWith drain
+    PostDeclDrainStepInv bound g0 res.1 := by
+  have hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true :=
+    players_all_not_left_of_not_lost_left hnoLostLeft0
+  rcases hstepInv with ⟨hinv, hsd, hbase, hcase⟩
+  have hover : g.over = false := by unfold Game.over at hover0 ⊢; rw [hinv.result]; exact hover0
+  have hstop0 : g.activeStopDepth = 0 := by unfold activeStopDepth; rw [hsd]; rfl
+  rcases hcase with hpne | hempty | ⟨hpend, hcont, ⟨p, stage, htasks⟩ | ⟨p, htasks⟩⟩
+  · have hstep : g.stepTrampolineOnceWith drain = (g, true) := by
+      unfold stepTrampolineOnceWith
+      have hb : (g.pending != .none) = true := by
+        cases h : g.pending with | none => exact absurd h hpne | _ => rfl
+      simp [hover, hb]
+    rw [hstep]
+    exact ⟨hinv, hsd, hbase, Or.inl hpne⟩
+  · have hstep : g.stepTrampolineOnceWith drain = (g, true) := by
+      unfold stepTrampolineOnceWith; simp [hover, hempty, hstop0]
+    rw [hstep]
+    exact ⟨hinv, hsd, hbase, Or.inr (Or.inl hempty)⟩
+  · cases stage with
+    | full =>
+      exact (stepTrampolineOnceWith_receivePriority_full_postDecl g0 g drain p hover0 hprop0 hnoLeft0
+        hnoWhile0 heff0 hinv hpend hcont hsd hbase htasks).2.1
+    | afterSba =>
+      exact (stepTrampolineOnceWith_receivePriority_afterSba_or_stacking_postDecl g0 g drain p .afterSba
+        (Or.inl rfl) hover0 hnoLeft0 hnoWhile0 heff0 hinv hpend hcont hsd hbase htasks hnoStateTrig).2
+    | stackingTriggers =>
+      exact (stepTrampolineOnceWith_receivePriority_afterSba_or_stacking_postDecl g0 g drain p .stackingTriggers
+        (Or.inr rfl) hover0 hnoLeft0 hnoWhile0 heff0 hinv hpend hcont hsd hbase htasks hnoStateTrig).2
+  · exact (stepTrampolineOnceWith_sbaFixpoint_postDecl g0 g drain p hover0 hnoLostLeft0 hinv hpend hcont
+      hsd hbase htasks hnoSba).2.1
+
+private theorem runTrampolineLoopFuelWith_postDeclDrain {bound : Nat}
+    (g0 : Game) (drain : TrampolineDrain)
+    (hover0 : g0.over = false) (hprop0 : g0.proposedSpell = none)
+    (hnoLostLeft0 : g0.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects) (heff0 : g0.ActiveEffectIdsBelow bound)
+    (hnoSba : ∀ st : Game, PostDeclDrainInv bound g0 st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv bound g0 st → st.queueStateTriggers = st) :
+    ∀ (fuel : Nat) (g : Game), PostDeclDrainStepInv bound g0 g →
+      PostDeclDrainStepInv bound g0 (g.runTrampolineLoopFuelWith drain fuel).1
+  | 0, g, h => h
+  | fuel + 1, g, h => by
+    unfold runTrampolineLoopFuelWith
+    have h1 := stepTrampolineOnceWith_postDeclDrain_step g0 g drain hover0 hprop0 hnoLostLeft0
+      hnoWhile0 heff0 hnoSba hnoStateTrig h
+    cases hst : g.stepTrampolineOnceWith drain with
+    | mk g1 stopped =>
+      rw [hst] at h1
+      dsimp only at h1 ⊢
+      cases stopped with
+      | true => exact h1
+      | false =>
+        exact runTrampolineLoopFuelWith_postDeclDrain g0 drain hover0 hprop0 hnoLostLeft0
+          hnoWhile0 heff0 hnoSba hnoStateTrig fuel g1 h1
+
+/-- **Real `trampolineDrain` Theorem 4 (General Multi-Round CR 603.3b–d Auto-Stacking Trigger Drain)**:
+Starting from any clean post-declaration state `g` with
+`g.tasks = #[.driver (.receivePriority p .full)]` (and arbitrary waiting triggers,
+whether empty, single, multi-player, or multi-batch), as long as no SBAs or state
+triggers fire along the reachable trigger-stacking states and the real 24-step
+bounded trampoline prefix completes (e.g. granting priority, opening
+`chooseTriggerToStack`, or opening a trigger mode/target/random prompt), **real
+`trampolineDrain g 0`** preserves `CombatSliceEventPreserved g (trampolineDrain g 0)`
+(hence `step`, `turnNumber`, `result`, `pendingExtraSteps`, and
+`hadAttackersThisCombat = true`). -/
+theorem trampolineDrain_postDeclDrain_combatSliceEventPreserved (g : Game) (p : PlayerId)
+    (hover : g.over = false)
+    (hpend : g.pending = .none)
+    (hbatch : g.currentBatch = none)
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[.driver (.receivePriority p .full)])
+    (hnoSba : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.queueStateTriggers = st)
+    (hterm : ∀ drain : TrampolineDrain,
+      (({ g with taskInsertBase := none }).pushStopDepth 0 |>.runTrampolineLoopFuelWith drain 24).2 = true) :
+    CombatSliceEventPreserved g (trampolineDrain g 0) := by
+  apply runUntilIdleOrPrompt_eq_finish_event g 0
+  intro drain
+  let g0 := ({ g with taskInsertBase := none }).pushStopDepth 0
+  have hg0Sd : g0.taskStopDepths = #[0] := by unfold g0 pushStopDepth activeStopDepth; simp [hstop]
+  have hInv0 : PostDeclDrainInv g.nextObjectId g g :=
+    PostDeclDrainInv.refl hbatch (Nat.le_refl _) (allObjsAboveBoundOnStack_of_allBelow hallObj)
+      (fun se hmem => by rw [hstk] at hmem; cases Array.not_mem_empty se hmem)
+  have hStep0 : PostDeclDrainStepInv g.nextObjectId g g0 :=
+    ⟨hInv0.withTaskMeta none g0.taskStopDepths, hg0Sd, rfl,
+     Or.inr (Or.inr ⟨hpend, hcont, Or.inl ⟨p, .full, htasks⟩⟩)⟩
+  have hLoopInv := runTrampolineLoopFuelWith_postDeclDrain g drain hover hprop hnoLostLeft
+    hnoWhile heff hnoSba hnoStateTrig 24 g0 hStep0
+  have hTermD := hterm drain
+  cases hres : g0.runTrampolineLoopFuelWith drain 24 with
+  | mk g1 stopped =>
+    rw [hres] at hLoopInv hTermD
+    dsimp only at hLoopInv hTermD
+    subst hTermD
+    have hg1Prop : g1.proposedSpell = none := hLoopInv.1.proposedSpell.trans hprop
+    refine ⟨g1, rfl, hLoopInv.1.slice.trans
+      (finishRunUntilIdleOrPromptWith_combatSlicePreserved g1 drain g.taskInsertBase g.tasks (Or.inl hg1Prop)).toEventPreserved⟩
+
+/-! #### Explicit 4-Step (Auto-Stack → Prompt) and 8-Step (Auto-Stack → Priority Grant) Real `trampolineDrain` Theorems -/
+
+private theorem stepTrampolineOnceWith_receivePriority_afterSba_autoStack_spec {bound : Nat}
+    (g0 g : Game) (drain : TrampolineDrain) (p q : PlayerId)
+    (hover0 : g0.over = false)
+    (hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true)
+    (hnoWhile0 : g0.NoWhileControlledByEffects) (heff0 : g0.ActiveEffectIdsBelow bound)
+    (hinv : PostDeclDrainInv bound g0 g)
+    (hpend : g.pending = .none) (hcont : g.continuations = #[])
+    (hnoTgt : g.triggerNeedingTargets = none)
+    (hstop : g.taskStopDepths = #[0]) (hbase : g.taskInsertBase = none)
+    (htasks : g.tasks = #[.driver (.receivePriority p .afterSba)])
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv bound g0 st → st.queueStateTriggers = st)
+    (hnext : g.nextTriggerStackingPlayer? = some q)
+    (hauto :
+      let mine := g.waitingTriggersOf q
+      let allIdentical :=
+        match mine[0]? with
+        | none => true
+        | some first =>
+          mine.size ≤ 1 ||
+            mine.all (fun w =>
+              w.source.id == first.source.id && w.ability == first.ability &&
+                w.pattern == first.pattern && w.causeId == first.causeId &&
+                w.causeIds == first.causeIds && w.causeController == first.causeController &&
+                w.lastKnownPower == first.lastKnownPower && w.lastKnownToughness == first.lastKnownToughness &&
+                w.delayedTrigger == first.delayedTrigger && w.abilityEffect == first.abilityEffect &&
+                w.isReflexive == first.isReflexive)
+      (allIdentical || mine.all (·.ordered)) = true) :
+    let gSc : Game := { g.change .popTask with taskInsertBase := some 0 }
+    let res := g.stepTrampolineOnceWith drain
+    res.2 = false ∧
+    PostDeclDrainStepInv bound g0 res.1 ∧
+    ∃ gPut : Game,
+      gPut = gSc.putTriggerBatch (gSc.waitingTriggersOf q) ∧
+      priorityCheckCore res.1 = priorityCheckCore gPut ∧
+      res.1.pending = gPut.pending ∧
+      res.1.waitingTriggers = gPut.waitingTriggers ∧
+      res.1.triggerNeedingTargets = gPut.triggerNeedingTargets ∧
+      res.1.tasks = #[.driver (.receivePriority (gPut.priorityInstead (gSc.priorityInstead p)) .stackingTriggers)] := by
+  have hover : g.over = false := by unfold Game.over at hover0 ⊢; rw [hinv.result]; exact hover0
+  have hrand : g.afterRandom = .none := by unfold afterRandom topFrame; rw [hcont]; rfl
+  have hstop0 : g.activeStopDepth = 0 := by unfold activeStopDepth; rw [hstop]; rfl
+  have hpne : (g.pending != .none) = false := by rw [hpend]; rfl
+  have hrne : (g.afterRandom != .none) = false := by rw [hrand]; rfl
+  have hle : ¬(g.tasks.size ≤ g.activeStopDepth) := by rw [htasks, hstop0]; simp
+  have hback : g.tasks.back? = some (.driver (.receivePriority p .afterSba)) := by rw [htasks]; rfl
+  unfold stepTrampolineOnceWith
+  dsimp only
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hpne, hrne, Bool.false_and,
+    Bool.false_or, hle, decide_false, hback]
+  rw [popEmptyTopContinuationFrames_of_empty g hcont]
+  have hPop := change_popTask_triggerStackInv g
+  let gPop := g.change .popTask
+  have hPopInv : PostDeclDrainInv bound g0 gPop := hinv.trans_priorityCore hPop.1 hPop.2.1 hPop.2.2.1
+  have hPopTasks : gPop.tasks = #[] := by rw [hPop.2.2.2.1, htasks]; rfl
+  have hPopSd : gPop.taskStopDepths = #[0] := by rw [hPop.2.2.2.2.1, hstop]; simp
+  have hPopBase : gPop.taskInsertBase = none := by rw [hPop.2.2.2.2.2, hbase]; rfl
+  have hPopSz : gPop.tasks.size = 0 := by rw [hPopTasks]; rfl
+  let gScoped : Game := { gPop with taskInsertBase := some 0 }
+  have hScEq : { gPop with taskInsertBase := some gPop.tasks.size } = gScoped := by rw [hPopSz]
+  have hScInv : PostDeclDrainInv bound g0 gScoped := hPopInv.withTaskMeta (some 0) gPop.taskStopDepths
+  have hScCore : priorityCheckCore gScoped = priorityCheckCore g := hPop.2.1
+  have hScOver : gScoped.over = false := by unfold Game.over at hover0 ⊢; rw [hScInv.result]; exact hover0
+  have hScPend : gScoped.pending = .none := (congrArg PriorityCheckCore.pending hScCore).trans hpend
+  have hScRand : gScoped.afterRandom = .none := (congrArg PriorityCheckCore.afterRandom hScCore).trans hrand
+  have hScCont : gScoped.continuations = #[] := (congrArg PriorityCheckCore.continuations hScCore).trans hcont
+  have hScTasks : gScoped.tasks = #[] := hPopTasks
+  have hScSd : gScoped.taskStopDepths = #[0] := hPopSd
+  have hScClean : TriggerStackClean bound gScoped := hScInv.toTriggerStackClean hnoLeft0 hnoWhile0 heff0
+  have hScNoTgt : gScoped.triggerNeedingTargets = none := by
+    have hstk : gScoped.stack = g.stack := congrArg PriorityCheckCore.stack hScCore
+    have hobj : gScoped.objects = g.objects := congrArg PriorityCheckCore.objects hScCore
+    have hidx : objIndexSig gScoped.stateIndex = objIndexSig g.stateIndex := congrArg PriorityCheckCore.idxSig hScCore
+    have hfo : ∀ oid, gScoped.findObject? oid = g.findObject? oid := fun oid => by
+      unfold findObject?
+      rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+        (congrArg Prod.fst hidx) (congrArg (fun x => x.2.1) hidx) (congrArg (fun x => x.2.2.1) hidx)
+        (congrArg Array.size hobj) (fun k hk => by simp [hobj]) oid, hobj]
+    unfold triggerNeedingTargets at hnoTgt ⊢; simp only [hstk, hfo]; exact hnoTgt
+  have hScWtEq : gScoped.waitingTriggers = g.waitingTriggers := congrArg PriorityCheckCore.waitingTriggers hScCore
+  have hScBatchEq : gScoped.currentTriggerBatch = g.currentTriggerBatch := by
+    unfold currentTriggerBatch waitingTriggersPart; rw [hScWtEq]
+  have hScApnapEq : gScoped.apnapPlayers = g.apnapPlayers :=
+    apnapPlayers_eq_of_players_active (congrArg PriorityCheckCore.players hScCore) (congrArg PriorityCheckCore.activePlayer hScCore)
+  have hScNext : gScoped.nextTriggerStackingPlayer? = some q := by
+    unfold nextTriggerStackingPlayer?; rw [hScBatchEq, hScApnapEq]; exact hnext
+  have hScMine : gScoped.waitingTriggersOf q = g.waitingTriggersOf q := by
+    unfold waitingTriggersOf; rw [hScBatchEq]
+  have hPendBne : (Pending.none != Pending.none) = false := rfl
+  have hRandBne : (AfterRandom.none != AfterRandom.none) = false := rfl
+  have hQst : gScoped.queueStateTriggers = gScoped := hnoStateTrig gScoped hScInv
+  have hput := putTriggerBatch_triggerStackInv bound gScoped (gScoped.waitingTriggersOf q) hScClean hScPend
+  have hStepRaw : gScoped.stepTaskFrameWith drain (.driver (.receivePriority p .afterSba)) =
+      let gPut := gScoped.putTriggerBatch (gScoped.waitingTriggersOf q)
+      if gPut.over then gPut.completeActiveResolutions
+      else gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers)) := by
+    unfold stepTaskFrameWith stepReceivePriority
+    simp only [hScOver, hScPend, hScRand, hPendBne, hRandBne, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+      hQst, hScNoTgt, Option.isSome_none, hScNext]
+    have hiteT : ∀ (c : Bool) (t e : Game), c = true → (if c = true then t else e) = t := fun _ _ _ hc => by rw [hc]; rfl
+    rw [hiteT _ _ _ (by dsimp only at hauto ⊢; rw [hScMine]; exact hauto)]
+  have hStepRaw' : ({ gPop with taskInsertBase := some gPop.tasks.size } : Game).stepTaskFrameWith drain (.driver (.receivePriority p .afterSba)) =
+      let gPut := gScoped.putTriggerBatch (gScoped.waitingTriggersOf q)
+      if gPut.over then gPut.completeActiveResolutions
+      else gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers)) := by
+    rw [hScEq]; exact hStepRaw
+  rw [withFreshTaskScope_unit_eq_of_step hStepRaw']
+  generalize hgPut : gScoped.putTriggerBatch (gScoped.waitingTriggersOf q) = gPut at hput ⊢
+  have hgPutInv : PostDeclDrainInv bound g0 gPut := hScInv.trans_triggerStackInv hput
+  have hgPutOver : gPut.over = false := by unfold Game.over at hover0 ⊢; rw [hgPutInv.result]; exact hover0
+  have hgPutTasks : gPut.tasks = #[] := hput.tasks.trans hScTasks
+  have hgPutSd : gPut.taskStopDepths = #[0] := hput.taskStopDepths.trans hScSd
+  have hgPutBase : gPut.taskInsertBase = some 0 := hput.taskInsertBase
+  let frNext : TaskFrame := .driver (.receivePriority (gPut.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers)
+  have hStepRed : (if gPut.over = true then gPut.completeActiveResolutions
+      else gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (gScoped.priorityInstead p)) .stackingTriggers))) =
+      gPut.change (.pushTask frNext) := by
+    rw [hgPutOver, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+    unfold chainTask; rw [hgPutBase]; dsimp only; rw [hgPutTasks]; rfl
+  rw [hStepRed]
+  have hpush := change_pushTask_meta gPut frNext
+  have hgFinInv : PostDeclDrainInv bound g0 (gPut.change (.pushTask frNext)) :=
+    hgPutInv.trans_priorityCore hpush.1 hpush.2.1 rfl
+  have hNoLeftF : (gPut.change (.pushTask frNext)).players.all (fun pl => !pl.leftTheGame) = true := by
+    rw [players_all_not_left_eq_of_sig hgFinInv.playersSig]; exact hnoLeft0
+  rw [newlyDeparted_empty_of_all_not_left hNoLeftF]
+  simp only [Array.isEmpty_empty, ↓reduceIte]
+  have hBaseF : gPop.taskInsertBase.map (remapTaskInsertBase gPop.tasks (gPut.change (.pushTask frNext)).tasks) = none := by
+    rw [hPopBase]; rfl
+  have hTasksF : (gPut.change (.pushTask frNext)).tasks = #[frNext] := by rw [hpush.2.2.1, hgPutTasks]; rfl
+  have hSdF : (gPut.change (.pushTask frNext)).taskStopDepths = #[0] := hpush.2.2.2.1.trans hgPutSd
+  have hTgtEq : (gPut.change (.pushTask frNext)).triggerNeedingTargets = gPut.triggerNeedingTargets := by
+    have hstk : (gPut.change (.pushTask frNext)).stack = gPut.stack := congrArg PriorityCheckCore.stack hpush.2.1
+    have hobj : (gPut.change (.pushTask frNext)).objects = gPut.objects := congrArg PriorityCheckCore.objects hpush.2.1
+    have hidx : objIndexSig (gPut.change (.pushTask frNext)).stateIndex = objIndexSig gPut.stateIndex := congrArg PriorityCheckCore.idxSig hpush.2.1
+    have hfo : ∀ oid, (gPut.change (.pushTask frNext)).findObject? oid = gPut.findObject? oid := fun oid => by
+      unfold findObject?
+      rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+        (congrArg Prod.fst hidx) (congrArg (fun x => x.2.1) hidx) (congrArg (fun x => x.2.2.1) hidx)
+        (congrArg Array.size hobj) (fun k hk => by simp [hobj]) oid, hobj]
+    unfold triggerNeedingTargets; simp only [hstk, hfo]
+  refine ⟨trivial, ⟨hgFinInv.withTaskMeta _ (gPut.change (.pushTask frNext)).taskStopDepths, hSdF, hBaseF, ?_⟩,
+    gPut, rfl, hpush.2.1, congrArg PriorityCheckCore.pending hpush.2.1,
+    congrArg PriorityCheckCore.waitingTriggers hpush.2.1, hTgtEq, hTasksF⟩
+  by_cases hp1 : gPut.pending = .none
+  · exact Or.inr (Or.inr ⟨(congrArg PriorityCheckCore.pending hpush.2.1).trans hp1,
+      (congrArg PriorityCheckCore.continuations hpush.2.1).trans ((hput.cont_of_idle hp1).trans hScCont),
+      Or.inl ⟨_, _, hTasksF⟩⟩)
+  · have hpEq : (gPut.change (.pushTask frNext)).pending = gPut.pending := congrArg PriorityCheckCore.pending hpush.2.1
+    exact Or.inl (by change (gPut.change (.pushTask frNext)).pending ≠ .none; rw [hpEq]; exact hp1)
+
+private theorem stepTrampolineOnceWith_receivePriority_empty_stage_spec {bound : Nat}
+    (g0 g : Game) (drain : TrampolineDrain) (p : PlayerId) (stage : PriorityStage)
+    (hstage : stage = .afterSba ∨ stage = .stackingTriggers)
+    (hover0 : g0.over = false)
+    (hnoLeft0 : g0.players.all (fun pl => !pl.leftTheGame) = true)
+    (hinv : PostDeclDrainInv bound g0 g)
+    (hpend : g.pending = .none) (hcont : g.continuations = #[])
+    (hwt : g.waitingTriggers = #[]) (hnoTgt : g.triggerNeedingTargets = none)
+    (hstop : g.taskStopDepths = #[0]) (hbase : g.taskInsertBase = none)
+    (htasks : g.tasks = #[.driver (.receivePriority p stage)])
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv bound g0 st → st.queueStateTriggers = st) :
+    let res := g.stepTrampolineOnceWith drain
+    res.2 = false ∧
+    PostDeclDrainStepInv bound g0 res.1 ∧
+    priorityCheckCore res.1 = priorityCheckCore g ∧
+    res.1.nextObjectId = g.nextObjectId ∧
+    res.1.tasks = (if stage == .afterSba then #[] else #[.driver (.receivePriority (g.priorityInstead p) .full)]) := by
+  have hover : g.over = false := by unfold Game.over at hover0 ⊢; rw [hinv.result]; exact hover0
+  have hrand : g.afterRandom = .none := by unfold afterRandom topFrame; rw [hcont]; rfl
+  have hstop0 : g.activeStopDepth = 0 := by unfold activeStopDepth; rw [hstop]; rfl
+  have hpne : (g.pending != .none) = false := by rw [hpend]; rfl
+  have hrne : (g.afterRandom != .none) = false := by rw [hrand]; rfl
+  have hle : ¬(g.tasks.size ≤ g.activeStopDepth) := by rw [htasks, hstop0]; simp
+  have hback : g.tasks.back? = some (.driver (.receivePriority p stage)) := by rw [htasks]; rfl
+  unfold stepTrampolineOnceWith; dsimp only
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hpne, hrne, Bool.false_and,
+    Bool.false_or, hle, decide_false, hback]
+  rw [popEmptyTopContinuationFrames_of_empty g hcont]
+  have hPop := change_popTask_triggerStackInv g
+  let gPop := g.change .popTask
+  have hPopInv : PostDeclDrainInv bound g0 gPop := hinv.trans_priorityCore hPop.1 hPop.2.1 hPop.2.2.1
+  have hPopTasks : gPop.tasks = #[] := by rw [hPop.2.2.2.1, htasks]; rfl
+  have hPopSd : gPop.taskStopDepths = #[0] := by rw [hPop.2.2.2.2.1, hstop]; simp
+  have hPopBase : gPop.taskInsertBase = none := by rw [hPop.2.2.2.2.2, hbase]; rfl
+  let gScoped : Game := { gPop with taskInsertBase := some gPop.tasks.size }
+  have hScInv : PostDeclDrainInv bound g0 gScoped := hPopInv.withTaskMeta (some gPop.tasks.size) gPop.taskStopDepths
+  have hScCore : priorityCheckCore gScoped = priorityCheckCore g := hPop.2.1
+  have hScOver : gScoped.over = false := by unfold Game.over at hover0 ⊢; rw [hScInv.result]; exact hover0
+  have hScPend : gScoped.pending = .none := (congrArg PriorityCheckCore.pending hScCore).trans hpend
+  have hScRand : gScoped.afterRandom = .none := (congrArg PriorityCheckCore.afterRandom hScCore).trans hrand
+  have hScCont : gScoped.continuations = #[] := (congrArg PriorityCheckCore.continuations hScCore).trans hcont
+  have hScWt : gScoped.waitingTriggers = #[] := (congrArg PriorityCheckCore.waitingTriggers hScCore).trans hwt
+  have hScNext : gScoped.nextTriggerStackingPlayer? = none := nextTriggerStackingPlayer?_of_empty gScoped hScWt
+  have hScNoTgt : gScoped.triggerNeedingTargets = none := by
+    have hstk : gScoped.stack = g.stack := congrArg PriorityCheckCore.stack hScCore
+    have hobj : gScoped.objects = g.objects := congrArg PriorityCheckCore.objects hScCore
+    have hidx : objIndexSig gScoped.stateIndex = objIndexSig g.stateIndex := congrArg PriorityCheckCore.idxSig hScCore
+    have hfo : ∀ oid, gScoped.findObject? oid = g.findObject? oid := fun oid => by
+      unfold findObject?
+      rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+        (congrArg Prod.fst hidx) (congrArg (fun x => x.2.1) hidx) (congrArg (fun x => x.2.2.1) hidx)
+        (congrArg Array.size hobj) (fun k hk => by simp [hobj]) oid, hobj]
+    unfold triggerNeedingTargets at hnoTgt ⊢; simp only [hstk, hfo]; exact hnoTgt
+  have hScTasks : gScoped.tasks = #[] := hPopTasks
+  have hScBase : gScoped.taskInsertBase = some 0 := by change some gPop.tasks.size = some 0; rw [hPopTasks]; rfl
+  have hScSd : gScoped.taskStopDepths = #[0] := hPopSd
+  have hScPrio : gScoped.priorityInstead p = g.priorityInstead p :=
+    priorityInstead_eq_of_players (congrArg PriorityCheckCore.players hScCore) p
+  have hPendBne : (Pending.none != Pending.none) = false := rfl
+  have hRandBne : (AfterRandom.none != AfterRandom.none) = false := rfl
+  have hQst : gScoped.queueStateTriggers = gScoped := hnoStateTrig gScoped hScInv
+  rcases hstage with rfl | rfl
+  · have hStep : gScoped.stepTaskFrameWith drain (.driver (.receivePriority p .afterSba)) =
+        (gScoped.change (.priority (gScoped.priorityInstead p))).change (.consecutivePasses 0) := by
+      unfold stepTaskFrameWith stepReceivePriority
+      simp only [hScOver, hScPend, hScRand, hPendBne, hRandBne, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+        hQst, hScNoTgt, Option.isSome_none, hScNext, hScWt, Array.isEmpty_empty]; rfl
+    rw [withFreshTaskScope_unit_eq_of_step hStep]; dsimp only
+    have h1 := change_priority_meta gScoped (gScoped.priorityInstead p)
+    have h2 := change_consecutivePasses_meta (gScoped.change (.priority (gScoped.priorityInstead p))) 0
+    have hInv2 := (hScInv.trans_priorityCore h1.1 h1.2.1 rfl).trans_priorityCore h2.1 h2.2.1 rfl
+    have hNoLeft2 : ((gScoped.change (.priority (gScoped.priorityInstead p))).change (.consecutivePasses 0)).players.all (fun pl => !pl.leftTheGame) = true := by
+      rw [players_all_not_left_eq_of_sig hInv2.playersSig]; exact hnoLeft0
+    rw [newlyDeparted_empty_of_all_not_left hNoLeft2]; simp only [Array.isEmpty_empty, ↓reduceIte]
+    have hTasks2 : ((gScoped.change (.priority (gScoped.priorityInstead p))).change (.consecutivePasses 0)).tasks = #[] :=
+      (h2.2.2.1.trans h1.2.2.1).trans hScTasks
+    have hSd2 : ((gScoped.change (.priority (gScoped.priorityInstead p))).change (.consecutivePasses 0)).taskStopDepths = #[0] :=
+      (h2.2.2.2.trans h1.2.2.2).trans hScSd
+    have hBaseF : gPop.taskInsertBase.map
+        (remapTaskInsertBase gPop.tasks ((gScoped.change (.priority (gScoped.priorityInstead p))).change (.consecutivePasses 0)).tasks) = none := by
+      rw [hPopBase]; rfl
+    exact ⟨trivial, ⟨hInv2.withTaskMeta _ _, hSd2, hBaseF, Or.inr (Or.inl hTasks2)⟩,
+      (h2.2.1.trans h1.2.1).trans hScCore, hPop.2.2.1, hTasks2⟩
+  · have hStep : gScoped.stepTaskFrameWith drain (.driver (.receivePriority p .stackingTriggers)) =
+        gScoped.change (.pushTask (.driver (.receivePriority (g.priorityInstead p) .full))) := by
+      unfold stepTaskFrameWith stepReceivePriority
+      simp only [hScOver, hScPend, hScRand, hPendBne, hRandBne, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+        hQst, hScNoTgt, Option.isSome_none, hScNext, hScWt, Array.isEmpty_empty, hScPrio]
+      change gScoped.chainTask (.driver (.receivePriority (g.priorityInstead p) .full)) = _
+      unfold chainTask; rw [hScBase]; dsimp only; rw [hScTasks]; rfl
+    rw [withFreshTaskScope_unit_eq_of_step hStep]; dsimp only
+    have h1 := change_pushTask_meta gScoped (.driver (.receivePriority (g.priorityInstead p) .full))
+    have hInv1 := hScInv.trans_priorityCore h1.1 h1.2.1 rfl
+    have hNoLeft1 : (gScoped.change (.pushTask (.driver (.receivePriority (g.priorityInstead p) .full)))).players.all (fun pl => !pl.leftTheGame) = true := by
+      rw [players_all_not_left_eq_of_sig hInv1.playersSig]; exact hnoLeft0
+    rw [newlyDeparted_empty_of_all_not_left hNoLeft1]; simp only [Array.isEmpty_empty, ↓reduceIte]
+    have hTasks1 : (gScoped.change (.pushTask (.driver (.receivePriority (g.priorityInstead p) .full)))).tasks =
+        #[.driver (.receivePriority (g.priorityInstead p) .full)] := by rw [h1.2.2.1, hScTasks]; rfl
+    have hSd1 : (gScoped.change (.pushTask (.driver (.receivePriority (g.priorityInstead p) .full)))).taskStopDepths = #[0] :=
+      h1.2.2.2.1.trans hScSd
+    have hBaseF : gPop.taskInsertBase.map
+        (remapTaskInsertBase gPop.tasks (gScoped.change (.pushTask (.driver (.receivePriority (g.priorityInstead p) .full)))).tasks) = none := by
+      rw [hPopBase]; rfl
+    exact ⟨trivial, ⟨hInv1.withTaskMeta _ _, hSd1, hBaseF,
+        Or.inr (Or.inr ⟨hScPend, hScCont, Or.inl ⟨_, _, hTasks1⟩⟩)⟩,
+      h1.2.1.trans hScCore, hPop.2.2.1, hTasks1⟩
+
+private theorem priorityCheckCore_withTaskInsertBase (g : Game) (b : Option Nat) :
+    priorityCheckCore { g with taskInsertBase := b } = priorityCheckCore g := rfl
+
+private theorem nextObjectId_withTaskInsertBase (g : Game) (b : Option Nat) :
+    ({ g with taskInsertBase := b } : Game).nextObjectId = g.nextObjectId := rfl
+
+/-- **Real `trampolineDrain` Theorem 5 (Explicit 4-Step Auto-Stack → Mode/Target/Random Prompt)**:
+When the post-declaration state `g` has auto-stacking waiting triggers for `q`
+(`nextTriggerStackingPlayer? = some q`, `allIdentical || mine.all (·.ordered)`) and
+`putTriggerBatch mine` opens a mode/target/random prompt (`pending ≠ .none`), **real
+`trampolineDrain g 0`** terminates in exactly 4 steps (within the 24-step total-fuel
+prefix) and preserves `CombatSliceEventPreserved g (trampolineDrain g 0)`. -/
+theorem trampolineDrain_receivePriority_autoStack_prompt_combatSliceEventPreserved
+    (g : Game) (p q : PlayerId)
+    (hover : g.over = false)
+    (hpend : g.pending = .none)
+    (hbatch : g.currentBatch = none)
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[.driver (.receivePriority p .full)])
+    (hnoSba : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.queueStateTriggers = st)
+    (hnext : g.nextTriggerStackingPlayer? = some q)
+    (hauto :
+      let mine := g.waitingTriggersOf q
+      let allIdentical :=
+        match mine[0]? with
+        | none => true
+        | some first =>
+          mine.size ≤ 1 ||
+            mine.all (fun w =>
+              w.source.id == first.source.id && w.ability == first.ability &&
+                w.pattern == first.pattern && w.causeId == first.causeId &&
+                w.causeIds == first.causeIds && w.causeController == first.causeController &&
+                w.lastKnownPower == first.lastKnownPower && w.lastKnownToughness == first.lastKnownToughness &&
+                w.delayedTrigger == first.delayedTrigger && w.abilityEffect == first.abilityEffect &&
+                w.isReflexive == first.isReflexive)
+      (allIdentical || mine.all (·.ordered)) = true)
+    (hprompt : ∀ st : Game, priorityCheckCore st = priorityCheckCore g →
+      (st.putTriggerBatch (st.waitingTriggersOf q)).pending ≠ .none) :
+    CombatSliceEventPreserved g (trampolineDrain g 0) := by
+  have hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true :=
+    players_all_not_left_of_not_lost_left hnoLostLeft
+  apply trampolineDrain_postDeclDrain_combatSliceEventPreserved g p hover hpend hbatch hstk hcont
+    hprop hnoLostLeft hnoWhile heff hallObj hstop htasks hnoSba hnoStateTrig
+  intro drain
+  let g0 := ({ g with taskInsertBase := none }).pushStopDepth 0
+  have hg0Sd : g0.taskStopDepths = #[0] := by unfold g0 pushStopDepth activeStopDepth; simp [hstop]
+  have hInv0 : PostDeclDrainInv g.nextObjectId g g0 :=
+    (PostDeclDrainInv.refl hbatch (Nat.le_refl _) (allObjsAboveBoundOnStack_of_allBelow hallObj)
+      (fun se hmem => by rw [hstk] at hmem; cases Array.not_mem_empty se hmem)).withTaskMeta none g0.taskStopDepths
+  have hg0NoTgt : g0.triggerNeedingTargets = none := by unfold triggerNeedingTargets; simp [g0, pushStopDepth, hstk]
+  have h1 := stepTrampolineOnceWith_receivePriority_full_postDecl g g0 drain p hover hprop hnoLeft
+    hnoWhile heff hInv0 hpend hcont hg0Sd rfl htasks
+  generalize hs1 : g0.stepTrampolineOnceWith drain = r1 at h1
+  rcases r1 with ⟨s1, b1⟩; dsimp only at h1
+  rcases h1 with ⟨rfl, h1Step, h1NoTgt⟩
+  rcases h1NoTgt hg0NoTgt with ⟨h1Core, _, h1Tasks⟩
+  have h1CoreG : priorityCheckCore s1 = priorityCheckCore g := h1Core
+  have h2 := stepTrampolineOnceWith_sbaFixpoint_postDecl g s1 drain (g0.priorityInstead (g0.priorityInstead p))
+    hover hnoLostLeft h1Step.1 ((congrArg PriorityCheckCore.pending h1CoreG).trans hpend)
+    ((congrArg PriorityCheckCore.continuations h1CoreG).trans hcont) h1Step.2.1 h1Step.2.2.1 h1Tasks hnoSba
+  generalize hs2 : s1.stepTrampolineOnceWith drain = r2 at h2
+  rcases r2 with ⟨s2, b2⟩; dsimp only at h2
+  rcases h2 with ⟨rfl, h2Step, h2Core, _, h2Tasks⟩
+  have h2CoreG : priorityCheckCore s2 = priorityCheckCore g := h2Core.trans h1CoreG
+  have hs2NoTgt : s2.triggerNeedingTargets = none := by
+    have hstk2 : s2.stack = g.stack := congrArg PriorityCheckCore.stack h2CoreG
+    unfold triggerNeedingTargets; rw [hstk2, hstk]; rfl
+  have hs2Wt : s2.waitingTriggers = g.waitingTriggers := congrArg PriorityCheckCore.waitingTriggers h2CoreG
+  have hs2Batch : s2.currentTriggerBatch = g.currentTriggerBatch := by
+    unfold currentTriggerBatch waitingTriggersPart; rw [hs2Wt]
+  have hs2Apnap : s2.apnapPlayers = g.apnapPlayers :=
+    apnapPlayers_eq_of_players_active (congrArg PriorityCheckCore.players h2CoreG) (congrArg PriorityCheckCore.activePlayer h2CoreG)
+  have hs2Next : s2.nextTriggerStackingPlayer? = some q := by
+    unfold nextTriggerStackingPlayer?; rw [hs2Batch, hs2Apnap]; exact hnext
+  have hs2Mine : s2.waitingTriggersOf q = g.waitingTriggersOf q := by unfold waitingTriggersOf; rw [hs2Batch]
+  have h3 := stepTrampolineOnceWith_receivePriority_afterSba_autoStack_spec g s2 drain
+    (g0.priorityInstead (g0.priorityInstead p)) q hover hnoLeft hnoWhile heff h2Step.1
+    ((congrArg PriorityCheckCore.pending h2CoreG).trans hpend)
+    ((congrArg PriorityCheckCore.continuations h2CoreG).trans hcont)
+    hs2NoTgt h2Step.2.1 h2Step.2.2.1 h2Tasks hnoStateTrig hs2Next (by dsimp only; rw [hs2Mine]; exact hauto)
+  generalize hs3 : s2.stepTrampolineOnceWith drain = r3 at h3
+  rcases r3 with ⟨s3, b3⟩; dsimp only at h3
+  rcases h3 with ⟨rfl, h3Step, gPut, hgPutEq, _, h3Pend, _, _, _⟩
+  have hs3Over : s3.over = false := by unfold Game.over at hover ⊢; rw [h3Step.1.result]; exact hover
+  have hs3PendNe : s3.pending ≠ .none := by
+    have hp := hprompt { s2.change .popTask with taskInsertBase := some 0 }
+      ((priorityCheckCore_withTaskInsertBase (s2.change .popTask) (some 0)).trans ((change_popTask_preserves_all s2).2.1.trans h2CoreG))
+    rw [← hgPutEq] at hp
+    rw [h3Pend]; exact hp
+  have hs4 : s3.stepTrampolineOnceWith drain = (s3, true) := by
+    unfold stepTrampolineOnceWith
+    have hb : (s3.pending != .none) = true := by
+      cases h : s3.pending with | none => exact absurd h hs3PendNe | _ => rfl
+    simp [hs3Over, hb]
+  have hloop4 : g0.runTrampolineLoopFuelWith drain 4 = (s3, true) := by
+    unfold runTrampolineLoopFuelWith; rw [hs1]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs2]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs3]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs4]; rfl
+  have hloop24 := runTrampolineLoopFuelWith_of_le g0 drain (n := 4) (k := 24) (by omega) s3 hloop4
+  rw [hloop24]
+
+/-- **Real `trampolineDrain` Theorem 6 (Explicit 8-Step Auto-Stack → Priority Grant on Non-Empty Stack)**:
+When the post-declaration state `g` has auto-stacking waiting triggers for `q`
+(`nextTriggerStackingPlayer? = some q`, `allIdentical || mine.all (·.ordered)`) and
+`putTriggerBatch mine` empties `waitingTriggers` without opening a prompt or leaving
+any stack trigger needing targets (e.g., a sole CR 702.154a Enlist reflexive trigger
+or a sole targetless attack trigger), **real `trampolineDrain g 0`** executes the
+full 8-step cycle (`.full` → `.sbaFixpoint` → `.afterSba` `putTriggerBatch` →
+`.stackingTriggers` empty → `.full` on non-empty `stack` → `.sbaFixpoint` →
+`.afterSba` priority grant → stopped) within the 24-step total-fuel prefix and
+preserves `CombatSliceEventPreserved g (trampolineDrain g 0)`. -/
+theorem trampolineDrain_receivePriority_autoStack_priority_combatSliceEventPreserved
+    (g : Game) (p q : PlayerId)
+    (hover : g.over = false)
+    (hpend : g.pending = .none)
+    (hbatch : g.currentBatch = none)
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[.driver (.receivePriority p .full)])
+    (hnoSba : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.queueStateTriggers = st)
+    (hnext : g.nextTriggerStackingPlayer? = some q)
+    (hauto :
+      let mine := g.waitingTriggersOf q
+      let allIdentical :=
+        match mine[0]? with
+        | none => true
+        | some first =>
+          mine.size ≤ 1 ||
+            mine.all (fun w =>
+              w.source.id == first.source.id && w.ability == first.ability &&
+                w.pattern == first.pattern && w.causeId == first.causeId &&
+                w.causeIds == first.causeIds && w.causeController == first.causeController &&
+                w.lastKnownPower == first.lastKnownPower && w.lastKnownToughness == first.lastKnownToughness &&
+                w.delayedTrigger == first.delayedTrigger && w.abilityEffect == first.abilityEffect &&
+                w.isReflexive == first.isReflexive)
+      (allIdentical || mine.all (·.ordered)) = true)
+    (hstacked : ∀ st : Game, priorityCheckCore st = priorityCheckCore g → st.nextObjectId = g.nextObjectId →
+      let st' := st.putTriggerBatch (st.waitingTriggersOf q)
+      st'.waitingTriggers = #[] ∧ st'.pending = .none ∧ st'.triggerNeedingTargets = none) :
+    CombatSliceEventPreserved g (trampolineDrain g 0) := by
+  have hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true :=
+    players_all_not_left_of_not_lost_left hnoLostLeft
+  apply trampolineDrain_postDeclDrain_combatSliceEventPreserved g p hover hpend hbatch hstk hcont
+    hprop hnoLostLeft hnoWhile heff hallObj hstop htasks hnoSba hnoStateTrig
+  intro drain
+  let g0 := ({ g with taskInsertBase := none }).pushStopDepth 0
+  have hg0Sd : g0.taskStopDepths = #[0] := by unfold g0 pushStopDepth activeStopDepth; simp [hstop]
+  have hInv0 : PostDeclDrainInv g.nextObjectId g g0 :=
+    (PostDeclDrainInv.refl hbatch (Nat.le_refl _) (allObjsAboveBoundOnStack_of_allBelow hallObj)
+      (fun se hmem => by rw [hstk] at hmem; cases Array.not_mem_empty se hmem)).withTaskMeta none g0.taskStopDepths
+  have hg0NoTgt : g0.triggerNeedingTargets = none := by unfold triggerNeedingTargets; simp [g0, pushStopDepth, hstk]
+  have h1 := stepTrampolineOnceWith_receivePriority_full_postDecl g g0 drain p hover hprop hnoLeft
+    hnoWhile heff hInv0 hpend hcont hg0Sd rfl htasks
+  generalize hs1 : g0.stepTrampolineOnceWith drain = r1 at h1
+  rcases r1 with ⟨s1, b1⟩; dsimp only at h1
+  rcases h1 with ⟨rfl, h1Step, h1NoTgt⟩
+  rcases h1NoTgt hg0NoTgt with ⟨h1Core, h1Nid, h1Tasks⟩
+  have h1CoreG : priorityCheckCore s1 = priorityCheckCore g := h1Core
+  have h2 := stepTrampolineOnceWith_sbaFixpoint_postDecl g s1 drain (g0.priorityInstead (g0.priorityInstead p))
+    hover hnoLostLeft h1Step.1 ((congrArg PriorityCheckCore.pending h1CoreG).trans hpend)
+    ((congrArg PriorityCheckCore.continuations h1CoreG).trans hcont) h1Step.2.1 h1Step.2.2.1 h1Tasks hnoSba
+  generalize hs2 : s1.stepTrampolineOnceWith drain = r2 at h2
+  rcases r2 with ⟨s2, b2⟩; dsimp only at h2
+  rcases h2 with ⟨rfl, h2Step, h2Core, h2Nid, h2Tasks⟩
+  have h2CoreG : priorityCheckCore s2 = priorityCheckCore g := h2Core.trans h1CoreG
+  have h2NidG : s2.nextObjectId = g.nextObjectId := h2Nid.trans h1Nid
+  have hs2NoTgt : s2.triggerNeedingTargets = none := by
+    have hstk2 : s2.stack = g.stack := congrArg PriorityCheckCore.stack h2CoreG
+    unfold triggerNeedingTargets; rw [hstk2, hstk]; rfl
+  have hs2Wt : s2.waitingTriggers = g.waitingTriggers := congrArg PriorityCheckCore.waitingTriggers h2CoreG
+  have hs2Batch : s2.currentTriggerBatch = g.currentTriggerBatch := by
+    unfold currentTriggerBatch waitingTriggersPart; rw [hs2Wt]
+  have hs2Apnap : s2.apnapPlayers = g.apnapPlayers :=
+    apnapPlayers_eq_of_players_active (congrArg PriorityCheckCore.players h2CoreG) (congrArg PriorityCheckCore.activePlayer h2CoreG)
+  have hs2Next : s2.nextTriggerStackingPlayer? = some q := by
+    unfold nextTriggerStackingPlayer?; rw [hs2Batch, hs2Apnap]; exact hnext
+  have hs2Mine : s2.waitingTriggersOf q = g.waitingTriggersOf q := by unfold waitingTriggersOf; rw [hs2Batch]
+  have h3 := stepTrampolineOnceWith_receivePriority_afterSba_autoStack_spec g s2 drain
+    (g0.priorityInstead (g0.priorityInstead p)) q hover hnoLeft hnoWhile heff h2Step.1
+    ((congrArg PriorityCheckCore.pending h2CoreG).trans hpend)
+    ((congrArg PriorityCheckCore.continuations h2CoreG).trans hcont)
+    hs2NoTgt h2Step.2.1 h2Step.2.2.1 h2Tasks hnoStateTrig hs2Next (by dsimp only; rw [hs2Mine]; exact hauto)
+  generalize hs3 : s2.stepTrampolineOnceWith drain = r3 at h3
+  rcases r3 with ⟨s3, b3⟩; dsimp only at h3
+  rcases h3 with ⟨rfl, h3Step, gPut, hgPutEq, _, h3PendEq, h3WtEq, h3NoTgtEq, h3Tasks⟩
+  have hSc3St := hstacked { s2.change .popTask with taskInsertBase := some 0 }
+    ((priorityCheckCore_withTaskInsertBase (s2.change .popTask) (some 0)).trans ((change_popTask_preserves_all s2).2.1.trans h2CoreG))
+    ((nextObjectId_withTaskInsertBase (s2.change .popTask) (some 0)).trans ((change_popTask_triggerStackInv s2).2.2.1.trans h2NidG))
+  dsimp only at hSc3St
+  rw [← hgPutEq] at hSc3St
+  have h3Wt : s3.waitingTriggers = #[] := h3WtEq.trans hSc3St.1
+  have h3Pend : s3.pending = .none := h3PendEq.trans hSc3St.2.1
+  have h3NoTgt : s3.triggerNeedingTargets = none := h3NoTgtEq.trans hSc3St.2.2
+  have h3Cont : s3.continuations = #[] := by
+    rcases h3Step.2.2.2 with hp | ht | ⟨_, hc, _⟩
+    · exact absurd h3Pend hp
+    · rw [h3Tasks] at ht; cases ht
+    · exact hc
+  -- Step 4: `.stackingTriggers` with empty waitingTriggers → chains `.full`
+  have h4 := stepTrampolineOnceWith_receivePriority_empty_stage_spec g s3 drain _ .stackingTriggers
+    (Or.inr rfl) hover hnoLeft h3Step.1 h3Pend h3Cont h3Wt h3NoTgt h3Step.2.1 h3Step.2.2.1 h3Tasks hnoStateTrig
+  generalize hs4 : s3.stepTrampolineOnceWith drain = r4 at h4
+  rcases r4 with ⟨s4, b4⟩; dsimp only at h4
+  rcases h4 with ⟨rfl, h4Step, h4Core, _, h4Tasks⟩
+  have h4Tasks' : s4.tasks = #[.driver (.receivePriority _ .full)] := h4Tasks
+  have h4NoTgt : s4.triggerNeedingTargets = none := by
+    have hstk4 : s4.stack = s3.stack := congrArg PriorityCheckCore.stack h4Core
+    have hobj4 : s4.objects = s3.objects := congrArg PriorityCheckCore.objects h4Core
+    have hidx4 : objIndexSig s4.stateIndex = objIndexSig s3.stateIndex := congrArg PriorityCheckCore.idxSig h4Core
+    have hfo4 : ∀ oid, s4.findObject? oid = s3.findObject? oid := fun oid => by
+      unfold findObject?
+      rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+        (congrArg Prod.fst hidx4) (congrArg (fun x => x.2.1) hidx4) (congrArg (fun x => x.2.2.1) hidx4)
+        (congrArg Array.size hobj4) (fun k hk => by simp [hobj4]) oid, hobj4]
+    unfold triggerNeedingTargets at h3NoTgt ⊢; simp only [hstk4, hfo4]; exact h3NoTgt
+  -- Step 5: `.full` on non-empty stack with `triggerNeedingTargets = none` → chains `.sbaFixpoint` + `.afterSba`
+  have h5 := stepTrampolineOnceWith_receivePriority_full_postDecl g s4 drain _ hover hprop hnoLeft
+    hnoWhile heff h4Step.1 ((congrArg PriorityCheckCore.pending h4Core).trans h3Pend)
+    ((congrArg PriorityCheckCore.continuations h4Core).trans h3Cont) h4Step.2.1 h4Step.2.2.1 h4Tasks'
+  generalize hs5 : s4.stepTrampolineOnceWith drain = r5 at h5
+  rcases r5 with ⟨s5, b5⟩; dsimp only at h5
+  rcases h5 with ⟨rfl, h5Step, h5NoTgt⟩
+  rcases h5NoTgt h4NoTgt with ⟨h5Core, _, h5Tasks⟩
+  have h5Core3 : priorityCheckCore s5 = priorityCheckCore s3 := h5Core.trans h4Core
+  -- Step 6: `.sbaFixpoint {}` → pops to `.afterSba`
+  have h6 := stepTrampolineOnceWith_sbaFixpoint_postDecl g s5 drain _ hover hnoLostLeft h5Step.1
+    ((congrArg PriorityCheckCore.pending h5Core3).trans h3Pend)
+    ((congrArg PriorityCheckCore.continuations h5Core3).trans h3Cont) h5Step.2.1 h5Step.2.2.1 h5Tasks hnoSba
+  generalize hs6 : s5.stepTrampolineOnceWith drain = r6 at h6
+  rcases r6 with ⟨s6, b6⟩; dsimp only at h6
+  rcases h6 with ⟨rfl, h6Step, h6Core, _, h6Tasks⟩
+  have h6Core3 : priorityCheckCore s6 = priorityCheckCore s3 := h6Core.trans h5Core3
+  have h6NoTgt : s6.triggerNeedingTargets = none := by
+    have hstk6 : s6.stack = s3.stack := congrArg PriorityCheckCore.stack h6Core3
+    have hobj6 : s6.objects = s3.objects := congrArg PriorityCheckCore.objects h6Core3
+    have hidx6 : objIndexSig s6.stateIndex = objIndexSig s3.stateIndex := congrArg PriorityCheckCore.idxSig h6Core3
+    have hfo6 : ∀ oid, s6.findObject? oid = s3.findObject? oid := fun oid => by
+      unfold findObject?
+      rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+        (congrArg Prod.fst hidx6) (congrArg (fun x => x.2.1) hidx6) (congrArg (fun x => x.2.2.1) hidx6)
+        (congrArg Array.size hobj6) (fun k hk => by simp [hobj6]) oid, hobj6]
+    unfold triggerNeedingTargets at h3NoTgt ⊢; simp only [hstk6, hfo6]; exact h3NoTgt
+  -- Step 7: `.afterSba` with empty `waitingTriggers` → grants priority (`tasks = #[]`)
+  have h7 := stepTrampolineOnceWith_receivePriority_empty_stage_spec g s6 drain _ .afterSba
+    (Or.inl rfl) hover hnoLeft h6Step.1
+    ((congrArg PriorityCheckCore.pending h6Core3).trans h3Pend)
+    ((congrArg PriorityCheckCore.continuations h6Core3).trans h3Cont)
+    ((congrArg PriorityCheckCore.waitingTriggers h6Core3).trans h3Wt)
+    h6NoTgt h6Step.2.1 h6Step.2.2.1 h6Tasks hnoStateTrig
+  generalize hs7 : s6.stepTrampolineOnceWith drain = r7 at h7
+  rcases r7 with ⟨s7, b7⟩; dsimp only at h7
+  rcases h7 with ⟨rfl, h7Step, _, _, h7Tasks⟩
+  have h7Tasks' : s7.tasks = #[] := h7Tasks
+  -- Step 8: `tasks = #[]` → stopped (`true`)
+  have h7Over : s7.over = false := by unfold Game.over at hover ⊢; rw [h7Step.1.result]; exact hover
+  have h7Stop : s7.activeStopDepth = 0 := by unfold activeStopDepth; rw [h7Step.2.1]; rfl
+  have hs8 : s7.stepTrampolineOnceWith drain = (s7, true) := by
+    unfold stepTrampolineOnceWith; simp [h7Over, h7Tasks', h7Stop]
+  have hloop8 : g0.runTrampolineLoopFuelWith drain 8 = (s7, true) := by
+    unfold runTrampolineLoopFuelWith; rw [hs1]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs2]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs3]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs4]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs5]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs6]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs7]; dsimp only
+    unfold runTrampolineLoopFuelWith; rw [hs8]; rfl
+  have hloop24 := runTrampolineLoopFuelWith_of_le g0 drain (n := 8) (k := 24) (by omega) s7 hloop8
+  rw [hloop24]
+
+/-! #### Concrete CR 702.154a Enlist / Sole Targetless Non-Modal Trigger 8-Step Real `trampolineDrain` Theorem -/
+
+private def objTrigAbMeta (g : Game) : Array (ObjectId × Option TriggeredAbility × Option Effect) :=
+  g.objects.map fun o => (o.id, o.triggeredAbility, o.abilityEffect)
+
+private theorem setObjectAt_objTrigAbMeta (st : Game) (i : Nat) (o' : GameObject)
+    (hi : i < st.objects.size)
+    (h1 : (st.objects[i]'hi).id = o'.id) (h2 : (st.objects[i]'hi).zone = o'.zone)
+    (hta : (st.objects[i]'hi).triggeredAbility = o'.triggeredAbility)
+    (hae : (st.objects[i]'hi).abilityEffect = o'.abilityEffect) :
+    objTrigAbMeta (st.setObjectAt i o' hi h1 h2) = objTrigAbMeta st := by
+  unfold objTrigAbMeta Game.setObjectAt; dsimp only
+  apply Array.ext
+  · simp
+  · intro k hk1 hk2
+    simp only [Array.getElem_map, Array.getElem_set]
+    split
+    · rename_i heq; subst heq; exact Prod.ext h1.symm (Prod.ext hta.symm hae.symm)
+    · rfl
+
+private theorem applyChange_objTrigAbMeta (g : Game) (c : GameChange) (evIdx? : Option Nat) :
+    objTrigAbMeta (g.applyChange c evIdx?) =
+      objTrigAbMeta (match c with
+        | .rules r => g.applyRulesEvent r evIdx?
+        | .engine e => g.applyEngineChange e evIdx?) := by
+  have hph : ∀ (st : Game) (oid : ObjectId) (pIdx? : Option Nat) (pCtrl? : Option PlayerId),
+      objTrigAbMeta (setPhasedFields st oid pIdx? pCtrl?) = objTrigAbMeta st := by
+    intro st oid pIdx? pCtrl?
+    unfold setPhasedFields
+    split
+    · apply setObjectAt_objTrigAbMeta <;> rfl
+    · rfl
+  have hupd : ∀ (st st1 : Game) (ch : GameChange) (ev? : Option Nat),
+      objTrigAbMeta (updatePhasedOutTracking st st1 ch ev?) = objTrigAbMeta st1 := by
+    intro st st1 ch ev?
+    unfold updatePhasedOutTracking
+    split
+    · split
+      · dsimp only; exact hph ..
+      · rfl
+    · split
+      · rfl
+      · dsimp only
+        split
+        · split
+          · exact hph ..
+          · rw [hph, hph]
+        · rw [hph, hph]
+    · split
+      · rfl
+      · dsimp only; rw [hph, hph]
+    · split
+      · dsimp only
+        split
+        · exact hph ..
+        · rw [hph, hph]
+      · split
+        · exact hph ..
+        · rfl
+    · rfl
+  have hsync : ∀ (st : Game) (ch : GameChange) (preBf : Array (ObjectId × Option PlayerId))
+      (ev? : Option Nat),
+      objTrigAbMeta (syncBattlefieldControlChanges st ch preBf ev?) = objTrigAbMeta st := by
+    intro st ch preBf ev?
+    unfold syncBattlefieldControlChanges
+    extract_lets nonInitMatId?
+    rw [← Array.foldl_toList]
+    have hfold : ∀ (ls : List GameObject) (acc : Game),
+        objTrigAbMeta (ls.foldl (syncBattlefieldControlChangesStep st nonInitMatId? preBf ev?) acc) =
+          objTrigAbMeta acc := by
+      intro ls
+      induction ls with
+      | nil => intro acc; rfl
+      | cons x rest ih =>
+        intro acc
+        simp only [List.foldl_cons]
+        rw [ih]
+        unfold syncBattlefieldControlChangesStep
+        extract_lets res sick' cc' echo' echoIdx'
+        split
+        · split
+          · apply setObjectAt_objTrigAbMeta <;> rfl
+          · rfl
+        · rfl
+    exact hfold _ st
+  unfold applyChange
+  extract_lets capturedExilePerms? mayAffectLayer2 preBf g1 g1' g2
+  have hg1' : objTrigAbMeta g1' = objTrigAbMeta g1 := by
+    dsimp only [g1']
+    cases capturedExilePerms? with
+    | none => rfl
+    | some p =>
+      dsimp only
+      split
+      · apply setObjectAt_objTrigAbMeta <;> rfl
+      · rfl
+  have hg2 : objTrigAbMeta g2 = objTrigAbMeta g1 := (hupd g g1' c evIdx?).trans hg1'
+  split
+  · exact hg2
+  · exact (hsync g2 c preBf evIdx?).trans hg2
+
+private theorem closeBatch_noMatch_wt_and_trigAbMeta (g : Game) (pre : GameSnapshot)
+    (bid : BatchId) (evs : Array GameEvent)
+    (hnoMatch : ∀ st : Game, (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[]) :
+    (g.closeBatch pre bid evs).waitingTriggers = g.waitingTriggers ∧
+    objTrigAbMeta (g.closeBatch pre bid evs) = objTrigAbMeta g := by
+  have hpushLog : ∀ (st : Game) (t : Nat) (msg : String),
+      (pushInBatch bid st (GameEvent.engine t (.logMsg msg))).waitingTriggers = st.waitingTriggers ∧
+      objTrigAbMeta (pushInBatch bid st (GameEvent.engine t (.logMsg msg))) = objTrigAbMeta st := by
+    intro st t msg; unfold pushInBatch; exact ⟨rfl, rfl⟩
+  have hpushDesig : ∀ (st : Game) (t : Nat) (pid : PlayerId) (d : PlayerDesignation) (c : EventCause),
+      (pushInBatch bid st (GameEvent.gainedDesignation t pid d (some c))).waitingTriggers = st.waitingTriggers ∧
+      objTrigAbMeta (pushInBatch bid st (GameEvent.gainedDesignation t pid d (some c))) = objTrigAbMeta st := by
+    intro st t pid d c
+    unfold pushInBatch GameEvent.gainedDesignation GameEvent.withBatch; dsimp only [GameEvent.change]
+    constructor
+    · rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      unfold applyRulesEvent applyPlayerEvent applyPlayerStatusEvent applyPlayerRingMonarchDesignationEvent
+      dsimp only; split <;> rfl
+    · rw [applyChange_objTrigAbMeta]
+      unfold applyRulesEvent applyPlayerEvent applyPlayerStatusEvent applyPlayerRingMonarchDesignationEvent
+      dsimp only; split <;> rfl
+  have hpushRing : ∀ (st : Game) (t : Nat) (snap : EventObject) (c : EventCause),
+      (pushInBatch bid st (GameEvent.designation t snap .ringBearer false c)).waitingTriggers = st.waitingTriggers ∧
+      objTrigAbMeta (pushInBatch bid st (GameEvent.designation t snap .ringBearer false c)) = objTrigAbMeta st := by
+    intro st t snap c
+    unfold pushInBatch GameEvent.designation GameEvent.withBatch; dsimp only [GameEvent.change]
+    constructor
+    · rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      unfold applyRulesEvent applyPermanentEvent applyPermanentDesignationEvent; dsimp only
+      split
+      · split <;> rfl
+      · cases snap.id <;> rfl
+    · rw [applyChange_objTrigAbMeta]
+      unfold applyRulesEvent applyPermanentEvent applyPermanentDesignationEvent; dsimp only
+      split
+      · split <;> rfl
+      · cases snap.id <;> rfl
+  have hpushRem : ∀ (st : Game) (t : Nat) (snap : EventObject) (c : EventCause),
+      (pushInBatch bid st (GameEvent.removedFromCombat t snap c)).waitingTriggers = st.waitingTriggers ∧
+      objTrigAbMeta (pushInBatch bid st (GameEvent.removedFromCombat t snap c)) = objTrigAbMeta st := by
+    intro st t snap c
+    unfold pushInBatch GameEvent.removedFromCombat GameEvent.withBatch; dsimp only [GameEvent.change]
+    constructor
+    · rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      unfold applyRulesEvent applyCombatEvent; dsimp only
+      split <;> rfl
+    · rw [applyChange_objTrigAbMeta]
+      unfold applyRulesEvent applyCombatEvent; dsimp only
+      split
+      · apply setObjectAt_objTrigAbMeta <;> rfl
+      · rfl
+  have hpd : ∀ (acc : Game) (pl : Player),
+      (closeBatchPlayerDesignations bid acc pl).waitingTriggers = acc.waitingTriggers ∧
+      objTrigAbMeta (closeBatchPlayerDesignations bid acc pl) = objTrigAbMeta acc := by
+    intro acc pl
+    have hstep : ∀ (c : Bool) (s : Game) (d : PlayerDesignation) (msg : String),
+        let s' := if c = true then
+          let s1 := pushInBatch bid s (GameEvent.gainedDesignation s.turnNumber pl.id d (some (.gameRule .staticAbility)))
+          pushInBatch bid s1 (GameEvent.engine s1.turnNumber (.logMsg msg))
+        else s
+        s'.waitingTriggers = s.waitingTriggers ∧ objTrigAbMeta s' = objTrigAbMeta s := by
+      intro c s d msg
+      cases c with
+      | false => exact ⟨rfl, rfl⟩
+      | true =>
+        let s1 := pushInBatch bid s (GameEvent.gainedDesignation s.turnNumber pl.id d (some (.gameRule .staticAbility)))
+        have h1 := hpushDesig s s.turnNumber pl.id d (.gameRule .staticAbility)
+        have h2 := hpushLog s1 s1.turnNumber msg
+        exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
+    unfold closeBatchPlayerDesignations
+    dsimp only
+    let g1 := if (!acc.hasEnduringStory pl.id && acc.controlsStoried pl.id && decide (acc.storiedPermanentCount pl.id ≥ 3)) = true then
+      let g := pushInBatch bid acc (GameEvent.gainedDesignation acc.turnNumber pl.id .enduringStory (some (.gameRule .staticAbility)))
+      pushInBatch bid g (GameEvent.engine g.turnNumber (.logMsg s!"{g.playerName pl.id} has an enduring story"))
+    else acc
+    have ha := hstep (!acc.hasEnduringStory pl.id && acc.controlsStoried pl.id && decide (acc.storiedPermanentCount pl.id ≥ 3))
+      acc .enduringStory s!"{(pushInBatch bid acc (GameEvent.gainedDesignation acc.turnNumber pl.id .enduringStory (some (.gameRule .staticAbility)))).playerName pl.id} has an enduring story"
+    have hb := hstep (!g1.hasCitysBlessing pl.id && g1.controlsAscend pl.id && decide (g1.permanentCount pl.id ≥ 10))
+      g1 .citysBlessing s!"{(pushInBatch bid g1 (GameEvent.gainedDesignation g1.turnNumber pl.id .citysBlessing (some (.gameRule .staticAbility)))).playerName pl.id} has the city's blessing"
+    exact ⟨hb.1.trans ha.1, hb.2.trans ha.2⟩
+  have hrb : ∀ (acc : Game) (pl : Player),
+      (closeBatchRingBearer bid acc pl).waitingTriggers = acc.waitingTriggers ∧
+      objTrigAbMeta (closeBatchRingBearer bid acc pl) = objTrigAbMeta acc := by
+    intro acc pl
+    unfold closeBatchRingBearer
+    cases pl.ringBearerId with
+    | none => exact ⟨rfl, rfl⟩
+    | some rid =>
+      dsimp only
+      cases acc.findObject? rid with
+      | none => dsimp only; exact hpushRing acc acc.turnNumber _ (.gameRule .staticAbility)
+      | some o =>
+        dsimp only; split
+        · exact ⟨rfl, rfl⟩
+        · exact hpushRing acc acc.turnNumber _ (.gameRule .staticAbility)
+  have hnc : ∀ (acc : Game) (o : GameObject),
+      (closeBatchNonCreatureCombat pre bid acc o).waitingTriggers = acc.waitingTriggers ∧
+      objTrigAbMeta (closeBatchNonCreatureCombat pre bid acc o) = objTrigAbMeta acc := by
+    intro acc o
+    unfold closeBatchNonCreatureCombat; split
+    · exact hpushRem acc acc.turnNumber (acc.snapshot o) (.gameRule .staticAbility)
+    · exact ⟨rfl, rfl⟩
+  have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+      (∀ acc x, (f acc x).waitingTriggers = acc.waitingTriggers ∧ objTrigAbMeta (f acc x) = objTrigAbMeta acc) →
+      (xs.foldl f init).waitingTriggers = init.waitingTriggers ∧ objTrigAbMeta (xs.foldl f init) = objTrigAbMeta init := by
+    intro α xs init f hf
+    rw [← Array.foldl_toList]
+    induction xs.toList generalizing init with
+    | nil => exact ⟨rfl, rfl⟩
+    | cons x rest ih =>
+      simp only [List.foldl_cons]
+      have h1 := hf init x; have h2 := ih (f init x)
+      exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
+  unfold closeBatch
+  cases hemp : evs.isEmpty with
+  | true => simp
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    let g1 := g.players.foldl (closeBatchPlayerDesignations bid) g
+    let g2 := g1.players.foldl (closeBatchRingBearer bid) g1
+    have h1 := hfold g.players g (closeBatchPlayerDesignations bid) hpd
+    have h2 := hfold g1.players g1 (closeBatchRingBearer bid) hrb
+    have h3 := hfold g2.battlefield g2 (closeBatchNonCreatureCombat pre bid) hnc
+    rw [hnoMatch]
+    simp only [Array.isEmpty_empty, ↓reduceIte]
+    exact ⟨h3.1.trans (h2.1.trans h1.1), h3.2.trans (h2.2.trans h1.2)⟩
+
+private theorem putObject_wt_pend_stk_mem (s : Game) (o : GameObject) :
+    (s.putObject o).waitingTriggers = s.waitingTriggers ∧
+    (s.putObject o).pending = s.pending ∧
+    (s.putObject o).stack = s.stack ∧
+    (∀ o1 ∈ (s.putObject o).objects, o1 ∈ s.objects ∨ o1 = o) := by
+  unfold putObject
+  extract_lets sI hcnt
+  have hsI_wt : sI.waitingTriggers = s.waitingTriggers := by dsimp only [sI]; split <;> rfl
+  have hsI_p : sI.pending = s.pending := by dsimp only [sI]; split <;> rfl
+  have hsI_stk : sI.stack = s.stack := by dsimp only [sI]; split <;> rfl
+  have hsI_obj : sI.objects = s.objects := by dsimp only [sI]; split <;> rfl
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · split <;> exact hsI_wt
+  · split <;> exact hsI_p
+  · split <;> exact hsI_stk
+  · intro o1 hm
+    split at hm
+    · rcases Array.mem_iff_getElem.mp hm with ⟨k, hk, hget⟩
+      simp only [Array.size_set, Array.getElem_set] at hk hget
+      split at hget
+      · exact Or.inr hget.symm
+      · rw [← hsI_obj]; exact Or.inl (hget ▸ Array.getElem_mem hk)
+    · rw [← hsI_obj]; exact Array.mem_push.mp hm
+
+private theorem applySingleRulesEventInBatch_putOnStack_meta (g0 : Game) (bid : BatchId)
+    (t : Nat) (newId : ObjectId) (srcSnap : EventObject) (ctrl : PlayerId)
+    (spec : StackTriggerSpec) (rawCause : EventCause) (b? : Option BatchId)
+    (ab : TriggeredAbility)
+    (hwt0 : g0.waitingTriggers = #[]) (hpend0 : g0.pending = .none) (hstk0 : g0.stack = #[])
+    (hallObj0 : ∀ o ∈ g0.objects, o.id.raw < newId.raw)
+    (hspecAb : spec.triggeredAbility = some ab) (hspecEff : spec.abilityEffect = none) :
+    let ev : GameEvent := .rules t (.triggerQueue (.putOnStack newId srcSnap ctrl spec)) rawCause b?
+    let res := g0.applySingleRulesEventInBatch bid ev
+    res.1.waitingTriggers = #[] ∧ res.1.pending = .none ∧
+    (∀ se ∈ res.1.stack, se.objectId = newId) ∧
+    (∀ o ∈ res.1.objects, o.id = newId → o.triggeredAbility = some ab ∧ o.abilityEffect = none) ∧
+    (match res.2.change with | .rules (.triggerQueue (.putOnStack ..)) => true | _ => false) = true := by
+  dsimp only
+  unfold applySingleRulesEventInBatch; dsimp only [GameEvent.change]
+  generalize hrc : g0.resolveCauseInBatch (g0.currentBatch.map Prod.snd).join rawCause = resCause
+  rcases resCause with ⟨rc1, rc21, rc22⟩
+  dsimp only
+  let ev' : GameEvent := .rules t (.triggerQueue (.putOnStack newId srcSnap ctrl spec)) rc1 (some bid)
+  let st1 : Game := { g0.pushEvent ev' with
+    nextBatchId := max g0.nextBatchId (bid.raw + 1)
+    currentBatch := g0.currentBatch.map (fun (bid, _) => (bid, rc22)) }
+  have hwtA : (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap ctrl spec))) (some g0.events.size)).waitingTriggers = #[] := by
+    rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+    dsimp only [applyRulesEvent, applyTriggerQueueEvent]
+    split
+    · exact hwt0
+    · exact (putObject_wt_pend_stk_mem st1 _).1.trans hwt0
+  have hpendA : (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap ctrl spec))) (some g0.events.size)).pending = .none := by
+    rw [applyChange_rules_pending]
+    dsimp only [applyRulesEvent, applyTriggerQueueEvent]
+    split
+    · exact hpend0
+    · exact (putObject_wt_pend_stk_mem st1 _).2.1.trans hpend0
+  have hstkA : ∀ se ∈ (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap ctrl spec))) (some g0.events.size)).stack, se.objectId = newId := by
+    intro se hmem
+    rw [applyChange_proj_nas (·.stack) (fun _ _ _ _ _ _ _ _ _ => rfl)] at hmem
+    dsimp only [applyRulesEvent, applyTriggerQueueEvent] at hmem
+    split at hmem
+    · change se ∈ g0.stack at hmem; rw [hstk0] at hmem; cases Array.not_mem_empty se hmem
+    · rw [Array.mem_push, (putObject_wt_pend_stk_mem st1 _).2.2.1] at hmem
+      rcases hmem with hOld | rfl
+      · change se ∈ g0.stack at hOld; rw [hstk0] at hOld; cases Array.not_mem_empty se hOld
+      · rfl
+  have hobjA : ∀ o ∈ (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap ctrl spec))) (some g0.events.size)).objects,
+      o.id = newId → o.triggeredAbility = some ab ∧ o.abilityEffect = none := by
+    intro o hmem hid
+    have hmEq : objTrigAbMeta (st1.applyChange (.rules (.triggerQueue (.putOnStack newId srcSnap ctrl spec))) (some g0.events.size)) =
+        objTrigAbMeta (st1.applyRulesEvent (.triggerQueue (.putOnStack newId srcSnap ctrl spec)) (some g0.events.size)) :=
+      applyChange_objTrigAbMeta st1 _ _
+    have hmemM : (o.id, o.triggeredAbility, o.abilityEffect) ∈ objTrigAbMeta (st1.applyRulesEvent (.triggerQueue (.putOnStack newId srcSnap ctrl spec)) (some g0.events.size)) := by
+      rw [← hmEq]; exact Array.mem_map.mpr ⟨o, hmem, rfl⟩
+    rcases Array.mem_map.mp hmemM with ⟨o1, ho1, heq1⟩
+    have hid1 : o1.id = newId := (congrArg Prod.fst heq1).trans hid
+    have hta1 : o1.triggeredAbility = o.triggeredAbility := congrArg (fun x => x.2.1) heq1
+    have hae1 : o1.abilityEffect = o.abilityEffect := congrArg (fun x => x.2.2) heq1
+    rw [← hta1, ← hae1]
+    dsimp only [applyRulesEvent, applyTriggerQueueEvent] at ho1
+    split at ho1
+    · exfalso
+      have hlt : o1.id.raw < newId.raw := hallObj0 o1 ho1
+      have heqRaw : o1.id.raw = newId.raw := congrArg ObjectId.raw hid1
+      omega
+    · rcases (putObject_wt_pend_stk_mem st1 _).2.2.2 o1 ho1 with hOld | rfl
+      · exfalso
+        have hlt : o1.id.raw < newId.raw := hallObj0 o1 hOld
+        have heqRaw : o1.id.raw = newId.raw := congrArg ObjectId.raw hid1
+        omega
+      · exact ⟨hspecAb, hspecEff⟩
+  cases rc21 with
+  | none => exact ⟨hwtA, hpendA, hstkA, hobjA, rfl⟩
+  | some actualId => exact ⟨hwtA, hpendA, hstkA, hobjA, rfl⟩
+
+/-- Concrete outcome of `Game.putTriggerBatch #[wt]` for a sole checked, targetless,
+non-modal `WaitingTrigger` (such as a CR 702.154a Enlist reflexive trigger) when no
+secondary meta-trigger watches `.triggerQueue (.putOnStack ..)`: proves directly from
+`putTriggerBatch` / `putWaitingTrigger` / `putQueuedTrigger` / `putTriggeredAbilityOnStack`
+that `waitingTriggers = #[]`, `pending = .none`, and `triggerNeedingTargets = none`. -/
+theorem putTriggerBatch_soleCheckedTargetlessNonModal (g : Game) (wt : WaitingTrigger)
+    (hwt : g.waitingTriggers = #[wt])
+    (hstk : g.stack = #[])
+    (hpend : g.pending = .none)
+    (hcb : g.currentBatch = none)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hsame : waitingTriggerSame wt wt = true)
+    (hchk : wt.checked = true)
+    (heffNone : wt.abilityEffect = none)
+    (hnoReq : wt.ability.requiresTarget = false)
+    (hnoModal : wt.ability.modalSpec? = none)
+    (hnoSlots : wt.ability.effect.targets.slots = #[])
+    (hnoDiv : wt.ability.dividedDamage? = none)
+    (hnoZero : wt.ability.targetSpec.allowsZero = false)
+    (hpos : wt.ability.targetSpec.totalPositions ≤ 1)
+    (hnoPutOnStackTrig : ∀ (pre : GameSnapshot) (st : Game) (ev : GameEvent),
+      (match ev.change with | .rules (.triggerQueue (.putOnStack ..)) => true | _ => false) = true →
+      (matchTriggers pre st #[ev]).filter (fun w => st.stillInGame w.controller) = #[]) :
+    let gOut := g.putTriggerBatch #[wt]
+    gOut.waitingTriggers = #[] ∧ gOut.pending = .none ∧ gOut.triggerNeedingTargets = none := by
+  have hrm : g.removeWaitingTrigger wt = g.change (.waitingTriggers #[]) := by
+    unfold removeWaitingTrigger
+    have hf : g.waitingTriggers.findIdx? (waitingTriggerSame · wt) = some 0 := by
+      rw [hwt]; unfold Array.findIdx? Array.findIdx?.loop; simp [hsame]
+    split
+    · rename_i h; rw [hf] at h; cases h
+    · rename_i i hi; rw [hf] at hi; cases hi; simp [hwt]
+  let g1 := g.change (.waitingTriggers #[])
+  have hg1Wt : g1.waitingTriggers = #[] := rfl
+  have hg1Stk : g1.stack = #[] := hstk
+  have hg1Pend : g1.pending = .none := hpend
+  have hg1Cb : g1.currentBatch = none := hcb
+  have hg1Obj : g1.objects = g.objects := rfl
+  have hg1Nid : g1.nextObjectId = g.nextObjectId := rfl
+  have hputWt :
+      let g2 := g1.putWaitingTrigger wt wt.pattern
+      g2.waitingTriggers = #[] ∧ g2.pending = .none ∧ g2.triggerNeedingTargets = none := by
+    unfold putWaitingTrigger
+    cases hst : g1.stillInGame wt.controller with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte]
+      exact ⟨hg1Wt, hg1Pend, by unfold triggerNeedingTargets; rw [hg1Stk]; rfl⟩
+    | true =>
+      have hiteT : ∀ {α : Type} (t e : α), (if (true : Bool) = true then t else e) = t := fun _ _ => rfl
+      rw [ite_eq_right (fun h => absurd h (by decide))]
+      dsimp only
+      rw [hchk, hiteT]
+      unfold putQueuedTrigger
+      rw [hst, ite_eq_right (fun h => absurd h (by decide))]
+      dsimp only
+      rw [heffNone, hnoReq]
+      simp only [Option.isSome_none, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+      unfold putTriggeredAbilityOnStack
+      rw [hst, ite_eq_right (fun h => absurd h (by decide))]
+      extract_lets srcIdOpt srcMonX? needsMaterialize abilityEffect _ srcSnap srcTransformCount? newId spec gRec
+      have hneeds : needsMaterialize = false := by dsimp only [needsMaterialize]; rw [hnoSlots]; simp
+      have habEff : abilityEffect = none := by dsimp only [abilityEffect]; rw [hneeds]; rfl
+      have hspecAb : spec.triggeredAbility = some wt.ability := rfl
+      have hspecEff : spec.abilityEffect = none := habEff
+      -- Trace `gRec = g1.record (GameEvent.triggerPutOnStack ...)` with `g1.currentBatch = none`
+      have hgRec : gRec.waitingTriggers = #[] ∧ gRec.pending = .none ∧
+          (∀ se ∈ gRec.stack, se.objectId = newId) ∧
+          (∀ o ∈ gRec.objects, o.id = newId → o.triggeredAbility = some wt.ability ∧ o.abilityEffect = none) := by
+        dsimp only [gRec]
+        unfold record applyEvent GameEvent.triggerPutOnStack
+        rw [hg1Cb]; dsimp only
+        let g0 : Game := { g1 with currentBatch := some (⟨g1.nextBatchId⟩, none) }
+        let ev : GameEvent := .rules g1.turnNumber (.triggerQueue (.putOnStack newId srcSnap wt.controller spec))
+          (wt.eventCause.getD (.gameRule .triggeredAbility)) none
+        have hsingle := applySingleRulesEventInBatch_putOnStack_meta g0 ⟨g1.nextBatchId⟩
+          g1.turnNumber newId srcSnap wt.controller spec (wt.eventCause.getD (.gameRule .triggeredAbility)) none wt.ability
+          hg1Wt hg1Pend hg1Stk (fun o ho => by
+            have ho1 : o ∈ g.objects := by rw [← hg1Obj]; exact ho
+            have hlt := hallObj o ho1
+            change o.id.raw < g1.nextObjectId
+            rw [hg1Nid]; exact hlt) hspecAb hspecEff
+        dsimp only at hsingle
+        generalize hres : g0.applySingleRulesEventInBatch ⟨g1.nextBatchId⟩ ev = res at hsingle ⊢
+        have hcl := closeBatch_noMatch_wt_and_trigAbMeta { res.1 with currentBatch := none } g1 ⟨g1.nextBatchId⟩ #[res.2]
+          (fun st => hnoPutOnStackTrig g1 st res.2 hsingle.2.2.2.2)
+        have hclP := (closeBatch_fullMeta { res.1 with currentBatch := none } g1 ⟨g1.nextBatchId⟩ #[res.2]).2.1
+        have hclS := congrArg Prod.snd (closeBatch_batchMeta { res.1 with currentBatch := none } g1 ⟨g1.nextBatchId⟩ #[res.2])
+        generalize hg3 : { res.1 with currentBatch := none }.closeBatch g1 ⟨g1.nextBatchId⟩ #[res.2] = g3 at hcl hclP hclS ⊢
+        have hstkG3 : g3.stack = res.1.stack := hclS
+        have hmetaG3 : objTrigAbMeta g3 = objTrigAbMeta res.1 := hcl.2
+        have hg3All : g3.waitingTriggers = #[] ∧ g3.pending = .none ∧
+            (∀ se ∈ g3.stack, se.objectId = newId) ∧
+            (∀ o ∈ g3.objects, o.id = newId → o.triggeredAbility = some wt.ability ∧ o.abilityEffect = none) := by
+          refine ⟨hcl.1.trans hsingle.1, hclP.trans hsingle.2.1, fun se hmem => hsingle.2.2.1 se (by rw [← hstkG3]; exact hmem), fun o hmem hid => ?_⟩
+          have hm : (o.id, o.triggeredAbility, o.abilityEffect) ∈ objTrigAbMeta res.1 := by
+            rw [← hmetaG3]; exact Array.mem_map.mpr ⟨o, hmem, rfl⟩
+          rcases Array.mem_map.mp hm with ⟨o1, ho1, heq1⟩
+          have h1 := hsingle.2.2.2.1 o1 ho1 ((congrArg Prod.fst heq1).trans hid)
+          exact ⟨(congrArg (fun x => x.2.1) heq1).symm.trans h1.1, (congrArg (fun x => x.2.2) heq1).symm.trans h1.2⟩
+        by_cases hsup : g3.suppressInteractiveReplay = true
+        · simp only [hsup, ↓reduceIte]; exact hg3All
+        · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+          have hfl := flushPendingPfeCheck_priorityCheckCore g3 g3.hasPendingPfeWork
+          have hstkFl : (g3.flushPendingPfeCheck g3.hasPendingPfeWork).stack = g3.stack := congrArg PriorityCheckCore.stack hfl.1
+          have hobjFl : (g3.flushPendingPfeCheck g3.hasPendingPfeWork).objects = g3.objects := congrArg PriorityCheckCore.objects hfl.1
+          exact ⟨(congrArg PriorityCheckCore.waitingTriggers hfl.1).trans hg3All.1,
+            (congrArg PriorityCheckCore.pending hfl.1).trans hg3All.2.1,
+            fun se hmem => hg3All.2.2.1 se (by rw [← hstkFl]; exact hmem),
+            fun o hmem hid => hg3All.2.2.2 o (by rw [← hobjFl]; exact hmem) hid⟩
+      have hnoTgtOf : ∀ (s : Game), (∀ se ∈ s.stack, se.objectId = newId) →
+          (∀ o ∈ s.objects, o.id = newId → o.triggeredAbility = some wt.ability ∧ o.abilityEffect = none) →
+          s.triggerNeedingTargets = none := by
+        intro s hstkS hobjS
+        unfold triggerNeedingTargets
+        rw [Array.find?_eq_none]
+        intro se hmem
+        have hseId : se.objectId = newId := hstkS se hmem
+        cases hf : s.findObject? se.objectId with
+        | none => simp
+        | some o =>
+          dsimp only
+          have hoId : o.id = newId := (findObject?_get_id s se.objectId o hf).trans hseId
+          have hoProps := hobjS o (findObject?_mem_objects hf) hoId
+          rw [hoProps.1, hoProps.2]
+          dsimp only
+          have hnotModal : wt.ability.isModal = false := by
+            unfold TriggeredAbility.isModal TriggeredAbility.modeEffects; rw [hnoModal]; rfl
+          simp only [hnotModal, Bool.false_eq_true, ↓reduceIte]
+          unfold triggerStillNeedsTargets
+          rw [hnoDiv]; dsimp only
+          have hnotPos : ¬(wt.ability.targetSpec.totalPositions > 1) := Nat.not_lt.mpr hpos
+          simp [hnoZero, hnotPos, hnoReq]
+      cases hf : gRec.findObject? newId with
+      | none =>
+        have hnt := hnoTgtOf gRec hgRec.2.2.1 hgRec.2.2.2
+        rw [promptTriggerTargetsIfNeeded_of_triggerNeedingTargets_none gRec hnt]
+        exact ⟨hgRec.1, hgRec.2.1, hnt⟩
+      | some obj =>
+        have hobjId : obj.id = newId := findObject?_get_id gRec newId obj hf
+        have hobjProps := hgRec.2.2.2 obj (findObject?_mem_objects hf) hobjId
+        dsimp only
+        have hmod : (obj.abilityEffect.bind (·.modalSpec?)).orElse (fun _ => if (none : Option Effect).isSome then none else wt.ability.modalSpec?) = none := by
+          rw [hobjProps.2]; dsimp only [Option.bind_none, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Option.orElse_none]
+          exact hnoModal
+        rw [hmod]
+        dsimp only
+        have hnt : ∀ msg : String, (gRec.logMsg msg).triggerNeedingTargets = none := fun msg =>
+          hnoTgtOf (gRec.logMsg msg) hgRec.2.2.1 hgRec.2.2.2
+        rw [promptTriggerTargetsIfNeeded_of_triggerNeedingTargets_none _ (hnt _)]
+        exact ⟨hgRec.1, hgRec.2.1, hnt _⟩
+  have hbatchEq : g.putTriggerBatch #[wt] = g1.putWaitingTrigger wt wt.pattern := by
+    unfold putTriggerBatch
+    have hne : (#[wt] : Array WaitingTrigger).isEmpty = false := rfl
+    rw [hne, ite_eq_right (fun h => absurd h Bool.false_ne_true)]
+    dsimp only [Id.run, Bind.bind, Pure.pure, Id.instMonad]
+    have hr : List.range' [:#[wt].size].start [:#[wt].size].size [:#[wt].size].step = [0] := by
+      simp [Std.Legacy.Range.size]
+    have hget0 : (#[wt] : Array WaitingTrigger)[0]? = some wt := rfl
+    have hpBne : (((g.change (.waitingTriggers #[])).putWaitingTrigger wt wt.pattern).pending != .none) = false := by
+      change ((g1.putWaitingTrigger wt wt.pattern).pending != .none) = false
+      rw [hputWt.2.1]; rfl
+    simp only [Std.Legacy.Range.forIn_eq_forIn_range', hr, List.forIn_cons, hget0, hrm, hpBne,
+      Bool.false_eq_true, ↓reduceIte, Bind.bind, Pure.pure, List.forIn_nil]
+    exact promptTriggerTargetsIfNeeded_of_triggerNeedingTargets_none _ hputWt.2.2
+  dsimp only
+  rw [hbatchEq]
+  exact hputWt
+
+/-- **Real `trampolineDrain` Theorem 7 (Concrete 8-Step Sole Checked Targetless Non-Modal Trigger — Including CR 702.154a Enlist Reflexive Triggers)**:
+Eliminates EVERY `putTriggerBatch`-outcome assumption for a sole checked, targetless,
+non-modal waiting trigger (such as the CR 702.154a Enlist reflexive trigger queued by
+`applyDeclaredEnlistPairs`): proves directly from `putTriggerBatch`,
+`putWaitingTrigger`, `putQueuedTrigger`, `putTriggeredAbilityOnStack`, and real
+`trampolineDrain g 0` (all 8 steps to priority grant!) that
+`CombatSliceEventPreserved g (trampolineDrain g 0)`. -/
+theorem trampolineDrain_soleCheckedTargetlessNonModal_combatSliceEventPreserved
+    (g : Game) (p : PlayerId) (wt : WaitingTrigger)
+    (hover : g.over = false)
+    (hpend : g.pending = .none)
+    (hbatch : g.currentBatch = none)
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[.driver (.receivePriority p .full)])
+    (hwt : g.waitingTriggers = #[wt])
+    (hnext : g.nextTriggerStackingPlayer? = some wt.controller)
+    (hsame : waitingTriggerSame wt wt = true)
+    (hchk : wt.checked = true)
+    (heffNone : wt.abilityEffect = none)
+    (hnoReq : wt.ability.requiresTarget = false)
+    (hnoModal : wt.ability.modalSpec? = none)
+    (hnoSlots : wt.ability.effect.targets.slots = #[])
+    (hnoDiv : wt.ability.dividedDamage? = none)
+    (hnoZero : wt.ability.targetSpec.allowsZero = false)
+    (hpos : wt.ability.targetSpec.totalPositions ≤ 1)
+    (hnoPutOnStackTrig : ∀ (pre : GameSnapshot) (st : Game) (ev : GameEvent),
+      (match ev.change with | .rules (.triggerQueue (.putOnStack ..)) => true | _ => false) = true →
+      (matchTriggers pre st #[ev]).filter (fun w => st.stillInGame w.controller) = #[])
+    (hnoSba : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.queueStateTriggers = st) :
+    CombatSliceEventPreserved g (trampolineDrain g 0) := by
+  have hmineOf : ∀ (s : Game), s.waitingTriggers = #[wt] → s.waitingTriggersOf wt.controller = #[wt] := by
+    intro s hs
+    unfold waitingTriggersOf currentTriggerBatch waitingTriggersPart
+    rw [hs]
+    have hbeq : (wt.controller == wt.controller) = true := by
+      cases wt.controller with | mk idx => change (idx == idx) = true; simp
+    cases wt.ordered <;> cases ha : wt.pattern.isAnotherAbilityTriggering <;> simp [ha, hbeq]
+  have hmine : g.waitingTriggersOf wt.controller = #[wt] := hmineOf g hwt
+  apply trampolineDrain_receivePriority_autoStack_priority_combatSliceEventPreserved g p wt.controller
+    hover hpend hbatch hstk hcont hprop hnoLostLeft hnoWhile heff hallObj hstop htasks hnoSba hnoStateTrig
+    hnext
+  · dsimp only; rw [hmine]; simp
+  · intro st hstCore hstNid
+    have hstWt : st.waitingTriggers = #[wt] := (congrArg PriorityCheckCore.waitingTriggers hstCore).trans hwt
+    have hstMine : st.waitingTriggersOf wt.controller = #[wt] := hmineOf st hstWt
+    rw [hstMine]
+    exact putTriggerBatch_soleCheckedTargetlessNonModal st wt hstWt
+      ((congrArg PriorityCheckCore.stack hstCore).trans hstk)
+      ((congrArg PriorityCheckCore.pending hstCore).trans hpend)
+      ((congrArg PriorityCheckCore.currentBatch hstCore).trans hbatch)
+      (by
+        have hobjSt : st.objects = g.objects := congrArg PriorityCheckCore.objects hstCore
+        unfold AllObjectIdsBelow; rw [hobjSt, hstNid]; exact hallObj)
+      hsame hchk heffNone hnoReq hnoModal hnoSlots hnoDiv hnoZero hpos hnoPutOnStackTrig
+
+/-- Concrete specialization of `trampolineDrain_soleCheckedTargetlessNonModal_combatSliceEventPreserved`
+to the exact CR 702.154a Enlist reflexive trigger built by `applyDeclaredEnlistPairs`. -/
+theorem trampolineDrain_enlistReflexive_sole_combatSliceEventPreserved
+    (g : Game) (p : PlayerId) (wt : WaitingTrigger)
+    (hover : g.over = false)
+    (hpend : g.pending = .none)
+    (hbatch : g.currentBatch = none)
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[.driver (.receivePriority p .full)])
+    (hwt : g.waitingTriggers = #[wt])
+    (hnext : g.nextTriggerStackingPlayer? = some wt.controller)
+    (hsame : waitingTriggerSame wt wt = true)
+    (hchk : wt.checked = true)
+    (heffNone : wt.abilityEffect = none)
+    (henlistAb : wt.ability = TriggeredAbility.mkTrigger (.attacks (.sameAs .this) .any false)
+      { body := .installEffect (.applyContinuous .untilEndOfTurn .this
+          (.modifyPT (.objectStat .power .triggerSubject) (.const 0))) })
+    (hnoPutOnStackTrig : ∀ (pre : GameSnapshot) (st : Game) (ev : GameEvent),
+      (match ev.change with | .rules (.triggerQueue (.putOnStack ..)) => true | _ => false) = true →
+      (matchTriggers pre st #[ev]).filter (fun w => st.stillInGame w.controller) = #[])
+    (hnoSba : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.queueStateTriggers = st) :
+    CombatSliceEventPreserved g (trampolineDrain g 0) :=
+  trampolineDrain_soleCheckedTargetlessNonModal_combatSliceEventPreserved g p wt
+    hover hpend hbatch hstk hcont hprop hnoLostLeft hnoWhile heff hallObj hstop htasks hwt hnext
+    hsame hchk heffNone
+    (by rw [henlistAb]; rfl) (by rw [henlistAb]; rfl) (by rw [henlistAb]; rfl)
+    (by rw [henlistAb]; rfl) (by rw [henlistAb]; rfl) (by rw [henlistAb]; decide)
+    hnoPutOnStackTrig hnoSba hnoStateTrig
+
+/-- Clean real-`trampolineDrain` exit characterization for post-declaration states
+(zero escape hatches): covers stopped/prompt-open drains, 4-step empty priority
+grants, 4-step `Pending.chooseTriggerToStack` pauses, 4-step auto-stack → prompt
+pauses, 8-step auto-stack → priority grants (including concrete CR 702.154a Enlist
+reflexive triggers), and general bounded multi-round CR 603.3b–d auto-stacking
+trigger drains within the 24-step total-fuel prefix. -/
 def CleanPostDeclarationDrainState (g : Game) : Prop :=
   g.over = false ∧
   ((g.pending ≠ .none ∨ g.tasks.size ≤ g.activeStopDepth ∨ g.tasks.back?.any TaskFrame.isProposalScope = true) ∧
@@ -8405,23 +14117,38 @@ def CleanPostDeclarationDrainState (g : Game) : Prop :=
                    w.lastKnownPower == first.lastKnownPower && w.lastKnownToughness == first.lastKnownToughness &&
                    w.delayedTrigger == first.delayedTrigger && w.abilityEffect == first.abilityEffect &&
                    w.isReflexive == first.isReflexive)
-         (allIdentical || mine.all (·.ordered)) = false)))
+         (allIdentical || mine.all (·.ordered)) = false)) ∨
+   (∃ p : PlayerId,
+     g.pending = .none ∧ g.currentBatch = none ∧
+     g.stack = #[] ∧ g.continuations = #[] ∧ g.proposedSpell = none ∧
+     g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+     g.NoWhileControlledByEffects ∧
+     g.ActiveEffectIdsBelow g.nextObjectId ∧
+     g.AllObjectIdsBelow g.nextObjectId ∧
+     g.taskStopDepths = #[] ∧
+     g.tasks = #[.driver (.receivePriority p .full)] ∧
+     (∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.runSingleSbaPass = (st, false)) ∧
+     (∀ st : Game, PostDeclDrainInv g.nextObjectId g st → st.queueStateTriggers = st) ∧
+     (∀ drain : TrampolineDrain,
+       (({ g with taskInsertBase := none }).pushStopDepth 0 |>.runTrampolineLoopFuelWith drain 24).2 = true)))
 
-theorem trampolineDrain_cleanPostDeclaration_combatSlicePreserved (g : Game)
+theorem trampolineDrain_cleanPostDeclaration_combatSliceEventPreserved (g : Game)
     (hclean : CleanPostDeclarationDrainState g) :
-    CombatSlicePreserved g (trampolineDrain g 0) := by
-  rcases hclean with ⟨hover, hstopped | ⟨p, hal, hpend, hrand, hbatch, hstk, hcont, hprop, hnoLost, hstop, htasks, hnoSba, hnoSt, hwt⟩⟩
+    CombatSliceEventPreserved g (trampolineDrain g 0) := by
+  rcases hclean with ⟨hover, hstopped | ⟨p, hal, hpend, hrand, hbatch, hstk, hcont, hprop, hnoLost, hstop, htasks, hnoSba, hnoSt, hwt⟩ | ⟨p, hpend, hbatch, hstk, hcont, hprop, hnoLL, hnoW, heff, hallObj, hstop, htasks, hnoSba, hnoSt, hterm⟩⟩
   · rcases hstopped with ⟨hs, hno⟩
-    apply trampolineDrain_stopped_combatSlicePreserved g 0 hover _ hno
+    apply (trampolineDrain_stopped_combatSlicePreserved g 0 hover _ hno).toEventPreserved
     rcases hs with h1 | h2 | h3
     · exact Or.inl h1
     · exact Or.inr (Or.inl (by omega))
     · exact Or.inr (Or.inr h3)
   · rcases hwt with hemp | ⟨q, hnext, hchoose⟩
-    · exact trampolineDrain_receivePriority_clean_combatSlicePreserved g p hal hover hpend hrand
-        hbatch hstk hcont hemp hprop hnoLost hstop htasks hnoSba hnoSt
-    · exact trampolineDrain_receivePriority_chooseTriggerToStack_combatSlicePreserved g p q hal hover
-        hpend hrand hbatch hstk hcont hprop hnoLost hstop htasks hnoSba hnoSt hnext hchoose
+    · exact (trampolineDrain_receivePriority_clean_combatSlicePreserved g p hal hover hpend hrand
+        hbatch hstk hcont hemp hprop hnoLost hstop htasks hnoSba hnoSt).toEventPreserved
+    · exact (trampolineDrain_receivePriority_chooseTriggerToStack_combatSlicePreserved g p q hal hover
+        hpend hrand hbatch hstk hcont hprop hnoLost hstop htasks hnoSba hnoSt hnext hchoose).toEventPreserved
+  · exact trampolineDrain_postDeclDrain_combatSliceEventPreserved g p hover hpend hbatch hstk hcont
+      hprop hnoLL hnoW heff hallObj hstop htasks hnoSba hnoSt hterm
 
 /-- **Real End-to-End CR 508.8 Empty-Declaration Skip Theorem (`Game.declareAttackers`
 with Real `trampolineDrain`)**:
@@ -8724,18 +14451,2107 @@ theorem declareAttackers_empty_ok_advanceStep_skips
       exact stepTurnMachineWith_advanceStep_declareAttackers_skip_emptyMana gOut stepDrain hover
         (hTotal.step_eq.trans hstep) (hTotal.preserves_hadAttackersThisCombat_false hnoAtk) hmana
 
+/-! #### Declaration-Derived Pre-Drain State (`commitDeclaredAttackersWith` → Real `trampolineDrain` → `.advanceStep`) -/
+
+private structure DeclMetaEq (g1 g2 : Game) : Prop where
+  core : coreGameMeta g2 = coreGameMeta g1
+  pend : g2.pending = g1.pending
+  obj : objIdZoneMeta g2 = objIdZoneMeta g1
+  stk : g2.stack = g1.stack
+  teammates : g2.players.map (·.teammate) = g1.players.map (·.teammate)
+
+private theorem DeclMetaEq.refl (g : Game) : DeclMetaEq g g where
+  core := rfl
+  pend := rfl
+  obj := rfl
+  stk := rfl
+  teammates := rfl
+
+private theorem DeclMetaEq.trans {g1 g2 g3 : Game}
+    (h12 : DeclMetaEq g1 g2) (h23 : DeclMetaEq g2 g3) : DeclMetaEq g1 g3 where
+  core := h23.core.trans h12.core
+  pend := h23.pend.trans h12.pend
+  obj := h23.obj.trans h12.obj
+  stk := h23.stk.trans h12.stk
+  teammates := h23.teammates.trans h12.teammates
+
+private theorem allObjectIdsBelow_of_objIdZoneMeta {g1 g2 : Game}
+    (hobj : objIdZoneMeta g2 = objIdZoneMeta g1)
+    (h1 : g1.AllObjectIdsBelow g1.nextObjectId) :
+    g2.AllObjectIdsBelow g2.nextObjectId := by
+  have hmap : g2.objects.map (fun o => (o.id, o.zone)) = g1.objects.map (fun o => (o.id, o.zone)) :=
+    congrArg Prod.fst hobj
+  have hnid : g2.nextObjectId = g1.nextObjectId := congrArg Prod.snd hobj
+  rw [hnid]
+  intro o ho
+  have hm : (o.id, o.zone) ∈ g1.objects.map (fun o => (o.id, o.zone)) := by
+    rw [← hmap]; exact Array.mem_map.mpr ⟨o, ho, rfl⟩
+  rcases Array.mem_map.mp hm with ⟨o1, ho1, heq⟩
+  have hid : o1.id = o.id := congrArg Prod.fst heq
+  rw [← hid]
+  exact h1 o1 ho1
+
+private theorem players_all_not_lost_left_eq_of_sig {g1 g2 : Game}
+    (hsig : g2.players.map playerSeatSig = g1.players.map playerSeatSig) :
+    g2.players.all (fun pl => !pl.lost && !pl.leftTheGame) =
+      g1.players.all (fun pl => !pl.lost && !pl.leftTheGame) := by
+  have hsz : g2.players.size = g1.players.size := by have h := congrArg Array.size hsig; simp at h; exact h
+  apply Bool.eq_iff_iff.mpr
+  simp only [Array.all_eq_true]
+  constructor
+  · intro hall i hi1
+    have hi : i < g2.players.size := by omega
+    have hget := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem hi1,
+      Option.map_some, Option.some.injEq] at hget
+    have hlEq : (g2.players[i]'hi).lost = (g1.players[i]'hi1).lost := congrArg (fun x => x.2.1) hget
+    have hltEq : (g2.players[i]'hi).leftTheGame = (g1.players[i]'hi1).leftTheGame := congrArg (fun x => x.2.2) hget
+    rw [← hlEq, ← hltEq]; exact hall i hi
+  · intro hall i hi
+    have hi1 : i < g1.players.size := by omega
+    have hget := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem hi1,
+      Option.map_some, Option.some.injEq] at hget
+    have hlEq : (g2.players[i]'hi).lost = (g1.players[i]'hi1).lost := congrArg (fun x => x.2.1) hget
+    have hltEq : (g2.players[i]'hi).leftTheGame = (g1.players[i]'hi1).leftTheGame := congrArg (fun x => x.2.2) hget
+    rw [hlEq, hltEq]; exact hall i hi1
+
+private theorem apnapPlayers_eq_of_seat_teammate_active {g1 g2 : Game}
+    (hsig : g1.players.map playerSeatSig = g2.players.map playerSeatSig)
+    (htm : g1.players.map (·.teammate) = g2.players.map (·.teammate))
+    (hap : g1.activePlayer = g2.activePlayer) :
+    g1.apnapPlayers = g2.apnapPlayers := by
+  have hsz : g1.players.size = g2.players.size := by have h := congrArg Array.size hsig; simp at h; exact h
+  have hsigAt : ∀ (i : Nat) (h1 : i < g1.players.size),
+      playerSeatSig (g1.players[i]'h1) = playerSeatSig (g2.players[i]'(hsz ▸ h1)) := by
+    intro i h1
+    have h2 : i < g2.players.size := hsz ▸ h1
+    have hg := congrArg (fun a => a[i]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem h1, Array.getElem?_eq_getElem h2,
+      Option.map_some, Option.some.injEq] at hg
+    exact hg
+  have htmAt : ∀ (i : Nat) (h1 : i < g1.players.size),
+      (g1.players[i]'h1).teammate = (g2.players[i]'(hsz ▸ h1)).teammate := by
+    intro i h1
+    have h2 : i < g2.players.size := hsz ▸ h1
+    have hg := congrArg (fun a => a[i]?) htm
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem h1, Array.getElem?_eq_getElem h2,
+      Option.map_some, Option.some.injEq] at hg
+    exact hg
+  have hteam : ∀ q, g1.teamMembers q = g2.teamMembers q := fun q =>
+    TriggerCombatShared.teamMembers_eq_of_same_teammates g1 g2 q hsz
+      (fun i h1 => congrArg Prod.fst (hsigAt i h1)) htmAt
+  have hadd : ∀ members seen out, apnapAddTeam g1 members seen out = apnapAddTeam g2 members seen out := by
+    intro members seen out
+    unfold apnapAddTeam
+    rw [← Array.foldl_toList, ← Array.foldl_toList]
+    induction members.toList generalizing seen out with
+    | nil => rfl
+    | cons m rest ih =>
+      simp only [List.foldl_cons]
+      by_cases hc : seen.contains m = true
+      · simp only [hc, ↓reduceIte]; exact ih seen out
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+        by_cases hm1 : m.idx < g1.players.size
+        · have hm2 : m.idx < g2.players.size := hsz ▸ hm1
+          simp only [hm1, hm2, ↓reduceDIte, Game.playerOf]
+          have hl1 : (g1.players[m.idx]'hm1).lost = (g2.players[m.idx]'hm2).lost :=
+            congrArg (fun x => x.2.1) (hsigAt m.idx hm1)
+          have hlt1 : (g1.players[m.idx]'hm1).leftTheGame = (g2.players[m.idx]'hm2).leftTheGame :=
+            congrArg (fun x => x.2.2) (hsigAt m.idx hm1)
+          have hb : (!(g1.players[m.idx]'hm1).lost && !(g1.players[m.idx]'hm1).leftTheGame) =
+              (!(g2.players[m.idx]'hm2).lost && !(g2.players[m.idx]'hm2).leftTheGame) := by
+            rw [hl1, hlt1]
+          simp only [hb]; exact ih _ _
+        · have hm2 : ¬(m.idx < g2.players.size) := fun h => hm1 (hsz.symm ▸ h)
+          simp only [hm1, hm2, ↓reduceDIte]; exact ih _ _
+  have hloop : ∀ (n start offset : Nat) (h1 : 0 < g1.players.size) (h2 : 0 < g2.players.size)
+      (seen out : Array PlayerId), g1.players.size - offset ≤ n →
+      apnapPlayersLoop g1 start h1 offset seen out = apnapPlayersLoop g2 start h2 offset seen out := by
+    intro n
+    induction n with
+    | zero =>
+      intro start offset h1 h2 seen out hle
+      have hge1 : ¬(offset < g1.players.size) := by omega
+      have hge2 : ¬(offset < g2.players.size) := by omega
+      unfold apnapPlayersLoop; simp [hge1, hge2]
+    | succ n ih =>
+      intro start offset h1 h2 seen out hle
+      unfold apnapPlayersLoop
+      by_cases hlt1 : offset < g1.players.size
+      · have hlt2 : offset < g2.players.size := hsz ▸ hlt1
+        simp only [hlt2, ↓reduceIte, hsz, hteam, hadd]
+        exact ih start (offset + 1) h1 h2 _ _ (by omega)
+      · have hlt2 : ¬(offset < g2.players.size) := fun h => hlt1 (hsz.symm ▸ h)
+        simp [hlt1, hlt2]
+  unfold apnapPlayers
+  by_cases hpos1 : 0 < g1.players.size
+  · have hpos2 : 0 < g2.players.size := hsz ▸ hpos1
+    simp only [hpos2, ↓reduceDIte, hap, hteam, hsz]
+    exact hloop g1.players.size _ 0 hpos1 hpos2 #[] #[] (by omega)
+  · have hpos2 : ¬(0 < g2.players.size) := fun h => hpos1 (hsz.symm ▸ h)
+    simp [hpos1, hpos2]
+
+private theorem nextTriggerStackingPlayer?_singleton (g : Game) (wt : WaitingTrigger)
+    (hwt : g.waitingTriggers = #[wt]) (hmem : wt.controller ∈ g.apnapPlayers) :
+    g.nextTriggerStackingPlayer? = some wt.controller := by
+  have hbatch : g.currentTriggerBatch = #[wt] := by
+    unfold currentTriggerBatch waitingTriggersPart
+    rw [hwt]
+    cases wt.ordered <;> cases ha : wt.pattern.isAnotherAbilityTriggering <;> simp [ha]
+  have hbeqSelf : (wt.controller == wt.controller) = true := by
+    cases wt.controller with | mk idx => change (idx == idx) = true; simp
+  have hbeqEq : ∀ p : PlayerId, (wt.controller == p) = true → p = wt.controller := by
+    intro p hp
+    cases h1 : wt.controller with | mk i =>
+    cases p with | mk j =>
+    rw [h1] at hp
+    change (i == j) = true at hp
+    have : i = j := beq_iff_eq.mp hp
+    subst this; rfl
+  unfold nextTriggerStackingPlayer?
+  rw [hbatch]
+  cases hf : g.apnapPlayers.find? (fun p => #[wt].any (·.controller == p)) with
+  | none =>
+    exfalso
+    have hnone := Array.find?_eq_none.mp hf wt.controller hmem
+    simp [hbeqSelf] at hnone
+  | some q =>
+    have hq := Array.find?_some hf
+    simp only [Array.any_eq_true] at hq
+    rcases hq with ⟨i, hi, heq⟩
+    have hi0 : i = 0 := by simp at hi; omega
+    subst hi0
+    exact congrArg some (hbeqEq q heq)
+
+/-- The exact CR 702.154a Enlist reflexive triggered ability built by
+`applyDeclaredEnlistPairs` when a creature is tapped to enlist an attacker. -/
+def enlistReflexiveAbility : TriggeredAbility :=
+  TriggeredAbility.mkTrigger (.attacks (.sameAs .this) .any false)
+    { body := .installEffect (.applyContinuous .untilEndOfTurn .this
+        (.modifyPT (.objectStat .power .triggerSubject) (.const 0))) }
+
+private theorem waitingTriggerSame_enlist_refl (wt : WaitingTrigger)
+    (hab : wt.ability = enlistReflexiveAbility)
+    (hpat : wt.pattern = enlistReflexiveAbility.pattern)
+    (hcids : wt.causeIds = #[])
+    (hcatt : wt.causeAttachmentId? = none)
+    (hcpls : wt.causePlayers = #[])
+    (hdt : wt.delayedTrigger = none)
+    (hdse : wt.delayedStepEnv = #[])
+    (hlki : wt.triggerLkiObjects = #[])
+    (heff : wt.abilityEffect = none)
+    (hrefl : wt.isReflexive = false)
+    (hstc : wt.sourceTransformCount? = none)
+    (habRefl : (enlistReflexiveAbility == enlistReflexiveAbility) = true)
+    (hpatRefl : (enlistReflexiveAbility.pattern == enlistReflexiveAbility.pattern) = true) :
+    waitingTriggerSame wt wt = true := by
+  have hpRefl : ∀ a : PlayerId, (a == a) = true := fun ⟨i⟩ => by change (i == i) = true; simp
+  have hoRefl : ∀ a : ObjectId, (a == a) = true := fun ⟨i⟩ => by change (i == i) = true; simp
+  have hopRefl : ∀ a : Option PlayerId, (a == a) = true := fun a => by
+    cases a with | none => rfl | some x => change (x == x) = true; exact hpRefl x
+  have hooRefl : ∀ a : Option ObjectId, (a == a) = true := fun a => by
+    cases a with | none => rfl | some x => change (x == x) = true; exact hoRefl x
+  have hcidsRefl : ((#[] : Array ObjectId) == #[]) = true := rfl
+  have hcplsRefl : ((#[] : Array PlayerId) == #[]) = true := rfl
+  have hdtRefl : ((none : Option (DelayedTriggerKind × EventCause)) == none) = true := rfl
+  have hdseRefl : ((#[] : Array (VarId × StepOutcome)) == #[]) = true := rfl
+  have hlkiRefl : ((#[] : Array (ObjectId × EventObject)) == #[]) = true := rfl
+  have heffRefl : ((none : Option Effect) == none) = true := rfl
+  have hreflRefl : (false == false) = true := rfl
+  have hstcRefl : ((none : Option Nat) == none) = true := rfl
+  unfold waitingTriggerSame
+  rw [hab, hpat, hcids, hcatt, hcpls, hdt, hdse, hlki, heff, hrefl, hstc]
+  simp only [hpRefl, hoRefl, hopRefl, hooRefl, habRefl, hpatRefl,
+    hcidsRefl, hcplsRefl, hdtRefl, hdseRefl, hlkiRefl, heffRefl, hreflRefl, hstcRefl,
+    Bool.and_self]
+
+private theorem closeBatch_teammates (g : Game) (pre : GameSnapshot)
+    (bid : BatchId) (evs : Array GameEvent) :
+    (g.closeBatch pre bid evs).players.map (·.teammate) = g.players.map (·.teammate) := by
+  have hlog : ∀ (s : Game) (msg : String),
+      (pushInBatch bid s (GameEvent.engine s.turnNumber (.logMsg msg))).players.map (·.teammate) =
+        s.players.map (·.teammate) := by
+    intro s msg
+    unfold pushInBatch; dsimp only [GameEvent.change]
+    rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+    rfl
+  have hpd : ∀ (acc : Game) (pl : Player),
+      (closeBatchPlayerDesignations bid acc pl).players.map (·.teammate) = acc.players.map (·.teammate) := by
+    intro acc pl
+    have hdesig : ∀ (s : Game) (d : PlayerDesignation),
+        (pushInBatch bid s (GameEvent.gainedDesignation s.turnNumber pl.id d (some (.gameRule .staticAbility)))).players.map (·.teammate) =
+          s.players.map (·.teammate) := by
+      intro s d
+      cases d <;> (
+        unfold pushInBatch GameEvent.gainedDesignation GameEvent.withBatch; dsimp only [GameEvent.change]
+        rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        dsimp only [applyRulesEvent, applyPlayerEvent, applyPlayerStatusEvent, applyPlayerRingMonarchDesignationEvent]
+        split
+        · apply array_map_set_eq_of_proj; rfl
+        · rfl)
+    have hstep : ∀ (c : Bool) (s : Game) (d : PlayerDesignation) (mkMsg : Game → String),
+        (if c = true then
+          let s1 := pushInBatch bid s (GameEvent.gainedDesignation s.turnNumber pl.id d (some (.gameRule .staticAbility)))
+          pushInBatch bid s1 (GameEvent.engine s1.turnNumber (.logMsg (mkMsg s1)))
+         else s).players.map (·.teammate) = s.players.map (·.teammate) := by
+      intro c s d mkMsg
+      cases c with
+      | false => rfl
+      | true => exact (hlog _ _).trans (hdesig s d)
+    unfold closeBatchPlayerDesignations; dsimp only
+    exact (hstep _ _ .citysBlessing (fun g => s!"{g.playerName pl.id} has the city's blessing")).trans
+      (hstep _ acc .enduringStory (fun g => s!"{g.playerName pl.id} has an enduring story"))
+  have hrb : ∀ (acc : Game) (pl : Player),
+      (closeBatchRingBearer bid acc pl).players.map (·.teammate) = acc.players.map (·.teammate) := by
+    intro acc pl
+    have hring : ∀ (snap : EventObject),
+        (pushInBatch bid acc (GameEvent.designation acc.turnNumber snap .ringBearer false (.gameRule .staticAbility))).players.map (·.teammate) =
+          acc.players.map (·.teammate) := by
+      intro snap
+      unfold pushInBatch GameEvent.designation GameEvent.withBatch; dsimp only [GameEvent.change]
+      rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      unfold applyRulesEvent applyPermanentEvent applyPermanentDesignationEvent; dsimp only
+      split
+      · split <;> (apply array_map_map_eq_of_proj; intro x; split <;> rfl)
+      · cases snap.id with
+        | none => rfl
+        | some oid => apply array_map_map_eq_of_proj; intro x; split <;> rfl
+    unfold closeBatchRingBearer
+    cases pl.ringBearerId with
+    | none => rfl
+    | some rid =>
+      dsimp only
+      cases acc.findObject? rid with
+      | none => dsimp only; exact hring _
+      | some o =>
+        dsimp only
+        split
+        · rfl
+        · exact hring _
+  have hnc : ∀ (acc : Game) (o : GameObject),
+      (closeBatchNonCreatureCombat pre bid acc o).players.map (·.teammate) = acc.players.map (·.teammate) := by
+    intro acc o
+    unfold closeBatchNonCreatureCombat; split
+    · unfold pushInBatch GameEvent.removedFromCombat GameEvent.withBatch; dsimp only [GameEvent.change]
+      rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      unfold applyRulesEvent applyCombatEvent; dsimp only; split <;> rfl
+    · rfl
+  have hcd : ∀ (acc : Game) (item : PlayerId × DelayedTriggerKind × EventCause),
+      (closeBatchConsumeDelayed bid acc item).players.map (·.teammate) = acc.players.map (·.teammate) := by
+    intro acc item
+    unfold closeBatchConsumeDelayed; dsimp only; split
+    · unfold pushInBatch GameEvent.delayedTriggerConsumed GameEvent.withBatch; dsimp only [GameEvent.change]
+      rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      unfold applyRulesEvent applyDelayedTriggerEvent; dsimp only; split <;> rfl
+    · rfl
+  have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+      (∀ acc x, (f acc x).players.map (·.teammate) = acc.players.map (·.teammate)) →
+      (xs.foldl f init).players.map (·.teammate) = init.players.map (·.teammate) := by
+    intro α xs init f hf
+    rw [← Array.foldl_toList]
+    induction xs.toList generalizing init with
+    | nil => rfl
+    | cons x rest ih => simp only [List.foldl_cons]; exact (ih (f init x)).trans (hf init x)
+  unfold closeBatch
+  cases evs.isEmpty with
+  | true => simp only [↓reduceIte]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    let g1 := g.players.foldl (closeBatchPlayerDesignations bid) g
+    let g2 := g1.players.foldl (closeBatchRingBearer bid) g1
+    let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre bid) g2
+    have h1 := hfold g.players g (closeBatchPlayerDesignations bid) hpd
+    have h2 := hfold g1.players g1 (closeBatchRingBearer bid) hrb
+    have h3 := hfold g2.battlefield g2 (closeBatchNonCreatureCombat pre bid) hnc
+    have h13 : g3.players.map (·.teammate) = g.players.map (·.teammate) := h3.trans (h2.trans h1)
+    generalize hwts : ((matchTriggers pre g3 evs).filter (fun w => g3.stillInGame w.controller)) = wts
+    cases hwtsEmp : wts.isEmpty with
+    | true => simp only [↓reduceIte]; exact h13
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      let g4 := (wts.filterMap fun wt => match wt.delayedTrigger with | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none | none => none).foldl (closeBatchConsumeDelayed bid) g3
+      have h4 : g4.players.map (·.teammate) = g3.players.map (·.teammate) := hfold _ g3 (closeBatchConsumeDelayed bid) hcd
+      have hstep : ∀ (st : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility)) (wt : WaitingTrigger),
+          (closeBatchEnqueueStep bid g4.waitingTriggers st wt).1.players.map (·.teammate) = st.1.players.map (·.teammate) := by
+        intro st wt; unfold closeBatchEnqueueStep; dsimp only
+        split
+        · split
+          · rfl
+          · unfold pushInBatch; dsimp only [GameEvent.change]
+            rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+            rfl
+        · unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+          rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+          rfl
+      have h5 : (wts.foldl (closeBatchEnqueueStep bid g4.waitingTriggers) (g4, #[], #[])).1.players.map (·.teammate) =
+          g4.players.map (·.teammate) := by
+        rw [← Array.foldl_toList]
+        have hfl : ∀ (ls : List WaitingTrigger) (st : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility)),
+            (ls.foldl (closeBatchEnqueueStep bid g4.waitingTriggers) st).1.players.map (·.teammate) = st.1.players.map (·.teammate) := by
+          intro ls; induction ls with
+          | nil => intro _; rfl
+          | cons w rest ih => intro st; simp only [List.foldl_cons]; exact (ih _).trans (hstep st w)
+        exact hfl wts.toList (g4, #[], #[])
+      have henq : ∀ (s : Game) (q : Array WaitingTrigger),
+          (s.enqueueWaitingTriggers q).players.map (·.teammate) = s.players.map (·.teammate) := by
+        intro s q; unfold enqueueWaitingTriggers; dsimp only; split
+        · rfl
+        · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
+      split
+      · exact h5.trans (h4.trans h13)
+      · exact (henq _ _).trans (h5.trans (h4.trans h13))
+
+private theorem flushPendingPfeCheck_teammates (g : Game) (keepStillPlayable : Bool) :
+    (g.flushPendingPfeCheck keepStillPlayable).players.map (·.teammate) = g.players.map (·.teammate) := by
+  have hpl : (g.flushPendingPfeCheck keepStillPlayable).players = g.players :=
+    congrArg PriorityCheckCore.players (flushPendingPfeCheck_priorityCheckCore g keepStillPlayable).1
+  rw [hpl]
+
+private theorem finishOpenBatchSync_declMetaEq (g : Game) (batchId : BatchId)
+    (startIdx : Nat) (suppressInteractive : Bool := false) :
+    DeclMetaEq g (g.finishOpenBatchSync batchId startIdx suppressInteractive) ∧
+    (g.finishOpenBatchSync batchId startIdx suppressInteractive).currentBatch = none := by
+  have hf := finishOpenBatchSync_fullMeta g batchId startIdx suppressInteractive
+  have ho := finishOpenBatchSync_objIdZoneMeta g batchId startIdx suppressInteractive
+  have hb := finishOpenBatchSync_batchMeta g batchId startIdx suppressInteractive
+  have htm : (g.finishOpenBatchSync batchId startIdx suppressInteractive).players.map (·.teammate) =
+      g.players.map (·.teammate) := by
+    unfold finishOpenBatchSync
+    let g2 : Game := { g with currentBatch := none, openBatch := {}, openBatchSuppressInteractive := false }
+    let slice := g2.events.extract (min startIdx g2.events.size) g2.events.size
+    let batchEvents := slice.filter (fun ev =>
+      match ev.change with | .rules _ => ev.batch == some batchId | .engine _ => false)
+    let g3 : Game :=
+      if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+      else g2.closeBatch (g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)) batchId batchEvents
+    have hg3 : g3.players.map (·.teammate) = g.players.map (·.teammate) := by
+      dsimp only [g3]; split
+      · rfl
+      · exact closeBatch_teammates g2 _ batchId batchEvents
+    change (if suppressInteractive || g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)).players.map (·.teammate) = _
+    split
+    · exact hg3
+    · exact (flushPendingPfeCheck_teammates g3 g3.hasPendingPfeWork).trans hg3
+  exact ⟨⟨hf.1, hf.2.1, ho, congrArg Prod.snd hb, htm⟩, hf.2.2⟩
+
+private theorem finishOpenBatchSync_noMatch_wt (g : Game) (batchId : BatchId)
+    (startIdx : Nat) (suppressInteractive : Bool := false)
+    (hnoMatch : ∀ (pre : GameSnapshot) (st : Game) (evs : Array GameEvent),
+      (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[]) :
+    (g.finishOpenBatchSync batchId startIdx suppressInteractive).waitingTriggers = g.waitingTriggers := by
+  unfold finishOpenBatchSync
+  let g2 : Game := { g with currentBatch := none, openBatch := {}, openBatchSuppressInteractive := false }
+  let slice := g2.events.extract (min startIdx g2.events.size) g2.events.size
+  let batchEvents := slice.filter (fun ev =>
+    match ev.change with | .rules _ => ev.batch == some batchId | .engine _ => false)
+  let g3 : Game :=
+    if suppressInteractive || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+    else g2.closeBatch (g.withOpenBatchSnapshot g.openBatch (eventsEnd? := some startIdx)) batchId batchEvents
+  have hg3 : g3.waitingTriggers = g.waitingTriggers := by
+    dsimp only [g3]; split
+    · rfl
+    · exact (closeBatch_noMatch_wt_and_trigAbMeta g2 _ batchId batchEvents (fun st => hnoMatch _ st _)).1
+  change (if suppressInteractive || g3.suppressInteractiveReplay then g3
+    else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)).waitingTriggers = _
+  split
+  · exact hg3
+  · exact (congrArg PriorityCheckCore.waitingTriggers (flushPendingPfeCheck_priorityCheckCore g3 g3.hasPendingPfeWork).1).trans hg3
+
+private theorem stillInGame_eq_of_playersSig {g1 g2 : Game}
+    (hsig : g2.players.map playerSeatSig = g1.players.map playerSeatSig) (p : PlayerId) :
+    g2.stillInGame p = g1.stillInGame p := by
+  have hsz : g2.players.size = g1.players.size := by have h := congrArg Array.size hsig; simp at h; exact h
+  unfold stillInGame Game.HasPlayer Game.playerOf
+  by_cases hp1 : p.idx < g1.players.size
+  · have hp2 : p.idx < g2.players.size := by omega
+    simp only [hp1, hp2, ↓reduceDIte]
+    have hg := congrArg (fun a => a[p.idx]?) hsig
+    simp only [Array.getElem?_map, Array.getElem?_eq_getElem hp2, Array.getElem?_eq_getElem hp1,
+      Option.map_some, Option.some.injEq] at hg
+    have hl : (g2.players[p.idx]'hp2).lost = (g1.players[p.idx]'hp1).lost := congrArg (fun x => x.2.1) hg
+    have hlt : (g2.players[p.idx]'hp2).leftTheGame = (g1.players[p.idx]'hp1).leftTheGame := congrArg (fun x => x.2.2) hg
+    rw [hl, hlt]
+  · have hp2 : ¬(p.idx < g2.players.size) := by omega
+    simp [hp1, hp2]
+
+private theorem applySingleRulesEventInBatch_nonZone (g : Game) (batchId : BatchId)
+    (t : Nat) (r : RulesEvent) (rawCause : EventCause) (b? : Option BatchId)
+    (hnonZone : (match r with | .zone (.moved ..) | .zone (.created ..) | .stackObject (.copied ..) => false | _ => true) = true) :
+    g.applySingleRulesEventInBatch batchId (.rules t r rawCause b?) =
+      let batchCause? := (g.currentBatch.map Prod.snd).join
+      let (cause', bumpId?, nextBatchCause?) := g.resolveCauseInBatch batchCause? rawCause
+      let e' : GameEvent := .rules t r cause' (some batchId)
+      let evIdx := g.events.size
+      let g := g.pushEvent e'
+      let g : Game :=
+        { g with
+          nextBatchId := max g.nextBatchId (batchId.raw + 1)
+          currentBatch := g.currentBatch.map (fun (bid, _) => (bid, nextBatchCause?)) }
+      let g := g.applyChange e'.change (some evIdx)
+      let g :=
+        match bumpId? with
+        | some actualId => { g with nextEffectId := max g.nextEffectId (actualId.raw + 1) }
+        | none => g
+      (g, e') := by
+  unfold applySingleRulesEventInBatch
+  cases r with
+  | zone z => cases z <;> first | rfl | cases hnonZone
+  | stackObject s => cases s <;> first | rfl | cases hnonZone
+  | _ => rfl
+
+private theorem record_rules_declMetaEq (g : Game) (t : Nat) (r : RulesEvent)
+    (rawCause : EventCause) (b? : Option BatchId)
+    (hnonZone : (match r with | .zone (.moved ..) | .zone (.created ..) | .stackObject (.copied ..) => false | _ => true) = true)
+    (happly : ∀ (st : Game) (evIdx? : Option Nat),
+      DeclMetaEq st (st.applyRulesEvent r evIdx?) ∧ (st.applyRulesEvent r evIdx?).currentBatch = st.currentBatch) :
+    DeclMetaEq g (g.record (.rules t r rawCause b?)) ∧
+    (g.currentBatch = none → (g.record (.rules t r rawCause b?)).currentBatch = none) ∧
+    (g.currentBatch.isSome = true → (g.record (.rules t r rawCause b?)).currentBatch.isSome = true) := by
+  have hsingle : ∀ (st : Game) (bid : BatchId),
+      DeclMetaEq st (st.applySingleRulesEventInBatch bid (.rules t r rawCause b?)).1 ∧
+      (st.currentBatch.isSome = true → (st.applySingleRulesEventInBatch bid (.rules t r rawCause b?)).1.currentBatch.isSome = true) := by
+    intro st bid
+    rw [applySingleRulesEventInBatch_nonZone st bid t r rawCause b? hnonZone]
+    dsimp only
+    generalize hrc : st.resolveCauseInBatch (st.currentBatch.map Prod.snd).join rawCause = resCause
+    rcases resCause with ⟨rc1, rc21, rc22⟩
+    dsimp only [GameEvent.change]
+    let st1 : Game := { st.pushEvent (.rules t r rc1 (some bid)) with
+      nextBatchId := max st.nextBatchId (bid.raw + 1)
+      currentBatch := st.currentBatch.map (fun (bid, _) => (bid, rc22)) }
+    have hchFull := applyChange_rules_fullGameMeta st1 r (some st.events.size)
+    have hchObj := applyChange_rules_objIdZoneMeta st1 r (some st.events.size)
+    have hchBm := applyChange_rules_batchMeta st1 r (some st.events.size)
+    have hchTm := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl) st1 (.rules r) (some st.events.size)
+    have hap := happly st1 (some st.events.size)
+    have hmetaA : DeclMetaEq st (st1.applyChange (.rules r) (some st.events.size)) ∧
+        (st.currentBatch.isSome = true → (st1.applyChange (.rules r) (some st.events.size)).currentBatch.isSome = true) := by
+      refine ⟨⟨(congrArg Prod.fst hchFull).trans hap.1.core,
+               (congrArg (fun x => x.2.1) hchFull).trans hap.1.pend,
+               hchObj.trans hap.1.obj,
+               (congrArg Prod.snd hchBm).trans hap.1.stk,
+               hchTm.trans hap.1.teammates⟩, fun hs => ?_⟩
+      have hcbEq : (st1.applyChange (.rules r) (some st.events.size)).currentBatch = st1.currentBatch :=
+        (congrArg (fun x => x.2.2) hchFull).trans hap.2
+      rw [hcbEq]
+      change (st.currentBatch.map (fun (bid, _) => (bid, rc22))).isSome = true
+      cases hst : st.currentBatch with
+      | none => rw [hst] at hs; cases hs
+      | some _ => rfl
+    cases rc21 with
+    | none => exact hmetaA
+    | some actualId =>
+      exact ⟨⟨hmetaA.1.core, hmetaA.1.pend, hmetaA.1.obj, hmetaA.1.stk, hmetaA.1.teammates⟩, hmetaA.2⟩
+  unfold record applyEvent
+  cases hcb : g.currentBatch with
+  | some pair =>
+    dsimp only
+    have hs := hsingle g pair.1
+    exact ⟨hs.1, (fun h => by cases h), fun _ => hs.2 (by rw [hcb]; rfl)⟩
+  | none =>
+    dsimp only
+    let g0 : Game := { g with currentBatch := some (⟨g.nextBatchId⟩, none) }
+    have hgg0 : DeclMetaEq g g0 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+    have hs := hsingle g0 ⟨g.nextBatchId⟩
+    generalize hres : g0.applySingleRulesEventInBatch ⟨g.nextBatchId⟩ (.rules t r rawCause b?) = res at hs ⊢
+    let g2 : Game := { res.1 with currentBatch := none }
+    have hclF := closeBatch_fullMeta g2 g ⟨g.nextBatchId⟩ #[res.2]
+    have hclO := closeBatch_objIdZoneMeta g2 g ⟨g.nextBatchId⟩ #[res.2]
+    have hclB := closeBatch_batchMeta g2 g ⟨g.nextBatchId⟩ #[res.2]
+    have hclT := closeBatch_teammates g2 g ⟨g.nextBatchId⟩ #[res.2]
+    generalize hg3 : g2.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hclF hclO hclB hclT ⊢
+    have h3 : DeclMetaEq g g3 ∧ g3.currentBatch = none :=
+      ⟨hgg0.trans (hs.1.trans ⟨hclF.1, hclF.2.1, hclO, congrArg Prod.snd hclB, hclT⟩), hclF.2.2⟩
+    by_cases hsup : g3.suppressInteractiveReplay = true
+    · simp only [hsup, ↓reduceIte]; exact ⟨h3.1, fun _ => h3.2, fun h => by cases h⟩
+    · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+      have hflF := flushPendingPfeCheck_fullMeta g3 g3.hasPendingPfeWork
+      have hflO := flushPendingPfeCheck_objIdZoneMeta g3 g3.hasPendingPfeWork
+      have hflB := flushPendingPfeCheck_batchMeta g3 g3.hasPendingPfeWork
+      have hflT := flushPendingPfeCheck_teammates g3 g3.hasPendingPfeWork
+      exact ⟨h3.1.trans ⟨hflF.1, hflF.2.1, hflO, congrArg Prod.snd hflB, hflT⟩,
+        fun _ => hflF.2.2.trans h3.2, fun h => by cases h⟩
+
+private theorem record_rules_inBatch_wt (g : Game) (t : Nat) (r : RulesEvent)
+    (rawCause : EventCause) (b? : Option BatchId)
+    (hcb : g.currentBatch.isSome = true)
+    (hnonZone : (match r with | .zone (.moved ..) | .zone (.created ..) | .stackObject (.copied ..) => false | _ => true) = true)
+    (hwt : ∀ (st : Game) (evIdx? : Option Nat), (st.applyRulesEvent r evIdx?).waitingTriggers = st.waitingTriggers) :
+    (g.record (.rules t r rawCause b?)).waitingTriggers = g.waitingTriggers := by
+  unfold record applyEvent
+  cases hcb' : g.currentBatch with
+  | none => rw [hcb'] at hcb; cases hcb
+  | some pair =>
+    dsimp only
+    rw [applySingleRulesEventInBatch_nonZone g pair.1 t r rawCause b? hnonZone]
+    dsimp only
+    generalize hrc : g.resolveCauseInBatch (g.currentBatch.map Prod.snd).join rawCause = resCause
+    rcases resCause with ⟨rc1, rc21, rc22⟩
+    dsimp only [GameEvent.change]
+    cases rc21 with
+    | none =>
+      rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      exact hwt _ _
+    | some _ =>
+      dsimp only
+      rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      exact hwt _ _
+
+private theorem record_rules_noMatch_wt (g : Game) (t : Nat) (r : RulesEvent)
+    (rawCause : EventCause) (b? : Option BatchId)
+    (hcb : g.currentBatch = none)
+    (hnonZone : (match r with | .zone (.moved ..) | .zone (.created ..) | .stackObject (.copied ..) => false | _ => true) = true)
+    (hwt : ∀ (st : Game) (evIdx? : Option Nat), (st.applyRulesEvent r evIdx?).waitingTriggers = st.waitingTriggers)
+    (hnoMatch : ∀ (pre : GameSnapshot) (st : Game) (evs : Array GameEvent),
+      (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[]) :
+    (g.record (.rules t r rawCause b?)).waitingTriggers = g.waitingTriggers := by
+  unfold record applyEvent; rw [hcb]; dsimp only
+  let g0 : Game := { g with currentBatch := some (⟨g.nextBatchId⟩, none) }
+  have hsWt : (g0.applySingleRulesEventInBatch ⟨g.nextBatchId⟩ (.rules t r rawCause b?)).1.waitingTriggers = g.waitingTriggers := by
+    have h0 : g0.record (.rules t r rawCause b?) = (g0.applySingleRulesEventInBatch ⟨g.nextBatchId⟩ (.rules t r rawCause b?)).1 := rfl
+    rw [← h0]
+    exact record_rules_inBatch_wt g0 t r rawCause b? rfl hnonZone hwt
+  generalize hres : g0.applySingleRulesEventInBatch ⟨g.nextBatchId⟩ (.rules t r rawCause b?) = res at hsWt ⊢
+  have hcl := (closeBatch_noMatch_wt_and_trigAbMeta { res.1 with currentBatch := none } g ⟨g.nextBatchId⟩ #[res.2]
+    (fun st => hnoMatch g st #[res.2])).1
+  generalize hg3 : { res.1 with currentBatch := none }.closeBatch g ⟨g.nextBatchId⟩ #[res.2] = g3 at hcl ⊢
+  have hg3Wt : g3.waitingTriggers = g.waitingTriggers := hcl.trans hsWt
+  by_cases hsup : g3.suppressInteractiveReplay = true
+  · simp only [hsup, ↓reduceIte]; exact hg3Wt
+  · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+    exact (congrArg PriorityCheckCore.waitingTriggers (flushPendingPfeCheck_priorityCheckCore g3 g3.hasPendingPfeWork).1).trans hg3Wt
+
+private theorem record_tapped_declMetaEq (g : Game) (eo : EventObject) (onAct : Bool) (c : EventCause) :
+    DeclMetaEq g (g.record (GameEvent.tapped g.turnNumber eo true onAct c)) ∧
+    (g.currentBatch.isSome = true →
+      (g.record (GameEvent.tapped g.turnNumber eo true onAct c)).currentBatch.isSome = true ∧
+      (g.record (GameEvent.tapped g.turnNumber eo true onAct c)).waitingTriggers = g.waitingTriggers) := by
+  have happly : ∀ (st : Game) (evIdx? : Option Nat),
+      DeclMetaEq st (st.applyRulesEvent (.permanent (.tapped eo onAct)) evIdx?) ∧
+      (st.applyRulesEvent (.permanent (.tapped eo onAct)) evIdx?).currentBatch = st.currentBatch ∧
+      (st.applyRulesEvent (.permanent (.tapped eo onAct)) evIdx?).waitingTriggers = st.waitingTriggers := by
+    intro st evIdx?
+    unfold applyRulesEvent applyPermanentEvent applyPermanentTapPhaseEvent; dsimp only
+    split
+    · exact ⟨⟨rfl, rfl, setObjectAt_objIdZoneMeta .., rfl, rfl⟩, rfl, rfl⟩
+    · exact ⟨DeclMetaEq.refl st, rfl, rfl⟩
+  have hr := record_rules_declMetaEq g g.turnNumber (.permanent (.tapped eo onAct)) c none rfl
+    (fun st ev => ⟨(happly st ev).1, (happly st ev).2.1⟩)
+  exact ⟨hr.1, fun hs => ⟨hr.2.2 hs, record_rules_inBatch_wt g g.turnNumber (.permanent (.tapped eo onAct)) c none hs rfl (fun st ev => (happly st ev).2.2)⟩⟩
+
+private theorem record_attackersDeclared_declMetaEq (g : Game) (p : PlayerId)
+    (decls : Array (EventObject × AttackTarget)) (c : Option EventCause) :
+    DeclMetaEq g (g.record (GameEvent.attackersDeclared g.turnNumber p decls c)) ∧
+    (g.currentBatch.isSome = true →
+      (g.record (GameEvent.attackersDeclared g.turnNumber p decls c)).currentBatch.isSome = true ∧
+      (g.record (GameEvent.attackersDeclared g.turnNumber p decls c)).waitingTriggers = g.waitingTriggers) := by
+  have happly : ∀ (st : Game) (evIdx? : Option Nat),
+      DeclMetaEq st (st.applyRulesEvent (.combat (.attackersDeclared p decls)) evIdx?) ∧
+      (st.applyRulesEvent (.combat (.attackersDeclared p decls)) evIdx?).currentBatch = st.currentBatch ∧
+      (st.applyRulesEvent (.combat (.attackersDeclared p decls)) evIdx?).waitingTriggers = st.waitingTriggers := by
+    intro st evIdx?
+    unfold applyRulesEvent applyCombatEvent; dsimp only
+    rw [← Array.foldl_toList]
+    let stepFn : Game → EventObject × AttackTarget → Game := fun acc (attacker, target) =>
+      match h : attacker.id.bind acc.findObjectIdx? with
+      | some i =>
+        have hi : i < acc.objects.size := acc.option_bind_findObjectIdx?_lt attacker.id i h
+        let o := acc.objects[i]
+        acc.setObjectAt i { o with status := { o.status with attackingTarget := some target } } hi rfl rfl
+      | none => acc
+    have hfold : ∀ (ls : List (EventObject × AttackTarget)) (acc : Game),
+        DeclMetaEq acc (ls.foldl stepFn acc) ∧
+        (ls.foldl stepFn acc).currentBatch = acc.currentBatch ∧
+        (ls.foldl stepFn acc).waitingTriggers = acc.waitingTriggers := by
+      intro ls
+      induction ls with
+      | nil => intro acc; exact ⟨DeclMetaEq.refl acc, rfl, rfl⟩
+      | cons x rest ih =>
+        intro acc; simp only [List.foldl_cons]
+        have hstep : DeclMetaEq acc (stepFn acc x) ∧ (stepFn acc x).currentBatch = acc.currentBatch ∧ (stepFn acc x).waitingTriggers = acc.waitingTriggers := by
+          dsimp only [stepFn]; split
+          · exact ⟨⟨rfl, rfl, setObjectAt_objIdZoneMeta .., rfl, rfl⟩, rfl, rfl⟩
+          · exact ⟨DeclMetaEq.refl acc, rfl, rfl⟩
+        have h2 := ih (stepFn acc x)
+        exact ⟨hstep.1.trans h2.1, h2.2.1.trans hstep.2.1, h2.2.2.trans hstep.2.2⟩
+    exact hfold decls.toList st
+  have hr := record_rules_declMetaEq g g.turnNumber (.combat (.attackersDeclared p decls)) (c.getD (.turnBased .declareAttackers)) none rfl
+    (fun st ev => ⟨(happly st ev).1, (happly st ev).2.1⟩)
+  exact ⟨hr.1, fun hs => ⟨hr.2.2 hs, record_rules_inBatch_wt g g.turnNumber (.combat (.attackersDeclared p decls)) (c.getD (.turnBased .declareAttackers)) none hs rfl (fun st ev => (happly st ev).2.2)⟩⟩
+
+private theorem record_exerted_declMetaEq (g : Game) (eo : EventObject) (actor : PlayerId) (c : EventCause) :
+    DeclMetaEq g (g.record (GameEvent.exerted g.turnNumber eo actor c)) ∧
+    (g.currentBatch.isSome = true →
+      (g.record (GameEvent.exerted g.turnNumber eo actor c)).currentBatch.isSome = true ∧
+      (g.record (GameEvent.exerted g.turnNumber eo actor c)).waitingTriggers = g.waitingTriggers) := by
+  have happly : ∀ (st : Game) (evIdx? : Option Nat),
+      DeclMetaEq st (st.applyRulesEvent (.permanent (.exerted eo actor)) evIdx?) ∧
+      (st.applyRulesEvent (.permanent (.exerted eo actor)) evIdx?).currentBatch = st.currentBatch ∧
+      (st.applyRulesEvent (.permanent (.exerted eo actor)) evIdx?).waitingTriggers = st.waitingTriggers := by
+    intro st evIdx?
+    unfold applyRulesEvent applyPermanentEvent applyPermanentFaceExertEvent applyPermanentExertRegenEvent; dsimp only
+    split
+    · exact ⟨⟨rfl, rfl, setObjectAt_objIdZoneMeta .., rfl, rfl⟩, rfl, rfl⟩
+    · exact ⟨DeclMetaEq.refl st, rfl, rfl⟩
+  have hr := record_rules_declMetaEq g g.turnNumber (.permanent (.exerted eo actor)) c none rfl
+    (fun st ev => ⟨(happly st ev).1, (happly st ev).2.1⟩)
+  exact ⟨hr.1, fun hs => ⟨hr.2.2 hs, record_rules_inBatch_wt g g.turnNumber (.permanent (.exerted eo actor)) c none hs rfl (fun st ev => (happly st ev).2.2)⟩⟩
+
+private theorem record_manaSpent_declMetaEq (g : Game) (p : PlayerId) (units : Array ManaUnit)
+    (forObj : Option ObjectId) (c : Option EventCause) :
+    DeclMetaEq g (g.record (GameEvent.manaSpent g.turnNumber p units forObj c)) ∧
+    (g.currentBatch = none → (g.record (GameEvent.manaSpent g.turnNumber p units forObj c)).currentBatch = none) ∧
+    (g.currentBatch = none →
+      (∀ (pre : GameSnapshot) (st : Game) (evs : Array GameEvent),
+        (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[]) →
+      (g.record (GameEvent.manaSpent g.turnNumber p units forObj c)).waitingTriggers = g.waitingTriggers) := by
+  have happly : ∀ (st : Game) (evIdx? : Option Nat),
+      DeclMetaEq st (st.applyRulesEvent (.player (.manaSpent p units forObj)) evIdx?) ∧
+      (st.applyRulesEvent (.player (.manaSpent p units forObj)) evIdx?).currentBatch = st.currentBatch ∧
+      (st.applyRulesEvent (.player (.manaSpent p units forObj)) evIdx?).waitingTriggers = st.waitingTriggers := by
+    intro st evIdx?
+    unfold applyRulesEvent applyPlayerEvent applyPlayerManaEvent; dsimp only
+    split
+    · refine ⟨⟨?_, rfl, rfl, rfl, array_map_set_eq_of_proj _ _ _ _ _ rfl⟩, rfl, rfl⟩
+      unfold coreGameMeta; dsimp only; congr 1
+      exact array_map_set_eq_of_proj _ _ _ _ _ rfl
+    · exact ⟨DeclMetaEq.refl st, rfl, rfl⟩
+  have hr := record_rules_declMetaEq g g.turnNumber (.player (.manaSpent p units forObj)) (c.getD (.costPayment .mana p forObj)) none rfl
+    (fun st ev => ⟨(happly st ev).1, (happly st ev).2.1⟩)
+  exact ⟨hr.1, hr.2.1, fun hcb hnm =>
+    record_rules_noMatch_wt g g.turnNumber (.player (.manaSpent p units forObj)) (c.getD (.costPayment .mana p forObj)) none hcb rfl
+      (fun st ev => (happly st ev).2.2) hnm⟩
+
+private theorem record_delayedTriggerExpired_declMetaEq (g : Game) (dt : DelayedTrigger) (c : EventCause) :
+    DeclMetaEq g (g.record (GameEvent.delayedTriggerExpired g.turnNumber dt c)) ∧
+    (g.currentBatch.isSome = true → (g.record (GameEvent.delayedTriggerExpired g.turnNumber dt c)).currentBatch.isSome = true) := by
+  have happly : ∀ (st : Game) (evIdx? : Option Nat),
+      DeclMetaEq st (st.applyRulesEvent (.delayedTrigger (.expired dt)) evIdx?) ∧
+      (st.applyRulesEvent (.delayedTrigger (.expired dt)) evIdx?).currentBatch = st.currentBatch := by
+    intro st evIdx?
+    unfold applyRulesEvent applyDelayedTriggerEvent; dsimp only
+    split <;> exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
+  have hr := record_rules_declMetaEq g g.turnNumber (.delayedTrigger (.expired dt)) c none rfl happly
+  exact ⟨hr.1, hr.2.2⟩
+
+private theorem recordReflexiveTrigger_declMetaEq (g : Game) (wt : WaitingTrigger) :
+    DeclMetaEq g (g.recordReflexiveTrigger wt) ∧
+    (g.recordReflexiveTrigger wt).currentBatch = g.currentBatch ∧
+    (g.stillInGame wt.controller = true →
+      (g.recordReflexiveTrigger wt).waitingTriggers = g.waitingTriggers.push wt) := by
+  have hrec : ∀ (srcSnap : EventObject) (origin : BatchId),
+      let g1 := g.recordTriggeredWithOrigin srcSnap wt.controller wt.ability origin
+      DeclMetaEq g g1 ∧ g1.currentBatch = g.currentBatch ∧ g1.waitingTriggers = g.waitingTriggers := by
+    intro srcSnap origin
+    unfold recordTriggeredWithOrigin
+    let ev := (GameEvent.triggered g.turnNumber srcSnap wt.controller wt.ability origin).withBatch origin
+    let g0 : Game := { g.pushEvent ev with nextBatchId := max (g.pushEvent ev).nextBatchId (origin.raw + 1) }
+    dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+    have har : g0.applyRulesEvent (.triggerQueue (.triggered srcSnap wt.controller wt.ability origin)) (some g.events.size) = g0 := by
+      unfold applyRulesEvent applyTriggerQueueEvent; rfl
+    have hf := applyChange_rules_fullGameMeta g0 (.triggerQueue (.triggered srcSnap wt.controller wt.ability origin)) (some g.events.size)
+    have ho := applyChange_rules_objIdZoneMeta g0 (.triggerQueue (.triggered srcSnap wt.controller wt.ability origin)) (some g.events.size)
+    have hb := applyChange_rules_batchMeta g0 (.triggerQueue (.triggered srcSnap wt.controller wt.ability origin)) (some g.events.size)
+    have ht := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl) g0 (.rules (.triggerQueue (.triggered srcSnap wt.controller wt.ability origin))) (some g.events.size)
+    have hw := applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl) g0 (.rules (.triggerQueue (.triggered srcSnap wt.controller wt.ability origin))) (some g.events.size)
+    dsimp only at ht hw
+    rw [har] at hf ho hb ht hw
+    exact ⟨⟨congrArg Prod.fst hf, congrArg (fun x => x.2.1) hf, ho, congrArg Prod.snd hb, ht⟩,
+      congrArg (fun x => x.2.2) hf, hw⟩
+  have henq : ∀ (g1 : Game), g1.stillInGame wt.controller = true →
+      DeclMetaEq g1 (g1.enqueueWaitingTriggers #[wt]) ∧
+      (g1.enqueueWaitingTriggers #[wt]).currentBatch = g1.currentBatch ∧
+      (g1.enqueueWaitingTriggers #[wt]).waitingTriggers = g1.waitingTriggers.push wt := by
+    intro g1 hst1
+    unfold enqueueWaitingTriggers; dsimp only
+    have hfilt : (#[wt].filter (fun w => g1.stillInGame w.controller)) = #[wt] := by simp [hst1]
+    rw [hfilt]
+    have hne : (#[wt] : Array WaitingTrigger).isEmpty = false := rfl
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, by simp [Game.pushEvent]⟩
+  unfold recordReflexiveTrigger
+  by_cases hst : g.stillInGame wt.controller = true
+  · have hnot : (!g.stillInGame wt.controller) = false := by rw [hst]; rfl
+    simp only [hnot, Bool.false_eq_true, ↓reduceIte]
+    have hstep : ∀ (srcSnap : EventObject) (origin : BatchId),
+        let g1 := g.recordTriggeredWithOrigin srcSnap wt.controller wt.ability origin
+        DeclMetaEq g (g1.enqueueWaitingTriggers #[wt]) ∧
+        (g1.enqueueWaitingTriggers #[wt]).currentBatch = g.currentBatch ∧
+        (g.stillInGame wt.controller = true →
+          (g1.enqueueWaitingTriggers #[wt]).waitingTriggers = g.waitingTriggers.push wt) := by
+      intro srcSnap origin
+      have h1 := hrec srcSnap origin
+      generalize hg1 : g.recordTriggeredWithOrigin srcSnap wt.controller wt.ability origin = g1 at h1 ⊢
+      have hst1 : g1.stillInGame wt.controller = true := by
+        rw [stillInGame_eq_of_playersSig (congrArg CoreGameMeta.playersSig h1.1.core)]; exact hst
+      have h2 := henq g1 hst1
+      exact ⟨h1.1.trans h2.1, h2.2.1.trans h1.2.1, fun _ => h2.2.2.trans (by rw [h1.2.2])⟩
+    exact hstep _ _
+  · have hnot : (!g.stillInGame wt.controller) = true := by
+      cases h : g.stillInGame wt.controller with
+      | false => rfl
+      | true => exact absurd h hst
+    simp only [hnot, ↓reduceIte]
+    exact ⟨DeclMetaEq.refl g, trivial, fun h => absurd h hst⟩
+
+private theorem change_enlistedThisCombat_declMetaEq (g : Game) (atkId : ObjectId) (v : Bool) :
+    DeclMetaEq g (g.change (.object atkId (.enlistedThisCombat v))) ∧
+    (g.change (.object atkId (.enlistedThisCombat v))).currentBatch = g.currentBatch ∧
+    (g.change (.object atkId (.enlistedThisCombat v))).waitingTriggers = g.waitingTriggers := by
+  let ev := GameEvent.engine g.turnNumber (.object atkId (.enlistedThisCombat v))
+  have hchg : g.change (.object atkId (.enlistedThisCombat v)) =
+      (g.pushEvent ev).applyChange (.engine (.object atkId (.enlistedThisCombat v))) (some g.events.size) := rfl
+  rw [hchg]
+  have hf := applyChange_engine_fullGameMeta (g.pushEvent ev) (.object atkId (.enlistedThisCombat v)) (some g.events.size)
+  have ho := applyChange_engine_objIdZoneMeta (g.pushEvent ev) (.object atkId (.enlistedThisCombat v)) (some g.events.size)
+  have hb := applyChange_engine_batchMeta (g.pushEvent ev) (.object atkId (.enlistedThisCombat v)) (some g.events.size)
+  have ht := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl) (g.pushEvent ev) (.engine (.object atkId (.enlistedThisCombat v))) (some g.events.size)
+  have hw := applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl) (g.pushEvent ev) (.engine (.object atkId (.enlistedThisCombat v))) (some g.events.size)
+  have hap : DeclMetaEq (g.pushEvent ev)
+      ((g.pushEvent ev).applyEngineChange (.object atkId (.enlistedThisCombat v)) (some g.events.size)) ∧
+      ((g.pushEvent ev).applyEngineChange (.object atkId (.enlistedThisCombat v)) (some g.events.size)).currentBatch = g.currentBatch ∧
+      ((g.pushEvent ev).applyEngineChange (.object atkId (.enlistedThisCombat v)) (some g.events.size)).waitingTriggers = g.waitingTriggers := by
+    dsimp only [applyEngineChange, applyObjectOrStackChange]
+    split
+    · exact ⟨⟨rfl, rfl, setObjectAt_objIdZoneMeta .., rfl, rfl⟩, rfl, rfl⟩
+    · exact ⟨DeclMetaEq.refl _, rfl, rfl⟩
+  exact ⟨⟨(congrArg Prod.fst hf).trans hap.1.core, (congrArg (fun x => x.2.1) hf).trans hap.1.pend,
+    ho.trans hap.1.obj, (congrArg Prod.snd hb).trans hap.1.stk, ht.trans hap.1.teammates⟩,
+    (congrArg (fun x => x.2.2) hf).trans hap.2.1, hw.trans hap.2.2⟩
+
+private theorem logMsg_declMetaEq (g : Game) (msg : String) :
+    DeclMetaEq g (g.logMsg msg) ∧
+    (g.logMsg msg).currentBatch = g.currentBatch ∧
+    (g.logMsg msg).waitingTriggers = g.waitingTriggers := by
+  let ev := GameEvent.engine g.turnNumber (.logMsg msg)
+  have hchg : g.logMsg msg = (g.pushEvent ev).applyChange (.engine (.logMsg msg)) (some g.events.size) := rfl
+  rw [hchg]
+  have hf := applyChange_engine_fullGameMeta (g.pushEvent ev) (.logMsg msg) (some g.events.size)
+  have ho := applyChange_engine_objIdZoneMeta (g.pushEvent ev) (.logMsg msg) (some g.events.size)
+  have hb := applyChange_engine_batchMeta (g.pushEvent ev) (.logMsg msg) (some g.events.size)
+  have ht := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl) (g.pushEvent ev) (.engine (.logMsg msg)) (some g.events.size)
+  have hw := applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl) (g.pushEvent ev) (.engine (.logMsg msg)) (some g.events.size)
+  exact ⟨⟨congrArg Prod.fst hf, congrArg (fun x => x.2.1) hf, ho, congrArg Prod.snd hb, ht⟩,
+    congrArg (fun x => x.2.2) hf, hw⟩
+
+private theorem applyDeclaredEnlistPairs_declMetaEq (g : Game) (p : PlayerId)
+    (enlistedPairs : Array (ObjectId × ObjectId)) :
+    DeclMetaEq g (g.applyDeclaredEnlistPairs p enlistedPairs) ∧
+    (g.currentBatch.isSome = true → (g.applyDeclaredEnlistPairs p enlistedPairs).currentBatch.isSome = true) := by
+  unfold applyDeclaredEnlistPairs
+  rw [← Array.foldl_toList]
+  let stepFn : Game → ObjectId × ObjectId → Game := fun g (atkId, enlId) =>
+    match g.findObject? atkId, g.findObject? enlId with
+    | some atkObj, some enlObj =>
+      if atkObj.isOnBattlefield && enlObj.isOnBattlefield && !enlObj.status.tapped then
+        let g := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj) (cause := .gameRule .enlist))
+        let g := g.change (.object atkId (.enlistedThisCombat true))
+        let g := g.logMsg s!"{g.name atkObj} enlists {g.name enlObj} (CR 702.154a)"
+        let liveAtk := (g.findObject? atkId).getD atkObj
+        let reflAb : TriggeredAbility := enlistReflexiveAbility
+        g.recordReflexiveTrigger {
+          controller := p
+          source := liveAtk
+          ability := reflAb
+          pattern := reflAb.pattern
+          causeId := some enlId
+          cause := some enlObj
+          causeController := g.controllerOf enlObj
+          checked := true
+          eventCause := some (.gameRule .enlist)
+        }
+      else g
+    | _, _ => g
+  change DeclMetaEq g (enlistedPairs.toList.foldl stepFn g) ∧
+    (g.currentBatch.isSome = true → (enlistedPairs.toList.foldl stepFn g).currentBatch.isSome = true)
+  generalize enlistedPairs.toList = ls
+  induction ls generalizing g with
+  | nil => exact ⟨DeclMetaEq.refl g, fun h => h⟩
+  | cons pair rest ih =>
+    simp only [List.foldl_cons]
+    have hstep : DeclMetaEq g (stepFn g pair) ∧ (g.currentBatch.isSome = true → (stepFn g pair).currentBatch.isSome = true) := by
+      dsimp only [stepFn]
+      cases g.findObject? pair.1 with
+      | none => exact ⟨DeclMetaEq.refl g, fun h => h⟩
+      | some atkObj =>
+        cases g.findObject? pair.2 with
+        | none => exact ⟨DeclMetaEq.refl g, fun h => h⟩
+        | some enlObj =>
+          dsimp only; split
+          · let g1 := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj) true false (.gameRule .enlist))
+            let g2 := g1.change (.object pair.1 (.enlistedThisCombat true))
+            let g3 := g2.logMsg s!"{g2.name atkObj} enlists {g2.name enlObj} (CR 702.154a)"
+            let wt : WaitingTrigger := {
+              controller := p
+              source := (g3.findObject? pair.1).getD atkObj
+              ability := enlistReflexiveAbility
+              pattern := enlistReflexiveAbility.pattern
+              causeId := some pair.2
+              cause := some enlObj
+              causeController := g3.controllerOf enlObj
+              checked := true
+              eventCause := some (.gameRule .enlist)
+            }
+            have h1 := record_tapped_declMetaEq g (g.snapshot enlObj) false (.gameRule .enlist)
+            have h2 := change_enlistedThisCombat_declMetaEq g1 pair.1 true
+            have h3 := logMsg_declMetaEq g2 s!"{g2.name atkObj} enlists {g2.name enlObj} (CR 702.154a)"
+            have h4 := recordReflexiveTrigger_declMetaEq g3 wt
+            exact ⟨((h1.1.trans h2.1).trans h3.1).trans h4.1, fun hs => by
+              rw [h4.2.1, h3.2.1, h2.2.1]; exact (h1.2 hs).1⟩
+          · exact ⟨DeclMetaEq.refl g, fun h => h⟩
+    have h2 := ih (stepFn g pair)
+    exact ⟨hstep.1.trans h2.1, fun hs => h2.2 (hstep.2 hs)⟩
+
+private theorem applyDeclaredEnlistPairs_singleton_wt (g : Game) (p : PlayerId)
+    (atkId enlId : ObjectId) (atkObj enlObj : GameObject)
+    (hcb : g.currentBatch.isSome = true)
+    (hwt : g.waitingTriggers = #[])
+    (hatk : g.findObject? atkId = some atkObj) (hatkBf : atkObj.isOnBattlefield = true)
+    (henl : g.findObject? enlId = some enlObj) (henlBf : enlObj.isOnBattlefield = true)
+    (henlTap : enlObj.status.tapped = false)
+    (hlive : g.stillInGame p = true)
+    (hbeqAb : (enlistReflexiveAbility == enlistReflexiveAbility) = true)
+    (hbeqPat : (enlistReflexiveAbility.pattern == enlistReflexiveAbility.pattern) = true) :
+    ∃ wt : WaitingTrigger,
+      (g.applyDeclaredEnlistPairs p #[(atkId, enlId)]).waitingTriggers = #[wt] ∧
+      wt.controller = p ∧ wt.checked = true ∧
+      wt.ability = enlistReflexiveAbility ∧ wt.abilityEffect = none ∧
+      waitingTriggerSame wt wt = true := by
+  unfold applyDeclaredEnlistPairs
+  rw [← Array.foldl_toList]
+  simp only [List.foldl_cons, List.foldl_nil, hatk, henl, hatkBf, henlBf, henlTap,
+    Bool.not_false, Bool.and_self, ↓reduceIte]
+  let g1 := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj) true false (.gameRule .enlist))
+  let g2 := g1.change (.object atkId (.enlistedThisCombat true))
+  let g3 := g2.logMsg s!"{g2.name atkObj} enlists {g2.name enlObj} (CR 702.154a)"
+  have h1 := record_tapped_declMetaEq g (g.snapshot enlObj) false (.gameRule .enlist)
+  have h2 := change_enlistedThisCombat_declMetaEq g1 atkId true
+  have h3 := logMsg_declMetaEq g2 s!"{g2.name atkObj} enlists {g2.name enlObj} (CR 702.154a)"
+  have h13 : DeclMetaEq g g3 := (h1.1.trans h2.1).trans h3.1
+  have hg3Wt : g3.waitingTriggers = #[] := (h3.2.2.trans h2.2.2).trans ((h1.2 hcb).2.trans hwt)
+  have hg3Live : g3.stillInGame p = true := by
+    rw [stillInGame_eq_of_playersSig (congrArg CoreGameMeta.playersSig h13.core)]; exact hlive
+  let wt : WaitingTrigger := {
+    controller := p
+    source := (g3.findObject? atkId).getD atkObj
+    ability := enlistReflexiveAbility
+    pattern := enlistReflexiveAbility.pattern
+    causeId := some enlId
+    cause := some enlObj
+    causeController := g3.controllerOf enlObj
+    checked := true
+    eventCause := some (.gameRule .enlist)
+  }
+  have h4 := recordReflexiveTrigger_declMetaEq g3 wt
+  refine ⟨wt, ?_, rfl, rfl, rfl, rfl, waitingTriggerSame_enlist_refl wt rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hbeqAb hbeqPat⟩
+  change (g3.recordReflexiveTrigger wt).waitingTriggers = #[wt]
+  rw [h4.2.2 hg3Live, hg3Wt]; rfl
+
+private theorem applyDeclaredAttackerSteps_declMetaEq (gPreTap g : Game) (p : PlayerId)
+    (steps : Array (ObjectId × PlayerId × Option GameObject))
+    (exertAttackers : Array ObjectId) (g' : Game)
+    (hok : applyDeclaredAttackerSteps gPreTap g p steps exertAttackers = Except.ok g') :
+    DeclMetaEq g g' ∧
+    (g.currentBatch.isSome = true → g'.currentBatch.isSome = true ∧ g'.waitingTriggers = g.waitingTriggers) := by
+  have hlogStep : ∀ (s : Game) (msg : String),
+      DeclMetaEq s (s.logMsg msg) ∧
+      (s.currentBatch.isSome = true → (s.logMsg msg).currentBatch.isSome = true ∧ (s.logMsg msg).waitingTriggers = s.waitingTriggers) := fun s msg =>
+    let hl := logMsg_declMetaEq s msg
+    ⟨hl.1, fun hs => ⟨by rw [hl.2.1]; exact hs, hl.2.2⟩⟩
+  have htap : ∀ (s : Game) (o : GameObject) (c : Option EventCause),
+      DeclMetaEq s (s.becomeTapped o c) ∧
+      (s.currentBatch.isSome = true → (s.becomeTapped o c).currentBatch.isSome = true ∧ (s.becomeTapped o c).waitingTriggers = s.waitingTriggers) := by
+    intro s o c; unfold becomeTapped; split
+    · exact hlogStep s _
+    · have ht := record_tapped_declMetaEq s (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)
+        (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))
+      have hl := hlogStep (s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
+        ((s.controllerOf o).any s.isOnActiveTeam) (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))))
+        s!"{s.name o} becomes tapped"
+      exact ⟨ht.1.trans hl.1, fun hs => ⟨(hl.2 (ht.2 hs).1).1, (hl.2 (ht.2 hs).1).2.trans (ht.2 hs).2⟩⟩
+  have hone : ∀ (s s' : Game) (id : ObjectId) (dest : PlayerId) (pw? : Option GameObject),
+      applyDeclaredAttackerStep gPreTap s p id dest pw? exertAttackers = Except.ok s' →
+      DeclMetaEq s s' ∧
+      (s.currentBatch.isSome = true → s'.currentBatch.isSome = true ∧ s'.waitingTriggers = s.waitingTriggers) := by
+    intro s s' id dest pw? h1
+    unfold applyDeclaredAttackerStep at h1
+    cases hpre : gPreTap.findObject? id with
+    | none => rw [hpre] at h1; cases h1
+    | some oPre =>
+      rw [hpre] at h1
+      cases ho : s.findObject? id with
+      | none => rw [ho] at h1; cases h1
+      | some o =>
+        rw [ho] at h1; dsimp only at h1
+        let s1 : Game := if gPreTap.attackerTapsOnDeclare oPre then
+          s.becomeTapped o (cause := some (.turnBased .declareAttackers)) else s
+        have hs1 : DeclMetaEq s s1 ∧ (s.currentBatch.isSome = true → s1.currentBatch.isSome = true ∧ s1.waitingTriggers = s.waitingTriggers) := by
+          dsimp only [s1]; split
+          · exact htap s o (some (.turnBased .declareAttackers))
+          · exact ⟨DeclMetaEq.refl s, fun hs => ⟨hs, rfl⟩⟩
+        by_cases hex : exertAttackers.contains id = true
+        · simp only [hex, ↓reduceIte] at h1
+          cases hoNow : s1.findObject? id with
+          | none => rw [hoNow] at h1; cases h1
+          | some oNow =>
+            rw [hoNow] at h1; simp only [pure, Except.pure, Bind.bind, Except.bind, Except.ok.injEq] at h1; subst h1
+            have he := record_exerted_declMetaEq s1 (s1.snapshot oNow) p (.turnBased .declareAttackers)
+            let s2 := s1.record (GameEvent.exerted s1.turnNumber (s1.snapshot oNow) p (.turnBased .declareAttackers))
+            have hcomp : ∀ (msg1 msg2 : String),
+                DeclMetaEq s ((s2.logMsg msg1).logMsg msg2) ∧
+                (s.currentBatch.isSome = true → ((s2.logMsg msg1).logMsg msg2).currentBatch.isSome = true ∧
+                  ((s2.logMsg msg1).logMsg msg2).waitingTriggers = s.waitingTriggers) := fun msg1 msg2 => by
+              have hl1 := hlogStep s2 msg1
+              have hl2 := hlogStep (s2.logMsg msg1) msg2
+              exact ⟨((hs1.1.trans he.1).trans hl1.1).trans hl2.1, fun hs => by
+                have h1s := hs1.2 hs; have hes := he.2 h1s.1
+                have hl1s := hl1.2 hes.1; have hl2s := hl2.2 hl1s.1
+                exact ⟨hl2s.1, ((hl2s.2.trans hl1s.2).trans hes.2).trans h1s.2⟩⟩
+            exact hcomp _ _
+        · simp only [hex, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind, Except.ok.injEq] at h1; subst h1
+          have hcomp : ∀ (msg : String),
+              DeclMetaEq s (s1.logMsg msg) ∧
+              (s.currentBatch.isSome = true → (s1.logMsg msg).currentBatch.isSome = true ∧
+                (s1.logMsg msg).waitingTriggers = s.waitingTriggers) := fun msg => by
+            have hl := hlogStep s1 msg
+            exact ⟨hs1.1.trans hl.1, fun hs => by
+              have h1s := hs1.2 hs; have hls := hl.2 h1s.1
+              exact ⟨hls.1, hls.2.trans h1s.2⟩⟩
+          exact hcomp _
+  unfold applyDeclaredAttackerSteps at hok
+  rw [← Array.foldlM_toList] at hok
+  generalize steps.toList = ls at hok
+  induction ls generalizing g with
+  | nil => simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at hok; subst hok; exact ⟨DeclMetaEq.refl g, fun hs => ⟨hs, rfl⟩⟩
+  | cons x rest ih =>
+    simp only [List.foldlM_cons, Bind.bind, Except.bind] at hok
+    cases hs : applyDeclaredAttackerStep gPreTap g p x.1 x.2.1 x.2.2 exertAttackers with
+    | error e => rw [hs] at hok; cases hok
+    | ok g1 =>
+      rw [hs] at hok
+      have h1 := hone g g1 x.1 x.2.1 x.2.2 hs
+      have h2 := ih g1 hok
+      exact ⟨h1.1.trans h2.1, fun hcb => by
+        have h1s := h1.2 hcb; have h2s := h2.2 h1s.1
+        exact ⟨h2s.1, h2s.2.trans h1s.2⟩⟩
+
+private theorem payCost_generic_declMetaEq (g : Game) (p : PlayerId) (cost : ManaCost) (g' : Game)
+    (hok : g.payCost p cost = Except.ok g') :
+    DeclMetaEq g g' ∧
+    (g.currentBatch = none → g'.currentBatch = none) ∧
+    (g.currentBatch = none →
+      (∀ (pre : GameSnapshot) (st : Game) (evs : Array GameEvent),
+        (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[]) →
+      g'.waitingTriggers = g.waitingTriggers) := by
+  unfold payCost at hok
+  dsimp only [Bool.false_and, ↓reduceIte] at hok
+  cases hpl : g.findPlayer? p with
+  | none => rw [hpl] at hok; cases hok
+  | some pl =>
+    rw [hpl] at hok; dsimp only at hok
+    cases hpay : pl.manaPool.payUnits? cost (g.withSpendAsAnyColor p {} (forSource? := none)) with
+    | none => rw [hpay] at hok; cases hok
+    | some pair =>
+      rw [hpay] at hok
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hok
+      subst hok
+      exact record_manaSpent_declMetaEq g p pair.2 none (some (.costPayment .mana p none))
+
+private theorem withBatchM_sync_declMetaEq (g : Game) (cause : Option EventCause)
+    (body : Game → Except String Game) (g1 : Game)
+    (hcb : g.currentBatch = none)
+    (hpend : g.pending = .declareAttackers)
+    (htasks : g.tasks = #[])
+    (hqle : g.queuedLinkedExile = #[])
+    (hwb : g.withBatchM cause body = Except.ok g1)
+    (hbody : ∀ g0 gB : Game, g0.currentBatch.isSome = true → body g0 = Except.ok gB → DeclMetaEq g0 gB) :
+    ∃ gB : Game,
+      body (withBatchOpenState g cause false) = Except.ok gB ∧
+      g1 = gB.finishOpenBatchSync ⟨g.nextBatchId⟩ g.events.size
+        (false || g.openBatchSuppressInteractive || gB.suppressInteractiveReplay) ∧
+      DeclMetaEq g g1 ∧ g1.currentBatch = none := by
+  let g0 : Game :=
+    { g with
+      currentBatch := some (⟨g.nextBatchId⟩, cause)
+      openBatch := g.captureOpenBatchSnapshot
+      openBatchSuppressInteractive := false || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay }
+  have hg0Def : withBatchOpenState g cause false = g0 := by unfold withBatchOpenState; rw [hcb]
+  cases hb : body g0 with
+  | error e =>
+    have hwbErr : g.withBatchM cause body = Except.error e := by
+      unfold withBatchM withBatchExcept withBatchReturn
+      have hwrap : ∀ (p : Game × Except String Unit), p.2 = Except.error e →
+          (match (match p with | (g', res) => (if g'.currentBatch.isSome || g'.queuedLinkedExile.isEmpty then g' else g'.flushQueuedLinkedExile, res)) with
+           | (g', res) => res.map (fun a => (g', a))).map Prod.fst = Except.error e := by
+        intro ⟨g', res⟩ h; dsimp only at h; rw [h]; rfl
+      apply hwrap
+      rw [hcb]; dsimp only [Bind.bind, Except.bind, pure, Except.pure]
+      rw [hb]; dsimp only
+      split <;> rfl
+    rw [hwbErr] at hwb; cases hwb
+  | ok gB =>
+    have hgg0 : DeclMetaEq g g0 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+    have hBm : DeclMetaEq g0 gB := hbody g0 gB rfl hb
+    have hBPend : gB.pending = .declareAttackers := hBm.pend.trans hpend
+    have hBTasks : gB.tasks = #[] := (congrArg CoreGameMeta.tasks hBm.core).trans htasks
+    have hFin := finishOpenBatchSync_declMetaEq gB ⟨g.nextBatchId⟩ g.events.size
+      (false || g.openBatchSuppressInteractive || gB.suppressInteractiveReplay)
+    let gFin := gB.finishOpenBatchSync ⟨g.nextBatchId⟩ g.events.size
+      (false || g.openBatchSuppressInteractive || gB.suppressInteractiveReplay)
+    have hAll : DeclMetaEq g gFin := hgg0.trans (hBm.trans hFin.1)
+    have hFinQle : gFin.queuedLinkedExile = #[] := (congrArg CoreGameMeta.queuedLinkedExile hAll.core).trans hqle
+    have hNoFlush : (gFin.currentBatch.isSome || gFin.queuedLinkedExile.isEmpty) = true := by
+      rw [hFinQle]; simp
+    have hwb2 : g.withBatchM cause body = Except.ok gFin := by
+      unfold withBatchM withBatchExcept withBatchReturn
+      have hwrap : ∀ (p : Game × Except String Unit), p = (gFin, Except.ok ()) →
+          (match (match p with | (g', res) => (if g'.currentBatch.isSome || g'.queuedLinkedExile.isEmpty then g' else g'.flushQueuedLinkedExile, res)) with
+           | (g', res) => res.map (fun a => (g', a))).map Prod.fst = Except.ok gFin := by
+        intro p hp; rw [hp]; dsimp only [Except.map]; simp only [hNoFlush, ↓reduceIte]
+      apply hwrap
+      rw [hcb]; dsimp only [Bind.bind, Except.bind, pure, Except.pure]
+      rw [hb]; dsimp only
+      have hite : ∀ (c : Bool) (t e : Game × Except String Unit), c = false → e = (gFin, Except.ok ()) →
+          (if c = true then t else e) = (gFin, Except.ok ()) := fun _ _ _ hc he => by rw [hc, he]; rfl
+      apply hite
+      · rw [hBPend, hBTasks, htasks]; simp; intro _ _ _ _ _; rfl
+      · rfl
+    have hg1Eq : g1 = gFin := Except.ok.inj (hwb.symm.trans hwb2)
+    subst hg1Eq
+    exact ⟨gB, by rw [hg0Def]; exact hb, rfl, hAll, hFin.2⟩
+
+private theorem withBatch_sync_declMetaEq (g : Game) (cause : Option EventCause)
+    (f : Game → Game)
+    (hcb : g.currentBatch = none)
+    (hpend : g.pending = .declareAttackers)
+    (htasks : g.tasks = #[])
+    (hqle : g.queuedLinkedExile = #[])
+    (hf : ∀ g0 : Game, g0.currentBatch.isSome = true → DeclMetaEq g0 (f g0)) :
+    DeclMetaEq g (g.withBatch cause f) ∧ (g.withBatch cause f).currentBatch = none := by
+  let g0 : Game :=
+    { g with
+      currentBatch := some (⟨g.nextBatchId⟩, cause)
+      openBatch := g.captureOpenBatchSnapshot
+      openBatchSuppressInteractive := false || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay }
+  have hgg0 : DeclMetaEq g g0 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have hBm : DeclMetaEq g0 (f g0) := hf g0 rfl
+  have hBPend : (f g0).pending = .declareAttackers := hBm.pend.trans hpend
+  have hBTasks : (f g0).tasks = #[] := (congrArg CoreGameMeta.tasks hBm.core).trans htasks
+  let gFin := (f g0).finishOpenBatchSync ⟨g.nextBatchId⟩ g.events.size
+    (false || g.openBatchSuppressInteractive || (f g0).suppressInteractiveReplay)
+  have hFin := finishOpenBatchSync_declMetaEq (f g0) ⟨g.nextBatchId⟩ g.events.size
+    (false || g.openBatchSuppressInteractive || (f g0).suppressInteractiveReplay)
+  have hAll : DeclMetaEq g gFin := hgg0.trans (hBm.trans hFin.1)
+  have hFinQle : gFin.queuedLinkedExile = #[] := (congrArg CoreGameMeta.queuedLinkedExile hAll.core).trans hqle
+  have hNoFlush : (gFin.currentBatch.isSome || gFin.queuedLinkedExile.isEmpty) = true := by
+    rw [hFinQle]; simp
+  have hCoreEq : g.withBatchCoreReturn cause (fun g' => (f g', ())) = (gFin, ()) := by
+    unfold withBatchCoreReturn
+    rw [hcb]; dsimp only
+    have hite : ∀ (c : Bool) (t e : Game × Unit), c = false → e = (gFin, ()) →
+        (if c = true then t else e) = (gFin, ()) := fun _ _ _ hc he => by rw [hc, he]; rfl
+    apply hite
+    · change (!(false || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay ||
+            (f g0).over || (f g0).suppressInteractiveReplay) &&
+          match (f g0).pending with
+          | .chooseReplacement .. | .chooseLegend .. => true
+          | .none => false
+          | _ =>
+            ((f g0).tasks.filter (fun | TaskFrame.work _ | TaskFrame.sbaFixpoint _ => true | _ => false)) !=
+              (g.tasks.filter (fun | TaskFrame.work _ | TaskFrame.sbaFixpoint _ => true | _ => false))) = false
+      rw [hBPend, hBTasks, htasks]; simp; intro _ _ _ _ _; rfl
+    · rfl
+  have hEq : g.withBatch cause f = gFin := by
+    unfold withBatch withBatchReturn
+    rw [hCoreEq]; dsimp only
+    simp only [hNoFlush, ↓reduceIte]
+  rw [hEq]
+  exact ⟨hAll, hFin.2⟩
+
+private theorem fireNoctisDeclareAttackersTriggers_declMetaEq (g : Game)
+    (hcb : g.currentBatch = none)
+    (hpend : g.pending = .declareAttackers)
+    (htasks : g.tasks = #[])
+    (hqle : g.queuedLinkedExile = #[]) :
+    DeclMetaEq g g.fireNoctisDeclareAttackersTriggers ∧
+    g.fireNoctisDeclareAttackersTriggers.currentBatch = none := by
+  unfold fireNoctisDeclareAttackersTriggers; dsimp only
+  split
+  · apply withBatch_sync_declMetaEq g (some (.turnBased .declareAttackers)) _ hcb hpend htasks hqle
+    intro g0 hg0Cb
+    rw [← Array.foldl_toList]
+    let stepFn : Game → DelayedTrigger → Game := fun g dt =>
+      let g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .declareAttackers))
+      let srcObj : GameObject :=
+        match dt.kind with
+        | .atOwnersNextDeclareAttackers oid _ _ _ =>
+          (g.findObject? oid).orElse (fun _ => dt.source) |>.getD
+            { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+              owner := dt.controller, controller := some dt.controller, zone := .exile }
+        | _ =>
+          dt.source.getD
+            { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+              owner := dt.controller, controller := some dt.controller, zone := .exile }
+      let ab : TriggeredAbility := TriggeredAbility.ofPattern (.stepBegins .declareAttackers (.player .you)) .noop
+      g.recordReflexiveTrigger {
+        controller := dt.controller, source := srcObj, ability := ab, pattern := ab.pattern,
+        checked := true, eventCause := some dt.cause, delayedTrigger := some (dt.kind, dt.cause),
+        delayedStepEnv := dt.stepEnv }
+    have hfold : ∀ (ls : List DelayedTrigger) (st : Game), st.currentBatch.isSome = true →
+        DeclMetaEq st (ls.foldl stepFn st) := by
+      intro ls
+      induction ls with
+      | nil => intro st _; exact DeclMetaEq.refl st
+      | cons dt rest ih =>
+        intro st hstCb
+        simp only [List.foldl_cons]
+        let st1 := st.record (GameEvent.delayedTriggerExpired st.turnNumber dt (.turnBased .declareAttackers))
+        let srcObj : GameObject :=
+          match dt.kind with
+          | .atOwnersNextDeclareAttackers oid _ _ _ =>
+            (st1.findObject? oid).orElse (fun _ => dt.source) |>.getD
+              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+                owner := dt.controller, controller := some dt.controller, zone := .exile }
+          | _ =>
+            dt.source.getD
+              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+                owner := dt.controller, controller := some dt.controller, zone := .exile }
+        let ab : TriggeredAbility := TriggeredAbility.ofPattern (.stepBegins .declareAttackers (.player .you)) .noop
+        let wt1 : WaitingTrigger := {
+          controller := dt.controller, source := srcObj, ability := ab, pattern := ab.pattern,
+          checked := true, eventCause := some dt.cause, delayedTrigger := some (dt.kind, dt.cause),
+          delayedStepEnv := dt.stepEnv }
+        have h1 := record_delayedTriggerExpired_declMetaEq st dt (.turnBased .declareAttackers)
+        have h2 := recordReflexiveTrigger_declMetaEq st1 wt1
+        have hcb2 : (st1.recordReflexiveTrigger wt1).currentBatch.isSome = true := by rw [h2.2.1]; exact h1.2 hstCb
+        exact (h1.1.trans h2.1).trans (ih (st1.recordReflexiveTrigger wt1) hcb2)
+    exact hfold _ g0 hg0Cb
+  · exact ⟨DeclMetaEq.refl g, hcb⟩
+
+private theorem fireNoctisDeclareAttackersTriggers_eq_self (g : Game)
+    (hnoNoctis : (g.delayedTriggers.filter fun dt =>
+      match dt.kind with
+      | .atOwnersNextDeclareAttackers oid _ _ _ =>
+        g.stillInGame dt.controller && (g.findObject? oid).any (fun (o : GameObject) => o.owner == g.activePlayer)
+      | _ => false).isEmpty = true) :
+    g.fireNoctisDeclareAttackersTriggers = g := by
+  unfold fireNoctisDeclareAttackersTriggers; dsimp only
+  have hiteFalse : ∀ (b : Bool) (t e : Game), b = true → (if (!b) = true then t else e) = e :=
+    fun _ _ _ hb => by rw [hb]; rfl
+  apply hiteFalse
+  have hfiltEq : ∀ (f1 f2 : DelayedTrigger → Bool), (∀ dt, f1 dt = f2 dt) →
+      (g.delayedTriggers.filter f1).isEmpty = (g.delayedTriggers.filter f2).isEmpty := by
+    intro f1 f2 hf; rw [show f1 = f2 from funext hf]
+  rw [hfiltEq _ (fun dt => match dt.kind with
+    | .atOwnersNextDeclareAttackers oid _ _ _ =>
+      g.stillInGame dt.controller && (g.findObject? oid).any (fun (o : GameObject) => o.owner == g.activePlayer)
+    | _ => false) (fun dt => by cases dt.kind <;> rfl)]
+  exact hnoNoctis
+
+/-- **Declaration-Derived Pre-Drain State Theorem (`commitDeclaredAttackersWith`)**:
+Starting from a clean pre-declaration state `g`, whenever
+`commitDeclaredAttackersWith drain` succeeds with a non-empty `ids` array and
+arbitrary `enlistedPairs`, it **always** reaches `gOut = drain gPre 0` where
+EVERY structural post-declaration invariant required by real `trampolineDrain`
+(`over = false`, `pending = .none`, `currentBatch = none`, `stack = #[]`,
+`continuations = #[]`, `proposedSpell = none`, `players.all (!lost && !leftTheGame)`,
+`NoWhileControlledByEffects`, `ActiveEffectIdsBelow`, `AllObjectIdsBelow`,
+`taskStopDepths = #[]`, `tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)]`,
+`step = g.step`, `pendingExtraSteps = g.pendingExtraSteps`,
+`currentCombatEventSlice.any isAttackerEnteredCombatEvent = true`,
+`hadAttackersThisCombat = true`, `apnapPlayers = g.apnapPlayers`) is **proved directly
+from `g`** rather than assumed on an unknown `gPre`. -/
+theorem commitDeclaredAttackersWith_nonempty_ok_derives_preDrain
+    (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
+    (planeswalkers : Array (Option ObjectId) := #[])
+    (exertAttackers : Array ObjectId := #[])
+    (enlistedPairs : Array (ObjectId × ObjectId) := #[])
+    (gOut : Game)
+    (hover0 : g.over = false)
+    (hbatch : g.currentBatch = none)
+    (hqle : g.queuedLinkedExile = #[])
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[])
+    (hne : ids.isEmpty = false)
+    (hok : g.commitDeclaredAttackersWith drain p ids defender each planeswalkers exertAttackers enlistedPairs = Except.ok gOut) :
+    ∃ gPre : Game,
+      gOut = drain gPre 0 ∧
+      gPre.step = g.step ∧
+      gPre.pendingExtraSteps = g.pendingExtraSteps ∧
+      gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+      gPre.hadAttackersThisCombat = true ∧
+      gPre.over = false ∧
+      gPre.pending = .none ∧
+      gPre.currentBatch = none ∧
+      gPre.stack = #[] ∧
+      gPre.continuations = #[] ∧
+      gPre.proposedSpell = none ∧
+      gPre.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+      gPre.NoWhileControlledByEffects ∧
+      gPre.ActiveEffectIdsBelow gPre.nextObjectId ∧
+      gPre.AllObjectIdsBelow gPre.nextObjectId ∧
+      gPre.taskStopDepths = #[] ∧
+      gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] ∧
+      gPre.apnapPlayers = g.apnapPlayers ∧
+      gPre.nextObjectId = g.nextObjectId := by
+  unfold commitDeclaredAttackersWith at hok
+  by_cases hguard : (g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p) = true
+  · simp only [hguard, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hok
+    cases hok
+  · have hok_bind : ∀ {α β : Type} (a : α) (f : α → Except String β),
+        (Bind.bind (Except.ok a) f) = f a := fun _ _ => rfl
+    have herr_bind : ∀ {α β : Type} (e : String) (f : α → Except String β),
+        (Bind.bind (Except.error e) f) = Except.error e := fun _ _ => rfl
+    have hpendDecl : g.pending = .declareAttackers := by
+      cases hp : g.pending with
+      | declareAttackers => rfl
+      | _ => exfalso; apply hguard; rw [hp]; rfl
+    simp only [hguard, Bool.false_eq_true, ↓reduceIte] at hok
+    cases hvalIn : g.validateDeclaredAttackerInputs ids exertAttackers with
+    | error e => rw [hvalIn, herr_bind] at hok; cases hok
+    | ok _ =>
+      rw [hvalIn, hok_bind] at hok
+      let body : Game → Except String Game := fun g0 => do
+        let (decls, steps) ← g0.collectDeclaredAttackers p ids defender each planeswalkers
+        let gPreTap := g0
+        let mut g := g0.applyDeclaredEnlistPairs p enlistedPairs
+        if !decls.isEmpty then
+          let taggedDecls :=
+            decls.map fun (eo, tgt) =>
+              let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
+              let otherLive := g.battlefield.any (fun x =>
+                x.status.attacking && some x.id != eo.id)
+              ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+          g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
+            (cause := some (.turnBased .declareAttackers)))
+        applyDeclaredAttackerSteps gPreTap g p steps exertAttackers
+      have hbody_props : ∀ (g0 gB : Game), body g0 = Except.ok gB →
+          DeclMetaEq g0 gB ∧ gB.step = g0.step ∧ gB.pendingExtraSteps = g0.pendingExtraSteps ∧
+          gB.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true := by
+        intro g0 gB hB
+        dsimp only [body, Bind.bind, Except.bind] at hB
+        cases hcol : g0.collectDeclaredAttackers p ids defender each planeswalkers with
+        | error e => rw [hcol] at hB; cases hB
+        | ok ds =>
+          rw [hcol] at hB; dsimp only at hB
+          have hsz := (collectDeclaredAttackers_decls_size g0 p ids defender each planeswalkers ds.1 ds.2 hcol).1
+          have hdNe : ds.1.isEmpty = false := by
+            cases hde : ds.1.isEmpty with
+            | false => rfl
+            | true =>
+              have h0 : ds.1.size = 0 := Array.isEmpty_iff_size_eq_zero.mp hde
+              have hids0 : ids.size = 0 := by omega
+              have hidsE : ids.isEmpty = true := Array.isEmpty_iff_size_eq_zero.mpr hids0
+              rw [hidsE] at hne; cases hne
+          simp only [hdNe, Bool.not_false, ↓reduceIte] at hB
+          let gEnl := g0.applyDeclaredEnlistPairs p enlistedPairs
+          have hEnlP := applyDeclaredEnlistPairs_preserves_all g0 p enlistedPairs
+          have hEnlM := (applyDeclaredEnlistPairs_declMetaEq g0 p enlistedPairs).1
+          let taggedDecls :=
+            ds.1.map fun (eo, tgt) =>
+              let otherDecl := ds.1.any (fun (eo', _) => eo'.id != eo.id)
+              let otherLive := gEnl.battlefield.any (fun x =>
+                x.status.attacking && some x.id != eo.id)
+              ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+          have htagNe : taggedDecls.isEmpty = false := by
+            cases ht : taggedDecls.isEmpty with
+            | false => rfl
+            | true =>
+              have h0 : taggedDecls.size = 0 := Array.isEmpty_iff_size_eq_zero.mp ht
+              simp only [taggedDecls, Array.size_map] at h0
+              have hde : ds.1.isEmpty = true := Array.isEmpty_iff_size_eq_zero.mpr h0
+              rw [hde] at hdNe; cases hdNe
+          let gDecl := gEnl.record (GameEvent.attackersDeclared gEnl.turnNumber p taggedDecls (cause := some (.turnBased .declareAttackers)))
+          have hRecSlice := (record_attackersDeclared_makes_hadAttackersThisCombat gEnl p taggedDecls (some (.turnBased .declareAttackers)) htagNe).1
+          have hRecCore := record_attackersDeclared_core gEnl p taggedDecls (some (.turnBased .declareAttackers))
+          have hRecM := (record_attackersDeclared_declMetaEq gEnl p taggedDecls (some (.turnBased .declareAttackers))).1
+          have hStepsP := applyDeclaredAttackerSteps_preserves_all g0 gDecl p ds.2 exertAttackers gB hB
+          have hStepsM := (applyDeclaredAttackerSteps_declMetaEq g0 gDecl p ds.2 exertAttackers gB hB).1
+          exact ⟨(hEnlM.trans hRecM).trans hStepsM,
+            (hStepsP.1.step_eq.trans hRecCore.1).trans hEnlP.1.step_eq,
+            (hStepsP.1.extraSteps_eq.trans hRecCore.2.1).trans hEnlP.1.extraSteps_eq,
+            hStepsP.1.toSliceTruePreserved.preserves_slice_any_true hRecSlice⟩
+      have hbodyDef : (fun g : Game => do
+          let (decls, steps) ← g.collectDeclaredAttackers p ids defender each planeswalkers
+          let gPreTap := g
+          let mut g := g.applyDeclaredEnlistPairs p enlistedPairs
+          if !decls.isEmpty then
+            let taggedDecls :=
+              decls.map fun (eo, tgt) =>
+                let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
+                let otherLive := g.battlefield.any (fun x =>
+                  x.status.attacking && some x.id != eo.id)
+                ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+            g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
+              (cause := some (.turnBased .declareAttackers)))
+          applyDeclaredAttackerSteps gPreTap g p steps exertAttackers) = body := rfl
+      rw [hbodyDef] at hok
+      cases hwb : g.withBatchM (some (.turnBased .declareAttackers)) body with
+      | error e => rw [hwb, herr_bind] at hok; cases hok
+      | ok g1 =>
+        rw [hwb, hok_bind] at hok
+        rcases withBatchM_sync_declMetaEq g (some (.turnBased .declareAttackers)) body g1 hbatch hpendDecl htasks hqle hwb
+            (fun g0 gB _ hB => (hbody_props g0 gB hB).1) with ⟨gB, hB, hg1Eq, hg1Meta, hg1Cb⟩
+        have hBp := hbody_props (withBatchOpenState g (some (.turnBased .declareAttackers)) false) gB hB
+        have hopen := withBatchOpenState_preserves g (some (.turnBased .declareAttackers)) false
+        have hFinPres := finishOpenBatchSync_combatSlicePreserved gB ⟨g.nextBatchId⟩ g.events.size
+          (false || g.openBatchSuppressInteractive || gB.suppressInteractiveReplay)
+        have hg1Step : g1.step = g.step := by rw [hg1Eq]; exact (hFinPres.step_eq.trans hBp.2.1).trans hopen.1.step_eq
+        have hg1Extra : g1.pendingExtraSteps = g.pendingExtraSteps := by rw [hg1Eq]; exact (hFinPres.extraSteps_eq.trans hBp.2.2.1).trans hopen.1.extraSteps_eq
+        have hg1Slice : g1.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true := by
+          rw [hg1Eq]; exact hFinPres.toSliceTruePreserved.preserves_slice_any_true hBp.2.2.2
+        cases hpostVal : g1.validatePostDeclarationCombatRules p ids with
+        | error e => rw [hpostVal, herr_bind] at hok; cases hok
+        | ok _ =>
+          rw [hpostVal, hok_bind] at hok
+          dsimp only [Bind.bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hok
+          simp only [hne, Bool.false_eq_true, ↓reduceIte] at hok
+          have hAfterTax : ∀ (g2 : Game),
+              CombatSlicePreserved g1 g2 → DeclMetaEq g g2 → g2.currentBatch = none →
+              (let g3 := g2.fireNoctisDeclareAttackersTriggers.change (.pending .none)
+               (if g3.tasks.isEmpty then
+                 let g3 := g3.promptTriggerTargetsIfNeeded
+                 if g3.pending != .none then (Except.ok (g3.ensureControlOwner p) : Except String Game)
+                 else Except.ok (drain (g3.ensureControlOwner p) 0)
+                else Except.ok (drain (g3.ensureControlOwner p) 0)) = Except.ok gOut) →
+              ∃ gPre : Game,
+                gOut = drain gPre 0 ∧ gPre.step = g.step ∧ gPre.pendingExtraSteps = g.pendingExtraSteps ∧
+                gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+                gPre.hadAttackersThisCombat = true ∧ gPre.over = false ∧ gPre.pending = .none ∧
+                gPre.currentBatch = none ∧ gPre.stack = #[] ∧ gPre.continuations = #[] ∧
+                gPre.proposedSpell = none ∧ gPre.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+                gPre.NoWhileControlledByEffects ∧ gPre.ActiveEffectIdsBelow gPre.nextObjectId ∧
+                gPre.AllObjectIdsBelow gPre.nextObjectId ∧ gPre.taskStopDepths = #[] ∧
+                gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] ∧
+                gPre.apnapPlayers = g.apnapPlayers ∧ gPre.nextObjectId = g.nextObjectId := by
+            intro g2 hg2Pres hg2Meta hg2Cb hfin
+            have hg2Qle : g2.queuedLinkedExile = #[] := (congrArg CoreGameMeta.queuedLinkedExile hg2Meta.core).trans hqle
+            have hg2Tasks : g2.tasks = #[] := (congrArg CoreGameMeta.tasks hg2Meta.core).trans htasks
+            have hg2Pend : g2.pending = .declareAttackers := hg2Meta.pend.trans hpendDecl
+            let gN := g2.fireNoctisDeclareAttackersTriggers
+            have hNPres := (fireNoctisDeclareAttackersTriggers_preserves_all g2 hg2Qle).1
+            have hNMeta := fireNoctisDeclareAttackersTriggers_declMetaEq g2 hg2Cb hg2Pend hg2Tasks hg2Qle
+            let g3 := gN.change (.pending .none)
+            have h3P := change_pending_meta gN .none
+            have h3CoreF := applyChange_engine_fullGameMeta (gN.pushEvent (GameEvent.engine gN.turnNumber (.pending .none))) (.pending .none) (some gN.events.size)
+            have h3Obj := applyChange_engine_objIdZoneMeta (gN.pushEvent (GameEvent.engine gN.turnNumber (.pending .none))) (.pending .none) (some gN.events.size)
+            have h3Tm := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl) (gN.pushEvent (GameEvent.engine gN.turnNumber (.pending .none))) (.engine (.pending .none)) (some gN.events.size)
+            have h3Meta : coreGameMeta g3 = coreGameMeta g ∧ g3.pending = .none ∧
+                objIdZoneMeta g3 = objIdZoneMeta g ∧ g3.stack = #[] ∧
+                g3.currentBatch = none ∧ g3.players.map (·.teammate) = g.players.map (·.teammate) :=
+              ⟨(congrArg Prod.fst h3CoreF).trans (hNMeta.1.core.trans hg2Meta.core),
+               congrArg (fun x => x.2.1) h3CoreF,
+               h3Obj.trans (hNMeta.1.obj.trans hg2Meta.obj),
+               ((congrArg PriorityCheckCore.stack h3P.2.1).trans (hNMeta.1.stk.trans hg2Meta.stk)).trans hstk,
+               (congrArg (fun x => x.2.2) h3CoreF).trans hNMeta.2,
+               h3Tm.trans (hNMeta.1.teammates.trans hg2Meta.teammates)⟩
+            have h3Tasks : g3.tasks = #[] := (congrArg CoreGameMeta.tasks h3Meta.1).trans htasks
+            have h3Sd : g3.taskStopDepths = #[] := (congrArg CoreGameMeta.taskStopDepths h3Meta.1).trans hstop
+            have h3Over : g3.over = false := by
+              have h3Res : g3.result = g.result := congrArg CoreGameMeta.result h3Meta.1
+              unfold Game.over at hover0 ⊢; rw [h3Res]; exact hover0
+            have h3Prompt : g3.promptTriggerTargetsIfNeeded = g3 := promptTriggerTargetsIfNeeded_of_stack_empty g3 h3Meta.2.2.2.1
+            have hPendBne : (Pending.none != Pending.none) = false := rfl
+            dsimp only at hfin
+            change (if g3.tasks.isEmpty then
+              let g3' := g3.promptTriggerTargetsIfNeeded
+              if g3'.pending != .none then (Except.ok (g3'.ensureControlOwner p) : Except String Game)
+              else Except.ok (drain (g3'.ensureControlOwner p) 0)
+              else Except.ok (drain (g3.ensureControlOwner p) 0)) = Except.ok gOut at hfin
+            simp only [h3Tasks, Array.isEmpty_empty, ↓reduceIte, h3Prompt, h3Meta.2.1, hPendBne,
+              Bool.false_eq_true, Except.ok.injEq] at hfin
+            let gPre := g3.ensureControlOwner p
+            have hEco : gPre =
+                let g' := g3.change (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))
+                match g3.taskInsertBase with | some b => { g' with taskInsertBase := some (b + 1) } | none => g' := by
+              unfold gPre ensureControlOwner hasControlOwner insertBottomDriver
+              simp only [h3Over, h3Tasks, Array.any_empty, Bool.or_false, Bool.false_eq_true, ↓reduceIte]; rfl
+            have hIns := change_insertTask_meta g3 0 (.driver (.receivePriority (g3.priorityInstead p)))
+            have hInsF := applyChange_engine_fullGameMeta (g3.pushEvent (GameEvent.engine g3.turnNumber (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))))
+              (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p)))) (some g3.events.size)
+            have hInsO := applyChange_engine_objIdZoneMeta (g3.pushEvent (GameEvent.engine g3.turnNumber (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))))
+              (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p)))) (some g3.events.size)
+            have hInsT := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)
+              (g3.pushEvent (GameEvent.engine g3.turnNumber (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))))
+              (.engine (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))) (some g3.events.size)
+            have hPrePres : CombatSlicePreserved g3 gPre := (ensureControlOwner_preserves_all g3 p).1
+            have hPreSlicePres : CombatSlicePreserved g1 gPre := ((hg2Pres.trans hNPres).trans h3P.1).trans hPrePres
+            have hPreSlice : gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true :=
+              hPreSlicePres.toSliceTruePreserved.preserves_slice_any_true hg1Slice
+            have hPreCore : priorityCheckCore gPre = priorityCheckCore g3 := by
+              rw [hEco]; cases g3.taskInsertBase <;> exact hIns.2.1
+            have hPrePl : gPre.players = g3.players := congrArg PriorityCheckCore.players hPreCore
+            have hPreSig : gPre.players.map playerSeatSig = g.players.map playerSeatSig := by
+              rw [hPrePl]; exact congrArg CoreGameMeta.playersSig h3Meta.1
+            have hPreTm : gPre.players.map (·.teammate) = g.players.map (·.teammate) := by
+              rw [hPrePl]; exact h3Meta.2.2.2.2.2
+            have hPreAp : gPre.activePlayer = g.activePlayer :=
+              (congrArg PriorityCheckCore.activePlayer hPreCore).trans (congrArg CoreGameMeta.activePlayer h3Meta.1)
+            have hPreRes : gPre.result = g.result :=
+              (congrArg PriorityCheckCore.result hPreCore).trans (congrArg CoreGameMeta.result h3Meta.1)
+            have hPreEff : gPre.activeEffects = g.activeEffects :=
+              (congrArg PriorityCheckCore.activeEffects hPreCore).trans (congrArg CoreGameMeta.activeEffects h3Meta.1)
+            have hPreObj : objIdZoneMeta gPre = objIdZoneMeta g := by
+              have ho1 : objIdZoneMeta gPre = objIdZoneMeta g3 := by
+                rw [hEco]; cases g3.taskInsertBase <;> exact hInsO
+              exact ho1.trans h3Meta.2.2.1
+            have hPreNid : gPre.nextObjectId = g.nextObjectId := congrArg Prod.snd hPreObj
+            have hPrePrio : gPre.priorityInstead p = g3.priorityInstead p :=
+              priorityInstead_eq_of_players hPrePl p
+            have hPreTasks : gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] := by
+              have ht : gPre.tasks =
+                  (let pos := min 0 g3.tasks.size
+                   g3.tasks.extract 0 pos ++ #[.driver (.receivePriority (g3.priorityInstead p))] ++ g3.tasks.extract pos g3.tasks.size) := by
+                rw [hEco]; cases g3.taskInsertBase <;> exact hIns.2.2.1
+              rw [ht, h3Tasks, hPrePrio]; rfl
+            have hPreSd : gPre.taskStopDepths = #[] := by
+              have hs : gPre.taskStopDepths = g3.taskStopDepths.map (fun s => if min 0 g3.tasks.size < s then s + 1 else s) := by
+                rw [hEco]; cases g3.taskInsertBase <;> exact hIns.2.2.2.1
+              rw [hs, h3Sd]; simp
+            exact ⟨gPre, hfin.symm, hPreSlicePres.step_eq.trans hg1Step, hPreSlicePres.extraSteps_eq.trans hg1Extra,
+              hPreSlice, (CombatSlicePreserved.refl gPre).preserves_hadAttackersThisCombat_of_slice_any hPreSlice,
+              by unfold Game.over at hover0 ⊢; rw [hPreRes]; exact hover0,
+              (congrArg PriorityCheckCore.pending hPreCore).trans h3Meta.2.1,
+              (congrArg PriorityCheckCore.currentBatch hPreCore).trans h3Meta.2.2.2.2.1,
+              (congrArg PriorityCheckCore.stack hPreCore).trans h3Meta.2.2.2.1,
+              (congrArg PriorityCheckCore.continuations hPreCore).trans ((congrArg CoreGameMeta.continuations h3Meta.1).trans hcont),
+              (congrArg PriorityCheckCore.proposedSpell hPreCore).trans ((congrArg CoreGameMeta.proposedSpell h3Meta.1).trans hprop),
+              by rw [players_all_not_lost_left_eq_of_sig hPreSig]; exact hnoLostLeft,
+              by unfold NoWhileControlledByEffects at hnoWhile ⊢; rw [hPreEff]; exact hnoWhile,
+              by unfold ActiveEffectIdsBelow at heff ⊢; rw [hPreEff, hPreNid]; exact heff,
+              allObjectIdsBelow_of_objIdZoneMeta hPreObj hallObj,
+              hPreSd, hPreTasks,
+              apnapPlayers_eq_of_seat_teammate_active hPreSig hPreTm hPreAp,
+              hPreNid⟩
+          split at hok
+          · split at hok
+            · cases hok
+            · split at hok
+              · cases hok
+              · rename_i gPaid hpay
+                have hP := payCost_generic_preserves_all g1 p _ gPaid hpay
+                have hPM := payCost_generic_declMetaEq g1 p _ gPaid hpay
+                have hAfterPaid : ∀ (msg : String),
+                    (let g2 := gPaid.logMsg msg
+                     let g3 := g2.fireNoctisDeclareAttackersTriggers.change (.pending .none)
+                     if g3.tasks.isEmpty then
+                       let g3 := g3.promptTriggerTargetsIfNeeded
+                       if g3.pending != .none then (Except.ok (g3.ensureControlOwner p) : Except String Game)
+                       else Except.ok (drain (g3.ensureControlOwner p) 0)
+                     else Except.ok (drain (g3.ensureControlOwner p) 0)) = Except.ok gOut →
+                    ∃ gPre : Game,
+                      gOut = drain gPre 0 ∧ gPre.step = g.step ∧ gPre.pendingExtraSteps = g.pendingExtraSteps ∧
+                      gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+                      gPre.hadAttackersThisCombat = true ∧ gPre.over = false ∧ gPre.pending = .none ∧
+                      gPre.currentBatch = none ∧ gPre.stack = #[] ∧ gPre.continuations = #[] ∧
+                      gPre.proposedSpell = none ∧ gPre.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+                      gPre.NoWhileControlledByEffects ∧ gPre.ActiveEffectIdsBelow gPre.nextObjectId ∧
+                      gPre.AllObjectIdsBelow gPre.nextObjectId ∧ gPre.taskStopDepths = #[] ∧
+                      gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] ∧
+                      gPre.apnapPlayers = g.apnapPlayers ∧ gPre.nextObjectId = g.nextObjectId := fun msg hRest => by
+                  have hLM := logMsg_declMetaEq gPaid msg
+                  exact hAfterTax (gPaid.logMsg msg) (hP.1.trans (logMsg_preserves_all gPaid msg).1)
+                    ((hg1Meta.trans hPM.1).trans hLM.1) (hLM.2.1.trans (hPM.2.1 hg1Cb)) hRest
+                exact hAfterPaid _ hok
+          · exact hAfterTax g1 (CombatSlicePreserved.refl g1) hg1Meta hg1Cb hok
+
+/-- **Concrete CR 702.154a Sole-Enlist Pre-Drain State Theorem**:
+Specializes `commitDeclaredAttackersWith_nonempty_ok_derives_preDrain` when
+`enlistedPairs = #[(attackerId, enlId)]`, `g.waitingTriggers = #[]`, no Noctis
+delayed triggers apply, and no secondary triggers match the declaration/tax
+batches: derives **both** every structural pre-drain invariant AND that the sole
+waiting trigger entering `drain gPre 0` is the exact CR 702.154a Enlist reflexive
+trigger `wt` with `waitingTriggerSame wt wt = true` and
+`gPre.nextTriggerStackingPlayer? = some p`. -/
+private theorem commitDeclaredAttackersWith_soleEnlist_ok_derives_preDrain
+    (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId) (each : Array (Option PlayerId))
+    (planeswalkers : Array (Option ObjectId)) (exertAttackers : Array ObjectId)
+    (atkId enlId : ObjectId) (atkObj enlObj : GameObject) (gOut : Game)
+    (hover0 : g.over = false)
+    (hbatch : g.currentBatch = none)
+    (hqle : g.queuedLinkedExile = #[])
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hwt0 : g.waitingTriggers = #[])
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[])
+    (hne : ids.isEmpty = false)
+    (hatk : g.findObject? atkId = some atkObj) (hatkBf : atkObj.isOnBattlefield = true)
+    (henl : g.findObject? enlId = some enlObj) (henlBf : enlObj.isOnBattlefield = true)
+    (henlTap : enlObj.status.tapped = false)
+    (hlive : g.stillInGame p = true)
+    (hapnap : p ∈ g.apnapPlayers)
+    (hnoNoctis : ∀ st : Game, st.delayedTriggers = g.delayedTriggers →
+      (st.delayedTriggers.filter fun dt =>
+        match dt.kind with
+        | .atOwnersNextDeclareAttackers oid _ _ _ =>
+          st.stillInGame dt.controller && (st.findObject? oid).any (fun (o : GameObject) => o.owner == st.activePlayer)
+        | _ => false).isEmpty = true)
+    (hnoSecondaryTrig : ∀ (pre : GameSnapshot) (st : Game) (evs : Array GameEvent),
+      (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[])
+    (hbeqAb : (enlistReflexiveAbility == enlistReflexiveAbility) = true)
+    (hbeqPat : (enlistReflexiveAbility.pattern == enlistReflexiveAbility.pattern) = true)
+    (hok : g.commitDeclaredAttackersWith drain p ids defender each planeswalkers exertAttackers #[(atkId, enlId)] = Except.ok gOut) :
+    ∃ (gPre : Game) (wt : WaitingTrigger),
+      gOut = drain gPre 0 ∧
+      gPre.step = g.step ∧
+      gPre.pendingExtraSteps = g.pendingExtraSteps ∧
+      gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+      gPre.hadAttackersThisCombat = true ∧
+      gPre.over = false ∧
+      gPre.pending = .none ∧
+      gPre.currentBatch = none ∧
+      gPre.stack = #[] ∧
+      gPre.continuations = #[] ∧
+      gPre.proposedSpell = none ∧
+      gPre.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+      gPre.NoWhileControlledByEffects ∧
+      gPre.ActiveEffectIdsBelow gPre.nextObjectId ∧
+      gPre.AllObjectIdsBelow gPre.nextObjectId ∧
+      gPre.taskStopDepths = #[] ∧
+      gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] ∧
+      gPre.waitingTriggers = #[wt] ∧
+      gPre.nextTriggerStackingPlayer? = some wt.controller ∧
+      waitingTriggerSame wt wt = true ∧
+      wt.checked = true ∧
+      wt.abilityEffect = none ∧
+      wt.ability = enlistReflexiveAbility := by
+  have hdt_inBatch : ∀ (s : Game) (t : Nat) (r : RulesEvent) (c : EventCause) (b? : Option BatchId),
+      s.currentBatch.isSome = true →
+      (match r with | .zone (.moved ..) | .zone (.created ..) | .stackObject (.copied ..) => false | _ => true) = true →
+      (∀ (st : Game) (ev : Option Nat), (st.applyRulesEvent r ev).delayedTriggers = st.delayedTriggers) →
+      (s.record (.rules t r c b?)).delayedTriggers = s.delayedTriggers := by
+    intro s t r c b? hcb hnz hdt
+    unfold record applyEvent
+    cases hcb' : s.currentBatch with
+    | none => rw [hcb'] at hcb; cases hcb
+    | some pair =>
+      dsimp only
+      rw [applySingleRulesEventInBatch_nonZone s pair.1 t r c b? hnz]
+      dsimp only
+      generalize hrc : s.resolveCauseInBatch (s.currentBatch.map Prod.snd).join c = resCause
+      rcases resCause with ⟨rc1, rc21, rc22⟩
+      dsimp only [GameEvent.change]
+      cases rc21 with
+      | none =>
+        rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        exact hdt _ _
+      | some _ =>
+        dsimp only
+        rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        exact hdt _ _
+  have hdt_closeBatch : ∀ (s : Game) (pre : GameSnapshot) (bid : BatchId) (evs : Array GameEvent),
+      (s.closeBatch pre bid evs).delayedTriggers = s.delayedTriggers := by
+    intro s pre bid evs
+    have hlogDt : ∀ (x : Game) (msg : String),
+        (pushInBatch bid x (GameEvent.engine x.turnNumber (.logMsg msg))).delayedTriggers = x.delayedTriggers := by
+      intro x msg
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]; rfl
+    have hpd : ∀ (acc : Game) (pl : Player), (closeBatchPlayerDesignations bid acc pl).delayedTriggers = acc.delayedTriggers := by
+      intro acc pl
+      have hdes : ∀ (x : Game) (d : PlayerDesignation),
+          (pushInBatch bid x (GameEvent.gainedDesignation x.turnNumber pl.id d (some (.gameRule .staticAbility)))).delayedTriggers = x.delayedTriggers := by
+        intro x d; unfold pushInBatch GameEvent.gainedDesignation GameEvent.withBatch; dsimp only [GameEvent.change]
+        rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        unfold applyRulesEvent applyPlayerEvent applyPlayerStatusEvent applyPlayerRingMonarchDesignationEvent; dsimp only; split <;> rfl
+      have hst : ∀ (c : Bool) (x : Game) (d : PlayerDesignation) (mkMsg : Game → String),
+          (if c = true then
+            let x1 := pushInBatch bid x (GameEvent.gainedDesignation x.turnNumber pl.id d (some (.gameRule .staticAbility)))
+            pushInBatch bid x1 (GameEvent.engine x1.turnNumber (.logMsg (mkMsg x1)))
+           else x).delayedTriggers = x.delayedTriggers := fun c x d mkMsg => by
+        cases c with | false => rfl | true => exact (hlogDt _ _).trans (hdes x d)
+      unfold closeBatchPlayerDesignations; dsimp only
+      exact (hst _ _ .citysBlessing (fun g => s!"{g.playerName pl.id} has the city's blessing")).trans
+        (hst _ acc .enduringStory (fun g => s!"{g.playerName pl.id} has an enduring story"))
+    have hrb : ∀ (acc : Game) (pl : Player), (closeBatchRingBearer bid acc pl).delayedTriggers = acc.delayedTriggers := by
+      intro acc pl
+      have hring : ∀ (snap : EventObject),
+          (pushInBatch bid acc (GameEvent.designation acc.turnNumber snap .ringBearer false (.gameRule .staticAbility))).delayedTriggers = acc.delayedTriggers := by
+        intro snap; unfold pushInBatch GameEvent.designation GameEvent.withBatch; dsimp only [GameEvent.change]
+        rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        unfold applyRulesEvent applyPermanentEvent applyPermanentDesignationEvent; dsimp only
+        split
+        · split <;> rfl
+        · cases snap.id <;> rfl
+      unfold closeBatchRingBearer; cases pl.ringBearerId with
+      | none => rfl
+      | some rid =>
+        dsimp only; cases acc.findObject? rid with
+        | none => dsimp only; exact hring _
+        | some o =>
+          dsimp only; split
+          · rfl
+          · exact hring _
+    have hnc : ∀ (acc : Game) (o : GameObject), (closeBatchNonCreatureCombat pre bid acc o).delayedTriggers = acc.delayedTriggers := by
+      intro acc o; unfold closeBatchNonCreatureCombat; split
+      · unfold pushInBatch GameEvent.removedFromCombat GameEvent.withBatch; dsimp only [GameEvent.change]
+        rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        unfold applyRulesEvent applyCombatEvent; dsimp only; split <;> rfl
+      · rfl
+    have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+        (∀ acc x, (f acc x).delayedTriggers = acc.delayedTriggers) →
+        (xs.foldl f init).delayedTriggers = init.delayedTriggers := by
+      intro α xs init f hf; rw [← Array.foldl_toList]
+      induction xs.toList generalizing init with
+      | nil => rfl | cons x rest ih => simp only [List.foldl_cons]; exact (ih _).trans (hf init x)
+    unfold closeBatch; cases evs.isEmpty with
+    | true => simp only [↓reduceIte]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      let g1 := s.players.foldl (closeBatchPlayerDesignations bid) s
+      let g2 := g1.players.foldl (closeBatchRingBearer bid) g1
+      have h1 := hfold s.players s (closeBatchPlayerDesignations bid) hpd
+      have h2 := hfold g1.players g1 (closeBatchRingBearer bid) hrb
+      have h3 := hfold g2.battlefield g2 (closeBatchNonCreatureCombat pre bid) hnc
+      rw [hnoSecondaryTrig]; simp only [Array.isEmpty_empty, ↓reduceIte]
+      exact h3.trans (h2.trans h1)
+  have hdt_finish : ∀ (s : Game) (bid : BatchId) (sIdx : Nat) (sup : Bool),
+      (s.finishOpenBatchSync bid sIdx sup).delayedTriggers = s.delayedTriggers := by
+    intro s bid sIdx sup; unfold finishOpenBatchSync
+    let g2 : Game := { s with currentBatch := none, openBatch := {}, openBatchSuppressInteractive := false }
+    let slice := g2.events.extract (min sIdx g2.events.size) g2.events.size
+    let batchEvents := slice.filter (fun ev => match ev.change with | .rules _ => ev.batch == some bid | .engine _ => false)
+    let g3 : Game :=
+      if sup || g2.over || g2.suppressInteractiveReplay || batchEvents.isEmpty then g2
+      else g2.closeBatch (s.withOpenBatchSnapshot s.openBatch (eventsEnd? := some sIdx)) bid batchEvents
+    have hg3 : g3.delayedTriggers = s.delayedTriggers := by
+      dsimp only [g3]; split
+      · rfl
+      · exact hdt_closeBatch g2 _ bid batchEvents
+    change (if sup || g3.suppressInteractiveReplay then g3 else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork)).delayedTriggers = _
+    split
+    · exact hg3
+    · exact (flushPendingPfeCheck_priorityCheckCore g3 g3.hasPendingPfeWork).2.2.2.trans hg3
+  unfold commitDeclaredAttackersWith at hok
+  by_cases hguard : (g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p) = true
+  · simp only [hguard, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at hok; cases hok
+  · have hok_bind : ∀ {α β : Type} (a : α) (f : α → Except String β), (Bind.bind (Except.ok a) f) = f a := fun _ _ => rfl
+    have herr_bind : ∀ {α β : Type} (e : String) (f : α → Except String β), (Bind.bind (Except.error e) f) = Except.error e := fun _ _ => rfl
+    have hpendDecl : g.pending = .declareAttackers := by
+      cases hp : g.pending with | declareAttackers => rfl | _ => exfalso; apply hguard; rw [hp]; rfl
+    simp only [hguard, Bool.false_eq_true, ↓reduceIte] at hok
+    cases hvalIn : g.validateDeclaredAttackerInputs ids exertAttackers with
+    | error e => rw [hvalIn, herr_bind] at hok; cases hok
+    | ok _ =>
+      rw [hvalIn, hok_bind] at hok
+      let body : Game → Except String Game := fun g0 => do
+        let (decls, steps) ← g0.collectDeclaredAttackers p ids defender each planeswalkers
+        let gPreTap := g0
+        let mut g := g0.applyDeclaredEnlistPairs p #[(atkId, enlId)]
+        if !decls.isEmpty then
+          let taggedDecls :=
+            decls.map fun (eo, tgt) =>
+              let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
+              let otherLive := g.battlefield.any (fun x => x.status.attacking && some x.id != eo.id)
+              ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+          g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls (cause := some (.turnBased .declareAttackers)))
+        applyDeclaredAttackerSteps gPreTap g p steps exertAttackers
+      have hbody_props : ∀ (g0 gB : Game), g0.currentBatch.isSome = true → body g0 = Except.ok gB →
+          DeclMetaEq g0 gB ∧ gB.step = g0.step ∧ gB.pendingExtraSteps = g0.pendingExtraSteps ∧
+          gB.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+          gB.delayedTriggers = g0.delayedTriggers ∧
+          (g0.waitingTriggers = #[] → g0.findObject? atkId = some atkObj → g0.findObject? enlId = some enlObj →
+            g0.stillInGame p = true →
+            ∃ wt : WaitingTrigger, gB.waitingTriggers = #[wt] ∧ wt.controller = p ∧ wt.checked = true ∧
+              wt.ability = enlistReflexiveAbility ∧ wt.abilityEffect = none ∧ waitingTriggerSame wt wt = true) := by
+        intro g0 gB hg0Cb hB
+        dsimp only [body, Bind.bind, Except.bind] at hB
+        cases hcol : g0.collectDeclaredAttackers p ids defender each planeswalkers with
+        | error e => rw [hcol] at hB; cases hB
+        | ok ds =>
+          rw [hcol] at hB; dsimp only at hB
+          have hsz := (collectDeclaredAttackers_decls_size g0 p ids defender each planeswalkers ds.1 ds.2 hcol).1
+          have hdNe : ds.1.isEmpty = false := by
+            cases hde : ds.1.isEmpty with
+            | false => rfl
+            | true =>
+              have h0 : ds.1.size = 0 := Array.isEmpty_iff_size_eq_zero.mp hde
+              have hids0 : ids.size = 0 := by omega
+              have hidsE : ids.isEmpty = true := Array.isEmpty_iff_size_eq_zero.mpr hids0
+              rw [hidsE] at hne; cases hne
+          simp only [hdNe, Bool.not_false, ↓reduceIte] at hB
+          let gEnl := g0.applyDeclaredEnlistPairs p #[(atkId, enlId)]
+          have hEnlP := applyDeclaredEnlistPairs_preserves_all g0 p #[(atkId, enlId)]
+          have hEnlM := applyDeclaredEnlistPairs_declMetaEq g0 p #[(atkId, enlId)]
+          have hEnlDt : gEnl.delayedTriggers = g0.delayedTriggers := by
+            dsimp only [gEnl]; unfold applyDeclaredEnlistPairs; rw [← Array.foldl_toList]
+            simp only [List.foldl_cons, List.foldl_nil]
+            cases g0.findObject? atkId with
+            | none => rfl
+            | some ao => cases g0.findObject? enlId with
+              | none => rfl
+              | some eo =>
+                dsimp only; split
+                · have hdt1 := hdt_inBatch g0 g0.turnNumber (.permanent (.tapped (g0.snapshot eo) false)) (.gameRule .enlist) none hg0Cb rfl (fun st _ => by unfold applyRulesEvent applyPermanentEvent applyPermanentTapPhaseEvent; dsimp only; split <;> rfl)
+                  have hdt2 : ∀ (s : Game), (s.change (.object atkId (.enlistedThisCombat true))).delayedTriggers = s.delayedTriggers := fun s => by
+                    let ev := GameEvent.engine s.turnNumber (.object atkId (.enlistedThisCombat true))
+                    change ((s.pushEvent ev).applyChange (.engine (.object atkId (.enlistedThisCombat true))) (some s.events.size)).delayedTriggers = s.delayedTriggers
+                    rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+                    dsimp only [applyEngineChange, applyObjectOrStackChange]; split <;> rfl
+                  have hdt3 : ∀ (s : Game) (msg : String), (s.logMsg msg).delayedTriggers = s.delayedTriggers := fun _ _ => rfl
+                  have hdt4 : ∀ (s : Game) (wt : WaitingTrigger), (s.recordReflexiveTrigger wt).delayedTriggers = s.delayedTriggers := fun s wt => by
+                    unfold recordReflexiveTrigger; split
+                    · rfl
+                    · dsimp only
+                      have ha : ∀ (x : Game) (q : Array WaitingTrigger), (x.enqueueWaitingTriggers q).delayedTriggers = x.delayedTriggers := fun x q => by
+                        unfold enqueueWaitingTriggers; dsimp only; split
+                        · rfl
+                        · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
+                      rw [ha]; unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
+                      rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]; rfl
+                  rw [hdt4, hdt3, hdt2]; exact hdt1
+                · rfl
+          let taggedDecls :=
+            ds.1.map fun (eo, tgt) =>
+              let otherDecl := ds.1.any (fun (eo', _) => eo'.id != eo.id)
+              let otherLive := gEnl.battlefield.any (fun x => x.status.attacking && some x.id != eo.id)
+              ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+          have htagNe : taggedDecls.isEmpty = false := by
+            cases ht : taggedDecls.isEmpty with
+            | false => rfl
+            | true =>
+              have h0 : taggedDecls.size = 0 := Array.isEmpty_iff_size_eq_zero.mp ht
+              simp only [taggedDecls, Array.size_map] at h0
+              have hde : ds.1.isEmpty = true := Array.isEmpty_iff_size_eq_zero.mpr h0
+              rw [hde] at hdNe; cases hdNe
+          let gDecl := gEnl.record (GameEvent.attackersDeclared gEnl.turnNumber p taggedDecls (cause := some (.turnBased .declareAttackers)))
+          have hRecSlice := (record_attackersDeclared_makes_hadAttackersThisCombat gEnl p taggedDecls (some (.turnBased .declareAttackers)) htagNe).1
+          have hRecCore := record_attackersDeclared_core gEnl p taggedDecls (some (.turnBased .declareAttackers))
+          have hRecM := record_attackersDeclared_declMetaEq gEnl p taggedDecls (some (.turnBased .declareAttackers))
+          have hRecDt : gDecl.delayedTriggers = gEnl.delayedTriggers :=
+            hdt_inBatch gEnl gEnl.turnNumber (.combat (.attackersDeclared p taggedDecls)) (.turnBased .declareAttackers) none (hEnlM.2 hg0Cb) rfl
+              (fun st _ => by
+                unfold applyRulesEvent applyCombatEvent; dsimp only; rw [← Array.foldl_toList]
+                have hf : ∀ (ls : List (EventObject × AttackTarget)) (acc : Game),
+                    (ls.foldl (fun acc (attacker, target) => match h : attacker.id.bind acc.findObjectIdx? with | some i => acc.setObjectAt i { acc.objects[i]'(acc.option_bind_findObjectIdx?_lt attacker.id i h) with status := { (acc.objects[i]'(acc.option_bind_findObjectIdx?_lt attacker.id i h)).status with attackingTarget := some target } } (acc.option_bind_findObjectIdx?_lt attacker.id i h) rfl rfl | none => acc) acc).delayedTriggers = acc.delayedTriggers := by
+                  intro ls; induction ls with | nil => intro _; rfl | cons x rest ih => intro acc; simp only [List.foldl_cons]; rw [ih]; split <;> rfl
+                exact hf _ st)
+          have hStepsP := applyDeclaredAttackerSteps_preserves_all g0 gDecl p ds.2 exertAttackers gB hB
+          have hStepsM := applyDeclaredAttackerSteps_declMetaEq g0 gDecl p ds.2 exertAttackers gB hB
+          have hStepsDt : gB.delayedTriggers = gDecl.delayedTriggers := by
+            have htapDt : ∀ (s : Game) (o : GameObject) (c : Option EventCause), s.currentBatch.isSome = true →
+                (s.becomeTapped o c).delayedTriggers = s.delayedTriggers := by
+              intro s o c hsc; unfold becomeTapped; split
+              · rfl
+              · exact hdt_inBatch s s.turnNumber (.permanent (.tapped (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)))
+                  (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o)) none hsc rfl
+                  (fun st _ => by unfold applyRulesEvent applyPermanentEvent applyPermanentTapPhaseEvent; dsimp only; split <;> rfl)
+            have hfoldDt : ∀ (ls : List (ObjectId × PlayerId × Option GameObject)) (s s' : Game),
+                s.currentBatch.isSome = true →
+                ls.foldlM (fun acc (id, dest, pw?) => applyDeclaredAttackerStep g0 acc p id dest pw? exertAttackers) s = Except.ok s' →
+                s'.delayedTriggers = s.delayedTriggers := by
+              intro ls; induction ls with
+              | nil => intro s s' _ h; simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at h; subst h; rfl
+              | cons x rest ih =>
+                intro s s' hsc h; simp only [List.foldlM_cons, Bind.bind, Except.bind] at h
+                cases h1 : applyDeclaredAttackerStep g0 s p x.1 x.2.1 x.2.2 exertAttackers with
+                | error e => rw [h1] at h; cases h
+                | ok s1 =>
+                  rw [h1] at h
+                  have h1cb : s1.currentBatch.isSome = true := by
+                    have hm := applyDeclaredAttackerSteps_declMetaEq g0 s p #[x] exertAttackers s1
+                      (by unfold applyDeclaredAttackerSteps; rw [← Array.foldlM_toList]; simp [h1, pure, Except.pure, Bind.bind, Except.bind])
+                    exact (hm.2 hsc).1
+                  have h1dt : s1.delayedTriggers = s.delayedTriggers := by
+                    unfold applyDeclaredAttackerStep at h1
+                    cases hpre : g0.findObject? x.1 with
+                    | none => rw [hpre] at h1; cases h1
+                    | some oPre =>
+                      rw [hpre] at h1
+                      cases ho : s.findObject? x.1 with
+                      | none => rw [ho] at h1; cases h1
+                      | some o =>
+                        rw [ho] at h1; dsimp only at h1
+                        let sA := if g0.attackerTapsOnDeclare oPre then s.becomeTapped o (cause := some (.turnBased .declareAttackers)) else s
+                        have hsAdt : sA.delayedTriggers = s.delayedTriggers := by
+                          dsimp only [sA]; split
+                          · exact htapDt s o _ hsc
+                          · rfl
+                        have hsAcb : sA.currentBatch.isSome = true := by
+                          dsimp only [sA]; split
+                          · unfold becomeTapped; split
+                            · rw [(logMsg_declMetaEq s _).2.1]; exact hsc
+                            · have ht := record_tapped_declMetaEq s (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)
+                                (s.resolveOptionalCause (some (.turnBased .declareAttackers)) (fallbackCtrl := s.controllerOf o))
+                              rw [(logMsg_declMetaEq _ _).2.1]
+                              exact (ht.2 hsc).1
+                          · exact hsc
+                        by_cases hex : exertAttackers.contains x.1 = true
+                        · simp only [hex, ↓reduceIte] at h1
+                          cases hoNow : sA.findObject? x.1 with
+                          | none => rw [hoNow] at h1; cases h1
+                          | some oNow =>
+                            rw [hoNow] at h1; simp only [pure, Except.pure, Bind.bind, Except.bind, Except.ok.injEq] at h1; subst h1
+                            exact (hdt_inBatch sA sA.turnNumber (.permanent (.exerted (sA.snapshot oNow) p)) (.turnBased .declareAttackers) none hsAcb rfl
+                              (fun st _ => by unfold applyRulesEvent applyPermanentEvent applyPermanentFaceExertEvent applyPermanentExertRegenEvent; dsimp only; split <;> rfl)).trans hsAdt
+                        · simp only [hex, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Bind.bind, Except.bind, Except.ok.injEq] at h1; subst h1
+                          exact hsAdt
+                  exact (ih s1 s' h1cb h).trans h1dt
+            unfold applyDeclaredAttackerSteps at hB; rw [← Array.foldlM_toList] at hB
+            exact hfoldDt ds.2.toList gDecl gB (hRecM.2 (hEnlM.2 hg0Cb)).1 hB
+          refine ⟨(hEnlM.1.trans hRecM.1).trans hStepsM.1,
+            (hStepsP.1.step_eq.trans hRecCore.1).trans hEnlP.1.step_eq,
+            (hStepsP.1.extraSteps_eq.trans hRecCore.2.1).trans hEnlP.1.extraSteps_eq,
+            hStepsP.1.toSliceTruePreserved.preserves_slice_any_true hRecSlice,
+            (hStepsDt.trans hRecDt).trans hEnlDt,
+            fun hwt0' hatk' henl' hlive' => ?_⟩
+          rcases applyDeclaredEnlistPairs_singleton_wt g0 p atkId enlId atkObj enlObj hg0Cb hwt0' hatk' hatkBf henl' henlBf henlTap hlive' hbeqAb hbeqPat with
+            ⟨wt, hwtEnl, hctrl, hchk, hab, heffN, hsame⟩
+          have hwtDecl : gDecl.waitingTriggers = #[wt] := (hRecM.2 (hEnlM.2 hg0Cb)).2.trans hwtEnl
+          have hwtB : gB.waitingTriggers = #[wt] := (hStepsM.2 (hRecM.2 (hEnlM.2 hg0Cb)).1).2.trans hwtDecl
+          exact ⟨wt, hwtB, hctrl, hchk, hab, heffN, hsame⟩
+      have hbodyDef : (fun g : Game => do
+          let (decls, steps) ← g.collectDeclaredAttackers p ids defender each planeswalkers
+          let gPreTap := g
+          let mut g := g.applyDeclaredEnlistPairs p #[(atkId, enlId)]
+          if !decls.isEmpty then
+            let taggedDecls :=
+              decls.map fun (eo, tgt) =>
+                let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
+                let otherLive := g.battlefield.any (fun x => x.status.attacking && some x.id != eo.id)
+                ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+            g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls (cause := some (.turnBased .declareAttackers)))
+          applyDeclaredAttackerSteps gPreTap g p steps exertAttackers) = body := rfl
+      rw [hbodyDef] at hok
+      cases hwb : g.withBatchM (some (.turnBased .declareAttackers)) body with
+      | error e => rw [hwb, herr_bind] at hok; cases hok
+      | ok g1 =>
+        rw [hwb, hok_bind] at hok
+        rcases withBatchM_sync_declMetaEq g (some (.turnBased .declareAttackers)) body g1 hbatch hpendDecl htasks hqle hwb
+            (fun g0 gB hcb0 hB => (hbody_props g0 gB hcb0 hB).1) with ⟨gB, hB, hg1Eq, hg1Meta, hg1Cb⟩
+        have hopenCb : (withBatchOpenState g (some (.turnBased .declareAttackers)) false).currentBatch.isSome = true := by
+          unfold withBatchOpenState; rw [hbatch]; rfl
+        have hBp := hbody_props (withBatchOpenState g (some (.turnBased .declareAttackers)) false) gB hopenCb hB
+        have hopen := withBatchOpenState_preserves g (some (.turnBased .declareAttackers)) false
+        have hFinPres := finishOpenBatchSync_combatSlicePreserved gB ⟨g.nextBatchId⟩ g.events.size
+          (false || g.openBatchSuppressInteractive || gB.suppressInteractiveReplay)
+        have hg1Step : g1.step = g.step := by rw [hg1Eq]; exact (hFinPres.step_eq.trans hBp.2.1).trans hopen.1.step_eq
+        have hg1Extra : g1.pendingExtraSteps = g.pendingExtraSteps := by rw [hg1Eq]; exact (hFinPres.extraSteps_eq.trans hBp.2.2.1).trans hopen.1.extraSteps_eq
+        have hg1Slice : g1.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true := by
+          rw [hg1Eq]; exact hFinPres.toSliceTruePreserved.preserves_slice_any_true hBp.2.2.2.1
+        have hg1Dt : g1.delayedTriggers = g.delayedTriggers := by
+          rw [hg1Eq]; exact (hdt_finish gB _ _ _).trans (hBp.2.2.2.2.1.trans (by unfold withBatchOpenState; rw [hbatch]))
+        have hOpenWt : (withBatchOpenState g (some (.turnBased .declareAttackers)) false).waitingTriggers = #[] := by
+          unfold withBatchOpenState; rw [hbatch]; exact hwt0
+        have hOpenAtk : (withBatchOpenState g (some (.turnBased .declareAttackers)) false).findObject? atkId = some atkObj := by
+          unfold withBatchOpenState; rw [hbatch]; exact hatk
+        have hOpenEnl : (withBatchOpenState g (some (.turnBased .declareAttackers)) false).findObject? enlId = some enlObj := by
+          unfold withBatchOpenState; rw [hbatch]; exact henl
+        have hOpenLive : (withBatchOpenState g (some (.turnBased .declareAttackers)) false).stillInGame p = true := by
+          unfold withBatchOpenState; rw [hbatch]; exact hlive
+        rcases hBp.2.2.2.2.2 hOpenWt hOpenAtk hOpenEnl hOpenLive with ⟨wt, hgBWt, hctrl, hchk, hab, heffN, hsame⟩
+        have hg1Wt : g1.waitingTriggers = #[wt] := by
+          rw [hg1Eq]; exact (finishOpenBatchSync_noMatch_wt gB _ _ _ hnoSecondaryTrig).trans hgBWt
+        cases hpostVal : g1.validatePostDeclarationCombatRules p ids with
+        | error e => rw [hpostVal, herr_bind] at hok; cases hok
+        | ok _ =>
+          rw [hpostVal, hok_bind] at hok
+          dsimp only [Bind.bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hok
+          simp only [hne, Bool.false_eq_true, ↓reduceIte] at hok
+          have hAfterTax : ∀ (g2 : Game),
+              CombatSlicePreserved g1 g2 → DeclMetaEq g g2 → g2.currentBatch = none →
+              g2.waitingTriggers = #[wt] → g2.delayedTriggers = g.delayedTriggers →
+              (let g3 := g2.fireNoctisDeclareAttackersTriggers.change (.pending .none)
+               (if g3.tasks.isEmpty then
+                 let g3 := g3.promptTriggerTargetsIfNeeded
+                 if g3.pending != .none then (Except.ok (g3.ensureControlOwner p) : Except String Game)
+                 else Except.ok (drain (g3.ensureControlOwner p) 0)
+                else Except.ok (drain (g3.ensureControlOwner p) 0)) = Except.ok gOut) →
+              ∃ (gPre : Game) (wt' : WaitingTrigger),
+                gOut = drain gPre 0 ∧ gPre.step = g.step ∧ gPre.pendingExtraSteps = g.pendingExtraSteps ∧
+                gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+                gPre.hadAttackersThisCombat = true ∧ gPre.over = false ∧ gPre.pending = .none ∧
+                gPre.currentBatch = none ∧ gPre.stack = #[] ∧ gPre.continuations = #[] ∧
+                gPre.proposedSpell = none ∧ gPre.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+                gPre.NoWhileControlledByEffects ∧ gPre.ActiveEffectIdsBelow gPre.nextObjectId ∧
+                gPre.AllObjectIdsBelow gPre.nextObjectId ∧ gPre.taskStopDepths = #[] ∧
+                gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] ∧
+                gPre.waitingTriggers = #[wt'] ∧ gPre.nextTriggerStackingPlayer? = some wt'.controller ∧
+                waitingTriggerSame wt' wt' = true ∧ wt'.checked = true ∧ wt'.abilityEffect = none ∧
+                wt'.ability = enlistReflexiveAbility := by
+            intro g2 hg2Pres hg2Meta hg2Cb hg2Wt hg2Dt hfin
+            have hNoctisEq : g2.fireNoctisDeclareAttackersTriggers = g2 :=
+              fireNoctisDeclareAttackersTriggers_eq_self g2 (hnoNoctis g2 hg2Dt)
+            let g3 := g2.change (.pending .none)
+            have h3P := change_pending_meta g2 .none
+            have h3CoreF := applyChange_engine_fullGameMeta (g2.pushEvent (GameEvent.engine g2.turnNumber (.pending .none))) (.pending .none) (some g2.events.size)
+            have h3Obj := applyChange_engine_objIdZoneMeta (g2.pushEvent (GameEvent.engine g2.turnNumber (.pending .none))) (.pending .none) (some g2.events.size)
+            have h3Tm := applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl) (g2.pushEvent (GameEvent.engine g2.turnNumber (.pending .none))) (.engine (.pending .none)) (some g2.events.size)
+            have h3Wt : g3.waitingTriggers = #[wt] := (congrArg PriorityCheckCore.waitingTriggers h3P.2.1).trans hg2Wt
+            have h3Tasks : g3.tasks = #[] := ((congrArg CoreGameMeta.tasks (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.tasks hg2Meta.core)).trans htasks
+            have h3Sd : g3.taskStopDepths = #[] := ((congrArg CoreGameMeta.taskStopDepths (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.taskStopDepths hg2Meta.core)).trans hstop
+            have h3Stk : g3.stack = #[] := ((congrArg PriorityCheckCore.stack h3P.2.1).trans hg2Meta.stk).trans hstk
+            have h3Pend : g3.pending = .none := congrArg (fun x => x.2.1) h3CoreF
+            have h3Over : g3.over = false := by
+              have h3Res : g3.result = g.result := (congrArg CoreGameMeta.result (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.result hg2Meta.core)
+              unfold Game.over at hover0 ⊢; rw [h3Res]; exact hover0
+            have h3Prompt : g3.promptTriggerTargetsIfNeeded = g3 := promptTriggerTargetsIfNeeded_of_stack_empty g3 h3Stk
+            have hPendBne : (Pending.none != Pending.none) = false := rfl
+            dsimp only at hfin
+            rw [hNoctisEq] at hfin
+            change (if g3.tasks.isEmpty then
+              let g3' := g3.promptTriggerTargetsIfNeeded
+              if g3'.pending != .none then (Except.ok (g3'.ensureControlOwner p) : Except String Game)
+              else Except.ok (drain (g3'.ensureControlOwner p) 0)
+              else Except.ok (drain (g3.ensureControlOwner p) 0)) = Except.ok gOut at hfin
+            simp only [h3Tasks, Array.isEmpty_empty, ↓reduceIte, h3Prompt, h3Pend, hPendBne,
+              Bool.false_eq_true, Except.ok.injEq] at hfin
+            let gPre := g3.ensureControlOwner p
+            have hEco : gPre =
+                let g' := g3.change (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))
+                match g3.taskInsertBase with | some b => { g' with taskInsertBase := some (b + 1) } | none => g' := by
+              unfold gPre ensureControlOwner hasControlOwner insertBottomDriver
+              simp only [h3Over, h3Tasks, Array.any_empty, Bool.or_false, Bool.false_eq_true, ↓reduceIte]; rfl
+            have hIns := change_insertTask_meta g3 0 (.driver (.receivePriority (g3.priorityInstead p)))
+            have hInsO := applyChange_engine_objIdZoneMeta (g3.pushEvent (GameEvent.engine g3.turnNumber (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p))))))
+              (.insertTask 0 (.driver (.receivePriority (g3.priorityInstead p)))) (some g3.events.size)
+            have hPreSlicePres : CombatSlicePreserved g1 gPre := (hg2Pres.trans h3P.1).trans (ensureControlOwner_preserves_all g3 p).1
+            have hPreSlice : gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true :=
+              hPreSlicePres.toSliceTruePreserved.preserves_slice_any_true hg1Slice
+            have hPreCore : priorityCheckCore gPre = priorityCheckCore g3 := by
+              rw [hEco]; cases g3.taskInsertBase <;> exact hIns.2.1
+            have hPrePl : gPre.players = g3.players := congrArg PriorityCheckCore.players hPreCore
+            have hPreSig : gPre.players.map playerSeatSig = g.players.map playerSeatSig := by
+              rw [hPrePl]; exact (congrArg CoreGameMeta.playersSig (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.playersSig hg2Meta.core)
+            have hPreTm : gPre.players.map (·.teammate) = g.players.map (·.teammate) := by
+              rw [hPrePl]; exact h3Tm.trans hg2Meta.teammates
+            have hPreAp : gPre.activePlayer = g.activePlayer :=
+              (congrArg PriorityCheckCore.activePlayer hPreCore).trans
+                ((congrArg CoreGameMeta.activePlayer (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.activePlayer hg2Meta.core))
+            have hPreRes : gPre.result = g.result :=
+              (congrArg PriorityCheckCore.result hPreCore).trans
+                ((congrArg CoreGameMeta.result (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.result hg2Meta.core))
+            have hPreEff : gPre.activeEffects = g.activeEffects :=
+              (congrArg PriorityCheckCore.activeEffects hPreCore).trans
+                ((congrArg CoreGameMeta.activeEffects (congrArg Prod.fst h3CoreF)).trans (congrArg CoreGameMeta.activeEffects hg2Meta.core))
+            have hPreObj : objIdZoneMeta gPre = objIdZoneMeta g := by
+              have ho1 : objIdZoneMeta gPre = objIdZoneMeta g3 := by rw [hEco]; cases g3.taskInsertBase <;> exact hInsO
+              exact ho1.trans (h3Obj.trans hg2Meta.obj)
+            have hPreNid : gPre.nextObjectId = g.nextObjectId := congrArg Prod.snd hPreObj
+            have hPrePrio : gPre.priorityInstead p = g3.priorityInstead p := priorityInstead_eq_of_players hPrePl p
+            have hPreTasks : gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] := by
+              have ht : gPre.tasks =
+                  (let pos := min 0 g3.tasks.size
+                   g3.tasks.extract 0 pos ++ #[.driver (.receivePriority (g3.priorityInstead p))] ++ g3.tasks.extract pos g3.tasks.size) := by
+                rw [hEco]; cases g3.taskInsertBase <;> exact hIns.2.2.1
+              rw [ht, h3Tasks, hPrePrio]; rfl
+            have hPreSd : gPre.taskStopDepths = #[] := by
+              have hs : gPre.taskStopDepths = g3.taskStopDepths.map (fun s => if min 0 g3.tasks.size < s then s + 1 else s) := by
+                rw [hEco]; cases g3.taskInsertBase <;> exact hIns.2.2.2.1
+              rw [hs, h3Sd]; simp
+            have hPreWt : gPre.waitingTriggers = #[wt] := (congrArg PriorityCheckCore.waitingTriggers hPreCore).trans h3Wt
+            have hPreApnap : gPre.apnapPlayers = g.apnapPlayers := apnapPlayers_eq_of_seat_teammate_active hPreSig hPreTm hPreAp
+            have hPreNext : gPre.nextTriggerStackingPlayer? = some wt.controller :=
+              nextTriggerStackingPlayer?_singleton gPre wt hPreWt (by rw [hPreApnap, hctrl]; exact hapnap)
+            exact ⟨gPre, wt, hfin.symm, hPreSlicePres.step_eq.trans hg1Step, hPreSlicePres.extraSteps_eq.trans hg1Extra,
+              hPreSlice, (CombatSlicePreserved.refl gPre).preserves_hadAttackersThisCombat_of_slice_any hPreSlice,
+              by unfold Game.over at hover0 ⊢; rw [hPreRes]; exact hover0,
+              (congrArg PriorityCheckCore.pending hPreCore).trans h3Pend,
+              (congrArg PriorityCheckCore.currentBatch hPreCore).trans ((congrArg (fun x => x.2.2) h3CoreF).trans hg2Cb),
+              (congrArg PriorityCheckCore.stack hPreCore).trans h3Stk,
+              (congrArg PriorityCheckCore.continuations hPreCore).trans
+                ((congrArg CoreGameMeta.continuations (congrArg Prod.fst h3CoreF)).trans ((congrArg CoreGameMeta.continuations hg2Meta.core).trans hcont)),
+              (congrArg PriorityCheckCore.proposedSpell hPreCore).trans
+                ((congrArg CoreGameMeta.proposedSpell (congrArg Prod.fst h3CoreF)).trans ((congrArg CoreGameMeta.proposedSpell hg2Meta.core).trans hprop)),
+              by rw [players_all_not_lost_left_eq_of_sig hPreSig]; exact hnoLostLeft,
+              by unfold NoWhileControlledByEffects at hnoWhile ⊢; rw [hPreEff]; exact hnoWhile,
+              by unfold ActiveEffectIdsBelow at heff ⊢; rw [hPreEff, hPreNid]; exact heff,
+              allObjectIdsBelow_of_objIdZoneMeta hPreObj hallObj,
+              hPreSd, hPreTasks, hPreWt, hPreNext, hsame, hchk, heffN, hab⟩
+          split at hok
+          · split at hok
+            · cases hok
+            · split at hok
+              · cases hok
+              · rename_i gPaid hpay
+                have hP := payCost_generic_preserves_all g1 p _ gPaid hpay
+                have hPM := payCost_generic_declMetaEq g1 p _ gPaid hpay
+                have hPaidDt : gPaid.delayedTriggers = g1.delayedTriggers := by
+                  unfold payCost at hpay; dsimp only [Bool.false_and, ↓reduceIte] at hpay
+                  cases hpl : g1.findPlayer? p with
+                  | none => rw [hpl] at hpay; cases hpay
+                  | some pl =>
+                    rw [hpl] at hpay; dsimp only at hpay
+                    cases hp2 : pl.manaPool.payUnits? (ManaCost.ofGeneric _) (g1.withSpendAsAnyColor p {} (forSource? := none)) with
+                    | none => rw [hp2] at hpay; cases hpay
+                    | some pair =>
+                      rw [hp2] at hpay; simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hpay; subst hpay
+                      unfold record applyEvent; rw [hg1Cb]; dsimp only
+                      let g0' : Game := { g1 with currentBatch := some (⟨g1.nextBatchId⟩, none) }
+                      have hs1 : (g0'.applySingleRulesEventInBatch ⟨g1.nextBatchId⟩ (GameEvent.manaSpent g1.turnNumber p pair.2 none (some (.costPayment .mana p none)))).1.delayedTriggers = g1.delayedTriggers := by
+                        have h0 : g0'.record (GameEvent.manaSpent g1.turnNumber p pair.2 none (some (.costPayment .mana p none))) =
+                            (g0'.applySingleRulesEventInBatch ⟨g1.nextBatchId⟩ (GameEvent.manaSpent g1.turnNumber p pair.2 none (some (.costPayment .mana p none)))).1 := rfl
+                        rw [← h0]
+                        exact hdt_inBatch g0' g1.turnNumber (.player (.manaSpent p pair.2 none)) (.costPayment .mana p none) none rfl rfl
+                          (fun st _ => by unfold applyRulesEvent applyPlayerEvent applyPlayerManaEvent; dsimp only; split <;> rfl)
+                      generalize hres' : g0'.applySingleRulesEventInBatch ⟨g1.nextBatchId⟩ (GameEvent.manaSpent g1.turnNumber p pair.2 none (some (.costPayment .mana p none))) = res' at hs1 ⊢
+                      have hcl' := hdt_closeBatch { res'.1 with currentBatch := none } g1 ⟨g1.nextBatchId⟩ #[res'.2]
+                      generalize hg3' : { res'.1 with currentBatch := none }.closeBatch g1 ⟨g1.nextBatchId⟩ #[res'.2] = g3' at hcl' ⊢
+                      by_cases hsup : g3'.suppressInteractiveReplay = true
+                      · simp only [hsup, ↓reduceIte]; exact hcl'.trans hs1
+                      · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
+                        exact (flushPendingPfeCheck_priorityCheckCore g3' g3'.hasPendingPfeWork).2.2.2.trans (hcl'.trans hs1)
+                have hAfterPaid : ∀ (msg : String),
+                    (let g2 := gPaid.logMsg msg
+                     let g3 := g2.fireNoctisDeclareAttackersTriggers.change (.pending .none)
+                     if g3.tasks.isEmpty then
+                       let g3 := g3.promptTriggerTargetsIfNeeded
+                       if g3.pending != .none then (Except.ok (g3.ensureControlOwner p) : Except String Game)
+                       else Except.ok (drain (g3.ensureControlOwner p) 0)
+                     else Except.ok (drain (g3.ensureControlOwner p) 0)) = Except.ok gOut →
+                    ∃ (gPre : Game) (wt' : WaitingTrigger),
+                      gOut = drain gPre 0 ∧ gPre.step = g.step ∧ gPre.pendingExtraSteps = g.pendingExtraSteps ∧
+                      gPre.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
+                      gPre.hadAttackersThisCombat = true ∧ gPre.over = false ∧ gPre.pending = .none ∧
+                      gPre.currentBatch = none ∧ gPre.stack = #[] ∧ gPre.continuations = #[] ∧
+                      gPre.proposedSpell = none ∧ gPre.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+                      gPre.NoWhileControlledByEffects ∧ gPre.ActiveEffectIdsBelow gPre.nextObjectId ∧
+                      gPre.AllObjectIdsBelow gPre.nextObjectId ∧ gPre.taskStopDepths = #[] ∧
+                      gPre.tasks = #[.driver (.receivePriority (gPre.priorityInstead p) .full)] ∧
+                      gPre.waitingTriggers = #[wt'] ∧ gPre.nextTriggerStackingPlayer? = some wt'.controller ∧
+                      waitingTriggerSame wt' wt' = true ∧ wt'.checked = true ∧ wt'.abilityEffect = none ∧
+                      wt'.ability = enlistReflexiveAbility := fun msg hRest => by
+                  have hLM := logMsg_declMetaEq gPaid msg
+                  exact hAfterTax (gPaid.logMsg msg) (hP.1.trans (logMsg_preserves_all gPaid msg).1)
+                    ((hg1Meta.trans hPM.1).trans hLM.1) (hLM.2.1.trans (hPM.2.1 hg1Cb))
+                    (hLM.2.2.trans ((hPM.2.2 hg1Cb hnoSecondaryTrig).trans hg1Wt))
+                    (hPaidDt.trans hg1Dt) hRest
+                exact hAfterPaid _ hok
+          · exact hAfterTax g1 (CombatSlicePreserved.refl g1) hg1Meta hg1Cb hg1Wt hg1Dt hok
+
 /-- **Real End-to-End CR 508.8 Non-Empty-Declaration Non-Skip Theorem
 (`commitDeclaredAttackersWith trampolineDrain`, Arbitrary / Non-Empty `enlistedPairs`)**:
-Starting from `.declareAttackers` with `pendingExtraSteps = #[]`,
-`queuedLinkedExile = #[]`, and `stack = #[]`, if
+Starting from a clean `.declareAttackers` state `g`, if
 `commitDeclaredAttackersWith trampolineDrain` succeeds with a non-empty `ids`
-array and **arbitrary** (possibly non-empty) `enlistedPairs`, and the
-post-declaration pre-drain state satisfies `CleanPostDeclarationDrainState`
-(stopped, clean 4-step priority-granting cycle, or 4-step
-`Pending.chooseTriggerToStack` pause), then **real `trampolineDrain`** preserves
-`step`, `pendingExtraSteps`, and `hadAttackersThisCombat = true` unconditionally,
-and `gOut.stepTurnMachineWith stepDrain .advanceStep` does NOT skip — it chains
-`.driver (.turnStep (.beginStepCont .declareBlockers))`. -/
+array and **arbitrary** (possibly non-empty) `enlistedPairs`, all structural
+post-declaration pre-drain invariants (including `tasks = #[.driver (.receivePriority _ .full)]`,
+`stack = #[]`, `pending = .none`, `currentBatch = none`, `AllObjectIdsBelow`,
+`ActiveEffectIdsBelow`, `NoWhileControlledByEffects`) are **derived directly from `g`**
+via `commitDeclaredAttackersWith_nonempty_ok_derives_preDrain`; real `trampolineDrain`
+then drains arbitrary waiting triggers (empty, `chooseTriggerToStack`, single/multiple
+auto-stacked attack or Enlist triggers, mode/target prompts) within the 24-step
+total-fuel prefix while preserving `step`, `pendingExtraSteps`, and
+`hadAttackersThisCombat = true`, so `gOut.stepTurnMachineWith stepDrain .advanceStep`
+does NOT skip and chains `.driver (.turnStep (.beginStepCont .declareBlockers))`. -/
 theorem commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip
     (g : Game) (stepDrain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
@@ -8743,12 +16559,28 @@ theorem commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip
     (exertAttackers : Array ObjectId := #[])
     (enlistedPairs : Array (ObjectId × ObjectId) := #[])
     (gOut : Game)
+    (hover0 : g.over = false)
     (hstep : g.step = .declareAttackers)
     (hnoExtra : g.pendingExtraSteps = #[])
     (hne : ids.isEmpty = false)
+    (hbatch : g.currentBatch = none)
     (hqle : g.queuedLinkedExile = #[])
     (hstk : g.stack = #[])
-    (hclean : ∀ gPre : Game, gOut = trampolineDrain gPre 0 → CleanPostDeclarationDrainState gPre)
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[])
+    (hnoSba : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.queueStateTriggers = st)
+    (hterm : ∀ gPre : Game, gOut = trampolineDrain gPre 0 →
+      ∀ drain : TrampolineDrain,
+        (({ gPre with taskInsertBase := none }).pushStopDepth 0 |>.runTrampolineLoopFuelWith drain 24).2 = true)
     (hok : g.commitDeclaredAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers enlistedPairs = Except.ok gOut)
     (hover : gOut.over = false)
     (hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false) :
@@ -8756,30 +16588,33 @@ theorem commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip
     gOut.stepTurnMachineWith stepDrain .advanceStep =
       if g2.over then g2
       else g2.chainTask (.driver (.turnStep (.beginStepCont .declareBlockers))) := by
-  rcases commitDeclaredAttackersWith_nonempty_ok_makes_hadAttackersThisCombat
-      g trampolineDrain p ids defender each planeswalkers exertAttackers enlistedPairs gOut hne hqle hstk hok with
-    ⟨gPre, hEq, hStepPre, hExtraPre, hSlicePre, hHadPre⟩
-  rcases hEq with hEq1 | hEqD
-  · rw [hEq1] at hover hmana ⊢
-    exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana gPre stepDrain hover
-      (hStepPre.trans hstep) hHadPre (by rw [hExtraPre, hnoExtra]; rfl) hmana
-  · have hDr := trampolineDrain_cleanPostDeclaration_combatSlicePreserved gPre (hclean gPre hEqD)
-    rw [hEqD] at hover hmana ⊢
-    exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana (trampolineDrain gPre 0) stepDrain hover
-      (hDr.step_eq.trans (hStepPre.trans hstep))
-      (hDr.preserves_hadAttackersThisCombat_of_slice_any hSlicePre)
-      (by rw [hDr.extraSteps_eq, hExtraPre, hnoExtra]; rfl) hmana
+  rcases commitDeclaredAttackersWith_nonempty_ok_derives_preDrain g trampolineDrain p ids defender each
+      planeswalkers exertAttackers enlistedPairs gOut hover0 hbatch hqle hstk hcont hprop hnoLostLeft
+      hnoWhile heff hallObj hstop htasks hne hok with
+    ⟨gPre, hEqD, hStepPre, hExtraPre, hSlicePre, _, hOverPre, hPendPre, hCbPre, hStkPre, hContPre,
+     hPropPre, hLLPre, hWhilePre, hEffPre, hObjPre, hStopPre, hTasksPre, _, _⟩
+  have hDr := trampolineDrain_postDeclDrain_combatSliceEventPreserved gPre (gPre.priorityInstead p)
+    hOverPre hPendPre hCbPre hStkPre hContPre hPropPre hLLPre hWhilePre hEffPre hObjPre hStopPre hTasksPre
+    (hnoSba gPre · hEqD) (hnoStateTrig gPre · hEqD) (hterm gPre hEqD)
+  rw [hEqD] at hover hmana ⊢
+  exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana (trampolineDrain gPre 0) stepDrain hover
+    (hDr.step_eq.trans (hStepPre.trans hstep))
+    (hDr.preserves_hadAttackersThisCombat_of_slice_any hSlicePre)
+    (by rw [hDr.extraSteps_eq, hExtraPre, hnoExtra]; rfl) hmana
 
 /-- **Real End-to-End CR 508.8 Non-Empty `Game.declareAttackers` Non-Skip Theorem**:
 Composes the hook-free entry point `Game.declareAttackers` (which calls
 `declareAttackersWith trampolineDrain`) when non-empty `ids` are declared with
-no Enlist prompt into `.advanceStep` chaining `.beginStepCont .declareBlockers`. -/
+no Enlist prompt, deriving all post-declaration pre-drain structural invariants
+directly from `g` and draining arbitrary (including auto-stacked) waiting triggers
+through real `trampolineDrain` into `.advanceStep` chaining `.beginStepCont .declareBlockers`. -/
 theorem declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip
     (g : Game) (stepDrain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
     (planeswalkers : Array (Option ObjectId) := #[])
     (exertAttackers : Array ObjectId := #[])
     (gOut : Game)
+    (hover0 : g.over = false)
     (hstep : g.step = .declareAttackers)
     (hnoExtra : g.pendingExtraSteps = #[])
     (hne : ids.isEmpty = false)
@@ -8791,9 +16626,24 @@ theorem declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip
           acc ++ Array.replicate cnt id
         | none => acc) #[]).isEmpty = true ∨
       (g.legalEnlistCandidates p ids #[]).isEmpty = true)
+    (hbatch : g.currentBatch = none)
     (hqle : g.queuedLinkedExile = #[])
     (hstk : g.stack = #[])
-    (hclean : ∀ gPre : Game, gOut = trampolineDrain gPre 0 → CleanPostDeclarationDrainState gPre)
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[])
+    (hnoSba : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.queueStateTriggers = st)
+    (hterm : ∀ gPre : Game, gOut = trampolineDrain gPre 0 →
+      ∀ drain : TrampolineDrain,
+        (({ gPre with taskInsertBase := none }).pushStopDepth 0 |>.runTrampolineLoopFuelWith drain 24).2 = true)
     (hok : g.declareAttackers p ids defender each planeswalkers exertAttackers = Except.ok gOut)
     (hover : gOut.over = false)
     (hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false) :
@@ -8801,31 +16651,105 @@ theorem declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip
     gOut.stepTurnMachineWith stepDrain .advanceStep =
       if g2.over then g2
       else g2.chainTask (.driver (.turnStep (.beginStepCont .declareBlockers))) := by
-  unfold declareAttackers at hok
-  rcases declareAttackersWith_nonempty_ok_noEnlist_makes_hadAttackersThisCombat
-      g trampolineDrain p ids defender each planeswalkers exertAttackers gOut hne hnoEnlist hqle hstk hok with
-    ⟨gPre, hEq, hStepPre, hExtraPre, hSlicePre, hHadPre⟩
-  rcases hEq with hEq1 | hEqD
-  · rw [hEq1] at hover hmana ⊢
-    exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana gPre stepDrain hover
-      (hStepPre.trans hstep) hHadPre (by rw [hExtraPre, hnoExtra]; rfl) hmana
-  · have hDr := trampolineDrain_cleanPostDeclaration_combatSlicePreserved gPre (hclean gPre hEqD)
-    rw [hEqD] at hover hmana ⊢
-    exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana (trampolineDrain gPre 0) stepDrain hover
-      (hDr.step_eq.trans (hStepPre.trans hstep))
-      (hDr.preserves_hadAttackersThisCombat_of_slice_any hSlicePre)
-      (by rw [hDr.extraSteps_eq, hExtraPre, hnoExtra]; rfl) hmana
+  unfold declareAttackers declareAttackersWith at hok
+  let slots : Array ObjectId := ids.foldl (fun acc id =>
+    match g.findObject? id with
+    | some o =>
+      let cnt := ((g.currentKeywords o).filter (· == .simple (.mechanic .enlist))).size
+      acc ++ Array.replicate cnt id
+    | none => acc) #[]
+  have hcommit : g.commitDeclaredAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers #[] = Except.ok gOut := by
+    rcases hnoEnlist with hslot | hcand
+    · have hs : (!slots.isEmpty) = false := by
+        have h' : slots.isEmpty = true := hslot; rw [h']; rfl
+      change (do
+        if !slots.isEmpty then
+          let cands := g.legalEnlistCandidates p ids #[]
+          if !cands.isEmpty then
+            let _ ← g.commitDeclaredAttackersWith (fun g _ => g) p ids defender each planeswalkers exertAttackers #[]
+            match slots[0]? with
+            | some firstAtk =>
+              let restSlots := slots.extract 1 slots.size
+              let atkName := (g.findObject? firstAtk).map g.name |>.getD "attacking creature"
+              return g.beginResolutionChoice p
+                (.chooseObjects {
+                  candidates := cands
+                  prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+                  policy := .range 0 1 true
+                  defaultPick := .decline
+                  action := .enlistCreature firstAtk restSlots #[] p ids defender each planeswalkers exertAttackers
+                  liveZone? := some .battlefield
+                  requireUntapped := true
+                })
+                s!"{g.playerName p} may enlist a creature with {atkName} (CR 702.154a)"
+            | none => pure ()
+        g.commitDeclaredAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers #[]) = Except.ok gOut at hok
+      simp only [hs, Bool.false_eq_true, ↓reduceIte] at hok
+      exact hok
+    · by_cases hs : (!slots.isEmpty) = true
+      · have hc : (!(g.legalEnlistCandidates p ids #[]).isEmpty) = false := by rw [hcand]; rfl
+        change (do
+          if !slots.isEmpty then
+            let cands := g.legalEnlistCandidates p ids #[]
+            if !cands.isEmpty then
+              let _ ← g.commitDeclaredAttackersWith (fun g _ => g) p ids defender each planeswalkers exertAttackers #[]
+              match slots[0]? with
+              | some firstAtk =>
+                let restSlots := slots.extract 1 slots.size
+                let atkName := (g.findObject? firstAtk).map g.name |>.getD "attacking creature"
+                return g.beginResolutionChoice p
+                  (.chooseObjects {
+                    candidates := cands
+                    prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+                    policy := .range 0 1 true
+                    defaultPick := .decline
+                    action := .enlistCreature firstAtk restSlots #[] p ids defender each planeswalkers exertAttackers
+                    liveZone? := some .battlefield
+                    requireUntapped := true
+                  })
+                  s!"{g.playerName p} may enlist a creature with {atkName} (CR 702.154a)"
+              | none => pure ()
+          g.commitDeclaredAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers #[]) = Except.ok gOut at hok
+        simp only [hs, ↓reduceIte, hc, Bool.false_eq_true] at hok
+        exact hok
+      · change (do
+          if !slots.isEmpty then
+            let cands := g.legalEnlistCandidates p ids #[]
+            if !cands.isEmpty then
+              let _ ← g.commitDeclaredAttackersWith (fun g _ => g) p ids defender each planeswalkers exertAttackers #[]
+              match slots[0]? with
+              | some firstAtk =>
+                let restSlots := slots.extract 1 slots.size
+                let atkName := (g.findObject? firstAtk).map g.name |>.getD "attacking creature"
+                return g.beginResolutionChoice p
+                  (.chooseObjects {
+                    candidates := cands
+                    prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+                    policy := .range 0 1 true
+                    defaultPick := .decline
+                    action := .enlistCreature firstAtk restSlots #[] p ids defender each planeswalkers exertAttackers
+                    liveZone? := some .battlefield
+                    requireUntapped := true
+                  })
+                  s!"{g.playerName p} may enlist a creature with {atkName} (CR 702.154a)"
+              | none => pure ()
+          g.commitDeclaredAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers #[]) = Except.ok gOut at hok
+        simp only [hs, Bool.false_eq_true, ↓reduceIte] at hok
+        exact hok
+  exact commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip g stepDrain p ids defender each
+    planeswalkers exertAttackers #[] gOut hover0 hstep hnoExtra hne hbatch hqle hstk hcont hprop
+    hnoLostLeft hnoWhile heff hallObj hstop htasks hnoSba hnoStateTrig hterm hcommit hover hmana
 
-/-- **Real End-to-End CR 508.8 / 702.154a Post-Enlist Non-Skip Theorem
+/-- **Real End-to-End CR 508.8 / 702.154a Post-Enlist Non-Skip Theorem (Zero Escape Hatches)**
 (`BoolAndObjects.lean` `answerChooseObjects` → `commitDeclaredAttackersWith trampolineDrain`
-→ `.advanceStep`)**:
+→ `.advanceStep`):
 Completing the final CR 702.154a Enlist choice via `answerChooseObjects` — either
 by `.decline` (with arbitrary `enlistedPairs`) or by `.objects #[enlId]` (with
-guaranteed non-empty `enlistedPairs.push (attackerId, enlId)`) — and draining
-via real `trampolineDrain` (either hitting a concrete `CleanPostDeclarationDrainState`
-stop/priority/trigger-ordering outcome OR any multi-step drain preserving `step`,
-`pendingExtraSteps`, and `CombatSliceTruePreserved`, e.g., stacking and resolving
-the Enlist reflexive trigger) ensures `.advanceStep` does NOT skip and chains
+guaranteed non-empty `enlistedPairs.push (attackerId, enlId)`) — derives every
+post-declaration pre-drain structural invariant directly from `g`, drains all
+queued triggers (including the Enlist reflexive trigger and any attack triggers)
+through real `trampolineDrain` within the 24-step total-fuel prefix (zero escape
+hatches!), and guarantees `.advanceStep` does NOT skip and chains
 `.driver (.turnStep (.beginStepCont .declareBlockers))`. -/
 theorem answerChooseObjects_enlistCreature_final_ok_advanceStep_noSkip
     (g : Game) (stepDrain : TrampolineDrain) (p : PlayerId)
@@ -8835,14 +16759,24 @@ theorem answerChooseObjects_enlistCreature_final_ok_advanceStep_noSkip
     (allIds : Array ObjectId) (defender : Option PlayerId)
     (each : Array (Option PlayerId)) (planeswalkers : Array (Option ObjectId))
     (exertAttackers : Array ObjectId) (answer : ChoiceAnswer) (gOut : Game)
+    (hover0 : g.over = false)
     (hstep : g.step = .declareAttackers)
     (hnoExtra : g.pendingExtraSteps = #[])
     (hact : spec.action = .enlistCreature attackerId remainingAttackers enlistedPairs
       declarer allIds defender each planeswalkers exertAttackers)
     (hpol : spec.policy = .range 0 1 true)
     (hne : allIds.isEmpty = false)
+    (hbatch : g.currentBatch = none)
     (hqle : g.queuedLinkedExile = #[])
     (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[])
     (hanswer :
       (answer = .decline ∧
         (remainingAttackers[0]? = none ∨
@@ -8862,11 +16796,13 @@ theorem answerChooseObjects_enlistCreature_final_ok_advanceStep_noSkip
         (remainingAttackers[0]? = none ∨
           (g.legalEnlistCandidates declarer allIds
             ((enlistedPairs.push (attackerId, enlId)).map Prod.snd)).isEmpty = true)))
-    (hdrain : ∀ gPre : Game, gOut = trampolineDrain gPre 0 →
-      CleanPostDeclarationDrainState gPre ∨
-      ((trampolineDrain gPre 0).step = gPre.step ∧
-       (trampolineDrain gPre 0).pendingExtraSteps = gPre.pendingExtraSteps ∧
-       CombatSliceTruePreserved gPre (trampolineDrain gPre 0)))
+    (hnoSba : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.queueStateTriggers = st)
+    (hterm : ∀ gPre : Game, gOut = trampolineDrain gPre 0 →
+      ∀ drain : TrampolineDrain,
+        (({ gPre with taskInsertBase := none }).pushStopDepth 0 |>.runTrampolineLoopFuelWith drain 24).2 = true)
     (hok : g.answerChooseObjects p resolvingForObj spec answer = Except.ok gOut)
     (hover : gOut.over = false)
     (hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false) :
@@ -8874,26 +16810,178 @@ theorem answerChooseObjects_enlistCreature_final_ok_advanceStep_noSkip
     gOut.stepTurnMachineWith stepDrain .advanceStep =
       if g2.over then g2
       else g2.chainTask (.driver (.turnStep (.beginStepCont .declareBlockers))) := by
-  rcases answerChooseObjects_enlistCreature_final_ok_makes_hadAttackersThisCombat
-      g p resolvingForObj spec attackerId remainingAttackers enlistedPairs declarer allIds
-      defender each planeswalkers exertAttackers answer gOut hact hpol hne hqle hstk hanswer hok with
-    ⟨gPre, hEq, hStepPre, hExtraPre, hSlicePre, hHadPre⟩
-  rcases hEq with hEq1 | hEqD
-  · rw [hEq1] at hover hmana ⊢
-    exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana gPre stepDrain hover
-      (hStepPre.trans hstep) hHadPre (by rw [hExtraPre, hnoExtra]; rfl) hmana
-  · rcases hdrain gPre hEqD with hclean | ⟨hStepD, hExtraD, hSliceD⟩
-    · have hDr := trampolineDrain_cleanPostDeclaration_combatSlicePreserved gPre hclean
-      rw [hEqD] at hover hmana ⊢
-      exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana (trampolineDrain gPre 0) stepDrain hover
-        (hDr.step_eq.trans (hStepPre.trans hstep))
-        (hDr.preserves_hadAttackersThisCombat_of_slice_any hSlicePre)
-        (by rw [hDr.extraSteps_eq, hExtraPre, hnoExtra]; rfl) hmana
-    · rw [hEqD] at hover hmana ⊢
-      exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana (trampolineDrain gPre 0) stepDrain hover
-        (hStepD.trans (hStepPre.trans hstep))
-        (hSliceD.preserves_hadAttackersThisCombat_true hSlicePre)
-        (by rw [hExtraD, hExtraPre, hnoExtra]; rfl) hmana
+  let g1 := g.change (.pending .declareAttackers)
+  have h1P := change_pending_meta g .declareAttackers
+  have h1F := applyChange_engine_fullGameMeta (g.pushEvent (GameEvent.engine g.turnNumber (.pending .declareAttackers))) (.pending .declareAttackers) (some g.events.size)
+  have h1O := applyChange_engine_objIdZoneMeta (g.pushEvent (GameEvent.engine g.turnNumber (.pending .declareAttackers))) (.pending .declareAttackers) (some g.events.size)
+  have h1Over : g1.over = false := by
+    have h1Res : g1.result = g.result := congrArg PriorityCheckCore.result h1P.2.1
+    unfold Game.over at hover0 ⊢; rw [h1Res]; exact hover0
+  have h1Step : g1.step = .declareAttackers := h1P.1.step_eq.trans hstep
+  have h1Extra : g1.pendingExtraSteps = #[] := h1P.1.extraSteps_eq.trans hnoExtra
+  have h1Cb : g1.currentBatch = none := (congrArg PriorityCheckCore.currentBatch h1P.2.1).trans hbatch
+  have h1Qle : g1.queuedLinkedExile = #[] := (congrArg PriorityCheckCore.queuedLinkedExile h1P.2.1).trans hqle
+  have h1Stk : g1.stack = #[] := (congrArg PriorityCheckCore.stack h1P.2.1).trans hstk
+  have h1Cont : g1.continuations = #[] := (congrArg PriorityCheckCore.continuations h1P.2.1).trans hcont
+  have h1Prop : g1.proposedSpell = none := (congrArg PriorityCheckCore.proposedSpell h1P.2.1).trans hprop
+  have h1Pl : g1.players = g.players := congrArg PriorityCheckCore.players h1P.2.1
+  have h1LL : g1.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true := by rw [h1Pl]; exact hnoLostLeft
+  have h1EffEq : g1.activeEffects = g.activeEffects := congrArg PriorityCheckCore.activeEffects h1P.2.1
+  have h1While : g1.NoWhileControlledByEffects := by unfold NoWhileControlledByEffects at hnoWhile ⊢; rw [h1EffEq]; exact hnoWhile
+  have h1Nid : g1.nextObjectId = g.nextObjectId := congrArg Prod.snd h1O
+  have h1Eff : g1.ActiveEffectIdsBelow g1.nextObjectId := by unfold ActiveEffectIdsBelow at heff ⊢; rw [h1EffEq, h1Nid]; exact heff
+  have h1Obj : g1.AllObjectIdsBelow g1.nextObjectId := allObjectIdsBelow_of_objIdZoneMeta h1O hallObj
+  have h1Stop : g1.taskStopDepths = #[] := h1P.2.2.2.trans hstop
+  have h1Tasks : g1.tasks = #[] := h1P.2.2.1.trans htasks
+  rcases hanswer with ⟨rfl, hfin⟩ | ⟨enlId, enlObj, rfl, hlive, huntap, hdp, hdmv, hmct, hslt, hcand, hfind, hbf, htap, hfin⟩
+  · rw [answerChooseObjects_enlistCreature_final_decline g p resolvingForObj spec attackerId
+      remainingAttackers enlistedPairs declarer allIds defender each planeswalkers exertAttackers
+      hact hpol hfin] at hok
+    exact commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip g1 stepDrain declarer
+      allIds defender each planeswalkers exertAttackers enlistedPairs gOut h1Over h1Step h1Extra hne
+      h1Cb h1Qle h1Stk h1Cont h1Prop h1LL h1While h1Eff h1Obj h1Stop h1Tasks hnoSba hnoStateTrig hterm
+      hok hover hmana
+  · rw [answerChooseObjects_enlistCreature_final_pick g p resolvingForObj spec attackerId
+      remainingAttackers enlistedPairs declarer allIds defender each planeswalkers exertAttackers
+      enlId enlObj hact hpol hlive huntap hdp hdmv hmct hslt hcand hfind hbf htap hfin] at hok
+    exact commitDeclaredAttackersWith_nonempty_ok_trampoline_advanceStep_noSkip g1 stepDrain declarer
+      allIds defender each planeswalkers exertAttackers (enlistedPairs.push (attackerId, enlId)) gOut
+      h1Over h1Step h1Extra hne h1Cb h1Qle h1Stk h1Cont h1Prop h1LL h1While h1Eff h1Obj h1Stop h1Tasks
+      hnoSba hnoStateTrig hterm hok hover hmana
+
+/-- **Concrete 8-Step Real-`trampolineDrain` CR 508.8 / 702.154a Sole-Enlist Pick Non-Skip Theorem
+(Zero Fuel-Termination Assumption, Zero Escape Hatches)**:
+When the final CR 702.154a Enlist choice picks a legal untapped battlefield creature
+`enlId` for an attacking creature `attackerId` (starting with `enlistedPairs = #[]`,
+`waitingTriggers = #[]`, no Noctis triggers, and no secondary triggers matching the
+declaration/tax/putOnStack events), `answerChooseObjects` → `commitDeclaredAttackersWith
+trampolineDrain` queues the exact CR 702.154a Enlist reflexive trigger `wt`, executes
+the full **8-step real `trampolineDrain` auto-stack → priority-grant cycle**
+(`.full` → `.sbaFixpoint` → `.afterSba` `putTriggerBatch #[wt]` → `.stackingTriggers`
+→ `.full` on non-empty `stack` → `.sbaFixpoint` → `.afterSba` priority grant → stopped)
+with **zero `hterm` assumption**, and guarantees `.advanceStep` does NOT skip and
+chains `.driver (.turnStep (.beginStepCont .declareBlockers))`. -/
+theorem answerChooseObjects_enlistCreature_final_pick_soleEnlist_advanceStep_noSkip
+    (g : Game) (stepDrain : TrampolineDrain) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec)
+    (attackerId : ObjectId) (remainingAttackers : Array ObjectId)
+    (declarer : PlayerId)
+    (allIds : Array ObjectId) (defender : Option PlayerId)
+    (each : Array (Option PlayerId)) (planeswalkers : Array (Option ObjectId))
+    (exertAttackers : Array ObjectId) (enlId : ObjectId)
+    (atkObj enlObj : GameObject) (gOut : Game)
+    (hover0 : g.over = false)
+    (hstep : g.step = .declareAttackers)
+    (hnoExtra : g.pendingExtraSteps = #[])
+    (hact : spec.action = .enlistCreature attackerId remainingAttackers #[]
+      declarer allIds defender each planeswalkers exertAttackers)
+    (hpol : spec.policy = .range 0 1 true)
+    (hlive : spec.liveZone? = some .battlefield)
+    (huntap : spec.requireUntapped = true)
+    (hdp : spec.distinctPowers = false)
+    (hdmv : spec.distinctManaValues = false)
+    (hmct : spec.minCardTypes? = none)
+    (hslt : spec.shareLandType = false)
+    (hcand : spec.candidates.contains enlId = true)
+    (hatkFind : g.findObject? attackerId = some atkObj) (hatkBf : atkObj.isOnBattlefield = true)
+    (henlFind : g.findObject? enlId = some enlObj) (henlBf : enlObj.isOnBattlefield = true)
+    (henlTap : enlObj.status.tapped = false)
+    (hfinal : remainingAttackers[0]? = none ∨
+      (g.legalEnlistCandidates declarer allIds
+        (((#[] : Array (ObjectId × ObjectId)).push (attackerId, enlId)).map Prod.snd)).isEmpty = true)
+    (hne : allIds.isEmpty = false)
+    (hbatch : g.currentBatch = none)
+    (hqle : g.queuedLinkedExile = #[])
+    (hstk : g.stack = #[])
+    (hcont : g.continuations = #[])
+    (hprop : g.proposedSpell = none)
+    (hwt0 : g.waitingTriggers = #[])
+    (hnoLostLeft : g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true)
+    (hnoWhile : g.NoWhileControlledByEffects)
+    (heff : g.ActiveEffectIdsBelow g.nextObjectId)
+    (hallObj : g.AllObjectIdsBelow g.nextObjectId)
+    (hstop : g.taskStopDepths = #[])
+    (htasks : g.tasks = #[])
+    (hliveDecl : g.stillInGame declarer = true)
+    (hapnap : declarer ∈ g.apnapPlayers)
+    (hnoNoctis : ∀ st : Game, st.delayedTriggers = g.delayedTriggers →
+      (st.delayedTriggers.filter fun dt =>
+        match dt.kind with
+        | .atOwnersNextDeclareAttackers oid _ _ _ =>
+          st.stillInGame dt.controller && (st.findObject? oid).any (fun (o : GameObject) => o.owner == st.activePlayer)
+        | _ => false).isEmpty = true)
+    (hnoSecondaryTrig : ∀ (pre : GameSnapshot) (st : Game) (evs : Array GameEvent),
+      (matchTriggers pre st evs).filter (fun w => st.stillInGame w.controller) = #[])
+    (hbeqAb : (enlistReflexiveAbility == enlistReflexiveAbility) = true)
+    (hbeqPat : (enlistReflexiveAbility.pattern == enlistReflexiveAbility.pattern) = true)
+    (hnoSba : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.runSingleSbaPass = (st, false))
+    (hnoStateTrig : ∀ gPre st : Game, gOut = trampolineDrain gPre 0 →
+      PostDeclDrainInv gPre.nextObjectId gPre st → st.queueStateTriggers = st)
+    (hok : g.answerChooseObjects p resolvingForObj spec (.objects #[enlId]) = Except.ok gOut)
+    (hover : gOut.over = false)
+    (hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false) :
+    let g2 := gOut.recordStepEnded .declareAttackers
+    gOut.stepTurnMachineWith stepDrain .advanceStep =
+      if g2.over then g2
+      else g2.chainTask (.driver (.turnStep (.beginStepCont .declareBlockers))) := by
+  rw [answerChooseObjects_enlistCreature_final_pick g p resolvingForObj spec attackerId
+    remainingAttackers #[] declarer allIds defender each planeswalkers exertAttackers
+    enlId enlObj hact hpol hlive huntap hdp hdmv hmct hslt hcand henlFind henlBf henlTap hfinal] at hok
+  let g1 := g.change (.pending .declareAttackers)
+  have h1P := change_pending_meta g .declareAttackers
+  have h1O := applyChange_engine_objIdZoneMeta (g.pushEvent (GameEvent.engine g.turnNumber (.pending .declareAttackers))) (.pending .declareAttackers) (some g.events.size)
+  have h1Pl : g1.players = g.players := congrArg PriorityCheckCore.players h1P.2.1
+  have h1ObjEq : g1.objects = g.objects := congrArg PriorityCheckCore.objects h1P.2.1
+  have h1Idx : objIndexSig g1.stateIndex = objIndexSig g.stateIndex := congrArg PriorityCheckCore.idxSig h1P.2.1
+  have h1Find : ∀ oid, g1.findObject? oid = g.findObject? oid := fun oid => by
+    unfold findObject?
+    rw [findObjectIdx?_eq_of_same_objIdx_and_ids
+      (congrArg Prod.fst h1Idx) (congrArg (fun x => x.2.1) h1Idx) (congrArg (fun x => x.2.2.1) h1Idx)
+      (congrArg Array.size h1ObjEq) (fun k hk => by simp [h1ObjEq]) oid, h1ObjEq]
+  have h1Apnap : g1.apnapPlayers = g.apnapPlayers :=
+    apnapPlayers_eq_of_players_active h1Pl (congrArg PriorityCheckCore.activePlayer h1P.2.1)
+  have h1Live : g1.stillInGame declarer = true := by
+    unfold stillInGame Game.HasPlayer Game.playerOf at hliveDecl ⊢; simp only [h1Pl]; exact hliveDecl
+  have h1Dt : g1.delayedTriggers = g.delayedTriggers := by
+    let ev := GameEvent.engine g.turnNumber (.pending .declareAttackers)
+    dsimp only [g1]; change ((g.pushEvent ev).applyChange (.engine (.pending .declareAttackers)) (some g.events.size)).delayedTriggers = g.delayedTriggers
+    rw [applyChange_proj_nas (·.delayedTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]; rfl
+  have h1EffEq : g1.activeEffects = g.activeEffects := congrArg PriorityCheckCore.activeEffects h1P.2.1
+  have h1Nid : g1.nextObjectId = g.nextObjectId := congrArg Prod.snd h1O
+  have h1Res : g1.result = g.result := congrArg PriorityCheckCore.result h1P.2.1
+  have hPushEq : (#[] : Array (ObjectId × ObjectId)).push (attackerId, enlId) = #[(attackerId, enlId)] := rfl
+  rw [hPushEq] at hok
+  rcases commitDeclaredAttackersWith_soleEnlist_ok_derives_preDrain g1 trampolineDrain declarer allIds
+      defender each planeswalkers exertAttackers attackerId enlId atkObj enlObj gOut
+      (by unfold Game.over at hover0 ⊢; rw [h1Res]; exact hover0)
+      ((congrArg PriorityCheckCore.currentBatch h1P.2.1).trans hbatch)
+      ((congrArg PriorityCheckCore.queuedLinkedExile h1P.2.1).trans hqle)
+      ((congrArg PriorityCheckCore.stack h1P.2.1).trans hstk)
+      ((congrArg PriorityCheckCore.continuations h1P.2.1).trans hcont)
+      ((congrArg PriorityCheckCore.proposedSpell h1P.2.1).trans hprop)
+      ((congrArg PriorityCheckCore.waitingTriggers h1P.2.1).trans hwt0)
+      (by rw [h1Pl]; exact hnoLostLeft)
+      (by unfold NoWhileControlledByEffects at hnoWhile ⊢; rw [h1EffEq]; exact hnoWhile)
+      (by unfold ActiveEffectIdsBelow at heff ⊢; rw [h1EffEq, h1Nid]; exact heff)
+      (allObjectIdsBelow_of_objIdZoneMeta h1O hallObj)
+      (h1P.2.2.2.trans hstop) (h1P.2.2.1.trans htasks) hne
+      ((h1Find attackerId).trans hatkFind) hatkBf ((h1Find enlId).trans henlFind) henlBf henlTap
+      h1Live (by rw [h1Apnap]; exact hapnap)
+      (fun st hst => hnoNoctis st (hst.trans h1Dt)) hnoSecondaryTrig hbeqAb hbeqPat hok with
+    ⟨gPre, wt, hEqD, hStepPre, hExtraPre, hSlicePre, _, hOverPre, hPendPre, hCbPre, hStkPre, hContPre,
+     hPropPre, hLLPre, hWhilePre, hEffPre, hObjPre, hStopPre, hTasksPre, hWtPre, hNextPre, hSamePre,
+     hChkPre, hEffNPre, hAbPre⟩
+  have hDr := trampolineDrain_enlistReflexive_sole_combatSliceEventPreserved gPre (gPre.priorityInstead declarer) wt
+    hOverPre hPendPre hCbPre hStkPre hContPre hPropPre hLLPre hWhilePre hEffPre hObjPre hStopPre hTasksPre
+    hWtPre hNextPre hSamePre hChkPre hEffNPre hAbPre
+    (fun pre st ev _ => hnoSecondaryTrig pre st #[ev])
+    (hnoSba gPre · hEqD) (hnoStateTrig gPre · hEqD)
+  rw [hEqD] at hover hmana ⊢
+  exact stepTurnMachineWith_advanceStep_declareAttackers_noSkip_emptyMana (trampolineDrain gPre 0) stepDrain hover
+    (hDr.step_eq.trans (hStepPre.trans (h1P.1.step_eq.trans hstep)))
+    (hDr.preserves_hadAttackersThisCombat_of_slice_any hSlicePre)
+    (by rw [hDr.extraSteps_eq, hExtraPre, h1P.1.extraSteps_eq, hnoExtra]; rfl) hmana
 
 end Game
 end Mtg.Engine

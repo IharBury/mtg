@@ -1959,7 +1959,7 @@ theorem answerChooseObjects_enlistCreature_final_pick (g : Game) (p : PlayerId)
       Nat.lt_irrefl, Nat.not_lt_zero, hlive, hdp, hdmv, hmct, hslt,
       bind, Except.bind, pure, Except.pure]
     rw [← Array.forIn_toList]
-    simp [hcand, hfind, hbf, huntapped, htap]
+    simp [hcand, hfind, hbf, huntapped, htap, hpol]
     rfl
   unfold answerChooseObjects answerChooseObjectsGeneralPick
   simp only [hact, hpol, bind, Except.bind, hval]
