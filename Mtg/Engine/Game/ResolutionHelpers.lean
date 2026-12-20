@@ -1036,9 +1036,9 @@ def materializeSideboard (g : Game) (p : PlayerId) : Game :=
   side.foldl (fun g card => (g.allocObject card p (.outside p)).1) g
 
 /-- Whether `o` is a Lesson card owned by `p` outside the game
-(CR 701.48a / 205.3k / 400.11b / 712.8a). Lesson is a spell subtype (CR 205.3k),
+(CR 701.48a / 205.3k / 400.11b / 712.6a). Lesson is a spell subtype (CR 205.3k),
 not a creature type, so Changeling does not grant it; double-faced cards outside
-the game have only their front-face characteristics (CR 712.8a). -/
+the game have only their front-face characteristics (CR 712.6a). -/
 def isOutsideLessonCard (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .outside p && o.owner == p && isDiscardableCard o &&
     o.printed.subtypes.contains .lesson
@@ -1092,8 +1092,8 @@ def learnReplacementEntries (g : Game) (p : PlayerId) : Array (ObjectId × Bool)
           if opts.isEmpty then none else some (cid, opts.all id)
         else none
 
-/-- Expand an APNAP-ordered list of players `pids` into a per-learn-event queue
-repeating each player `times` consecutive times (CR 101.4 / 701.48a). -/
+/-- Expand an ordered list of players `pids` (e.g., APNAP-ordered by `execPlayer`)
+into a per-learn-event queue repeating each player `times` consecutive times (CR 701.48a). -/
 def buildLearnQueue (pids : Array PlayerId) (times : Nat) : Array PlayerId :=
   pids.foldl (fun acc p => (List.range times).foldl (fun a _ => a.push p) acc) #[]
 

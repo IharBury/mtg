@@ -51,13 +51,13 @@ reveal a Lesson card you own from outside the game and put it into your hand.’
    - Empty hand + no Lessons resolves with zero prompts
    - Non-empty hand + no Lessons prompts for discard and resolves cleanly on decline
    - Validation rejections: wrong player, >1 card, non-Lesson sideboard card, opponent's card
-3. **CR 205.3k / 712.8a / 108.2b / 111.6 Outside-the-Game Lesson Filtering**:
+3. **CR 205.3k / 712.6a / 108.2 / 108.2b / 111.6 / 707.10 Outside-the-Game Lesson Filtering**:
    - Non-Lesson Sorcery / Creature cards in sideboard excluded
    - Changeling creature card in sideboard excluded (CR 205.3k: Lesson is a spell subtype)
-   - DFC whose front face is NOT a Lesson and back face IS a Lesson excluded (CR 712.8a),
+   - DFC whose front face is NOT a Lesson and back face IS a Lesson excluded (CR 712.6a),
      while a DFC whose front face IS a Lesson is eligible
    - Opponent's Lesson card in opponent's `.outside` excluded
-   - Token / copy object in `.outside` excluded (CR 108.2b / 111.6)
+   - Token object (CR 108.2b / 111.6) and copy object (CR 108.2 / 707.10) in `.outside` excluded
 4. **CR 701.9c / 121.2 / 603.3 Discard & Draw Replacement Interactions**:
    - *Rest in Peace* (`exileInsteadOfGraveyard`): discarded card exiled instead still counts
      as discarded → draws 1 card and does NOT offer a Lesson
@@ -647,11 +647,11 @@ private def lnShock : CardDef :=
     outcomeBOk && permanenceOk && outcomeCOk &&
     emptyHandWithLessonOk && emptyHandNoLessonOk && handNoLessonOk
 
-/-! ### Section 3: CR 205.3k / 712.8a / 108.2b / 111.6 Lesson Filtering & Exclusions -/
+/-! ### Section 3: CR 205.3k / 712.6a / 108.2 / 108.2b / 111.6 / 707.10 Lesson Filtering & Exclusions -/
 
 #guard
   let g0 := lnEveryColor lnMain ⟨0⟩ 6
-  -- Put Changeling (CR 205.3k), non-Lesson sorcery, DFC with back-only Lesson (CR 712.8a),
+  -- Put Changeling (CR 205.3k), non-Lesson sorcery, DFC with back-only Lesson (CR 712.6a),
   -- DFC with front Lesson (eligible!), and regular Lesson into P0's sideboard;
   -- plus a Lesson in P1's sideboard and a token + copy Lesson directly in P0's `.outside`.
   let g0 := lnWithSideboard g0 ⟨0⟩ #[
@@ -963,17 +963,17 @@ private def lnShock : CardDef :=
   let gvBearId := (namedPermanent gGv0 "Sideboard Bear").id
   let gvId := (handCardNamed gGv0 ⟨0⟩ "Guiding Voice").id
   let gGvPrompt := lnPassAll (mustApply (proposeTargeted gGv0 ⟨0⟩ gvId (.permanent gvBearId)) ⟨0⟩ .pay)
-  let divideOk :=
+  let guidingVoiceOk :=
     (gGvPrompt.object! gvBearId).status.plusOnePlusOne == 1 &&
     lnIsOutsidePrompt gGvPrompt ⟨0⟩
   -- Fizzle case: kill the target creature in response -> Guiding Voice fizzles -> NO learn!
   let gGvFiz0 := addToHand gGv0 lnShock ⟨0⟩
   let gGvCast := mustApply (proposeTargeted gGvFiz0 ⟨0⟩ gvId (.permanent gvBearId)) ⟨0⟩ .pay
   let shFizId := (handCardNamed gGvCast ⟨0⟩ "Shock").id
-  let gDivFizDone := lnPassAll (mustApply (proposeTargeted gGvCast ⟨0⟩ shFizId (.permanent gvBearId)) ⟨0⟩ .pay)
-  let divideFizzleOk :=
-    gDivFizDone.pending == .none &&
-    (gDivFizDone.outsideCards ⟨0⟩).isEmpty
+  let gGvFizDone := lnPassAll (mustApply (proposeTargeted gGvCast ⟨0⟩ shFizId (.permanent gvBearId)) ⟨0⟩ .pay)
+  let guidingVoiceFizzleOk :=
+    gGvFizDone.pending == .none &&
+    (gGvFizDone.outsideCards ⟨0⟩).isEmpty
 
   -- (e) `"Learn 0 times."` is a complete no-op (no prompt, no Retriever Phoenix trigger!)
   let gZero0 := lnEveryColor lnMain ⟨0⟩ 6
@@ -1090,7 +1090,7 @@ private def lnShock : CardDef :=
   let replayPhoenixOk :=
     gAgPh0.replayEvents (gAgPhDone.events.extract gAgPh0.events.size gAgPhDone.events.size) == gAgPhDone
 
-  pqOk && archOk && eyeOk && divideOk && divideFizzleOk && learnZeroOk &&
+  pqOk && archOk && eyeOk && guidingVoiceOk && guidingVoiceFizzleOk && learnZeroOk &&
     apnapOk && leaveActorOk && twoHgOk && ctrlOk &&
     agentLessonOk && agentPhoenixOk && replay3pOk && replayPhoenixOk
 

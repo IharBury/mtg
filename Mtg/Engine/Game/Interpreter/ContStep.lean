@@ -2085,7 +2085,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
 /-- Step one phase of the CR 701.48a Learn continuation (`InterpContExt.learnStep`).
 Handles active graveyard learn replacements (CR 614.1a / 614.4 / 614.6, e.g. *Retriever Phoenix*),
 optional discard-to-draw with CR 701.9c replacement-redirect tracking, optional outside-the-game
-Lesson reveal-to-hand (CR 400.11b / 701.20a / 205.3k / 712.8a), CR 724.5b controlled-player
+Lesson reveal-to-hand (CR 400.11b / 701.20a / 205.3k / 712.6a), CR 724.5b controlled-player
 outside-the-game restriction, and CR 800.4a departed-player skipping. -/
 def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat)
     (stack : Array InterpCont) (learnQueue : Array PlayerId) (idx phase discardsBefore : Nat)

@@ -10,12 +10,12 @@ Non-precompiled Tier-B kernel-checked theorem suite covering **CR 701.48**
 (sole subrule **CR 701.48a**: *"‘Learn’ means ‘You may discard a card. If you do,
 draw a card. If you didn’t discard a card, you may reveal a Lesson card you own
 from outside the game and put it into your hand.’"*), together with its
-interactions with CR 101.4 (APNAP multi-player execution), CR 108.2b / 111.6
-(non-card exclusion), CR 205.3k (Lesson spell subtype), CR 400.11b (outside the
+interactions with CR 108.2 / 707.10 (copy exclusion), CR 108.2b / 111.6
+(token exclusion), CR 205.3k (Lesson spell subtype), CR 400.11b (outside the
 game), CR 605.1a (mana-ability library-movement exclusion), CR 612.2 / 613.1c
 (Layer-3 text changes), CR 614.1a / 614.4 / 614.6 (graveyard learn replacements,
 e.g. *Retriever Phoenix*), CR 701.9c (discard replacement redirects), CR 701.20a
-(revealing), CR 712.8a (front-face characteristics outside the game), CR 724.5b
+(revealing), CR 712.6a (front-face characteristics outside the game), CR 724.5b
 (controlled-player outside-the-game prohibition), and CR 800.4a (departed-player
 skipping):
 
@@ -26,7 +26,7 @@ skipping):
   - `movesToOrFromLibrary_learn_zero`, `movesToOrFromLibrary_learn_const_pos`,
     `movesToOrFromLibrary_learn_chosenX` (CR 605.1a)
   - `learn_doesNothing_false`
-- **CR 701.48a / 205.3k / 400.11b / 712.8a Outside-the-Game Lesson Eligibility**:
+- **CR 701.48a / 108.2 / 108.2b / 111.6 / 205.3k / 400.11b / 707.10 / 712.6a Outside-the-Game Lesson Eligibility**:
   - `isOutsideLessonCard_iff`, `isOutsideLessonCard_false_of_ne_zone`,
     `isOutsideLessonCard_false_of_ne_owner`, `isOutsideLessonCard_false_of_token`,
     `isOutsideLessonCard_false_of_copy`, `isOutsideLessonCard_false_of_not_lesson`
@@ -40,7 +40,7 @@ skipping):
     `learnReplacementOptional?_replaceLearnReturnSelf_uncond_you`,
     `learnReplacementOptional?_none_of_cond_false`,
     `learnReplacementEntries_mem_sound`
-- **CR 101.4 APNAP & Multi-Round Learn Queue (`Game.buildLearnQueue`)**:
+- **Multi-Round Learn Queue Expansion (`Game.buildLearnQueue`)**:
   - `buildLearnQueue_zero`, `buildLearnQueue_empty`, `buildLearnQueue_singleton_one`,
     `buildLearnQueue_size`
 - **CR 701.48a / 614.6 / 701.9c / 724.5b / 800.4a Continuation State Machine
@@ -197,11 +197,11 @@ theorem learn_doesNothing_false (who : PlayerExpr) (times : ValueExpr) :
     Instruction.doesNothing (.player (.learn who times)) = false := by
   simp [Instruction.doesNothing]
 
-/-! ### CR 701.48a / 205.3k / 400.11b / 712.8a Outside-the-Game Lesson Eligibility -/
+/-! ### CR 701.48a / 108.2 / 108.2b / 111.6 / 205.3k / 400.11b / 707.10 / 712.6a Outside-the-Game Lesson Eligibility -/
 
 /-- Exact characterization of `Game.isOutsideLessonCard`: `o` is outside the game for `p`,
-owned by `p`, a physical card (neither token nor copy per CR 108.2b / 111.6), and has the
-`Lesson` spell subtype on its front face (CR 205.3k / 712.8a). -/
+owned by `p`, a physical card (neither token per CR 108.2b / 111.6 nor copy per CR 108.2 / 707.10),
+and has the `Lesson` spell subtype on its front face (CR 205.3k / 712.6a). -/
 theorem isOutsideLessonCard_iff (p : PlayerId) (o : GameObject) :
     Game.isOutsideLessonCard p o = true ↔
       o.zone = .outside p ∧ o.owner = p ∧ Game.isDiscardableCard o = true ∧
@@ -226,21 +226,21 @@ theorem isOutsideLessonCard_false_of_ne_owner (p : PlayerId) (o : GameObject)
   · rfl
   · exfalso; exact ho ((isOutsideLessonCard_iff p o).mp h).2.1
 
-/-- Tokens (`o.printed.isToken = true`, CR 111.6) cannot be chosen as Lesson cards from
+/-- Tokens (`o.printed.isToken = true`, CR 108.2b / 111.6) cannot be chosen as Lesson cards from
 outside the game. -/
 theorem isOutsideLessonCard_false_of_token (p : PlayerId) (o : GameObject)
     (htok : o.printed.isToken = true) :
     Game.isOutsideLessonCard p o = false := by
   simp [Game.isOutsideLessonCard, Game.isDiscardableCard, htok]
 
-/-- Copies (`o.isCopy = true`, CR 108.2b) cannot be chosen as Lesson cards from outside the game. -/
+/-- Copies (`o.isCopy = true`, CR 108.2 / 707.10) cannot be chosen as Lesson cards from outside the game. -/
 theorem isOutsideLessonCard_false_of_copy (p : PlayerId) (o : GameObject)
     (hcopy : o.isCopy = true) :
     Game.isOutsideLessonCard p o = false := by
   simp [Game.isOutsideLessonCard, Game.isDiscardableCard, hcopy]
 
 /-- Cards whose printed front face lacks `CardSubtype.lesson` (including Changeling creatures
-per CR 205.3k and DFCs whose back face only is a Lesson per CR 712.8a) are excluded. -/
+per CR 205.3k and DFCs whose back face only is a Lesson per CR 712.6a) are excluded. -/
 theorem isOutsideLessonCard_false_of_not_lesson (p : PlayerId) (o : GameObject)
     (hnot : o.printed.subtypes.contains .lesson = false) :
     Game.isOutsideLessonCard p o = false := by
@@ -358,7 +358,7 @@ theorem learnReplacementEntries_mem_sound (g : Game) (p : PlayerId)
           exact ⟨pl, o, rfl, hcid_mem, hobj, hcond.1.1, hcond.1.2, hcond.2⟩
       · contradiction
 
-/-! ### CR 101.4 APNAP & Multi-Round Learn Queue (`Game.buildLearnQueue`) -/
+/-! ### Multi-Round Learn Queue Expansion (`Game.buildLearnQueue`) -/
 
 private theorem foldl_push_size (acc : Array PlayerId) (p : PlayerId) (xs : List Nat) :
     (xs.foldl (fun a _ => a.push p) acc).size = acc.size + xs.length := by
@@ -647,7 +647,7 @@ theorem stepLearnCont_phase6_decline_preserves_state (g : Game) (ctx : InterpCtx
       res.2.stack = stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none)) := by
   simp [Game.stepLearnCont, hget, hlive, logMsg_objects, logMsg_players]
 
-/-- CR 701.48a / 205.3k / 712.8a: Selecting an ineligible object (`isOutsideLessonCard p card = false`)
+/-- CR 701.48a / 205.3k / 712.6a: Selecting an ineligible object (`isOutsideLessonCard p card = false`)
 in phase `6` leaves `g` completely unchanged and completes this learn (`didLearn := true`). -/
 theorem stepLearnCont_phase6_ineligible_preserves_state (g : Game) (ctx : InterpCtx)
     (q : Array Instruction) (pc : Nat) (stack : Array InterpCont) (learnQueue : Array PlayerId)
