@@ -1,0 +1,631 @@
+import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.BloomburrowCommander
+import Mtg.Engine.Catalog.Duskmourn
+import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Catalog.ModernHorizons3
+import Mtg.Engine.Game
+import Mtg.Engine.Tests.Common
+
+/-!
+# CR 110.4, CR 304.4, CR 307.4, & CR 400.4a Instant/Sorcery Battlefield-Exclusion Tests
+
+End-to-end gameplay tests verifying complete support for **CR 304.4** (*Instants can't
+enter the battlefield*), **CR 307.4** (*Sorceries can't enter the battlefield*),
+**CR 110.4 (110.4a–c)** (*Permanent types, permanent cards, non-permanent exclusion, and
+typeless-permanent persistence*), **CR 400.4a**, and companion boundaries **CR 111.5**,
+**CR 701.40g / 701.58g**, **CR 701.27e / 701.28e**, **CR 701.27j / 701.28h / 712.11b**,
+and **CR 103.6**:
+
+1. **Single-faced instants and sorceries from every non-stack zone**:
+   - *Lightning Bolt* (instant) and a single-faced sorcery instructed to enter `.battlefield`
+     face up from `.hand`, `.library`, `.graveyard`, `.exile`, and `.command` remain in their
+     previous zone with identical `ObjectId`, zero `ZoneEvent.moved` events, and zero ETB or
+     zone-leave triggers.
+2. **Kindred, multi-type, split, Room, Adventure, Omen, Prepare, MDFC, & TDFC cards**:
+   - Kindred Instant, Kindred Sorcery, Artifact Instant, and Creature Sorcery remain in their
+     previous zone; resolving a multi-type Creature Instant or Artifact Sorcery spell goes to
+     its owner's graveyard (never entering the battlefield) per CR 300.2 / 304.4 / 307.4 / 608.2n;
+     Kindred Enchantment enters normally (CR 110.4).
+   - Non-Room split cards (Instant // Sorcery and Creature // Instant) remain in their previous
+     zone (CR 709.4b); Room split enchantments (*Walk-In Closet // Forgotten Cellar*) enter
+     normally (CR 709.5).
+   - Adventure, Omen, and Prepare cards with permanent front faces enter normally (CR 715.4 / 721.4).
+   - MDFC (*Sink into Stupor // Soporific Springs*): entering front-face-up stays in its previous
+     zone while playing the Land back face enters normally (CR 712.11–12).
+   - TDFC (*Esper Origins // Summon: Esper Maduin*): entering front-face-up stays in its previous
+     zone while entering transformed puts the Saga Creature onto the battlefield; a Creature // Instant
+     TDFC enters front-face-up normally, stays in exile when put transformed from exile, and moves
+     to owner's graveyard when entering transformed from the stack (CR 701.27j / 712.11b).
+3. **Face-down entry, blink return, turning face up (CR 701.40g / 701.58g), & copy tokens**:
+   - Manifesting or cloaking an instant or sorcery puts it onto `.battlefield` face down as a 2/2
+     colorless creature (CR 701.40a / 701.58a / 708.2a).
+   - Exiling and returning that manifested/cloaked instant or sorcery face up (Oracle ruling 9033)
+     leaves it in `.exile` (CR 304.4 / 307.4).
+   - Turning a face-down manifested or cloaked instant/sorcery face up (whether initiated by its
+     controller or by an opponent) emits `PlayerEvent.revealed` attributed to its **controller**,
+     leaves `status.faceDown = true`, and fires zero `turnedFaceUp` triggers (CR 701.40g / 701.58g).
+   - Creating a token copy of a face-down manifested instant creates a 2/2 colorless creature token
+     (CR 707.2 / 708.2a), whereas copying an instant/sorcery card in graveyard/exile creates nothing.
+4. **Tokens (CR 111.5) & Conjuring**:
+   - Custom instant/sorcery tokens, copy tokens of instant/sorcery cards (including via
+     `CopyModification`), direct `createOneToken` / `createToken` calls with prohibited instant/sorcery
+     `CardDef`s — even with *Chatterfang, Squirrel General* on the battlefield — create zero tokens
+     (and zero Squirrel bonus tokens), and `conjureCards` onto `.battlefield` refuses single-faced
+     instants and sorceries.
+5. **Stack non-resolution vs. resolution, ETB replacement suppression, `StepOutcome`,
+   `enterAsEnchant?` / `attacking`, opening-hand `mayBeginOnBattlefield`, CR 110.4c typeless
+   permanents, & `replayEvents` determinism**:
+   - Non-resolving single-faced instant/sorcery on `.stack` instructed to move to `.battlefield`
+     stays on `.stack` (CR 304.4 / 307.4 / 400.4a).
+   - Global/self ETB replacements (enters tapped, enters with counters, interactive ETB choices)
+     open zero replacement prompts and add zero counters when an instant/sorcery cannot enter.
+   - Interpreter `.moveZone _ (.battlefield _) .put` onto an instant/sorcery sets `StepOutcome`
+     `succeeded = false`, `movedCount = 0`, `objects = #[]`, and skips spurious `enterAsEnchant?`
+     and `attacking` prompts.
+   - Opening-hand `mayBeginOnBattlefield` with `exileHand = true` on a synthetic instant stays in
+     hand without prompting to exile a card from hand.
+   - CR 110.4c: a permanent stripped of all permanent card types in Layer 4 remains on `.battlefield`
+     across SBA checks and is still a permanent.
+   - `Game.replayEvents g.events == g` determinism verified across key scenarios.
+-/
+
+namespace Mtg.Engine.Tests.InstantSorceryNoBf
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+
+private def isMain : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def testSorcery : CardDef := {
+  name := "Test Divination"
+  manaCost := ManaCost.ofGenericAndColor 2 .blue
+  types := #[.sorcery]
+  spellAbility := some { effect := { body := .player (.drawCards .you (.const 2)) } }
+}
+
+private def testKindredInstant : CardDef := {
+  name := "Test Tarfire"
+  manaCost := ManaCost.ofColor .red
+  types := #[.kindred, .instant]
+  subtypes := #[.goblin]
+  spellAbility := some { effect := { body := .player (.drawCards .you (.const 1)) } }
+}
+
+private def testKindredSorcery : CardDef := {
+  name := "Test Goblin Sorcery"
+  manaCost := ManaCost.ofColor .red
+  types := #[.kindred, .sorcery]
+  subtypes := #[.goblin]
+  spellAbility := some { effect := { body := .player (.drawCards .you (.const 1)) } }
+}
+
+private def testKindredEnchantment : CardDef := {
+  name := "Test Bitterblossom"
+  manaCost := ManaCost.ofGenericAndColor 1 .black
+  types := #[.kindred, .enchantment]
+  subtypes := #[.faerie]
+}
+
+private def testCreatureInstant : CardDef := {
+  name := "Test Creature Instant"
+  manaCost := ManaCost.ofColor .red
+  types := #[.creature, .instant]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+  spellAbility := some { effect := { body := .player (.drawCards .you (.const 1)) } }
+}
+
+private def testArtifactSorcery : CardDef := {
+  name := "Test Artifact Sorcery"
+  manaCost := ManaCost.ofGeneric 1
+  types := #[.artifact, .sorcery]
+  spellAbility := some { effect := { body := .player (.drawCards .you (.const 1)) } }
+}
+
+private def testSplitInstantSorcery : CardDef := {
+  name := "Wear Test"
+  manaCost := ManaCost.ofColor .red
+  types := #[.instant]
+  subFaces := #[{
+    kind := .split
+    name := "Tear Test"
+    manaCost := ManaCost.ofColor .white
+    types := #[.sorcery]
+  }]
+}
+
+private def testSplitCreatureInstant : CardDef := {
+  name := "Half Creature"
+  manaCost := ManaCost.ofColor .green
+  types := #[.creature]
+  power := some (.fixed 2)
+  toughness := some (.fixed 2)
+  subFaces := #[{
+    kind := .split
+    name := "Half Instant"
+    manaCost := ManaCost.ofColor .red
+    types := #[.instant]
+  }]
+}
+
+private def testAdventureBear : CardDef := {
+  grizzlyBears with
+  name := "Adventuring Bear"
+  subFaces := #[{
+    kind := .adventure
+    name := "Bear Stomp"
+    manaCost := ManaCost.ofColor .red
+    types := #[.instant]
+    subtypes := #[.adventure]
+  }]
+}
+
+private def testOmenBear : CardDef := {
+  grizzlyBears with
+  name := "Omen Bear"
+  subFaces := #[{
+    kind := .omen
+    name := "Bear Omen"
+    manaCost := ManaCost.ofColor .green
+    types := #[.sorcery]
+    subtypes := #[.omen]
+  }]
+}
+
+private def testPrepareBear : CardDef := {
+  grizzlyBears with
+  name := "Prepared Bear"
+  subFaces := #[{
+    kind := .prepare
+    name := "Bear Prep"
+    manaCost := ManaCost.ofColor .blue
+    types := #[.sorcery]
+  }]
+}
+
+private def testCreatureInstantDfc : CardDef := {
+  grizzlyBears with
+  name := "Shifting Bear"
+  otherFace := some {
+    name := "Back Bolt"
+    types := #[.instant]
+    spellAbility := some { effect := { body := .player (.drawCards .you (.const 1)) } }
+  }
+}
+
+private def testWatcher : CardDef := {
+  name := "Zone Watcher"
+  manaCost := ManaCost.ofGeneric 2
+  types := #[.enchantment]
+  triggeredAbilities := #[
+    { word := .whenever
+      pattern := .zoneChange .anyObject .any (.ofZone .battlefield)
+      effect := { body := .player (.drawCards .you (.const 1)) } },
+    { word := .whenever
+      pattern := .turnedFaceUp .anyObject
+      effect := { body := .player (.drawCards .you (.const 1)) } }
+  ]
+}
+
+private def testGlobalEntersTapped : CardDef := {
+  name := "Global Tapped Lock"
+  manaCost := ManaCost.ofGeneric 2
+  types := #[.enchantment]
+  staticAbilities := #[
+    .replacement none (.entersTapped (.matching { zones := { zones := #[.battlefield], owner := .any }, pred := .anyObject }) none)
+  ]
+}
+
+private def testOpeningHandInstant : CardDef := {
+  lightningBolt with
+  name := "Opening Hand Bolt"
+  staticAbilities := #[
+    .ruleModifying none (.play (.mayBeginOnBattlefield false (some .luck) true))
+  ]
+}
+
+private def countMovedEvents (g : Game) : Nat :=
+  (g.events.filter fun e =>
+    match e.change with
+    | .rules (.zone (.moved ..)) => true
+    | _ => false).size
+
+private def countCreatedEvents (g : Game) : Nat :=
+  (g.events.filter fun e =>
+    match e.change with
+    | .rules (.zone (.created ..)) => true
+    | _ => false).size
+
+/-! ### 1. Single-Faced Instants and Sorceries from Every Non-Stack Zone -/
+
+#guard
+  -- CR 304.4 / 307.4 / 400.4a: Single-faced instant (*Lightning Bolt*) and sorcery
+  -- instructed to enter `.battlefield` face up from hand, library, graveyard, exile, and
+  -- command zone stay in their previous zone with identical `ObjectId`, zero `moved` events,
+  -- and zero ETB triggers.
+  let zones : Array Zone := #[.hand ⟨0⟩, .library ⟨0⟩, .graveyard ⟨0⟩, .exile, .command]
+  let base := addPermanent isMain testWatcher ⟨0⟩ ⟨0⟩
+  let checkCard (c : CardDef) : Bool :=
+    zones.all fun z =>
+      let (g0, obj) := base.allocObject c ⟨0⟩ z none
+      let movedBefore := countMovedEvents g0
+      let triggersBefore := g0.waitingTriggers.size
+      let (g1, retId) := g0.putOntoBattlefield obj.id ⟨0⟩
+      retId == obj.id &&
+        (g1.findObject? obj.id).any (fun o => o.zone == z && o.id == obj.id) &&
+        !g1.battlefield.any (fun o => o.printed.name == c.name) &&
+        countMovedEvents g1 == movedBefore &&
+        g1.waitingTriggers.size == triggersBefore &&
+        g1.pending == .none
+  checkCard lightningBolt && checkCard testSorcery
+
+/-! ### 2. Kindred, Multi-Type, Split, Room, Adventure, Omen, Prepare, MDFC, & TDFC -/
+
+#guard
+  -- CR 110.4 / 300.2 / 304.4 / 307.4 / 709.4b / 709.5 / 715.4 / 721.4:
+  -- Prohibited cards stay in graveyard; allowed permanent cards enter normally.
+  let blocked : Array CardDef := #[
+    testKindredInstant,
+    testKindredSorcery,
+    testCreatureInstant,
+    testArtifactSorcery,
+    testSplitInstantSorcery,
+    testSplitCreatureInstant
+  ]
+  let allowed : Array CardDef := #[
+    testKindredEnchantment,
+    walkInClosetForgottenCellar,
+    testAdventureBear,
+    testOmenBear,
+    testPrepareBear
+  ]
+  let allBlockedOk := blocked.all fun c =>
+    let (g0, obj) := isMain.allocObject c ⟨0⟩ (.graveyard ⟨0⟩) none
+    let (g1, retId) := g0.putOntoBattlefield obj.id ⟨0⟩
+    retId == obj.id &&
+      (g1.findObject? obj.id).any (·.zone == .graveyard ⟨0⟩) &&
+      !g1.battlefield.any (fun o => o.printed.name == c.name)
+  let allAllowedOk := allowed.all fun c =>
+    let (g0, obj) := isMain.allocObject c ⟨0⟩ (.graveyard ⟨0⟩) none
+    let (g1, retId) := g0.putOntoBattlefield obj.id ⟨0⟩
+    retId != obj.id &&
+      (g1.findObject? retId).any (fun o => o.isOnBattlefield && o.printed.name == c.name)
+  allBlockedOk && allAllowedOk
+
+#guard
+  -- CR 300.2 / 304.4 / 307.4 / 608.2n: Casting and resolving a multi-type Creature Instant
+  -- or Artifact Sorcery spell draws its card and sends the spell to its owner's graveyard
+  -- rather than putting it onto the battlefield.
+  let g0 := withRedMana (addToHand isMain testCreatureInstant ⟨0⟩) ⟨0⟩ 2
+  let ci := handCardNamed g0 ⟨0⟩ "Test Creature Instant"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ci.id)) ⟨0⟩ .pay) 40
+  let ciOk :=
+    !onBattlefield g1 "Test Creature Instant" &&
+    (g1.player ⟨0⟩).graveyard.any (fun id => (g1.findObject? id).any (·.printed.name == "Test Creature Instant")) &&
+    (g1.player ⟨0⟩).hand.size == 1
+  let g2 := withRedMana (addToHand isMain testArtifactSorcery ⟨0⟩) ⟨0⟩ 2
+  let asCard := handCardNamed g2 ⟨0⟩ "Test Artifact Sorcery"
+  let g3 := Idle.settle (mustApply (mustApply g2 ⟨0⟩ (.cast asCard.id)) ⟨0⟩ .pay) 40
+  let asOk :=
+    !onBattlefield g3 "Test Artifact Sorcery" &&
+    (g3.player ⟨0⟩).graveyard.any (fun id => (g3.findObject? id).any (·.printed.name == "Test Artifact Sorcery")) &&
+    (g3.player ⟨0⟩).hand.size == 1
+  ciOk && asOk
+
+#guard
+  -- CR 304.4 / 307.4 / 712.11–12: MDFC (*Sink into Stupor // Soporific Springs*) and TDFC
+  -- (*Esper Origins // Summon: Esper Maduin* and Creature // Instant TDFC).
+  -- (a) MDFC put front-face-up stays in graveyard; playing its Land back face enters normally.
+  let (gM0, mGy) := isMain.allocObject sinkIntoStupor ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (gM1, _) := gM0.putOntoBattlefield mGy.id ⟨0⟩
+  let mdfcStayOk := (gM1.findObject? mGy.id).any (·.zone == .graveyard ⟨0⟩)
+  let gM2 := addToHand isMain sinkIntoStupor ⟨0⟩
+  let mHand := handCardNamed gM2 ⟨0⟩ "Sink into Stupor"
+  let gM3 := Idle.settle (mustApply gM2 ⟨0⟩ (.playBackFaceLand mHand.id)) 40
+  let mdfcLandOk := onBattlefield gM3 "Soporific Springs"
+  -- (b) TDFC Sorcery // Creature (*Esper Origins*): front-face-up stays in graveyard,
+  --     transformed enters as *Summon: Esper Maduin*.
+  let (gE0, eGy) := isMain.allocObject esperOrigins ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (gEStay, _) := gE0.putOntoBattlefield eGy.id ⟨0⟩
+  let (gEBack, eNew) := gE0.putOntoBattlefield eGy.id ⟨0⟩ (nightBack := true)
+  let esperOk :=
+    (gEStay.findObject? eGy.id).any (·.zone == .graveyard ⟨0⟩) &&
+    (gEBack.findObject? eNew).any (fun o => o.isOnBattlefield && o.printed.name == "Summon: Esper Maduin")
+  -- (c) TDFC Creature // Instant: front-face-up enters; transformed from exile stays in exile;
+  --     transformed from stack goes to owner's graveyard (CR 701.27j / 712.11b).
+  let (gD0, dEx) := isMain.allocObject testCreatureInstantDfc ⟨0⟩ .exile none
+  let (gDFront, dFrontId) := gD0.putOntoBattlefield dEx.id ⟨0⟩
+  let (gDBackEx, _) := gD0.putOntoBattlefield dEx.id ⟨0⟩ (nightBack := true)
+  let (gDSt0, dSt) := isMain.allocObject testCreatureInstantDfc ⟨0⟩ .stack (some ⟨0⟩)
+  let (gDSt1, dGyId) := gDSt0.putOntoBattlefield dSt.id ⟨0⟩ (nightBack := true)
+  let dfcOk :=
+    (gDFront.findObject? dFrontId).any (fun o => o.isOnBattlefield && o.printed.name == "Shifting Bear") &&
+    (gDBackEx.findObject? dEx.id).any (·.zone == .exile) &&
+    (gDSt1.findObject? dGyId).any (·.zone == .graveyard ⟨0⟩) &&
+    !gDSt1.battlefield.any (fun o => o.printed.name == "Shifting Bear" || o.printed.name == "Back Bolt")
+  mdfcStayOk && mdfcLandOk && esperOk && dfcOk
+
+/-! ### 3. Face-Down Entry, Blink Return (Ruling 9033), Turning Face Up, & Copy Tokens -/
+
+#guard
+  -- CR 304.4 / 307.4 / 701.40a,g / 701.58a,g / Oracle ruling 9033:
+  -- (a) Manifesting Lightning Bolt and cloaking Test Divination put them onto the battlefield
+  --     face down as 2/2 colorless creatures.
+  let (g0, boltLib) := isMain.allocObject lightningBolt ⟨0⟩ (.library ⟨0⟩) none
+  let (g0, sorcLib) := g0.allocObject testSorcery ⟨0⟩ (.library ⟨0⟩) none
+  let g0 := addPermanent g0 testWatcher ⟨0⟩ ⟨0⟩
+  let (g1, fdBoltId) := g0.putOntoBattlefield boltLib.id ⟨0⟩ (enterMods := #[.manifest])
+  let (g1, fdSorcId) := g1.putOntoBattlefield sorcLib.id ⟨0⟩ (enterMods := #[.cloak])
+  let enteredFdOk :=
+    (g1.findObject? fdBoltId).any (fun o => o.isOnBattlefield && o.status.faceDown && o.status.manifested) &&
+    (g1.findObject? fdSorcId).any (fun o => o.isOnBattlefield && o.status.faceDown && o.status.faceDownWard)
+  -- (b) Opponent (player 1) tries to turn player 0's manifested Lightning Bolt face up ->
+  --     player 0 (the controller!) emits `PlayerEvent.revealed`, Bolt stays face down,
+  --     and Zone Watcher's `turnedFaceUp` trigger does NOT fire (CR 701.40g).
+  let g1Clear := { g1 with waitingTriggers := #[] }
+  let evBefore := g1Clear.events.size
+  let g2 := g1Clear.turnPermanentFaceUp ⟨1⟩ fdBoltId (cause := .oneShotEffect none none (some ⟨1⟩))
+  let boltRevealByCtrl :=
+    (g2.events.extract evBefore g2.events.size).any fun e =>
+      match e.change with
+      | .rules (.player (.revealed p ids)) => p == ⟨0⟩ && ids == #[fdBoltId]
+      | _ => false
+  let boltNoTurnUpEvent :=
+    !(g2.events.extract evBefore g2.events.size).any fun e =>
+      match e.change with
+      | .rules (.permanent (.turnedFaceUp ..)) => true
+      | _ => false
+  let turnUpBoltOk :=
+    (g2.findObject? fdBoltId).any (·.status.faceDown) &&
+    boltRevealByCtrl && boltNoTurnUpEvent && g2.waitingTriggers.isEmpty
+  -- (c) Turning cloaked Test Divination face up also reveals by controller with CR 701.58g
+  --     and stays face down.
+  let evBefore2 := g2.events.size
+  let g3 := g2.turnPermanentFaceUp ⟨1⟩ fdSorcId (cause := .oneShotEffect none none (some ⟨1⟩))
+  let sorcRevealByCtrl :=
+    (g3.events.extract evBefore2 g3.events.size).any fun e =>
+      match e.change with
+      | .rules (.player (.revealed p ids)) => p == ⟨0⟩ && ids == #[fdSorcId]
+      | _ => false
+  let turnUpSorcOk :=
+    (g3.findObject? fdSorcId).any (·.status.faceDown) &&
+    sorcRevealByCtrl && g3.log.back?.any (·.contains "CR 701.58g")
+  -- (d) CR 707.2 / 708.2a: Creating a token copy of a face-down manifested instant creates
+  --     a 2/2 colorless creature token!
+  let copyFdSpec : TokenSpec := .copyOf (.target 0) #[]
+  let copyFdEnv : StoredEvalEnv := { controller := ⟨0⟩, targetSlots := #[#[.permanent fdBoltId]] }
+  let copyFdCard? := g3.resolveTokenPrinted? copyFdSpec 0 copyFdEnv ⟨0⟩
+  let copyFdOk := copyFdCard?.any (fun c => !Game.cardFaceIsInstantOrSorcery c && c.types.contains .creature)
+  -- (e) Oracle ruling 9033 / CR 304.4 / 307.4: Blinking (exile then return face up)
+  --     leaves both Lightning Bolt and Test Divination in exile!
+  let (g4, exBoltId) := g3.move fdBoltId .exile none
+  let (g4, exSorcId) := g4.move fdSorcId .exile none
+  let (g5, retBoltId) := g4.putOntoBattlefield exBoltId ⟨0⟩
+  let (g5, retSorcId) := g5.putOntoBattlefield exSorcId ⟨0⟩
+  let blinkStaysExiledOk :=
+    retBoltId == exBoltId && retSorcId == exSorcId &&
+    (g5.findObject? exBoltId).any (·.zone == .exile) &&
+    (g5.findObject? exSorcId).any (·.zone == .exile) &&
+    !g5.battlefield.any (fun o => o.printed.name == "Lightning Bolt" || o.printed.name == "Test Divination")
+  enteredFdOk && turnUpBoltOk && turnUpSorcOk && copyFdOk && blinkStaysExiledOk
+
+/-! ### 4. Tokens (CR 111.5) & Conjuring -/
+
+#guard
+  -- CR 111.5 / 304.4 / 307.4:
+  -- (a) Custom instant/sorcery token & copy token of graveyard instant/sorcery return `none`.
+  let customInst : TokenSpec := .custom { name? := some "Inst Tok", types := #[.instant], abilities := #[] }
+  let customSorc : TokenSpec := .custom { name? := some "Sorc Tok", types := #[.creature, .sorcery], abilities := #[] }
+  let (gGy, boltGy) := isMain.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let copyGySpec : TokenSpec := .copyOf (.target 0) #[]
+  let copyGyEnv : StoredEvalEnv := { controller := ⟨0⟩, targetSlots := #[#[.card boltGy.id]] }
+  let resolvedNoneOk :=
+    (Game.tokenPrinted? customInst).isNone &&
+    (Game.tokenPrinted? customSorc).isNone &&
+    (gGy.resolveTokenPrinted? customInst 0 {} ⟨0⟩).isNone &&
+    (gGy.resolveTokenPrinted? customSorc 0 {} ⟨0⟩).isNone &&
+    (gGy.resolveTokenPrinted? copyGySpec 0 copyGyEnv ⟨0⟩).isNone &&
+    (Game.finalizeCopyTokenPrinted grizzlyBears #[.addTypes #[.instant]]).isNone
+  -- (b) Direct `createOneToken` and `createToken` (even with Chatterfang on the battlefield!)
+  --     create ZERO instant/sorcery tokens AND ZERO bonus Squirrel tokens.
+  let gChat := addPermanent isMain chatterfangSquirrelGeneral ⟨0⟩ ⟨0⟩
+  let createdBefore := countCreatedEvents gChat
+  let bfBefore := gChat.battlefield.size
+  let (gChat1, tok1) := gChat.createOneToken ⟨0⟩ lightningBolt
+  let (gChat2, tok2) := gChat1.createToken ⟨0⟩ testSorcery (count := 2) (applyFoodBonus := true)
+  let (gChat3, tok3) := gChat2.createToken ⟨0⟩ testSplitInstantSorcery (count := 1) (applyFoodBonus := true)
+  let directTokensOk :=
+    tok1.id == noSourceSentinelId && tok2.id == noSourceSentinelId && tok3.id == noSourceSentinelId &&
+    gChat3.battlefield.size == bfBefore &&
+    countCreatedEvents gChat3 == createdBefore
+  -- (c) `conjureCards` onto `.battlefield` refuses single-faced instant and sorcery cards.
+  let (gConj, conjIds) := isMain.conjureCards ⟨0⟩ #[lightningBolt, testSorcery] .battlefield
+  let conjureOk :=
+    conjIds.isEmpty &&
+    !gConj.battlefield.any (fun o => o.printed.name == "Lightning Bolt" || o.printed.name == "Test Divination")
+  resolvedNoneOk && directTokensOk && conjureOk
+
+/-! ### 5. Stack Non-Resolve, ETB Suppression, `StepOutcome`, Opening Hand, CR 110.4c, & Replay -/
+
+#guard
+  -- (a) CR 304.4 / 307.4 / 400.4a: Non-resolving single-faced instant on `.stack`
+  --     instructed to move to `.battlefield` remains on `.stack`.
+  let (gSt0, stBolt) := isMain.allocObject lightningBolt ⟨0⟩ .stack (some ⟨0⟩)
+  let (gSt1, retSt) := gSt0.putOntoBattlefield stBolt.id ⟨0⟩
+  let stackStayOk :=
+    retSt == stBolt.id &&
+    (gSt1.findObject? stBolt.id).any (·.zone == .stack) &&
+    !onBattlefield gSt1 "Lightning Bolt"
+  -- (b) Global ETB replacements (enters tapped + extra counters) open zero prompts and
+  --     leave single-faced instant untouched in graveyard.
+  let gEtb0 := addPermanent isMain testGlobalEntersTapped ⟨0⟩ ⟨0⟩
+  let (gEtb0, gyBolt) := gEtb0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (gEtb1, _) := gEtb0.putOntoBattlefield gyBolt.id ⟨0⟩
+    (extraEntersWith := #[(.plusOnePlusOne, 2)])
+  let etbSuppressedOk :=
+    gEtb1.pending == .none &&
+    (gEtb1.findObject? gyBolt.id).any (fun o => o.zone == .graveyard ⟨0⟩ && o.status.plusOnePlusOne == 0)
+  -- (c) Interpreter `.moveZone _ (.battlefield _) .put` on an instant in graveyard yields
+  --     `StepOutcome.succeeded == false` so `"If you do, draw a card."` does NOT draw.
+  let reanimateIfYouDo : CardDef := {
+    name := "Reanimate Any Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .bind ⟨0⟩ (.moveZone (.target 0) (.battlefield .controller) .put {})
+          (.ifCond (.stepSucceeded ⟨0⟩) (.player (.drawCards .you (.const 1))) .noop)
+      }
+    }
+  }
+  let gInt0 := withRedMana (addToHand isMain reanimateIfYouDo ⟨0⟩) ⟨0⟩ 2
+  let (gInt0, gyBoltInt) := gInt0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let spellCard := handCardNamed gInt0 ⟨0⟩ "Reanimate Any Test"
+  let gInt1 := Idle.settle (mustApply (proposeTargeted gInt0 ⟨0⟩ spellCard.id (.card gyBoltInt.id)) ⟨0⟩ .pay) 40
+  let interpOutcomeOk :=
+    gInt1.stack.isEmpty &&
+    (gInt1.player ⟨0⟩).graveyard.any (fun id => (gInt1.findObject? id).any (·.printed.name == "Reanimate Any Test")) &&
+    (gInt1.findObject? gyBoltInt.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gInt1 "Lightning Bolt" &&
+    (gInt1.player ⟨0⟩).hand.isEmpty
+  -- Positive control: same spell targeting Grizzly Bears puts it onto the battlefield AND draws 1 card.
+  let gIntPos0 := withRedMana (addToHand isMain reanimateIfYouDo ⟨0⟩) ⟨0⟩ 2
+  let (gIntPos0, gyBearInt) := gIntPos0.allocObject grizzlyBears ⟨0⟩ (.graveyard ⟨0⟩) none
+  let posSpell := handCardNamed gIntPos0 ⟨0⟩ "Reanimate Any Test"
+  let gIntPos1 := Idle.settle (mustApply (proposeTargeted gIntPos0 ⟨0⟩ posSpell.id (.card gyBearInt.id)) ⟨0⟩ .pay) 40
+  let interpPositiveOk :=
+    gIntPos1.stack.isEmpty &&
+    onBattlefield gIntPos1 "Grizzly Bears" &&
+    (gIntPos1.player ⟨0⟩).hand.size == 1
+  -- (d) Opening-hand `mayBeginOnBattlefield` with `exileHand = true` on a synthetic instant:
+  --     stays in hand and does NOT prompt to exile a card from hand.
+  let gOpen0 := addToHand (addToHand isMain testOpeningHandInstant ⟨0⟩) grizzlyBears ⟨0⟩
+  let openInst := handCardNamed gOpen0 ⟨0⟩ "Opening Hand Bolt"
+  let (gOpen1, _) := gOpen0.move openInst.id .battlefield (some ⟨0⟩)
+    (extraEntersWith := #[(.luck, 1)]) (cause := some (.gameRule .staticAbility))
+  let gOpen2 := gOpen1.finishBeginOnBattlefield openInst.id #[] (some ⟨0⟩)
+  let openingHandOk :=
+    (gOpen2.findObject? openInst.id).any (·.zone == .hand ⟨0⟩) &&
+    !onBattlefield gOpen2 "Opening Hand Bolt" &&
+    gOpen2.pending == .none &&
+    (gOpen2.player ⟨0⟩).hand.size == 2
+  -- (e) CR 110.4c: A permanent stripped of all permanent card types in Layer 4 remains
+  --     on the battlefield across SBAs and is still a permanent.
+  let gTypeless0 := addPermanent isMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let bear := namedPermanent gTypeless0 "Grizzly Bears"
+  let gTypeless1 := gTypeless0.createEffect
+    (.layered (.objects #[bear.id])
+      (.types .add #[] #[] #[] #[.creature]) .indefinite)
+  let gTypeless2 := gTypeless1.checkSBA
+  let typelessOk :=
+    (gTypeless2.findObject? bear.id).any (fun o =>
+      o.isOnBattlefield && (gTypeless2.types o).isEmpty)
+  -- (f) Interpreter `enterAsEnchant?` and `attacking := true` moves targeting a single-faced
+  --     instant skip spurious host/attack-target prompts and leave the card in its previous zone.
+  let forestSlot : TargetSlot := {
+    domain := .object .battlefield (.all #[.hasSubtype (.literal .forest), .controlledBy .you])
+    count := .exact 1
+  }
+  let reanimateAsEnchant : CardDef := {
+    name := "Reanimate Enchant Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .bind ⟨0⟩
+          (.moveZone (.target 0) (.battlefield .controller) .put { enterAsEnchant? := some forestSlot })
+          (.ifCond (.stepSucceeded ⟨0⟩) (.player (.drawCards .you (.const 1))) .noop)
+      }
+    }
+  }
+  let gEnch0 := addPermanent (addPermanent (withRedMana (addToHand isMain reanimateAsEnchant ⟨0⟩) ⟨0⟩ 2) forest ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩
+  let (gEnch0, gyBoltEnch) := gEnch0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let enchSpell := handCardNamed gEnch0 ⟨0⟩ "Reanimate Enchant Test"
+  let gEnch1 := Idle.settle (mustApply (proposeTargeted gEnch0 ⟨0⟩ enchSpell.id (.card gyBoltEnch.id)) ⟨0⟩ .pay) 40
+  let enterAsEnchantOk :=
+    gEnch1.stack.isEmpty &&
+    gEnch1.pending == .none &&
+    (gEnch1.player ⟨0⟩).graveyard.any (fun id => (gEnch1.findObject? id).any (·.printed.name == "Reanimate Enchant Test")) &&
+    (gEnch1.findObject? gyBoltEnch.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gEnch1 "Lightning Bolt" &&
+    (gEnch1.player ⟨0⟩).hand.isEmpty
+  let reanimateAttacking : CardDef := {
+    name := "Reanimate Attacking Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .moveZone (.target 0) (.battlefield .controller) .put { tapped := true, attacking := true }
+      }
+    }
+  }
+  let gAtk0 := skipTo isMain .declareAttackers 40
+  let gAtk0 := addPermanent (withRedMana (addToHand gAtk0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
+    { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 } ⟨1⟩ ⟨1⟩
+  let (gAtk0, gySorcAtk) := gAtk0.allocObject testSorcery ⟨0⟩ (.graveyard ⟨0⟩) none
+  let atkSpell := handCardNamed gAtk0 ⟨0⟩ "Reanimate Attacking Test"
+  let gAtk1 := Idle.settle (mustApply (proposeTargeted gAtk0 ⟨0⟩ atkSpell.id (.card gySorcAtk.id)) ⟨0⟩ .pay) 40
+  let enterAttackingOk :=
+    gAtk1.stack.isEmpty &&
+    gAtk1.pending == .none &&
+    (gAtk1.player ⟨0⟩).graveyard.any (fun id => (gAtk1.findObject? id).any (·.printed.name == "Reanimate Attacking Test")) &&
+    (gAtk1.findObject? gySorcAtk.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gAtk1 "Test Divination"
+  -- (g) CR 701.27e / 701.28e: Transforming a permanent whose back face is an instant or a
+  --     non-Room split card with an instant half leaves it untransformed on the battlefield.
+  let creatureSplitInstantDfc : CardDef := {
+    grizzlyBears with
+    name := "Split Back Bear"
+    otherFace := some testSplitCreatureInstant
+  }
+  let gTr0 := addPermanent (addPermanent isMain testCreatureInstantDfc ⟨0⟩ ⟨0⟩) creatureSplitInstantDfc ⟨0⟩ ⟨0⟩
+  let shiftBear := namedPermanent gTr0 "Shifting Bear"
+  let splitBackBear := namedPermanent gTr0 "Split Back Bear"
+  let gTr1 := (gTr0.transformPermanent ⟨0⟩ (some shiftBear.id)).transformPermanent ⟨0⟩ (some splitBackBear.id)
+  let transformBlockedOk :=
+    (gTr1.findObject? shiftBear.id).any (fun o => o.isOnBattlefield && !o.status.transformed) &&
+    (gTr1.findObject? splitBackBear.id).any (fun o => o.isOnBattlefield && !o.status.transformed)
+  -- (h) Interpreter `revealAndMayTurnFaceUp` on manifested instant and non-Room split instant
+  --     reveals them without offering a turn-face-up choice prompt and leaves them face down.
+  let revealTurnSpell : CardDef := {
+    name := "Reveal Turn Up Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object .battlefield .anyObject, count := .exact 1 }] }
+        body := .permanent (.revealAndMayTurnFaceUp (.target 0) false)
+      }
+    }
+  }
+  let (gRev0, splitLib) := isMain.allocObject testSplitCreatureInstant ⟨0⟩ (.library ⟨0⟩) none
+  let (gRev0, fdSplitId) := gRev0.putOntoBattlefield splitLib.id ⟨0⟩ (enterMods := #[.manifest])
+  let gRev0 := withRedMana (addToHand gRev0 revealTurnSpell ⟨0⟩) ⟨0⟩ 2
+  let revSpell := handCardNamed gRev0 ⟨0⟩ "Reveal Turn Up Test"
+  let evRevBefore := gRev0.events.size
+  let gRev1 := Idle.settle (mustApply (proposeTargeted gRev0 ⟨0⟩ revSpell.id (.permanent fdSplitId)) ⟨0⟩ .pay) 40
+  let revealSplitOk :=
+    gRev1.stack.isEmpty &&
+    gRev1.pending == .none &&
+    (gRev1.findObject? fdSplitId).any (fun o => o.isOnBattlefield && o.status.faceDown) &&
+    (gRev1.events.extract evRevBefore gRev1.events.size).any fun e =>
+      match e.change with
+      | .rules (.player (.revealed p ids)) => p == ⟨0⟩ && ids == #[fdSplitId]
+      | _ => false
+  -- (i) `Game.replayEvents` determinism on the full interpreter, reveal, and opening-hand traces.
+  let replayOk :=
+    Game.replayEvents gInt1.events == gInt1 &&
+    Game.replayEvents gIntPos1.events == gIntPos1 &&
+    Game.replayEvents gEnch1.events == gEnch1 &&
+    Game.replayEvents gRev1.events == gRev1 &&
+    Game.replayEvents gOpen2.events == gOpen2
+  stackStayOk && etbSuppressedOk && interpOutcomeOk && interpPositiveOk && openingHandOk &&
+    typelessOk && enterAsEnchantOk && enterAttackingOk && transformBlockedOk &&
+    revealSplitOk && replayOk
+
+end Mtg.Engine.Tests.InstantSorceryNoBf

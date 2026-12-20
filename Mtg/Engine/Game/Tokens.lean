@@ -57,10 +57,19 @@ def dragon55flyingToken : CardDef :=
 def humanSoldierToken : CardDef :=
   creatureToken "Human Soldier" #[.human, .soldier] 1 1 (some .white)
 
+/-- CR 111.5 / 304.4 / 307.4: True when a token printed as `printed` cannot ever
+enter the battlefield because `printed` is an instant or sorcery (including any
+non-Room split half) and has no permanent back face that a CR 616.1d
+`.entersBackFaceUp` replacement could flip to. -/
+def tokenPrintedProhibited (printed : CardDef) : Bool :=
+  cardFaceIsInstantOrSorcery printed &&
+    printed.otherFace.all cardFaceIsInstantOrSorcery
+
 /-- Off-battlefield placeholder returned when token creation produces 0 tokens,
-pauses on `Pending.chooseReplacement`, or is skipped under CR 800.4b. Uses
-`noSourceSentinelId` so it can never collide with a real `ObjectId` (including `⟨0⟩`). -/
-private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :=
+pauses on `Pending.chooseReplacement`, or is skipped under CR 800.4b / 111.5.
+Uses `noSourceSentinelId` so it can never collide with a real `ObjectId`
+(including `⟨0⟩`). -/
+def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :=
   { id := noSourceSentinelId
     printed := { printed with isToken := true }
     owner := owner
@@ -129,8 +138,8 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
   if etb.stayInOriginNoAuraHost then
     (g.logMsg s!"{g.name obj} token can't be attached legally and isn't created (CR 303.4f)",
      noTokenCreated controller printed)
-  else if etb.stayInOriginInstantOrSorceryDfc then
-    (g.logMsg s!"{g.name obj} token can't enter with an instant or sorcery face up and isn't created (CR 111.5 / 701.27j)",
+  else if etb.stayInOriginInstantOrSorcery then
+    (g.logMsg s!"{g.name obj} token can't enter the battlefield and isn't created (CR 111.5 / 304.4 / 307.4 / 701.27j)",
      noTokenCreated controller printed)
   else
     let (obj, effectiveAttackTarget, snapObj) :=
@@ -214,6 +223,9 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
+  else if tokenPrintedProhibited printed then
+    (g.logMsg s!"{printed.name} token can't enter the battlefield and isn't created (CR 111.5 / 304.4 / 307.4)",
+     noTokenCreated controller printed)
   else
     let hadOpenBatch := g.currentBatch.isSome
     let (g, tok) := g.withBatchCoreReturn cause fun g =>
@@ -599,24 +611,40 @@ def resolveCustomTokenPrinted (g : Game) (env : EvalEnv) (s : CustomTokenSpec) :
     (s.power?.map (EvalExpr.evalValue g env))
     (s.toughness?.map (EvalExpr.evalValue g env))
 
+/-- Apply CR 111.5 / 304.4 / 307.4 instant/sorcery filtering and CR 707.9
+`CopyModification`s to copied characteristics `cv`. -/
+def finalizeCopyTokenPrinted (cv : CardDef) (mods : Array CopyModification)
+    (origPT? : Option (Int × Int) := none) :
+    Option CardDef :=
+  -- CR 111.5: no token is created if the effect would create a token that is a
+  -- copy of an instant or sorcery card, or a token with instant/sorcery types
+  -- (CR 304.4 / 307.4).
+  if cardFaceIsInstantOrSorcery cv then none
+  else
+    let copied : CardDef := { cv with isToken := true }
+    let modified := mods.foldl (fun c m => applyCopyModification c m none origPT?) copied
+    if cardFaceIsInstantOrSorcery modified then none
+    else some modified
+
 /-- Resolve a `TokenSpec` produced by a token-creation replacement effect
 (`.replaceTokens` / `.extraTokenWith`) into its printed `CardDef`. -/
 private def resolveReplacementTokenCard (g : Game) (env : EvalEnv) (tok : TokenSpec)
     (fallback : CardDef) : CardDef :=
   match tok with
   | .predefined p => predefinedTokenPrinted p
-  | .custom s => resolveCustomTokenPrinted g env s
+  | .custom s =>
+    let printed := resolveCustomTokenPrinted g env s
+    if cardFaceIsInstantOrSorcery printed then fallback else printed
   | .namedCard nc => namedCardTokenPrinted nc
-  | .copyOf ref _ =>
+  | .copyOf ref mods =>
     match (EvalExpr.evalObjects g env ref).toList with
     | ObjectView.live src :: _ =>
       let cv := g.copiableValues src
-      if cv.isInstantOrSorcery then fallback
-      else { cv with isToken := true }
+      (finalizeCopyTokenPrinted cv mods (some (g.power src, g.toughness src))).getD fallback
     | ObjectView.lki eo :: _ =>
       let cv := eo.copiable.getD eo.toCardDef
-      if cv.isInstantOrSorcery then fallback
-      else { cv with isToken := true }
+      let pt? := match eo.power, eo.toughness with | some p, some t => some (p, t) | _, _ => none
+      (finalizeCopyTokenPrinted cv mods pt?).getD fallback
     | [] => fallback
 
 /-- Synthetic off-battlefield token probe reflecting active wildcard
@@ -1044,6 +1072,9 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
+  else if tokenPrintedProhibited printed then
+    (g.logMsg s!"{printed.name} token can't enter the battlefield and isn't created (CR 111.5 / 304.4 / 307.4)",
+     noTokenCreated controller printed)
   else if !applyFoodBonus then
     if count == 1 then
       g.createOneToken controller printed (tapped := tapped)
@@ -1207,24 +1238,9 @@ def tokenPrinted? (spec : TokenSpec) (x : Nat := 0) : Option CardDef :=
   | .namedCard c => some (namedCardTokenPrinted c)
   | .custom s =>
     match customTokenPrinted? s x with
-    | some printed => if printed.isInstantOrSorcery then none else some printed
+    | some printed => if cardFaceIsInstantOrSorcery printed then none else some printed
     | none => none
   | .copyOf _ _ => none
-
-/-- Apply CR 111.5 / 304.4 / 307.4 instant/sorcery filtering and CR 707.9
-`CopyModification`s to copied characteristics `cv`. -/
-private def finalizeCopyTokenPrinted (cv : CardDef) (mods : Array CopyModification)
-    (origPT? : Option (Int × Int) := none) :
-    Option CardDef :=
-  -- CR 111.5: no token is created if the effect would create a token that is a
-  -- copy of an instant or sorcery card, or a token with instant/sorcery types
-  -- (CR 304.4 / 307.4).
-  if cv.isInstantOrSorcery then none
-  else
-    let copied : CardDef := { cv with isToken := true }
-    let modified := mods.foldl (fun c m => applyCopyModification c m none origPT?) copied
-    if modified.isInstantOrSorcery then none
-    else some modified
 
 /-- Resolve a specific chosen `ObjectId` into its copy-token printed `CardDef`,
 honoring CR 111.5 / 304.4 / 307.4 / 111.12 / 707.9d. -/
@@ -1317,7 +1333,7 @@ def resolveTokenPrinted? (g : Game) (spec : TokenSpec) (x : Nat := 0)
   | .namedCard c => some (namedCardTokenPrinted c)
   | .custom s =>
     let printed := resolveCustomTokenPrinted g env s
-    if printed.isInstantOrSorcery then none else some printed
+    if cardFaceIsInstantOrSorcery printed then none else some printed
   | .copyOf ref mods =>
     let cands := g.resolveCopyTokenCandidates ref mods x copyEnv (controller := controller)
     if h1 : cands.size = 1 then some (cands[0]'(by omega)).2 else none
@@ -1613,8 +1629,8 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                   g := g1.logMsg s!"{g1.name obj} can't be attached legally and isn't conjured (CR 303.4f)"
                 else if etb.stayInOriginNotDfc then
                   g := g1.logMsg s!"{g1.name obj} isn't a double-faced card and isn't conjured (CR 712.11a)"
-                else if etb.stayInOriginInstantOrSorceryDfc then
-                  g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
+                else if etb.stayInOriginInstantOrSorcery then
+                  g := g1.logMsg s!"{g1.name obj} can't enter the battlefield and isn't conjured (CR 304.4 / 307.4 / 400.4a)"
                 else
                   let resolvedCause := g1.resolveOptionalCause etb.cause (fallbackCtrl := some owner)
                   let g1SnapBase : Game :=

@@ -681,8 +681,13 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     let dstP := resolveDestPlayer g env o under
     match mods.enterAsEnchant? with
     | some enchantSlot =>
-      if o.printed.isToken || !g.stillInGame dstP then
-        ((g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g, none)
+      if o.printed.isToken || !g.stillInGame dstP ||
+          (!mods.enterTransformed && cardFaceIsInstantOrSorcery o.printed && o.printed.otherFace.isNone) then
+        let g1 :=
+          if !mods.enterTransformed && cardFaceIsInstantOrSorcery o.printed && o.printed.otherFace.isNone then
+            g.logMsg s!"{oName} remains in its current zone (an instant or sorcery can't enter the battlefield; CR 304.4 / 307.4 / 400.4a)"
+          else g
+        ((g1.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g1, none)
       else
         let probeAura : GameObject := {
           o with
@@ -778,7 +783,8 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               #[.player opp] ++ permTargets
           | none => #[]
         | none => g.legalEnteringAttackTargets dstP
-      if options.isEmpty then
+      if options.isEmpty ||
+          (!mods.enterTransformed && cardFaceIsInstantOrSorcery o.printed && o.printed.otherFace.isNone) then
         let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
         let (g, _) := g.putOntoBattlefield o.id dstP
           (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)

@@ -12,6 +12,23 @@ CR 616.1g contained counter-putting replacements in a single loop.
 namespace Mtg.Engine
 namespace Game
 
+/-- True when printed card face `c` has the instant or sorcery card type on its
+face (or on any non-Room split half, CR 709.4b), and therefore cannot enter the
+battlefield face up or become a token (CR 304.4 / 307.4 / 400.4a / 111.5). -/
+def cardFaceIsInstantOrSorcery (c : CardDef) : Bool :=
+  c.isInstantOrSorcery ||
+    (!c.isRoomCard && c.splitFaces.any (fun sf => sf.types.any CardType.isInstantOrSorcery))
+
+/-- CR 304.4 / 307.4 / 400.4a / 701.27j / 701.28h / 712.11b: Pure predicate deciding
+whether entering candidate `cur` must stay in its previous zone (or move to its
+owner's graveyard from the stack) as an instant or sorcery once no earlier-tier
+control, copy, or `.entersBackFaceUp` replacement remains pending. -/
+def etbBlockedAsInstantOrSorcery (cur : GameObject)
+    (specs : Array ReplacementSpec) (curApplied : Array ReplacementId) : Bool :=
+  !cur.status.faceDown && cardFaceIsInstantOrSorcery cur.printed &&
+    !(specs.any (fun s => !curApplied.contains s.id &&
+      (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp)))
+
 /-- Result of applying CR 616.1a–g enters-the-battlefield replacement effects
 to a permanent or token about to enter the battlefield. -/
 structure EtbReplacementResult where
@@ -27,10 +44,11 @@ structure EtbReplacementResult where
   /-- True when a non-cast Aura could not legally enchant any object on the
   battlefield and therefore stays in its origin zone (CR 303.4f–g). -/
   stayInOriginNoAuraHost : Bool := false
-  /-- True when a double-faced card (or copy of one) would enter the battlefield
-  with an instant or sorcery face up and therefore stays in its origin zone or
-  goes to its owner's graveyard from the stack (CR 701.27j / 701.28h / 712.11b). -/
-  stayInOriginInstantOrSorceryDfc : Bool := false
+  /-- True when an instant or sorcery (single-faced, split, kindred/multi-type,
+  or double-faced card or copy) would enter the battlefield face up and therefore
+  stays in its previous zone (or goes to its owner's graveyard from the stack per
+  CR 701.27j / 701.28h / 712.11b / 608.2n) (CR 304.4 / 307.4 / 400.4a). -/
+  stayInOriginInstantOrSorcery : Bool := false
   /-- True when a non-double-faced card is instructed to enter the battlefield
   transformed or converted and therefore stays in its origin zone (CR 712.11a). -/
   stayInOriginNotDfc : Bool := false
@@ -81,7 +99,7 @@ structure EtbLoopState where
   curCause : Option EventCause := none
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
-  stayInOriginInstantOrSorceryDfc : Bool := false
+  stayInOriginInstantOrSorcery : Bool := false
   stayInOriginNotDfc : Bool := false
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
@@ -1323,8 +1341,9 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
   return specs
 
 /-- Collect CR 616.1d daybound/back-face, external battlefield replacements,
-active continuous replacement effects, DFC instant/sorcery rejection (CR 712.11b),
-and non-cast Aura host selection (CR 303.4f–g). -/
+active continuous replacement effects, instant/sorcery battlefield-entry
+rejection (CR 304.4 / 307.4 / 400.4a / 712.11b), and non-cast Aura host
+selection (CR 303.4f–g). -/
 @[noinline] private def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (retains applyHope leavingPlay forceBackFace nonCastBattlefield : Bool)
     (preBattlefield : Option (Array GameObject)) (curApplied : Array ReplacementId)
@@ -1477,18 +1496,14 @@ and non-cast Aura host selection (CR 303.4f–g). -/
         s.tier.rank < ReplacementTier.backFaceUp.rank)
     if !pendingCtrlCopy then
       return ({ st with stayInOriginNotDfc := true }, #[])
-  -- CR 701.27j / 701.28h / 712.11b: a double-faced card (or copy of a double-faced card)
-  -- cannot enter the battlefield with an instant or sorcery face up (`cur.printed` is the
-  -- currently face-up face; wait for any pending `.entersBackFaceUp` replacement first so
-  -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to enter
-  -- front face up as a Sorcery).
-  if !cur.status.faceDown && cur.printed.otherFace.isSome &&
-      cur.printed.types.any CardType.isInstantOrSorcery then
-    let pendingCtrlCopyFace :=
-      specs.any (fun s => !curApplied.contains s.id &&
-        (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp))
-    if !pendingCtrlCopyFace then
-      return ({ st with stayInOriginInstantOrSorceryDfc := true }, #[])
+  -- CR 304.4 / 307.4 / 400.4a / 701.27j / 701.28h / 712.11b: an instant or sorcery
+  -- (whether single-faced, split, kindred/multi-type, or double-faced card or copy)
+  -- cannot enter the battlefield face up (`cur.printed` is the currently face-up face;
+  -- wait for any pending control/copy/`.entersBackFaceUp` replacement first so e.g.
+  -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to
+  -- enter front face up as a Sorcery).
+  if etbBlockedAsInstantOrSorcery cur specs curApplied then
+    return ({ st with stayInOriginInstantOrSorcery := true }, #[])
   -- CR 303.4f–g,i: non-cast Aura (or untargeted Aura spell / copy) entering
   -- `.battlefield` must attach to an object or player it can legally enchant (or remain in
   -- its origin zone / go to graveyard / cease to exist if none exists).
@@ -1911,7 +1926,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let rawWeaverBonus := loop.state.rawWeaverBonus
   let tempCopy := loop.state.tempCopy
   let stayInOriginNoAuraHost := loop.state.stayInOriginNoAuraHost
-  let stayInOriginInstantOrSorceryDfc := loop.state.stayInOriginInstantOrSorceryDfc
+  let stayInOriginInstantOrSorcery := loop.state.stayInOriginInstantOrSorcery
   let stayInOriginNotDfc := loop.state.stayInOriginNotDfc
   let riotHaste := loop.state.riotHaste
   let exileCopiedTarget := loop.state.exileCopiedTarget
@@ -1923,7 +1938,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let mut weaverBonus : Nat := 0
   -- CR 616.1g / 122.6: evaluate contained counter-putting replacements once per
   -- `CounterKind` on the combined entering counter bag after CR 616.1a–f.
-  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc && !stayInOriginNotDfc && !rawCounters.isEmpty then
+  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc && !rawCounters.isEmpty then
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
@@ -1957,7 +1972,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   -- non-Aura permanent onto the battlefield attached to an object it can't legally be attached to,
   -- an undefined object, or a player, it enters the battlefield unattached.
   let curBase :=
-    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc &&
+    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery &&
         !stayInOriginNotDfc && (curBase0.attachedTo.isSome || curBase0.attachedToPlayer.isSome) then
       let effCtrl := cur.controller.getD cur.owner
       let enterTarget : GameObject :=
@@ -1999,7 +2014,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     choice? := choice?
     tempCopyUntilEot := tempCopy
     stayInOriginNoAuraHost := stayInOriginNoAuraHost
-    stayInOriginInstantOrSorceryDfc := stayInOriginInstantOrSorceryDfc
+    stayInOriginInstantOrSorcery := stayInOriginInstantOrSorcery
     stayInOriginNotDfc := stayInOriginNotDfc
     riotHaste := riotHaste
     exileCopiedTarget := exileCopiedTarget

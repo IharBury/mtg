@@ -1500,9 +1500,10 @@ theorem resolveTokenPrinted?_jobSelectHero (g : Game) (x : Nat) (copyEnv : Store
   unfold Game.resolveTokenPrinted?
   dsimp only [TokenSpec.jobSelectHero, TokenSpec.creature]
   change (let printed := resolveCustomTokenPrinted g _ jobSelectHeroCustomSpec
-    if printed.isInstantOrSorcery then none else some printed) = some jobSelectHeroPrinted
+    if cardFaceIsInstantOrSorcery printed then none else some printed) = some jobSelectHeroPrinted
   rw [resolveCustomTokenPrinted_jobSelectHero]
-  simp [jobSelectHeroPrinted_characteristics.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  simp [cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery, CardDef.splitFaces,
+    CardType.isInstantOrSorcery, jobSelectHeroPrinted]
 
 /-! ### 8. CR 702.182a / CR 111.1–111.3, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 / CR 704.5d / CR 800.4b — Resolution Step 1: `.bind` Framing, Hero Token Creation, Replacements & Zone Reducers -/
 
@@ -1753,7 +1754,10 @@ theorem createToken_jobSelect_replacement_pause (g : Game) (p : PlayerId)
       g.promptChooseReplacement chooser choices
         (.createToken p jobSelectHeroPrinted false false none true #[] true cause 1 none none false) := by
   unfold createToken
-  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, Bool.not_true,
+  have hproh : tokenPrintedProhibited jobSelectHeroPrinted = false := by
+    simp [tokenPrintedProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, jobSelectHeroPrinted]
+  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
   unfold jobSelectProposedBatch at hrep
   simp only [hrep]
@@ -1776,7 +1780,10 @@ theorem createToken_jobSelect_replacement_applied (g : Game) (p : PlayerId)
         (attacking := false) (attackingTarget := none) (extraCounters := #[])
         (recordRecent := true) (cause := cause) := by
   unfold createToken
-  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, Bool.not_true,
+  have hproh : tokenPrintedProhibited jobSelectHeroPrinted = false := by
+    simp [tokenPrintedProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, jobSelectHeroPrinted]
+  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
   unfold jobSelectProposedBatch at hrep
   simp only [hrep]
