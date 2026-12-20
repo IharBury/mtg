@@ -353,7 +353,7 @@ inductive RandomIndexAction where
   | flipCoin (player : PlayerId) (onWin onLose : Instruction) (cause : EventCause)
       (remaining : Nat := 0) (headsAcc : Nat := 0)
   | rollDie (player : PlayerId) (sides : Nat) (cause : EventCause)
-      (remaining : Nat := 0) (oddAcc : Nat := 0) (evenAcc : Nat := 0)
+      (remaining : Nat := 0) (oddAcc : Nat := 0) (evenAcc : Nat := 0) (sixAcc : Nat := 0)
   | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
       (restAtts : Array ObjectId) (whoExpr : PlayerExpr) (cause : EventCause)
   | chooseRandomPlayer (chooser : PlayerId) (candidates : Array PlayerId)
@@ -583,6 +583,20 @@ inductive InterpContExt where
   the top card of their library (`decline`); if it matches `pred`, put it onto the battlefield. -/
   | revealHandOrTopStep (who : PlayerId) (pred : ObjectPred) (cause : EventCause)
       (fromHand? : Option Bool := none) (chosenHandIds? : Option (Array ObjectId) := none)
+  /-- Expert-Level Safe (PIP): controller chooses `lo..hi`, then `opponent` chooses `lo..hi`;
+  reveal both and deliver `succeeded := (c1 == c2)`. -/
+  | secretNumberMatchStep (opponent : PlayerId) (lo hi : Nat)
+      (ctrlChoice? : Option Nat := none) (oppChoice? : Option Nat := none)
+      (cause : EventCause)
+  /-- Cait, Cage Brawler (PIP): controller and `opponent` each draw a card, then discard a card;
+  deliver `succeeded := ctrlDiscarded && (oppMv?.all (ctrlMv ≥ ·))`. -/
+  | drawThenDiscardCompareStep (controller opponent : PlayerId) (phase : Nat)
+      (ctrlMv? : Option (Option Int) := none) (cause : EventCause)
+      (chosen? : Option (Array ObjectId) := none)
+  /-- Harold and Bob, First Numens (PIP): choose a legal host for `cardId` entering as an Aura
+  with `mods.enterAsEnchant?`, then enter attached with `mods` and install `enchantRestrictionOverride?`. -/
+  | enterAsEnchantStep (cardId : ObjectId) (dstP : PlayerId) (fromGyOrExile : Bool)
+      (mods : MoveMods) (cause : EventCause) (chosen? : Option (Array ObjectId) := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
@@ -852,10 +866,12 @@ inductive InterpCont where
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
       (batched : Bool := false) (isVote : Bool := true)
-  /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`). -/
+  /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`, `Vault 11: Voter's Dilemma`). -/
   | willOfTheCouncilVote (candidates : Array ObjectId) (currentVoter? : Option PlayerId)
       (remainingVoters : Array PlayerId) (votes : Array (PlayerId × ObjectId))
       (cause : EventCause) (deliveredChoice? : Option ObjectId := none)
+      (secret : Bool := false) (upToOne : Bool := false) (destroyInstead : Bool := false)
+      (deliveredDeclined : Bool := false)
   /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
   | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenAmount? : Option Nat := none)

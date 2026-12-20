@@ -1583,18 +1583,17 @@ private theorem except_bind_isOk_false_of_first_vig {ε α β : Type}
   | error _ => rfl
   | ok _ => exact Bool.noConfusion hx
 
-/-- CR 508.1a / 702.20b: `Game.declareAttackersWith` rejects declaring an already-tapped
-creature `#[id]` as an attacker, even if that creature has vigilance. -/
-theorem declareAttackersWith_not_ok_of_tapped_singleton (g : Game) (drain : TrampolineDrain)
-    (p : PlayerId) (id : ObjectId) (o : GameObject)
+private theorem commitDeclaredAttackersWith_not_ok_of_tapped_singleton (g : Game)
+    (drain : TrampolineDrain) (p : PlayerId) (id : ObjectId) (o : GameObject)
     (hfind : g.findObject? id = some o)
     (htap : o.status.tapped = true)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
     (planeswalkers : Array (Option ObjectId) := #[])
-    (exertAttackers : Array ObjectId := #[]) :
-    (g.declareAttackersWith drain p #[id] defender each planeswalkers exertAttackers).isOk =
-      false := by
-  delta declareAttackersWith
+    (exertAttackers : Array ObjectId := #[])
+    (enlistedPairs : Array (ObjectId × ObjectId) := #[]) :
+    (g.commitDeclaredAttackersWith drain p #[id] defender each planeswalkers exertAttackers
+      enlistedPairs).isOk = false := by
+  delta commitDeclaredAttackersWith
   dsimp only
   apply except_ite_isOk_false_vig _ _ _ (except_throw_bind_isOk_false_vig _ _)
   apply except_bind_isOk_false_of_cont_vig
@@ -1617,6 +1616,29 @@ theorem declareAttackersWith_not_ok_of_tapped_singleton (g : Game) (drain : Tram
   simp only [hsz, List.range'_succ, List.range'_zero, List.forIn_cons, hget0, hfind0, hcant,
     Bool.not_false, ↓reduceIte]
   rfl
+
+/-- CR 508.1a / 702.20b: `Game.declareAttackersWith` rejects declaring an already-tapped
+creature `#[id]` as an attacker, even if that creature has vigilance. -/
+theorem declareAttackersWith_not_ok_of_tapped_singleton (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (id : ObjectId) (o : GameObject)
+    (hfind : g.findObject? id = some o)
+    (htap : o.status.tapped = true)
+    (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
+    (planeswalkers : Array (Option ObjectId) := #[])
+    (exertAttackers : Array ObjectId := #[]) :
+    (g.declareAttackersWith drain p #[id] defender each planeswalkers exertAttackers).isOk =
+      false := by
+  delta declareAttackersWith
+  dsimp only
+  split
+  · split
+    · exact except_bind_isOk_false_of_first_vig _ _
+        (commitDeclaredAttackersWith_not_ok_of_tapped_singleton g (fun g _ => g) p id o hfind htap
+          defender each planeswalkers exertAttackers #[])
+    · exact commitDeclaredAttackersWith_not_ok_of_tapped_singleton g drain p id o hfind htap
+        defender each planeswalkers exertAttackers #[]
+  · exact commitDeclaredAttackersWith_not_ok_of_tapped_singleton g drain p id o hfind htap
+      defender each planeswalkers exertAttackers #[]
 
 end Game
 end Mtg.Engine

@@ -97,7 +97,7 @@ open Mtg.Engine.OracleNorm
       low == "are not enchanted" || low == "is not enchanted" then
     some (.not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }))
   else if low == "was attached to it" || low == "were attached to it" then
-    some (.attachedTo .triggerSubject)
+    some (.attachedTo .triggerSubject true)
   else if low == "was dealt damage this turn" || low == "were dealt damage this turn" then
     some (.history .wasDealtDamageThisTurn)
   else if low == "was dealt excess damage this turn" || low == "were dealt excess damage this turn" then
@@ -107,6 +107,16 @@ open Mtg.Engine.OracleNorm
   else if low == "wasn't activated this turn" || low == "weren't activated this turn" ||
       low == "was not activated this turn" || low == "were not activated this turn" then
     some (.not (.history .activatedThisTurn))
+  else if low == "was milled this turn" || low == "were milled this turn" then
+    some (.history .milledThisTurn)
+  else if low == "enlisted a creature this combat" then
+    some (.history .enlistedThisCombat)
+  else if low == "'s enchanted or equipped" || low == "is enchanted or equipped" ||
+      low == "are enchanted or equipped" || low == "was enchanted or equipped" ||
+      low == "were enchanted or equipped" || low == "'s equipped or enchanted" ||
+      low == "is equipped or enchanted" || low == "was equipped or enchanted" then
+    some (.any #[.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) },
+                 .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }])
   else if low == "has a nonbasic land type" || low == "have a nonbasic land type" ||
       low == "had a nonbasic land type" then
     some .hasNonbasicLandType
@@ -216,6 +226,11 @@ open Mtg.Engine.OracleNorm
   else if let some pRef := (sl.dropPrefixLow? "'s paired with ").orElse
       (fun _ => (sl.dropPrefixLow? "is paired with ").orElse fun _ => sl.dropPrefixLow? "are paired with ") then
     if isSelfObjectPhrase pRef then some (.pairedWith .this) else none
+  else if let some blkStr := (sl.dropPrefixLow? "'s blocking ").orElse
+      (fun _ => (sl.dropPrefixLow? "is blocking ").orElse
+      (fun _ => (sl.dropPrefixLow? "are blocking ").orElse
+      (fun _ => sl.dropPrefixLow? "blocking "))) then
+    (parseObj blkStr).map fun o => .combatRole (.blockingObject o)
   else if let some npStr := (sl.dropPrefixLow? "'s ").orElse (fun _ => (sl.dropPrefixLow? "is ").orElse (fun _ => sl.dropPrefixLow? "are ")) then
     let parts := npStr.splitOn " or " |>.map cleanClause |>.filter (!·.isEmpty)
     let cols := parts.filterMap parseColorWord?
@@ -227,6 +242,18 @@ open Mtg.Engine.OracleNorm
       let subs := subParts.filterMap CardSubtype.ofOracle?
       if !subs.isEmpty && subs.length == parts.length then
         some (ObjectPred.orAny (subs.toArray.map fun s => .hasSubtype (.literal s)))
+      else if parts.length >= 2 && !npStr.contains ',' then
+        let disjPreds := parts.filterMap fun p =>
+          let pSl := LowerSlice.ofClean p
+          if let some afterThatHas := (pSl.dropPrefixLow? "that has ").orElse (fun _ => pSl.dropPrefixLow? "that have ") then
+            (parseNP ("permanent with " ++ afterThatHas)).map (·.filter.pred)
+          else if let some afterHas := (pSl.dropPrefixLow? "has ").orElse (fun _ => pSl.dropPrefixLow? "have ") then
+            (parseNP ("permanent with " ++ afterHas)).map (·.filter.pred)
+          else (parseNP p).map (·.filter.pred)
+        if disjPreds.length == parts.length then
+          some (ObjectPred.orAny disjPreds.toArray)
+        else
+          (parseNP npStr).map (·.filter.pred)
       else
         (parseNP npStr).map (·.filter.pred)
   else none
@@ -297,7 +324,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
       if let some p := parseThat rhs then
         return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " attached to " false then
-    if !(lower rhs == "it" && (lower lhs).contains " with ") then
+    if !(lower rhs == "it" && (lower lhs).contains " with ") && !(lower rhs).contains " other than " then
       if let some pf := parsePlayerFilter? rhs then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.attachedToPlayer pf] ++ extraPreds)
       else if let some host := parseObj rhs then

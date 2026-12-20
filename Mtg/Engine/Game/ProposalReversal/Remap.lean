@@ -102,6 +102,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .entersTappedDeclineBehold oid => .entersTappedDeclineBehold (ro oid)
   | .entersUntappedRevealHand oid rid => .entersUntappedRevealHand (ro oid) (ro rid)
   | .entersTappedDeclineRevealHand oid => .entersTappedDeclineRevealHand (ro oid)
+  | .mayEnterTappedGetCounters oid k n => .mayEnterTappedGetCounters (ro oid) k n
+  | .declineMayEnterTappedGetCounters oid => .declineMayEnterTappedGetCounters (ro oid)
   | .asEntersChooseColor oid c => .asEntersChooseColor (ro oid) c
   | .asEntersBuddyList oid sub => .asEntersBuddyList (ro oid) sub
   | .asEntersChooseCreatureType oid s => .asEntersChooseCreatureType (ro oid) s
@@ -168,7 +170,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n
   | .preventAllButDamageToPermanent tid k => .preventAllButDamageToPermanent (ro tid) k
   | .preventDamagePutCounters tid k => .preventDamagePutCounters (ro tid) k
-  | .preventDamageRemoveCounter tid k => .preventDamageRemoveCounter (ro tid) k
+  | .preventDamageRemoveCounter tid k pd gk => .preventDamageRemoveCounter (ro tid) k pd gk
   | .preventStaticDamageToPermanent tid n => .preventStaticDamageToPermanent (ro tid) n
   | k => k
 
@@ -209,6 +211,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .cantTransform o => .cantTransform (ro o)
   | .cantAttack o => .cantAttack (ro o)
   | .detained o => .detained (ro o)
+  | .mergedPermanent o => .mergedPermanent (ro o)
   | r => r
 
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :

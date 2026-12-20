@@ -644,7 +644,7 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
   | regenerationShieldAdded _ | regenerationShieldConsumed _
   | regenerationShieldsCleared _ =>
     exact applyPermanentFaceExertEvent_preserves g _
-  | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ =>
+  | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ | mutated _ _ =>
     exact PreservesStateInv.refl g
   | paired a b ctrl =>
     unfold applyPermanentEvent

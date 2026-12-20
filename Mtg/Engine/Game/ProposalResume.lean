@@ -225,7 +225,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
       choices.find? (fun c =>
         match c.kind with
         | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
-        | .declineEntersAsCopy | .declineDredgeDraw | .devourDone _
+        | .declineEntersAsCopy | .declineDredgeDraw | .declineMayEnterTappedGetCounters | .devourDone _
         | .unleashDecline _ | .amplifyDone _ => true
         | .entersRemovingAllCounters ids => ids.isEmpty
         | .entersExilingCardsForCounters ids => ids.isEmpty
@@ -2090,6 +2090,12 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseBestow prop then
     openP (.chooseAlternativeCast p .bestow)
       s!"{pName} may cast the spell for its bestow cost (CR 702.103a / 601.2b)"
+  else if g.proposalCanChooseMutate prop then
+    openP (.chooseAlternativeCast p .mutate)
+      s!"{pName} may cast the spell for its mutate cost (CR 702.140a / 601.2b)"
+  else if prop.chosenAltCast == some .mutate && prop.altCostSpec?.isNone && !prop.mutateCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.mutateCost prop.mutateCostOptions)))
+      s!"{pName} must choose which mutate cost to pay (CR 702.140a / 601.2b)"
   else if g.proposalCanChooseWarp prop then
     openP (.chooseAlternativeCast p .warp)
       s!"{pName} may cast the spell for its warp cost (CR 702.185a / 601.2b)"
@@ -2507,7 +2513,10 @@ private def ProposalStage.rank : ProposalStage → Nat
       (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
         (extraLog := some s!"{face.name} has no legal target and can't be cast")
     else
-      let what := if g.isAura spell then "a target to enchant" else "a target"
+      let what :=
+        if prop.chosenAltCast == some .mutate then "a non-Human creature with the same owner as this spell to mutate onto"
+        else if g.isAura spell then "a target to enchant"
+        else "a target"
       let (tPend, tMsg) := g.nextTargetPromptFor spell p what
       openP tPend tMsg
   else
@@ -2825,6 +2834,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.warp]))
       else if spec.chosenAltCast == some .bestow then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.bestow]))
+      else if spec.chosenAltCast == some .mutate then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.mutate]))
       else g
     let g :=
       if spec.isJumpStartCast then
@@ -2952,6 +2963,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
       bestowAnnounced := spec.chosenAltCast == some .bestow
+      mutateAnnounced := spec.chosenAltCast == some .mutate
+      mutateCost? := if spec.chosenAltCast == some .mutate then spec.altCostSpec? else none
       warpAnnounced := spec.chosenAltCast == some .warp
       warpCost? := if spec.chosenAltCast == some .warp then spec.altCostSpec? else none
       blitzAnnounced := spec.chosenAltCast == some .blitz

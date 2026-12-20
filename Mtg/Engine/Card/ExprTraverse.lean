@@ -390,6 +390,7 @@ def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → �
   | .castPred cp => f.foldCastContextPred acc cp
   | .turnHistory hp => f.foldEventHistoryPred acc hp
   | .isPrime v => f.foldValueExpr acc v
+  | .sharesColorWithTriggerMana o => f.foldObjectExpr acc o
   | .stepSucceeded v => f.onVar v acc
   | _ => acc
 
@@ -760,6 +761,7 @@ def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .castPred cp => .castPred (tr.mapCastContextPred cp)
   | .turnHistory hp => .turnHistory (tr.mapEventHistoryPred hp)
   | .isPrime v => .isPrime (tr.mapValueExpr v)
+  | .sharesColorWithTriggerMana o => .sharesColorWithTriggerMana (tr.mapObjectExpr o)
   | .stepSucceeded v => .stepSucceeded (tr.onVar v)
   | other => other
 

@@ -348,6 +348,7 @@ private structure TargetAttrs where
   hasObj : Bool := false
   manaValue : Nat := 0
   power : Int := 0
+  toughness : Int := 0
   colors : ColorSet := ColorSet.empty
   types : Array CardType := #[]
   subtypes : Array CardSubtype := #[]
@@ -371,6 +372,7 @@ private inductive PreparedGroupConstraint where
   | distinctPowers
   | distinctManaValues
   | minCardTypes (minTypes : Nat)
+  | sameToughness
 
 private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
     GroupTargetConstraint → PreparedGroupConstraint
@@ -389,9 +391,10 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .distinctPowers => .distinctPowers
   | .distinctManaValues => .distinctManaValues
   | .minCardTypes n => .minCardTypes n
+  | .sameToughness => .sameToughness
 
 private def computeTargetAttrs (g : Game)
-    (needMv needPower needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
+    (needMv needPower needToughness needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
     (t : Target) (useLki : Bool := false) : TargetAttrs :=
   match t with
   | .player p =>
@@ -408,6 +411,7 @@ private def computeTargetAttrs (g : Game)
           { hasObj := true
             manaValue := if needMv then eo.manaValue else 0
             power := if needPower then eo.power.getD 0 else 0
+            toughness := if needToughness then eo.toughness.getD 0 else 0
             colors := if needColors then eo.colors else ColorSet.empty
             types := if needTypes then eo.types else #[]
             subtypes := if needSubtypes then eo.subtypes else #[]
@@ -422,6 +426,7 @@ private def computeTargetAttrs (g : Game)
       { hasObj := true
         manaValue := if needMv then g.objectManaValue o else 0
         power := if needPower then g.power o else 0
+        toughness := if needToughness then g.toughness o else 0
         colors := if needColors then g.colors o else ColorSet.empty
         types := if needTypes then g.types o else #[]
         subtypes := if needSubtypes then subs else #[]
@@ -436,6 +441,7 @@ private def buildTargetAttrCache (g : Game)
     (targets : Array Target) (useLki : Bool := false) : Std.HashMap Target TargetAttrs := Id.run do
   let mut needMv := false
   let mut needPower := false
+  let mut needToughness := false
   let mut needColors := false
   let mut needTypes := false
   let mut needSubtypes := false
@@ -447,6 +453,7 @@ private def buildTargetAttrCache (g : Game)
     match gc with
     | .totalManaValueAtMost _ | .distinctManaValues => needMv := true
     | .totalPowerAtMost _ | .distinctPowers => needPower := true
+    | .sameToughness => needToughness := true
     | .shareCharacteristic .color => needColors := true
     | .shareCharacteristic .cardType | .distinctCardTypes | .minCardTypes _ => needTypes := true
     | .shareCharacteristic .subtype | .shareCharacteristic .landType => needSubtypes := true
@@ -457,7 +464,7 @@ private def buildTargetAttrCache (g : Game)
   let mut cache : Std.HashMap Target TargetAttrs := {}
   for t in targets do
     if !cache.contains t then
-      cache := cache.insert t (computeTargetAttrs g needMv needPower needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner t (useLki := useLki))
+      cache := cache.insert t (computeTargetAttrs g needMv needPower needToughness needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner t (useLki := useLki))
   return cache
 
 /-- True when `slot` (its domain, `altDomainIf?`, `onlyIf?`, or constraints)
@@ -593,6 +600,14 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
           if seen.contains a.manaValue then return false
           seen := seen.push a.manaValue
         return true
+    | .sameToughness =>
+      match targets[0]? with
+      | none => true
+      | some t0 =>
+        let a0 := attrOf t0
+        a0.hasObj && targets.all fun t =>
+          let a := attrOf t
+          a.hasObj && a.toughness == a0.toughness
 
 private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
@@ -818,10 +833,14 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
             if allowsZero then CountRange.ofBounds 0 (max 1 slot.count.maxCount)
             else slot.count
           for pl in matched do
-            outSlots := outSlots.push { slot with
+            let subSlot : TargetSlot := { slot with
               domain := slot.domain.substituteForEach pf (.seat pl.id.idx)
               count
-              forEach? := none }
+              forEach? := none
+              forEachSkipEmpty := false }
+            if !slot.forEachSkipEmpty || propIdx?.isSome ||
+                !(g.legalTargetsForSlot p subSlot effSrcId stackObjId).isEmpty then
+              outSlots := outSlots.push subSlot
         | none =>
           outSlots := outSlots.push slot
         let endIdx := outSlots.size

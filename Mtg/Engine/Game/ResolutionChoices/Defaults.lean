@@ -487,7 +487,8 @@ namespace Game
   | .optionalBehold _ | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ | .miracleReveal _ _ => .decline
   | .distributeCounters _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
   | .damageRecipient cands .. => if cands.isEmpty then .decline else .chooseMode 0
-  | .removeCountersAmong .. => .decline
+  | .removeCountersAmong opts _ _ _ exactCount =>
+    if exactCount && !opts.isEmpty then .chooseMode 0 else .decline
   | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .fatesealOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0
@@ -499,6 +500,8 @@ namespace Game
   | .madnessCost .. => .decline
   | .spliceCards .. => .decline
   | .siegeProtector _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+  | .mutateCost opts => if opts.isEmpty then .decline else .chooseMode 0
+  | .mutateOverOrUnder .. => .chooseMode 0
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=

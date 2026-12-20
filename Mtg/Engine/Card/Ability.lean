@@ -77,6 +77,8 @@ inductive TokenSpec where
 inductive StaticReplacementSpec where
   | entersTapped (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
   | entersTappedUnlessPay (cost : CostSpec) (unlessCond? : Option Condition := none)
+  /-- CR 614.1c: As this permanent enters, you may have it enter tapped; if you do, you get `count` `kind` counters (e.g. Mariposa Military Base). -/
+  | mayEnterTappedGetCounters (kind : CounterKind) (count : Nat)
   | entersUntapped (scope : ObjectFilter)
   /-- CR 614.1c / 616.1d / 701.27j / 701.28h / 712.11: Subject double-faced permanent enters
   the battlefield transformed or converted (back face up). -/
@@ -145,6 +147,7 @@ inductive StaticReplacementSpec where
       (toPermanentEffect : Bool := false)
       (removeCounterKind? : Option CounterKind := none)
       (noncombatOnly : Bool := false)
+      (giveEachPlayerCounterKind? : Option CounterKind := none)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
@@ -470,6 +473,9 @@ inductive ContinuousModification where
   /-- CR 702.141a / 613.1f: Affected card(s) in graveyard have encore `{X}`, where `X` is their
   mana value (Graywater's Fixer). -/
   | grantEncoreEqualManaValue
+  /-- CR 702.138a / 613.1f: Affected card(s) in graveyard gain escape, with escape cost equal to
+  their mana cost plus `extraCost` (Desdemona, Freedom's Edge). -/
+  | grantEscapeEqualManaCost (extraCost : CostSpec)
   | loseKeywords (keywords : Array KeywordAbility)
   | grantActivated (abilities : Array ActivatedAbility)
   | grantTriggered (abilities : Array TriggeredAbility)

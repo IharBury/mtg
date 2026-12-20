@@ -1310,7 +1310,7 @@ theorem applyPermanentEvent_preserves_renowned (g : Game) (e : PermanentEvent)
   | exerted _ _ | exertCleared _ _ | chosenCopyName _ _
   | regenerationShieldAdded _ | regenerationShieldConsumed _ | regenerationShieldsCleared _ =>
     exact applyPermanentFaceExertEvent_preserves_renowned g _
-  | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ =>
+  | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ | mutated _ _ =>
     exact PreservesRenowned.refl g
   | doorChanged _ rightDoor _ _ _ =>
     dsimp only

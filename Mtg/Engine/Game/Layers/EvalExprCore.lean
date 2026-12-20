@@ -1487,6 +1487,49 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .rules (.zone (.moved _ after (.hand _) _ .discard _ _ _)) =>
           after.id == some oid
         | _ => false) lo hi
+  | .milledThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after (.library _) _ .mill _ _ _)) =>
+          after.id == some oid
+        | _ => false) lo hi
+  | .enlistedThisCombat =>
+    match v with
+    | .live o =>
+      if o.status.enlistedThisCombat then true
+      else
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        Id.run do
+          let mut enlisted := false
+          for i in [lo:hi] do
+            let some e := st.events[i]? | continue
+            match e.change with
+            | .rules (.turn (.phaseBegan .combat)) | .rules (.turn (.phaseEnded .combat)) =>
+              enlisted := false
+            | .engine (.object oid (.enlistedThisCombat b)) =>
+              if oid == o.id then enlisted := b
+            | _ => pure ()
+          return enlisted
+    | .lki eo =>
+      match eo.id with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        Id.run do
+          let mut enlisted := false
+          for i in [lo:hi] do
+            let some e := st.events[i]? | continue
+            match e.change with
+            | .rules (.turn (.phaseBegan .combat)) | .rules (.turn (.phaseEnded .combat)) =>
+              enlisted := false
+            | .engine (.object id (.enlistedThisCombat b)) =>
+              if id == oid then enlisted := b
+            | _ => pure ()
+          return enlisted
   | .enteredByThisAbility =>
     match v.id?, (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId) with
     | some oid, some srcId =>
@@ -1762,6 +1805,8 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .dieResult => Int.ofNat out.dieResult
       | .oddCount => Int.ofNat out.oddCount
       | .evenCount => Int.ofNat out.evenCount
+      | .rolledSixCount => Int.ofNat out.rolledSixCount
+      | .matchingManaValueCount => Int.ofNat out.matchingManaValueCount
       | .headsCount => Int.ofNat out.headsCount
       | .clashWon => if out.clashWon then 1 else 0
       | .controllerLifeLost => out.controllerLifeLost
@@ -1924,19 +1969,33 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
         else match env.triggerSubjectId with | some oid => #[oid] | none => #[]
       | .this => match env.sourceId with | some oid => #[oid] | none => #[]
       | _ => #[]
-  let units0 := oids.foldl (fun acc oid => acc ++ manaUnitsSpentOn st.events oid) #[]
+  let isResolvingActivatedAb : Bool :=
+    match objsExpr, st.resolvingAbility with
+    | .this, some abId =>
+      (st.findObject? abId).any (fun o => o.abilityEffect.isSome && o.triggeredAbility.isNone)
+    | _, _ => false
+  let units0 :=
+    if isResolvingActivatedAb then
+      match st.resolvingAbility with
+      | some abId => manaUnitsSpentOnActivation st.events abId
+      | none => #[]
+    else
+      oids.foldl (fun acc oid => acc ++ manaUnitsSpentOn st.events oid) #[]
   let units1 := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
-  let units :=
+  let units : Array ManaUnit :=
     match fromSubtype? with
     | none => units1
-    | some (.literal sub) => units1.filter (·.sourceSubtypes.contains sub)
+    | some (.literal sub) =>
+      units1.filter fun u => u.sourceSubtypes.contains sub || (sub == CardSubtype.treasure && u.fromTreasure)
     | some .chosenOnSource =>
       match (sourceViewWith? ops g env).bind viewChosenSubtype? with
-      | some sub => units1.filter (·.sourceSubtypes.contains sub)
+      | some sub =>
+        units1.filter fun u => u.sourceSubtypes.contains sub || (sub == CardSubtype.treasure && u.fromTreasure)
       | none => #[]
     | some (.fromStep sv) =>
       match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
-      | some sub => units1.filter (·.sourceSubtypes.contains sub)
+      | some sub =>
+        units1.filter fun u => u.sourceSubtypes.contains sub || (sub == CardSubtype.treasure && u.fromTreasure)
       | none => #[]
   if distinctColors then
     let cols := units.foldl (fun acc u =>
@@ -2477,9 +2536,17 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (wasAttachedToLki &&
           match v.id? with
           | some vid =>
+            let priorBfId? : Option ObjectId :=
+              if v.zone == .battlefield then none
+              else st.events.findSomeRev? fun ev =>
+                match ev.change with
+                | .rules (.zone (.moved before after .battlefield toZ ..)) =>
+                  if toZ != .battlefield && after.id == some vid then before.id else none
+                | _ => none
             hostIds.any fun hid =>
               (st.departedOrPhasedOutAttachments? hid).any fun atts =>
-                atts.any (·.id == some vid)
+                atts.any fun att =>
+                  att.id == some vid || (priorBfId?.isSome && att.id == priorBfId?)
           | none => false)
     | .attachedToPlayer pf =>
       match viewAttachedToPlayer? v with

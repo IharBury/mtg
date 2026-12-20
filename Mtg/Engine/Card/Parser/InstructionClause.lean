@@ -95,7 +95,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "reselect" | "add" | "draw" | "scry" | "surveil" | "fateseal"
     | "discover" | "proliferate" | "time" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
-    | "flip" | "roll" | "blight" | "bolster" | "clash" | "airbend" | "earthbend" =>
+    | "flip" | "roll" | "blight" | "bolster" | "clash" | "airbend" | "earthbend" | "get" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
@@ -619,6 +619,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               else { ctxPre with lastCounterKind? := some k }
             | .cmp .lt (.playerMetric .poisonCounters _) (.const cap) => { ctxPre with diffThreshold? := some cap }
             | .cmp _ v@(.manaSpent _ _ _ _) _ => { ctxPre with condValueRef? := some v }
+            | .cmp _ v@(.stepMetric .excessDamage _) _ => { ctxPre with condValueRef? := some v }
             | .cmp .gt a b => { ctxPre with lastCmpDiff? := some (a, b) }
             | .cmp .lt a b => { ctxPre with lastCmpDiff? := some (b, a) }
             | .playerPred (.stepPlayers v) .any => { ctxPre with lastPlayer? := some (.stepPlayers v) }
@@ -673,7 +674,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if let some (inner, b, ctx1) := parseSub ctx mayRest then
         match inner with
         | .permanent (.setTapped _ _ (some { count := .anyNumber, .. }))
-        | .permanent (.modifyCounters (.removeAnyAmong ..) ..) =>
+        | .permanent (.modifyCounters (.removeAnyAmong _ _ false) ..) =>
           return some (inner, b, ctx1)
         | _ => return some (.optional .you none inner .noop, b, ctx1)
   if let some (whoStr, mayRest0) := sl0.splitFirstLow? " may " then
@@ -948,7 +949,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         | [p0, p1] => some (p0 ++ "\"", p1)
         | _ => none
   if let some (lhs, xStr0) := whereXSplit? then
-    let xStr := cleanClause (replaceCardNameOutsideQuotes xStr0 ctx.cardName "this permanent")
+    let xStr1 := cleanClause (replaceCardNameOutsideQuotes xStr0 ctx.cardName "this permanent")
+    let xStr := (dropSuffixCI? xStr1 " as you activate this ability").getD xStr1
     if let some (instr, bindable, ctx1) := recParse ctx lhs then
       let xLow := lower xStr
       let (xStrEff, ctxVal) : String × DiscourseCtx :=
@@ -1189,8 +1191,11 @@ def parseMayUpToCost (cardName mayBody0 : String) : String × Nat × Option Cost
     | some exObj => isSelfObjectPhrase exObj
     | none => false
   let isHaveTarget := (lower mayBody).startsWith "have target "
+  let isRemoveAmong :=
+    let ml := lower mayBody
+    ml.startsWith "remove " && ml.contains " from among "
   let parsedCost? :=
-    if isExileSelf || isHaveTarget then none
+    if isExileSelf || isHaveTarget || isRemoveAmong then none
     else (parseCostSpec costFullNorm).orElse (fun _ => parseCostSpec costStrippedNorm)
   (mayBody, maxTimes, parsedCost?)
 

@@ -671,15 +671,15 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _ _] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
           s!"If a source would deal damage to {wS} or {indefinite scS} {scS}, prevent all but {k1} of that damage."
         else
           String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
-      else if flat == #[.preventDamage .self none none true none none false false none false,
-          .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false,
+      else if flat == #[.preventDamage .self none none true none none false false none false none,
+          .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false none,
           .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none false false false] then
         "Prevent all combat damage that would be dealt to and dealt by this creature."
       else
@@ -810,6 +810,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{haveVerb} scavenge. The scavenge cost is equal to its mana cost"], [])
   | .grantEncoreEqualManaValue =>
     ([s!"{haveVerb} encore \{X}, where X is its mana value"], [])
+  | .grantEscapeEqualManaCost extraCost =>
+    ([s!"{haveVerb} escape. The escape cost is equal to its mana cost plus {extraCost.toNotation}"], [])
   | .setChosenBasicLandType =>
     ([s!"{isVerb} the chosen type"], [])
   | .loseAllLandTypes =>

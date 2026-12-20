@@ -283,6 +283,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.bestowAnnounced true]
+  | .mutate =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.mutateAnnounced true, .mutateCostOptions #[]]
   | .warp =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
@@ -1135,6 +1139,52 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     (#[.chosenAltCast (some .bestow), .bestowAnnounced true, .altCostSpec (some cs),
       .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
 
+@[noinline] private def applyMutateToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  let mCosts := spellMutateCosts kwFace
+  if mCosts.isEmpty then
+    throw "That spell has no mutate cost"
+  if (g.legalMutateTargetsOf prop.caster spell).isEmpty then
+    throw "No legal non-Human creature you own to mutate onto (CR 702.140a)"
+  let payable := mCosts.filter fun cs =>
+    (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+      g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+  if payable.isEmpty then
+    throw s!"{g.playerName prop.caster} cannot pay mutate cost for {rawFace.name}"
+  if h1 : payable.size = 1 then
+    let cs := payable[0]'(by omega)
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its mutate cost"
+        return g
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.mutate]))
+    let spellM := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spellM rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .mutate
+        mutateAnnounced := true
+        mutateCost? := some cs
+        mutateCostOptions := #[]
+        altCostSpec? := some cs
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        buybackPayLife := bbLife
+        waterbendGenericCap := baseWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      (#[.chosenAltCast (some .mutate), .mutateAnnounced true, .mutateCost (some cs),
+        .mutateCostOptions #[], .altCostSpec (some cs),
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
+  else
+    return g.changeProposals
+      #[.chosenAltCast (some .mutate), .mutateAnnounced true, .mutateCostOptions payable]
+
 /-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
 Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
 def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
@@ -1162,6 +1212,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .webSlinging => applyWebSlingingToProposed g prop spell rawFace kwFace
   | .mayhem => applyMayhemToProposed g prop spell rawFace
   | .bestow => applyBestowToProposed g prop spell rawFace kwFace
+  | .mutate => applyMutateToProposed g prop spell rawFace kwFace
   | .warp => applyWarpToProposed g prop spell rawFace
   | .blitz => applyBlitzToProposed g prop spell rawFace
   | .dash => applyDashToProposed g prop spell rawFace kwFace

@@ -52,7 +52,7 @@ def absorbCount (ks : Array KeywordAbility) : Nat :=
 def absorbStaticAbilityVal? (sa : StaticAbility) : Option Nat :=
   match sa with
   | .replacement none (.preventDamage .self (some (.const (Int.ofNat n)))
-      none false none none false false none false) => some n
+      none false none none false false none false none) => some n
   | _ => none
 
 /-- Bridge theorem: production `KeywordAbility.hasAbsorb` is identically
@@ -265,7 +265,7 @@ theorem absorbStaticAbilityVal?_eq_some_iff (sa : StaticAbility) (n : Nat) :
       | some _ => cases h
       | none =>
         cases spec with
-        | preventDamage subj amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr? noncombatOnly =>
+        | preventDamage subj amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr? noncombatOnly giveEach? =>
           cases subj <;> try cases h
           cases amt? with
           | none => cases h
@@ -281,9 +281,10 @@ theorem absorbStaticAbilityVal?_eq_some_iff (sa : StaticAbility) (n : Nat) :
                 cases dealBack <;> try cases h
                 cases toPermEff <;> try cases h
                 cases remCtr? <;> try cases h
-                cases noncombatOnly with
-                | true => cases h
-                | false =>
+                cases noncombatOnly <;> try cases h
+                cases giveEach? with
+                | some _ => cases h
+                | none =>
                   change (some m : Option Nat) = some n at h
                   have hm : m = n := Option.some.inj h
                   subst hm

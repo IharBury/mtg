@@ -86,6 +86,7 @@ inductive AlternativeCastChoice where
   | prowl
   | emerge
   | disturb
+  | mutate
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -525,6 +526,12 @@ structure ProposedSpell where
   /-- Life payment committed by Buyback into `payLife` (preserved if an alternative cost
   replaces base life payment, CR 118.9d / 702.27a). -/
   buybackPayLife : Nat := 0
+  /-- CR 702.140a Mutate: alternative mutate cost choice has been announced (chosen or declined). -/
+  mutateAnnounced : Bool := false
+  /-- CR 702.140a Mutate: chosen mutate cost when casting for mutate. -/
+  mutateCost? : Option CostSpec := none
+  /-- CR 702.140a Mutate: available mutate costs when multiple mutate instances exist. -/
+  mutateCostOptions : Array CostSpec := #[]
 deriving Inhabited, BEq
 
 namespace ProposedSpell
@@ -556,6 +563,7 @@ def activeAltCostHasX (prop : ProposedSpell) (kwFace : CardDef) : Bool :=
     prop.warpCost?.any CostSpec.containsX ||
     prop.blitzCost?.any CostSpec.containsX ||
     prop.disturbCost?.any CostSpec.containsX ||
+    prop.mutateCost?.any CostSpec.containsX ||
     prop.sneakCost?.any ManaCost.containsX ||
     (prop.beamMeUpCreature.isSome &&
       kwFace.keywords.any (fun | .beamMeUp cs => cs.containsX | _ => false)) ||

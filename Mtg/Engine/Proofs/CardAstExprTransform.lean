@@ -152,7 +152,8 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   | .wasDealtExcessDamageThisTurn | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
-  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand
+  | .drawnThisTurn | .discardedThisTurn | .milledThisTurn | .enlistedThisCombat
+  | .firstCounterPutThisTurn | .playedFromHand
   | .enteredByThisAbility | .activatedThisTurn => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
@@ -313,6 +314,7 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .sameColorSet o => simp only [mapConditionLeaf, id_mapObjectExpr]
   | .sameCardTypeSet o => simp only [mapConditionLeaf, id_mapObjectExpr]
   | .matchesUncrossedDigit o => simp only [mapConditionLeaf, id_mapObjectExpr]
+  | .sharesColorWithTriggerMana o => simp only [mapConditionLeaf, id_mapObjectExpr]
   | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .afterStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isFirstCombatPhaseOfTurn | .isFirstStepOfTurn _ | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
 

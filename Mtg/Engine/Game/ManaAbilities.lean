@@ -276,7 +276,10 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     if prevPending == .none then
       if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
         let prio := if g.stillInGame p then g.priorityInstead p else g.priorityInstead g.activePlayer
-        g := g.ensureControlOwner prio
+        if g.hasWaitingTriggers then
+          g := drain (g.ensureControlOwner prio) 0
+        else
+          g := g.ensureControlOwner prio
     else if wasPaused then
       g := g.chainWork (.restorePending prevPending none allDeparted)
     return g

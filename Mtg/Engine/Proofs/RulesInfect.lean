@@ -742,6 +742,7 @@ theorem markDamageOn_infect_calls_applyMarkedDamage (g : Game) (o : GameObject) 
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoRem : rep.removeCounters = #[])
+    (hnoRemCnt : rep.removeCounterCounts = #[])
     (hinfect :
       let resolvedSnap := g.refreshOrKeepDamageSnapshot srcSnap
       let resolvedSrc? := srcObj?.orElse (fun _ => g.damageSourceObjFromSnapshot? (some resolvedSnap))
@@ -776,7 +777,7 @@ theorem markDamageOn_infect_calls_applyMarkedDamage (g : Game) (o : GameObject) 
   simp only [Option.map_some, Option.orElse_some, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
     hnoRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
-    hnoPrevAmt, Array.foldl_empty, Nat.lt_irrefl, decide_false]
+    hnoRemCnt, hnoPrevAmt, Array.foldl_empty, Nat.lt_irrefl, decide_false]
   dsimp only at hinfect ⊢
   rw [hinfect, Bool.true_or]
   congr 1
@@ -804,6 +805,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPut : rep.putCounters = #[])
     (hnoRem : rep.removeCounters = #[])
+    (hnoRemCnt : rep.removeCounterCounts = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[]) :
     g.markDamageOn o n msg deathtouch combat false (source := some srcSnap)
@@ -824,7 +826,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
     Option.getD_some, hchoice, hnoRedir, Option.bind_none, Option.filter, hn, decide_true,
-    Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoPutSrc, hnoBack,
+    Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
     Array.foldl_empty]
 
 /-- CR 122.1c / 702.90c: When preventable damage (`n > 0`, `!unpreventable`) is prevented by a
@@ -847,7 +849,8 @@ theorem markDamageOn_shieldCounter_prevents_infect (g : Game) (o : GameObject) (
     (hnoRedir : rep.redirectedTo? = none)
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
-    (hnoRem : rep.removeCounters = #[]) :
+    (hnoRem : rep.removeCounters = #[])
+    (hnoRemCnt : rep.removeCounterCounts = #[]) :
     g.markDamageOn o n msg deathtouch combat false (source := some srcSnap)
         (sourceObj := srcObj?) (replaced := some rep) (consumeOrder := false) (cause := cause)
         (skipReplace := false) =
@@ -874,7 +877,7 @@ theorem markDamageOn_shieldCounter_prevents_infect (g : Game) (o : GameObject) (
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
     Option.getD_some, hchoice, hnoRedir, Option.bind_none, Option.filter, hn, decide_true,
-    Bool.not_false, hshield, Bool.and_self, hnoPut, hnoPutSrc, hnoRem, Array.foldl_empty]
+    Bool.not_false, hshield, Bool.and_self, hnoPut, hnoPutSrc, hnoRem, hnoRemCnt, Array.foldl_empty]
   congr 1
   funext g1
   rw [findObject?_getD_idem_inf]

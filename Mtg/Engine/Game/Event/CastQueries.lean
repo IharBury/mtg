@@ -202,6 +202,19 @@ def castWithHarmonize (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell) && costs.contains .harmonize
     | _ => false
 
+/-- `spell` (or the spell it is a stack copy of, CR 707.10) was proposed or announced
+for its mutate cost (CR 702.140a). -/
+def castWithMutate (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "mutate"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .mutate
+    | _ => false
+
 /-- `spell` was proposed or announced for its evoke cost (CR 702.74a). -/
 def castForEvoke (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell

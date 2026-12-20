@@ -921,6 +921,29 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     throw "Must choose a creature to fight (CR 701.14)"
   | .cipherEncode spellId finishCause =>
     return (finishDeclinedCipherSpell g p spellId finishCause).finishResolutionChoice
+  | .enlistCreature _ remainingAttackers enlistedPairs declarer allIds defender each planeswalkers exertAttackers =>
+    let already := enlistedPairs.map Prod.snd
+    let cands := g.legalEnlistCandidates declarer allIds already
+    match remainingAttackers[0]? with
+    | some nextAtk =>
+      if !cands.isEmpty then
+        let rest := remainingAttackers.extract 1 remainingAttackers.size
+        let atkName := (g.findObject? nextAtk).map g.name |>.getD "attacking creature"
+        return g.change (.pending (.resolutionChoice declarer (.chooseObjects {
+          candidates := cands
+          prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+          policy := .range 0 1 true
+          defaultPick := .decline
+          action := .enlistCreature nextAtk rest enlistedPairs declarer allIds defender each planeswalkers exertAttackers
+          liveZone? := some .battlefield
+          requireUntapped := true
+        })))
+      else
+        (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+          declarer allIds defender each planeswalkers exertAttackers enlistedPairs
+    | none =>
+      (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+        declarer allIds defender each planeswalkers exertAttackers enlistedPairs
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseEscalateDiscard _ =>
@@ -1498,6 +1521,33 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
           g.logMsg s!"{objName} is exiled encoded on {crName} (cipher)"
         | none => g
       return g.finishResolutionChoice
+  | .enlistCreature attackerId remainingAttackers enlistedPairs declarer allIds defender each planeswalkers exertAttackers =>
+    let nextPairs :=
+      match ids[0]? with
+      | some enlId => enlistedPairs.push (attackerId, enlId)
+      | none => enlistedPairs
+    let already := nextPairs.map Prod.snd
+    let cands := g.legalEnlistCandidates declarer allIds already
+    match remainingAttackers[0]? with
+    | some nextAtk =>
+      if !cands.isEmpty then
+        let rest := remainingAttackers.extract 1 remainingAttackers.size
+        let atkName := (g.findObject? nextAtk).map g.name |>.getD "attacking creature"
+        return g.change (.pending (.resolutionChoice declarer (.chooseObjects {
+          candidates := cands
+          prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+          policy := .range 0 1 true
+          defaultPick := .decline
+          action := .enlistCreature nextAtk rest nextPairs declarer allIds defender each planeswalkers exertAttackers
+          liveZone? := some .battlefield
+          requireUntapped := true
+        })))
+      else
+        (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+          declarer allIds defender each planeswalkers exertAttackers nextPairs
+    | none =>
+      (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+        declarer allIds defender each planeswalkers exertAttackers nextPairs
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

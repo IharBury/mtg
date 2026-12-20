@@ -746,6 +746,27 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | _ => false) lo hi
   | .isYourTurn => st.isOnActiveTeam env.controller
   | .isNight => st.isNight
+  | .sharesColorWithTriggerMana obj =>
+    let producedColors : ColorSet :=
+      match env.triggerSubjectId with
+      | none => ColorSet.empty
+      | some lid =>
+        (st.events.findSomeRev? fun e =>
+          match e.change with
+          | .rules (.player (.manaAdded _ units)) =>
+            let cols := units.foldl (fun acc u =>
+              if u.source == some lid then
+                match u.mana with
+                | .colored c => acc.insert c
+                | .colorless => acc
+              else acc) ColorSet.empty
+            if units.any (·.source == some lid) then some cols else none
+          | _ => none).getD ColorSet.empty
+    if producedColors.isColorless then false
+    else
+      (evalObjectsWith ops g env obj).any fun v =>
+        let objCols := viewColorsWith ops st v
+        Color.all.any fun c => objCols.contains c && producedColors.contains c
   | .isPrime v =>
     let n := evalValueWith ops g env v
     if n < 2 then false

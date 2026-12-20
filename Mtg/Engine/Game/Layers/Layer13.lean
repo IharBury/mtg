@@ -113,6 +113,8 @@ def layerSummary (g : Game) : LayerSummary :=
         ls := { ls with hasColorlessGrant := true }
       | .gameRule (.cantHaveKeywords _ _ kws) _ =>
         if !kws.isEmpty then ls := { ls with hasCantHaveKeywords := true }
+      | .gameRule (.mergedPermanent _) _ =>
+        ls := { ls with hasCopy := true }
       | _ => pure ()
     return ls
 
@@ -197,24 +199,46 @@ def activeLayer1CopyChain (g : Game) (o : GameObject)
     (ignoreDurationFor : Array EffectId := #[]) : Array (EffectId × CardDef) :=
   (g.evalLayer1CopyChain o ignoreDurationFor).map fun (eid, card, _) => (eid, card)
 
+/-- CR 731.2a: Merge all abilities from `under` (cards mutated beneath the top component)
+onto `top` in Layer 1a copiable values (keywords, activated, triggered, static abilities). -/
+private def mergeUnderAbilities (top : CardDef) (under : Array MergedComponent) : CardDef :=
+  if under.isEmpty then top
+  else
+    under.foldl (fun acc u =>
+      { acc with
+        keywords := acc.keywords ++ u.card.keywords
+        activatedAbilities := acc.activatedAbilities ++ u.card.activatedAbilities
+        triggeredAbilities := acc.triggeredAbilities ++ u.card.triggeredAbilities
+        staticAbilities := acc.staticAbilities ++ u.card.staticAbilities }) top
+
 /-- Layer 1a copiable values of `o` before Layer 1b face-down masking, paired with
 the CR 613.7a base ability timestamp (`max(objectEntryTimestamp,
-lastCopyEffectTimestamp)`) (CR 613.2a / 702.37e). Used only where rules look past
+lastCopyEffectTimestamp)`) (CR 613.2a / 702.37e / 731.2a). Used only where rules look past
 face-down status (such as reading a face-down permanent's morph cost). -/
 def unmaskedCopiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=
   let objTs := g.objectEntryTimestamp o
   if o.isLkiSnapshot || !g.layerSummary.hasCopy then (o.printed, objTs)
   else
-    (g.evalLayer1CopyChain o).foldl (fun (_, curTs) (_, card, ts) => (card, maxTs curTs ts))
-      (o.printed, objTs)
+    let res :=
+      (g.evalLayer1CopyChain o).foldl (fun (_, curTs) (_, card, ts) => (card, maxTs curTs ts))
+        (o.printed, objTs)
+    let c' :=
+      if o.zone == .battlefield && !o.mergedUnder.isEmpty then
+        mergeUnderAbilities res.1 o.mergedUnder
+      else res.1
+    (c', res.2)
 
-/-- Layer 1a copiable values of `o` before Layer 1b face-down masking (CR 613.2a / 702.37e). -/
+/-- Layer 1a copiable values of `o` before Layer 1b face-down masking (CR 613.2a / 702.37e / 731.2a). -/
 def unmaskedCopiableValues (g : Game) (o : GameObject) : CardDef :=
   if o.isLkiSnapshot || !g.layerSummary.hasCopy then o.printed
   else
-    match (g.evalLayer1CopyChain o).back? with
-    | some (_, card, _) => card
-    | none => o.printed
+    let c :=
+      match (g.evalLayer1CopyChain o).back? with
+      | some (_, card, _) => card
+      | none => o.printed
+    if o.zone == .battlefield && !o.mergedUnder.isEmpty then
+      mergeUnderAbilities c o.mergedUnder
+    else c
 
 /-- Whether `o` is face down in a zone where CR 708.2 masks its characteristics
 as a 2/2 colorless nameless creature (battlefield or stack only). -/
@@ -277,7 +301,8 @@ the battlefield. -/
 `activeEffects` when `hasCopy = false` while still honoring face-down masking
 and CR 709.5 Room door projection on battlefield permanents. -/
 @[inline] def fastBaseCard (g : Game) (hasCopy : Bool) (o : GameObject) : CardDef :=
-  if hasCopy || o.status.faceDown || (o.zone == .battlefield && !o.isLkiSnapshot && o.printed.isRoomCard) then
+  if hasCopy || o.status.faceDown ||
+      (o.zone == .battlefield && !o.isLkiSnapshot && o.printed.isRoomCard) then
     g.baseCard o
   else o.printed
 

@@ -36,10 +36,21 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   for i in [0:pids.size] do
     if let some p := pids[i]? then
       if g.stillInGame p then
+        let resolvedTok? := g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)
         let isAuraToken :=
           spec == .predefined .monsterRole || spec == .predefined .royalRole ||
-            (g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)).any (·.subtypes.contains .aura)
-        if isAuraToken && mods.attachTo?.isSome && attachHost?.isNone then
+            resolvedTok?.any (·.subtypes.contains .aura)
+        let auraCanAttachHost : Bool :=
+          match attachHost?.bind g.findObject?, resolvedTok? with
+          | some host, some tokCard =>
+            let probeAura : GameObject := {
+              id := noSourceSentinelId, printed := tokCard, owner := p,
+              controller := some p, zone := .battlefield
+            }
+            g.auraObjCanEnchant host probeAura
+          | some _, none => true
+          | none, _ => false
+        if isAuraToken && mods.attachTo?.isSome && (attachHost?.isNone || !auraCanAttachHost) then
           g := g.logMsg "Aura token can't be attached legally and isn't created (CR 303.4i)"
         else
         let startIdx := g.events.size
@@ -598,7 +609,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
       | some cur =>
         let allowExileTime :=
           cur.zone == .exile &&
-            match mode with | .remove (some .time) _ _ | .put .time _ _ => true | _ => false
+            match mode with | .remove (some .time) _ _ _ | .put .time _ _ => true | _ => false
         if cur.isOnBattlefield || allowExileTime then
           let env := interpEnv g ctx
           match mode with
@@ -636,13 +647,16 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                 g := g.addPlusOnePlusOneTo cur n (byPlayer := some ctx.controller) (cause := some cause)
               else
                 g := g.putCountersDeferredLog cur.id kind n (some ctx.controller) .isPutOn (cause := some cause)
-          | .remove kind? range allCounters =>
+          | .remove kind? range allCounters leaveCount =>
             let bag : Array (CounterKind × Nat) :=
               cur.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
             let total := bag.foldl (fun acc (_, cnt) => acc + cnt) 0
             if total > 0 then
               let (lo, hi) :=
-                if allCounters then (total, total)
+                if leaveCount > 0 then
+                  let remAmt := if total > leaveCount then total - leaveCount else 0
+                  (remAmt, remAmt)
+                else if allCounters then (total, total)
                 else if range == .anyNumber then (0, total)
                 else evalInterpCountRange g env range
               let loEff := min lo total
@@ -710,7 +724,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                   g := g.beginResolutionChoice ctx.controller
                     (.chooseOption (.counterModify src.id movableKinds (.moveOneAnyTo cur.id cause)))
                     s!"{g.playerName ctx.controller} chooses a counter to move from {g.name src} onto {g.name cur}"
-          | .removeAnyAmong _ _ => pure ()
+          | .removeAnyAmong _ _ _ => pure ()
           | .moveCount fromExpr kind countExpr =>
             let req := (EvalExpr.evalValue g env countExpr).toNat
             if req > 0 then
@@ -1046,12 +1060,12 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     (cause : EventCause) (mode : CounterModifyMode) (objs : ObjectExpr)
     (choice? : Option MoveChoiceSpec) : Game × Array InterpCont :=
   let allowExileTime : Bool :=
-    match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+    match mode with | .remove (some .time) _ _ _ | .put .time _ _ => true | _ => false
   let live := (resolveLiveObjects g env objs).filter fun o =>
     o.isOnBattlefield || (allowExileTime && o.zone == .exile)
   let isHydeSingleRemove : Bool :=
     match choice?, mode with
-    | some ch, .remove none (.exact (.const 1)) =>
+    | some ch, .remove none (.exact (.const 1)) false 0 =>
       ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection
     | _, _ => false
   let isSimplePutChoice : Bool :=
@@ -1059,26 +1073,32 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     | some ch, .put _ _ => ch.extremeMetric?.isNone && !ch.invertSelection
     | _, _ => false
   match mode with
-  | .removeAnyAmong kind? maxCount? =>
-    -- `Eventide's Shadow` / `Sensational Spider-Man`: remove any number (or up to `maxCount?`)
-    -- of counters (optionally restricted to `kind?`) from among permanents in `live`
-    -- (including 0 counters, across any controller's permanents).
+  | .removeAnyAmong kind? maxCount? exactCount =>
+    -- `Eventide's Shadow` / `Sensational Spider-Man` / `Overseer of Vault 76`: remove any number
+    -- (or up to / exact `maxCount?`) of counters (optionally restricted to `kind?`) from among permanents in `live`.
     let maxOpt? : Option Nat := maxCount?.map fun v => (EvalExpr.evalValue g env v).toNat
     if maxOpt? == some 0 then (g, #[])
     else
-      let opts : Array (ObjectId × CounterKind) :=
+      let totalAvail : Nat :=
         live.foldl (fun acc o =>
           o.status.toCounterBag.foldl (fun a (k, cnt) =>
-            if cnt > 0 && kind?.all (· == k) then a.push (o.id, k) else a) acc) #[]
-      if opts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+            if kind?.all (· == k) then a + cnt else a) acc) 0
+      if exactCount && maxOpt?.any (fun req => totalAvail < req) then (g, #[])
       else
-        let msg :=
-          match maxOpt? with
-          | some m => s!"{g.playerName ctx.controller} may remove up to {m} counter(s) from among permanents"
-          | none => s!"{g.playerName ctx.controller} may remove any number of counters from among permanents"
-        (g.beginResolutionChoice ctx.controller
-          (.chooseOption (.removeCountersAmong opts #[] cause maxOpt?))
-          msg, #[])
+        let opts : Array (ObjectId × CounterKind) :=
+          live.foldl (fun acc o =>
+            o.status.toCounterBag.foldl (fun a (k, cnt) =>
+              if cnt > 0 && kind?.all (· == k) then a.push (o.id, k) else a) acc) #[]
+        if opts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+        else
+          let msg :=
+            match maxOpt?, exactCount with
+            | some m, true => s!"{g.playerName ctx.controller} removes {m} counter(s) from among permanents"
+            | some m, false => s!"{g.playerName ctx.controller} may remove up to {m} counter(s) from among permanents"
+            | none, _ => s!"{g.playerName ctx.controller} may remove any number of counters from among permanents"
+          (g.beginResolutionChoice ctx.controller
+            (.chooseOption (.removeCountersAmong opts #[] cause maxOpt? exactCount))
+            msg, #[])
   | _ =>
   if isHydeSingleRemove then
     let ch := choice?.getD default

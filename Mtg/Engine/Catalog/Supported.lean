@@ -55,6 +55,7 @@ import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
+import Mtg.Engine.Catalog.Fallout
 
 /-!
 # Supported catalog
@@ -128,5 +129,6 @@ open Catalog
     ++ Catalog.outlawsOfThunderJunctionBreakingNewsCards
     ++ Catalog.outlawsOfThunderJunctionCommanderCards
     ++ Catalog.outlawsOfThunderJunctionTheBigScoreCards
+    ++ Catalog.falloutCards
 
 end Mtg.Engine

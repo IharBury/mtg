@@ -57,6 +57,18 @@ structure StepOutcome where
   clashWon : Bool := false
   /-- Net life lost by the resolving effect's controller in this step (e.g. Mister Negative life-total exchange). -/
   controllerLifeLost : Int := 0
+  /-- Count of 6s rolled in this die-roll step (Luck Bobblehead). -/
+  rolledSixCount : Nat := 0
+  /-- Count of revealed cards sharing a mana value with another revealed card in this step (Vault 21: House Gambit). -/
+  matchingManaValueCount : Nat := 0
+deriving Inhabited, BEq
+
+/-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
+structure MergedComponent where
+  card : CardDef
+  owner : PlayerId
+  isToken : Bool := false
+  isCommander : Bool := false
 deriving Inhabited, BEq
 
 /-- A target chosen while casting a spell or putting an ability on the stack
@@ -290,6 +302,8 @@ structure GameObject where
   splicedEffects : Array Effect := #[]
   /-- CR 702.146a Disturb: true while this spell/permanent was cast transformed via disturb. -/
   disturbedCast : Bool := false
+  /-- CR 702.140 / 731 Mutate: cards merged underneath the top component of this permanent. -/
+  mergedUnder : Array MergedComponent := #[]
 deriving Inhabited, BEq
 
 /-- How one attacking or blocking creature assigns its combat damage (CR 510.1). -/
@@ -374,6 +388,9 @@ inductive GameRuleKind where
   | impending             -- 702.176
   | noLegalMode           -- 603.3c / 700.2b
   | speedIncrease         -- 702.179d inherent triggered ability
+  | radiation             -- 729.1 inherent rad counter triggered ability
+  | enlist                -- 702.154a enlist attack trigger
+  | mutate                -- 702.140 / 731 mutating creature spell merge
 deriving DecidableEq, Inhabited, BEq
 
 /-- A turn-based action (CR 703.4). -/
@@ -577,6 +594,8 @@ inductive ReplacementEffectKind where
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
   | asEntersChoosePlayer (player : PlayerId) -- 614.12 (Sawhorn Nemesis: "As ~ enters, choose a player.")
   | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
+  | mayEnterTappedGetCounters                    -- 614.1c (Mariposa Military Base accept)
+  | declineMayEnterTappedGetCounters             -- 614.1c (Mariposa Military Base decline)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/

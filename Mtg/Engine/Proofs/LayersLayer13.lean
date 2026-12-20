@@ -170,8 +170,9 @@ theorem unmaskedCopiableValuesWithTs_fst (g : Game) (o : GameObject) :
   unfold unmaskedCopiableValuesWithTs unmaskedCopiableValues
   split
   · rfl
-  · rw [← Array.foldl_toList, foldl_copyChain_fst, array_back?_eq_toList_getLast?]
-    split <;> simp [*]
+  · dsimp only
+    rw [← Array.foldl_toList, foldl_copyChain_fst, array_back?_eq_toList_getLast?]
+    rfl
 
 theorem copiableValuesWithTs_fst (g : Game) (o : GameObject) :
     (g.copiableValuesWithTs o).1 = g.copiableValues o := by

@@ -198,11 +198,20 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         | some v, .player (.choose _ .opponent)
         | some v, .player (.choose _ (.opponentAtRandom _)) =>
           { ctx2a with lastPlayer? := some (.stepPlayers v) }
-        | some v, .moveZone obj (.battlefield _) _ _
-        | some v, .optional _ none (.moveZone obj (.battlefield _) _ _) .noop _ =>
+        | some v, .moveZone obj (.battlefield _) _ mods
+        | some v, .optional _ none (.moveZone obj (.battlefield _) _ mods) .noop _ =>
           let nextIsInstead := sents[st.idx + 1]?.any fun nxt => (lower nxt).contains " instead"
           let isTargetObj := match obj with | .target _ => true | _ => false
-          if !nextIsInstead && !isTargetObj then
+          let nextAttachesToHost :=
+            match mods.attachTo? with
+            | some (.target _) =>
+              sents[st.idx + 1]?.any fun nxt =>
+                let nl := lower (cleanClause nxt)
+                nl.startsWith "attach " && nl.endsWith " to it"
+            | _ => false
+          if nextAttachesToHost then
+            { ctx2a with lastSubject? := mods.attachTo? }
+          else if !nextIsInstead && !isTargetObj then
             { ctx2a with lastSubject? := some (.stepObjects v) }
           else ctx2a
         | some v, .moveZone _ .exile _ mods =>

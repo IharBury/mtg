@@ -1330,6 +1330,15 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if liveOpps != opps then
       (g, .resolutionChoice q (.chooseOption (.siegeProtector battleId liveOpps cause)))
     else (g, pending)
+  | .mutateCost .. =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
+  | .mutateOverOrUnder spellId targetId =>
+    if q == p || !(g.findObject? spellId).any (·.zone == .stack) ||
+        !(g.findObject? targetId).any (·.isOnBattlefield) then
+      (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
@@ -1351,7 +1360,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .fatesealOpponent .. | .clashPlacement ..
   | .muldrothaType .. | .auguryType .. | .redistributeLife .. | .endure ..
-  | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector .. =>
+  | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector ..
+  | .mutateCost .. | .mutateOverOrUnder .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)
