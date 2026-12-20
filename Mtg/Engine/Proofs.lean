@@ -166,6 +166,7 @@ import Mtg.Engine.Proofs.RulesUmbraArmorLayer6
 import Mtg.Engine.Proofs.RulesUmbraArmor
 import Mtg.Engine.Proofs.RulesUndauntedLayer6
 import Mtg.Engine.Proofs.RulesUndaunted
+import Mtg.Engine.Proofs.RulesUntapStepPriority
 import Mtg.Engine.Proofs.RulesUntapSymbol
 import Mtg.Engine.Proofs.RulesVigilanceLayer6
 import Mtg.Engine.Proofs.RulesVigilance
