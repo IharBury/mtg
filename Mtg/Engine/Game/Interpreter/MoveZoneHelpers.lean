@@ -480,6 +480,20 @@ def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
           finishReturnTappedEndStepExile g ctx dstP moved.id cardName cause tapped mods
       else g
 
+/-- CR 304.4 / 307.4 / 400.4a / 712.11b: True when moving `o` onto `.battlefield`
+under `dstP` with `mods` is blocked because the entering face is an instant or sorcery
+(and no applicable `.entersBackFaceUp` replacement flips it to a permanent back face).
+Used to avoid opening spurious Aura-host (`enterAsEnchant?`) or attack-target prompts
+for cards that will remain in their previous zone. -/
+def enteringMoveBlockedAsInstantOrSorcery (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) : Bool :=
+  if mods.enterFaceDown then false
+  else if mods.enterTransformed then
+    o.printed.otherFace.any cardFaceIsInstantOrSorcery
+  else
+    cardFaceIsInstantOrSorcery o.printed &&
+      !g.hasEnteringBackFaceUpReplacement o.printed dstP (some o.id)
+
 def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (tapped : Bool) (mods : MoveMods) (exileAtEndStep : Bool)
     (cause : EventCause) : Game :=
@@ -495,8 +509,10 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
       mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
     let enterMods := enterModsOfMoveMods mods
     let items := movedAll.map fun moved =>
+      let itemOpts :=
+        if g.enteringMoveBlockedAsInstantOrSorcery moved dstP mods then #[] else options
       EnteringAttackItem.card moved.id dstP ctx.controller tapped returnedAsArtifact
-        extraCounters enterMods.toList .putOntoBattlefield options
+        extraCounters enterMods.toList .putOntoBattlefield itemOpts
     g.promptEnteringAttackItems items (cause := some cause)
   else if movedAll.size > 1 then
     let cardName := (movedAll[0]?.map g.name).getD ""
@@ -543,20 +559,6 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
             ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
         else
           finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
-
-/-- CR 304.4 / 307.4 / 400.4a / 712.11b: True when moving `o` onto `.battlefield`
-under `dstP` with `mods` is blocked because the entering face is an instant or sorcery
-(and no applicable `.entersBackFaceUp` replacement flips it to a permanent back face).
-Used to avoid opening spurious Aura-host (`enterAsEnchant?`) or attack-target prompts
-for cards that will remain in their previous zone. -/
-def enteringMoveBlockedAsInstantOrSorcery (g : Game) (o : GameObject)
-    (dstP : PlayerId) (mods : MoveMods) : Bool :=
-  if mods.enterFaceDown then false
-  else if mods.enterTransformed then
-    o.printed.otherFace.any cardFaceIsInstantOrSorcery
-  else
-    cardFaceIsInstantOrSorcery o.printed &&
-      !g.hasEnteringBackFaceUpReplacement o.printed dstP (some o.id)
 
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)

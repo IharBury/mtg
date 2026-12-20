@@ -741,6 +741,19 @@ private def countCreatedEvents (g : Game) : Nat :=
     gAtkM1.pending == .none &&
     (gAtkM1.findObject? gySinkAtk.id).any (·.zone == .graveyard ⟨0⟩) &&
     !onBattlefield gAtkM1 "Sink into Stupor"
+  -- Immediate flicker returning tapped and attacking during combat with 2+ defenders on a
+  -- manifested Lightning Bolt: skips spurious attack-target prompt and leaves Bolt in exile!
+  let (gFlk0, flkLib) := (skipTo isMain .declareAttackers 40).allocObject lightningBolt ⟨0⟩ (.library ⟨0⟩) none
+  let (gFlk0, fdFlkId) := gFlk0.putOntoBattlefield flkLib.id ⟨0⟩ (enterMods := #[.manifest])
+  let gFlk0 := addPermanent gFlk0 { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 } ⟨1⟩ ⟨1⟩
+  let (gFlk1, exFlkId) := gFlk0.move fdFlkId .exile none
+  let flkMods : MoveMods := { tapped := true, attacking := true }
+  let flkCtx : InterpCtx := { controller := ⟨0⟩, sourceId := none }
+  let gFlk2 := Game.finishExileImmediateReturn gFlk1 flkCtx ⟨0⟩ fdFlkId true flkMods false (.oneShotEffect none none (some ⟨0⟩))
+  let flickerAttackBlockedOk :=
+    gFlk2.pending == .none &&
+    (gFlk2.findObject? exFlkId).any (·.zone == .exile) &&
+    !onBattlefield gFlk2 "Lightning Bolt"
   -- (g) CR 701.27e / 701.28e: Transforming a permanent whose back face is an instant or a
   --     non-Room split card with an instant half leaves it untransformed on the battlefield.
   let creatureSplitInstantDfc : CardDef := {
@@ -791,7 +804,7 @@ private def countCreatedEvents (g : Game) : Nat :=
     Game.replayEvents gOpen2.events == gOpen2
   stackStayOk && etbSuppressedOk && interpOutcomeOk && interpPositiveOk && openingHandOk &&
     typelessOk && enterAsEnchantOk && enterAsEnchantMdfcOk && enterAsEnchantTdfcOk &&
-    enterAttackingOk && enterAttackingMdfcOk && transformBlockedOk &&
+    enterAttackingOk && enterAttackingMdfcOk && flickerAttackBlockedOk && transformBlockedOk &&
     revealSplitOk && replayOk
 
 end Mtg.Engine.Tests.InstantSorceryNoBf
