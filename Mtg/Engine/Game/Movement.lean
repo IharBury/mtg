@@ -890,17 +890,18 @@ def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array Obj
     let g := g.record (GameEvent.revealed g.turnNumber chooser liveIds (cause := some cause))
     g.logMsg s!"{g.playerName chooser} reveals {names} from their hand for amplify"
 
-/-- Whether `o` is a face-down permanent (including phased-out permanents) or a
-face-down spell represented by a card subject to CR 708.9 reveal rules.
-Excludes tokens, spell copies, stack abilities, and face-down cards in non-play
-zones such as `.exile` or `.command` (which are governed by CR 406.3 / 702.143f / 314). -/
+/-- Whether `o` is a face-down permanent (including face-down tokens and
+phased-out permanents, CR 111.1 / 111.6) or a face-down non-copy spell on the
+stack subject to CR 708.9 reveal rules. Excludes spell copies (CR 707.10),
+stack abilities, and face-down cards in non-play zones such as `.exile` or
+`.command` (which are governed by CR 406.3 / 702.143f / 314). -/
 def isFaceDownRevealableObject (o : GameObject) : Bool :=
-  o.status.faceDown && !o.printed.isToken && !o.isCopy &&
+  o.status.faceDown &&
     (o.zone == .battlefield ||
-      (o.zone == .stack && o.abilityEffect.isNone && o.triggeredAbility.isNone))
+      (o.zone == .stack && !o.isCopy && o.abilityEffect.isNone && o.triggeredAbility.isNone))
 
-/-- Unmasked front-face card name used when revealing a face-down permanent or
-spell under CR 708.9. -/
+/-- Unmasked front-face name used when revealing a face-down permanent (card or
+token) or face-down spell under CR 708.9. -/
 def unmaskedRevealName (o : GameObject) : String :=
   let card : CardDef :=
     if let some origCard := o.unprototypedCard then origCard
@@ -910,20 +911,20 @@ def unmaskedRevealName (o : GameObject) : String :=
       o.printed.otherFace.getD o.printed
     else o.printed
   let nm := card.combinedName
-  if nm.isEmpty then "a face-down card" else nm
+  if nm.isEmpty then (if o.printed.isToken then "a face-down token" else "a face-down card") else nm
 
 /-- Whether moving `old` to `dest` requires its owner to reveal it under CR 708.9:
-- a face-down permanent moving from `.battlefield` to any other zone; or
+- a face-down permanent (card or token) moving from `.battlefield` to any other zone; or
 - a face-down spell moving from `.stack` to any zone other than `.battlefield`. -/
 def needsFaceDownRevealOnMove (old : GameObject) (dest : Zone) : Bool :=
   isFaceDownRevealableObject old &&
     if old.zone == .battlefield then dest != .battlefield
     else dest != .battlefield && dest != .stack
 
-/-- Whether moving a merged permanent's under-component `comp` from `fromZone` to
-`compDest` requires its owner to reveal it under CR 708.9. -/
+/-- Whether moving a merged permanent's under-component `comp` (card or token)
+from `fromZone` to `compDest` requires its owner to reveal it under CR 708.9. -/
 def mergedCompNeedsFaceDownRevealOnMove (comp : MergedComponent) (fromZone compDest : Zone) : Bool :=
-  fromZone == .battlefield && compDest != .battlefield && comp.faceDown && !comp.isToken
+  fromZone == .battlefield && compDest != .battlefield && comp.faceDown
 
 /-- Record a CR 708.9 `GameEvent.revealed` event and log line for a face-down
 permanent, face-down merged component, or face-down spell revealed by its owner
@@ -1812,7 +1813,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       -- or a face-down spell moving from the stack to any zone other than the battlefield.
       let g :=
         if needsFaceDownRevealOnMove old dest then
-          g.recordFaceDownRevealOnMove old.owner newId arr.fresh.printed.combinedName
+          let nm := arr.fresh.printed.combinedName
+          let nm := if nm.isEmpty && old.printed.isToken then "a face-down token" else nm
+          g.recordFaceDownRevealOnMove old.owner newId nm
         else g
       let g := finishMovePostRecord preMove g localHooks old oldName dest returnedAsArtifact
         onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause (verb := verb)
@@ -1936,7 +1939,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             -- the battlefield to any other zone as its owner moves it.
             let g :=
               if mergedCompNeedsFaceDownRevealOnMove comp old.zone compDest then
-                g.recordFaceDownRevealOnMove comp.owner cid comp.card.combinedName
+                let nm := comp.card.combinedName
+                let nm := if nm.isEmpty && comp.isToken then "a face-down token" else nm
+                g.recordFaceDownRevealOnMove comp.owner cid nm
               else g
             let g :=
               if compRep?.any (·.exileInstead) && compDest == .exile then
@@ -3072,9 +3077,10 @@ def collectFaceDownRevealEntries (g : Game) (owner? : Option PlayerId := none) :
       else acc
     if o.zone == .battlefield && !o.mergedUnder.isEmpty then
       o.mergedUnder.foldl (fun acc2 comp =>
-        if comp.faceDown && !comp.isToken && owner?.all (· == comp.owner) then
+        if comp.faceDown && owner?.all (· == comp.owner) then
           let nm := comp.card.combinedName
-          acc2.push (comp.owner, o.id, if nm.isEmpty then "a face-down card" else nm)
+          acc2.push (comp.owner, o.id,
+            if nm.isEmpty then (if comp.isToken then "a face-down token" else "a face-down card") else nm)
         else acc2) acc1
     else acc1) #[]
 

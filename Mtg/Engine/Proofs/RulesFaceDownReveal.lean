@@ -17,16 +17,18 @@ to all players. At the end of each game, all face-down permanents, face-down
 components of merged permanents, and face-down spells must be revealed to all
 players."*) and companion **CR 731.2e–f** merged-component face-down tracking:
 
-- **Object & Zone Eligibility (`Game.isFaceDownRevealableObject`, CR 708.9 / 108.2 / 111.3 / 406.3 / 314)**:
+- **Object & Zone Eligibility (`Game.isFaceDownRevealableObject`, CR 708.9 / 111.1 / 111.6 / 707.10 / 406.3 / 314)**:
   - `isFaceDownRevealableObject_iff`, `isFaceDownRevealableObject_battlefield`
-    (covering both phased-in and phased-out permanents), `isFaceDownRevealableObject_stack_spell`,
-    `isFaceDownRevealableObject_false_of_faceUp`, `isFaceDownRevealableObject_false_of_token`,
-    `isFaceDownRevealableObject_false_of_copy`, `isFaceDownRevealableObject_false_of_ability`,
+    (covering nontoken cards, tokens, phased-in, and phased-out permanents),
+    `isFaceDownRevealableObject_battlefield_token`, `isFaceDownRevealableObject_stack_spell`,
+    `isFaceDownRevealableObject_false_of_faceUp`,
+    `isFaceDownRevealableObject_false_of_stack_copy`, `isFaceDownRevealableObject_false_of_ability`,
     `isFaceDownRevealableObject_false_of_triggered`, `isFaceDownRevealableObject_false_of_exile`,
     `isFaceDownRevealableObject_false_of_command`, `isFaceDownRevealableObject_false_of_hand`,
     `isFaceDownRevealableObject_false_of_library`, `isFaceDownRevealableObject_false_of_graveyard`.
 - **Zone-Move Reveal Predicates (`Game.needsFaceDownRevealOnMove`, `Game.mergedCompNeedsFaceDownRevealOnMove`)**:
   - `needsFaceDownRevealOnMove_battlefield_iff`,
+    `needsFaceDownRevealOnMove_battlefield_token`,
     `needsFaceDownRevealOnMove_battlefield_to_battlefield_false`,
     `needsFaceDownRevealOnMove_stack_iff`,
     `needsFaceDownRevealOnMove_stack_to_battlefield_false`,
@@ -37,8 +39,8 @@ players."*) and companion **CR 731.2e–f** merged-component face-down tracking:
     `needsFaceDownRevealOnMove_false_of_exile`,
     `needsFaceDownRevealOnMove_false_of_faceUp`,
     `mergedCompNeedsFaceDownRevealOnMove_iff`,
+    `mergedCompNeedsFaceDownRevealOnMove_token`,
     `mergedCompNeedsFaceDownRevealOnMove_false_of_faceUp`,
-    `mergedCompNeedsFaceDownRevealOnMove_false_of_token`,
     `mergedCompNeedsFaceDownRevealOnMove_false_of_to_battlefield`.
 - **CR 731.2e–f Merged Component Status & Face-Turn Reducers**:
   - `applyChange_clearFaceDownStatus_faceDown`,
@@ -56,6 +58,8 @@ players."*) and companion **CR 731.2e–f** merged-component face-down tracking:
     `recordFaceDownRevealOnMove_inBatch_preserves_objects`,
     `recordFaceDownRevealOnMove_inBatch_preserves_players`,
     `collectFaceDownRevealEntries_owner_eq`,
+    `collectFaceDownRevealEntries_mem_of_eligible`,
+    `collectFaceDownRevealEntries_mem_of_mergedComp`,
     `collectFaceDownRevealEntries_empty_of_all_ineligible`,
     `revealFaceDownObjects_eq_self_of_empty`,
     `revealFaceDownObjects_inBatch_preserves_objects`,
@@ -89,42 +93,44 @@ private local instance instLawfulBEqZoneFdr : LawfulBEq Zone where
 
 theorem isFaceDownRevealableObject_iff (o : GameObject) :
     isFaceDownRevealableObject o = true ↔
-      o.status.faceDown = true ∧ o.printed.isToken = false ∧ o.isCopy = false ∧
+      o.status.faceDown = true ∧
         (o.zone = .battlefield ∨
-          (o.zone = .stack ∧ o.abilityEffect.isNone = true ∧ o.triggeredAbility.isNone = true)) := by
+          (o.zone = .stack ∧ o.isCopy = false ∧
+            o.abilityEffect.isNone = true ∧ o.triggeredAbility.isNone = true)) := by
   unfold isFaceDownRevealableObject
   simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, and_assoc]
 
-/-- CR 708.9: Any face-down non-token, non-copy permanent on the battlefield
-(whether phased in or phased out) is subject to CR 708.9 reveals. -/
+/-- CR 708.9 / 111.1 / 111.6: Any face-down permanent on the battlefield
+(card or token, phased in or phased out) is subject to CR 708.9 reveals. -/
 theorem isFaceDownRevealableObject_battlefield (o : GameObject)
-    (hfd : o.status.faceDown = true) (htok : o.printed.isToken = false)
-    (hcopy : o.isCopy = false) (hz : o.zone = .battlefield) :
+    (hfd : o.status.faceDown = true) (hz : o.zone = .battlefield) :
     isFaceDownRevealableObject o = true :=
-  (isFaceDownRevealableObject_iff o).mpr ⟨hfd, htok, hcopy, Or.inl hz⟩
+  (isFaceDownRevealableObject_iff o).mpr ⟨hfd, Or.inl hz⟩
 
-/-- CR 708.9: Any face-down non-token, non-copy spell on the stack is subject to CR 708.9 reveals. -/
+/-- CR 708.9 / 111.1 / 111.6: A face-down token on the battlefield is subject
+to CR 708.9 reveals. -/
+theorem isFaceDownRevealableObject_battlefield_token (o : GameObject)
+    (hfd : o.status.faceDown = true) (_htok : o.printed.isToken = true)
+    (hz : o.zone = .battlefield) :
+    isFaceDownRevealableObject o = true :=
+  isFaceDownRevealableObject_battlefield o hfd hz
+
+/-- CR 708.9: Any face-down non-copy spell on the stack is subject to CR 708.9 reveals. -/
 theorem isFaceDownRevealableObject_stack_spell (o : GameObject)
-    (hfd : o.status.faceDown = true) (htok : o.printed.isToken = false)
-    (hcopy : o.isCopy = false) (hz : o.zone = .stack)
+    (hfd : o.status.faceDown = true) (hcopy : o.isCopy = false) (hz : o.zone = .stack)
     (hab : o.abilityEffect = none) (htrig : o.triggeredAbility = none) :
     isFaceDownRevealableObject o = true :=
-  (isFaceDownRevealableObject_iff o).mpr ⟨hfd, htok, hcopy, Or.inr ⟨hz, by simp [hab], by simp [htrig]⟩⟩
+  (isFaceDownRevealableObject_iff o).mpr ⟨hfd, Or.inr ⟨hz, hcopy, by simp [hab], by simp [htrig]⟩⟩
 
 theorem isFaceDownRevealableObject_false_of_faceUp (o : GameObject)
     (hfu : o.status.faceDown = false) :
     isFaceDownRevealableObject o = false := by
   simp [isFaceDownRevealableObject, hfu]
 
-theorem isFaceDownRevealableObject_false_of_token (o : GameObject)
-    (htok : o.printed.isToken = true) :
+theorem isFaceDownRevealableObject_false_of_stack_copy (o : GameObject)
+    (hz : o.zone = .stack) (hcopy : o.isCopy = true) :
     isFaceDownRevealableObject o = false := by
-  simp [isFaceDownRevealableObject, htok]
-
-theorem isFaceDownRevealableObject_false_of_copy (o : GameObject)
-    (hcopy : o.isCopy = true) :
-    isFaceDownRevealableObject o = false := by
-  simp [isFaceDownRevealableObject, hcopy]
+  simp [isFaceDownRevealableObject, hz, hcopy]
 
 theorem isFaceDownRevealableObject_false_of_ability (o : GameObject) (eff : Effect)
     (hz : o.zone = .stack) (hab : o.abilityEffect = some eff) :
@@ -163,15 +169,22 @@ theorem isFaceDownRevealableObject_false_of_graveyard (o : GameObject) (p : Play
 
 /-! ### 2. `needsFaceDownRevealOnMove` & `mergedCompNeedsFaceDownRevealOnMove` -/
 
-/-- CR 708.9 sentence 1: A face-down permanent moving from the battlefield must
-be revealed if and only if its destination zone is not the battlefield. -/
+/-- CR 708.9 sentence 1: A face-down permanent (card or token) moving from the
+battlefield must be revealed if and only if its destination zone is not the battlefield. -/
 theorem needsFaceDownRevealOnMove_battlefield_iff (old : GameObject) (dest : Zone)
-    (hfd : old.status.faceDown = true) (htok : old.printed.isToken = false)
-    (hcopy : old.isCopy = false) (hz : old.zone = .battlefield) :
+    (hfd : old.status.faceDown = true) (hz : old.zone = .battlefield) :
     needsFaceDownRevealOnMove old dest = true ↔ dest ≠ .battlefield := by
   unfold needsFaceDownRevealOnMove
-  have helig := isFaceDownRevealableObject_battlefield old hfd htok hcopy hz
+  have helig := isFaceDownRevealableObject_battlefield old hfd hz
   simp [helig, hz]
+
+/-- CR 708.9 / 111.1 / 111.6: A face-down token moving from the battlefield to
+any other zone must be revealed. -/
+theorem needsFaceDownRevealOnMove_battlefield_token (old : GameObject) (dest : Zone)
+    (hfd : old.status.faceDown = true) (_htok : old.printed.isToken = true)
+    (hz : old.zone = .battlefield) (hne : dest ≠ .battlefield) :
+    needsFaceDownRevealOnMove old dest = true :=
+  (needsFaceDownRevealOnMove_battlefield_iff old dest hfd hz).mpr hne
 
 theorem needsFaceDownRevealOnMove_battlefield_to_battlefield_false (old : GameObject) :
     needsFaceDownRevealOnMove old .battlefield = false := by
@@ -184,12 +197,11 @@ theorem needsFaceDownRevealOnMove_battlefield_to_battlefield_false (old : GameOb
 /-- CR 708.9 sentence 2: A face-down spell moving from the stack must be
 revealed if and only if its destination is neither the battlefield nor the stack. -/
 theorem needsFaceDownRevealOnMove_stack_iff (old : GameObject) (dest : Zone)
-    (hfd : old.status.faceDown = true) (htok : old.printed.isToken = false)
-    (hcopy : old.isCopy = false) (hz : old.zone = .stack)
+    (hfd : old.status.faceDown = true) (hcopy : old.isCopy = false) (hz : old.zone = .stack)
     (hab : old.abilityEffect = none) (htrig : old.triggeredAbility = none) :
     needsFaceDownRevealOnMove old dest = true ↔ dest ≠ .battlefield ∧ dest ≠ .stack := by
   unfold needsFaceDownRevealOnMove
-  have helig := isFaceDownRevealableObject_stack_spell old hfd htok hcopy hz hab htrig
+  have helig := isFaceDownRevealableObject_stack_spell old hfd hcopy hz hab htrig
   simp [helig, hz]
 
 /-- CR 708.9 sentence 2 (negative): A face-down spell resolving from the stack
@@ -199,35 +211,31 @@ theorem needsFaceDownRevealOnMove_stack_to_battlefield_false (old : GameObject) 
   needsFaceDownRevealOnMove_battlefield_to_battlefield_false old
 
 theorem needsFaceDownRevealOnMove_stack_to_graveyard (old : GameObject) (p : PlayerId)
-    (hfd : old.status.faceDown = true) (htok : old.printed.isToken = false)
-    (hcopy : old.isCopy = false) (hz : old.zone = .stack)
+    (hfd : old.status.faceDown = true) (hcopy : old.isCopy = false) (hz : old.zone = .stack)
     (hab : old.abilityEffect = none) (htrig : old.triggeredAbility = none) :
     needsFaceDownRevealOnMove old (.graveyard p) = true :=
-  (needsFaceDownRevealOnMove_stack_iff old (.graveyard p) hfd htok hcopy hz hab htrig).mpr
+  (needsFaceDownRevealOnMove_stack_iff old (.graveyard p) hfd hcopy hz hab htrig).mpr
     ⟨(by intro h; cases h), (by intro h; cases h)⟩
 
 theorem needsFaceDownRevealOnMove_stack_to_exile (old : GameObject)
-    (hfd : old.status.faceDown = true) (htok : old.printed.isToken = false)
-    (hcopy : old.isCopy = false) (hz : old.zone = .stack)
+    (hfd : old.status.faceDown = true) (hcopy : old.isCopy = false) (hz : old.zone = .stack)
     (hab : old.abilityEffect = none) (htrig : old.triggeredAbility = none) :
     needsFaceDownRevealOnMove old .exile = true :=
-  (needsFaceDownRevealOnMove_stack_iff old .exile hfd htok hcopy hz hab htrig).mpr
+  (needsFaceDownRevealOnMove_stack_iff old .exile hfd hcopy hz hab htrig).mpr
     ⟨(by intro h; cases h), (by intro h; cases h)⟩
 
 theorem needsFaceDownRevealOnMove_stack_to_hand (old : GameObject) (p : PlayerId)
-    (hfd : old.status.faceDown = true) (htok : old.printed.isToken = false)
-    (hcopy : old.isCopy = false) (hz : old.zone = .stack)
+    (hfd : old.status.faceDown = true) (hcopy : old.isCopy = false) (hz : old.zone = .stack)
     (hab : old.abilityEffect = none) (htrig : old.triggeredAbility = none) :
     needsFaceDownRevealOnMove old (.hand p) = true :=
-  (needsFaceDownRevealOnMove_stack_iff old (.hand p) hfd htok hcopy hz hab htrig).mpr
+  (needsFaceDownRevealOnMove_stack_iff old (.hand p) hfd hcopy hz hab htrig).mpr
     ⟨(by intro h; cases h), (by intro h; cases h)⟩
 
 theorem needsFaceDownRevealOnMove_stack_to_library (old : GameObject) (p : PlayerId)
-    (hfd : old.status.faceDown = true) (htok : old.printed.isToken = false)
-    (hcopy : old.isCopy = false) (hz : old.zone = .stack)
+    (hfd : old.status.faceDown = true) (hcopy : old.isCopy = false) (hz : old.zone = .stack)
     (hab : old.abilityEffect = none) (htrig : old.triggeredAbility = none) :
     needsFaceDownRevealOnMove old (.library p) = true :=
-  (needsFaceDownRevealOnMove_stack_iff old (.library p) hfd htok hcopy hz hab htrig).mpr
+  (needsFaceDownRevealOnMove_stack_iff old (.library p) hfd hcopy hz hab htrig).mpr
     ⟨(by intro h; cases h), (by intro h; cases h)⟩
 
 theorem needsFaceDownRevealOnMove_false_of_exile (old : GameObject) (dest : Zone)
@@ -242,19 +250,22 @@ theorem needsFaceDownRevealOnMove_false_of_faceUp (old : GameObject) (dest : Zon
 
 theorem mergedCompNeedsFaceDownRevealOnMove_iff (comp : MergedComponent) (fromZone compDest : Zone) :
     mergedCompNeedsFaceDownRevealOnMove comp fromZone compDest = true ↔
-      fromZone = .battlefield ∧ compDest ≠ .battlefield ∧ comp.faceDown = true ∧ comp.isToken = false := by
+      fromZone = .battlefield ∧ compDest ≠ .battlefield ∧ comp.faceDown = true := by
   unfold mergedCompNeedsFaceDownRevealOnMove
-  simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, beq_iff_eq, and_assoc]
+  simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq, and_assoc]
+
+/-- CR 708.9 / 731.2: A face-down token component of a merged permanent moving
+from the battlefield to any other zone must be revealed. -/
+theorem mergedCompNeedsFaceDownRevealOnMove_token (comp : MergedComponent)
+    (compDest : Zone) (hfd : comp.faceDown = true) (_htok : comp.isToken = true)
+    (hne : compDest ≠ .battlefield) :
+    mergedCompNeedsFaceDownRevealOnMove comp .battlefield compDest = true :=
+  (mergedCompNeedsFaceDownRevealOnMove_iff comp .battlefield compDest).mpr ⟨rfl, hne, hfd⟩
 
 theorem mergedCompNeedsFaceDownRevealOnMove_false_of_faceUp (comp : MergedComponent)
     (fromZone compDest : Zone) (hfu : comp.faceDown = false) :
     mergedCompNeedsFaceDownRevealOnMove comp fromZone compDest = false := by
   simp [mergedCompNeedsFaceDownRevealOnMove, hfu]
-
-theorem mergedCompNeedsFaceDownRevealOnMove_false_of_token (comp : MergedComponent)
-    (fromZone compDest : Zone) (htok : comp.isToken = true) :
-    mergedCompNeedsFaceDownRevealOnMove comp fromZone compDest = false := by
-  simp [mergedCompNeedsFaceDownRevealOnMove, htok]
 
 theorem mergedCompNeedsFaceDownRevealOnMove_false_of_to_battlefield (comp : MergedComponent)
     (fromZone : Zone) :
@@ -588,8 +599,142 @@ theorem collectFaceDownRevealEntries_owner_eq (g : Game) (p : PlayerId) :
       · exact hacc2
     · exact hacc1
 
+private theorem foldl_array_mem_of_step {α β : Type} (xs : Array β)
+    (f : Array α → β → Array α) (init : Array α) (target : α)
+    (hmono : ∀ acc x y, y ∈ acc → y ∈ f acc x)
+    (hex : ∃ x ∈ xs, ∀ acc, target ∈ f acc x) :
+    target ∈ xs.foldl f init := by
+  rw [← Array.foldl_toList]
+  rcases hex with ⟨x0, hx0, hx0step⟩
+  have hx0' : x0 ∈ xs.toList := Array.mem_def.mp hx0
+  have aux : ∀ (l : List β) (acc : Array α),
+      (target ∈ acc ∨ ∃ x ∈ l, ∀ a, target ∈ f a x) →
+      target ∈ l.foldl f acc := by
+    intro l
+    induction l with
+    | nil =>
+      intro acc h
+      rcases h with h | ⟨x, hx, _⟩
+      · exact h
+      · cases hx
+    | cons y ys ih =>
+      intro acc h
+      apply ih (f acc y)
+      rcases h with h | ⟨x, hx, hxstep⟩
+      · exact Or.inl (hmono acc y target h)
+      · rcases List.mem_cons.mp hx with rfl | hys
+        · exact Or.inl (hxstep acc)
+        · exact Or.inr ⟨x, hys, hxstep⟩
+  exact aux xs.toList init (Or.inr ⟨x0, hx0', hx0step⟩)
+
+private theorem foldl_array_mem_mono {α β : Type} (xs : Array β)
+    (f : Array α → β → Array α) (init : Array α) (y : α)
+    (hmono : ∀ acc x z, z ∈ acc → z ∈ f acc x) (hy : y ∈ init) :
+    y ∈ xs.foldl f init := by
+  rw [← Array.foldl_toList]
+  have aux : ∀ (l : List β) (acc : Array α), y ∈ acc → y ∈ l.foldl f acc := by
+    intro l
+    induction l with
+    | nil => intro acc h; exact h
+    | cons x xs' ih => intro acc h; exact ih (f acc x) (hmono acc x y h)
+  exact aux xs.toList init hy
+
+/-- CR 708.9 sentences 3 & 4 (completeness for permanents incl. face-down tokens,
+and face-down spells): Every eligible object in `g.objects` matching `owner?`
+produces an entry in `g.collectFaceDownRevealEntries owner?`. -/
+theorem collectFaceDownRevealEntries_mem_of_eligible (g : Game) (owner? : Option PlayerId)
+    (o : GameObject) (ho : o ∈ g.objects)
+    (helig : isFaceDownRevealableObject o = true)
+    (hown : owner?.all (· == o.owner) = true) :
+    (o.owner, o.id, unmaskedRevealName o) ∈ g.collectFaceDownRevealEntries owner? := by
+  unfold collectFaceDownRevealEntries
+  apply foldl_array_mem_of_step g.objects
+  · intro acc obj y hy
+    have hacc1 : y ∈ (if isFaceDownRevealableObject obj && owner?.all (· == obj.owner) then
+        acc.push (obj.owner, obj.id, unmaskedRevealName obj) else acc) := by
+      split
+      · exact Array.mem_push.mpr (Or.inl hy)
+      · exact hy
+    dsimp only
+    split
+    · apply foldl_array_mem_mono
+      · intro acc2 comp z hz
+        split
+        · exact Array.mem_push.mpr (Or.inl hz)
+        · exact hz
+      · exact hacc1
+    · exact hacc1
+  · refine ⟨o, ho, fun acc => ?_⟩
+    have hcond : (isFaceDownRevealableObject o && owner?.all (· == o.owner)) = true := by
+      simp [helig, hown]
+    have hacc1 : (o.owner, o.id, unmaskedRevealName o) ∈
+        acc.push (o.owner, o.id, unmaskedRevealName o) :=
+      Array.mem_push.mpr (Or.inr rfl)
+    dsimp only
+    simp only [hcond, ↓reduceIte]
+    split
+    · apply foldl_array_mem_mono
+      · intro acc2 comp z hz
+        split
+        · exact Array.mem_push.mpr (Or.inl hz)
+        · exact hz
+      · exact hacc1
+    · exact hacc1
+
+/-- CR 708.9 sentences 3 & 4 (completeness for face-down merged components,
+including token components): Every face-down `MergedComponent` of a battlefield
+object in `g.objects` matching `owner?` produces an entry in
+`g.collectFaceDownRevealEntries owner?`. -/
+theorem collectFaceDownRevealEntries_mem_of_mergedComp (g : Game) (owner? : Option PlayerId)
+    (o : GameObject) (ho : o ∈ g.objects) (hz : o.zone = .battlefield)
+    (comp : MergedComponent) (hcomp : comp ∈ o.mergedUnder)
+    (hfd : comp.faceDown = true) (hown : owner?.all (· == comp.owner) = true) :
+    (comp.owner, o.id,
+      if comp.card.combinedName.isEmpty then
+        (if comp.isToken then "a face-down token" else "a face-down card")
+      else comp.card.combinedName) ∈ g.collectFaceDownRevealEntries owner? := by
+  unfold collectFaceDownRevealEntries
+  apply foldl_array_mem_of_step g.objects
+  · intro acc obj y hy
+    have hacc1 : y ∈ (if isFaceDownRevealableObject obj && owner?.all (· == obj.owner) then
+        acc.push (obj.owner, obj.id, unmaskedRevealName obj) else acc) := by
+      split
+      · exact Array.mem_push.mpr (Or.inl hy)
+      · exact hy
+    dsimp only
+    split
+    · apply foldl_array_mem_mono
+      · intro acc2 c z hz'
+        split
+        · exact Array.mem_push.mpr (Or.inl hz')
+        · exact hz'
+      · exact hacc1
+    · exact hacc1
+  · refine ⟨o, ho, fun acc => ?_⟩
+    have hne : o.mergedUnder.isEmpty = false := by
+      cases hsz : o.mergedUnder.isEmpty with
+      | false => rfl
+      | true =>
+        exfalso
+        have h0 : o.mergedUnder.size = 0 := Array.isEmpty_iff_size_eq_zero.mp hsz
+        rcases Array.mem_iff_getElem.mp hcomp with ⟨idx, hidx, _⟩
+        omega
+    have hbf : (o.zone == .battlefield && !o.mergedUnder.isEmpty) = true := by
+      simp [hz, hne]
+    dsimp only
+    simp only [hbf, ↓reduceIte]
+    apply foldl_array_mem_of_step o.mergedUnder
+    · intro acc2 c z hz'
+      split
+      · exact Array.mem_push.mpr (Or.inl hz')
+      · exact hz'
+    · refine ⟨comp, hcomp, fun acc2 => ?_⟩
+      have hcond2 : (comp.faceDown && owner?.all (· == comp.owner)) = true := by
+        simp [hfd, hown]
+      simp [hcond2]
+
 /-- If no object in `g` is a matching face-down permanent/spell or contains a
-matching face-down non-token merged component, `collectFaceDownRevealEntries`
+matching face-down merged component, `collectFaceDownRevealEntries`
 returns `#[]`. -/
 theorem collectFaceDownRevealEntries_empty_of_all_ineligible (g : Game)
     (owner? : Option PlayerId)
@@ -597,7 +742,7 @@ theorem collectFaceDownRevealEntries_empty_of_all_ineligible (g : Game)
       (isFaceDownRevealableObject o && owner?.all (· == o.owner)) = false)
     (hmerged : ∀ o ∈ g.objects, o.zone = .battlefield →
       ∀ comp ∈ o.mergedUnder,
-        (comp.faceDown && !comp.isToken && owner?.all (· == comp.owner)) = false) :
+        (comp.faceDown && owner?.all (· == comp.owner)) = false) :
     g.collectFaceDownRevealEntries owner? = #[] := by
   unfold collectFaceDownRevealEntries
   apply foldl_array_prop (fun (arr : Array (PlayerId × ObjectId × String)) => arr = #[])

@@ -26,7 +26,9 @@ companion **CR 731.2e–f** merged-component face-down tracking:
    - Manifest (including a manifested Instant *Lightning Bolt*) bounced to hand (*Unsummon*)
    - Cloak tucked to library
    - Face-down Forest (*Yedora, Grave Gardener*) sacrificed / destroyed
-   - Permanent turned face down on the battlefield (`PermanentEvent.turnedFaceDown`) leaving play
+   - Permanent turned face down on the battlefield (`PermanentEvent.turnedFaceDown`) leaving play,
+     including face-down **tokens** (e.g. a turned-face-down Treasure token, Bear token, or a
+     face-down 2/2 token created by a resolving copy of a face-down spell, CR 111.1 / 111.6 / 707.10f)
    - Face-down permanent exiled **face down** (`faceDown? := some true`): revealed as it moves
      while remaining face down in exile
    - Destination-changing replacements (*Rest in Peace* → exile) still reveal;
@@ -48,7 +50,10 @@ companion **CR 731.2e–f** merged-component face-down tracking:
    - Mutating a face-up creature **under** a face-down creature: stays face down (CR 731.2e) and
      on leaving reveals **only** the face-down top card (not the face-up under-component)
    - Copy of a mutating creature spell (token top, CR 707.10f / 731.2d) merged **over** a
-     face-down card: top token is not revealed on leave while the face-down under-card is revealed
+     face-down card: while top is face up, only the face-down under-card is revealed; once turned
+     face down (CR 731.2f), **both** the face-down token top and under-card are revealed
+   - Face-up creature mutated **over** a turned-face-down token (CR 731.2e): on leaving, the
+     face-down **token** under-component is revealed while the face-up top card is not
    - Turning a merged permanent face down (`PermanentEvent.turnedFaceDown`, CR 731.2f): both top
      and under components become face down and both are revealed on leaving play
    - Turning a face-down merged permanent face up (`PermanentEvent.turnedFaceUp`, CR 731.2f): all
@@ -381,6 +386,60 @@ private def fdrExileAndGainSpell : CardDef :=
   ripOk && regenOk && stolenOk && lkiOk && stepOutcomeOk &&
     turnedUpFirstOk && phaseOutOk && wrathOk
 
+#guard
+  -- 1c. Face-down tokens (CR 111.1 / 111.6 / 708.9):
+  --     - Turned-face-down Treasure token moving to graveyard -> reveals "Treasure"
+  --     - Turned-face-down Bear token exiled -> reveals "Bear"
+  --     - Face-down 2/2 token created by resolving a copy of a face-down Morph spell
+  --       (CR 707.10f) destroyed -> reveals "a face-down token"
+  let g0 := fdrEveryColor fdrMain ⟨0⟩ 10
+  let treasureDef := Game.treasureToken
+  let bearDef := Game.bearToken
+  let (gTr, trId) := fdrAddPerm g0 treasureDef ⟨0⟩ ⟨0⟩
+  let gTrFd := gTr.record (GameEvent.turnedFaceDown gTr.turnNumber
+    (gTr.snapshot (gTr.object! trId)) (cause := .gameRule .continuousEffect))
+  let evTr := gTrFd.events.size
+  let (gTrGy, trGyId) := gTrFd.move trId (.graveyard ⟨0⟩) none (verb := some .sacrifice)
+  let treasureLeaveOk :=
+    (gTrFd.object! trId).printed.isToken &&
+    (gTrFd.object! trId).status.faceDown &&
+    hasCr7089RevealFor gTrGy evTr ⟨0⟩ trGyId &&
+    hasCr7089Log gTrGy evTr "Treasure" &&
+    Game.replayEvents gTrGy.events == gTrGy
+  -- Turned-face-down Bear token exiled
+  let (gBr, brId) := fdrAddPerm g0 bearDef ⟨0⟩ ⟨0⟩
+  let gBrFd := gBr.record (GameEvent.turnedFaceDown gBr.turnNumber
+    (gBr.snapshot (gBr.object! brId)) (cause := .gameRule .continuousEffect))
+  let evBr := gBrFd.events.size
+  let (gBrEx, brExId) := gBrFd.move brId .exile none (verb := some .exile)
+  let bearLeaveOk :=
+    hasCr7089RevealFor gBrEx evBr ⟨0⟩ brExId &&
+    hasCr7089Log gBrEx evBr "Bear" &&
+    Game.replayEvents gBrEx.events == gBrEx
+  -- Copy of face-down Morph spell resolving onto battlefield as a face-down 2/2 token
+  -- (CR 707.10f), then destroyed -> reveals as a face-down token under CR 708.9
+  let gCp0 := addToHand (addToHand g0 akromaAngelOfFury ⟨0⟩) choreographedSparks ⟨0⟩
+  let akC := handCardNamed gCp0 ⟨0⟩ "Akroma, Angel of Fury"
+  let spC := handCardNamed gCp0 ⟨0⟩ "Choreographed Sparks"
+  let gCp1 := mustApply (mustApply (mustApply gCp0 ⟨0⟩ (.cast akC.id))
+    ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  let akStackId := gCp1.stack.back!.objectId
+  let gCp2 := mustApply (mustApply (mustApply (mustApply gCp1 ⟨0⟩ (.cast spC.id))
+    ⟨0⟩ (.chooseMode 1)) ⟨0⟩ (.target (.card akStackId))) ⟨0⟩ .pay
+  let gCpRes := fdrPassAll gCp2
+  let fdTok? := gCpRes.battlefield.find? (fun o => o.printed.isToken && o.status.faceDown)
+  let spellCopyTokOk :=
+    match fdTok? with
+    | none => false
+    | some tok =>
+      let evTok := gCpRes.events.size
+      let gTokDead := gCpRes.destroyPermanent tok
+      let tokGyId := gTokDead.followMoved tok.id
+      hasCr7089RevealFor gTokDead evTok ⟨0⟩ tokGyId &&
+      hasCr7089Log gTokDead evTok "a face-down token" &&
+      Game.replayEvents gTokDead.events == gTokDead
+  treasureLeaveOk && bearLeaveOk && spellCopyTokOk
+
 /-! ### 2. Clause 1 & CR 731.2e–f: Merged Permanents (Mutate) with Face-Down Components -/
 
 #guard
@@ -496,7 +555,10 @@ private def fdrExileAndGainSpell : CardDef :=
   let noneRevealedAfterTuOk :=
     (cr7089RevealsSince gFTuKilled evAfterTu).isEmpty
   -- 2d. Token copy of mutating creature spell merged OVER a face-down creature
-  --     (CR 707.10f / 731.2d–e): top token is NOT revealed on leave while under face-down card IS!
+  --     (CR 707.10f / 731.2d–f):
+  --     - While face up on top, only the face-down under-card (Grizzly Bears) is revealed;
+  --     - Once turned face down (CR 731.2f), BOTH the face-down token top (Gemrazer)
+  --       and the face-down under-card (Grizzly Bears) are revealed!
   let (gTok, tokFdId) := fdrAddPerm g0 grizzlyBears ⟨0⟩ ⟨0⟩ (faceDown := true) (manifested := true)
   let gTok := addToHand (addToHand gTok gemrazer ⟨0⟩) choreographedSparks ⟨0⟩
   let gemTok := handCardNamed gTok ⟨0⟩ "Gemrazer"
@@ -518,8 +580,46 @@ private def fdrExileAndGainSpell : CardDef :=
     (gTTokMerged.object! tokFdId).printed.isToken &&
     hasCr7089Log gTTokKilled evTokKill "Grizzly Bears" &&
     !hasCr7089Log gTTokKilled evTokKill "Gemrazer"
+  -- Turn the token-top merged permanent face down (CR 731.2f) -> BOTH token top & under-card reveal!
+  let gTTokFd := gTTokMerged.record (GameEvent.turnedFaceDown gTTokMerged.turnNumber
+    (gTTokMerged.snapshot (gTTokMerged.object! tokFdId)) (cause := .gameRule .continuousEffect))
+  let evTokFdKill := gTTokFd.events.size
+  let gTTokFdKilled := gTTokFd.destroyPermanent (gTTokFd.object! tokFdId)
+  let tokTopFdRevealOk :=
+    hasCr7089RevealFor gTTokFdKilled evTokFdKill ⟨0⟩ (gTTokFdKilled.followMoved tokFdId) &&
+    hasCr7089Log gTTokFdKilled evTokFdKill "Gemrazer" &&
+    hasCr7089Log gTTokFdKilled evTokFdKill "Grizzly Bears" &&
+    Game.replayEvents gTTokFdKilled.events == gTTokFdKilled
+  -- 2e. Face-up Gemrazer mutated OVER a turned-face-down Bear token (CR 731.2e / 708.9):
+  --     on leaving play, the face-down token under-component (Bear) IS revealed while
+  --     the face-up top card (Gemrazer) is NOT!
+  let bearTokDef := Game.bearToken
+  let (gUt, utId) := fdrAddPerm g0 bearTokDef ⟨0⟩ ⟨0⟩
+  let gUt := gUt.record (GameEvent.turnedFaceDown gUt.turnNumber
+    (gUt.snapshot (gUt.object! utId)) (cause := .gameRule .continuousEffect))
+  let gUt := addToHand gUt gemrazer ⟨0⟩
+  let gemUt := handCardNamed gUt ⟨0⟩ "Gemrazer"
+  let gUtCast := mustApply (mustApply (mustApply (mustApply gUt ⟨0⟩ (.cast gemUt.id))
+    ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent utId))) ⟨0⟩ .pay
+  let gUtMerged := fdrPassAll (mustApply (passBoth gUtCast) ⟨0⟩ (.chooseMode 0))
+  let evUtKill := gUtMerged.events.size
+  let gUtKilled := gUtMerged.destroyPermanent (gUtMerged.object! utId)
+  let underTokGyId :=
+    (((gUtKilled.player ⟨0⟩).graveyard.filterMap gUtKilled.findObject?).find?
+      (fun o => o.printed.name == "Bear") |>.map (·.id)).getD ⟨0⟩
+  let tokUnderFdRevealOk :=
+    !(gUtMerged.object! utId).status.faceDown &&
+    (gUtMerged.object! utId).mergedUnder.size == 1 &&
+    (gUtMerged.object! utId).mergedUnder[0]!.isToken &&
+    (gUtMerged.object! utId).mergedUnder[0]!.faceDown &&
+    underTokGyId != ⟨0⟩ &&
+    hasCr7089RevealFor gUtKilled evUtKill ⟨0⟩ underTokGyId &&
+    !hasCr7089RevealFor gUtKilled evUtKill ⟨0⟩ (gUtKilled.followMoved utId) &&
+    hasCr7089Log gUtKilled evUtKill "Bear" &&
+    !hasCr7089Log gUtKilled evUtKill "Gemrazer" &&
+    Game.replayEvents gUtKilled.events == gUtKilled
   mergeUnderOk && killUnderOk && bothFaceDownOk && bothRevealedOk &&
-    allFaceUpOk && noneRevealedAfterTuOk && tokOverOk
+    allFaceUpOk && noneRevealedAfterTuOk && tokOverOk && tokTopFdRevealOk && tokUnderFdRevealOk
 
 /-! ### 3. Clause 2: Face-Down Spells Moving from the Stack -/
 
@@ -640,9 +740,13 @@ private def fdrExileAndGainSpell : CardDef :=
   let (g0, p1FdOut) := fdrAddPerm g0 arnoDorian ⟨1⟩ ⟨1⟩ (faceDown := true) (phasedOut := true)
   let (g0, p1OwnedP2Ctrl) := fdrAddPerm g0 fdrGreenDiesCard ⟨1⟩ ⟨2⟩ (faceDown := true) (manifested := true)
   let (g0, p1MergedId) := fdrAddPerm g0 serraAngel ⟨1⟩ ⟨1⟩
-  let g0 := g0.changeObject p1MergedId (.mergedUnder #[{
-    card := llanowarElves, owner := ⟨1⟩, isToken := false, isCommander := false, faceDown := true
-  }])
+  let g0 := g0.changeObject p1MergedId (.mergedUnder #[
+    { card := llanowarElves, owner := ⟨1⟩, isToken := false, isCommander := false, faceDown := true },
+    { card := Game.bearToken, owner := ⟨1⟩, isToken := true, isCommander := false, faceDown := true }
+  ])
+  let (g0, p1TokId) := fdrAddPerm g0 Game.treasureToken ⟨1⟩ ⟨1⟩
+  let g0 := g0.record (GameEvent.turnedFaceDown g0.turnNumber
+    (g0.snapshot (g0.object! p1TokId)) (cause := .gameRule .continuousEffect))
   let (g0, p1FdSpellObj) := g0.allocObject lightningBolt ⟨1⟩ .stack (some ⟨1⟩)
     (status := { faceDown := true })
   let p1FdSpell := p1FdSpellObj.id
@@ -656,11 +760,14 @@ private def fdrExileAndGainSpell : CardDef :=
     hasCr7089RevealFor gAfterP1 evBeforeP1 ⟨1⟩ p1FdOut &&
     hasCr7089RevealFor gAfterP1 evBeforeP1 ⟨1⟩ p1OwnedP2Ctrl &&
     hasCr7089RevealFor gAfterP1 evBeforeP1 ⟨1⟩ p1MergedId &&
+    hasCr7089RevealFor gAfterP1 evBeforeP1 ⟨1⟩ p1TokId &&
     hasCr7089RevealFor gAfterP1 evBeforeP1 ⟨1⟩ p1FdSpell &&
     hasCr7089Log gAfterP1 evBeforeP1 "Akroma, Angel of Fury" &&
     hasCr7089Log gAfterP1 evBeforeP1 "Arno Dorian" &&
     hasCr7089Log gAfterP1 evBeforeP1 "Verdant Secret" &&
     hasCr7089Log gAfterP1 evBeforeP1 "Llanowar Elves" &&
+    hasCr7089Log gAfterP1 evBeforeP1 "Bear" &&
+    hasCr7089Log gAfterP1 evBeforeP1 "Treasure" &&
     !hasCr7089Log gAfterP1 evBeforeP1 "Serra Angel" &&
     hasCr7089Log gAfterP1 evBeforeP1 "Lightning Bolt" &&
     !hasCr7089RevealFor gAfterP1 evBeforeP1 ⟨0⟩ p0Fd &&
@@ -823,6 +930,31 @@ private def fdrExileAndGainSpell : CardDef :=
     hasCr7089RevealFor g2hDone ev2h ⟨3⟩ fdB1 &&
     (cr7089RevealsSince g2hDone ev2h).size == 4 &&
     Game.replayEvents g2hDone.events == g2hDone
-  altWinOk && labManiacOk && drawOk && twoHgOk
+  -- 5e. 2-player concede whose ONLY face-down permanent is a turned-face-down
+  --     Treasure token (CR 111.1 / 111.6 / 708.9 sentences 3 & 4):
+  --     both winner-owned and conceding-player-owned face-down Treasure tokens reveal!
+  let treasureTok := Game.treasureToken
+  let (gTr0, trWinId) := fdrAddPerm fdrMain treasureTok ⟨0⟩ ⟨0⟩
+  let gTr0 := gTr0.record (GameEvent.turnedFaceDown gTr0.turnNumber
+    (gTr0.snapshot (gTr0.object! trWinId)) (cause := .gameRule .continuousEffect))
+  let evTrWin := gTr0.events.size
+  let gTrWinDone := mustApply gTr0 ⟨1⟩ .concede
+  let (gTr1, trLoseId) := fdrAddPerm fdrMain treasureTok ⟨1⟩ ⟨1⟩
+  let gTr1 := gTr1.record (GameEvent.turnedFaceDown gTr1.turnNumber
+    (gTr1.snapshot (gTr1.object! trLoseId)) (cause := .gameRule .continuousEffect))
+  let evTrLose := gTr1.events.size
+  let gTrLoseDone := mustApply gTr1 ⟨1⟩ .concede
+  let tokenConcedeOk :=
+    gTrWinDone.over &&
+    hasCr7089RevealFor gTrWinDone evTrWin ⟨0⟩ trWinId &&
+    hasCr7089Log gTrWinDone evTrWin "Treasure" &&
+    (cr7089RevealsSince gTrWinDone evTrWin).size == 1 &&
+    Game.replayEvents gTrWinDone.events == gTrWinDone &&
+    gTrLoseDone.over &&
+    hasCr7089RevealFor gTrLoseDone evTrLose ⟨1⟩ trLoseId &&
+    hasCr7089Log gTrLoseDone evTrLose "Treasure" &&
+    (cr7089RevealsSince gTrLoseDone evTrLose).size == 1 &&
+    Game.replayEvents gTrLoseDone.events == gTrLoseDone
+  altWinOk && labManiacOk && drawOk && twoHgOk && tokenConcedeOk
 
 end Mtg.Engine.Tests.FaceDownReveal
