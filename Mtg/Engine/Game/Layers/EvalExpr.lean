@@ -922,7 +922,7 @@ end EvalExpr
 
 namespace Game
 
-private def staticEvalEnv (src : GameObject) (srcCtrl : PlayerId)
+def staticEvalEnv (src : GameObject) (srcCtrl : PlayerId)
     (triggerSubject? : Option GameObject := none) (eventIdx? : Option Nat := none) : EvalEnv :=
   { controller := srcCtrl
     sourceId := if src.id == noSourceSentinelId then none else some src.id

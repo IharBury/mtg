@@ -501,11 +501,12 @@ def castRestrictionError? (g : Game) (p : PlayerId) (cardId : ObjectId) (face : 
     | some n => some s!"{face.name} can be cast only with {n} or more other cards in your graveyard"
     | none => some s!"{face.name} can't be cast right now"
 
-/-- Creatures controlled by `p` that can currently have -1 / -1 counters put on them (CR 701.68b). -/
-def blightCandidates (g : Game) (p : PlayerId) (excludeId? : Option ObjectId := none) : Array ObjectId :=
+/-- Creatures controlled by `p` that can currently have `amount` -1 / -1 counters put on them (CR 701.68b / 122.4). -/
+def blightCandidates (g : Game) (p : PlayerId) (excludeId? : Option ObjectId := none)
+    (amount : Nat := 1) : Array ObjectId :=
   ((g.permanentsOf p).filter fun perm =>
     excludeId?.all (perm.id != ·) &&
-      g.isCreature perm && !g.cantHaveCountersPutOn perm .minusOneMinusOne).map (·.id)
+      g.isCreature perm && !g.cantPutCountersOn perm .minusOneMinusOne amount).map (·.id)
 
 /-- Count distinct battlefield permanents controlled by `p` and discardable hand cards of `p`
 (excluding `excludeId?`) that have subtype `quality` (CR 701.4b). -/
@@ -585,7 +586,7 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
         | some amtExpr =>
           let env : EvalEnv := { controller := p, sourceId := some checkId }
           let n := (EvalExpr.evalValue g env amtExpr).toNat
-          if n > 0 && (g.blightCandidates p (some checkId)).isEmpty then
+          if n > 0 && (g.blightCandidates p (some checkId) n).isEmpty then
             some s!"{displayName} requires blighting {n} (no creature can receive -1/-1 counters)"
           else none
         | none => none
@@ -1369,7 +1370,7 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
           g.beholdCandidateCount p quality (some o.id) ≥ cnt
         | .blight amtExpr =>
           let n := (EvalExpr.evalValue g env amtExpr).toNat
-          n == 0 || !(g.blightCandidates p (some o.id)).isEmpty
+          n == 0 || !(g.blightCandidates p (some o.id) n).isEmpty
         | .sacrifice _ (.filter pred) =>
           (g.permanentsOf p).any (fun perm =>
             perm.id != o.id && !g.cantSacrificeObject p perm &&

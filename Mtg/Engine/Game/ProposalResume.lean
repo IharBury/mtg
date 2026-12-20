@@ -1233,7 +1233,7 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           g.reverseProposedSpell?With drain (resumeContinuation := true)
       else if prop.needsBlight > 0 then
         let amt := prop.needsBlight
-        let cands := g.blightCandidates prop.caster (some prop.spellId)
+        let cands := g.blightCandidates prop.caster (some prop.spellId) amt
         if cands.isEmpty then
           g.reverseProposedSpell?With drain (resumeContinuation := true)
         else if h1 : cands.size = 1 then
@@ -2067,7 +2067,7 @@ private def ProposalStage.rank : ProposalStage → Nat
        | some amtExpr =>
          let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
          let n := (EvalExpr.evalValue g env amtExpr).toNat
-         n > 0 && !(g.blightCandidates p (some prop.spellId)).isEmpty
+         n > 0 && !(g.blightCandidates p (some prop.spellId) n).isEmpty
        | none => false) then
     let n :=
       (face.additionalCosts.findSome? fun ac =>

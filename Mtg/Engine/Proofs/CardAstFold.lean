@@ -597,7 +597,7 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | mayChooseNotToUntap s | cantBecomeUntapped s
   | crewStationPowerMultiplier s _ | saddleCrewPowerBonus s _ | saddleCrewByToughness s | cantBeBeamedUp s | cantBeRegenerated s
   | damageNotRemovedDuringCleanup s | cantTransform s
-  | cantBeTurnedFaceUp s | cantBecomeSuspected s =>
+  | cantBeTurnedFaceUp s | cantBecomeSuspected s | maxCounters s _ _ =>
     exact foldStaticSubject_rel h acc s
   | cantActivateAbilitiesOf s _ w =>
     exact step_if h.expr.trans (foldStaticSubject_rel h acc s) (ExprFold.foldPlayerFilter_rel h.expr _ w)

@@ -1898,6 +1898,12 @@ def activationTagWord : ActivationMechanicTag → String
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
     fin s!"{scS} can't have {kS}counters put on them"
+  | .maxCounters s k lim =>
+    let (subj, pl) := subjPhrase s
+    let numS := if lim == 1 then "one" else englishNumber lim
+    let cntWord := if lim == 1 then "counter" else "counters"
+    let pron := if pl then "them" else "it"
+    fin s!"{subj} can't have more than {numS} {k.oracleName} {cntWord} on {pron}"
   | .cantRemoveCounters sc k? =>
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""

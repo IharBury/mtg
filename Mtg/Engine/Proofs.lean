@@ -65,6 +65,7 @@ import Mtg.Engine.Proofs.RulesBushido
 import Mtg.Engine.Proofs.RulesBuyback
 import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesConvert
+import Mtg.Engine.Proofs.RulesCounterLimit
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
 import Mtg.Engine.Proofs.RulesDefender
@@ -103,6 +104,8 @@ import Mtg.Engine.Proofs.RulesHasteCombat
 import Mtg.Engine.Proofs.RulesHaste
 import Mtg.Engine.Proofs.RulesHexproofLayer6
 import Mtg.Engine.Proofs.RulesHexproof
+import Mtg.Engine.Proofs.RulesHistoricCore
+import Mtg.Engine.Proofs.RulesHistoric
 import Mtg.Engine.Proofs.RulesHorsemanship
 import Mtg.Engine.Proofs.RulesIncrementLayer6
 import Mtg.Engine.Proofs.RulesIncrement

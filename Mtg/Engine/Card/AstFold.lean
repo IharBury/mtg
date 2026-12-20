@@ -557,6 +557,7 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
   | .cantEnterFromZones p _ => f.expr.foldObjectPred acc p
   | .maxUntapsDuringUntapStep w _ => f.expr.foldPlayerFilter acc w
   | .cantBeTurnedFaceUp s | .cantBecomeSuspected s => f.foldStaticSubject acc s
+  | .maxCounters s _ _ => f.foldStaticSubject acc s
   | .ignoreHexproofAndWard sc => f.expr.foldObjectFilter acc sc
 
 def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec → α

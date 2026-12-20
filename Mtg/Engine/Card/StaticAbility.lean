@@ -633,6 +633,19 @@ def anyReplacement (ab : StaticAbility) (p : Option Condition → StaticReplacem
   | .replacement cond? spec => spec.flatten.any (p cond?)
   | _ => false
 
+/-- Fold over every `RuleModification` inside `ab`, passing the enclosing
+`Option ObjectFilter` scope (`none` for `.ruleModifying`, `some sc` for `.continuous`). -/
+def foldRulesWithScope {α : Type} (ab : StaticAbility) (init : α)
+    (f : α → Option Condition → Option ObjectFilter → RuleModification → α) : α :=
+  match ab with
+  | .ruleModifying cond? rule => rule.flatten.foldl (fun acc r => f acc cond? none r) init
+  | .continuous cond? sc mod =>
+    mod.flatten.foldl (fun acc m =>
+      match m with
+      | .applyRule r => r.flatten.foldl (fun a x => f a cond? (some sc) x) acc
+      | _ => acc) init
+  | _ => init
+
 /-- True when `ab` contains a `RuleModification` matching `p`, passing the enclosing
 `Option ObjectFilter` scope (`none` for `.ruleModifying`, `some sc` for `.continuous`). -/
 def anyRuleWithScope (ab : StaticAbility)

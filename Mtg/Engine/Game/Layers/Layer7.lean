@@ -1021,6 +1021,93 @@ def hasAnyBlockTaxFor (g : Game) (p : PlayerId) : Bool :=
         g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy o m.id)) &&
       g.blockTaxForCreature o > 0
 
+/-- True when a static `StaticSubject` on `src` (controlled by `srcCtrl`), with optional
+enclosing `.continuous` scope `outerScope?`, applies to `target`.
+For `.ruleModifying` (`outerScope? = none`), `.self` matches `src` itself;
+for `.continuous _ sc (.applyRule _)` (`outerScope? = some sc`), `.self` matches
+objects in `sc` rather than `src` (CR 604.2 / 611.3). -/
+def ruleScopeMatches (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (target : GameObject) (outerScope? : Option ObjectFilter) (rs : StaticSubject) : Bool :=
+  match rs with
+  | .self =>
+    match outerScope? with
+    | none => target.id == src.id
+    | some sc => g.matchesStaticScopeFull src srcCtrl target sc
+  | .matching sc => g.matchesStaticScopeFull src srcCtrl target sc
+
+/-- Insert `(k, lim)` into a deduplicated `(CounterKind × Nat)` array, combining duplicate
+kinds with `min` (CR 101.2 / 122.4 / 704.5r). -/
+def mergeCounterLimit (acc : Array (CounterKind × Nat)) (k : CounterKind) (lim : Nat) :
+    Array (CounterKind × Nat) :=
+  match h : acc.findIdx? (·.1 == k) with
+  | some i =>
+    have hi : i < acc.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+    acc.set i (k, min (acc[i]'hi).2 lim) hi
+  | none => acc.push (k, lim)
+
+/-- Fold active `StaticGameRule.maxCounters` rules from a single source `src` onto `acc`
+for `(target, kind)` (CR 122.4 / 704.5r). -/
+def maxCountersLimitFromSource (g : Game) (src : GameObject) (target : GameObject)
+    (kind : CounterKind) (acc : Option Nat) : Option Nat :=
+  let srcCtrl := (g.controllerOf src).getD src.owner
+  (g.staticAbilities src).foldl (fun a ab =>
+    ab.foldRulesWithScope a fun cur cond? outerScope? r =>
+      match r with
+      | .game (.maxCounters rs k lim) =>
+        if k == kind &&
+            cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            g.ruleScopeMatches src srcCtrl target outerScope? rs then
+          match cur with
+          | none => some lim
+          | some prev => some (min prev lim)
+        else cur
+      | _ => cur) acc
+
+/-- Fold all active `StaticGameRule.maxCounters` rules from a single source `src` onto
+`acc` for `target` (CR 122.4 / 704.5r). -/
+def maxCountersLimitsFromSource (g : Game) (src : GameObject) (target : GameObject)
+    (acc : Array (CounterKind × Nat)) : Array (CounterKind × Nat) :=
+  let srcCtrl := (g.controllerOf src).getD src.owner
+  (g.staticAbilities src).foldl (fun a ab =>
+    ab.foldRulesWithScope a fun cur cond? outerScope? r =>
+      match r with
+      | .game (.maxCounters rs k lim) =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            g.ruleScopeMatches src srcCtrl target outerScope? rs then
+          mergeCounterLimit cur k lim
+        else cur
+      | _ => cur) acc
+
+/-- Minimum active counter limit for `(target, kind)` from phased-in battlefield permanents,
+optional CR 614.12 entering permanent `entering`, and active command-zone objects (CR 114.4 / 122.4 / 704.5r).
+Returns `none` when `target` is not a phased-in permanent on the battlefield or no limit applies. -/
+def maxCountersLimit (g : Game) (target : GameObject) (kind : CounterKind)
+    (entering : Option GameObject := none) : Option Nat :=
+  if !target.isOnBattlefield then none
+  else
+    let limBf := g.battlefieldAndEmblems.foldl
+      (fun acc src => g.maxCountersLimitFromSource src target kind acc) none
+    match entering with
+    | some ent =>
+      if ent.isOnBattlefield && !g.battlefield.any (·.id == ent.id) then
+        g.maxCountersLimitFromSource ent target kind limBf
+      else limBf
+    | none => limBf
+
+/-- All active `(CounterKind, minLimit)` counter limits on phased-in battlefield permanent
+`target` (CR 122.4 / 704.5r). -/
+def maxCountersLimitsOf (g : Game) (target : GameObject) : Array (CounterKind × Nat) :=
+  if !target.isOnBattlefield then #[]
+  else
+    g.battlefieldAndEmblems.foldl
+      (fun acc src => g.maxCountersLimitsFromSource src target acc) #[]
+
+/-- Remaining capacity for putting `kind` counters on `target` under CR 122.4 / 101.2,
+or `none` when no counter limit applies. -/
+def maxCountersHeadroom (g : Game) (target : GameObject) (kind : CounterKind)
+    (entering : Option GameObject := none) : Option Nat :=
+  (g.maxCountersLimit target kind entering).map (fun lim => lim - target.status.counterCount kind)
+
 /-- True when a static `StaticGameRule.cantHaveCountersPutOn` forbids putting `kind`
 counters on `target` (CR 101.2 / 122.1, e.g. Solemnity, Blightbeetle). -/
 def cantHaveCountersPutOn (g : Game) (target : GameObject) (kind : CounterKind) : Bool :=
@@ -1035,6 +1122,16 @@ def cantHaveCountersPutOn (g : Game) (target : GameObject) (kind : CounterKind) 
           | _ => false
   g.battlefield.any checkSrc || (g.zoneObjects .command).any checkSrc
 
+/-- True when `target` cannot have `n` counters of `kind` put on it under CR 101.2 / 118.3 / 122.4,
+either due to `cantHaveCountersPutOn` or because adding `n` would exceed `maxCountersLimit`. -/
+def cantPutCountersOn (g : Game) (target : GameObject) (kind : CounterKind)
+    (n : Nat := 1) (entering : Option GameObject := none) : Bool :=
+  n > 0 &&
+    (g.cantHaveCountersPutOn target kind ||
+      match g.maxCountersLimit target kind entering with
+      | some lim => target.status.counterCount kind + n > lim
+      | none => false)
+
 /-- CR 616.1 replacement loop for putting `n` counters of `kind` on `target`
 (CR 122.6 / 614.1a / 614.12), returning `(count, applied, cause, choice?, remainingOrder)`. -/
 def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKind) (n : Nat)
@@ -1046,7 +1143,9 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
     (preBattlefield : Option (Array GameObject) := none)
     (originStackId? : Option ObjectId := none) :
     Nat × Array ReplacementId × Option EventCause × Option (PlayerId × Array ReplacementId) × Array ReplacementId :=
-  if n == 0 || g.cantHaveCountersPutOn target kind then (0, applied, cause, none, order)
+  let headroom? := g.maxCountersHeadroom target kind entering
+  if n == 0 || g.cantHaveCountersPutOn target kind || headroom? == some 0 then
+    (0, applied, cause, none, order)
   else
     let tCtrl := g.controllerOf target
     let who :=
@@ -1183,7 +1282,13 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
           let nextVal : Int := Int.ofNat curN * Int.ofNat mult + add
           ((if nextVal > 0 then nextVal.toNat else 0), g.wrapReplacedCause chosen.id curCause who))
         (applied := applied) (order := order) (maxSteps := 32)
-    (res.state.1, res.applied, res.state.2, res.choice?, res.remainingOrder)
+    let finalN :=
+      if res.choice?.isSome then res.state.1
+      else
+        match headroom? with
+        | some room => min res.state.1 room
+        | none => res.state.1
+    (finalN, res.applied, res.state.2, res.choice?, res.remainingOrder)
 
 /-- Apply battlefield static and active replacement effects that modify counters put on
 a player (`includePlayers := true`, e.g. *Innkeeper's Talent* Level 3, CR 122.6 / 614.1a). -/
@@ -1243,20 +1348,6 @@ def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : Count
           | _ => pure ()
       | _ => pure ()
     return cur
-
-/-- True when a static `StaticSubject` on `src` (controlled by `srcCtrl`), with optional
-enclosing `.continuous` scope `outerScope?`, applies to `target`.
-For `.ruleModifying` (`outerScope? = none`), `.self` matches `src` itself;
-for `.continuous _ sc (.applyRule _)` (`outerScope? = some sc`), `.self` matches
-objects in `sc` rather than `src` (CR 604.2 / 611.3). -/
-def ruleScopeMatches (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (target : GameObject) (outerScope? : Option ObjectFilter) (rs : StaticSubject) : Bool :=
-  match rs with
-  | .self =>
-    match outerScope? with
-    | none => target.id == src.id
-    | some sc => g.matchesStaticScopeFull src srcCtrl target sc
-  | .matching sc => g.matchesStaticScopeFull src srcCtrl target sc
 
 /-- True when any battlefield permanent `src` has an active static ability containing
 a `RuleModification` satisfying `p src srcCtrl outerScope? r`. -/
@@ -1328,6 +1419,18 @@ def cantRemoveCounterFrom (g : Game) (target : GameObject) (kind : CounterKind) 
           g.ruleScopeMatches src srcCtrl target outerScope? (.matching sc)
       | _ => false
 
+/-- Excess `(CounterKind, excessCount)` removals required on `o` by the CR 122.4 / 704.5r
+counter-limit state-based action, excluding counter kinds blocked by CR 101.2
+`cantRemoveCounterFrom`. -/
+def counterLimitRemovalsOf (g : Game) (o : GameObject) : Array (CounterKind × Nat) :=
+  if !o.isOnBattlefield || !o.status.hasCounters then #[]
+  else
+    (g.maxCountersLimitsOf o).filterMap fun (k, lim) =>
+      let cur := o.status.counterCount k
+      if cur > lim && !g.cantRemoveCounterFrom o k then
+        some (k, cur - lim)
+      else none
+
 /-- Whether `o` is a suspended card in exile (CR 702.62b): a face-up card in the exile
 zone that has suspend (printed or granted in Layer 6) and at least one time counter on it. -/
 def isSuspendedCard (g : Game) (o : GameObject) : Bool :=
@@ -1344,9 +1447,9 @@ def isTimeTravelEligible (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     (o.owner == p && g.isSuspendedCard o)
 
 /-- Whether `p` may choose to put a time counter on `o` while time traveling
-(CR 701.56a / 101.2 / 608.2d). -/
+(CR 701.56a / 101.2 / 122.4 / 608.2d). -/
 def canTimeTravelAdd (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  g.isTimeTravelEligible p o && !g.cantHaveCountersPutOn o .time
+  g.isTimeTravelEligible p o && !g.cantPutCountersOn o .time 1
 
 /-- Whether `p` may choose to remove a time counter from `o` while time traveling
 (CR 701.56a / 101.2 / 608.2d). -/

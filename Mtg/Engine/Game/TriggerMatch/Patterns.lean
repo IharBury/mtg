@@ -208,7 +208,7 @@ structure BatchEventMask where
   hasMutate : Bool := false
   hasDieRoll : Bool := false
 
-@[noinline] private def BatchEventMask.addZoneChange (m : BatchEventMask) :
+@[noinline] def BatchEventMask.addZoneChange (m : BatchEventMask) :
     ZoneEvent → BatchEventMask
   | .created obj _ =>
     if obj.zone == .battlefield && !obj.phasedOut then
@@ -239,7 +239,7 @@ structure BatchEventMask where
       { m with hasZoneLeave := true, hasZoneMove := true }
     else m
 
-@[noinline] private def BatchEventMask.addPermanentChange (m : BatchEventMask) :
+@[noinline] def BatchEventMask.addPermanentChange (m : BatchEventMask) :
     PermanentEvent → BatchEventMask
   | .tapped _ _ => { m with hasTap := true }
   | .untapped _ => { m with hasUntap := true }
@@ -261,7 +261,7 @@ structure BatchEventMask where
   | .mutated .. => { m with hasMutate := true }
   | _ => m
 
-@[noinline] private def BatchEventMask.addRuleChange (m : BatchEventMask) :
+@[noinline] def BatchEventMask.addRuleChange (m : BatchEventMask) :
     RulesEvent → BatchEventMask
   | .zone z => m.addZoneChange z
   | .permanent p => m.addPermanentChange p

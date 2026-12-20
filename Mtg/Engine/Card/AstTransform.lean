@@ -665,6 +665,7 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .planeswalkersSurviveZeroLoyalty sc =>
     .planeswalkersSurviveZeroLoyalty (tr.expr.mapObjectFilter sc)
   | .cantHaveCountersPutOn sc k? => .cantHaveCountersPutOn (tr.expr.mapObjectFilter sc) k?
+  | .maxCounters s k lim => .maxCounters (tr.mapStaticSubject s) k lim
   | .cantRemoveCounters sc k? => .cantRemoveCounters (tr.expr.mapObjectFilter sc) k?
   | .legendRuleDisabled w sc? =>
     .legendRuleDisabled (tr.expr.mapPlayerFilter w) (sc?.map tr.expr.mapObjectPred)

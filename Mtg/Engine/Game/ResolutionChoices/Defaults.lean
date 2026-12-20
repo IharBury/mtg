@@ -366,7 +366,7 @@ namespace Game
         | none => .decline
         | some dst =>
           let validIdx? := kinds.findIdx? fun k =>
-            o.status.counterCount k > 0 && !g.cantHaveCountersPutOn dst k
+            o.status.counterCount k > 0 && !g.cantPutCountersOn dst k 1
           match validIdx? with
           | some idx => .chooseMode idx
           | none => .decline

@@ -112,7 +112,9 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
     Game × (Bool × Bool) := Id.run do
   let mut g := g
   let mut changed := changedIn
-  let isCounterStage := match stage with | .counterAnnihilation _ => true | _ => false
+  let isAnnihilStage := match stage with | .counterAnnihilation _ => true | _ => false
+  let isCounterLimitStage := match stage with | .counterLimit _ => true | _ => false
+  let isCounterStage := isAnnihilStage || isCounterLimitStage
   if let .counterAnnihilation startIdx := stage then
     -- CR 704.5q: +1/+1 and -1/-1 counters on one permanent are removed in pairs.
     for i in [startIdx:preBf.size] do
@@ -134,6 +136,34 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               changed := true
               if g.sbaPaused then
                 return (g.chainWork (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
+                  pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                  illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
+        | none => pure ()
+  if isCounterStage then
+    -- CR 122.4 / 704.5r: If a permanent with an ability that says it can't have more than N
+    -- counters of a certain kind on it has more than N counters of that kind on it, all but N
+    -- of those counters are removed from it.
+    let limitStart := match stage with | .counterLimit startIdx => startIdx | _ => 0
+    for i in [limitStart:preBf.size] do
+      if let some o := preBf[i]? then
+        match g.findObject? o.id with
+        | some curBefore =>
+          if curBefore.isOnBattlefield then
+            let removals := g.counterLimitRemovalsOf curBefore
+            if !removals.isEmpty then
+              let oName0 := g.name curBefore
+              let cause := EventCause.stateBased .counterLimit
+              g := g.recordRemoveCountersMulti o.id removals
+                (noActor := true) (cause := some cause)
+              let oName :=
+                match g.findObject? o.id with
+                | some cur => if cur.isOnBattlefield then g.name cur else oName0
+                | none => oName0
+              for (k, excess) in removals do
+                g := g.logMsg s!"{excess} {k.oracleName} counter(s) removed from {oName} (CR 704.5r)"
+              changed := true
+              if g.sbaPaused then
+                return (g.chainWork (.finishSbaSweep moves preBf (.counterLimit (i + 1))
                   pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
                   illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
         | none => pure ()

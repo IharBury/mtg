@@ -526,6 +526,8 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
       let some curSrc := liveSource g | return .failed g missingErr
       if g.loyaltyActivatedThisTurn curSrc.id then
         return .failed g s!"{g.name curSrc}'s loyalty ability was already activated this turn (CR 606.3)"
+      if k > 0 && g.cantPutCountersOn curSrc .loyalty k.natAbs then
+        return .failed g s!"loyalty counters can't be put on {g.name curSrc} (CR 118.3 / 606.4)"
       if k < 0 && (curSrc.status.loyaltyCounters : Int) < -k then
         return .failed g s!"{g.name curSrc} doesn't have {-k} loyalty counters to remove (CR 606.4)"
       g := g.payLoyaltyDelta p curSrc k (forObject := forObject)
@@ -572,7 +574,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     if !alreadyPaid .putCounters ctrKind then
       if g.over || !g.stillInGame p then return .failed g missingErr
       let some curSrc := liveSource g | return .failed g missingErr
-      if g.cantHaveCountersPutOn curSrc ctrKind then
+      if g.cantPutCountersOn curSrc ctrKind 1 then
         return .failed g s!"Counters can't be put on {g.name curSrc}"
       g := g.putCountersDeferredLog sourceId ctrKind 1 (some p) (.playerPutsOn p)
         (cause := some (.costPayment .putCounters p forObject))

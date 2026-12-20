@@ -560,6 +560,7 @@ private structure SubtypeBuildInv (seen : Std.HashSet String) (out : Array Subty
   names_nodup : ∀ i j (hi : i < out.size) (hj : j < out.size), out[i].name = out[j].name → i = j
   id_eq : ∀ i (hi : i < out.size), out[i].subtype.id.toNat = i
   plural_eq : ∀ e ∈ out, e.plural = heuristicPlural e.name
+  kind_mem : ∀ e ∈ out, ∃ names, (e.kind, names) ∈ subtypeGroups ∧ e.name ∈ names
 
 private theorem pushSubtypeGroup_size_le (kind : SubtypeCategory) (names : List String)
     (seen : Std.HashSet String) (out : Array SubtypeEntry) :
@@ -582,7 +583,8 @@ private theorem pushSubtypeGroup_size_le (kind : SubtypeCategory) (names : List 
 private theorem pushSubtypeGroup_inv (kind : SubtypeCategory) (names : List String)
     (seen : Std.HashSet String) (out : Array SubtypeEntry)
     (hinv : SubtypeBuildInv seen out)
-    (hbound : out.size + names.length < UInt16.size) :
+    (hbound : out.size + names.length < UInt16.size)
+    (hgrp : ∃ allNames, (kind, allNames) ∈ subtypeGroups ∧ ∀ x ∈ names, x ∈ allNames) :
     SubtypeBuildInv (pushSubtypeGroup kind names seen out).1
       (pushSubtypeGroup kind names seen out).2 ∧
     (∀ s, (∃ e ∈ (pushSubtypeGroup kind names seen out).2, e.name = s) ↔
@@ -592,9 +594,12 @@ private theorem pushSubtypeGroup_inv (kind : SubtypeCategory) (names : List Stri
     exact ⟨hinv, by simp [pushSubtypeGroup]⟩
   | cons name rest ih =>
     simp only [pushSubtypeGroup, List.length_cons] at hbound ⊢
+    have hgrpRest : ∃ allNames, (kind, allNames) ∈ subtypeGroups ∧ ∀ x ∈ rest, x ∈ allNames := by
+      rcases hgrp with ⟨allNames, hmem, hsub⟩
+      exact ⟨allNames, hmem, fun x hx => hsub x (List.mem_cons_of_mem name hx)⟩
     by_cases hc : seen.contains name = true
     · simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      have ⟨hinv', hmem'⟩ := ih seen out hinv (by omega)
+      have ⟨hinv', hmem'⟩ := ih seen out hinv (by omega) hgrpRest
       refine ⟨hinv', fun s => ?_⟩
       rw [hmem']
       constructor
@@ -616,7 +621,7 @@ private theorem pushSubtypeGroup_inv (kind : SubtypeCategory) (names : List Stri
         intro hex
         exact hc ((hinv.seen_iff name).mpr hex)
       have hinv1 : SubtypeBuildInv seen1 out1 := by
-        refine ⟨?_, ?_, ?_, ?_⟩
+        refine ⟨?_, ?_, ?_, ?_, ?_⟩
         · intro s
           simp only [seen1, out1, Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
           rw [hinv.seen_iff s]
@@ -656,10 +661,15 @@ private theorem pushSubtypeGroup_inv (kind : SubtypeCategory) (names : List Stri
           rcases Array.mem_push.mp he with he | rfl
           · exact hinv.plural_eq e he
           · rfl
+        · intro e he
+          rcases Array.mem_push.mp he with he | rfl
+          · exact hinv.kind_mem e he
+          · rcases hgrp with ⟨allNames, hmem, hsub⟩
+            exact ⟨allNames, hmem, hsub name List.mem_cons_self⟩
       have hbound1 : out1.size + rest.length < UInt16.size := by
         simp only [out1, Array.size_push]
         omega
-      have ⟨hinv', hmem'⟩ := ih seen1 out1 hinv1 hbound1
+      have ⟨hinv', hmem'⟩ := ih seen1 out1 hinv1 hbound1 hgrpRest
       refine ⟨hinv', fun s => ?_⟩
       rw [hmem']
       constructor
@@ -690,7 +700,8 @@ private theorem foldSubtypeGroups_size_le (groups : List (SubtypeCategory × Lis
 private theorem foldSubtypeGroups_inv (groups : List (SubtypeCategory × List String))
     (seen : Std.HashSet String) (out : Array SubtypeEntry)
     (hinv : SubtypeBuildInv seen out)
-    (hbound : out.size + (groups.map (fun g => g.2.length)).sum < UInt16.size) :
+    (hbound : out.size + (groups.map (fun g => g.2.length)).sum < UInt16.size)
+    (hgrps : ∀ g ∈ groups, g ∈ subtypeGroups) :
     SubtypeBuildInv (foldSubtypeGroups groups seen out).1 (foldSubtypeGroups groups seen out).2 ∧
     (∀ s, (∃ e ∈ (foldSubtypeGroups groups seen out).2, e.name = s) ↔
       (∃ e ∈ out, e.name = s) ∨ ∃ g ∈ groups, s ∈ g.2) := by
@@ -701,8 +712,9 @@ private theorem foldSubtypeGroups_inv (groups : List (SubtypeCategory × List St
     rcases g with ⟨kind, names⟩
     simp only [foldSubtypeGroups, List.map_cons, List.sum_cons] at hbound ⊢
     have ⟨hinv1, hmem1⟩ := pushSubtypeGroup_inv kind names seen out hinv (by omega)
+      ⟨names, hgrps _ List.mem_cons_self, fun _ hx => hx⟩
     have hsz1 := pushSubtypeGroup_size_le kind names seen out
-    have ⟨hinv2, hmem2⟩ := ih _ _ hinv1 (by omega)
+    have ⟨hinv2, hmem2⟩ := ih _ _ hinv1 (by omega) (fun g' hg' => hgrps g' (List.mem_cons_of_mem _ hg'))
     refine ⟨hinv2, fun s => ?_⟩
     rw [hmem2, hmem1]
     constructor
@@ -762,7 +774,7 @@ private theorem subtypeEntries_build :
       subtypeEntries ∧
     (∀ s, (∃ e ∈ subtypeEntries, e.name = s) ↔ ∃ g ∈ subtypeGroups, s ∈ g.2) := by
   have hinit : SubtypeBuildInv ({} : Std.HashSet String) #[] := by
-    refine ⟨?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · intro s
       simp
     · intro i _ hi
@@ -771,8 +783,10 @@ private theorem subtypeEntries_build :
       simp at hi
     · intro e he
       simp at he
+    · intro e he
+      simp at he
   have h := foldSubtypeGroups_inv subtypeGroups ({} : Std.HashSet String) #[] hinit
-    (by simpa using subtypeGroups_total_lt_uint16)
+    (by simpa using subtypeGroups_total_lt_uint16) (fun _ hg => hg)
   refine ⟨h.1, fun s => ?_⟩
   simpa [subtypeEntries] using h.2 s
 
@@ -795,6 +809,10 @@ theorem subtypeEntries_names_nodup (i j : Nat) (hi : i < subtypeEntries.size)
 theorem mem_subtypeEntries_plural {e : SubtypeEntry} (he : e ∈ subtypeEntries) :
     e.plural = heuristicPlural e.name :=
   subtypeEntries_build.1.plural_eq e he
+
+theorem mem_subtypeEntries_kind {e : SubtypeEntry} (he : e ∈ subtypeEntries) :
+    ∃ names, (e.kind, names) ∈ subtypeGroups ∧ e.name ∈ names :=
+  subtypeEntries_build.1.kind_mem e he
 
 attribute [irreducible] subtypeEntries
 

@@ -463,7 +463,7 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
           { kind := .riotHaste instIdx, object := some cur.id, player := some ctrl }
         if !curApplied.contains idCounter && !curApplied.contains idHaste then
           pushedInteractive616e := true
-          if !board.cantHaveCountersPutOn curBf .plusOnePlusOne then
+          if !board.cantPutCountersOn curBf .plusOnePlusOne 1 (entering := some curBf) then
             specs := specs.push {
               id := idCounter
               source := some cur.id
@@ -495,7 +495,7 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
           { kind := .unleashDecline instIdx, object := some cur.id, player := some ctrl }
         if !curApplied.contains idCounter && !curApplied.contains idDecline then
           pushedInteractive616e := true
-          if !board.cantHaveCountersPutOn curBf .plusOnePlusOne then
+          if !board.cantPutCountersOn curBf .plusOnePlusOne 1 (entering := some curBf) then
             specs := specs.push {
               id := idCounter
               source := some cur.id

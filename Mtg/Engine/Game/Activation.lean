@@ -176,6 +176,8 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       | _ => false
     if !hasLoyaltyX then
       if let some k := ab.cost.netLoyaltyDelta 0 then
+        if k > 0 && g.cantPutCountersOn o .loyalty k.natAbs then
+          throw s!"loyalty counters can't be put on {g.name o} (CR 118.3 / 606.4)"
         if k < 0 && (o.status.loyaltyCounters : Int) < -k then
           throw s!"{g.name o} doesn't have {-k} loyalty counters to remove (CR 606.4)"
         if k < 0 && g.cantRemoveCounterFrom o .loyalty then
@@ -198,6 +200,9 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       throw s!"{g.name o} doesn't have {k.countersPhrase n} to remove"
     if n > 0 && g.cantRemoveCounterFrom o k then
       throw s!"{k.oracleName} counters can't be removed from {g.name o}"
+  if let some k := ab.cost.putSelfCounterOnSource? then
+    if g.cantPutCountersOn o k 1 then
+      throw s!"{k.oracleName} counters can't be put on {g.name o} (CR 118.3 / 122.4)"
   let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
     match item with
     | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ => acc + n.toNat

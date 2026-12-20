@@ -707,7 +707,7 @@ def stepTakeOnePerCardType (g : Game) (p : PlayerId)
   return g
 
 /-- CR 701.68a: step through players in APNAP order, having each living player who controls
-at least one creature that can have -1 / -1 counters put on it choose a creature to blight `n`.
+at least one creature that can have `n` -1 / -1 counters put on it choose a creature to blight `n`.
 Chains `.afterBlightLoop` whenever counter placement pauses on a replacement choice or SBA
 so remaining players still blight and CR 701.68c `"the blighted creature"` receives all
 blighted creature IDs as the step outcome. -/
@@ -723,7 +723,7 @@ def stepBlightPlayers (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
       if g.stillInGame p then
         let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
         let cands := ((g.permanentsOf p).filter fun o =>
-          g.isCreature o && !g.cantHaveCountersPutOn o .minusOneMinusOne).map (·.id)
+          g.isCreature o && !g.cantPutCountersOn o .minusOneMinusOne n).map (·.id)
         if !cands.isEmpty then
           if h1 : cands.size = 1 then
             let cid := cands[0]'(by omega)

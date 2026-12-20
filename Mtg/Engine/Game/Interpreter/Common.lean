@@ -372,7 +372,7 @@ def resolveLiveObjectsWithTargeting (g : Game) (env : EvalEnv) (expr : ObjectExp
 def resolveObjectIds (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array ObjectId :=
   (EvalExpr.evalObjects g env expr).filterMap ObjectView.id?
 
-private def relaxSpellKindForCastFilterTransform : ExprTransform := {
+def relaxSpellKindForCastFilterTransform : ExprTransform := {
   onObjectPred := fun
     | .isKind .spell => .not (.hasType .land)
     | p => p

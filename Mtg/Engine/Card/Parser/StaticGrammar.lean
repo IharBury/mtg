@@ -1584,6 +1584,23 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
             .continuous cond? scope (.loseKeywords kws1),
             .ruleModifying cond? (.game (.cantHaveKeywords scope kws2))
           ]
+  if let some (subjStr, moreTail) := b1Sl.splitFirstLow? " can't have more than " then
+    let cntCore? : Option String :=
+      (dropSuffixCI? moreTail " on it").orElse fun _ => dropSuffixCI? moreTail " on them"
+    if let some cntCore := cntCore? then
+      let numKind? : Option String :=
+        (dropSuffixCI? cntCore " counters").orElse fun _ => dropSuffixCI? cntCore " counter"
+      if let some numKind := numKind? then
+        match (splitWords numKind).toList with
+        | nWord :: kRest =>
+          if !kRest.isEmpty then
+            if let some lim := parseNatWord? nWord then
+              let kWords := kRest.map lower
+              if let some (k, nameLen) := CounterKind.ofPrefix kWords then
+                if nameLen == kWords.length then
+                  if let some subj := parseStaticRuleSubject? subjStr cardName then
+                    return some #[.ruleModifying cond? (.game (.maxCounters subj k lim))]
+        | [] => pure ()
   if let some (subjStr, ctrTail) := b1Sl.splitFirstLow? " can't have " then
     let ctrCore? : Option String :=
       (dropSuffixCI? ctrTail " put on them").orElse fun _ => dropSuffixCI? ctrTail " put on it"
