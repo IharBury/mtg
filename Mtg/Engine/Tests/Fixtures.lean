@@ -57,6 +57,7 @@ import Mtg.Engine.Tests.ActivatedThisTurn
 import Mtg.Engine.Tests.Learn
 import Mtg.Engine.Tests.CounterLimit
 import Mtg.Engine.Tests.Party
+import Mtg.Engine.Tests.FaceDownReveal
 
 /-!
 # Engine Test Fixtures

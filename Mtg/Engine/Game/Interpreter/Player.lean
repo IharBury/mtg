@@ -2701,7 +2701,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
             let msg := g.formatWinMessage winners (fun q hq => by
               simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
               exact hq.2)
-            let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+            let g := g.revealFaceDownAtGameEnd
             (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := some cause))).logMsg msg
         | .loseGame =>
           -- CR 104.3a: a player instructed to lose the game loses unless shielded by cantLoseGame.

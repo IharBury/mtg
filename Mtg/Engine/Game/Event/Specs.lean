@@ -36,6 +36,7 @@ inductive ObjectChange where
   | spellCopyEnterMods (v : Option EnterMods)
   | bestowed (v : Bool)
   | faceDown (v : Bool)
+  | clearFaceDownStatus
   | foretoldTurn (v : Option Nat)
   | foretoldBy (v : Option PlayerId)
   | blocking (attackers : Array ObjectId)

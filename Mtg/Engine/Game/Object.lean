@@ -69,6 +69,8 @@ structure MergedComponent where
   owner : PlayerId
   isToken : Bool := false
   isCommander : Bool := false
+  /-- Whether this merged component is currently face down (CR 708.9 / 731.2e–f). -/
+  faceDown : Bool := false
 deriving Inhabited, BEq
 
 /-- A target chosen while casting a spell or putting an ability on the stack
@@ -377,7 +379,7 @@ inductive GameRuleKind where
   | abilityFinishedResolving
   | unattachOnHostLeave
   | playerLeftGame
-  | gameEnded             -- 104 / 702.143f
+  | gameEnded             -- 104 / 702.143f / 708.9
   | stepAdvance
   | spellCast
   | abilityActivated
@@ -391,6 +393,7 @@ inductive GameRuleKind where
   | radiation             -- 729.1 inherent rad counter triggered ability
   | enlist                -- 702.154a enlist attack trigger
   | mutate                -- 702.140 / 731 mutating creature spell merge
+  | faceDownReveal        -- 708.9 face-down reveal on zone move / player leave / game end
 deriving DecidableEq, Inhabited, BEq
 
 /-- A turn-based action (CR 703.4). -/

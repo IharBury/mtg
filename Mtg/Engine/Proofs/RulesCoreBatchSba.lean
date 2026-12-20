@@ -685,6 +685,30 @@ theorem revealFaceDownForetold_preserves_coreInv {g : Game}
         exact logMsg_preserves_coreInv _ (change_object_preserves_coreInv o.id (.faceDown false) hacc)
       · exact hinv
 
+theorem revealFaceDownObjects_preserves_coreInv {g : Game}
+    (owner? : Option PlayerId := none) (cause : EventCause := .gameRule .faceDownReveal)
+    (reason : String := "") (hinv : g.CoreInv) :
+    (g.revealFaceDownObjects owner? cause reason).CoreInv := by
+  unfold revealFaceDownObjects
+  dsimp only
+  split
+  · exact hinv
+  · apply foldl_preserves_coreInv
+    · intro acc pl hacc
+      split
+      · exact hacc
+      · exact record_revealed_preserves_coreInv _ _ _ _ hacc
+    · apply foldl_preserves_coreInv
+      · intro acc e hacc
+        exact logMsg_preserves_coreInv _ hacc
+      · exact hinv
+
+theorem revealFaceDownAtGameEnd_preserves_coreInv {g : Game} (hinv : g.CoreInv) :
+    g.revealFaceDownAtGameEnd.CoreInv := by
+  unfold revealFaceDownAtGameEnd
+  exact revealFaceDownObjects_preserves_coreInv _ _ _
+    (revealFaceDownForetold_preserves_coreInv _ _ _ hinv)
+
 theorem decideGameIfFinished_preserves_coreInv {g g' : Game} (hinv : g.CoreInv)
     (h : g.decideGameIfFinished = some g') :
     g'.CoreInv := by
@@ -695,13 +719,13 @@ theorem decideGameIfFinished_preserves_coreInv {g g' : Game} (hinv : g.CoreInv)
     split at h
     · cases h
       exact change_logMsg_preserves_coreInv _
-        (record_gameEnded_preserves_coreInv _ _ (revealFaceDownForetold_preserves_coreInv _ _ _ hinv))
+        (record_gameEnded_preserves_coreInv _ _ (revealFaceDownAtGameEnd_preserves_coreInv hinv))
     · split at h
       · split at h
         · cases h
         · cases h
           exact change_logMsg_preserves_coreInv _
-            (record_gameEnded_preserves_coreInv _ _ (revealFaceDownForetold_preserves_coreInv _ _ _ hinv))
+            (record_gameEnded_preserves_coreInv _ _ (revealFaceDownAtGameEnd_preserves_coreInv hinv))
       · cases h
 
 private theorem allocDelayedCause_preserves_coreInv {g : Game} (ctrl : Option PlayerId)

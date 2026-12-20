@@ -702,6 +702,7 @@ def preBatchLegendSnapshotValid (g : Game)
             | .triggerQueue _ | .delayedTrigger _ => true
             | .player (.manaEmptied ..) | .player (.becameMonarch ..)
             | .player (.gainedDesignation ..) => isDepartureCleanup
+            | .player (.revealed ..) => isDepartureCleanup || cause == .gameRule .faceDownReveal
             | .zone (.ceasedToExist before) =>
               isDepartureCleanup &&
                 match before.id with

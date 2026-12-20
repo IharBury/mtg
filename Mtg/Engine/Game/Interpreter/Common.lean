@@ -19,7 +19,8 @@ private def pushUniq {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
   if xs.contains x then xs else xs.push x
 
 /-- Whether `e` matches `eid` for CR 608.2c / 614.6 `StepOutcome` summarization:
-excludes `.stateBased` / `.turnBased` causes and lower `EffectId`s. -/
+excludes `.stateBased`, `.turnBased`, and CR 708.9 `.gameRule .faceDownReveal` causes
+and lower `EffectId`s. -/
 def stepOutcomeCauseMatches (eid : EffectId) (e : GameEvent) : Bool :=
   match e.cause? with
   | none => true
@@ -28,7 +29,7 @@ def stepOutcomeCauseMatches (eid : EffectId) (e : GameEvent) : Bool :=
     | some id => id.raw >= eid.raw
     | none =>
       match c with
-      | .stateBased _ | .turnBased _ => false
+      | .stateBased _ | .turnBased _ | .gameRule .faceDownReveal => false
       | _ => true
 
 /-- Fold one matching `GameEvent` into `(out, movedByPlayer)` for `summarizeStepOutcome`. -/

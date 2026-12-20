@@ -34,7 +34,7 @@ def decideGameIfFinished (g : Game) : Option Game :=
   else
     let living := g.livingPlayers
     if living.size == 0 then
-      let g1 := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+      let g1 := g.revealFaceDownAtGameEnd
       some (g1.record (GameEvent.gameEnded g1.turnNumber .draw) |>.logMsg "The game is a draw")
     else if (living.size == 1 || living.size < g.players.size) &&
         living.all (fun pl => (g.livingOpponents pl.id).isEmpty) then
@@ -47,7 +47,7 @@ def decideGameIfFinished (g : Game) : Option Game :=
         let msg := g.formatWinMessage winners (fun p hp => by
           simp only [winners, Array.mem_filter, decide_eq_true_eq] at hp
           exact hp.2)
-        let g1 := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+        let g1 := g.revealFaceDownAtGameEnd
         some (g1.record (GameEvent.gameEnded g1.turnNumber (.won w.id)) |>.logMsg msg)
     else none
 
