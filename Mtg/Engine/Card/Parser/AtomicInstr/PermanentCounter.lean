@@ -78,8 +78,9 @@ open Mtg.Engine.OracleNorm
                 else np.filter.pred
               (ValueExpr.aggregate .count .one (.inZones np.filter.zones pred), ctx1)
             else
-              let v := (parseValueWithCtx ctx1 ("the number of " ++ eachStr)).orElse
-                (fun _ => parseValueWithCtx ctx1 eachStr) |>.getD (.const 1)
+              let v := (parseValueWithCtx ctx1 ("for each " ++ eachStr)).orElse
+                (fun _ => (parseValueWithCtx ctx1 ("the number of " ++ eachStr)).orElse
+                  (fun _ => parseValueWithCtx ctx1 eachStr)) |>.getD (.const 1)
               (v, ctx1)
     (if baseCnt == .const 1 then mult else .binary .mul baseCnt mult, cMult)
 

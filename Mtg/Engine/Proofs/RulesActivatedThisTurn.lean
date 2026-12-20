@@ -643,7 +643,7 @@ theorem evalObjPredL4_activatedThisTurn (g : Game) (src : GameObject) (srcCtrl :
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype) :
     g.evalObjPredL4 src srcCtrl cand candL4 (.history .activatedThisTurn) =
       (cand.zone == .battlefield && g.wasActivatedThisTurn cand.id) := by
-  unfold Game.evalObjPredL4
+  unfold Game.evalObjPredL4 Game.evalObjPredL4With
   rfl
 
 /-- CR 700.10: Negated Layer-4 object-predicate evaluation on
@@ -653,7 +653,9 @@ theorem evalObjPredL4_not_activatedThisTurn (g : Game) (src : GameObject) (srcCt
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype) :
     g.evalObjPredL4 src srcCtrl cand candL4 (.not (.history .activatedThisTurn)) =
       !(cand.zone == .battlefield && g.wasActivatedThisTurn cand.id) := by
-  rw [Game.evalObjPredL4, evalObjPredL4_activatedThisTurn]
+  unfold Game.evalObjPredL4
+  rw [Game.evalObjPredL4With]
+  exact congrArg (!·) (evalObjPredL4_activatedThisTurn g src srcCtrl cand candL4)
 
 /-- CR 700.10: Layer-4 condition evaluation on `"this permanent was activated this turn"`
 (`.all #[.exists .this, .forAll .this (.history .activatedThisTurn)]`) agrees identically
@@ -663,13 +665,16 @@ theorem evalCondL4_this_activatedThisTurn (g : Game) (src : GameObject) (srcCtrl
     g.evalCondL4 src srcCtrl o cur
         (.all #[.exists .this, .forAll .this (.history .activatedThisTurn)]) =
       (src.zone == .battlefield && g.wasActivatedThisTurn src.id) := by
-  have h0 : g.evalCondL4 src srcCtrl o cur (.exists .this) = true := by
-    simp only [Game.evalCondL4, Game.evalCondL4Atom]
-  have h1 : g.evalCondL4 src srcCtrl o cur (.forAll .this (.history .activatedThisTurn)) =
+  have h0 : g.evalCondL4With (fun p cur? => g.partySizeL4 p cur?) src srcCtrl o cur (.exists .this) = true := by
+    simp only [Game.evalCondL4With, Game.evalCondL4AtomWith]
+  have h1 : g.evalCondL4With (fun p cur? => g.partySizeL4 p cur?) src srcCtrl o cur
+      (.forAll .this (.history .activatedThisTurn)) =
       (src.zone == .battlefield && g.wasActivatedThisTurn src.id) := by
-    simp only [Game.evalCondL4, Game.evalCondL4Atom]
-    exact evalObjPredL4_activatedThisTurn g src srcCtrl src _
-  rw [Game.evalCondL4]
+    simp only [Game.evalCondL4With, Game.evalCondL4AtomWith]
+    unfold Game.evalObjPredL4With
+    rfl
+  unfold Game.evalCondL4
+  rw [Game.evalCondL4With]
   dsimp only
   apply Bool.eq_iff_iff.mpr
   rw [Array.all_eq_true]
@@ -691,6 +696,7 @@ theorem evalCondL4_not_this_activatedThisTurn (g : Game) (src : GameObject) (src
         (.not (.all #[.exists .this, .forAll .this (.history .activatedThisTurn)])) =
       !(src.zone == .battlefield && g.wasActivatedThisTurn src.id) := by
   unfold Game.evalCondL4
-  rw [evalCondL4_this_activatedThisTurn]
+  rw [Game.evalCondL4With]
+  exact congrArg (!·) (evalCondL4_this_activatedThisTurn g src srcCtrl o cur)
 
 end Mtg.Engine

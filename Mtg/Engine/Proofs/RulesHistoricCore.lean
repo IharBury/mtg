@@ -654,11 +654,12 @@ theorem evalObjPredL4_historic (g : Game) (src : GameObject) (srcCtrl : PlayerId
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype) :
     evalObjPredL4 g src srcCtrl cand candL4 ObjectPred.historic =
       (candL4.1.contains .artifact || candL4.2.2.contains .legendary || candL4.2.1.contains .saga) := by
+  unfold evalObjPredL4
   rw [ObjectPred.historic_eq]
-  rw [evalObjPredL4.eq_def]
+  rw [evalObjPredL4With.eq_def]
   change (Array.attach #[ObjectPred.hasType .artifact, .hasSupertype .legendary,
       .hasSubtype (.literal .saga)]).any
-      (fun ⟨p, _⟩ => evalObjPredL4 g src srcCtrl cand candL4 p) = _
+      (fun ⟨p, _⟩ => evalObjPredL4With g (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 p) = _
   rw [← Array.any_toList]
   have htoList : (Array.attach #[ObjectPred.hasType .artifact, .hasSupertype .legendary,
       .hasSubtype (.literal .saga)]).toList.map Subtype.val =
@@ -666,23 +667,23 @@ theorem evalObjPredL4_historic (g : Game) (src : GameObject) (srcCtrl : PlayerId
     simp
   have hany : ∀ (xs : List { x : ObjectPred // x ∈ (#[ObjectPred.hasType .artifact,
       .hasSupertype .legendary, .hasSubtype (.literal .saga)] : Array ObjectPred) }),
-      xs.any (fun p => evalObjPredL4 g src srcCtrl cand candL4 p.1) =
-        (xs.map Subtype.val).any (fun p => evalObjPredL4 g src srcCtrl cand candL4 p) := by
+      xs.any (fun p => evalObjPredL4With g (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 p.1) =
+        (xs.map Subtype.val).any (fun p => evalObjPredL4With g (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 p) := by
     intro xs
     induction xs with
     | nil => rfl
     | cons x rest ih => simp [ih]
   rw [hany, htoList]
   simp only [List.any_cons, List.any_nil, Bool.or_false]
-  have h1 : evalObjPredL4 g src srcCtrl cand candL4 (.hasType .artifact) =
+  have h1 : evalObjPredL4With g (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 (.hasType .artifact) =
       candL4.1.contains .artifact := by
-    rw [evalObjPredL4.eq_def]
-  have h2 : evalObjPredL4 g src srcCtrl cand candL4 (.hasSupertype .legendary) =
+    rw [evalObjPredL4With.eq_def]
+  have h2 : evalObjPredL4With g (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 (.hasSupertype .legendary) =
       candL4.2.2.contains .legendary := by
-    rw [evalObjPredL4.eq_def]
-  have h3 : evalObjPredL4 g src srcCtrl cand candL4 (.hasSubtype (.literal .saga)) =
+    rw [evalObjPredL4With.eq_def]
+  have h3 : evalObjPredL4With g (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 (.hasSubtype (.literal .saga)) =
       candL4.2.1.contains .saga := by
-    rw [evalObjPredL4.eq_def]
+    rw [evalObjPredL4With.eq_def]
     exact effSubs_contains_saga candL4.1 candL4.2.1
   rw [h1, h2, h3, Bool.or_assoc]
 
@@ -691,7 +692,8 @@ theorem evalObjPredL4_not_historic (g : Game) (src : GameObject) (srcCtrl : Play
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype) :
     evalObjPredL4 g src srcCtrl cand candL4 (.not ObjectPred.historic) =
       !(candL4.1.contains .artifact || candL4.2.2.contains .legendary || candL4.2.1.contains .saga) := by
-  rw [evalObjPredL4.eq_def]
+  unfold evalObjPredL4
+  rw [evalObjPredL4With.eq_def]
   exact congrArg (!·) (evalObjPredL4_historic g src srcCtrl cand candL4)
 
 /-- CR 700.6: An artifact satisfies `evalObjPredL4 ... ObjectPred.historic`. -/
@@ -1255,10 +1257,10 @@ theorem evalLayer4Full_battlefield_faceDown_clean_not_historic (g : Game) (o : G
     (g.evalLayer4Full o).subtypes.contains .saga = false := by
   unfold evalLayer4Full
   simp only [hlki, hbf, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  unfold evalLayer4Finish
+  unfold evalLayer4Finish evalLayer4FinishWith
   rw [hpend]
   simp only [Array.isEmpty_empty, ↓reduceIte]
-  unfold evalLayer4Prepare
+  unfold evalLayer4Prepare evalLayer4PrepareWith
   have hzone : o.zone = .battlefield := by
     unfold GameObject.isOnBattlefield at hbf
     cases hoz : o.zone <;> rw [hoz] at hbf <;>
