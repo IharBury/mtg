@@ -1253,18 +1253,59 @@ theorem EvalExpr.evalPlayerPredLeaf_hasFullParty_iff_partySize_eq_four
 private theorem playerId_beq_self (p : PlayerId) : (p == p) = true := by
   cases p with | mk idx => exact Nat.beq_refl idx
 
+/-- CR 700.8a–b: `Game.partySizeBase` is always bounded above by 4. -/
+theorem Game.partySizeBase_le_four (g : Game) (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    g.partySizeBase p curObj? ≤ 4 := by
+  unfold Game.partySizeBase
+  exact partyDpMaxSize_le_four _
+
+/-- CR 700.8a–b: `Game.partySizeFromRoleTable` is always bounded above by 4. -/
+theorem Game.partySizeFromRoleTable_le_four
+    (tbl : Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)))
+    (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Game.partySizeFromRoleTable tbl p curObj? ≤ 4 := by
+  unfold Game.partySizeFromRoleTable
+  exact partyDpMaxSize_le_four _
+
+/-- CR 700.8a: An empty Layer-4 party-role table always produces party size 0. -/
+theorem Game.partySizeFromRoleTable_empty (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Game.partySizeFromRoleTable #[] p curObj? = 0 := by
+  unfold Game.partySizeFromRoleTable
+  simp only [Array.foldl_empty]
+  decide
+
+/-- CR 700.8a–b: `Game.partySizeL4` (incorporating peer battlefield Layer-4 grants via
+`evalPartyRoleTable`) is always bounded above by 4. -/
+theorem Game.partySizeL4_le_four (g : Game) (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    g.partySizeL4 p curObj? ≤ 4 := by
+  unfold Game.partySizeL4
+  exact Game.partySizeFromRoleTable_le_four _ p curObj?
+
+/-- CR 700.8c: Parameterized Layer-4 player-filter matching on `.hasFullParty` evaluates
+`partyOf srcCtrl == 4`. -/
+theorem Game.matchPlayerFilterL4With_hasFullParty_you (g : Game) (partyOf : PlayerId → Nat)
+    (srcCtrl : PlayerId) :
+    g.matchPlayerFilterL4With partyOf srcCtrl { relation := .you, pred := .hasFullParty } srcCtrl =
+      (partyOf srcCtrl == 4) := by
+  unfold Game.matchPlayerFilterL4With
+  simp [playerId_beq_self]
+
 /-- CR 700.8c: Layer-4 player-filter matching on `.hasFullParty` evaluates `g.partySizeL4 srcCtrl == 4`. -/
 theorem Game.matchPlayerFilterL4_hasFullParty_you (g : Game) (srcCtrl : PlayerId) :
     g.matchPlayerFilterL4 srcCtrl { relation := .you, pred := .hasFullParty } srcCtrl =
       (g.partySizeL4 srcCtrl == 4) := by
   unfold Game.matchPlayerFilterL4
-  simp [playerId_beq_self]
+  exact Game.matchPlayerFilterL4With_hasFullParty_you g (fun p => g.partySizeL4 p none) srcCtrl
 
 /-- CR 700.8c: Layer-4 player-filter matching on `.not .hasFullParty` negates `.hasFullParty`. -/
 theorem Game.matchPlayerFilterL4_not_hasFullParty_you (g : Game) (srcCtrl : PlayerId) :
     g.matchPlayerFilterL4 srcCtrl { relation := .you, pred := .not .hasFullParty } srcCtrl =
       !(g.matchPlayerFilterL4 srcCtrl { relation := .you, pred := .hasFullParty } srcCtrl) := by
-  unfold Game.matchPlayerFilterL4
+  unfold Game.matchPlayerFilterL4 Game.matchPlayerFilterL4With
   simp [playerId_beq_self, bne]
 
 /-- CR 700.8a: Layer-4 player-filter matching on `PlayerMetric.partySize` compares
@@ -1273,8 +1314,29 @@ theorem Game.matchPlayerFilterL4_partySize_you (g : Game) (srcCtrl : PlayerId) (
     g.matchPlayerFilterL4 srcCtrl
       { relation := .you, pred := .metric .partySize .ge (.const n) } srcCtrl =
       decide (Int.ofNat (g.partySizeL4 srcCtrl) ≥ n) := by
-  unfold Game.matchPlayerFilterL4
+  unfold Game.matchPlayerFilterL4 Game.matchPlayerFilterL4With
   simp only [playerId_beq_self]
+  rfl
+
+/-- CR 700.8c: Parameterized Layer-4 condition evaluation on `.playerPred .you .hasFullParty`
+checks `partyOf srcCtrl (some (o.id, cur)) == 4`. -/
+theorem Game.evalCondL4With_hasFullParty_you (g : Game) (partyOf : Game.PartySizeOracle)
+    (src : GameObject) (srcCtrl : PlayerId) (o : GameObject)
+    (cur : Array CardType × Array CardSubtype × Array Supertype) :
+    g.evalCondL4With partyOf src srcCtrl o cur (.playerPred .you .hasFullParty) =
+      (partyOf srcCtrl (some (o.id, cur)) == 4) := by
+  unfold Game.evalCondL4With Game.evalCondL4AtomWith
+  rfl
+
+/-- CR 700.8a: Parameterized Layer-4 condition evaluation on
+`.cmp .ge (.playerMetric .partySize .you) (.const n)` compares
+`Int.ofNat (partyOf srcCtrl (some (o.id, cur)))` against `n`. -/
+theorem Game.evalCondL4With_partySize_you (g : Game) (partyOf : Game.PartySizeOracle)
+    (src : GameObject) (srcCtrl : PlayerId) (o : GameObject)
+    (cur : Array CardType × Array CardSubtype × Array Supertype) (n : Int) :
+    g.evalCondL4With partyOf src srcCtrl o cur (.cmp .ge (.playerMetric .partySize .you) (.const n)) =
+      decide (Int.ofNat (partyOf srcCtrl (some (o.id, cur))) ≥ n) := by
+  unfold Game.evalCondL4With Game.evalCondL4AtomWith
   rfl
 
 /-- CR 700.8c: Layer-4 condition evaluation on `.playerPred .you .hasFullParty` checks
@@ -1282,9 +1344,8 @@ theorem Game.matchPlayerFilterL4_partySize_you (g : Game) (srcCtrl : PlayerId) (
 theorem Game.evalCondL4_hasFullParty_you (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype) :
     g.evalCondL4 src srcCtrl o cur (.playerPred .you .hasFullParty) =
-      (g.partySizeL4 srcCtrl (some (o.id, cur)) == 4) := by
-  unfold Game.evalCondL4 Game.evalCondL4Atom
-  rfl
+      (g.partySizeL4 srcCtrl (some (o.id, cur)) == 4) :=
+  Game.evalCondL4With_hasFullParty_you g (fun p cur? => g.partySizeL4 p cur?) src srcCtrl o cur
 
 /-- CR 700.8c: Layer-4 condition evaluation on `.not (.playerPred .you .hasFullParty)` negates it. -/
 theorem Game.evalCondL4_not_hasFullParty_you (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -1292,16 +1353,16 @@ theorem Game.evalCondL4_not_hasFullParty_you (g : Game) (src : GameObject) (srcC
     g.evalCondL4 src srcCtrl o cur (.not (.playerPred .you .hasFullParty)) =
       !(g.partySizeL4 srcCtrl (some (o.id, cur)) == 4) := by
   unfold Game.evalCondL4
-  rw [Game.evalCondL4_hasFullParty_you]
+  rw [Game.evalCondL4With]
+  exact congrArg (!·) (Game.evalCondL4_hasFullParty_you g src srcCtrl o cur)
 
 /-- CR 700.8a: Layer-4 condition evaluation on `.cmp .ge (.playerMetric .partySize .you) (.const n)`
 compares `Int.ofNat (g.partySizeL4 srcCtrl (some (o.id, cur)))` against `n`. -/
 theorem Game.evalCondL4_partySize_you (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype) (n : Int) :
     g.evalCondL4 src srcCtrl o cur (.cmp .ge (.playerMetric .partySize .you) (.const n)) =
-      decide (Int.ofNat (g.partySizeL4 srcCtrl (some (o.id, cur))) ≥ n) := by
-  unfold Game.evalCondL4 Game.evalCondL4Atom
-  rfl
+      decide (Int.ofNat (g.partySizeL4 srcCtrl (some (o.id, cur))) ≥ n) :=
+  Game.evalCondL4With_partySize_you g (fun p cur? => g.partySizeL4 p cur?) src srcCtrl o cur n
 
 /-- CR 700.8d: `Game.stepChooseParty` with no affected or remaining players leaves the game unchanged. -/
 theorem Game.stepChooseParty_empty (g : Game) (chosen : Array (PlayerId × Array ObjectId))

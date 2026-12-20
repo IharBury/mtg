@@ -383,12 +383,16 @@ def partyRoleFlagsOf (isCreature : Bool) (hasSub : CardSubtype → Bool) :
   else
     (false, false, false, false)
 
-/-- Non-recursive Layer-4 party-size approximation for `matchPlayerFilterL4` / `evalCondL4Atom`,
-evaluating the object under Layer-4 evaluation via its tentative `cur` state (when supplied) and
-all other battlefield permanents via `evalLayer4NonBattlefield` (covering copy chains, face-down
-masking, Layer-3 text changes, Changeling, and type/subtype CDAs without recursing into
-`evalLayer4Full`). -/
-def partySizeL4 (g : Game) (p : PlayerId)
+/-- Party-size query callback used to parameterize Layer-4 evaluation without cyclic recursion:
+given a player `p` and optional tentative Layer-4 `(types, subtypes, supertypes)` state for the
+object currently being evaluated, returns `p`'s CR 700.8 party size (`0..4`). -/
+abbrev PartySizeOracle :=
+  PlayerId → Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) → Nat
+
+/-- Non-recursive base Layer-4 party size (Layer 1a copy, face-down masking, Layer 3 text change,
+Changeling, and own type/subtype CDAs via `evalLayer4NonBattlefield`, substituting `cur` for `oid`
+when supplied). Used as the Pass-0 seed for `evalPartyRoleTable`. -/
+def partySizeBase (g : Game) (p : PlayerId)
     (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
     Nat :=
   let dp : UInt32 := g.battlefield.foldl (fun dp x =>
@@ -408,8 +412,75 @@ def partySizeL4 (g : Game) (p : PlayerId)
     else dp) 1
   partyDpMaxSize dp
 
-def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
-    (cand : PlayerId) : Bool :=
+private def playerPredUsesParty (p : PlayerPred) : Bool :=
+  match p with
+  | .hasFullParty => true
+  | .metric .partySize _ _ => true
+  | .not q => playerPredUsesParty q
+  | .all ps => ps.attach.any fun ⟨q, _⟩ => playerPredUsesParty q
+  | .anyOf ps => ps.attach.any fun ⟨q, _⟩ => playerPredUsesParty q
+  | _ => false
+termination_by sizeOf p
+
+private def playerFilterUsesParty (pf : PlayerFilter) : Bool :=
+  playerPredUsesParty pf.pred
+
+private def zoneOwnerUsesParty : ZoneOwnerSpec → Bool
+  | .matching pf => playerFilterUsesParty pf
+  | _ => false
+
+private def objPredUsesParty (pred : ObjectPred) : Bool :=
+  match pred with
+  | .all ps => ps.attach.any fun ⟨p, _⟩ => objPredUsesParty p
+  | .any ps => ps.attach.any fun ⟨p, _⟩ => objPredUsesParty p
+  | .not p => objPredUsesParty p
+  | .controlledBy pf => playerFilterUsesParty pf
+  | .ownedBy pf => playerFilterUsesParty pf
+  | .hasAttachment { zones := fz, pred := fpred } =>
+    zoneOwnerUsesParty fz.owner || objPredUsesParty fpred
+  | _ => false
+termination_by sizeOf pred
+
+private def condUsesParty (cond : Condition) : Bool :=
+  match cond with
+  | .not c => condUsesParty c
+  | .all cs => cs.attach.any fun ⟨c, _⟩ => condUsesParty c
+  | .any cs => cs.attach.any fun ⟨c, _⟩ => condUsesParty c
+  | .playerPred pe pp =>
+    playerPredUsesParty pp ||
+      match pe with
+      | .matching _ pp' => playerPredUsesParty pp'
+      | _ => false
+  | .cmp _ (.playerMetric .partySize _) _ => true
+  | .cmp _ (.aggregate _ _ (.inZones zs pred)) _ =>
+    zoneOwnerUsesParty zs.owner || objPredUsesParty pred
+  | .cmp _ (.manaSymbols _ (.inZones zs pred)) _ =>
+    zoneOwnerUsesParty zs.owner || objPredUsesParty pred
+  | .forAll _ pred => objPredUsesParty pred
+  | .exists (.inZones zs pred) => zoneOwnerUsesParty zs.owner || objPredUsesParty pred
+  | .exists (.filter _ pred) => objPredUsesParty pred
+  | .turnHistory (.eventOccurredThisTurn pf pat)
+  | .turnHistory (.eventOccurredLastTurn pf pat) =>
+    playerFilterUsesParty pf ||
+      match pat with
+      | .permanentEntered pred _ | .permanentDied pred _
+      | .permanentLeftBattlefield pred | .permanentReturnedToHand pred
+      | .sacrificedPermanent pred | .turnedFaceUp pred
+      | .castSpell pred _ _ _ => objPredUsesParty pred
+      | _ => false
+  | _ => false
+termination_by sizeOf cond
+
+private def scopeUsesParty : L4Scope → Bool
+  | .effScope _ => false
+  | .staticScope _ _ cond? flt =>
+    cond?.any condUsesParty || zoneOwnerUsesParty flt.zones.owner || objPredUsesParty flt.pred
+
+private def pendingUsesParty (pending : Array (L4TsSource × Layer4Entry)) : Bool :=
+  pending.any fun (_, e) => scopeUsesParty e.scope
+
+def matchPlayerFilterL4With (g : Game) (partyOf : PlayerId → Nat) (srcCtrl : PlayerId)
+    (pf : PlayerFilter) (cand : PlayerId) : Bool :=
   let relOk :=
     match pf.relation with
     | .you => cand == srcCtrl
@@ -442,24 +513,25 @@ def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
       cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn cand)) n
     | .not (.metric .timesDescendedThisTurn op (.const n)) =>
       !cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn cand)) n
-    | .hasFullParty => g.partySizeL4 cand == 4
-    | .not .hasFullParty => g.partySizeL4 cand != 4
+    | .hasFullParty => partyOf cand == 4
+    | .not .hasFullParty => partyOf cand != 4
     | .metric .partySize op (.const n) =>
-      cmpOpEvalL4 op (Int.ofNat (g.partySizeL4 cand)) n
+      cmpOpEvalL4 op (Int.ofNat (partyOf cand)) n
     | .not (.metric .partySize op (.const n)) =>
-      !cmpOpEvalL4 op (Int.ofNat (g.partySizeL4 cand)) n
+      !cmpOpEvalL4 op (Int.ofNat (partyOf cand)) n
     | _ => true
 
-def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype)
+def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
+    (srcCtrl : PlayerId) (cand : GameObject)
+    (candL4 : Array CardType × Array CardSubtype × Array Supertype)
     (pred : ObjectPred) : Bool :=
   let effSubs :=
     if candL4.1.contains .creature || candL4.1.contains .kindred then candL4.2.1
     else candL4.2.1.filter CardSubtype.isNoncreature
   match pred with
-  | .all ps => ps.attach.all (fun ⟨p, _⟩ => evalObjPredL4 g src srcCtrl cand candL4 p)
-  | .any ps => ps.attach.any (fun ⟨p, _⟩ => evalObjPredL4 g src srcCtrl cand candL4 p)
-  | .not p => !evalObjPredL4 g src srcCtrl cand candL4 p
+  | .all ps => ps.attach.all (fun ⟨p, _⟩ => evalObjPredL4With g partyOf src srcCtrl cand candL4 p)
+  | .any ps => ps.attach.any (fun ⟨p, _⟩ => evalObjPredL4With g partyOf src srcCtrl cand candL4 p)
+  | .not p => !evalObjPredL4With g partyOf src srcCtrl cand candL4 p
   | .hasType t => candL4.1.contains t
   | .hasSupertype s => candL4.2.2.contains s
   | .hasSubtype sref =>
@@ -524,8 +596,8 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .sameAs .attachedHost => src.isOnBattlefield && src.attachedTo == some cand.id
   | .otherThan .this => cand.id != src.id
   | .otherThan .attachedHost => !(src.isOnBattlefield && src.attachedTo == some cand.id)
-  | .controlledBy pf => (g.controllerOf cand).any (matchPlayerFilterL4 g srcCtrl pf)
-  | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf cand.owner
+  | .controlledBy pf => (g.controllerOf cand).any (matchPlayerFilterL4With g partyOf srcCtrl pf)
+  | .ownedBy pf => matchPlayerFilterL4With g partyOf srcCtrl pf cand.owner
   | .attachedTo .this => cand.attachedTo == some src.id
   | .hasAttachment { zones := fz, pred := fpred } =>
     g.battlefield.any fun att =>
@@ -533,21 +605,23 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         (let ownerOk :=
            match fz.owner with
            | .any => true
-           | .matching pf => matchPlayerFilterL4 g srcCtrl pf att.owner
+           | .matching pf => matchPlayerFilterL4With g partyOf srcCtrl pf att.owner
            | .ofPlayer .you => att.owner == srcCtrl
            | _ => true
          ownerOk &&
            let attBc := g.baseCard att
            let attL4 := (attBc.types, attBc.subtypes, attBc.supertypes)
-           evalObjPredL4 g src srcCtrl att attL4 fpred)
+           evalObjPredL4With g partyOf src srcCtrl att attL4 fpred)
   | .history .activatedThisTurn =>
     cand.zone == .battlefield && g.wasActivatedThisTurn cand.id
   | _ => false
 termination_by sizeOf pred
 
-def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
+def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
+    (srcCtrl : PlayerId) (o : GameObject)
+    (cur : Array CardType × Array CardSubtype × Array Supertype)
     (cond : Condition) : Bool :=
+  let partyAt (p : PlayerId) : Nat := partyOf p (some (o.id, cur))
   match cond with
   | .isYourTurn => g.isOnActiveTeam srcCtrl
   | .isNight => g.isNight
@@ -563,7 +637,7 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         let ownerOk :=
           match zs.owner with
           | .any => true
-          | .matching pf => matchPlayerFilterL4 g srcCtrl pf x.owner
+          | .matching pf => matchPlayerFilterL4With g partyAt srcCtrl pf x.owner
           | .ofPlayer .you => x.owner == srcCtrl
           | _ => true
         if !ownerOk then acc
@@ -573,7 +647,7 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
             else
               let xBc := g.baseCard x
               (xBc.types, xBc.subtypes, xBc.supertypes)
-          if evalObjPredL4 g src srcCtrl x xL4 pred then acc + 1 else acc) 0
+          if evalObjPredL4With g partyAt src srcCtrl x xL4 pred then acc + 1 else acc) 0
       cmpOpEvalL4 op (Int.ofNat total) n
   | .cmp op (.counterCount k? .this) (.const n) =>
     let cnt :=
@@ -588,14 +662,14 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         let ownerOk :=
           match zs.owner with
           | .any => true
-          | .matching pf => matchPlayerFilterL4 g srcCtrl pf x.owner
+          | .matching pf => matchPlayerFilterL4With g partyAt srcCtrl pf x.owner
           | .ofPlayer .you => x.owner == srcCtrl
           | _ => true
         if !ownerOk || x.status.faceDown then acc
         else
           let xBc := g.baseCard x
           let xL4 := if x.id == o.id then cur else (xBc.types, xBc.subtypes, xBc.supertypes)
-          if evalObjPredL4 g src srcCtrl x xL4 pred then
+          if evalObjPredL4With g partyAt src srcCtrl x xL4 pred then
             acc + xBc.manaCost.symbolsIncludingColors cols
           else acc) 0
       cmpOpEvalL4 op (Int.ofNat total) n
@@ -603,11 +677,12 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .playerPred .you (.hasDesignation .enduringStory) => (g.findPlayer? srcCtrl).any (·.enduringStory)
   | .playerPred .you .isMonarch => (g.findPlayer? srcCtrl).any (·.isMonarch)
   | .playerPred .you .isActivePlayer => g.activePlayer == srcCtrl
-  | .playerPred .you .hasFullParty => g.partySizeL4 srcCtrl (some (o.id, cur)) == 4
+  | .playerPred .you .hasFullParty => partyAt srcCtrl == 4
+  | .playerPred .you (.not .hasFullParty) => partyAt srcCtrl != 4
   | .playerPred (.matching .opponent .hasFullParty) .any =>
-    g.livingOpponents srcCtrl |>.any (fun q => g.partySizeL4 q.id (some (o.id, cur)) == 4)
+    g.livingOpponents srcCtrl |>.any (fun q => partyAt q.id == 4)
   | .playerPred (.matching .anyPlayer .hasFullParty) .any =>
-    g.livingPlayers.any (fun pl => g.partySizeL4 pl.id (some (o.id, cur)) == 4)
+    g.livingPlayers.any (fun pl => partyAt pl.id == 4)
   | .playerPred .you .mostLife =>
     let living := g.livingPlayers
     match g.findPlayer? srcCtrl with
@@ -619,12 +694,12 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .cmp op (.playerMetric .timesDescendedThisTurn .you) (.const n) =>
     cmpOpEvalL4 op (Int.ofNat (g.timesDescendedThisTurn srcCtrl)) n
   | .cmp op (.playerMetric .partySize .you) (.const n) =>
-    cmpOpEvalL4 op (Int.ofNat (g.partySizeL4 srcCtrl (some (o.id, cur)))) n
+    cmpOpEvalL4 op (Int.ofNat (partyAt srcCtrl)) n
   | .exists .this => true
   | .forAll .this pred =>
     let srcBc := g.baseCard src
     let srcL4 := if src.id == o.id then cur else (srcBc.types, srcBc.subtypes, srcBc.supertypes)
-    evalObjPredL4 g src srcCtrl src srcL4 pred
+    evalObjPredL4With g partyAt src srcCtrl src srcL4 pred
   | .exists (.inZones zs pred) =>
     if !zs.zones.isEmpty && !zs.zones.contains .battlefield then false
     else
@@ -632,7 +707,7 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         let ownerOk :=
           match zs.owner with
           | .any => true
-          | .matching pf => matchPlayerFilterL4 g srcCtrl pf x.owner
+          | .matching pf => matchPlayerFilterL4With g partyAt srcCtrl pf x.owner
           | .ofPlayer .you => x.owner == srcCtrl
           | _ => true
         if !ownerOk then false
@@ -642,14 +717,14 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
             else
               let xBc := g.baseCard x
               (xBc.types, xBc.subtypes, xBc.supertypes)
-          evalObjPredL4 g src srcCtrl x xL4 pred
+          evalObjPredL4With g partyAt src srcCtrl x xL4 pred
   | .exists (.filter (.linkedExile .this) pred) =>
     (src.leaveTriggerExile ++ src.linkedExile).any fun eid =>
       match g.findObject? eid with
       | some eo =>
         if eo.zone == .exile then
           let eoL4 := g.evalLayer4NonBattlefieldWithPeers eo
-          evalObjPredL4 g src srcCtrl eo (eoL4.types, eoL4.subtypes, eoL4.supertypes) pred
+          evalObjPredL4With g partyAt src srcCtrl eo (eoL4.types, eoL4.subtypes, eoL4.supertypes) pred
         else false
       | none => false
   | .turnHistory hp =>
@@ -675,15 +750,15 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         | .phasedOut v => eo.phasedOut == v
         | .sameAs .this => eo.id == some src.id
         | .otherThan .this => eo.id != some src.id
-        | .controlledBy pf => eo.controller.any (matchPlayerFilterL4 g srcCtrl pf)
-        | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf eo.owner
+        | .controlledBy pf => eo.controller.any (matchPlayerFilterL4With g partyAt srcCtrl pf)
+        | .ownedBy pf => matchPlayerFilterL4With g partyAt srcCtrl pf eo.owner
         | .history .activatedThisTurn =>
           eo.zone == .battlefield && eo.id.any g.wasActivatedThisTurn
         | _ => false
       go pred
     let evalHistOnTurn (targetTurn : Nat) (who : PlayerFilter) (pat : EventPattern) : Bool :=
       let pids := g.players.filterMap fun pl =>
-        if matchPlayerFilterL4 g srcCtrl who pl.id then some pl.id else none
+        if matchPlayerFilterL4With g partyAt srcCtrl who pl.id then some pl.id else none
       if pids.isEmpty then false
       else
         let (lo, hi) := g.turnEventRange targetTurn
@@ -821,14 +896,15 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     | _ => false
   | _ => false
 
-def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
-    (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
+def evalCondL4With (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
+    (srcCtrl : PlayerId) (o : GameObject)
+    (cur : Array CardType × Array CardSubtype × Array Supertype)
     (cond : Condition) : Bool :=
   match cond with
-  | .not c => !evalCondL4 g src srcCtrl o cur c
-  | .all cs => cs.attach.all (fun ⟨c, _⟩ => evalCondL4 g src srcCtrl o cur c)
-  | .any cs => cs.attach.any (fun ⟨c, _⟩ => evalCondL4 g src srcCtrl o cur c)
-  | other => evalCondL4Atom g src srcCtrl o cur other
+  | .not c => !evalCondL4With g partyOf src srcCtrl o cur c
+  | .all cs => cs.attach.all (fun ⟨c, _⟩ => evalCondL4With g partyOf src srcCtrl o cur c)
+  | .any cs => cs.attach.any (fun ⟨c, _⟩ => evalCondL4With g partyOf src srcCtrl o cur c)
+  | other => evalCondL4AtomWith g partyOf src srcCtrl o cur other
 termination_by sizeOf cond
 
 /-- Single-step CR 305.7 basic-land-type-stripping transition for Layer 4:
@@ -881,8 +957,8 @@ structure Layer4Prepared where
 deriving Inhabited
 
 /-- Collect Layer 4 initial types/subtypes/supertypes and pending continuous entries for
-battlefield permanent `o`. -/
-@[noinline] def evalLayer4Prepare (g : Game) (o : GameObject)
+battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer-4 party queries. -/
+@[noinline] def evalLayer4PrepareWith (g : Game) (partyOf : PartySizeOracle) (o : GameObject)
     (ls? : Option LayerSummary := none) : Layer4Prepared :=
   let pushDedup {α : Type} [BEq α] (acc elems : Array α) : Array α :=
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
@@ -974,8 +1050,8 @@ battlefield permanent `o`. -/
                   | .continuous cond? flt mod =>
                     staticIsBasicLandSet 3 ab &&
                       (flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield) &&
-                      evalObjPredL4 g moon moonCtrl src srcL4 flt.pred &&
-                      cond?.all (evalCondL4 g moon moonCtrl src srcL4) &&
+                      evalObjPredL4With g (fun q => partyOf q (some (src.id, srcL4))) moon moonCtrl src srcL4 flt.pred &&
+                      cond?.all (evalCondL4With g partyOf moon moonCtrl src srcL4) &&
                       mod.flatten.any (fun
                         | .modifyTypes tm =>
                           tm.mode == .set && !tm.subtypes.isEmpty &&
@@ -1154,8 +1230,10 @@ battlefield permanent `o`. -/
     initSups := initSups
     pending := pending }
 
-/-- Apply prepared Layer 4 entries in CR 613.7 timestamp and CR 613.8 dependency order. -/
-def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer4Result :=
+/-- Apply prepared Layer 4 entries in CR 613.7 timestamp and CR 613.8 dependency order,
+parameterized by `partyOf` to answer party-gated Layer-4 conditions without cyclic recursion. -/
+def evalLayer4FinishWith (g : Game) (partyOf : PartySizeOracle) (o : GameObject)
+    (prep : Layer4Prepared) : Layer4Result :=
   let effectiveSubs (ts : Array CardType) (subs : Array CardSubtype) : Array CardSubtype :=
     if ts.contains .creature || ts.contains .kindred then subs
     else subs.filter CardSubtype.isNoncreature
@@ -1174,11 +1252,12 @@ def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer
       | .effScope (.permanentsOfSubtype p s) =>
         g.controlledBy o p && (effectiveSubs cur.1 cur.2.1).contains s
       | .staticScope src srcCtrl cond? flt =>
+        let partyAt (p : PlayerId) : Nat := partyOf p (some (o.id, cur))
         let zoneOk := flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield
         let ownerOk :=
           match flt.zones.owner with
           | .any => true
-          | .matching pf => matchPlayerFilterL4 g srcCtrl pf o.owner
+          | .matching pf => matchPlayerFilterL4With g partyAt srcCtrl pf o.owner
           | .ofPlayer .you => o.owner == srcCtrl
           | _ => true
         let predOk :=
@@ -1189,9 +1268,9 @@ def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer
           else if StaticAbility.isScopeEnchantedPermanent flt then
             src.isOnBattlefield && src.attachedTo == some o.id
           else
-            evalObjPredL4 g src srcCtrl o cur flt.pred
+            evalObjPredL4With g partyAt src srcCtrl o cur flt.pred
         zoneOk && ownerOk && predOk &&
-          cond?.all (evalCondL4 g src srcCtrl o cur)
+          cond?.all (evalCondL4With g partyOf src srcCtrl o cur)
     let needTs := prep.pending.size >= 2
     let sorted : Array Layer4Entry :=
       if !needTs then
@@ -1218,6 +1297,140 @@ def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer
       subtypes := effectiveSubs cur.1 cur.2.1
       supertypes := cur.2.2
       strippedRulesTextByBasicLandSet := stripped }
+
+/-- Parameterized Layer 4 evaluation used both by `evalPartyRolesPass` (for peer Layer-4 party
+snapshots) and by `evalLayer4Full`. -/
+def evalLayer4FullWith (g : Game) (partyOf : PartySizeOracle) (o : GameObject)
+    (ls? : Option LayerSummary := none) : Layer4Result :=
+  if o.isLkiSnapshot then
+    let bc := o.printed
+    { types := bc.types, subtypes := bc.subtypes, supertypes := bc.supertypes }
+  else if !o.isOnBattlefield then
+    g.evalLayer4NonBattlefieldWithPeers o
+  else
+    g.evalLayer4FinishWith partyOf o (g.evalLayer4PrepareWith partyOf o ls?)
+
+/-- Evaluate one board-wide Layer-4 pass collecting `(objectId, controller, partyRoleFlags)` for
+every phased-in battlefield permanent using `partyOf` for any nested party-gated Layer-4 checks. -/
+def evalPartyRolesPass (g : Game) (ls : LayerSummary) (partyOf : PartySizeOracle) :
+    Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)) :=
+  g.battlefield.filterMap fun x =>
+    match g.controllerOf x with
+    | some p =>
+      let r := g.evalLayer4FullWith partyOf x (some ls)
+      let flags := partyRoleFlagsOf (r.types.contains .creature) r.subtypes.contains
+      some (x.id, p, flags)
+    | none => none
+
+/-- Compute player `p`'s CR 700.8 party size (`0..4`) from a precomputed Layer-4 party-role table,
+optionally substituting `cur` for `oid` (preserving CR 613.8 single-permanent dependency). -/
+def partySizeFromRoleTable
+    (tbl : Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)))
+    (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Nat :=
+  let dp : UInt32 := tbl.foldl (fun dp (xid, ctrl, flags) =>
+    if ctrl == p then
+      let (c, rg, w, wz) :=
+        match curObj? with
+        | some (oid, cur) =>
+          if xid == oid then partyRoleFlagsOf (cur.1.contains .creature) cur.2.1.contains
+          else flags
+        | none => flags
+      if c || rg || w || wz then partyDpStep dp c rg w wz else dp
+    else dp) 1
+  partyDpMaxSize dp
+
+/-- True when any face-up battlefield permanent or active command-zone emblem carries a Layer-4
+static ability whose condition or scope references CR 700.8 party predicates or metrics. -/
+def hasAnyPartyL4Static (g : Game) (ls? : Option LayerSummary := none) : Bool :=
+  let ls := ls?.getD g.layerSummary
+  let hasCopy := ls.hasCopy
+  let cardHasPartyL4 (bc : CardDef) : Bool :=
+    !bc.staticAbilities.isEmpty &&
+      bc.staticAbilities.any fun
+        | .continuous cond? sc mod =>
+          modAnyLeaf (fun
+            | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType
+            | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes
+            | .addAllBasicLandTypes | .addAllLandTypes
+            | .copyLinkedCreatureStatsAndTypes _ => true
+            | _ => false) mod &&
+          (cond?.any condUsesParty || zoneOwnerUsesParty sc.zones.owner || objPredUsesParty sc.pred)
+        | _ => false
+  g.battlefield.any (fun src => !src.status.faceDown && cardHasPartyL4 (g.fastBaseCard hasCopy src)) ||
+    (g.zoneObjects .command).any (fun src =>
+      !src.printed.staticAbilities.isEmpty &&
+        isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
+        cardHasPartyL4 src.printed)
+
+/-- Iteratively compute the battlefield Layer-4 party-role table to a fixed point (1 pass when no
+party-gated Layer-4 static exists on the battlefield/command zone, capturing all peer Layer-4 grants
+such as Maskwood Nexus, Leyline of Transformation, Crew, Living Metal, Reconfigure, Bestow, Auras,
+and active `.types` effects; up to 5 passes with early convergence exit when chained party-gated
+Layer-4 statics exist). -/
+def evalPartyRoleTable (g : Game) (ls? : Option LayerSummary := none) :
+    Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)) :=
+  let ls := ls?.getD g.layerSummary
+  let baseOracle : PartySizeOracle := fun p cur? => g.partySizeBase p cur?
+  if !g.hasAnyPartyL4Static (some ls) then
+    g.evalPartyRolesPass ls baseOracle
+  else
+    let rec go (fuel : Nat)
+        (prevTbl? : Option (Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool))))
+        (partyOf : PartySizeOracle) :
+        Array (ObjectId × PlayerId × (Bool × Bool × Bool × Bool)) :=
+      match fuel with
+      | 0 => prevTbl?.getD #[]
+      | fuel' + 1 =>
+        let tbl := g.evalPartyRolesPass ls partyOf
+        if prevTbl? == some tbl then tbl
+        else go fuel' (some tbl) (fun p cur? => partySizeFromRoleTable tbl p cur?)
+    go 5 none baseOracle
+
+/-- Layer-4 party size (`0..4`, CR 700.8a–b) for `matchPlayerFilterL4` / `evalCondL4Atom`,
+incorporating peer battlefield Layer-4 type/subtype grants via `evalPartyRoleTable` (and
+substituting `cur` for `oid` when evaluating `oid`'s own Layer-4 entries). -/
+def partySizeL4 (g : Game) (p : PlayerId)
+    (curObj? : Option (ObjectId × (Array CardType × Array CardSubtype × Array Supertype)) := none) :
+    Nat :=
+  partySizeFromRoleTable (g.evalPartyRoleTable none) p curObj?
+
+def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
+    (cand : PlayerId) : Bool :=
+  g.matchPlayerFilterL4With (fun p => g.partySizeL4 p none) srcCtrl pf cand
+
+def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype)
+    (pred : ObjectPred) : Bool :=
+  g.evalObjPredL4With (fun p => g.partySizeL4 p none) src srcCtrl cand candL4 pred
+
+def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
+    (cond : Condition) : Bool :=
+  g.evalCondL4AtomWith (fun p cur? => g.partySizeL4 p cur?) src srcCtrl o cur cond
+
+def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
+    (cond : Condition) : Bool :=
+  g.evalCondL4With (fun p cur? => g.partySizeL4 p cur?) src srcCtrl o cur cond
+
+/-- Collect Layer 4 initial types/subtypes/supertypes and pending continuous entries for
+battlefield permanent `o`. -/
+@[noinline] def evalLayer4Prepare (g : Game) (o : GameObject)
+    (ls? : Option LayerSummary := none) : Layer4Prepared :=
+  g.evalLayer4PrepareWith (fun p cur? => g.partySizeL4 p cur?) o ls?
+
+/-- Apply prepared Layer 4 entries in CR 613.7 timestamp and CR 613.8 dependency order,
+precomputing `evalPartyRoleTable` at most once when any pending entry references CR 700.8 party. -/
+def evalLayer4Finish (g : Game) (o : GameObject) (prep : Layer4Prepared) : Layer4Result :=
+  let partyOf : PartySizeOracle :=
+    if !prep.pending.isEmpty && pendingUsesParty prep.pending then
+      let tbl := g.evalPartyRoleTable none
+      fun p cur? => partySizeFromRoleTable tbl p cur?
+    else
+      fun p cur? => g.partySizeBase p cur?
+  g.evalLayer4FinishWith partyOf o prep
 
 /-- Unified Layer 4 evaluation of `(types, subtypes, supertypes)` plus CR 305.7
 basic-land-type stripping on `o` in CR 613.7 timestamp order with CR 613.8

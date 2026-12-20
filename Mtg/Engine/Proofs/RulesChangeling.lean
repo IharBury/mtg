@@ -1471,7 +1471,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
   unfold evalLayer4Full
   simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
   have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
-    unfold evalLayer4Prepare
+    unfold evalLayer4Prepare evalLayer4PrepareWith
     simp only [Option.getD_none, hfd, ↓reduceIte, hfb,
       Bool.false_eq_true, hnoType, Array.isEmpty_empty, Bool.true_or, Bool.false_and]
     dsimp only [Id.run, bind, pure]
@@ -1508,14 +1508,14 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
         apply hifNoop
         simp only [hst, Bool.not_false, Bool.true_and, hlmFalse, Array.isEmpty_empty,
           Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  unfold evalLayer4Finish
+  unfold evalLayer4Finish evalLayer4FinishWith
   rw [evalLayer4Branch_subtypes_of_empty _ hpend]
   have hnoCh : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword .changeling = false := by
     rw [hfb]
     cases o.status.faceDownWard <;>
       simp [CardDef.hasSimpleKeyword, KeywordAbility.hasSimple, Array.contains] <;>
       rfl
-  unfold evalLayer4Prepare
+  unfold evalLayer4Prepare evalLayer4PrepareWith
   simp only [Option.getD_none, hfd, Bool.true_or, hnotBestow, Bool.false_eq_true, ↓reduceIte, hnoCh]
   simp [hfb]
 
@@ -1598,7 +1598,7 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
     unfold evalLayer4Full
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfd, hnoRec, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
         hnoType, hnoOwnStat, Array.isEmpty_empty,
         Bool.not_false, Bool.true_and, hnoLm, Bool.and_false, Bool.false_and]
@@ -1654,9 +1654,9 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
           apply hifNoop
           simp only [hst, hlmFalse, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true,
             ↓reduceIte]
-    unfold evalLayer4Finish
+    unfold evalLayer4Finish evalLayer4FinishWith
     rw [evalLayer4Branch_subtypes_of_empty _ hpend]
-    unfold evalLayer4Prepare
+    unfold evalLayer4Prepare evalLayer4PrepareWith
     simp only [Option.getD_none, hfd, Bool.false_eq_true, ↓reduceIte,
       hnotBestow, hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Array.foldl_empty,
       Bool.or_false, Bool.false_or, hch]
@@ -1736,7 +1736,7 @@ theorem evalLayer4Full_battlefield_no_creature_subtypes_of_noncreature_nonkindre
     (hnk : (g.evalLayer4Full o).types.contains .kindred = false)
     (hs : s.isCreatureType = true) :
     s ∉ (g.evalLayer4Full o).subtypes := by
-  unfold evalLayer4Full evalLayer4Finish at hnc hnk ⊢
+  unfold evalLayer4Full evalLayer4Finish evalLayer4FinishWith at hnc hnk ⊢
   rw [ite_eq_right_of_eq_false _ _ (by simp [hlki]),
     ite_eq_right_of_eq_false _ _ (by simp [hbf])] at hnc hnk ⊢
   dsimp only at hnc hnk ⊢

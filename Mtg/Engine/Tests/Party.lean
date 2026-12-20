@@ -199,7 +199,7 @@ private def pSquadCommander : CardDef :=
     "Creature — Kor Warrior",
     "3/3",
     "When this creature enters, create a 1/1 white Kor Warrior creature token for each creature in your party. (Your party consists of up to one each of Cleric, Rogue, Warrior, and Wizard.)",
-    "At the beginning of combat on your turn, if you have a full party, creatures you control get +1/+1 and gain indestructible until end of turn."
+    "At the beginning of combat on your turn, if you have a full party, creatures you control get +1/+0 and gain indestructible until end of turn."
   ])
 
 /-- Official Gatherer *Stonework Packbeast* (ZNR). -/
@@ -268,8 +268,8 @@ private def pThunderingSparkmage : CardDef :=
 private def pStrengthOfSolidarity : CardDef :=
   parseOracleCard! (String.intercalate "\n" [
     "Strength of Solidarity",
-    "{1}{G}",
-    "Instant",
+    "{G}",
+    "Sorcery",
     "Choose target creature you control. Put a +1/+1 counter on it for each creature in your party. (Your party consists of up to one each of Cleric, Rogue, Warrior, and Wizard.)"
   ])
 
@@ -277,9 +277,9 @@ private def pStrengthOfSolidarity : CardDef :=
 private def pKabiraOutrider : CardDef :=
   parseOracleCard! (String.intercalate "\n" [
     "Kabira Outrider",
-    "{2}{W}",
+    "{3}{W}",
     "Creature — Human Warrior",
-    "2/2",
+    "3/3",
     "When this creature enters, target creature gets +1/+1 until end of turn for each creature in your party. (Your party consists of up to one each of Cleric, Rogue, Warrior, and Wizard.)"
   ])
 
@@ -291,7 +291,7 @@ private def pRavagersMace : CardDef :=
     "Artifact — Equipment",
     "When this Equipment enters, attach it to target creature you control.",
     "Equipped creature gets +1/+0 for each creature in your party and has menace. (Your party consists of up to one each of Cleric, Rogue, Warrior, and Wizard.)",
-    "Equip {3}"
+    "Equip {2}{B}{R}"
   ])
 
 /-- Official Gatherer *Stick Together* (CLB — CR 700.8d). -/
@@ -387,6 +387,15 @@ private def pMaskwoodNexus : CardDef :=
     "{4}",
     "Artifact",
     "Creatures you control are every creature type."
+  ])
+
+private def pChosenTypeGrant : CardDef :=
+  parseOracleCard! (String.intercalate "\n" [
+    "Test Chosen Type Grant",
+    "{2}{U}",
+    "Enchantment",
+    "As this enchantment enters, choose a creature type.",
+    "Creatures you control are the chosen type in addition to their other types."
   ])
 
 private def pLoseCreatureTypes : CardDef :=
@@ -790,6 +799,88 @@ private def pStickTogetherYou : CardDef :=
   l4At1 && l4At2 && l4At4
 
 #guard
+  -- 3e-bis. Layer-4 `partySizeL4` & party-gated Layer-4 statics with peer battlefield Layer-4 grants:
+  --   (a) 4 Bears + Maskwood Nexus + full-party Angel anthem + 2+-party artifact animator (both timestamp orders!)
+  let g0 := partyMain
+  let (gM, b1) := partyAddPerm g0 pBear ⟨0⟩ ⟨0⟩
+  let (gM, _) := partyAddPerm gM pBear ⟨0⟩ ⟨0⟩
+  let (gM, _) := partyAddPerm gM pBear ⟨0⟩ ⟨0⟩
+  let (gM, _) := partyAddPerm gM pBear ⟨0⟩ ⟨0⟩
+  let (gM1, mxId1) := partyAddPerm gM pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let (gM1, _) := partyAddPerm gM1 pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let (gM1, _) := partyAddPerm gM1 pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
+  let maskwoodL4Ok :=
+    gM1.partySize ⟨0⟩ == 4 && gM1.hasFullParty ⟨0⟩ && gM1.partySizeL4 ⟨0⟩ == 4 &&
+    gM1.isCreature (gM1.object! mxId1) && gM1.power (gM1.object! mxId1) == 2 &&
+    gM1.hasSubtype (gM1.object! mxId1) .angel &&
+    gM1.hasSubtype (gM1.object! b1) .angel
+  -- Reversed timestamp order: party statics enter BEFORE Maskwood Nexus (CR 613.8 dependency)
+  let (gM2, _) := partyAddPerm gM pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let (gM2, _) := partyAddPerm gM2 pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
+  let (gM2, mxId2) := partyAddPerm gM2 pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let maskwoodRevTsOk :=
+    gM2.partySize ⟨0⟩ == 4 && gM2.partySizeL4 ⟨0⟩ == 4 &&
+    gM2.isCreature (gM2.object! mxId2) &&
+    gM2.hasSubtype (gM2.object! mxId2) .angel &&
+    gM2.hasSubtype (gM2.object! b1) .angel
+  --   (b) Chained 2-step party-gated Layer-4 fixpoint: 2 Bears + Maskwood + 2 plain Artifacts +
+  --       partySize>=2 artifact animator + full-party Angel anthem!
+  --       Pass 1: Maskwood -> 2 Bears = party 2; Pass 2: animator turns on -> artifacts become
+  --       creatures + Maskwood -> party 4; Pass 3: full-party Angel anthem turns on!
+  let (gCh, cb1) := partyAddPerm g0 pBear ⟨0⟩ ⟨0⟩
+  let (gCh, _) := partyAddPerm gCh pBear ⟨0⟩ ⟨0⟩
+  let (gCh, _) := partyAddPerm gCh pMaskwoodNexus ⟨0⟩ ⟨0⟩
+  let (gCh, ca1) := partyAddPerm gCh pFullPartyActivation ⟨0⟩ ⟨0⟩
+  let (gCh, _) := partyAddPerm gCh pFullPartyActivation ⟨0⟩ ⟨0⟩
+  let (gCh, _) := partyAddPerm gCh pLayer4PartySizeStatic ⟨0⟩ ⟨0⟩
+  let (gCh, _) := partyAddPerm gCh pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let chainedL4Ok :=
+    gCh.partySize ⟨0⟩ == 4 && gCh.partySizeL4 ⟨0⟩ == 4 &&
+    gCh.isCreature (gCh.object! ca1) &&
+    gCh.hasSubtype (gCh.object! ca1) .angel &&
+    gCh.hasSubtype (gCh.object! cb1) .angel
+  --   (c) Leyline-style chosen creature type (Wizard) completes party for Layer-4 anthem
+  let (gLey, _) := partyAddPerm g0 pCleric ⟨0⟩ ⟨0⟩
+  let (gLey, _) := partyAddPerm gLey pRogue ⟨0⟩ ⟨0⟩
+  let (gLey, _) := partyAddPerm gLey pWarrior ⟨0⟩ ⟨0⟩
+  let (gLey, leyBear) := partyAddPerm gLey pBear ⟨0⟩ ⟨0⟩
+  let (gLey, _) := partyAddPerm gLey pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let leyPre := gLey.partySize ⟨0⟩ == 3 && gLey.partySizeL4 ⟨0⟩ == 3 &&
+                !gLey.hasSubtype (gLey.object! leyBear) .angel
+  let (gLeyOn, _) := gLey.allocObject pChosenTypeGrant ⟨0⟩ .battlefield (some ⟨0⟩)
+    (status := { chosenCreatureType := some .wizard })
+  let leyPost := gLeyOn.partySize ⟨0⟩ == 4 && gLeyOn.partySizeL4 ⟨0⟩ == 4 &&
+                 gLeyOn.hasSubtype (gLeyOn.object! leyBear) .angel
+  --   (d) Active Layer-4 removal ("loses all creature types") disables party-gated Layer-4 anthem
+  let gRem := partyEveryColor g0 ⟨0⟩ 6
+  let (gRem, rCl) := partyAddPerm gRem pCleric ⟨0⟩ ⟨0⟩
+  let (gRem, rRg) := partyAddPerm gRem pRogue ⟨0⟩ ⟨0⟩
+  let (gRem, _) := partyAddPerm gRem pWarrior ⟨0⟩ ⟨0⟩
+  let (gRem, _) := partyAddPerm gRem pWizard ⟨0⟩ ⟨0⟩
+  let (gRem, _) := partyAddPerm gRem pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let remPre := gRem.partySize ⟨0⟩ == 4 && gRem.partySizeL4 ⟨0⟩ == 4 &&
+                gRem.hasSubtype (gRem.object! rRg) .angel
+  let gRemPost := partyCastOneTarget (addToHand gRem pLoseCreatureTypes ⟨0⟩) ⟨0⟩
+    "Test Lose Creature Types" (.permanent rCl)
+  let remPost := gRemPost.partySize ⟨0⟩ == 3 && gRemPost.partySizeL4 ⟨0⟩ == 3 &&
+                 !gRemPost.hasSubtype (gRemPost.object! rRg) .angel
+  --   (e) Crewed Vehicle Cleric completes party for Layer-4 anthem
+  let (gV, vId) := partyAddPerm g0 pVehicleCleric ⟨0⟩ ⟨0⟩
+  let (gV, vRg) := partyAddPerm gV pRogue ⟨0⟩ ⟨0⟩
+  let (gV, _) := partyAddPerm gV pWarrior ⟨0⟩ ⟨0⟩
+  let (gV, _) := partyAddPerm gV pWizard ⟨0⟩ ⟨0⟩
+  let (gV, _) := partyAddPerm gV pLayer4FullPartyStatic ⟨0⟩ ⟨0⟩
+  let vPre := gV.partySize ⟨0⟩ == 3 && gV.partySizeL4 ⟨0⟩ == 3 &&
+              !gV.hasSubtype (gV.object! vRg) .angel
+  let gVCrewed := partyPassAll (mustApply (mustApply gV ⟨0⟩ (.activate vId 0)) ⟨0⟩ (.choosePermanents #[vRg]))
+  let vPost := gVCrewed.partySize ⟨0⟩ == 4 && gVCrewed.partySizeL4 ⟨0⟩ == 4 &&
+               gVCrewed.hasSubtype (gVCrewed.object! vRg) .angel &&
+               gVCrewed.hasSubtype (gVCrewed.object! vId) .angel
+  partyRoundtripOk pChosenTypeGrant &&
+  maskwoodL4Ok && maskwoodRevTsOk && chainedL4Ok &&
+  leyPre && leyPost && remPre && remPost && vPre && vPost
+
+#guard
   -- 3f. Archpriest of Iona: CDA power 0 (in hand) -> 1 -> 2 -> 3 -> 4 + full-party combat trigger!
   let g0 := partyMain
   let (gH, apHand) := g0.allocObject pArchpriestOfIona ⟨0⟩ (.hand ⟨0⟩) none
@@ -917,10 +1008,17 @@ private def pStickTogetherYou : CardDef :=
   let (g0, cl) := partyAddPerm g0 pCleric ⟨0⟩ ⟨0⟩
   let (g0, _) := partyAddPerm g0 pRogue ⟨0⟩ ⟨0⟩
   let (g0, oppBear) := partyAddPerm g0 pBear ⟨1⟩ ⟨1⟩
-  -- Squad Commander enters (Cleric + Rogue + Squad Commander[Warrior] = party 3 -> creates 3 Kor Warrior tokens!)
+  -- Squad Commander enters (Cleric + Rogue + Squad Commander[Warrior] = party 3 -> creates 3 Kor Warrior tokens!),
+  -- and at beginning of combat with a full party (adding a Wizard) gives +1/+0 and indestructible!
   let gSq := partyCastNoTarget (addToHand g0 pSquadCommander ⟨0⟩) ⟨0⟩ "Squad Commander"
   let korTokens := (gSq.permanentsOf ⟨0⟩).filter (fun o => o.printed.isToken && gSq.hasSubtype o .warrior)
-  let squadOk := korTokens.size == 3 && gSq.partySize ⟨0⟩ == 3
+  let (gSqFull, _) := partyAddPerm gSq pWizard ⟨0⟩ ⟨0⟩
+  let gSqCombat := partyPassAll (partyAdvanceToStep gSqFull .beginningOfCombat)
+  let squadOk :=
+    korTokens.size == 3 && gSq.partySize ⟨0⟩ == 3 &&
+    gSqCombat.power (gSqCombat.object! cl) == 2 &&      -- 1/2 + 1/+0 = 2/2 (NOT +1/+1!)
+    gSqCombat.toughness (gSqCombat.object! cl) == 2 &&
+    gSqCombat.hasIndestructible (gSqCombat.object! cl)
   -- Ardent Electromancer enters (Cleric + Rogue + Electromancer[Wizard] = party 3 -> adds {R}{R}{R}!)
   let rBefore := (g0.player ⟨0⟩).manaPool.red
   let gEl := partyCastNoTarget (addToHand g0 pArdentElectromancer ⟨0⟩) ⟨0⟩ "Ardent Electromancer"
@@ -942,21 +1040,47 @@ private def pStickTogetherYou : CardDef :=
   let gTs1 := partyPassAll (partyPayIfNeeded (mustApply gTs0 ⟨0⟩ (.cast (handCardNamed gTs0 ⟨0⟩ "Thundering Sparkmage").id)) ⟨0⟩)
   let gTs2 := partyPassAll (mustApply gTs1 ⟨0⟩ (.target (.permanent oppBear)))
   let tsOk := !isAlive gTs2 oppBear
-  -- Strength of Solidarity (party 2 -> puts 2 +1/+1 counters on cl)
-  let gSs := partyCastOneTarget (addToHand g0 pStrengthOfSolidarity ⟨0⟩) ⟨0⟩ "Strength of Solidarity" (.permanent cl)
-  let ssOk := (gSs.object! cl).status.counterCount .plusOnePlusOne == 2
-  -- Kabira Outrider enters (Cleric + Rogue + Outrider[Warrior] = party 3 -> target gets +3/+3!)
-  let gKo0 := addToHand g0 pKabiraOutrider ⟨0⟩
+  -- Strength of Solidarity ({G} Sorcery, party 2 -> puts 2 +1/+1 counters on cl; sorcery timing!)
+  let gSsExact := withMana partyMain ⟨0⟩ .green 1
+  let (gSsExact, clSs) := partyAddPerm gSsExact pCleric ⟨0⟩ ⟨0⟩
+  let (gSsExact, _) := partyAddPerm gSsExact pRogue ⟨0⟩ ⟨0⟩
+  let gSsExact := addToHand gSsExact pStrengthOfSolidarity ⟨0⟩
+  let gSs := partyCastOneTarget gSsExact ⟨0⟩ "Strength of Solidarity" (.permanent clSs)
+  -- Cannot cast Sorcery while a spell is on the stack
+  let gSsStack0 := withMana (addToHand (addToHand gSsExact pNoncreatureSpell ⟨0⟩) pStrengthOfSolidarity ⟨0⟩) ⟨0⟩ .blue 1
+  let gSsStack1 := partyPayIfNeeded (mustApply gSsStack0 ⟨0⟩ (.cast (handCardNamed gSsStack0 ⟨0⟩ "Test Noncreature Draw").id)) ⟨0⟩
+  let ssSorceryBlocked := !(gSsStack1.apply ⟨0⟩ (.cast (handCardNamed gSsStack1 ⟨0⟩ "Strength of Solidarity").id)).isOk
+  let ssOk := (gSs.object! clSs).status.counterCount .plusOnePlusOne == 2 && ssSorceryBlocked
+  -- Kabira Outrider ({3}{W} 3/3 enters: Cleric + Rogue + Outrider[Warrior] = party 3 -> target gets +3/+3!)
+  let gKoExact := withMana (withMana partyMain ⟨0⟩ .white 1) ⟨0⟩ .red 3
+  let (gKoExact, clKo) := partyAddPerm gKoExact pCleric ⟨0⟩ ⟨0⟩
+  let (gKoExact, _) := partyAddPerm gKoExact pRogue ⟨0⟩ ⟨0⟩
+  let gKo0 := addToHand gKoExact pKabiraOutrider ⟨0⟩
   let gKo1 := partyPassAll (partyPayIfNeeded (mustApply gKo0 ⟨0⟩ (.cast (handCardNamed gKo0 ⟨0⟩ "Kabira Outrider").id)) ⟨0⟩)
-  let gKo2 := partyPassAll (mustApply gKo1 ⟨0⟩ (.target (.permanent cl)))
-  let koOk := gKo2.power (gKo2.object! cl) == 4 && gKo2.toughness (gKo2.object! cl) == 5
-  -- Ravager's Mace attaches to cl: +2/+0 & Menace at party 2, updates dynamically to +3/+0 at party 3!
-  let gRm0 := addToHand g0 pRavagersMace ⟨0⟩
+  let gKo2 := partyPassAll (mustApply gKo1 ⟨0⟩ (.target (.permanent clKo)))
+  let koObj? := (gKo2.permanentsOf ⟨0⟩).find? (·.printed.name == "Kabira Outrider")
+  let koStatsOk := koObj?.any (fun ko => gKo2.power ko == 3 && gKo2.toughness ko == 3)
+  let koOk := koStatsOk && gKo2.power (gKo2.object! clKo) == 4 && gKo2.toughness (gKo2.object! clKo) == 5
+  -- Ravager's Mace ({1}{B}{R} cast, attaches to cl on ETB: +2/+0 & Menace at party 2, +3/+0 at party 3),
+  -- and Equip {2}{B}{R} moves it onto rg!
+  let gRmBase := withMana (withMana (withMana partyMain ⟨0⟩ .black 1) ⟨0⟩ .red 1) ⟨0⟩ .white 1
+  let (gRmBase, clRm) := partyAddPerm gRmBase pCleric ⟨0⟩ ⟨0⟩
+  let (gRmBase, rgRm) := partyAddPerm gRmBase pRogue ⟨0⟩ ⟨0⟩
+  let gRm0 := addToHand gRmBase pRavagersMace ⟨0⟩
   let gRm1 := partyPassAll (partyPayIfNeeded (mustApply gRm0 ⟨0⟩ (.cast (handCardNamed gRm0 ⟨0⟩ "Ravager's Mace").id)) ⟨0⟩)
-  let gRm2 := partyPassAll (mustApply gRm1 ⟨0⟩ (.target (.permanent cl)))
-  let rmAt2 := gRm2.power (gRm2.object! cl) == 3 && gRm2.hasMenace (gRm2.object! cl)
+  let gRm2 := partyPassAll (mustApply gRm1 ⟨0⟩ (.target (.permanent clRm)))
+  let rmAt2 := gRm2.power (gRm2.object! clRm) == 3 && gRm2.hasMenace (gRm2.object! clRm) &&
+               (gRm2.player ⟨0⟩).manaPool.total == 0
   let (gRm3, _) := partyAddPerm gRm2 pWarrior ⟨0⟩ ⟨0⟩
-  let rmAt3 := gRm3.power (gRm3.object! cl) == 4
+  let rmAt3 := gRm3.power (gRm3.object! clRm) == 4
+  let rmEqId := ((gRm3.permanentsOf ⟨0⟩).find? (·.printed.name == "Ravager's Mace")).get!.id
+  let gRmEq0 := withMana (withMana (withMana gRm3 ⟨0⟩ .black 1) ⟨0⟩ .red 1) ⟨0⟩ .white 2
+  let gRmEq1 := partyPassAll (partyPayIfNeeded (mustApply (mustApply gRmEq0 ⟨0⟩ (.activate rmEqId 0)) ⟨0⟩ (.target (.permanent rgRm))) ⟨0⟩)
+  let rmEquipOk :=
+    gRmEq1.power (gRmEq1.object! rgRm) == 5 && -- 2/1 Rogue + 3/+0 = 5/1
+    gRmEq1.hasMenace (gRmEq1.object! rgRm) &&
+    gRmEq1.power (gRmEq1.object! clRm) == 1 &&
+    (gRmEq1.player ⟨0⟩).manaPool.total == 0
   -- Activation restriction: blocked at party 2, legal at party 4
   let (gAct, actId) := partyAddPerm g0 pFullPartyActivation ⟨0⟩ ⟨0⟩
   let actBlocked := !(gAct.apply ⟨0⟩ (.activate actId 0)).isOk
@@ -986,7 +1110,7 @@ private def pStickTogetherYou : CardDef :=
   let gFltRes := partyCastNoTarget gFlt ⟨0⟩ "Party Filter Draw"
   let fltOk := (gFltRes.player ⟨0⟩).hand.size == p0HPre && (gFltRes.player ⟨1⟩).hand.size == p1HPre
   squadOk && elPoolOk && bpOk && csOk && tsOk && ssOk && koOk &&
-  rmAt2 && rmAt3 && actOk && negCondOk && prefixGainOk && tpmOk && fltOk
+  rmAt2 && rmAt3 && rmEquipOk && actOk && negCondOk && prefixGainOk && tpmOk && fltOk
 
 /-! ### 4. Core CR 700.8d (*Stick Together*) Runtime Gameplay -/
 

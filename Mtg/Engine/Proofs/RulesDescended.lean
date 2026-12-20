@@ -891,7 +891,7 @@ theorem matchPlayerFilterL4_timesDescendedThisTurn_you (g : Game) (srcCtrl : Pla
       g.descendedThisTurn srcCtrl := by
   apply Bool.eq_iff_iff.mpr
   rw [Game.descendedThisTurn_iff_timesDescendedThisTurn_pos]
-  unfold Game.matchPlayerFilterL4
+  unfold Game.matchPlayerFilterL4 Game.matchPlayerFilterL4With
   simp only [beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   change decide ((Int.ofNat (g.timesDescendedThisTurn srcCtrl)) ≥ (1 : Int)) = true ↔ _
   simp only [decide_eq_true_eq, ge_iff_le, Int.ofNat_eq_natCast]
@@ -904,7 +904,7 @@ theorem matchPlayerFilterL4_not_timesDescendedThisTurn_you (g : Game) (srcCtrl :
         { relation := .you, pred := .not (.metric .timesDescendedThisTurn .ge (.const 1)) } srcCtrl =
       !g.descendedThisTurn srcCtrl := by
   rw [← matchPlayerFilterL4_timesDescendedThisTurn_you]
-  unfold Game.matchPlayerFilterL4
+  unfold Game.matchPlayerFilterL4 Game.matchPlayerFilterL4With
   simp only [beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 700.11: Layer-4 condition evaluation on `.cmp .ge (.playerMetric .timesDescendedThisTurn .you) (.const 1)`
@@ -917,8 +917,8 @@ theorem evalCondL4_timesDescendedThisTurn_ge_one (g : Game) (src : GameObject)
       g.descendedThisTurn srcCtrl := by
   apply Bool.eq_iff_iff.mpr
   rw [Game.descendedThisTurn_iff_timesDescendedThisTurn_pos]
-  simp only [Game.evalCondL4]
-  unfold Game.evalCondL4Atom
+  simp only [Game.evalCondL4, Game.evalCondL4With]
+  unfold Game.evalCondL4AtomWith
   change decide ((Int.ofNat (g.timesDescendedThisTurn srcCtrl)) ≥ (1 : Int)) = true ↔ _
   simp only [decide_eq_true_eq, ge_iff_le, Int.ofNat_eq_natCast]
   omega
@@ -933,16 +933,16 @@ theorem evalCondL4_descendedThisTurn_you (g : Game) (src : GameObject)
       g.descendedThisTurn srcCtrl := by
   apply Bool.eq_iff_iff.mpr
   rw [Game.descendedThisTurn_iff_timesDescendedThisTurn_pos]
-  simp only [Game.evalCondL4]
-  unfold Game.evalCondL4Atom Game.timesDescendedThisTurn
+  simp only [Game.evalCondL4, Game.evalCondL4With]
+  unfold Game.evalCondL4AtomWith Game.timesDescendedThisTurn
   dsimp only
   have hmem : ∀ p, p ∈ (g.players.filterMap fun pl =>
-      if g.matchPlayerFilterL4 srcCtrl .you pl.id then some pl.id else none) ↔ p = srcCtrl := by
+      if g.matchPlayerFilterL4With (fun p => g.partySizeL4 p (some (o.id, cur))) srcCtrl .you pl.id then some pl.id else none) ↔ p = srcCtrl := by
     intro p
     rw [Array.mem_filterMap]
     constructor
     · rintro ⟨pl, _, hsome⟩
-      unfold Game.matchPlayerFilterL4 at hsome
+      unfold Game.matchPlayerFilterL4With at hsome
       simp only [PlayerFilter.you] at hsome
       cases hbeq : (pl.id == srcCtrl)
       · simp [hbeq] at hsome
@@ -952,11 +952,11 @@ theorem evalCondL4_descendedThisTurn_you (g : Game) (src : GameObject)
     · rintro rfl
       rcases hctrl with ⟨pl, hplMem, hplId⟩
       refine ⟨pl, hplMem, ?_⟩
-      simp [Game.matchPlayerFilterL4, PlayerFilter.you, hplId]
+      simp [Game.matchPlayerFilterL4With, PlayerFilter.you, hplId]
   have hne : (g.players.filterMap fun pl =>
-      if g.matchPlayerFilterL4 srcCtrl .you pl.id then some pl.id else none).isEmpty = false := by
+      if g.matchPlayerFilterL4With (fun p => g.partySizeL4 p (some (o.id, cur))) srcCtrl .you pl.id then some pl.id else none).isEmpty = false := by
     cases hE : (g.players.filterMap fun pl =>
-        if g.matchPlayerFilterL4 srcCtrl .you pl.id then some pl.id else none).isEmpty
+        if g.matchPlayerFilterL4With (fun p => g.partySizeL4 p (some (o.id, cur))) srcCtrl .you pl.id then some pl.id else none).isEmpty
     · rfl
     · have hsz := Array.isEmpty_iff_size_eq_zero.mp hE
       have hm := (hmem srcCtrl).2 rfl
