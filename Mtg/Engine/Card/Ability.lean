@@ -86,6 +86,13 @@ inductive StaticReplacementSpec where
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)
+  /-- CR 614.1c / 611.2a: Permanents matching `scope` enter as `subtypes` in addition to their
+  other types indefinitely (e.g. Master Biomancer: enters as a Mutant in addition to its other types). -/
+  | entersWithAddedSubtypes (scope : ObjectFilter) (subtypes : Array CardSubtype)
+  /-- CR 614.1c: As this permanent enters, you may return a permanent matching `filter` already
+  on the battlefield to its owner's hand; if you do, this permanent enters with `count` `kind`
+  counters on it (e.g. Rescuer Sphinx). -/
+  | asEntersMayBounceForCounters (filter : ObjectFilter) (kind : CounterKind) (count : ValueExpr)
   /-- CR 614.1c / 708.8: As this permanent is turned face up (and also as it enters when `alsoEnters`),
   put `count` `kind` counters on it (Bubble Smuggler, Crowd-Control Warden). -/
   | asTurnedFaceUpWithCounters (kind : CounterKind) (count : ValueExpr) (alsoEnters : Bool := false)

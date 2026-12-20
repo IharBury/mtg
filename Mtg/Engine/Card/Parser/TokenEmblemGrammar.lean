@@ -575,7 +575,10 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       match splitFirstUnquotedCI? apTail ", except " with
       | some (a, ex) => (a, ", except " ++ ex)
       | none => (apTail, "")
-    let apCore := (dropSuffixCI? apTarget " or a planeswalker they control").getD apTarget
+    let (apCore, hasPw) :=
+      match dropSuffixCI? apTarget " or a planeswalker they control" with
+      | some c => (c, true)
+      | none => (apTarget, false)
     let apLow := lower apCore
     let who? : Option PlayerExpr :=
       if apLow == "that opponent" || apLow == "that player" then
@@ -584,7 +587,7 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         some (.triggerPlayer .defendingPlayer)
       else parsePlayerExpr? apCore
     if let some who := who? then
-      mods := { mods with tapped := mods.tapped || alsoTapped, attacking := true, attackingPlayer? := some who }
+      mods := { mods with tapped := mods.tapped || alsoTapped, attacking := true, attackingPlayer? := some who, attackingPlayerOnly := !hasPw }
       body := beforeAp ++ excKeep
 
   -- Peel trailing `"that's blocking <obj>"` / `"that are blocking <obj>"` (`Brimaz, King of Oreskos`)

@@ -49,6 +49,7 @@ inductive PermanentEvent where
   | connived (object : EventObject) (controller : PlayerId)                  -- 701.50a
   | evolved (object : EventObject) (controller : PlayerId)                   -- 702.100b
   | trained (object : EventObject) (controller : PlayerId)                   -- 702.149c
+  | mentored (mentor : EventObject) (mentored : EventObject) (controller : PlayerId) -- 702.134a (Aegis of the Legion)
   | chosenCopyName (object : EventObject) (card : NamedCopyCard)             -- 707.13 (Garth One-Eye)
   | regenerationShieldAdded (object : EventObject)                           -- 701.19a
   | regenerationShieldConsumed (object : EventObject)                        -- 701.19a

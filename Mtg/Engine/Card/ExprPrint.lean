@@ -163,6 +163,8 @@ private structure PredPartAcc where
     else if subj == "each player who has number of cards discarded this turn 1 or greater" ||
         subj == "players who has number of cards discarded this turn 1 or greater" then
       "the number of players who discarded a card this turn"
+    else if subj == "each player who is being attacked" then "the number of players being attacked"
+    else if subj == "each opponent who is being attacked" then "the number of opponents being attacked"
     else s!"the number of players matching {subj}"
   | .life => s!"{poss} life total"
   | .handSize => s!"the number of cards in {poss} hand"
@@ -413,6 +415,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .controlsMost pred =>
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"controls the most {noun}"
+  | .beingAttacked => "is being attacked"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
@@ -1276,6 +1279,16 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
       | { relation := .anyPlayer, pred := .any } => "graveyards"
       | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s graveyard"
     s!"the number of {predS} that were put into {gyS} from anywhere this turn"
+  | .countTurnEvents .cardPutIntoGraveyardFromOtherThanBattlefield who pred =>
+    let predS :=
+      if pred == .anyObject || pred == .isKind .card then "cards"
+      else printObjectPredParts { ctx with plural := true, capitalize := false } pred .yourGraveyard
+    let gyS :=
+      match who with
+      | { relation := .you, pred := .any } => "your graveyard"
+      | { relation := .anyPlayer, pred := .any } => "graveyards"
+      | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s graveyard"
+    s!"the number of {predS} that were put into {gyS} from anywhere other than the battlefield this turn"
   | .spellChosenX obj =>
     s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
@@ -1633,6 +1646,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "another creature died this turn"
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
   | .cmp .ge (.playerMetric .one (.matching .opponent .isMonarch)) (.const 1) => "an opponent is the monarch"
+  | .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.not (.matchesExpr .you), .isOpponentOf .activePlayer, .not .beingAttacked]))) (.const 1) =>
+    "that player has another opponent who isn't being attacked"
   | .cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const n)) =>
     s!"you have at least {n.toNat} life more than your starting life total"
   | .cmp .ge (.playerMetric .startingDeckSize .you) (.const n) =>

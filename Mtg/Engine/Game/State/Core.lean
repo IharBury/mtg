@@ -1106,6 +1106,10 @@ def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) 
     if expSnap.id == some oid then some expSnap
     else if sacSnap.id == some oid then some sacSnap
     else none
+  | .rules (.permanent (.mentored mentorSnap mentoredSnap _)) =>
+    if mentorSnap.id == some oid then some mentorSnap
+    else if mentoredSnap.id == some oid then some mentoredSnap
+    else none
   | .rules (.combat (.attackersDeclared _ decls)) =>
     decls.findSome? (fun (eo, _) => if eo.id == some oid then some eo else none)
   | .rules (.combat (.blockersDeclared _ decls)) =>

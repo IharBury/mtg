@@ -335,9 +335,10 @@ private inductive ForEachPlayerBatchKind where
   | wheelShuffleGy (amtExpr : ValueExpr)
   | collectDiscard (n : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction))
   | loseLifeEach (amtExpr : ValueExpr)
+  | returnExtremePerm (pred : ObjectPred) (isMax : Bool) (metric : ObjectMetric)
 
 @[noinline] private def matchForEachPlayerPutOrSac? (g : Game) (env : EvalEnv)
-    (pf : PlayerFilter) (simultaneous : Bool) (v : VarId) (body : Instruction) :
+    (pf : PlayerFilter) (ps : Array PlayerId) (simultaneous : Bool) (v : VarId) (body : Instruction) :
     Option ForEachPlayerBatchKind :=
   if simultaneous then
     let extractMove (m : Instruction) (opt : Bool) : Option ForEachPlayerBatchKind :=
@@ -431,6 +432,22 @@ private inductive ForEachPlayerBatchKind where
       | .any, .moveZone (.inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers v2))))
           .graveyard .sacrifice { choice? := some ch, .. } =>
         if v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject true) else none
+      | .opponent, .moveZone (.inZones .battlefield (.all #[pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }]))
+          (.hand .owner) .returnToHand { choice? := some ch, .. } =>
+        match ch.extremeMetric? with
+        | some (isMax, metric) =>
+          if v == v2 && ch.chooser == .player (.stepPlayers v) && ch.count == .exact (.const 1) &&
+              ch.filter?.isNone && !ch.invertSelection && !ch.atRandom then
+            some (.returnExtremePerm pred isMax metric)
+          else none
+        | none => none
+      | .opponent, .moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some ch, .. } =>
+        if (ps.filter g.stillInGame).size ≥ 2 && zs == .handOf (.stepPlayers v) &&
+            ch.chooser == .player (.stepPlayers v) &&
+            ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone &&
+            !ch.invertSelection && !ch.atRandom then
+          some (.collectDiscard 1 none)
+        else none
       | _, _ => none
 
 @[noinline] private def matchForEachPlayerWheelOrDiscard? (pf : PlayerFilter)
@@ -464,7 +481,7 @@ private inductive ForEachPlayerBatchKind where
     Game × InterpState × Bool :=
   let ps := EvalExpr.evalPlayerFilter g env pf
   let batchKind? :=
-    (matchForEachPlayerPutOrSac? g env pf simultaneous v body).orElse fun _ =>
+    (matchForEachPlayerPutOrSac? g env pf ps simultaneous v body).orElse fun _ =>
       matchForEachPlayerWheelOrDiscard? pf v body
   match batchKind? with
   | some (.putFromHand pred maxPer opt) =>
@@ -523,6 +540,13 @@ private inductive ForEachPlayerBatchKind where
       let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
       if apnap.isEmpty then ps.filter g.stillInGame else apnap
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none order #[]) }, false)
+  | some (.returnExtremePerm pred isMax metric) =>
+    let order :=
+      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+      if apnap.isEmpty then ps.filter g.stillInGame else apnap
+    if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else
+      (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.returnExtremePerm pred isMax metric) none order #[]) }, false)
   | some (.loseLifeEach amtExpr) =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     if n == 0 then

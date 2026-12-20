@@ -155,6 +155,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each opponent you attacked", .playerMetric .opponentsAttackedThisTurn .you),
     ("the number of opponents you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
     ("for each opponent you attacked this combat", .playerMetric .opponentsAttackedThisCombat .you),
+    ("the number of players being attacked", .playerMetric .one (.matching .anyPlayer .beingAttacked)),
+    ("for each player being attacked", .playerMetric .one (.matching .anyPlayer .beingAttacked)),
+    ("player being attacked", .playerMetric .one (.matching .anyPlayer .beingAttacked)),
+    ("the number of opponents being attacked", .playerMetric .one (.matching .opponent .beingAttacked)),
+    ("for each opponent being attacked", .playerMetric .one (.matching .opponent .beingAttacked)),
+    ("opponent being attacked", .playerMetric .one (.matching .opponent .beingAttacked)),
     ("the number of cards put into your graveyard from anywhere this turn", .playerMetric .cardsPutIntoGraveyardThisTurn .you),
     ("the number of cards put into their graveyard from anywhere this turn", .playerMetric .cardsPutIntoGraveyardThisTurn .enchantedPlayer),
     ("the number of cards put into enchanted player's graveyard from anywhere this turn", .playerMetric .cardsPutIntoGraveyardThisTurn .enchantedPlayer),
@@ -331,6 +337,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     let rLow := lower (cleanClause rest)
     if rLow == "your graveyard from your hand or library this turn" then
       return some (.countTurnEvents .putIntoGraveyardFromHandOrLibrary .you .anyObject)
+    if rLow == "your graveyard from anywhere other than the battlefield this turn" then
+      return some (.countTurnEvents .cardPutIntoGraveyardFromOtherThanBattlefield .you .anyObject)
     if let some (whoPre, _) := splitFirstCI? rest "'s graveyard from " then
       if let some who := parsePlayerExpr? whoPre then
         return some (.playerMetric .cardsMilledThisTurn who)

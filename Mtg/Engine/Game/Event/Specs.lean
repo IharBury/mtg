@@ -418,6 +418,14 @@ inductive ReplacementKind where
   | mayEnterTappedGetCounters (object : ObjectId) (kind : CounterKind) (count : Nat)
   /-- CR 614.1c (Mariposa Military Base): decline optional enters-tapped. -/
   | declineMayEnterTappedGetCounters (object : ObjectId)
+  /-- CR 614.1c (Master Biomancer): `object` enters with additional `subtypes` in addition to its other types. -/
+  | entersWithAddedSubtypes (object : ObjectId) (subtypes : Array CardSubtype)
+  /-- CR 614.1c (Rescuer Sphinx): bounce `bounceId` as `object` enters to enter with `count` `kind` counters. -/
+  | asEntersBounceForCounters (object : ObjectId) (bounceId : ObjectId) (kind : CounterKind) (count : Nat)
+  /-- CR 614.1c (Rescuer Sphinx): decline optional as-enters bounce for counters. -/
+  | declineAsEntersBounceForCounters (object : ObjectId)
+  /-- CR 121.6 / 614.1a (Underrealm Lich, Hullbreacher): replace a draw by `player` with executing `repl`. -/
+  | replaceDrawInstr (player : PlayerId) (sourceId : ObjectId) (controller : PlayerId) (repl : Instruction)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/

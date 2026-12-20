@@ -2946,6 +2946,25 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       else
         let (g1, cs) := execFlipCoinLoopStep g pids .noop .noop cause n
         (g1, none, cs)
+  | .flipCoinForEach objsExpr keepHeads =>
+    let live := (resolveLiveObjects g env objsExpr).filter (·.isOnBattlefield)
+    let ids := live.map (·.id)
+    match ids[0]? with
+    | none =>
+      (g, some { objects := #[], succeeded := false }, #[])
+    | some firstId =>
+      let rest := ids.extract 1 ids.size
+      if firstCoinFlipForcedHeads g ctx.controller then
+        let conts : Array InterpCont :=
+          #[.afterRandomIndex (.flipCoinForEach ctx.controller keepHeads firstId rest #[] cause) (some 0)]
+        (g, none, conts)
+      else
+        let g1 := g.changes #[
+          .pending (.resolveRandom (.chooseIndex 2)),
+          .afterRandom (.continueInterpreter ctx.controller)]
+        let conts : Array InterpCont :=
+          #[.afterRandomIndex (.flipCoinForEach ctx.controller keepHeads firstId rest #[] cause)]
+        (g1, none, conts)
   | .rollDie whoExpr sides countExpr =>
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     if pids.isEmpty then (g, some { succeeded := false }, #[])
@@ -3869,7 +3888,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         s!"{g.playerName ctx.controller} secretly chooses a creature type",
        none, #[])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
-  | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
+  | .flipCoin .. | .flipCoinForEach .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause
 
 /-- Tier-A contract for `execPlayer` on `.giveCounters whoExpr kind (.const (Int.ofNat n))`

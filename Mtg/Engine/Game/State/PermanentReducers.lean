@@ -417,7 +417,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .exerted .. | .exertCleared .. | .chosenCopyName ..
   | .regenerationShieldAdded .. | .regenerationShieldConsumed .. | .regenerationShieldsCleared .. =>
     applyPermanentFaceExertEvent g e
-  | .connived .. | .evolved .. | .trained .. | .mutated .. | .exploited .. => g
+  | .connived .. | .evolved .. | .trained .. | .mentored .. | .mutated .. | .exploited .. => g
   | .paired a b ctrl =>
     let g1 :=
       match h : g.findObjectIdx? a with

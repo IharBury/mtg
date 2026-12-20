@@ -1382,6 +1382,16 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     else
       let cause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
       pure (g.recordAmplifyRevealBatch chooser batch cause)
+  | .asEntersBounceForCounters bounceId =>
+    match (g.findObject? bounceId).filter (fun o =>
+        o.isOnBattlefield && g.controlledBy o chooser) with
+    | some bounceObj =>
+      let bounceCause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
+      let (g', _) := g.move bounceObj.id (.hand bounceObj.owner) none (verb := some .returnToHand)
+        (actor := some chooser) (cause := some bounceCause) (suppressInteractive := true)
+      pure (g'.logMsg s!"{g'.playerName chooser} returns {g.name bounceObj} to its owner's hand")
+    | none =>
+      throw s!"{g.playerName chooser} cannot return that permanent to its owner's hand"
   | _ => pure g
 
 @[noinline] private def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)
@@ -1442,6 +1452,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (unleash)"
   | .unleashDecline _ =>
     g.logMsg s!"{g.playerName chooser} declines a +1/+1 counter (unleash)"
+  | .declineAsEntersBounceForCounters =>
+    g.logMsg s!"{g.playerName chooser} declines returning a permanent to its owner's hand"
   | .entersRemovingAllCounters chosen =>
     if chosen.isEmpty then
       g.logMsg s!"{g.playerName chooser} finishes removing counters"

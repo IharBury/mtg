@@ -57,6 +57,7 @@ import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
 import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
+import Mtg.Engine.Catalog.RavnicaClueEdition
 
 /-!
 # Supported catalog
@@ -132,5 +133,6 @@ open Catalog
     ++ Catalog.outlawsOfThunderJunctionTheBigScoreCards
     ++ Catalog.falloutCards
     ++ Catalog.murdersAtKarlovManorCards
+    ++ Catalog.ravnicaClueEditionCards
 
 end Mtg.Engine

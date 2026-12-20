@@ -50,6 +50,8 @@ structure EtbReplacementResult where
   buddyListSub? : Option CardSubtype := none
   /-- Indefinite Layer-6 keywords granted on entry (e.g. Voidpouncer kicked haste, Corrupted Shapeshifter). -/
   entersKeywords : Array KeywordAbility := #[]
+  /-- Indefinite Layer-4 subtypes added on entry in addition to other types (e.g. Master Biomancer). -/
+  entersSubtypes : Array CardSubtype := #[]
   /-- Indefinite Layer-1 copiable base P/T & keyword set on entry (e.g. Corrupted Shapeshifter, CR 707.2 / MH3 rulings 10183 & 10203). -/
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
   /-- Player counters given on entry (e.g. Mariposa Military Base: may enter tapped to get 2 rad counters). -/
@@ -91,6 +93,7 @@ structure EtbLoopState where
   exileCardsCount : Nat := 0
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
+  entersSubtypes : Array CardSubtype := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
 
@@ -735,6 +738,52 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
             affectedPlayer := ctrl
             kind := .entersWithKeywords cur.id kws
           }
+      | .asEntersMayBounceForCounters flt kind cntExpr =>
+        let alreadyDecided := curApplied.any (fun rid =>
+          rid.player == some ctrl &&
+            match rid.kind with
+            | .asEntersBounceForCounters _ | .declineAsEntersBounceForCounters => true
+            | _ => false)
+        if !alreadyDecided then
+          let env : EvalEnv := { controller := ctrl, sourceId := some cur.id }
+          let cnt := (EvalExpr.evalValue board env cntExpr).toNat
+          let preChosenBounce? := curOrder.findSome? fun rid =>
+            if rid.player == some ctrl then
+              match rid.kind with
+              | .asEntersBounceForCounters bid => some (rid, bid)
+              | _ => none
+            else none
+          match preChosenBounce? with
+          | some (rid, bid) =>
+            pushedInteractive616e := true
+            specs := specs.push {
+              id := rid
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersBounceForCounters cur.id bid kind cnt
+            }
+          | none =>
+            let eligible := board.battlefield.filter fun o =>
+              preBfOk o && o.id != cur.id && board.controlledBy o ctrl &&
+                EvalExpr.evalObjectPred board env (.live o) flt.pred
+            if !eligible.isEmpty then
+              pushedInteractive616e := true
+              for o in eligible do
+                specs := specs.push {
+                  id := { kind := .asEntersBounceForCounters o.id, object := some cur.id, player := some ctrl }
+                  source := some cur.id
+                  controller := some ctrl
+                  affectedPlayer := ctrl
+                  kind := .asEntersBounceForCounters cur.id o.id kind cnt
+                }
+              specs := specs.push {
+                id := { kind := .declineAsEntersBounceForCounters, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .declineAsEntersBounceForCounters cur.id
+              }
       | .asEntersChoosePtAndKeyword opts =>
         if !opts.isEmpty &&
             !curApplied.any (fun rid =>
@@ -1379,6 +1428,15 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                         affectedPlayer := ctrl
                         kind := .entersWithExtraCounters (some cur.id) k bonus
                       }
+                | .entersWithAddedSubtypes sc subs =>
+                  if !subs.isEmpty && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    specs := specs.push {
+                      id := { kind := .entersWithAddedSubtypes, object := some cur.id, grantor := some src.id }
+                      source := some src.id
+                      controller := some srcCtrl
+                      affectedPlayer := ctrl
+                      kind := .entersWithAddedSubtypes cur.id subs
+                    }
                 | .entersUntapped sc =>
                   if board.matchesStaticScopeFull src srcCtrl curBf sc then
                     specs := specs.push {
@@ -1752,6 +1810,15 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
      #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
   | .entersWithKeywords _ kws =>
     ({ st with entersKeywords := KeywordAbility.merge st.entersKeywords kws }, #[], false)
+  | .entersWithAddedSubtypes _ subs =>
+    let merged := subs.foldl (fun acc s => if acc.contains s then acc else acc.push s) st.entersSubtypes
+    ({ st with entersSubtypes := merged }, #[], false)
+  | .asEntersBounceForCounters _ _ kind cnt =>
+    let nextCounters := if cnt > 0 then st.rawCounters.add kind cnt else st.rawCounters
+    ({ st with rawCounters := nextCounters },
+     #[{ kind := .declineAsEntersBounceForCounters, object := some cur.id, player := some ctrl }], false)
+  | .declineAsEntersBounceForCounters _ =>
+    (st, #[], false)
   | .asEntersChoosePtAndKeyword _ p0 t0 kw =>
     ({ st with entersBasePt? := some (p0, t0, kw) }, #[], false)
   | .unleashPlusOneCounter _ instIdx =>
@@ -2007,6 +2074,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     exileCardsOnEnter := loop.state.exileCardsOnEnter
     buddyListSub? := loop.state.buddyListSub?
     entersKeywords := loop.state.entersKeywords
+    entersSubtypes := loop.state.entersSubtypes
     entersBasePt? := loop.state.entersBasePt?
     playerCountersOnEnter := loop.state.playerCountersOnEnter
   }

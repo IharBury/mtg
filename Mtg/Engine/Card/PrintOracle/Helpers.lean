@@ -477,8 +477,17 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       perm.condition? == some (.turnHistory (.eventOccurredThisTurn .you (.attackedWith (.sameAs .this) 1 false))) &&
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you attacked with this creature, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
+  else if perm.duration == .indefinite && perm.beneficiary?.isNone && perm.filter?.isNone &&
+      (match perm.condition? with
+       | some (.cmp .ge (.countTurnEvents .attacked .you (.hasType .creature)) (.const _)) => true
+       | _ => false) then
+    let n := match perm.condition? with
+      | some (.cmp .ge (.countTurnEvents .attacked .you (.hasType .creature)) (.const k)) => k.toNat
+      | _ => 3
+    s!"during any turn you attacked with {englishNumber n} or more creatures, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
-    s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}"
+    let lookVerb := if perm.mayLookAt && perm.landsAllowed then "look at and play" else verb
+    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -1104,7 +1113,10 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
   let mut parts : List String := []
   match mods.attacking, mods.attackingPlayer? with
   | _, some pe =>
-    parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe anaphor0} or a planeswalker they control"]
+    if mods.attackingPlayerOnly then
+      parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe anaphor0}"]
+    else
+      parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe anaphor0} or a planeswalker they control"]
   | true, none => parts := parts ++ ["attacking"]
   | false, none => pure ()
   if let some atk := mods.blocking? then

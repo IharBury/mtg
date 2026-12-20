@@ -86,6 +86,7 @@ private def maskAddPermanentSpec (m : BatchEventMask) : PermanentEvent → Batch
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
   | .trained _ _ => { m with hasTrain := true }
+  | .mentored _ _ _ => { m with hasMentor := true }
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
@@ -190,6 +191,7 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
         | .connived _ _ => { m with hasConnive := true }
         | .evolved _ _ => { m with hasEvolve := true }
         | .trained _ _ => { m with hasTrain := true }
+        | .mentored _ _ _ => { m with hasMentor := true }
         | .exploited _ _ _ => { m with hasExploit := true }
         | .phasedOut _ _ => { m with hasPhaseOut := true }
         | .unattached _ _ => { m with hasUnattach := true }
@@ -309,6 +311,7 @@ private theorem maskAddPermanentSpec_preserves_flag (flag : BatchEventMask → B
     (h13 : ∀ m, flag { m with hasTurnedFaceUp := true } = flag m)
     (h14 : ∀ m, flag { m with hasDoorChange := true } = flag m)
     (h15 : ∀ m, flag { m with hasMutate := true } = flag m)
+    (h7b : ∀ m, flag { m with hasMentor := true } = flag m)
     (m : BatchEventMask) (p : PermanentEvent) :
     flag (maskAddPermanentSpec m p) = flag m := by
   cases p with
@@ -319,6 +322,7 @@ private theorem maskAddPermanentSpec_preserves_flag (flag : BatchEventMask → B
   | connived _ _ => exact h5 m
   | evolved _ _ => exact h6 m
   | trained _ _ => exact h7 m
+  | mentored _ _ _ => exact h7b m
   | exploited _ _ _ => exact h8 m
   | phasedOut _ _ => exact h9 m
   | unattached _ _ => exact h10 m
@@ -414,7 +418,7 @@ theorem batchEventMask_ofBatch_hasBlock_iff (batch : Array GameEvent) (hcl : Boo
         exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasBlock)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
       | player p =>
         exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasBlock)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
@@ -449,7 +453,7 @@ theorem batchEventMask_ofBatch_hasBecameBlocked_iff (batch : Array GameEvent) (h
         exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasBecameBlocked)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
       | player p =>
         exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasBecameBlocked)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
@@ -484,7 +488,7 @@ theorem batchEventMask_ofBatch_hasRemainedUnblocked_iff (batch : Array GameEvent
         exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasRemainedUnblocked)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, h⟩; cases h)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, h⟩; cases h)
       | player p =>
         exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasRemainedUnblocked)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, h⟩; cases h)
@@ -519,7 +523,7 @@ theorem batchEventMask_ofBatch_hasCast_iff (batch : Array GameEvent) (hcl : Bool
         exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasCast)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, _, h⟩; cases h)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, _, h⟩; cases h)
       | player p =>
         exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasCast)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, _, h⟩; cases h)
@@ -554,7 +558,7 @@ theorem batchEventMask_ofBatch_hasDamage_iff (batch : Array GameEvent) (hcl : Bo
         exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasDamage)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, h⟩; cases h)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, h⟩; cases h)
       | player p =>
         exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasDamage)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, h⟩; cases h)
@@ -589,7 +593,7 @@ theorem batchEventMask_ofBatch_hasAttack_iff (batch : Array GameEvent) (hcl : Bo
         exact iff_of_eq_false_right (maskAddPermanentSpec_preserves_flag (·.hasAttack)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)
       | player p =>
         exact iff_of_eq_false_right (maskAddPlayerSpec_preserves_flag (·.hasAttack)
           (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) m p) (by rintro ⟨_, _, h⟩; cases h)

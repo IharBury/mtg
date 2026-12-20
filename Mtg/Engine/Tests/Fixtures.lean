@@ -39,6 +39,7 @@ import Mtg.Engine.Tests.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Tests.OutlawsOfThunderJunctionTheBigScore
 import Mtg.Engine.Tests.Fallout
 import Mtg.Engine.Tests.MurdersAtKarlovManor
+import Mtg.Engine.Tests.RavnicaClueEdition
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

@@ -176,6 +176,7 @@ structure BatchEventMask where
   hasConnive : Bool := false
   hasEvolve : Bool := false
   hasTrain : Bool := false
+  hasMentor : Bool := false
   hasExploit : Bool := false
   hasPhaseOut : Bool := false
   hasAttach : Bool := false
@@ -248,6 +249,7 @@ structure BatchEventMask where
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
   | .trained _ _ => { m with hasTrain := true }
+  | .mentored _ _ _ => { m with hasMentor := true }
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
@@ -338,6 +340,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .connives .. => m.hasConnive
   | .evolves .. => m.hasEvolve
   | .trains .. => m.hasTrain
+  | .mentors .. => m.hasMentor
   | .mutates .. => m.hasMutate
   | .exploits .. => m.hasExploit
   | .phasesOut .. => m.hasPhaseOut
@@ -1054,6 +1057,17 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               causeController := (post.controllerOf tObj).orElse (fun _ => some ctrl),
               groupPlayer? := (post.controllerOf tObj).orElse (fun _ => some ctrl),
               groupSourceId? := some tObj.id }
+      | .mentors mentorPred mentoredPred, .rules (.permanent (.mentored mentorSnap mentoredSnap ctrl)) =>
+        if !mentorSnap.phasedOut then
+          let mentorObj := findTriggerEventObj post mentorSnap
+          let mentoredObj := findTriggerEventObj post mentoredSnap
+          if post.evalTriggerPred src srcCtrl mentorObj mentorPred (matchCtx? := matchCtx?) &&
+              post.evalTriggerPred src srcCtrl mentoredObj mentoredPred (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some mentoredObj,
+              causeController := (post.controllerOf mentorObj).orElse (fun _ => some ctrl),
+              groupPlayer? := (post.controllerOf mentorObj).orElse (fun _ => some ctrl),
+              groupSourceId? := some mentorObj.id }
       | .mutates subj, .rules (.permanent (.mutated obj ctrl)) =>
         if !obj.phasedOut then
           let mObj := findTriggerEventObj post obj
@@ -2124,7 +2138,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
       (countHitsIntoLk := triggerUsesEventAmount ab)
-  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .mutates .. | .exploits .. | .phasesOut ..
+  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .mentors .. | .mutates .. | .exploits .. | .phasesOut ..
   | .becomesAttached .. | .becomesUnattached .. | .becomesPlotted .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList

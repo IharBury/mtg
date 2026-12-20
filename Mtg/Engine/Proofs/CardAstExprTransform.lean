@@ -55,7 +55,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
-  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou => unfold mapPlayerPred; rfl
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? =>
     unfold mapPlayerPred

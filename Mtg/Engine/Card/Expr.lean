@@ -75,6 +75,10 @@ inductive PlayerPred where
   /-- Player controls the most (or is tied for the most) permanents matching `pred` among all
   living players (e.g. No Witnesses). -/
   | controlsMost (pred : ObjectPred)
+  /-- Player is currently being attacked directly by one or more attacking creatures
+  (CR 508.5, e.g. Apothecary White, Dimir Strandcatcher, Suppressor Skyguard; excludes
+  creatures attacking planeswalkers or battles that player controls/protects). -/
+  | beingAttacked
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where

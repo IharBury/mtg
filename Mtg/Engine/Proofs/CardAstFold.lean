@@ -367,7 +367,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ actor?)
   | becomesUnattached att host | becomesAttached att host _ | championed att host | blocksCreature att host | becomesBlockedBy att host
-  | saddlesOrCrews att host _ | exploits att host =>
+  | mentors att host | saddlesOrCrews att host _ | exploits att host =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | controlLost subj fc nc? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)
@@ -855,8 +855,10 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | attachToPlayer a w =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldPlayerExpr_rel h.expr _ w)
   | transform o | setDesignation o _ _ | reselectAttackTarget o _
-  | removeFromCombat o | noteActivationManaType o | regenerate o | detain o | evolve o | train o | tapOrUntap o =>
+  | removeFromCombat o | noteActivationManaType o | regenerate o | detain o | evolve o | train o | mentor o | tapOrUntap o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
+  | setAttackTarget a p =>
+    exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldPlayerExpr_rel h.expr _ p)
   | phaseOut o p? =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ p?)
@@ -1030,6 +1032,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ flt)
   | eachMayDiscardHandAndDraw _ _ | resolveRadiation => exact h.expr.refl acc
   | secretNumberMatch opp _ _ | drawThenDiscardCompareMv opp => exact ExprFold.foldPlayerExpr_rel h.expr acc opp
+  | flipCoinForEach objs _ => exact ExprFold.foldObjectExpr_rel h.expr acc objs
   | clash w opp =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldPlayerExpr_rel h.expr _ opp)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
@@ -1170,8 +1173,10 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | entersTappedUnlessPay cs cond? =>
     exact h.expr.trans _ _ _ (foldCostSpec_rel h acc cs)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ cond?)
-  | entersUntapped sc | entersTappedAndAttacking sc | saveFromDestroyRemoveCounters sc _ =>
+  | entersUntapped sc | entersTappedAndAttacking sc | entersWithAddedSubtypes sc _ | saveFromDestroyRemoveCounters sc _ =>
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | asEntersMayBounceForCounters sc _ cnt =>
+    exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc) (ExprFold.foldValueExpr_rel h.expr _ cnt)
   | entersBackFaceUp subj =>
     exact foldStaticSubject_rel h acc subj
   | entersWithCounters subj _ cnt _ =>

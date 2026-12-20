@@ -847,6 +847,21 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (firstOfYourDrawStep? := some drawStepFirst) (cause := cause)
   | .drawSubDraws p remaining applied cause =>
     g.drawSubDraws p remaining applied (cause := cause)
+  | .runDrawReplacement srcId ctrl affectedPlayer repl cause =>
+    let srcSnap := (g.findObject? srcId).map g.snapshot
+    let st : InterpState := {
+      ctx := {
+        controller := ctrl
+        sourceId := some srcId
+        sourceSnapshot := srcSnap
+        triggerPlayers := #[(.actor, affectedPlayer)]
+        oneShotEffectId := (cause.bind EventCause.oneShotEffectId?).getD ⟨0⟩
+      }
+      queue := #[repl]
+      pc := 0
+      stack := #[]
+    }
+    g.pushTask (.interp st)
   | .connive controller sourceId count =>
     g.applyConnive controller sourceId count
   | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups =>
@@ -1034,6 +1049,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishEvolve targetId fallbackCtrl evIdxBefore cause
   | .finishTrain targetId fallbackCtrl evIdxBefore cause =>
     g.finishTrain targetId fallbackCtrl evIdxBefore cause
+  | .finishMentor mentorId? mentorSnap? targetId fallbackCtrl evIdxBefore cause =>
+    g.finishMentor mentorId? mentorSnap? targetId fallbackCtrl evIdxBefore cause
   | .finishMonstrosity targetId remainingIds n monX? controller cause =>
     let g := g.finishMonstrosityOne targetId monX? cause
     if remainingIds.isEmpty then g
@@ -1128,7 +1145,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .createTreasureTokens .. | .createKindTokens .. | .createAndMarkTokensAttacking ..
   | .commitEnteringAttackItems .. | .finishEnteringAttackCards ..
   | .finishEnteringAttackCard .. | .afterLastPermanentEnters ..
-  | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws ..
+  | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws .. | .runDrawReplacement ..
   | .connive .. | .finishSbaSweep .. | .untapPermanent .. | .untapStepPermanents ..
   | .addLoreAfterDrawStep .. | .copyNontokenCreatures .. | .finishManaAbilityMountainTrigger .. =>
     stepWorkStepTokensDrawUntap g step

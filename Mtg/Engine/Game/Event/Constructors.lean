@@ -243,6 +243,11 @@ def trained (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.trained object controller)) cause
 
+/-- `mentor` mentored `mentored` under `controller`'s control (CR 702.134a). -/
+def mentored (turn : Nat) (mentor mentored : EventObject) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.mentored mentor mentored controller)) cause
+
 /-- `a` and `b` became paired via Soulbond under `controller`'s control (CR 702.95a). -/
 def paired (turn : Nat) (a b : ObjectId) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=

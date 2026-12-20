@@ -848,6 +848,67 @@ namespace Game
       stack := stack.push (.afterMultiPlayerBatch (.temptRing ctrl))
   return (g, stack)
 
+@[noinline] private def stepInterpContCollectReturnExtreme (g : Game) (ctx : InterpCtx)
+    (stack : Array InterpCont) (mode : MultiPlayerCollectMode)
+    (currentPlayer? : Option PlayerId) (rest : Array PlayerId)
+    (chosen : Array (PlayerId × Array ObjectId)) (deliveredObjects? : Option (Array ObjectId))
+    (pred : ObjectPred) (isMax : Bool) (metric : ObjectMetric) : Game × Array InterpCont := Id.run do
+  let mut g := g
+  let mut stack := stack
+  let mut allChosen := chosen
+  let env := interpEnv g ctx
+  if let some prevP := currentPlayer? then
+    let picked := deliveredObjects?.getD #[]
+    if g.stillInGame prevP && !picked.isEmpty then
+      if let some o := picked[0]?.bind g.findObject? then
+        g := g.logMsg s!"{g.playerName prevP} chooses {g.name o}"
+      allChosen := allChosen.push (prevP, picked)
+  let mut rem := rest
+  let mut prompted := false
+  while !prompted do
+    let some pid := rem[0]? | break
+    rem := rem.extract 1 rem.size
+    if g.stillInGame pid then
+      let pool := (g.permanentsOf pid).filter fun o => EvalExpr.evalObjectPred g env (.live o) pred
+      let cands := (filterExtremeMetric g pool isMax metric).map (·.id)
+      if h1 : cands.size = 1 then
+        let cid := cands[0]'(by omega)
+        if let some o := g.findObject? cid then
+          g := g.logMsg s!"{g.playerName pid} chooses {g.name o}"
+        allChosen := allChosen.push (pid, #[cid])
+      else if cands.size > 1 then
+        stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
+        g := g.beginResolutionChoice pid
+          (.chooseObjects {
+            candidates := cands
+            prompt := "choose a permanent to return to its owner's hand"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName pid} chooses a permanent to return to its owner's hand"
+        prompted := true
+  if !prompted then
+    let pairs : Array (PlayerId × ObjectId) := allChosen.foldl (fun acc (pid, ids) =>
+      ids.foldl (fun a id => a.push (pid, id)) acc) #[]
+    let livePairs := pairs.filter fun (_, id) =>
+      (g.findObject? id).any (·.isOnBattlefield)
+    if !livePairs.isEmpty then
+      let cause := interpCause g ctx
+      let preBf := g.battlefield
+      g := g.withBatch (some cause) fun g =>
+        livePairs.foldl (fun g (pid, id) =>
+          match g.findObject? id with
+          | some o =>
+            if o.isOnBattlefield then
+              let (g', _) := g.move o.id (.hand o.owner) none (verb := some .returnToHand)
+                (actor := some pid) (cause := some cause) (preBattlefield := some preBf)
+              g'.logMsg s!"{g.name o} is returned to its owner's hand"
+            else g
+          | none => g) g
+  return (g, stack)
+
 @[noinline] private def stepInterpContCollectDiscard (g : Game) (ctx : InterpCtx)
     (stack : Array InterpCont) (mode : MultiPlayerCollectMode)
     (currentPlayer? : Option PlayerId) (rest : Array PlayerId)
@@ -1605,6 +1666,26 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         let nextInstr := if heads' > 0 then onWin else onLose
         if nextInstr != .noop then (g2, { ctx, queue := #[nextInstr], pc := 0, stack := st' })
         else (g2, { ctx, queue, pc, stack := st' })
+    else (g, { ctx, queue, pc, stack })
+  | .flipCoinForEach flipper keepHeads curId rest matchedAcc cause =>
+    if g.stillInGame flipper then
+      let isHeads := chosenIdx?.getD 0 == 0
+      let matched := (isHeads == keepHeads)
+      let matched' := if matched then matchedAcc.push curId else matchedAcc
+      let objName := (g.findObject? curId).map g.name |>.getD "a creature"
+      let g := g.record (GameEvent.coinFlipped g.turnNumber flipper isHeads cause)
+      let g := g.logMsg s!"{g.playerName flipper} flips a coin for {objName}: {if isHeads then "heads" else "tails"}"
+      match rest[0]? with
+      | some nextId =>
+        let rem := rest.extract 1 rest.size
+        let g := g.changes #[
+          .pending (.resolveRandom (.chooseIndex 2)),
+          .afterRandom (.continueInterpreter flipper)]
+        (g, { ctx, queue, pc, stack := stack.push (.afterRandomIndex (.flipCoinForEach flipper keepHeads nextId rem matched' cause)) })
+      | none =>
+        let ov : StepOutcome := { objects := matched', players := #[flipper], succeeded := !matched'.isEmpty }
+        let (g2, st') := deliverStepOutcomeOverride g stack ov
+        (g2, { ctx, queue, pc, stack := st' })
     else (g, { ctx, queue, pc, stack })
   | .rollDie roller sides cause remaining oddAcc evenAcc sixAcc =>
     if g.stillInGame roller then
@@ -3825,6 +3906,9 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       | .searchLibraryPerPlayer counts filter tapped shuffle =>
         stepInterpContCollectSearchLibrary g ctx stack mode currentPlayer? rest chosen deliveredObjects?
           counts filter tapped shuffle
+      | .returnExtremePerm pred isMax metric =>
+        stepInterpContCollectReturnExtreme g ctx stack mode currentPlayer? rest chosen deliveredObjects?
+          pred isMax metric
     (g1, { ctx, queue, pc, stack := stack1 })
   | .afterMultiPlayerBatch kind =>
     stepInterpContMultiPlayerBatch g ctx queue pc stack kind

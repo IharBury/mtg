@@ -183,6 +183,11 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     if let some subjStr := sl.dropSuffixLow? trSfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.trains pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+  -- Mentor triggers (`<subj> mentors a creature`, `Aegis of the Legion`)
+  for mSfx in #[" mentors a creature", " mentor a creature"] do
+    if let some subjStr := sl.dropSuffixLow? mSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.mentors pred (.hasType .creature), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   -- Mutate triggers (`<subj> mutates`, CR 702.140d)
   for muSfx in #[" mutates", " mutate"] do
     if let some subjStr := sl.dropSuffixLow? muSfx then
@@ -277,6 +282,14 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           | .attacks .. => TriggerLimit.unlimited
           | _ => atkFirstTimeLim
         return some (pat, grp, lim, #[.battlefield])
+
+  -- `"<subj> blocks or becomes blocked by <obj>"` (`Ornery Goblin`)
+  if let some (subjStr, othStr) := (combatSl.splitFirstLow? " blocks or becomes blocked by " false).orElse
+      (fun _ => combatSl.splitFirstLow? " block or become blocked by " false) then
+    if let some (p, _) := parseTriggerSubjectPred? subjStr cardName then
+      if let some othNp := parseNounPhrase othStr then
+        return some (.or (.blocksCreature p othNp.filter.pred) (.becomesBlockedBy p othNp.filter.pred),
+          .perOccurrence, atkFirstTimeLim, #[.battlefield])
 
   -- `"<subj> becomes blocked by N or more creatures"` (e.g. Seifer) and `"<subj> becomes blocked by <blocker>"` (CR 509.3d / 702.25a Flanking)
   if let some (subjStr, blkStr) := combatSl.splitFirstLow? " becomes blocked by " false then

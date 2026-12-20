@@ -653,6 +653,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .connived eo p => .connived (remapProposalEventObj ro eo) p
       | .evolved eo p => .evolved (remapProposalEventObj ro eo) p
       | .trained eo p => .trained (remapProposalEventObj ro eo) p
+      | .mentored m1 m2 p => .mentored (remapProposalEventObj ro m1) (remapProposalEventObj ro m2) p
       | .mutated eo p => .mutated (remapProposalEventObj ro eo) p
       | .chosenCopyName eo name => .chosenCopyName (remapProposalEventObj ro eo) name
       | .regenerationShieldAdded eo => .regenerationShieldAdded (remapProposalEventObj ro eo)

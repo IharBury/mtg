@@ -102,6 +102,7 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     (hooks? : Option MovementHooks := none)
     (riotHaste : Bool := false)
     (entersKeywords : Array KeywordAbility := #[])
+    (entersSubtypes : Array CardSubtype := #[])
     (entersBasePt? : Option (Int × Int × KeywordAbility) := none) : Game := Id.run do
   let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
     if record then
@@ -127,6 +128,8 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite) baseCause
   if !entersKeywords.isEmpty then
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := entersKeywords } .none) .indefinite) baseCause
+  if !entersSubtypes.isEmpty then
+    g' := addEff g' (.layered (.objects #[newId]) (.types .add #[] entersSubtypes #[]) .indefinite) baseCause
   if let some (p0, t0, kw) := entersBasePt? then
     let baseCard? :=
       (dedupSubtypeObj?.orElse fun _ => g'.findObject? newId).map fun obj => g'.copiableValues obj
@@ -861,6 +864,7 @@ private structure MoveArrivalResult where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
+  entersSubtypes : Array CardSubtype := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
 
@@ -1124,6 +1128,7 @@ def recordFaceDownRevealOnMove (g : Game) (owner : PlayerId) (id : ObjectId) (ca
       exileCardsOnEnter := etb.exileCardsOnEnter
       buddyListSub? := etb.buddyListSub?
       entersKeywords := etb.entersKeywords
+      entersSubtypes := etb.entersSubtypes
       entersBasePt? := etb.entersBasePt?
       playerCountersOnEnter := etb.playerCountersOnEnter }
   else
@@ -1223,7 +1228,7 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
       installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods
         (record := false) (dedupSubtypeObj? := some freshForSnap) (riotHaste := arr.riotHaste)
-        (entersKeywords := arr.entersKeywords) (entersBasePt? := arr.entersBasePt?)
+        (entersKeywords := arr.entersKeywords) (entersSubtypes := arr.entersSubtypes) (entersBasePt? := arr.entersBasePt?)
     else gBase
   let afterSnap : EventObject :=
     match arr.tempCopyUntilEot with
@@ -1311,6 +1316,7 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
           (hooks? := some localHooks)
           (riotHaste := arr.riotHaste)
           (entersKeywords := arr.entersKeywords)
+          (entersSubtypes := arr.entersSubtypes)
           (entersBasePt? := arr.entersBasePt?)
           (betweenBaseAndMods := fun g =>
             let g : Game :=

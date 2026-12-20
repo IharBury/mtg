@@ -305,7 +305,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.expr.foldObjectPred acc subj
     f.foldOption f.expr.foldPlayerFilter acc actor?
   | .becomesUnattached att host | .becomesAttached att host _ | .championed att host | .becomesBlockedBy att host
-  | .blocksCreature att host
+  | .blocksCreature att host | .mentors att host
   | .saddlesOrCrews att host _ | .exploits att host =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.expr.foldObjectPred acc host
@@ -749,8 +749,11 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldPlayerExpr acc w
   | .transform o | .setDesignation o _ _ | .reselectAttackTarget o _
-  | .removeFromCombat o | .noteActivationManaType o | .regenerate o | .detain o | .evolve o | .train o =>
+  | .removeFromCombat o | .noteActivationManaType o | .regenerate o | .detain o | .evolve o | .train o | .mentor o =>
     f.expr.foldObjectExpr acc o
+  | .setAttackTarget a p =>
+    let acc := f.expr.foldObjectExpr acc a
+    if f.sc acc then acc else f.expr.foldPlayerExpr acc p
   | .turnFaceUp o ch? =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.foldMoveChoiceSpec acc ch?
@@ -900,6 +903,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
     let acc := f.expr.foldPlayerExpr acc ch
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
+  | .flipCoinForEach objs _ => f.expr.foldObjectExpr acc objs
   | .clash who opp =>
     let acc := f.expr.foldPlayerExpr acc who
     if f.sc acc then acc else f.expr.foldPlayerExpr acc opp
@@ -1059,8 +1063,11 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.foldCostSpec acc cs
     f.foldOption f.expr.foldCondition acc c?
   | .mayEnterTappedGetCounters _ _ => acc
-  | .entersUntapped sc | .entersTappedAndAttacking sc
+  | .entersUntapped sc | .entersTappedAndAttacking sc | .entersWithAddedSubtypes sc _
   | .saveFromDestroyRemoveCounters sc _ | .entersRemovingAllCounters sc _ _ => f.expr.foldObjectFilter acc sc
+  | .asEntersMayBounceForCounters flt _ cnt =>
+    let acc := f.expr.foldObjectFilter acc flt
+    if f.sc acc then acc else f.expr.foldValueExpr acc cnt
   | .entersBackFaceUp subj => f.foldStaticSubject acc subj
   | .entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
     let acc := f.expr.foldZoneSetSpec acc zs

@@ -42,6 +42,9 @@ namespace PrintOracle
     | .matching sc, .plusOnePlusOne, .objectStat .toughness .this, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with a number of additional +1/+1 counters on them equal to this creature's toughness."
+    | .matching sc, .plusOnePlusOne, .objectStat .power .this, true =>
+      let (subj, _) := renderScopeSubject ctx sc
+      s!"{capitalizeAscii subj} enter with a number of additional +1/+1 counters on them equal to this creature's power."
     | .matching sc, k, .const 1, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with an additional {k.oracleName} counter on them."
@@ -262,6 +265,16 @@ namespace PrintOracle
       | v => s!"up to {toOracleStr v { ctx with capitalize := false }}"
     let cntS := counterKind.countersPhrase perCard
     fin s!"as {ctx.selfRef} enters, exile {maxS} {nounPl} {fromS}. It enters with {cntS} on it for each {nounSg} exiled this way"
+  | .entersWithAddedSubtypes sc subs =>
+    let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
+    let subS := String.intercalate " " (subs.toList.map CardSubtype.englishName)
+    fin s!"each {scS} enters as {indefinite subS} {subS} in addition to its other types"
+  | .asEntersMayBounceForCounters flt kind cnt =>
+    let fltS := toOracleStr flt { ctx with plural := false, capitalize := false }
+    let cntS := match printCountInt cnt with
+      | some n => kind.countersPhrase n
+      | none => s!"{printVal ctx cnt} {kind.oracleName} counters"
+    fin s!"as {ctx.selfRef} enters, you may return {indefinite fltS} {fltS} to its owner's hand. If you do, {ctx.selfRef} enters with {cntS} on it"
   | _ => ""
 
 @[noinline] private def printReplDeathTokensDraw (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
@@ -863,7 +876,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     (isStatic : Bool := false) : String :=
   match spec with
   | .entersTapped .. | .entersTappedUnlessPay .. | .mayEnterTappedGetCounters .. | .entersUntapped .. | .entersBackFaceUp ..
-  | .entersTappedAndAttacking .. | .entersWithCounters .. | .asTurnedFaceUpWithCounters .. | .entersWithDesignation ..
+  | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithAddedSubtypes .. | .asEntersMayBounceForCounters .. | .asTurnedFaceUpWithCounters .. | .entersWithDesignation ..
   | .entersWithKeywords .. | .asEntersChoosePtAndKeyword ..
   | .asEntersChoose .. | .asTransformsChoose .. | .asTransformsCreateEmblem ..
   | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. | .entersTappedAndAttackingSameDefender
@@ -1300,6 +1313,11 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
   | .reselectAttackTarget objs opt =>
     let mayS := if opt then "you may " else ""
     applyCap ctx s!"{mayS}reselect which player or permanent {printObjRef ctx targets objs anaphor0} is attacking"
+  | .setAttackTarget attackers targetPlayer =>
+    let pS := printPlayerRef ctx targets targetPlayer anaphor0
+    let seen1 := mergeSlots anaphor0 (playerMentionedSlots targetPlayer)
+    let aS := printObjRef { ctx with plural := true } targets attackers seen1
+    applyCap ctx s!"choose {pS} and {aS}. Those creatures are now attacking that player"
   | .shareKeywords fromSc toObjs kws dur =>
     let kwNames := kws.toList.map KeywordTag.oracleName
     let toS := printObjRef { ctx with plural := true } targets toObjs anaphor0
@@ -1312,7 +1330,7 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"regenerate {printObjRef ctx targets objs anaphor0}"
   | .detain objs =>
     applyCap ctx s!"detain {printObjRef ctx targets objs anaphor0}"
-  | .evolve obj | .train obj =>
+  | .evolve obj | .train obj | .mentor obj =>
     applyCap ctx s!"put a +1/+1 counter on {printObjRef ctx targets obj anaphor0}"
   | .earthbend _ counters =>
     match counters with
@@ -1807,6 +1825,9 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | .you => s!"flip {coinS}"
       | p => s!"{printPlayerRef ctx targets p anaphor0} flips {coinS}"
     applyCap ctx base
+  | .flipCoinForEach objs _ =>
+    let objsS := printObjRef { ctx with plural := false } targets objs anaphor0
+    applyCap ctx s!"flip a coin for each {objsS}"
   | .rollDie who sides count =>
     if count == .const 1 then
       let dieName :=
@@ -3169,6 +3190,21 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"you may sacrifice {sacS}. If you do, each opponent may sacrifice a permanent that shares a card type with it. For each opponent who doesn't, {penS}"
       else
         ""
+    | .you, none,
+      .bind vTok (.create (.tokens .you (.const 1) spec mods))
+        (.permanent (.modifyCounters (.put k val) (.stepObjects vTok') none)),
+      .noop, 1 =>
+      if vTok == vTok' && mods == {} then
+        let tokS := h.printTokenCreatePhrase spec 1 false
+        let valS := printVal ctx val
+        s!"you may {tokS}, then put a number of {k.oracleName} counters on it equal to {valS}"
+      else
+        ""
+    | .you, none, .damage (.fight a b false), .noop, 1 =>
+      let aS := printObjRef ctx targets a anaphEff
+      let seenA := mergeSlots anaphEff (objMentionedSlots a)
+      let bS := printObjRef ctx targets b seenA
+      s!"you may have {aS} fight {bS}"
     | _, _, _, _, _ => ""
   let base :=
     if !base.isEmpty then base
@@ -3586,7 +3622,14 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if ps.contains ctrlPred then
           let basePred := ObjectPred.andAll (ps.filter (· != ctrlPred))
           let baseS := toOracleStr basePred { ctx with plural := false, capitalize := false }
-          some (applyCap ctx s!"each opponent chooses {indefinite baseS} {baseS} with the greatest mana value among creatures they control. Return those creatures to their owners' hands")
+          let hasCrea := match basePred with
+            | .hasType .creature => true
+            | .all xs => xs.contains (.hasType .creature)
+            | _ => false
+          if hasCrea then
+            some (applyCap ctx s!"each opponent chooses {indefinite baseS} {baseS} with the greatest mana value among creatures they control. Return those creatures to their owners' hands")
+          else
+            some (applyCap ctx s!"each opponent returns {indefinite baseS} {baseS} they control with the greatest mana value among permanents they control to its owner's hand")
         else none
       else none
     | .eachPlayer .opponent false,
@@ -3609,6 +3652,13 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       .unlessPays (.controllerOf (.stepObjects v')) cost (.stack (.counterStack (.stepObjects v'') false false none true false false false)) =>
       if zs == .stack && v == v' && v == v'' then
         some (applyCap ctx s!"for each spell and ability your opponents control, counter it unless its controller pays {cost.toInlinePhrase}")
+      else none
+    | .eachPlayer .any false,
+      .bind vTop (.player (.reveal (.stepPlayers vP1) (.topOfLibrary (.stepPlayers vP2) (.const 1)) none false false))
+        (.seq #[.life (.lose (.stepPlayers vP3) (.objectStat .manaValue (.stepObjects vTop1))),
+                .moveZone (.stepObjects vTop2) (.hand .owner) .put mPut]) =>
+      if v == vP1 && v == vP2 && v == vP3 && vTop == vTop1 && vTop == vTop2 && mPut == {} then
+        some (applyCap ctx "each player reveals the top card of their library, loses life equal to that card's mana value, then puts it into their hand")
       else none
     | _, _ => none
   if let some res := specialForEach? then res
@@ -3770,6 +3820,12 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           let seen1 := mergeSlots anaphor0 (playerMentionedSlots who)
           let afterS := recPrint { ctx with capitalize := false } targets afterEx seen1
           some s!"{revS}. You choose one of them. That player exiles that card. {capitalizeAscii afterS}"
+        else none
+      | .player (.flipCoinForEach objs keepHeads), .moveZone (.stepObjects v') .graveyard .destroy _ =>
+        if v == v' then
+          let objsS := printObjRef { ctx with plural := false } targets objs anaphor0
+          let side := if keepHeads then "heads" else "tails"
+          some s!"flip a coin for each {objsS}. Destroy each creature whose coin comes up {side}"
         else none
       | .moveZone _ .graveyard .sacrifice mods, .ifCond (.not (.stepSucceeded v')) onFail .noop =>
         if v == v' then

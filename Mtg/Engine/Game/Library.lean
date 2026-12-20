@@ -70,6 +70,7 @@ this avoids false pauses when direct `g.draw` calls run while an unrelated
 `.priority` or proposal prompt is open. -/
 def drawPaused (g : Game) : Bool :=
   g.sbaPaused ||
+    g.tasks.any (fun | .work (.runDrawReplacement ..) => true | _ => false) ||
     match g.pending with
     | .resolutionChoice _ (.chooseOption (.mode (.replaceDraw ..) _ _))
     | .resolutionChoice _ (.chooseOption (.miracleReveal ..)) => true
@@ -195,6 +196,14 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                         controller := some oCtrl
                         affectedPlayer := p
                         kind := .replaceDrawWithRevealUntil p optional }
+                  | .replaceDraw who exceptFirst repl =>
+                    if EvalExpr.matchesPlayerFilter g env who p && (!exceptFirst || !firstOfYourDrawStep) then
+                      acc := acc.push {
+                        id := { kind := .replaceDrawInstr, object := some o.id }
+                        source := some o.id
+                        controller := some oCtrl
+                        affectedPlayer := p
+                        kind := .replaceDrawInstr p o.id oCtrl repl }
                   | .winOnEmptyLibraryDraw who =>
                     if pl.library.isEmpty && EvalExpr.matchesPlayerFilter g env who p then
                       acc := acc.push {
@@ -225,6 +234,9 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                 if fromWho == p && (!exceptFirst || !firstOfYourDrawStep) && toWho != p && g.stillInGame toWho then
                   acc := acc.push { spec with affectedPlayer := p }
               | .replaceDrawWithRevealUntil who _ =>
+                if who == p then
+                  acc := acc.push { spec with affectedPlayer := p }
+              | .replaceDrawInstr who _ _ _ =>
                 if who == p then
                   acc := acc.push { spec with affectedPlayer := p }
               | .winOnEmptyLibraryDraw who =>
@@ -301,6 +313,8 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
             (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
               "choose land (0) or nonland (1) for draw replacement"))
             s!"{g.playerName p} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+      | .replaceDrawInstr _ srcId ctrl repl =>
+        g.chainWork (.runDrawReplacement srcId ctrl p repl cause')
       | .winOnEmptyLibraryDraw _ =>
         if cantWinGameLocal g p then
           g.logMsg s!"{g.playerName p} can't win the game; empty-library draw replacement has no effect"
