@@ -634,6 +634,48 @@ theorem applyEngineChange_clearPfeCheck_hasObject_iff (g : Game) (oids : Array O
   · exact Iff.rfl
   · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
 
+private theorem findLastProposalScopeIdx_some_of_any (tasks : Array TaskFrame)
+    (i : Nat) (hi : i ≤ tasks.size)
+    (hany : ∃ k : Nat, ∃ hk : k < i, (tasks[k]'(Nat.lt_of_lt_of_le hk hi)).isProposalScope = true) :
+    (findLastProposalScopeIdx tasks i hi).isSome = true := by
+  induction i with
+  | zero =>
+    rcases hany with ⟨k, hk, _⟩
+    omega
+  | succ i' ih =>
+    unfold findLastProposalScopeIdx
+    cases hlast : (tasks[i']'(by omega)) with
+    | proposalScope _ _ _ => rfl
+    | work _ | interp _ | sbaFixpoint _ | driver _ =>
+      dsimp only [TaskFrame.isProposalScope]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      apply ih (by omega)
+      rcases hany with ⟨k, hk, hps⟩
+      by_cases hkeq : k = i'
+      · subst hkeq
+        rw [hlast] at hps
+        cases hps
+      · exact ⟨k, by omega, hps⟩
+
+/-- Clearing a proposal scope strictly decreases `g.tasks.size` whenever any
+`.proposalScope` frame is present in `g.tasks`. -/
+theorem applyEngineChange_clearProposalScope_tasks_size_lt (g : Game) (evIdx? : Option Nat)
+    (hany : g.tasks.any TaskFrame.isProposalScope = true) :
+    (g.applyEngineChange .clearProposalScope evIdx?).tasks.size < g.tasks.size := by
+  rw [Array.any_eq_true] at hany
+  have hsome : (findLastProposalScopeIdx g.tasks g.tasks.size (Nat.le_refl _)).isSome = true :=
+    findLastProposalScopeIdx_some_of_any g.tasks g.tasks.size (Nat.le_refl _) hany
+  unfold applyEngineChange applyProposalOrScopeChange
+  dsimp only
+  cases hfind : findLastProposalScopeIdx g.tasks g.tasks.size (Nat.le_refl _) with
+  | none =>
+    rw [hfind] at hsome
+    cases hsome
+  | some idx =>
+    dsimp only
+    rw [Array.size_eraseIdx]
+    have hlt := idx.isLt
+    omega
 
 end Game
 end Mtg.Engine
