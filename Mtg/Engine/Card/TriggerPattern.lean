@@ -272,6 +272,9 @@ inductive TriggerPattern where
   /-- A player matching `who` gets one or more counters of `kind` (e.g. `"Whenever you get one or more {E}"`,
   CR 122.6, Aether Revolt). Binds `eventAmount` to the number of counters received. -/
   | getPlayerCounters (who : PlayerFilter) (kind : CounterKind)
+  /-- A player matching `who` rolls a die with result `≥ minResult` (CR 706, e.g. Mr. House).
+  Binds `eventAmount` to the die result. -/
+  | rollDie (who : PlayerFilter) (minResult : Nat := 1)
   /-- The last counter of `kind` is removed from a matching permanent (CR 702.63a Vanishing). -/
   | lastCounterRemoved (kind : CounterKind) (subject : ObjectPred := .sameAs .this)
   /-- A matching permanent is championed with `byObj` (CR 702.72c, e.g. Mistbind Clique). -/
@@ -296,6 +299,8 @@ inductive TriggerPattern where
   /-- A matching creature trains — a resolving training ability puts one or more +1/+1 counters on
   it (CR 702.149c, e.g. Savior of Ollenbock). -/
   | trains (subject : ObjectPred)
+  /-- A matching creature mutates (CR 702.140d, e.g. Gemrazer). -/
+  | mutates (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
   /-- A matching creature blocks a matching attacking creature (CR 509.3a, e.g. Brimaz, King of Oreskos).
@@ -574,6 +579,7 @@ def label : TriggerPattern → String
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
   | .trains _ => "train trigger"
+  | .mutates _ => "mutate trigger"
   | .phasesOut _ => "phases-out trigger"
   | .becomesDesignation _ (.classLevel n) _ => s!"level-{n} trigger"
   | .becomesDesignation _ .monstrous _ => "becomes-monstrous trigger"
@@ -589,6 +595,7 @@ def label : TriggerPattern → String
   | .putCounters _ (some .plan) (.sameAs .this) _ => "plan trigger"
   | .putCounters _ _ _ _ => "put-counters trigger"
   | .getPlayerCounters _ _ => "get-counters trigger"
+  | .rollDie _ _ => "roll-die trigger"
   | .lastCounterRemoved _ _ => "last-counter-removed trigger"
   | .championed _ _ => "champion trigger"
   | .attacks _ _ true _ _ _ _ _ => "attacks-alone trigger"

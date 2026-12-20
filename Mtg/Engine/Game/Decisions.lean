@@ -57,6 +57,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .webSlinging, true => s!"{g.playerName p} casts the spell for its web-slinging cost"
        | .mayhem, true => s!"{g.playerName p} casts the spell for its mayhem cost"
        | .bestow, true => s!"{g.playerName p} casts the spell for its bestow cost"
+       | .mutate, true => s!"{g.playerName p} casts the spell for its mutate cost"
        | .warp, true => s!"{g.playerName p} casts the spell for its warp cost"
        | .blitz, true => s!"{g.playerName p} casts the spell for its blitz cost"
        | .dash, true => s!"{g.playerName p} casts the spell for its dash cost"

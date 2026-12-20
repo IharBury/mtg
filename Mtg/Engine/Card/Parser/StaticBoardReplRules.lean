@@ -935,6 +935,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         | _, _ => pure ()
     if let some restDmgTo := dropPrefixCI? rest "damage would be dealt to " then
       if let some (subjStr, afterWhile) := splitFirstCI? restDmgTo " while it has " then
+        if let some (ctrCondStr, afterPrev) := splitFirstCI? afterWhile " on it, prevent that damage, remove that many " then
+          if let some (_, giveTail) := splitFirstCI? afterPrev ", then give each player " then
+            let subj? : Option StaticSubject :=
+              if isSelfObjectPhrase subjStr then some .self
+              else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+              else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+              else (parseNounPhrase subjStr).map fun np => .matching np.filter
+            let gk? : Option CounterKind :=
+              match splitFirstCI? giveTail " for each " with
+              | some (gPart, _) => (parseCounterPhrase? gPart).bind Prod.snd
+              | none => none
+            if let (some subj, some (_, some rk), some gk) := (subj?, parseCounterPhrase? ctrCondStr, gk?) then
+              return some #[.replacement none (.preventDamage subj none none false none none false false (some rk) false (some gk))]
         if let some (ctrCondStr, afterPrev) := splitFirstCI? afterWhile " on it, prevent that damage and remove " then
           let subj? : Option StaticSubject :=
             if isSelfObjectPhrase subjStr then some .self
@@ -1202,6 +1215,11 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
   if let some head := sl.dropSuffixLow? " enters tapped" then
     if isSelfObjectPhrase head then
       return some #[StaticAbility.entersTapped]
+  if let some afterMay := (sl.dropPrefixLow? "you may have this land enter tapped. if you do, you get ").orElse
+      (fun _ => sl.dropPrefixLow? "you may have this permanent enter tapped. if you do, you get ") then
+    if let some (k, .const n) := parseCounterSpec? afterMay then
+      if n > 0 then
+        return some #[.replacement none (.mayEnterTappedGetCounters k n.toNat)]
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some (condStr, entRest) := splitFirstCI? ifRest ", " then
       if let some head :=

@@ -453,6 +453,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.empowerPlaneswalker ..) | .player (.discover ..)
       | .player (.setStatus ..) | .player (.choose ..)
       | .player (.giveCounters ..) | .player (.removeCounters ..) | .player (.doubleCounters ..) | .player (.secretNumberBid ..)
+      | .player .resolveRadiation | .player (.secretNumberMatch ..) | .player (.drawThenDiscardCompareMv ..)
       | .player (.willOfTheCouncilExile ..)
       | .player (.flipCoin ..) | .player (.rollDie ..)
       | .player (.emptyManaPool ..) | .player (.clash ..) | .player (.modifySpeed ..)

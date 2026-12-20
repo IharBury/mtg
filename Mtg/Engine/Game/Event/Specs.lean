@@ -54,6 +54,8 @@ inductive ObjectChange where
   | printed (v : CardDef)
   | unprototypedCard (v : Option CardDef)
   | encodedOn (v : Option ObjectId)
+  | mergedUnder (v : Array MergedComponent)
+  | enlistedThisCombat (v : Bool)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -226,6 +228,9 @@ inductive ProposalChange where
   | buybackCostSpecs (v : Array CostSpec)
   | buybackPendingCostSpec (v : Option CostSpec)
   | buybackPayLife (n : Nat)
+  | mutateAnnounced (v : Bool)
+  | mutateCost (v : Option CostSpec)
+  | mutateCostOptions (opts : Array CostSpec)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -403,6 +408,10 @@ inductive ReplacementKind where
   /-- CR 701.32 / 614.1a (Plots That Span Centuries): next time `player` would set a scheme in
   motion, set `count` schemes in motion instead. -/
   | setSchemeMultiple (player : PlayerId) (count : Nat)
+  /-- CR 614.1c (Mariposa Military Base): accept optional enters-tapped and get `count` `kind` counters. -/
+  | mayEnterTappedGetCounters (object : ObjectId) (kind : CounterKind) (count : Nat)
+  /-- CR 614.1c (Mariposa Military Base): decline optional enters-tapped. -/
+  | declineMayEnterTappedGetCounters (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -452,8 +461,11 @@ inductive PreventionKind where
   | preventAllButDamageToPlayer (player : PlayerId) (keep : Nat)
   /-- CR 615: Prevent all damage that would be dealt to `target` and put that many `kind` counters on it (Panther Habit). -/
   | preventDamagePutCounters (target : ObjectId) (kind : CounterKind)
-  /-- CR 615 / 615.12: If damage would be dealt to `target` while it has a `kind` counter on it, prevent that damage and remove a `kind` counter from it (Undergrowth Champion). -/
+  /-- CR 615 / 615.12: If damage would be dealt to `target` while it has a `kind` counter on it,
+  prevent that damage and remove one `kind` counter (or `min(dmg, counters)` when `perDamage`),
+  optionally giving each player a `giveEachPlayerKind?` counter for each counter removed (Undergrowth Champion, Bloatfly Swarm). -/
   | preventDamageRemoveCounter (target : ObjectId) (kind : CounterKind)
+      (perDamage : Bool := false) (giveEachPlayerKind? : Option CounterKind := none)
   /-- CR 615: Prevent damage to `player` from matching sources (or a specific chosen source), optionally dealing back to source/controller (Comeuppance) or strictly to controller (Deflecting Palm), or putting a counter on the effect's source (Nine Lives). -/
   | preventDamageToPlayerWith (player : PlayerId) (sourcePred? : Option ObjectPred := none)
       (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)
@@ -739,6 +751,8 @@ inductive PlayerRule where
       (pred : ObjectPred := .anyObject)
       (extraCost? : Option CostSpec := none)
       (enterCounter? : Option CounterKind := none)
+  /-- CR 729.1 / Strong, the Brutish Thespian: this player gains life rather than loses life from radiation. -/
+  | gainLifeFromRadiation
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -786,6 +800,9 @@ inductive GameRule where
   /-- CR 701.35a / 611.2: `object` is detained — it can't attack or block and its activated
   abilities (including mana and loyalty abilities) can't be activated. -/
   | detained (object : ObjectId)
+  /-- CR 731.2a: `object` is a merged permanent whose under-components contribute their
+  abilities in Layer 1a copiable values until it leaves the battlefield. -/
+  | mergedPermanent (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -1165,6 +1182,7 @@ inductive AdditionalCostChoice where
   | jumpStart
   | disguise
   | buyback
+  | mutate
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

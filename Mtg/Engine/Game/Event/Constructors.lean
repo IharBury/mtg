@@ -223,6 +223,11 @@ def connived (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.connived object controller)) cause
 
+/-- `object` mutated under `controller`'s control (CR 702.140d). -/
+def mutated (turn : Nat) (object : EventObject) (controller : PlayerId)
+    (cause : EventCause := .gameRule .mutate) : GameEvent :=
+  rules turn (.permanent (.mutated object controller)) cause
+
 /-- `object` evolved under `controller`'s control (CR 702.100b). -/
 def evolved (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
@@ -714,6 +719,10 @@ def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEve
 /-- `player` flipped a coin with outcome `heads` (CR 705). -/
 def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause) : GameEvent :=
   rules turn (.player (.coinFlipped player heads)) cause
+
+/-- `player` rolled a `sides`-sided die with outcome `result` (CR 706). -/
+def dieRolled (turn : Nat) (player : PlayerId) (sides : Nat) (result : Nat) (cause : EventCause) : GameEvent :=
+  rules turn (.player (.dieRolled player sides result)) cause
 
 /-- `player` set command-zone scheme `schemeId` in motion (CR 701.32a / 314.2 / 904.6). -/
 def schemeSetInMotion (turn : Nat) (player : PlayerId) (schemeId : ObjectId) (ongoing : Bool)

@@ -505,6 +505,18 @@ def isAura (c : CardDef) : Bool :=
 /-- Equipment subtype on an Artifact (CR 301.5). -/
 def isEquipment (c : CardDef) : Bool :=
   c.isArtifact && c.hasSubtype .equipment
+/-- Fortification subtype on an Artifact (CR 301.6). -/
+def isFortification (c : CardDef) : Bool :=
+  c.isArtifact && c.hasSubtype .fortification
+/-- All printed Mutate `CostSpec`s on `c` (CR 702.140a). -/
+def mutateCosts (c : CardDef) : Array CostSpec :=
+  c.keywords.filterMap fun | .mutate cost => some cost | _ => none
+/-- True when `c` has Mutate (CR 702.140). -/
+def hasMutate (c : CardDef) : Bool :=
+  c.keywords.any fun | .mutate _ => true | _ => false
+/-- True when `c` has Enlist (CR 702.154). -/
+def hasEnlist (c : CardDef) : Bool :=
+  KeywordAbility.hasSimple c.keywords (.mechanic .enlist)
 
 /-- Resolving spell `Effect` carried by `c.spellAbility`, if any.
 Permanent cards carrying only casting modifiers (such as additional costs on a
@@ -1116,9 +1128,11 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {
     onValueExpr := fun v acc =>
       match v with
-      | .manaSpent _ distinctColors fromArtifactOnly _ =>
+      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? =>
         let m : StaticManaSpentInterest :=
           if fromArtifactOnly then { fromArtifact := true }
+          else if fromSubtype? == some (.literal .treasure) then
+            { fromTreasure := true, anyAmount := true }
           else if distinctColors then { anyColorCount := true }
           else { anyAmount := true }
         acc.merge m

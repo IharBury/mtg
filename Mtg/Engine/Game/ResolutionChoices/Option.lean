@@ -2378,7 +2378,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           .ok g.finishResolutionChoice
         else .ok g.finishResolutionChoice
       | none => .ok g.finishResolutionChoice
-  | .removeCountersAmong options chosen cause maxCount? =>
+  | .removeCountersAmong options chosen cause maxCount? exactCount =>
     let commitAmong (g0 : Game) (picks : Array (ObjectId × CounterKind)) : Game :=
       if picks.isEmpty then g0
       else
@@ -2406,7 +2406,10 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       haveCnt - usedCnt
     match answer with
     | .decline =>
-      .ok ((commitAmong g chosen).finishResolutionChoice)
+      if exactCount && maxCount?.any (fun m => chosen.size < m) then
+        .error s!"Choose a counter to remove ({chosen.size}/{maxCount?.getD 0} chosen)"
+      else
+        .ok ((commitAmong g chosen).finishResolutionChoice)
     | .mode idx =>
       match options[idx]? with
       | none => .error "Choose a permanent and counter kind to remove, or decline"
@@ -2421,7 +2424,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             .ok ((commitAmong g chosen').finishResolutionChoice)
           else
             .ok (g.change (.pending (.resolutionChoice p
-              (.chooseOption (.removeCountersAmong remOpts chosen' cause maxCount?)))))
+              (.chooseOption (.removeCountersAmong remOpts chosen' cause maxCount? exactCount)))))
     | _ => .error "Choose a permanent and counter kind to remove (mode <n>), or decline"
   | .clashOpponent actor opponents cause =>
     match answer with
@@ -2810,6 +2813,97 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             | none => g
           .ok g.finishResolutionChoice
     | _ => .error "Choose an opponent to protect the Siege battle (mode <n>)"
+  | .mutateCost options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]?, g.proposedSpell with
+      | some cs, some prop =>
+        match g.findObject? prop.spellId with
+        | none => .error "The spell left the stack"
+        | some spell =>
+          let rawFace := g.baseCard spell
+          let altFace : CardDef := { rawFace with manaCost := cs.mana }
+          match g.proposalAltCleanPerm? prop altFace with
+          | none => .error s!"{rawFace.name} can't be cast for its mutate cost"
+          | some altPerm =>
+            let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.mutate]))
+            let spellM := (g.findObject? prop.spellId).getD spell
+            let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+              g.applyAltCostZeroXReset prop spellM rawFace cs.containsX
+            let newPayLife := cs.payLife + entLife + escLife + bbLife
+            let prop' : ProposedSpell :=
+              { prop with
+                chosenAltCast := some .mutate
+                mutateAnnounced := true
+                mutateCost? := some cs
+                mutateCostOptions := #[]
+                altCostSpec? := some cs
+                payLife := newPayLife
+                entwinePayLife := entLife
+                escalatePayLife := escLife
+                buybackPayLife := bbLife
+                waterbendGenericCap := baseWbCap
+                alternativeCost := true
+                origPerm := altPerm }
+            let (_, cost) := prop'.effectiveFaceAndCost g spell'
+            let g := g.change (.pending .none)
+            let g := g.changeProposals
+              (#[.chosenAltCast (some .mutate), .mutateAnnounced true, .mutateCost (some cs),
+                .mutateCostOptions #[], .altCostSpec (some cs),
+                .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
+            .ok (g.advanceProposalWindow .afterAdditionalCost)
+      | _, _ => .error "Choose a mutate cost (CR 702.140a)"
+    | .decline =>
+      let g := g.change (.pending .none)
+      let g := g.changeProposals #[.chosenAltCast none, .mutateAnnounced true, .mutateCostOptions #[]]
+      .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | _ => .error "Choose a mutate cost (mode <n>), or decline"
+  | .mutateOverOrUnder spellId targetId =>
+    match answer with
+    | .mode idx =>
+      if idx > 1 then
+        .error "Choose 0 (put on top) or 1 (put under) (CR 702.140c)"
+      else
+        let onTop := idx == 0
+        let g :=
+          match g.findObject? spellId, g.findObject? targetId with
+          | some spell, some tgt =>
+            if tgt.isOnBattlefield && spell.zone == Zone.stack then
+              let spellName := g.name spell
+              let tgtName := g.name tgt
+              let spellComp : MergedComponent := {
+                card := spell.printed
+                owner := spell.owner
+                isToken := spell.isCopy
+                isCommander := spell.isCommander
+              }
+              let tgtTopComp : MergedComponent := {
+                card := tgt.printed
+                owner := tgt.owner
+                isToken := tgt.printed.isToken
+                isCommander := tgt.isCommander
+              }
+              let g :=
+                if onTop then
+                  let g := g.changeObject targetId (.printed spell.printed)
+                  g.changeObject targetId (.mergedUnder (#[tgtTopComp] ++ tgt.mergedUnder))
+                else
+                  g.changeObject targetId (.mergedUnder (tgt.mergedUnder.push spellComp))
+              let mergeEff : ContinuousEffectSpec :=
+                .gameRule (.mergedPermanent targetId) (.untilSourceLeaves targetId)
+              let g :=
+                if g.activeEffects.any (fun (_, s) => s == mergeEff) then g
+                else g.createEffect mergeEff (cause := some (.gameRule .mutate))
+              let g := g.ceaseToExist spellId (cause := some (.gameRule .mutate))
+              g.withBatch (some (.gameRule .mutate)) fun g0 =>
+                let mergedPerm := (g0.findObject? targetId).getD tgt
+                let g1 := g0.record (GameEvent.mutated g0.turnNumber (g0.snapshot mergedPerm) p
+                  (cause := EventCause.gameRule .mutate))
+                g1.logMsg s!"{spellName} mutates {if onTop then "over" else "under"} {tgtName} (CR 702.140c)"
+            else g
+          | _, _ => g
+        .ok g.finishResolutionChoice
+    | _ => .error "Choose 0 (put on top) or 1 (put under) (CR 702.140c)"
 
 end Game
 end Mtg.Engine

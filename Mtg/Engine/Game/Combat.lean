@@ -80,10 +80,25 @@ def applyDeclaredAttackerSteps (gPreTap g : Game) (p : PlayerId)
   steps.foldlM (fun acc (id, dest, pw?) =>
     applyDeclaredAttackerStep gPreTap acc p id dest pw? exertAttackers) g
 
-def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
+/-- CR 702.154a: Legal creatures `p` may tap to enlist as attackers (`attackingIds`) are declared
+(untapped, nonattacking creatures controlled continuously since the beginning of the turn or with
+haste, excluding any creature already chosen for another enlist ability). -/
+def legalEnlistCandidates (g : Game) (p : PlayerId) (attackingIds : Array ObjectId)
+    (alreadyEnlisted : Array ObjectId := #[]) : Array ObjectId :=
+  (g.permanentsOf p).filterMap fun c =>
+    if g.isCreature c && !c.status.tapped && !attackingIds.contains c.id &&
+        (!c.status.summoningSick || g.hasHaste c) && !alreadyEnlisted.contains c.id then
+      some c.id
+    else none
+
+/-- Commit validated attacker declarations together with any CR 702.154a `enlistedPairs`
+(`(attackerId, enlistedCreatureId)`), tapping enlisted creatures and setting `enlistedThisCombat`
+before `attackersDeclared` triggers check intervening-if clauses (Aradesh, the Founder). -/
+def commitDeclaredAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
     (planeswalkers : Array (Option ObjectId) := #[])
-    (exertAttackers : Array ObjectId := #[]) :
+    (exertAttackers : Array ObjectId := #[])
+    (enlistedPairs : Array (ObjectId × ObjectId) := #[]) :
     Except String Game := do
   if g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p then
     throw "Not time to declare attackers"
@@ -178,6 +193,35 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
       decls := decls.push ({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target)
       steps := steps.push (id, dest, pw?)
     let gPreTap := g
+    -- CR 702.154a: Enlist ("As this creature attacks, you may tap a nonattacking creature you
+    -- control without summoning sickness. When you do, add its power to this creature's until
+    -- end of turn.") happens before attack triggers check intervening-if conditions (Aradesh).
+    for (atkId, enlId) in enlistedPairs do
+      match g.findObject? atkId, g.findObject? enlId with
+      | some atkObj, some enlObj =>
+        if atkObj.isOnBattlefield && enlObj.isOnBattlefield && !enlObj.status.tapped then
+          g := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj)
+            (cause := .gameRule .enlist))
+          g := g.changeObject atkId (.enlistedThisCombat true)
+          g := g.logMsg s!"{g.name atkObj} enlists {g.name enlObj} (CR 702.154a)"
+          let enlistEff : Effect := {
+            body := .installEffect (.applyContinuous .untilEndOfTurn .this
+              (.modifyPT (.objectStat .power .triggerSubject) (.const 0)))
+          }
+          let enlistAb : TriggeredAbility :=
+            TriggeredAbility.mkTrigger (.attacks (.sameAs .this) .any false) enlistEff
+          g := g.recordReflexiveTrigger {
+            controller := p
+            source := (g.findObject? atkId).getD atkObj
+            ability := enlistAb
+            pattern := enlistAb.pattern
+            causeId := some enlId
+            cause := some enlObj
+            causeController := g.controllerOf enlObj
+            checked := true
+            eventCause := some (.gameRule .enlist)
+          }
+      | _, _ => pure ()
     if !decls.isEmpty then
       let taggedDecls :=
         decls.map fun (eo, tgt) =>
@@ -315,6 +359,41 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
     if g.pending != .none then
       return g.ensureControlOwner p
   return drain (g.ensureControlOwner p) 0
+
+def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
+    (planeswalkers : Array (Option ObjectId) := #[])
+    (exertAttackers : Array ObjectId := #[]) :
+    Except String Game := do
+  -- Validate the declaration before offering any CR 702.154a Enlist choices.
+  let enlistSlots : Array ObjectId :=
+    ids.foldl (fun acc id =>
+      match g.findObject? id with
+      | some o =>
+        let cnt := ((g.currentKeywords o).filter (· == .simple (.mechanic .enlist))).size
+        acc ++ Array.replicate cnt id
+      | none => acc) #[]
+  if !enlistSlots.isEmpty then
+    let cands := g.legalEnlistCandidates p ids #[]
+    if !cands.isEmpty then
+      let _ ← g.commitDeclaredAttackersWith (fun g _ => g) p ids defender each planeswalkers exertAttackers #[]
+      match enlistSlots[0]? with
+      | some firstAtk =>
+        let restSlots := enlistSlots.extract 1 enlistSlots.size
+        let atkName := (g.findObject? firstAtk).map g.name |>.getD "attacking creature"
+        return g.beginResolutionChoice p
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+            policy := .range 0 1 true
+            defaultPick := .decline
+            action := .enlistCreature firstAtk restSlots #[] p ids defender each planeswalkers exertAttackers
+            liveZone? := some .battlefield
+            requireUntapped := true
+          })
+          s!"{g.playerName p} may enlist a creature with {atkName} (CR 702.154a)"
+      | none => pure ()
+  g.commitDeclaredAttackersWith drain p ids defender each planeswalkers exertAttackers #[]
 
 /-- Commit validated blocker assignments after CR 509.1d–f blocking costs (if any) have been paid:
 record `blockersDeclared`, `becameBlocked`, and `remainedUnblocked` events (CR 509.1g–h),
@@ -1146,6 +1225,9 @@ def announceCombatDamageWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
 
 def clearCombat (g : Game) : Game :=
   let g := g.change (.blockersQueue #[])
+  let g := g.battlefield.foldl (fun acc o =>
+    if o.status.enlistedThisCombat then acc.changeObject o.id (.enlistedThisCombat false)
+    else acc) g
   let inCombat := g.battlefield.filter (fun o =>
     o.status.attacking || !o.status.blocking.isEmpty || o.status.blocked)
   if inCombat.isEmpty then g

@@ -207,8 +207,25 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
       if let some v := val? then
         let total := if k == 1 then v else .binary .mul (.const (Int.ofNat k)) v
         return some (some #[.costModifier none (.spells .you (.isKind .hasXInManaCost) (nthEachTurn? := some 1)) (.reduceGeneric total)])
+  if let some restCost := sl.dropPrefixLow? "aura that targets enchanted or equipped permanent spells you cast cost " then
+    if let some amtPart := dropSuffixCI? restCost " less to cast" then
+      if let some k := firstGenericBraceNat? amtPart then
+        return some (some #[.costModifier none (.spells .you (.all #[.hasSubtype (.literal .aura), .targets (.object .attachedHost)])) (.reduceGeneric (.const (Int.ofNat k)))])
   for (pfx, caster) in #[("spells you cast that target ", PlayerFilter.you), ("spells your opponents cast that target ", PlayerFilter.opponent)] do
-    if let some restTgt := sl.dropPrefixLow? pfx then
+    let prefMatch? : Option (Option ObjectPred × String) :=
+      match sl.dropPrefixLow? pfx with
+      | some r => some (none, r)
+      | none =>
+        match sl.splitFirstLow? (" " ++ pfx) false with
+        | some (spHead, r) =>
+          (parseNounPhrase (spHead ++ " spells")).map fun np =>
+            let cleanP := match np.filter.pred with
+              | .isKind .spell => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+              | other => other
+            (some cleanP, r)
+        | none => none
+    if let some (spellPred?, restTgt) := prefMatch? then
       if let some (objPart, costPart) := splitFirstCI? restTgt " cost " then
         let (amtPart?, isMore) : Option String × Bool :=
           match dropSuffixCI? costPart " less to cast" with
@@ -217,22 +234,24 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
             match dropSuffixCI? costPart " more to cast" with
             | some a => (some a, true)
             | none => (none, false)
+        let parseTgtExpr (s : String) : Option ObjectExpr :=
+          let objNorm := cleanClause (replaceCardNameOutsideQuotes s cardName "this permanent")
+          if isSelfObjectPhrase objNorm then some .this
+          else if lower objNorm == "enchanted creature" || lower objNorm == "enchanted permanent" ||
+              lower objNorm == "equipped creature" then some .attachedHost
+          else (parseNounPhrase objNorm).map (·.filter.toExpr)
+        let combinePred (tgtP : ObjectPred) : ObjectPred :=
+          match spellPred? with
+          | none | some .anyObject => tgtP
+          | some sp => ObjectPred.andAll (rankObjectPreds #[sp, tgtP])
         if let some amtPart := amtPart? then
-          let objNorm := cleanClause (replaceCardNameOutsideQuotes objPart cardName "this permanent")
-          let tgtExpr? : Option ObjectExpr :=
-            if isSelfObjectPhrase objNorm then some .this
-            else (parseNounPhrase objNorm).map (·.filter.toExpr)
-          if let (some tgtExpr, some k) := (tgtExpr?, firstGenericBraceNat? amtPart) then
+          if let (some tgtExpr, some k) := (parseTgtExpr objPart, firstGenericBraceNat? amtPart) then
             let cm := if isMore then CostModification.increaseGeneric (.const (Int.ofNat k)) else .reduceGeneric (.const (Int.ofNat k))
-            return some (some #[.costModifier none (.spells caster (.targets (.object tgtExpr))) cm])
+            return some (some #[.costModifier none (.spells caster (combinePred (.targets (.object tgtExpr)))) cm])
         else if let some lifeRest := dropPrefixCI? costPart "an additional " then
           if let some amtStr := dropSuffixCI? lifeRest " life to cast" then
-            let objNorm := cleanClause (replaceCardNameOutsideQuotes objPart cardName "this permanent")
-            let tgtExpr? : Option ObjectExpr :=
-              if isSelfObjectPhrase objNorm then some .this
-              else (parseNounPhrase objNorm).map (·.filter.toExpr)
-            if let (some tgtExpr, some v) := (tgtExpr?, parseValueExpr amtStr) then
-              return some (some #[.costModifier none (.spells caster (.targets (.object tgtExpr))) (.increaseLife v)])
+            if let (some tgtExpr, some v) := (parseTgtExpr objPart, parseValueExpr amtStr) then
+              return some (some #[.costModifier none (.spells caster (combinePred (.targets (.object tgtExpr)))) (.increaseLife v)])
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
     let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then
@@ -680,18 +699,49 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
             return some #[.ruleModifying none (.play (.mayPlayFrom .you .exile spPred landsAllowed
               (linkedExile := true) (freeCast := isFree) (onceEachTurn := true)
               (enterCounter? := enterCtr?) (extraCost? := extraCost?) (exiledThisTurnOnly := thisTurnOnly)))]
-        let (z1Str, z2Str?) :=
-          match (splitFirstCI? zonesPart " or from ").orElse (fun _ => splitFirstCI? zonesPart " or ") with
-          | some (a, b) => (a, some b)
+        let (zonesPartNoMv, trailingMvPred?) : String × Option ObjectPred :=
+          match splitFirstCI? zonesPart " with mana value " with
+          | some (zp, mvStr) =>
+            match parseCmpBound? mvStr with
+            | some (op, v) => (zp, some (.stat .manaValue op v false))
+            | none => (zonesPart, none)
           | none => (zonesPart, none)
+        let (z1Str, z2Str?) :=
+          match (splitFirstCI? zonesPartNoMv " or from ").orElse (fun _ => splitFirstCI? zonesPartNoMv " or ") with
+          | some (a, b) => (a, some b)
+          | none => (zonesPartNoMv, none)
         let objPred? : Option ObjectPred :=
           let ol := lower (cleanClause objPart)
           if ol == "a permanent spell" || ol == "permanent spells" then
             some (.isKind .permanentCard)
           else
-            (parseNounPhrase objPart).map fun np => stripSpellCard np.filter.pred
+            ((parseNounPhrase objPart).map fun np => stripSpellCard np.filter.pred).orElse fun _ =>
+              match dropSuffixCI? (cleanClause objPart) " spell" with
+              | some stem0 =>
+                let stem1 := ((dropPrefixCI? stem0 "an ").orElse fun _ => dropPrefixCI? stem0 "a ") |>.getD stem0
+                let (stem, inlineMvPred?) : String × Option ObjectPred :=
+                  match splitFirstCI? stem1 " with mana value " with
+                  | some (stNoMv, mvStr) =>
+                    match parseCmpBound? mvStr with
+                    | some (op, v) => (stNoMv, some (.stat .manaValue op v false))
+                    | none => (stem1, none)
+                  | none => (stem1, none)
+                match splitFirstCI? stem " or " with
+                | some (p1, p2) =>
+                  match parseNounPhrase (p1 ++ " spell"), parseNounPhrase (p2 ++ " spell") with
+                  | some np1, some np2 =>
+                    let baseOr := ObjectPred.orAny #[stripSpellCard np1.filter.pred, stripSpellCard np2.filter.pred]
+                    match inlineMvPred? with
+                    | some mp => some (ObjectPred.andAll (rankObjectPreds #[baseOr, mp]))
+                    | none => some baseOr
+                  | _, _ => none
+                | none => none
+              | none => none
         match parsePlayZone z1Str, objPred? with
-        | some z1, some spPred =>
+        | some z1, some spPred0 =>
+          let spPred := match trailingMvPred? with
+            | some mp => ObjectPred.andAll (rankObjectPreds #[spPred0, mp])
+            | none => spPred0
           let z2? := z2Str?.bind parsePlayZone
           return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 spPred landsAllowed
             (freeCast := isFree) (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)

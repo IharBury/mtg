@@ -294,7 +294,7 @@ See [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md) for
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **729.1** | Rad counters and precombat-main mill/life-loss trigger | **Not supported** | Not present in `CounterKind` or turn triggers. | — |
+| **729.1** | Rad counters and precombat-main mill/life-loss trigger | **Supported** | `CounterKind.rad` player counter with the CR 729.1a precombat-main-phase triggered ability (`queueRadiationTrigger` / `resolveRadiationTrigger` in `Turns.lean` / `Entering.lean`): mills cards equal to the active player's rad counters in a single batch, loses 1 life per nonland card milled (honoring life-loss replacements such as *Strong, the Brutish Thespian*), and removes 1 rad counter per nonland card milled. | [`CounterKind.rad`](../../Mtg/Engine/Card/Counter.lean), [`Game.queueRadiationTrigger`](../../Mtg/Engine/Game/Turns.lean), [`Game.resolveRadiationTrigger`](../../Mtg/Engine/Game/Entering.lean), [`PipOracleTests.lean`](../../Mtg/Engine/PipOracleTests.lean) |
 
 ---
 
@@ -310,7 +310,7 @@ See [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md) for
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **731.1–731.3** | Mutate merged-permanent stacks | **Not supported** | No merged-permanent component stack or Layer 1a merge evaluation exists. | — |
+| **731.1–731.3** | Mutate merged-permanent stacks | **Supported** | `MergedComponent` / `GameObject.mergedUnder` component stack on permanents, Layer 1a copiable-value merge with underlying printed abilities (`GameRule.mergedPermanent`, `Layers/Layer13.lean`), `PermanentEvent.mutated` / `TriggerPattern.mutates`, and full zone-change splitting of all merged cards (CR 731.3c) in `Movement.lean`. | [`MergedComponent`](../../Mtg/Engine/Game/Object.lean), [`GameRule.mergedPermanent`](../../Mtg/Engine/Game/Event/Specs.lean), [`PermanentEvent.mutated`](../../Mtg/Engine/Game/Event/Rules.lean), [`Layers/Layer13.lean`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Movement.lean`](../../Mtg/Engine/Game/Movement.lean), [`ResolutionChoices/Option.lean`](../../Mtg/Engine/Game/ResolutionChoices/Option.lean) |
 
 ---
 

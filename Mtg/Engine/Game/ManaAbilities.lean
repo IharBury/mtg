@@ -177,7 +177,6 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
   let mut g := g
   if g.over || !g.stillInGame p then
     return abortDepartedManaAbilityCont g drain p prevPending (wasPaused := wasPaused)
-  g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
   let isArtifact := srcSnap.types.contains .artifact
   let isSnow := srcSnap.supertypes.contains .snow
@@ -191,7 +190,9 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
          fromSnow := isSnow, fromLegendary := isLegendary,
          sourceSubtypes := srcSnap.subtypes,
          keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
-    g := g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
+    g := g.withBatch (some (.gameRule .abilityActivated)) fun g0 =>
+      let g1 := g0.record (GameEvent.abilityActivated g0.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
+      g1.record (GameEvent.manaAdded g1.turnNumber p addedUnits)
     let produced :=
       match effMana[0]? with
       | some t =>
@@ -206,6 +207,7 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     if tap && !effMana.isEmpty then
       g := g.applyTriggeredTapForMana p srcSnap effMana prevPending
   else
+    g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
     g := g.logMsg s!"{g.playerName p} {verb} {oname}'s mana ability"
   if tap then
     g := match g.proposedSpell with
@@ -269,7 +271,10 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     if prevPending == .none then
       if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then
         let prio := if g.stillInGame p then g.priorityInstead p else g.priorityInstead g.activePlayer
-        g := g.ensureControlOwner prio
+        if g.hasWaitingTriggers then
+          g := drain (g.ensureControlOwner prio) 0
+        else
+          g := g.ensureControlOwner prio
     else if wasPaused then
       g := g.chainWork (.restorePending prevPending none allDeparted)
     return g

@@ -376,6 +376,43 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
       toGraveyard g
   | none => toGraveyard g
 
+/-- Resolve a mutating creature spell (CR 702.140b–d / 731.2): if its target is
+still a legal non-Human creature owned by the spell's controller on the battlefield,
+prompt whether to put it on top of (0) or under (1) that creature; otherwise it
+resolves onto the battlefield normally as a creature without mutating (CR 702.140b). -/
+def resolveMutateSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :=
+  let finishCause := some (EventCause.gameRule .permanentSpellResolved)
+  let legalTarget? : Option GameObject :=
+    match entry.targets[0]? with
+    | some (Target.permanent tid) =>
+      match g.findObject? tid with
+      | some tgt =>
+        if tgt.isOnBattlefield && g.isCreature tgt && !g.hasSubtype tgt .human &&
+            tgt.owner == entry.controller &&
+            g.canBeTargetedBy entry.controller tgt (some obj.id) then
+          some tgt
+        else none
+      | none => none
+    | _ => none
+  match legalTarget? with
+  | some tgt =>
+    g.beginResolutionChoice entry.controller
+      (.chooseOption (.mutateOverOrUnder obj.id tgt.id))
+      s!"{g.playerName entry.controller} chooses whether to put {g.name obj} on top of (0) or under (1) {g.name tgt} (CR 702.140c)"
+  | none =>
+    let g := g.logMsg s!"{g.name obj}'s mutate target is illegal; it resolves onto the battlefield as a creature (CR 702.140b)"
+    let (g, newId) := g.putOntoBattlefield obj.id entry.controller
+      (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
+    if let .chooseReplacement .. := g.pending then
+      g.chainWork (.afterLastPermanentEnters (some obj.id))
+    else
+      match g.findObject? newId with
+      | some o =>
+        if o.isOnBattlefield then
+          (g.logMsg s!"{g.name o} enters the battlefield").afterPermanentEnters o
+        else g
+      | none => g
+
 /-- Resolve an Adventure: apply its effect, then exile the card and grant
 permission to cast the permanent (CR 716.3d). A copy of an Adventure spell was
 not cast as an Adventure and ceases to exist instead (CR 704.5e / 707.10). -/
@@ -568,6 +605,8 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
             g.resolveOmenSpell entry obj
           else if g.isAura obj then
             g.resolveAuraSpell entry obj
+          else if GameEvent.castWithMutate g.events obj.id then
+            g.resolveMutateSpell entry obj
           else if g.isPermanentCard obj && !g.isLand obj then
             let copyMods? := obj.spellCopyEnterMods?
             let sneak := g.sneakPaid obj.id

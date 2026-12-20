@@ -37,6 +37,8 @@ Loyalty CR 606) identify it directly. -/
 inductive ActivationMechanicTag where
   /-- Equip (CR 702.6), with an optional extra creature filter. -/
   | equip (filter? : Option ObjectPred := none)
+  /-- Fortify (CR 702.67). -/
+  | fortify
   /-- Cycling / typecycling (CR 702.29). -/
   | cycling (subtype? : Option String := none)
   /-- Boast (CR 702.142a). -/
@@ -219,6 +221,8 @@ inductive StaticPlayerRule where
   | ignoreSorceryActivationTiming (who : PlayerFilter := .you)
   /-- Matching players lose the game at the beginning of this turn's end step (queued extra turn rule, e.g. Final Fortune). -/
   | loseAtEndOfTurn (who : PlayerFilter := .you)
+  /-- Matching players gain life rather than lose life from radiation (CR 729.1, Strong, the Brutish Thespian). -/
+  | gainLifeFromRadiation (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Special action available from hand any time a player could mulligan (CR 103.5 / 113.6m). -/
@@ -1046,6 +1050,9 @@ structure MoveMods where
   /-- CR 702.170d: Cards exiled by this instruction become plotted (owner may cast them as a sorcery
   on a later turn without paying their mana cost; e.g. Aven Interrupter, Jace Reawakened, Kellan Joins Up, Make Your Own Luck). -/
   becomesPlotted : Bool := false
+  /-- Returning/entering permanent enters as an Aura with `enchant <slot>` (CR 303.4f, e.g. Harold and Bob, First Numens).
+  If no legal permanent matches `slot`, the card remains in its current zone instead of entering. -/
+  enterAsEnchant? : Option TargetSlot := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -1151,6 +1158,7 @@ inductive CounterModifyMode where
   | put (kind : CounterKind) (count : ValueExpr) (upTo : Bool := false)
   | distribute (kind : CounterKind) (count : ValueExpr)
   | remove (kind? : Option CounterKind) (count : ExprCountRange) (allCounters : Bool := false)
+      (leaveCount : Nat := 0)
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
   | moveOne (fromObj : ObjectExpr) (kind : CounterKind)
   /-- Move a counter of controller's choice from `fromObj` onto recipient (CR 122.5, e.g. Nesting Grounds). -/
@@ -1158,6 +1166,7 @@ inductive CounterModifyMode where
   /-- Remove any number (or up to `maxCount?`) of counters (optionally restricted to `kind?`)
   from among matching permanents on the battlefield (e.g. Eventide's Shadow, Sensational Spider-Man). -/
   | removeAnyAmong (kind? : Option CounterKind := none) (maxCount? : Option ValueExpr := none)
+      (exactCount : Bool := false)
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
   /-- Controller may move any number of counters (of `kind`, or of any kind(s) when `kind? := none`)
   from `fromObj` onto targets/other permanents (Forgotten Ancient, Resourceful Defense). -/
@@ -1629,10 +1638,22 @@ inductive PlayerOp where
   all chosen cards are discarded simultaneously; then controller draws a card for each player in `who`
   who didn't discard a card matching `qualifyingPred`. -/
   | eachDiscardThenDrawIfNot (who : PlayerExpr) (qualifyingPred : ObjectPred)
-  /-- Will of the council (CR 701.38, e.g. Council's Judgment): starting with controller in turn order,
-  each player votes for a permanent matching `filter`; then exile each permanent with the most votes
-  or tied for most votes (if any permanent received votes). -/
-  | willOfTheCouncilExile (filter : ObjectPred)
+  /-- Will of the council / secret vote (CR 701.38, e.g. Council's Judgment, Vault 11: Voter's Dilemma):
+  starting with controller in turn order, each player votes for a permanent matching `filter` (or up to
+  one when `upToOne := true`); then exile (or destroy when `destroyInstead := true`) each permanent
+  with the most votes or tied for most votes (if any permanent received votes). Binds `stepSucceeded`
+  to whether at least one permanent received votes. -/
+  | willOfTheCouncilExile (filter : ObjectPred) (secret : Bool := false)
+      (upToOne : Bool := false) (destroyInstead : Bool := false)
+  /-- CR 729.1 inherent precombat-main rad counters trigger resolution for `ctx.controller`. -/
+  | resolveRadiation
+  /-- Controller and `opp` each secretly choose an integer in `minVal..maxVal`, then reveal;
+  binds `stepSucceeded := (choiceYou == choiceOpp)` (Expert-Level Safe). -/
+  | secretNumberMatch (opp : PlayerExpr) (minVal maxVal : Nat)
+  /-- Controller and `other` each draw a card, then discard a card; binds `stepSucceeded` to whether
+  controller discarded a card whose mana value is greater than or equal to every card discarded this way
+  (`false` if controller did not discard a card; Cait, Cage Brawler). -/
+  | drawThenDiscardCompareMv (other : PlayerExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

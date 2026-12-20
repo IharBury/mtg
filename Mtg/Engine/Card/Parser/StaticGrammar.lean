@@ -1697,6 +1697,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           let subjNorm := replaceCardNameOutsideQuotes subjStr cardName "this creature"
           if DiscourseCtx.isSelfPhrase subjNorm then
             return some #[StaticAbility.equipAbilitiesTargetingThisCostLess mc.genericCount]
+          else if lower subjNorm == "enchanted creature" || lower subjNorm == "enchanted permanent" then
+            return some #[.costModifier cond? (.abilities .you (some (.equip none)) { zones := .battlefield, pred := .anyObject } (some (.sameAs .attachedHost)) none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   if let some r := b1Sl.dropPrefixLow? "power-up abilities of " then
     if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
       if let some amtStr := dropSuffixCI? rest " less to activate" then
@@ -1749,7 +1751,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       if let some (c1Raw, c2Raw) := splitFirstCI? (stripTrailingPeriod chTail) " or " then
         let tarkirClans : List (String × String) :=
           [("abzan", "Abzan"), ("jeskai", "Jeskai"), ("mardu", "Mardu"), ("sultai", "Sultai"), ("temur", "Temur"),
-           ("khans", "Khans"), ("dragons", "Dragons"), ("believe", "Believe"), ("doubt", "Doubt")]
+           ("khans", "Khans"), ("dragons", "Dragons"), ("believe", "Believe"), ("doubt", "Doubt"),
+           ("ncr", "NCR"), ("legion", "Legion"), ("brotherhood", "Brotherhood"), ("enclave", "Enclave")]
         match tarkirClans.lookup (lower c1Raw.trimAscii.copy), tarkirClans.lookup (lower c2Raw.trimAscii.copy) with
         | some a1, some a2 =>
           return some #[StaticAbility.asEntersChooseNamedAnchors #[a1, a2]]
@@ -2420,7 +2423,12 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
               | .replacement (some c2) r => .replacement (Condition.andAll #[.not c1, c2]) r
               | other => other
             return some (sas1 ++ sas2.map addNegCond)
-  let (cond?, body1Raw) := peelStaticCond norm cardName
+  let normForPeel :=
+    if (normSl.startsWithLow "equipped creature " || normSl.startsWithLow "enchanted creature " ||
+        normSl.startsWithLow "enchanted permanent ") && !norm.contains '"' && normSl.low.contains " attached to it" then
+      norm.replace " attached to it" " attached to enchanted or equipped permanent"
+    else norm
+  let (cond?, body1Raw) := peelStaticCond normForPeel cardName
   let condAboutAttachedHost : Bool :=
     normSl.startsWithLow "as long as equipped creature " ||
     normSl.startsWithLow "as long as enchanted creature " ||

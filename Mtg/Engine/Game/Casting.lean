@@ -420,6 +420,12 @@ def spellBestowCost? (kwFace : CardDef) : Option CostSpec :=
     | .bestow cs => some cs
     | _ => none
 
+/-- Printed or granted Mutate alternative cost(s) on `kwFace` (CR 702.140a). -/
+def spellMutateCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.filterMap fun
+    | .mutate cs => some cs
+    | _ => none
+
 /-- Upper bound on the value chosen for `{X}` on `obj` from any `StaticPlayRule.maxXValue`
 (e.g. Open the Way: "X can't be greater than the number of players in the game"). -/
 def maxXForSpell? (g : Game) (p : PlayerId) (obj : GameObject) : Option Nat :=
@@ -1953,6 +1959,28 @@ def proposalCanChooseBestow (g : Game) (prop : ProposedSpell) : Bool :=
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
         | none => false
 
+/-- Whether `prop` may legally offer choosing Mutate at CR 601.2b (CR 702.140a / 118.9a).
+Requires a legal non-Human creature target owned by the caster. -/
+def proposalCanChooseMutate (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.mutateAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell =>
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
+        let rawFace := g.baseCard spell
+        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+        let mCosts := spellMutateCosts kwFace
+        !mCosts.isEmpty &&
+          !(g.legalMutateTargetsOf prop.caster spell).isEmpty &&
+          mCosts.any fun cs =>
+            (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+              g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
 /-- Mandatory non-repeatable waterbend additional cost expression on `face`, if any (CR 701.67a). -/
 def spellMandatoryWaterbendExpr? (face : CardDef) : Option ValueExpr :=
   face.additionalCosts.findSome? fun ac =>
@@ -2141,7 +2169,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (useImplicitPermissions := false)
         (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb | some .mutate =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=
@@ -2740,8 +2768,43 @@ def lockInTargetCostReduction (g : Game) : Game :=
             let (_, recomputed) := prop.effectiveFaceAndCost g spell
               (extraIncrease := extraInc)
             g.changeProposal (.cost recomputed)
+        let nBfSpellTargetRed : Nat :=
+          if !isSpell then 0
+          else
+            let spellPredMentionsTargets (p : ObjectPred) : Bool :=
+              let fold : ExprFold Bool := {
+                shortCircuit := id
+                onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
+              }
+              fold.foldObjectPred false p
+            g.battlefieldAndEmblems.foldl (fun acc bObj =>
+              let bCtrl := (g.controllerOf bObj).getD bObj.owner
+              if !g.stillInGame bCtrl then acc
+              else
+                let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                (g.staticAbilities bObj).foldl (fun acc sab =>
+                  match sab with
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.reduceGeneric amt) =>
+                    let fromZOk :=
+                      match fromZone?, secondFromZone? with
+                      | none, none => true
+                      | some z1, none => prop.original.zone.kind == z1
+                      | none, some z2 => prop.original.zone.kind == z2
+                      | some z1, some z2 => prop.original.zone.kind == z1 || prop.original.zone.kind == z2
+                    if spellPredMentionsTargets spellPred &&
+                        activeZones.contains bObj.zone.kind &&
+                        EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
+                        (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
+                        fromZOk &&
+                        nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&
+                        cond?.all (EvalExpr.evalCondition g bEnv) &&
+                        EvalExpr.evalObjectPred g bEnv (.live spell) spellPred then
+                      acc + (EvalExpr.evalValue g bEnv amt).toNat
+                    else acc
+                  | _ => acc) acc) 0
         let g := nSpellTargetManaReds.foldl (fun g mc => g.changeProposal (.reduceCostBy mc)) g
-        let nRed := nSpellTargetRed + nActTarget + nEquip + nBfTargetAct
+        let nRed := nSpellTargetRed + nActTarget + nEquip + nBfTargetAct + nBfSpellTargetRed
         if nRed == 0 then g
         else g.changeProposal (.reduceCostBy (ManaCost.ofGeneric nRed))
 
@@ -2761,7 +2824,7 @@ def proposedNeedsTarget (g : Game) (prop : ProposedSpell) : Bool :=
       | none =>
         let bc := g.baseCard o
         if bc.isModal then false
-        else bc.requiresTarget || g.isAura o
+        else bc.requiresTarget || g.isAura o || prop.chosenAltCast == some .mutate
     | .activatedAbility =>
       match o.abilityEffect with
       | some e =>

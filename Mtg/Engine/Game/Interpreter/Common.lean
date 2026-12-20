@@ -217,6 +217,8 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
         oddCount := max out.oddCount ov.oddCount
         evenCount := max out.evenCount ov.evenCount
+        rolledSixCount := max out.rolledSixCount ov.rolledSixCount
+        matchingManaValueCount := max out.matchingManaValueCount ov.matchingManaValueCount
         headsCount := max out.headsCount ov.headsCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon

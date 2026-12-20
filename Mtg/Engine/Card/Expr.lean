@@ -163,6 +163,10 @@ inductive ObjectHistoryPred where
   | enteredByThisAbility
   /-- This permanent was dealt excess damage this turn (CR 120.10, e.g. Overclocked Electromancer). -/
   | wasDealtExcessDamageThisTurn
+  /-- This card in a graveyard was milled this turn (CR 701.17, e.g. Raul, Tato Farmer, The Master). -/
+  | milledThisTurn
+  /-- This creature enlisted a creature this combat (CR 702.154, e.g. Aradesh, the Founder). -/
+  | enlistedThisCombat
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/
@@ -468,6 +472,8 @@ inductive Condition where
   | isNight
   /-- True when `v` evaluates to a prime number (`2, 3, 5, 7, ...`; e.g. Zimone, All-Questioning). -/
   | isPrime (v : ValueExpr)
+  /-- True when `obj` shares a color with the mana produced by the triggering tap-for-mana event (e.g. C.A.M.P.). -/
+  | sharesColorWithTriggerMana (obj : ObjectExpr)
   | all (conds : Array Condition)
   | any (conds : Array Condition)
   | not (cond : Condition)

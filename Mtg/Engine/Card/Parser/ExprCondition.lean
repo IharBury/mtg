@@ -155,8 +155,10 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
         return some (.not (.exists (.filter .this np.filter.pred)))
   for pfx in #["she was ", "he was ", "it was "] do
     if let some predStr := slS.dropPrefixLow? pfx then
-      if let some np := parseNounPhrase predStr then
-        return some (.exists (.filter .this np.filter.pred))
+      let pl := lower predStr
+      if pl != "enchanted or equipped" && pl != "equipped or enchanted" then
+        if let some np := parseNounPhrase predStr then
+          return some (.exists (.filter .this np.filter.pred))
   return none
 
 @[noinline] private def parseInstrStepAndRoleCondA? (opts : CondParseOpts)
@@ -664,6 +666,29 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
     match parseCondVal lhsStr, parseCondVal rhsStr with
     | some v1, some v2 => return some (.cmp .le v1 v2)
     | _, _ => pure ()
+  if let some objStr := (slI.dropSuffixLow? " shares a color with the mana that land produced").orElse
+      (fun _ => slI.dropSuffixLow? " share a color with the mana that land produced") then
+    if let some obj := opts.parseObj? objStr then
+      return some (.sharesColorWithTriggerMana obj)
+  if slI.low == "you rolled 6 exactly seven times" || slI.low == "you rolled 6 exactly 7 times" then
+    let v := opts.lastActionVar?.getD ⟨0⟩
+    return some (.cmp .eq (.stepMetric .rolledSixCount v) (.const 7))
+  if let some (pStr, noTail) := (slI.splitFirstLow? " don't have any ").orElse
+      (fun _ => slI.splitFirstLow? " doesn't have any ") then
+    if let some kCore := (dropSuffixCI? noTail " counters").orElse (fun _ => dropSuffixCI? noTail " counter") then
+      let kWords := (splitWordsRaw kCore).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length then
+          if let some who := opts.parsePlayer? pStr then
+            return some (.cmp .eq (.playerMetric (.counterCount k) who) (.const 0))
+  if let some numTail := slI.dropPrefixLow? "the number of " then
+    if let some (kStr, afterCtrs) := splitFirstCI? numTail " counters " then
+      if let some (pStr, rhsStr) := (splitFirstCI? afterCtrs " has is ").orElse (fun _ => splitFirstCI? afterCtrs " have is ") then
+        let kWords := (splitWordsRaw kStr).toList.map lower
+        if let some (k, consumed) := CounterKind.ofPrefix kWords then
+          if consumed == kWords.length then
+            if let (some who, some rhs) := (opts.parsePlayer? pStr, parseCondVal rhsStr) then
+              return some (.cmp .eq (.playerMetric (.counterCount k) who) rhs)
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is less than " then
     match parseCondVal lhsStr, parseCondVal rhsStr with
     | some v1, some v2 => return some (.cmp .lt v1 v2)

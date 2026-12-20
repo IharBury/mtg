@@ -129,6 +129,10 @@ def isEquip (ab : ActivatedAbility) : Bool :=
 def isReconfigure (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .reconfigureAttach || ab.tag? == some .reconfigureUnattach
 
+/-- A fortify activated ability (CR 702.67a). -/
+def isFortify (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .fortify
+
 /-- Creature subtype restriction on an Equip `<Subtype>` ability, if any (CR 702.6c). -/
 def equipSubtype? (ab : ActivatedAbility) : Option CardSubtype :=
   match ab.tag? with

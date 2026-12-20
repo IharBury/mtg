@@ -2448,6 +2448,8 @@ private def layerSummaryStepLm (ls : LayerSummary) (entry : EffectId × Continuo
     { ls with hasColorlessGrant := true }
   | .gameRule (.cantHaveKeywords _ _ kws) _ =>
     if !kws.isEmpty then { ls with hasCantHaveKeywords := true } else ls
+  | .gameRule (.mergedPermanent _) _ =>
+    { ls with hasCopy := true }
   | _ => ls
 
 private theorem list_forIn_yield_eq_foldl_lm {α β : Type} (xs : List α) (init : β)

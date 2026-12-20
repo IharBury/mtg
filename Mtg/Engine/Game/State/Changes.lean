@@ -72,6 +72,8 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .printed v => { o with printed := v }
   | .unprototypedCard v => { o with unprototypedCard := v }
   | .encodedOn v => { o with encodedOn? := v }
+  | .mergedUnder v => { o with mergedUnder := v }
+  | .enlistedThisCombat v => { o with status := { o.status with enlistedThisCombat := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -347,6 +349,9 @@ namespace ProposedSpell
   | .buybackCostSpecs v => { p with buybackCostSpecs := v }
   | .buybackPendingCostSpec v => { p with buybackPendingCostSpec? := v }
   | .buybackPayLife n => { p with buybackPayLife := n }
+  | .mutateAnnounced v => { p with mutateAnnounced := v }
+  | .mutateCost v => { p with mutateCost? := v }
+  | .mutateCostOptions opts => { p with mutateCostOptions := opts }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -434,7 +439,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .offspringPendingIdx _ | .offspringPaidSpecs _
   | .additionalChoiceMana _ | .needsForage _
   | .buybackAnnounced _ | .buybackPaid _ | .buybackNextIdx _
-  | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _ =>
+  | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _
+  | .mutateAnnounced _ | .mutateCost _ | .mutateCostOptions _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

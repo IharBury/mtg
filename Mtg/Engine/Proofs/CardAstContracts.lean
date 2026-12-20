@@ -1862,9 +1862,9 @@ theorem ofName?_oracleName (m : MechanicKeyword) :
     MechanicKeyword.ofName? m.oracleName = some m := by
   cases m <;> rfl
 
-/-- All `MechanicKeyword.displayOffset` values stay strictly below the `KeywordAbility.ward`
-rank gap (`35 + offset < 80`). -/
-theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 45 := by
+/-- All `MechanicKeyword.displayOffset` values stay strictly below the upper mechanic band
+bound (`35 + offset < 80` for `< 45`, `140 + offset < 200` for `45 ≤ offset < 60`). -/
+theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 60 := by
   cases m <;> decide
 
 private theorem all_getElem?_displayOffset (m : MechanicKeyword) :
@@ -1883,8 +1883,10 @@ theorem displayOrder_inj (a b : MechanicKeyword)
       KeywordAbility.displayOrder (.simple (.mechanic b))) :
     a = b := by
   have hOff : a.displayOffset = b.displayOffset := by
+    have ha := displayOffset_lt_ward_gap a
+    have hb := displayOffset_lt_ward_gap b
     simp only [KeywordAbility.displayOrder] at h
-    omega
+    split at h <;> split at h <;> omega
   exact displayOffset_inj a b hOff
 
 end MechanicKeyword

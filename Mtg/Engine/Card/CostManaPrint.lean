@@ -835,6 +835,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .cleave cost => formatCostKeyword "cleave" cost
     | .recover cost =>
       if cost.isEmpty then "recover" else formatCostKeyword "recover" cost
+    | .fortify cost => formatCostKeyword "fortify" cost
+    | .mutate cost => formatCostKeyword "mutate" cost
     | .webSlinging cost => formatCostKeyword "web-slinging" cost
     | .mayhem cost =>
       if cost.isEmpty then "mayhem" else formatCostKeyword "mayhem" cost

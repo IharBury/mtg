@@ -214,7 +214,8 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         match ctx.lastSubject? with
         | some subj => some subj
         | none => if ctx.isTrigger then some .triggerSubject else none
-  else if l == "the exiled cards" || l == "the exiled card" then
+  else if l == "the exiled cards" || l == "the exiled card" || l == "the exiled creature" ||
+      l == "the exiled permanent" then
     match ctx.lastActionVar? with
     | some v =>
       if ctx.lastActionWasExile then some (.stepObjects v)
@@ -268,7 +269,7 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this)) ||
       (l == "the blocking creature" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
-      ((l == "that attacking creature" || l == "the attacking creature") &&
+      ((l == "that attacking creature" || l == "the attacking creature" || l == "the creature that attacked") &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
       (l == "that spell" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
@@ -372,7 +373,8 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
   let l := cleanLow phrase
   match ctx.lastActionVar? with
   | none =>
-    if l == "that many" || l == "that much" then some .eventAmount
+    if l == "that many" || l == "that much" || l == "the number of nonland cards milled this way" then
+      some .eventAmount
     else none
   | some v =>
     if l == "the number of cards that changed zones this way" then
@@ -385,8 +387,9 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
       some (.stepMetric .damageDealt v)
     else if l.contains "life lost this way" || l.contains "life gained this way" then
       some (.stepMetric .lifeChanged v)
-    else if l.contains "counters removed this way" || l.contains "counters put this way" ||
-        l.contains "counters modified this way" then
+    else if l.contains "counters removed this way" || l.contains "counter removed this way" ||
+        l.contains "counters put this way" || l.contains "counter put this way" ||
+        l.contains "counters modified this way" || l.contains "counter modified this way" then
       some (.stepMetric .countersChanged v)
     else if l == "the number of players affected this way" then
       some (.stepMetric .distinctPlayersAffected v)
@@ -396,6 +399,10 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
       some (.stepMetric .sumPower v)
     else if l.contains "coins that came up heads" || l.contains "coin that came up heads" then
       some (.stepMetric .headsCount v)
+    else if l == "for each even result" || l == "the number of even results" then
+      some (.stepMetric .evenCount v)
+    else if l == "for each odd result" || l == "the number of odd results" then
+      some (.stepMetric .oddCount v)
     else if l.startsWith "the greatest " || l.startsWith "the least " || l.startsWith "the total " ||
         l.startsWith "the number of colors" || l.startsWith "twice " || l.startsWith "half " ||
         l.contains " plus " || l.contains " minus " || l.contains " times " || l.contains " divided by " then

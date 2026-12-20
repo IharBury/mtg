@@ -105,7 +105,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
       mods.exileUntilOpponentBecomesMonarch, mods.exileIfWouldLeaveBattlefield,
       mods.enterTransformed, mods.enterTappedAndAttackingIf?, mods.sameDefenderAsCostPaid,
       mods.shuffleTransformed, mods.mayEnterFaceDown, mods.enterFaceDownAsForestLand,
-      mods.controllerMayLookAt, mods.becomesPlotted with
+      mods.controllerMayLookAt, mods.becomesPlotted, mods.enterAsEnchant? with
   | false, false, none, false, none,
     [], [], false,
     false, false, false, false,
@@ -116,7 +116,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     false, false,
     false, none, false,
     false, false, false,
-    false, false => true
+    false, false, none => true
   | _, _, _, _, _,
     _, _, _,
     _, _, _, _,
@@ -127,20 +127,21 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     _, _,
     _, _, _,
     _, _, _,
-    _, _ => false
+    _, _, _ => false
 
 /-- Extract `maxMv` when `slot` is literally the sole CR 702.46a Soulshift `TargetSlot`. -/
 private def soulshiftTargetSlotVal? (slot : TargetSlot) : Option Nat :=
   match slot.domain, slot.count, slot.division?, slot.groupConstraint?, slot.forEach?,
+      slot.forEachSkipEmpty,
       slot.altDomainIf?, slot.altCountIf?, slot.onlyIf?, slot.xBound?, slot.atRandom,
       slot.chooser? with
-  | .object zs (.all ps), .exact 1, none, none, none, none, none, none, none, false, none =>
+  | .object zs (.all ps), .exact 1, none, none, none, false, none, none, none, none, false, none =>
     match zs.zones.toList, zs.owner, ps.toList with
     | [.graveyard], .matching .you,
       [.hasSubtype (.literal sub), .stat .manaValue .le (.const (Int.ofNat n)) false] =>
       if decide (sub = .spirit) then some n else none
     | _, _, _ => none
-  | _, _, _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _, _, _ => none
 
 /-- Extract `maxMv` when `tr` is the exact CR 702.46a Soulshift trigger `soulshiftTrigger maxMv`. -/
 def soulshiftTriggerVal? (tr : TriggeredAbility) : Option Nat :=
@@ -291,7 +292,7 @@ private theorem isEmptyMoveMods_eq_true_iff (mods : MoveMods) :
       exileUntilOpponentBecomesMonarch, exileIfWouldLeaveBattlefield,
       enterTransformed, enterTappedAndAttackingIf?, sameDefenderAsCostPaid,
       shuffleTransformed, mayEnterFaceDown, enterFaceDownAsForestLand,
-      controllerMayLookAt, becomesPlotted⟩
+      controllerMayLookAt, becomesPlotted, enterAsEnchant?⟩
     unfold isEmptyMoveMods at h
     dsimp only at h
     split at h
@@ -309,7 +310,7 @@ private theorem soulshiftTargetSlotVal?_eq_some_iff (slot : TargetSlot) (n : Nat
       slot = { domain := soulshiftTargetDomain n, count := .exact 1 } := by
   constructor
   · intro h
-    rcases slot with ⟨dom, cnt, div?, grp?, fe?, altD?, altC?, oi?, xb?, atR, ch?⟩
+    rcases slot with ⟨dom, cnt, div?, grp?, fe?, feSkip, altD?, altC?, oi?, xb?, atR, ch?⟩
     unfold soulshiftTargetSlotVal? at h
     dsimp only at h
     split at h

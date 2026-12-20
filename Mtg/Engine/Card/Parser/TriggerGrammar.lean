@@ -59,6 +59,9 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each of your main phases", .or (.stepBegins .precombatMain (.player .you)) (.stepBegins .postcombatMain (.player .you))),
     ("each second main phase", .stepBegins .postcombatMain (.player .any)),
     ("combat on your turn", .stepYourBeginCombat),
+    ("combat on enchanted opponent's turn", .stepBegins .beginningOfCombat .enchantedPlayer),
+    ("combat on enchanted player's turn", .stepBegins .beginningOfCombat .enchantedPlayer),
+    ("enchanted player's beginning of combat step", .stepBegins .beginningOfCombat .enchantedPlayer),
     ("your combat phase", .stepYourBeginCombat),
     ("combat on each opponent's turn", .stepOpponentBeginCombat),
     ("each combat", .stepEachBeginCombat),
@@ -180,6 +183,11 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     if let some subjStr := sl.dropSuffixLow? trSfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.trains pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+  -- Mutate triggers (`<subj> mutates`, CR 702.140d)
+  for muSfx in #[" mutates", " mutate"] do
+    if let some subjStr := sl.dropSuffixLow? muSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.mutates pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
   -- Monstrosity triggers (`<subj> becomes monstrous`, CR 701.37a–b)
   for monSfx in #[" becomes monstrous", " become monstrous"] do
@@ -533,6 +541,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.hand, .library], owner := .matching .you }) (.inZones .yourGraveyard)),
       (" is put into your graveyard from your library",
         fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) (.inZones .yourGraveyard)),
+      (" is milled", fun p => TriggerPattern.zoneChange p .library .graveyard (some .mill)),
+      (" are milled", fun p => TriggerPattern.zoneChange p .library .graveyard (some .mill)),
       (" are put into your graveyard from your library",
         fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) (.inZones .yourGraveyard)),
       (" is put into a graveyard from a library",
@@ -911,9 +921,10 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         afterComma1 := rest2
   else if let some rest1 := dropPrefixCI? afterComma1 "if that amount is " then
     if let some (nStr, rest2) := splitFirstCI? rest1 " or greater, " then
-      if let some n := parseNatWord? nStr then
-        loyaltyMin? := some n
-        afterComma1 := rest2
+      if !(lower rest2).contains "otherwise," then
+        if let some n := parseNatWord? nStr then
+          loyaltyMin? := some n
+          afterComma1 := rest2
   else if let some rest1 := dropPrefixCI? afterComma1 "if you removed " then
     if let some (nStr, rest2) := splitFirstCI? rest1 " or more loyalty counters to activate it, " then
       if let some n := parseNatWord? nStr then

@@ -1059,6 +1059,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
   | .finishMillChooseForHand p preIds types matchedPreIds max mustOne allMatches maxPut cause =>
     g.runMillFollowUp p preIds
       { types, matchedPreIds, max, mustOne, allMatches, maxPut } cause
+  | .finishRadMill p preIds cause =>
+    g.runRadMillFollowUp p preIds cause
   | .finishPostStep step =>
     g.stepPostStepWith drain step
   | .setLife p life msg cause =>

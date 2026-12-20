@@ -93,6 +93,8 @@ private def trailingControlDurationSuffixes : Array String := #[
   " for as long as you control this creature",
   " for as long as you control this vehicle",
   " for as long as you control this artifact",
+  " for as long as you control this enchantment",
+  " for as long as you control this saga",
   " for as long as you control this"
 ]
 
@@ -316,7 +318,12 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     let obj := statObjFor (l != "twice its power")
     return some (.binary .mul (.const 2) (.objectStat .power obj))
   if l == "its toughness" || l == "that creature's toughness" || l == "that permanent's toughness" then
-    let obj := statObjFor (l != "its toughness")
+    let obj :=
+      if l == "that creature's toughness" then
+        (ctx.resolveObjectAnaphor? "that creature").getD (statObjFor true)
+      else if l == "that permanent's toughness" then
+        (ctx.resolveObjectAnaphor? "that permanent").getD (statObjFor true)
+      else statObjFor false
     return some (.objectStat .toughness obj)
   if l == "that nonland card's mana value" then
     let obj : ObjectExpr :=
@@ -480,7 +487,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if let some onPart := (rSl.dropPrefixLow? "counters on ").orElse (fun _ => rSl.dropPrefixLow? "counter on ") then
     if let some (obj, _) := parseObjWithCtx ctx onPart then
       return some (.counterCount none obj)
-  if let some (ctrPart, onPart) := rSl.splitFirstLow? " counters on " then
+  if let some (ctrPart, onPart) := (rSl.splitFirstLow? " counters on ").orElse (fun _ => rSl.splitFirstLow? " counter on ") then
     if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw ctrPart).toList.map lower) then
       if let some (obj, _) := parseObjWithCtx ctx onPart then
         return some (.counterCount (some kind) obj)
@@ -565,6 +572,8 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
       return some v
   if let some eachRest := sl.dropPrefixLow? "for each " then
     if let some v := parseStepWayCountValue? ctx eachRest then
+      return some v
+    if let some v := parseValueTheNumberOf? ctx s eachRest then
       return some v
   if let some v := parseStepWayCountValue? ctx s then
     return some v

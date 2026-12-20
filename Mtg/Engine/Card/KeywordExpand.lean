@@ -243,6 +243,15 @@ def equipActivatedAbility (filter : ObjectPred) (cost : CostSpec) : ActivatedAbi
     timing := .sorcery
     tag? := some (.equip extraPred?) }
 
+/-- Construct the CR 702.67a Fortify activated ability (`[cost]: Attach to target land you control.
+Fortify only as a sorcery.`). -/
+def fortifyActivatedAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost
+    effect := { targets := TargetSpec.ofDomain (.object .battlefield (.all #[.hasType .land, .controlledBy .you]))
+                body := .permanent (.attach .this (.target 0)) }
+    timing := .sorcery
+    tag? := some .fortify }
+
 /-- Construct the CR 702.29a / 702.29e hand-zone Cycling / Typecycling activated ability. -/
 def cyclingActivatedAbility (typeFilter? : Option ObjectPred) (cost : CostSpec) : ActivatedAbility :=
   let fullCost := cost.append (CostSpec.ofItem (.discard (.exact 1) .self))
@@ -525,6 +534,9 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.6a: Equip [filter] [cost] (sorcery-speed activated ability)
   | .equip filter cost =>
     { activatedAbilities := #[equipActivatedAbility filter cost] }
+  -- CR 702.67a: Fortify [cost] (sorcery-speed activated ability attaching to a land you control)
+  | .fortify cost =>
+    { activatedAbilities := #[fortifyActivatedAbility cost] }
   -- CR 702.29a / 702.29e: Cycling / Typecycling [cost] (hand-zone activated ability)
   | .cycling typeFilter? cost =>
     { activatedAbilities := #[cyclingActivatedAbility typeFilter? cost] }

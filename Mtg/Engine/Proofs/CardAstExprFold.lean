@@ -266,7 +266,8 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .wasDealtExcessDamageThisTurn | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
-  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand
+  | .drawnThisTurn | .discardedThisTurn | .milledThisTurn | .enlistedThisCombat
+  | .firstCounterPutThisTurn | .playedFromHand
   | .enteredByThisAbility =>
     unfold foldObjectHistoryPred; exact h.refl acc
   | .dealtDamageThisTurn _ rec? _ =>
@@ -428,7 +429,7 @@ private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → 
     R acc (f.foldConditionLeaf acc c) := by
   match c with
   | .cmp _ a b => exact step_if h.trans (foldValueExpr_rel h acc a) (foldValueExpr_rel h _ b)
-  | .exists o | .allShare o _ | .sameColorSet o | .sameCardTypeSet o | .matchesUncrossedDigit o => exact foldObjectExpr_rel h acc o
+  | .exists o | .allShare o _ | .sameColorSet o | .sameCardTypeSet o | .matchesUncrossedDigit o | .sharesColorWithTriggerMana o => exact foldObjectExpr_rel h acc o
   | .forAll o p => exact step_if h.trans (foldObjectExpr_rel h acc o) (foldObjectPred_rel h _ p)
   | .playerPred w p => exact step_if h.trans (foldPlayerExpr_rel h acc w) (foldPlayerPred_rel h _ p)
   | .castPred cp => exact foldCastContextPred_rel h acc cp

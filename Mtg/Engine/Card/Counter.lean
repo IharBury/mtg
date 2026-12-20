@@ -121,6 +121,9 @@ inductive CounterKind where
   | collection
   | loot
   | hit
+  | rad
+  | brain
+  | muster
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -234,6 +237,9 @@ def oracleName : CounterKind → String
   | .collection => "collection"
   | .loot => "loot"
   | .hit => "hit"
+  | .rad => "rad"
+  | .brain => "brain"
+  | .muster => "muster"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -242,7 +248,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation, .feeding, .bait, .divinity, .fellowship, .incubation, .revival, .stash, .wish, .minusTwoMinusOne, .level, .soot, .primeval, .basePowerFour, .baseToughnessFour, .milk, .release, .possession, .rev, .nest, .slumber, .coin, .flood, .supply, .ingredient, .memory, .bounty, .fate, .everything, .oil, .collection, .loot, .hit
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation, .feeding, .bait, .divinity, .fellowship, .incubation, .revival, .stash, .wish, .minusTwoMinusOne, .level, .soot, .primeval, .basePowerFour, .baseToughnessFour, .milk, .release, .possession, .rev, .nest, .slumber, .coin, .flood, .supply, .ingredient, .memory, .bounty, .fate, .everything, .oil, .collection, .loot, .hit, .rad, .brain, .muster
 ]
 
 private def words (s : String) : List String :=

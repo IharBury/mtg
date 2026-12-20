@@ -383,6 +383,7 @@ private def maskAddPermanentSpecLw (m : BatchEventMask) : PermanentEvent → Bat
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
   | .doorChanged .. => { m with hasDoorChange := true }
+  | .mutated .. => { m with hasMutate := true }
   | _ => m
 
 private def maskAddPlayerSpecLw (m : BatchEventMask) : PlayerEvent → BatchEventMask
@@ -395,6 +396,7 @@ private def maskAddPlayerSpecLw (m : BatchEventMask) : PlayerEvent → BatchEven
   | .expended .. | .foraged .. | .gaveGift .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
+  | .dieRolled .. => { m with hasDieRoll := true }
   | _ => m
 
 private def maskAddRuleSpecLw (m : BatchEventMask) : RulesEvent → BatchEventMask
@@ -2208,11 +2210,12 @@ attach to any object (so a non-Equipment permanent with Living weapon creates th
 Germ token without attaching). -/
 theorem canAttachSourceTo_nonEquipment_nonAura_false_lw (g : Game) (src host : GameObject)
     (hnotEquip : g.isEquipment src = false)
+    (hnotFort : g.isFortification src = false)
     (hnotAura : g.isAura src = false) :
     g.canAttachSourceTo src host = false := by
   unfold canAttachSourceTo
   cases g.isBattle src <;> cases g.isCreature src <;>
-    simp [hnotEquip, hnotAura]
+    simp [hnotEquip, hnotFort, hnotAura]
 
 /-- CR 702.16d / CR 701.3a–b: An Equipment cannot attach to a creature that has protection from
 that Equipment (e.g., protection from artifacts or Equipment). -/
@@ -2234,11 +2237,12 @@ theorem canAttachSourceTo_self_false_lw (g : Game) (src : GameObject) :
 an extra Food or Treasure token created by a replacement effect). -/
 theorem canAttachSourceTo_equipment_nonCreature_host_false_lw (g : Game) (src host : GameObject)
     (hnotAura : g.isAura src = false)
+    (hnotFort : g.isFortification src = false)
     (hnotCrHost : g.isCreature host = false) :
     g.canAttachSourceTo src host = false := by
   unfold canAttachSourceTo
   cases g.isBattle src <;> cases g.isCreature src <;> cases g.isEquipment src <;>
-    simp [hnotAura, hnotCrHost]
+    simp [hnotAura, hnotFort, hnotCrHost]
 
 /-- CR 400.7 / CR 702.26b: An off-battlefield or phased-out object (`src.isOnBattlefield = false`)
 cannot attach. -/

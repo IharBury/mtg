@@ -208,6 +208,7 @@ private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint
   | .distinctPowers => " with different powers"
   | .distinctManaValues => " with different mana values"
   | .minCardTypes n => s!" with {englishNumber n} or more card types among them"
+  | .sameToughness => " with equal toughness"
 
 /-- Render one `TargetSlot` to canonical Oracle text (CR 115.1 / 207). -/
 def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
@@ -418,11 +419,26 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"a spell or ability {ctrlS} causes {cardsS} to be exiled from {fromLib}"
     else
       s!"a spell or ability {ctrlS} causes {cardsS} to change zones"
-  | .zoneChange .anyObject .library .graveyard (some .mill) (some who) none =>
+  | .zoneChange subj .library .graveyard (some .mill) (some who) none =>
     let w := playerClause ctx who
     let v := pluralVerb who "mills" "mill"
-    let cardsS := if grouping == .oncePerBatch then "one or more cards" else "a card"
+    let cardsS :=
+      if subj == .anyObject then
+        if grouping == .oncePerBatch then "one or more cards" else "a card"
+      else if subj == .not (.hasType .land) then
+        if grouping == .oncePerBatch then "one or more nonland cards" else "a nonland card"
+      else
+        if grouping == .oncePerBatch then s!"one or more {subjPhrase ctx subj (plural := true)}"
+        else subjPhrase ctx subj (plural := false)
     s!"{w} {v} {cardsS}"
+  | .zoneChange subj .library .graveyard (some .mill) none none =>
+    let batch := grouping == .oncePerBatch
+    let s :=
+      if subj == .not (.hasType .land) then
+        if batch then "one or more nonland cards" else "a nonland card"
+      else if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
+      else subjPhrase ctx subj (plural := false)
+    if batch then s!"{s} are milled" else s!"{s} is milled"
   | .zoneChange subj fromZ toZ _ _ none =>
     let batch := grouping == .oncePerBatch
     let s :=
@@ -585,27 +601,28 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | _ => s!"{w} {v} a card"
   | .discard who cp mustBeCycle =>
     let w := playerClause ctx who
+    let ftS := if limit == .nthEachTurn 1 then " for the first time each turn" else ""
     if mustBeCycle then
-      s!"{w} {pluralVerb who "cycles" "cycle"} {subjPhrase ctx cp}"
+      s!"{w} {pluralVerb who "cycles" "cycle"} {subjPhrase ctx cp}{ftS}"
     else if grouping == .oncePerBatch || grouping == .perPlayerInBatch then
       if cp == .anyObject then
-        s!"{w} {pluralVerb who "discards" "discard"} one or more cards"
+        s!"{w} {pluralVerb who "discards" "discard"} one or more cards{ftS}"
       else
         let cpWithCard : ObjectPred :=
           match cp with
           | .all ps => if ps.contains .isCard then cp else .all (ps.push .isCard)
           | p => if p == .isCard then p else .all #[p, .isCard]
-        s!"{w} {pluralVerb who "discards" "discard"} one or more {subjPhrase ctx cpWithCard (plural := true)}"
+        s!"{w} {pluralVerb who "discards" "discard"} one or more {subjPhrase ctx cpWithCard (plural := true)}{ftS}"
     else if cp == .anyObject then
-      s!"{w} {pluralVerb who "discards" "discard"} a card"
+      s!"{w} {pluralVerb who "discards" "discard"} a card{ftS}"
     else if cp == .sameAs .this then
-      s!"{w} {pluralVerb who "discards" "discard"} this card"
+      s!"{w} {pluralVerb who "discards" "discard"} this card{ftS}"
     else
       let cpWithCard : ObjectPred :=
         match cp with
         | .all ps => if ps.contains .isCard then cp else .all (ps.push .isCard)
         | p => if p == .isCard then p else .all #[p, .isCard]
-      s!"{w} {pluralVerb who "discards" "discard"} {subjPhrase ctx cpWithCard}"
+      s!"{w} {pluralVerb who "discards" "discard"} {subjPhrase ctx cpWithCard}{ftS}"
   | .becomesTapped subj yt ft ck? =>
     let batch := grouping == .oncePerBatch
     let s :=
@@ -805,6 +822,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} train"
     else
       s!"{subjPhrase ctx s} trains"
+  | .mutates s =>
+    s!"{subjPhrase ctx s} mutates"
   | .becomesDesignation s tag firstTime =>
     let tagS := match tag with
       | .classLevel n => s!"level {n}"
@@ -1281,6 +1300,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let v := pluralVerb who "gets" "get"
     let kS := if kind == .energy then "{E}" else s!"{kind.oracleName} counters"
     s!"{w} {v} one or more {kS}"
+  | .rollDie who minRes =>
+    let w := playerClause ctx who
+    let v := pluralVerb who "rolls" "roll"
+    if minRes <= 1 then s!"{w} {v} a die"
+    else s!"{w} {v} a {minRes} or higher"
   | _ => ""
 
 /-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
@@ -1304,7 +1328,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.blocksCreature ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
-  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.mutates ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
@@ -1316,7 +1340,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.attacksInBand ..) | pat@(.paysTax ..) | pat@(.playLandOrCastSpell ..)
   | pat@(.gainCardAdvantage ..) | pat@(.enchantedZoneCardMove)
   | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..)
-  | pat@(.getPlayerCounters ..) =>
+  | pat@(.getPlayerCounters ..) | pat@(.rollDie ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"
@@ -1324,6 +1348,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time during each of your turns"
     else s!"{base} during your turn"
+  | .whenCond (.getPlayerCounters who kind) .isYourTurn =>
+    s!"{(TriggerPattern.getPlayerCounters who kind).renderClause ctx grouping limit} during your turn"
   | .whenCond inner cond =>
     s!"{inner.renderClause ctx grouping limit} while {ToOracle.toOracle { ctx with capitalize := false } cond}"
   | .or a b =>

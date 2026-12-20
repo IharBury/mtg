@@ -378,7 +378,8 @@ theorem id_mapMoveMods (m : MoveMods) :
     option_map_id_of id_mapMoveChoiceSpec,
     array_map_id_of id_mapKeywordAbility,
     option_map_id_of ExprTransform.id_mapPlayerExpr,
-    option_map_id_of ExprTransform.id_mapObjectPred]
+    option_map_id_of ExprTransform.id_mapObjectPred,
+    option_map_id_of id_mapTargetSlot]
 
 theorem id_mapDelayedTokenAction (d : DelayedTokenAction) :
     ({} : AstTransform).mapDelayedTokenAction d = d := by
@@ -521,7 +522,7 @@ private theorem id_mapContinuousModificationLeaf (cm : ContinuousModification) :
   cases cm <;> simp only [mapContinuousModificationLeaf, array_map_id_of id_mapKeywordAbility,
     ExprTransform.id_mapObjectFilter, id_mapTargetSlot,
     option_map_id_of ExprTransform.id_mapValueExpr, ExprTransform.id_mapValueExpr,
-    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, id_mapRuleModification, id_eq]
+    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, id_mapRuleModification, id_mapCostSpec, id_eq]
 
 mutual
 

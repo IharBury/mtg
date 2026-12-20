@@ -165,8 +165,12 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.benthicAnomalyStep opps idx picked pickingTemplate cause (some ids)))
     | .ext (.revealHandOrTopStep who pred cause fh _) =>
       some (.ext (.revealHandOrTopStep who pred cause fh (some ids)))
-    | .willOfTheCouncilVote cands cur rem votes cause _ =>
-      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]?)
+    | .ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause _) =>
+      some (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause (some ids)))
+    | .ext (.enterAsEnchantStep cardId dstP slot mods cause _) =>
+      some (.ext (.enterAsEnchantStep cardId dstP slot mods cause (some ids)))
+    | .willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ =>
+      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]? secret upToOne destroyInstead ids.isEmpty)
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -276,6 +280,8 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       maxMovedPerPlayer := max prev.maxMovedPerPlayer ov.maxMovedPerPlayer
       oddCount := max prev.oddCount ov.oddCount
       evenCount := max prev.evenCount ov.evenCount
+      rolledSixCount := max prev.rolledSixCount ov.rolledSixCount
+      matchingManaValueCount := max prev.matchingManaValueCount ov.matchingManaValueCount
       headsCount := max prev.headsCount ov.headsCount
       secondaryPlayers := if ov.secondaryPlayers.isEmpty then prev.secondaryPlayers else ov.secondaryPlayers
       clashWon := prev.clashWon || ov.clashWon
@@ -336,6 +342,14 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
           | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
           | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.ext (.secretNumberMatchStep opp lo hi none none cause)) =>
+        let pick := ov.chosenNumber.toNat
+        let st' := { st with stack := st.stack.pop.push (.ext (.secretNumberMatchStep opp lo hi (some pick) none cause)) }
+        some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+      | some (.ext (.secretNumberMatchStep opp lo hi (some cPick) none cause)) =>
+        let pick := ov.chosenNumber.toNat
+        let st' := { st with stack := st.stack.pop.push (.ext (.secretNumberMatchStep opp lo hi (some cPick) (some pick) cause)) }
+        some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
       | _ =>
         match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
         | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
@@ -379,7 +393,11 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.benthicAnomalyStep ..))
       | some (.ext (.temptingOfferCopySpellStep ..))
       | some (.ext (.eachMayExileHandAndDrawStep ..))
-      | some (.ext (.revealHandOrTopStep ..)) => true
+      | some (.ext (.revealHandOrTopStep ..))
+      | some (.ext (.secretNumberMatchStep ..))
+      | some (.ext (.drawThenDiscardCompareStep ..))
+      | some (.ext (.enterAsEnchantStep ..))
+      | some (.willOfTheCouncilVote ..) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
@@ -454,6 +472,15 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
           if fh.isNone then .ext (.revealHandOrTopStep who pred cause (some false) none)
           else .ext (.revealHandOrTopStep who pred cause fh (some #[]))
         g.updateTopInterp { st with stack := st.stack.pop.push nextFrame }
+      | some (.willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.willOfTheCouncilVote cands cur rem votes cause none secret upToOne destroyInstead true) }
+      | some (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause (some #[]))) }
+      | some (.ext (.enterAsEnchantStep cardId dstP slot mods cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.enterAsEnchantStep cardId dstP slot mods cause (some #[]))) }
       | some (.afterLibraryTopBottom oid whose topPos verb mods cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterLibraryTopBottom oid whose topPos verb mods cause (some 0)) }
       | some (.onObjectsChoice act _) =>
@@ -750,6 +777,7 @@ def effectObject? : ContinuousEffectSpec → Option ObjectId
   | .gameRule (.cantBlock id) _
   | .gameRule (.cantAttack id) _
   | .gameRule (.detained id) _
+  | .gameRule (.mergedPermanent id) _
   | .gameRule (.cantActivateAbilitiesOf id _) _
   | .gameRule (.uncounterable id) _
   | .gameRule (.commandEmblem id) _ => some id

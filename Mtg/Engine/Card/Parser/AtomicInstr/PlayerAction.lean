@@ -300,6 +300,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some invWho := sl.dropSuffixLow? " investigates" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
       return some (Instruction.createTokensFixed .clue 1 who, true, ctx1)
+  if let some invRest := sl.dropPrefixLow? "investigate " then
+    if let some cntStr := dropSuffixCI? invRest " times" then
+      if let some v := parseValueWithCtx ctx cntStr then
+        return some (.create (.tokens .you v (.predefined .clue) {}), true, ctx)
   if let some pfStr := sl.dropPrefixLow? "investigate twice for each " then
     let lowPf := lower (cleanClause pfStr)
     if lowPf == "card discarded this way" || lowPf == "card moved this way" then
@@ -935,6 +939,10 @@ private def rebindManaTriggerTr : AstTransform := {
         else none
       if let some sides := sides? then
         return some (.player (.rollDie .you sides (.const 1)), true, ctx)
+      if dl == "a six-sided die plus an additional six-sided die for each mana from treasures spent to activate this ability" ||
+          dl == "a six-sided die plus an additional six-sided die for each mana from treasure spent to activate this ability" then
+        let cnt : ValueExpr := .binary .add (.const 1) (.manaSpent .this false false (some (.literal .treasure)))
+        return some (.player (.rollDie .you 6 cnt), true, ctx)
       if let some cntStr := (dropSuffixCI? dieRest " six-sided dice").orElse
           (fun _ => dropSuffixCI? dieRest " 6-sided dice") then
         if let some cnt := parseValueWithCtx ctx cntStr then
@@ -971,6 +979,15 @@ private def rebindManaTriggerTr : AstTransform := {
           count := .exact 1
         }
         return some (.permanent (.earthbend (.target idx) amt), true, { ctx1 with lastSubject? := some (.target idx) })
+    return none
+  | "get" =>
+    if let some tail := sl.dropPrefixLow? "get " then
+      let tLow := lower (tail.trimAscii.copy)
+      if tLow.startsWith "{e}" && tLow.endsWith "{e}" && tLow.length % 3 == 0 &&
+          tLow.length ≥ 3 && String.join (List.replicate (tLow.length / 3) "{e}") == tLow then
+        return some (.player (.giveCounters .you .energy (.const (Int.ofNat (tLow.length / 3)))), false, ctx)
+      if let some (k, amt) := parseCounterSpec? tail then
+        return some (.player (.giveCounters .you k amt), false, ctx)
     return none
   | _ => return none
 
@@ -1102,6 +1119,27 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if tLow == "a number of poison counters equal to the difference" then
           if let some cap := ctx1.diffThreshold? then
             return some (.player (.giveCounters who .poison (.binary .sub (.const cap) (.playerMetric .poisonCounters who))), false, { ctx1 with lastPlayer? := some who })
+        if let some afterNum := dropPrefixCI? tail "a number of " then
+          if let some (kStr, valStr) := splitFirstUnquotedCI? afterNum " counters equal to " then
+            let kWords := (splitWordsRaw kStr).toList.map lower
+            if let some (k, consumed) := CounterKind.ofPrefix kWords then
+              if consumed == kWords.length then
+                if let some v := parseValueWithCtx ctx1 valStr then
+                  return some (.player (.giveCounters who k v), false, { ctx1 with lastPlayer? := some who })
+        if let some preRnd := (dropSuffixCI? tail ", rounded up").orElse (fun _ => dropSuffixCI? tail ", rounded down") then
+          let isUp := (lower tail).endsWith ", rounded up"
+          if let some afterHalf := dropPrefixCI? preRnd "half " then
+            if let some preCtrs := (dropSuffixCI? afterHalf " counters").orElse (fun _ => dropSuffixCI? afterHalf " counter") then
+              let ws := splitWordsRaw preCtrs
+              for kLen in #[2, 1] do
+                if ws.size > kLen then
+                  let kWords := (ws.extract (ws.size - kLen) ws.size).toList.map lower
+                  if let some (k, consumed) := CounterKind.ofPrefix kWords then
+                    if consumed == kLen then
+                      let valStr := String.intercalate " " (ws.extract 0 (ws.size - kLen)).toList
+                      if let some v := parseValueWithCtx ctx1 valStr then
+                        let divOp : ArithOp := if isUp then .divCeil else .divFloor
+                        return some (.player (.giveCounters who k (.binary divOp v (.const 2))), false, { ctx1 with lastPlayer? := some who })
         if let some (ctrPart, eachPart) := splitFirstUnquotedCI? tail " for each " then
           if let some (k, baseAmt) := parseCounterSpec? ctrPart then
             if let some mult := (parseValueWithCtx ctx1 ("for each " ++ eachPart)).orElse (fun _ => parseValueWithCtx ctx1 eachPart) then
@@ -1387,6 +1425,23 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
             if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 descStr parseObjWithCtx then
               return some (.seq #[.create (.tokens .you cnt spec mods), .create (.tokens other cnt spec mods)], true, ctx2)
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some numRest := dropPrefixCI? tail "a number of " then
+        if let some (tokPart, valPart) := splitFirstUnquotedCI? numRest " equal to " then
+          if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tokPart parseObjWithCtx then
+            if let some cnt := parseValueWithCtx ctx2 valPart then
+              return some (.create (.tokens who cnt spec mods), true, ctx2)
+      if let some (tokPart0, eachPart) := splitFirstUnquotedCI? tail " for each " then
+        let (baseCnt, tokPart) : ValueExpr × String :=
+          let tws := splitWordsRaw tokPart0
+          if htws : tws.size >= 2 then
+            match parseCountVal? tws[0] with
+            | some c => (c, String.intercalate " " (tws.extract 1 tws.size).toList)
+            | none => (.const 1, tokPart0)
+          else (.const 1, tokPart0)
+        if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tokPart parseObjWithCtx then
+          if let some cnt := (parseValueWithCtx ctx2 ("for each " ++ eachPart)).orElse (fun _ => parseValueWithCtx ctx2 eachPart) then
+            let fullCnt := if baseCnt == .const 1 then cnt else .binary .mul baseCnt cnt
+            return some (.create (.tokens who fullCnt spec mods), true, ctx2)
       if let some (spec, mods, ctx2) := parseTokenDesc? qp ctx1 tail parseObjWithCtx then
         return some (.create (.tokens who (.const 1) spec mods), true, ctx2)
       let tws := splitWordsRaw tail

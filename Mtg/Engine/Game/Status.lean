@@ -173,6 +173,9 @@ structure Status where
   /-- `Game.events` index when the right door of this Room most recently became unlocked
   (used for unlock-time static effect ordering per *Porcelain Gallery*'s Gatherer ruling). -/
   rightDoorUnlockedEventIdx : Option Nat := none
+  /-- CR 702.154a Enlist: true when this attacking creature enlisted another creature during
+  the current combat (cleared when combat ends). -/
+  enlistedThisCombat : Bool := false
 deriving Inhabited, BEq
 
 namespace Status

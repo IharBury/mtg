@@ -102,7 +102,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     | .attacks (.sameAs .this) .. | .attacksWithGreaterPower (.sameAs .this)
     | .blocks (.sameAs .this) | .blocksCreature (.sameAs .this) _ | .becomesBlocked (.sameAs .this) _
     | .becomesBlockedBy (.sameAs .this) _
-    | .evolves (.sameAs .this) | .trains (.sameAs .this) | .exploits (.sameAs .this) _
+    | .evolves (.sameAs .this) | .trains (.sameAs .this) | .mutates (.sameAs .this) | .exploits (.sameAs .this) _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
       { selfRef := "this creature", capitalize := false }
@@ -627,6 +627,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .levelUp => "level up" | .shackle => "shackle" | .host => "host"
   | .equipmentSwap => "equipment swap" | .libraryNinjutsu => "library ninjutsu"
   | .reconfigureAttach | .reconfigureUnattach => "reconfigure"
+  | .fortify => "fortify"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=
@@ -878,6 +879,9 @@ def activationTagWord : ActivationMechanicTag → String
     let whoS := if w == .you then "you" else pRef w
     let loseV := if w == .you then "lose" else "loses"
     fin s!"at the beginning of this turn's end step, {whoS} {loseV} the game"
+  | .gainLifeFromRadiation w =>
+    if w == .you then fin "you gain life rather than lose life from radiation"
+    else fin s!"{pRef w} gains life rather than loses life from radiation"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
@@ -898,6 +902,8 @@ def activationTagWord : ActivationMechanicTag → String
   if onceLandAndOnceSpellEachTurn && z == .graveyard && lands && duringYourTurnOnly &&
       zo? == some .any && p == .history .putIntoGraveyardFromLibraryThisTurn then
     fin "during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn"
+  else if once && z == .graveyard && !lands && p == .history .milledThisTurn && zo?.isNone && !free && z2?.isNone && enterCtr?.isNone then
+    fin "once during each of your turns, you may cast a spell from among cards in your graveyard that were milled this turn"
   else if asBestow then
     let fromS := match z with
       | .graveyard => "your graveyard"
@@ -2516,6 +2522,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   match tag?, tgt?, nth?, dyt, mod with
   | some (.equip _), some (.sameAs .this), none, false, .reduceGeneric (.const n) =>
     wrapCostModCond ctx cond? s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
+  | some (.equip _), some (.sameAs .attachedHost), none, false, .reduceGeneric (.const n) =>
+    wrapCostModCond ctx cond? s!"Equip abilities you activate that target enchanted creature cost \{{n.toNat}} less to activate."
   | some (.equip _), none, none, false, .reduceGeneric (.const n) =>
     if StaticAbility.isScopeSelf sc then
       wrapCostModCond ctx cond? s!"This Equipment's equip abilities cost \{{n.toNat}} less to activate."

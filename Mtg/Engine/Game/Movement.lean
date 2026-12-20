@@ -720,6 +720,7 @@ private structure MoveArrivalResult where
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
 
 /-- Ordered, deduplicated hand card `ObjectId`s already recorded in `g.replacementOrder`
 for Amplify instance `instIdx` of entering object `obj?`. -/
@@ -936,7 +937,8 @@ def recordAmplifyRevealBatch (g : Game) (chooser : PlayerId) (revIds : Array Obj
       exileCardsOnEnter := etb.exileCardsOnEnter
       buddyListSub? := etb.buddyListSub?
       entersKeywords := etb.entersKeywords
-      entersBasePt? := etb.entersBasePt? }
+      entersBasePt? := etb.entersBasePt?
+      playerCountersOnEnter := etb.playerCountersOnEnter }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -1623,6 +1625,49 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             (g.record happenedB, some bId)
           | none => (g, none)
         else (g, none)
+      -- CR 731.3c: When a mutated (merged) permanent leaves the battlefield, every
+      -- component card merged underneath moves to the destination zone as part of the
+      -- same leave batch (`meldSplitSecondary := true` so look-back dies/LTB triggers
+      -- fire once for the single permanent while all component cards arrive in `dest`).
+      let g :=
+        if old.zone == .battlefield && dest != .battlefield && !old.mergedUnder.isEmpty then
+          let finalVerb : Option ZoneVerb :=
+            if verb == some .sacrifice then some .sacrifice
+            else if finalDiscarded || verb == some .discard then some .discard
+            else if verb == some .mill then some .mill
+            else if verb == some .destroy then some .destroy
+            else if exileInstead then some .exile
+            else verb
+          old.mergedUnder.foldl (fun g comp =>
+            let compDest : Zone :=
+              match dest with
+              | .graveyard _ => .graveyard comp.owner
+              | .hand _ => .hand comp.owner
+              | .library _ => .library comp.owner
+              | z => z
+            let cid : ObjectId := ⟨g.nextObjectId⟩
+            let cObj : GameObject := {
+              id := cid
+              printed := { comp.card with isToken := comp.isToken }
+              owner := comp.owner
+              controller := none
+              zone := compDest
+              isCommander := comp.isCommander
+              timestamp := g.timestamp + 1
+            }
+            let afterCSnap : EventObject := { g.snapshot cObj with printed := some cObj.printed }
+            let happenedC :=
+              GameEvent.moved g.turnNumber beforeSnap old.zone compDest
+                (discarded := finalDiscarded)
+                (after := some afterCSnap)
+                (verb := finalVerb)
+                (actor := actor)
+                (entersWith := #[])
+                (libraryPosition := effLibPos)
+                (meldSplitSecondary := true)
+                (cause := resolvedFinalCause)
+            g.record happenedC) g
+        else g
       -- CR 607.2a / 713.8c: record `exiledBy` when a permanent's death-to-exile replacement
       -- exiles a card (or both front-face cards of a split melded permanent).
       let g :=
@@ -1698,6 +1743,19 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             (g.changePlayer enterCtrl (.addBuddyListType sub)).logMsg
               s!"{g.playerName enterCtrl} writes {sub.englishName} on their buddy list"
           | _, _ => g
+        else g
+      -- CR 614.1c (Mariposa Military Base): give player counters when optional enters-tapped was chosen.
+      let g :=
+        if dest == .battlefield && !quietMove && !arr.playerCountersOnEnter.isEmpty then
+          arr.playerCountersOnEnter.foldl (fun g (p, k, n) =>
+            if n == 0 || !g.stillInGame p then g
+            else
+              let effN := g.modifyPlayerCountersToPut p k n (some p) resolvedFinalCause
+              if effN == 0 then g
+              else
+                (g.record (GameEvent.playerCounters g.turnNumber p k (.put effN)
+                  (byPlayer := some p) (cause := resolvedFinalCause)))
+                  |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effN}") g
         else g
       -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
       let g :=

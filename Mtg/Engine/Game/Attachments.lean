@@ -28,6 +28,7 @@ def canAttachSourceTo (g : Game) (src host : GameObject) : Bool :=
         g.isCreature host && !g.protectedFrom host src
     else if g.isAura src then g.auraObjCanEnchant host src
     else if g.isEquipment src then g.isCreature host && !g.protectedFrom host src
+    else if g.isFortification src then g.isLand host && !g.protectedFrom host src
     else false
 
 /-- Attach `src` to `host` (CR 301.5 / 303.4 / 701.3a–b). Does nothing if either

@@ -768,7 +768,9 @@ def runSingleSbaPassWith (g : Game)
       let illegalAuras : Array ObjectId := illegalAuras0 ++ supersededRoles
       let illegalEquips : Array (ObjectId × ObjectId) :=
         preBfL4.filterMap (fun (o, ts, subs) =>
-          if !(ts.contains .artifact && subs.contains .equipment) then none
+          let isEq := ts.contains .artifact && subs.contains .equipment
+          let isFort := ts.contains .artifact && subs.contains .fortification
+          if !isEq && !isFort then none
           else
             match o.attachedTo with
             | none => none
@@ -776,7 +778,8 @@ def runSingleSbaPassWith (g : Game)
               let legal :=
                 match g.findObject? hostId with
                 | some host =>
-                  host.isOnBattlefield && g.isCreature host && !g.protectedFrom host o
+                  host.isOnBattlefield && !g.protectedFrom host o &&
+                    ((isEq && g.isCreature host) || (isFort && g.isLand host))
                 | none => false
               if !legal then some (o.id, hostId) else none)
       let illegalCreatureAtts : Array (ObjectId × ObjectId) :=
@@ -786,7 +789,8 @@ def runSingleSbaPassWith (g : Game)
           | some hostId =>
             let isAura := ts.contains .enchantment && subs.contains .aura
             let isEquip := ts.contains .artifact && subs.contains .equipment
-            if ts.contains .creature || ts.contains .battle || (!isAura && !isEquip) then
+            let isFort := ts.contains .artifact && subs.contains .fortification
+            if ts.contains .creature || ts.contains .battle || (!isAura && !isEquip && !isFort) then
               some (o.id, hostId)
             else none)
       let (g, changed) := sbaApplySoulbondUnpair preBf g false

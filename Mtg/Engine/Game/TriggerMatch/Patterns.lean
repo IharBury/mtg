@@ -205,6 +205,8 @@ structure BatchEventMask where
   hasTurnedFaceUp : Bool := false
   hasDoorChange : Bool := false
   hasManaSpent : Bool := false
+  hasMutate : Bool := false
+  hasDieRoll : Bool := false
 
 @[noinline] private def BatchEventMask.addZoneChange (m : BatchEventMask) :
     ZoneEvent → BatchEventMask
@@ -256,6 +258,7 @@ structure BatchEventMask where
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
   | .doorChanged .. => { m with hasDoorChange := true }
+  | .mutated .. => { m with hasMutate := true }
   | _ => m
 
 @[noinline] private def BatchEventMask.addRuleChange (m : BatchEventMask) :
@@ -286,6 +289,7 @@ structure BatchEventMask where
   | .player (.expended ..) | .player (.foraged ..) | .player (.gaveGift ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
+  | .player (.dieRolled ..) => { m with hasDieRoll := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m
@@ -334,6 +338,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .connives .. => m.hasConnive
   | .evolves .. => m.hasEvolve
   | .trains .. => m.hasTrain
+  | .mutates .. => m.hasMutate
   | .exploits .. => m.hasExploit
   | .phasesOut .. => m.hasPhaseOut
   | .becomesAttached .. => m.hasAttach
@@ -359,6 +364,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .playerAction _ .losesGame _ => m.hasPlayerLost
   | .playerAction .. => m.hasPlayerAction
   | .bend .. => m.hasPlayerAction
+  | .rollDie .. => m.hasDieRoll
   | .stepBegins .. => m.hasStep
   | .stackObjectResolves .. => m.hasStackResolve
   | .abilityTriggers .. => m.hasTriggered
@@ -479,8 +485,11 @@ def targetMatchesRecipient (board : Game) (src : GameObject) (srcCtrl : PlayerId
     | _ => false
 
 /-- Collapse raw per-occurrence `TriggerMatchPayload`s according to CR 603.2c / 700.1
-`BatchGrouping` semantics. -/
-def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayload) :
+`BatchGrouping` semantics. When `countHitsIntoLk` is true and no counter bag is attached,
+populate `lastKnownPower` with the number of distinct matched objects/hits in the batch
+(e.g. `"Whenever one or more nonland cards are milled, ... X is the number of nonland cards milled this way"`). -/
+def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayload)
+    (countHitsIntoLk : Bool := false) :
     Array TriggerMatchPayload :=
   if hits.isEmpty then #[]
   else
@@ -508,11 +517,14 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
       | none => #[]
       | some first =>
         let merged := mergeCounters hits
+        let mergedIds := if first.causeIds.isEmpty then #[] else mergeIds hits
         let lkp' :=
           if first.lastKnownPower.isSome && !merged.isEmpty then some (sumCounterBag merged)
+          else if countHitsIntoLk && merged.isEmpty then
+            some (Int.ofNat (if !mergedIds.isEmpty then mergedIds.size else hits.size))
           else first.lastKnownPower
         #[{ first with
-            causeIds := if first.causeIds.isEmpty then #[] else mergeIds hits
+            causeIds := mergedIds
             eventCounters := merged
             lastKnownPower := lkp' }]
     | .perPlayerInBatch =>
@@ -529,6 +541,8 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
               let mergedC := mergeCounters group
               let lkp' :=
                 if h.lastKnownPower.isSome && !mergedC.isEmpty then some (sumCounterBag mergedC)
+                else if countHitsIntoLk && mergedC.isEmpty then
+                  some (Int.ofNat (if !merged.isEmpty then merged.size else group.size))
                 else h.lastKnownPower
               out := out.push { h with causeIds := merged, eventCounters := mergedC, lastKnownPower := lkp' }
           | none =>
@@ -547,6 +561,8 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
               let mergedC := mergeCounters group
               let lkp' :=
                 if h.lastKnownPower.isSome && !mergedC.isEmpty then some (sumCounterBag mergedC)
+                else if countHitsIntoLk && mergedC.isEmpty then
+                  some (Int.ofNat group.size)
                 else h.lastKnownPower
               out := out.push { h with eventCounters := mergedC, lastKnownPower := lkp' }
           | none =>
@@ -1038,6 +1054,15 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               causeController := (post.controllerOf tObj).orElse (fun _ => some ctrl),
               groupPlayer? := (post.controllerOf tObj).orElse (fun _ => some ctrl),
               groupSourceId? := some tObj.id }
+      | .mutates subj, .rules (.permanent (.mutated obj ctrl)) =>
+        if !obj.phasedOut then
+          let mObj := findTriggerEventObj post obj
+          if post.evalTriggerPred src srcCtrl mObj subj (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some mObj,
+              causeController := (post.controllerOf mObj).orElse (fun _ => some ctrl),
+              groupPlayer? := (post.controllerOf mObj).orElse (fun _ => some ctrl),
+              groupSourceId? := some mObj.id }
       | .exploits exploiterPred sacPred, .rules (.permanent (.exploited expSnap sacSnap ctrl)) =>
         if !expSnap.phasedOut then
           let expObj := findTriggerEventObj pre expSnap
@@ -1792,10 +1817,30 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             | .any, _ => (true, none)
             | .manaAbility, .mana .. => (true, none)
             | .tappedForMana mType?, .mana .. =>
-              let wasTapped := batch.any fun ev =>
+              let wasTappedInBatch := batch.any fun ev =>
                 match ev.change with
                 | .rules (.permanent (.tapped toObj _)) => toObj.id == sourceSnap.id
                 | _ => false
+              let wasTappedAsCost : Bool := Id.run do
+                if wasTappedInBatch then return true
+                let mut i := pre.events.size
+                while i > 0 do
+                  let idx := i - 1
+                  i := idx
+                  if hlt : idx < pre.events.size then
+                    let ev := pre.events[idx]'hlt
+                    match ev.change with
+                    | .rules (.permanent (.tapped toObj _)) =>
+                      if toObj.id == sourceSnap.id && ev.cause? == some (.costPayment .tap ctrl sourceSnap.id) then
+                        return true
+                    | .rules (.permanent (.untapped uObj)) =>
+                      if uObj.id == sourceSnap.id then return false
+                    | .rules (.cast (.abilityActivated _ aSnap _ _)) =>
+                      if aSnap.id == sourceSnap.id then return false
+                    | .rules (.turn (.stepBegan ..)) => return false
+                    | _ => pure ()
+                return false
+              let wasTapped := wasTappedInBatch || wasTappedAsCost
               let producedOk :=
                 match mType? with
                 | none => true
@@ -2003,6 +2048,11 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
     | .bend who kinds, .rules (.player (.bent p k)) =>
       if kinds.contains k && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .rollDie who minRes, .rules (.player (.dieRolled p _ result)) =>
+      if result ≥ minRes && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push {
+          eventIdx := eIdx, causeController := some p,
+          lastKnownPower := some (Int.ofNat result), groupPlayer? := some p }
     | .stepBegins step whoseTurn firstOnly, .rules (.turn (.stepBegan evStep ap)) =>
       if evStep == step then
         let seatOk : Bool :=
@@ -2085,7 +2135,8 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
-  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .exploits .. | .phasesOut ..
+      (countHitsIntoLk := triggerUsesEventAmount ab)
+  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .mutates .. | .exploits .. | .phasesOut ..
   | .becomesAttached .. | .becomesUnattached .. | .becomesPlotted .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList
@@ -2122,7 +2173,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     applyBatchGrouping ab.grouping
       (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?
         (preferSpellCause := triggerTargetsSpellCause ab))
-  | .playerAction .. | .bend .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
+  | .playerAction .. | .bend .. | .rollDie .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)
   | .turnedFaceUp subjPred actor? =>

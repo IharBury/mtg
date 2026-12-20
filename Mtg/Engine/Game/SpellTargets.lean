@@ -44,6 +44,18 @@ def auraTargetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
 def legalAuraTargetsOf (g : Game) (caster : PlayerId) (obj : GameObject) : Array Target :=
   g.legalTargetsForSpec caster (g.auraTargetSpecOf obj) (some obj.id)
 
+/-- Target specification for a spell cast for its mutate cost (CR 702.140a):
+`"target non-Human creature you own"`. -/
+def mutateTargetSpec : TargetSpec :=
+  { slots := #[{
+      domain := .object .battlefield (.all #[.hasType .creature, .not (.hasSubtype (.literal .human)), .ownedBy .you])
+      count := .exact 1
+    }] }
+
+/-- Legal targets for casting `obj` for its mutate cost (CR 702.140a). -/
+def legalMutateTargetsOf (g : Game) (caster : PlayerId) (obj : GameObject) : Array Target :=
+  g.legalTargetsForSpec caster mutateTargetSpec (some obj.id)
+
 /-- Chosen mode of `o` if it is a modal spell on the stack (CR 700.2). -/
 def chosenModeOf (g : Game) (o : GameObject) : Option Nat :=
   match g.stack.find? (fun e => e.objectId == o.id) with
@@ -459,7 +471,10 @@ def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
           match g.currentSpellEffect obj with
           | some e => e.targets
           | none =>
-            if g.isAura obj then g.auraTargetSpecOf obj
+            if GameEvent.castWithMutate g.events obj.id ||
+                g.proposedSpell.any (fun pr => pr.spellId == obj.id && pr.chosenAltCast == some .mutate) then
+              mutateTargetSpec
+            else if g.isAura obj then g.auraTargetSpecOf obj
             else .none
         if obj.splicedEffects.isEmpty then baseSpec
         else
@@ -993,10 +1008,14 @@ def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
             else survivingPairs.filterMap fun (s, t) => if grp.contains s then some t else none
           if survInGrp.isEmpty then acc
           else
-            let allInGrp :=
-              (if !spec.isMultiSlot then targets
-               else allPairs.filterMap fun (s, t) => if grp.contains s then some t else none).filter hasLiveOrLki
-            let checkSet := if allInGrp.size >= survInGrp.size then allInGrp else survInGrp
+            let checkSet :=
+              match gc with
+              | .sameToughness => survInGrp
+              | _ =>
+                let allInGrp :=
+                  (if !spec.isMultiSlot then targets
+                   else allPairs.filterMap fun (s, t) => if grp.contains s then some t else none).filter hasLiveOrLki
+                if allInGrp.size >= survInGrp.size then allInGrp else survInGrp
             if g.satisfiesGroupConstraint controller sourceId gc checkSet (useLki := true) then acc
             else acc ++ grp) #[]
       if !spec.isMultiSlot then

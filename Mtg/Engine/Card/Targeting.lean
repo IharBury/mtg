@@ -84,6 +84,8 @@ inductive GroupTargetConstraint where
   | distinctManaValues
   /-- All chosen cards must collectively span at least `minTypes` distinct card types (e.g. Winter, Cynical Opportunist). -/
   | minCardTypes (minTypes : Nat)
+  /-- All chosen target creatures must have equal toughness (V.A.T.S.). -/
+  | sameToughness
 deriving Inhabited, BEq, HasTextChange
 
 /-- Restriction on CR 115.4 `"any target"` (creature, planeswalker, battle, or player). -/
@@ -130,6 +132,11 @@ structure TargetSlot where
   announcement (`"for each opponent, ... that player controls"`, CR 601.2c).
   Expanded into concrete per-seat slots on the stack. -/
   forEach? : Option PlayerFilter := none
+  /-- When true alongside `forEach?`, players whose expanded per-seat slot has no
+  legal targets at announcement are skipped rather than making the spell/ability
+  untargetable (e.g. Mysterious Stranger: `"for each graveyard with an instant or
+  sorcery card in it, exile target instant or sorcery card from that graveyard"`). -/
+  forEachSkipEmpty : Bool := false
   /-- Optional conditional domain override (e.g. Teamwork target relaxation,
   CR 601.2b–c / 702.194). -/
   altDomainIf? : Option (Condition × TargetDomain) := none

@@ -1357,6 +1357,9 @@ def isAura (g : Game) (o : GameObject) : Bool :=
 def isEquipment (g : Game) (o : GameObject) : Bool :=
   g.isArtifact o && g.hasSubtype o .equipment
 
+def isFortification (g : Game) (o : GameObject) : Bool :=
+  g.isArtifact o && g.hasSubtype o .fortification
+
 def isBasicLand (g : Game) (o : GameObject) : Bool :=
   g.hasSupertype o .basic && g.isLand o
 

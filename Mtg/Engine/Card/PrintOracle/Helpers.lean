@@ -543,6 +543,11 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [s!". It's {colS}{addS}"]
   if let some pt := mods.enterAsPredefined? then
     parts := parts ++ [s!"as a {pt.oracleNoun}"]
+  if let some sl := mods.enterAsEnchant? then
+    let dS := match sl.domain with
+      | .object _ pred => toOracleStr pred { ctx with plural := false, capitalize := false }
+      | _ => "permanent"
+    parts := parts ++ [s!"with enchant {dS}"]
   if !mods.enterKeywords.isEmpty then
     parts := parts ++ [s!"with {KeywordAbility.joinedAnd mods.enterKeywords}"]
   if mods.enterLoseAllAbilities then
@@ -645,6 +650,7 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some .distinctPowers => " with different powers"
     | some .distinctManaValues => " with different mana values"
     | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
+    | some .sameToughness => " with equal toughness"
     | none => ""
   let invS := if ch.invertSelection then " (move the rest)" else ""
   let randS := if ch.atRandom then " at random" else ""
@@ -1259,6 +1265,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some .distinctPowers => " with different powers"
         | some .distinctManaValues => " with different mana values"
         | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
+        | some .sameToughness => " with equal toughness"
         | none => ""
       let attachEqS := match attachEq? with
         | some ap =>
@@ -1494,6 +1501,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | some .distinctPowers => " with different powers"
     | some .distinctManaValues => " with different mana values"
     | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
+    | some .sameToughness => " with equal toughness"
     | none => ""
   let revS := if spec.reveal then s!", reveal {pronWord}," else ","
   let destS :=

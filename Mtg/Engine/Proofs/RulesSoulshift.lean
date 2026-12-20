@@ -307,6 +307,7 @@ private def maskAddPermanentSpecSs (m : BatchEventMask) : PermanentEvent → Bat
   | .counters .. => { m with hasCounters := true }
   | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
   | .doorChanged .. => { m with hasDoorChange := true }
+  | .mutated .. => { m with hasMutate := true }
   | _ => m
 
 private def maskAddPlayerSpecSs (m : BatchEventMask) : PlayerEvent → BatchEventMask
@@ -319,6 +320,7 @@ private def maskAddPlayerSpecSs (m : BatchEventMask) : PlayerEvent → BatchEven
   | .expended .. | .foraged .. | .gaveGift .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
+  | .dieRolled .. => { m with hasDieRoll := true }
   | _ => m
 
 private def maskAddRuleSpecSs (m : BatchEventMask) : RulesEvent → BatchEventMask

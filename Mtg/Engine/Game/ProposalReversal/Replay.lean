@@ -51,6 +51,7 @@ private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
   | .gameRule (.cantBlock id) _
   | .gameRule (.cantAttack id) _
   | .gameRule (.detained id) _
+  | .gameRule (.mergedPermanent id) _
   | .gameRule (.cantActivateAbilitiesOf id _) _
   | .gameRule (.uncounterable id) _
   | .gameRule (.commandEmblem id) _ => some id
@@ -650,6 +651,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .connived eo p => .connived (remapProposalEventObj ro eo) p
       | .evolved eo p => .evolved (remapProposalEventObj ro eo) p
       | .trained eo p => .trained (remapProposalEventObj ro eo) p
+      | .mutated eo p => .mutated (remapProposalEventObj ro eo) p
       | .chosenCopyName eo name => .chosenCopyName (remapProposalEventObj ro eo) name
       | .regenerationShieldAdded eo => .regenerationShieldAdded (remapProposalEventObj ro eo)
       | .regenerationShieldConsumed eo => .regenerationShieldConsumed (remapProposalEventObj ro eo)
