@@ -471,6 +471,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .loyalty sym => Array.replicate n (.loyalty sym)
   | .payAnyLife => Array.replicate n .payAnyLife
   | .payAnyMana c => Array.replicate n (.payAnyMana c)
+  | .revealSecretChoice => Array.replicate n .revealSecretChoice
 
 /-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
 (e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the
@@ -1388,7 +1389,7 @@ def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred
             let msg := g.formatWinMessage winners (fun q hq => by
               simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
               exact hq.2)
-            let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+            let g := g.revealFaceDownAtGameEnd
             (g.record (GameEvent.gameEnded g.turnNumber (.won controller) (cause := some cause))).logMsg msg
           else g
         else g
@@ -1622,7 +1623,7 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .solved value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes solved" else g
       | .suspected =>
-        if value == o.status.suspected then g
+        if value == o.status.suspected || (value && g.cantBecomeSuspected o) then g
         else
           let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .suspected value (cause := cause))
           if value then g.logMsg s!"{g.name o} becomes suspected"
@@ -2281,7 +2282,7 @@ theorem execPermanent_setDesignation_suspected (g : Game) (ctx : InterpCtx)
       let cause := interpCause g ctx
       let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
       (live.foldl (fun g o =>
-        if value == o.status.suspected then g
+        if value == o.status.suspected || (value && g.cantBecomeSuspected o) then g
         else
           let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .suspected value (cause := cause))
           if value then g.logMsg s!"{g.name o} becomes suspected"

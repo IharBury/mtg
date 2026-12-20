@@ -1496,12 +1496,13 @@ theorem evalLayer6Aux_infinity_notOnBattlefield (g : Game) (needStaticsTs : Bool
     st.staticsWithTs.map Prod.fst = (if mode == .keywords then #[] else #[infinityStatic mod]) := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hbcTs : (g.baseCardWithTs o).1 = o.printed := by
     unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hbcSel : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 = o.printed := by
     cases needStaticsTs <;> simp [hbc, hbcTs]
   have hstep : ∀ evalPeer?,
@@ -1569,7 +1570,7 @@ theorem evalLayer6Aux_infinity_notOnBattlefield (g : Game) (needStaticsTs : Bool
     rw [(hfin _).1, (hfin _).2]
     have hcv : (g.copiableValues o).isRoomCard = false := by
       unfold copiableValues unmaskedCopiableValues
-      simp [hlki, hls, hfdm, hnotRoom]
+      simp [hlki, hls, hfdm, hfde, hnotRoom]
     simp only [hcv, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     rw [hprepMasked, hprepTcs, hprepMapped, hprepTrack]
     unfold mkLayer6InitState
@@ -1861,12 +1862,13 @@ theorem evalLayer6_singleton_infinity_unharnessed (g : Game) (o : GameObject)
       (g.evalLayer6Fast o).activated = o.printed.activatedAbilities) := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hforb : ∀ peerStaticsOf?, cantHaveForbiddenKeywords g peerStaticsOf? o = #[] :=
     fun peerStaticsOf? =>
       cantHaveForbiddenKeywords_singleton_infinity_empty g peerStaticsOf? o mod hbf hcmd heff hfd hnotRoom hostat hnoCant
@@ -2109,12 +2111,13 @@ theorem evalLayer6_singleton_infinity_harnessed_keyword (g : Game) (o : GameObje
     KeywordAbility.hasSimple (g.evalLayer6 o).kw sk = true := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hnoBasic : staticIsBasicLandSet 3 (infinityStatic (.grantKeywords #[.simple sk] false)) = false :=
     staticIsBasicLandSet_infinity_grantKeywords 3 #[.simple sk] false
   have hnoCant : staticTransitivelyGrants staticHasCantHaveKeywords 3
@@ -2231,12 +2234,13 @@ theorem evalLayer6_singleton_infinity_harnessed_triggered (g : Game) (o : GameOb
       g.triggeredAbilities o = o.printed.triggeredAbilities ++ #[tr]) := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hnoBasic : staticIsBasicLandSet 3 (infinityStatic (.grantTriggered #[tr])) = false :=
     staticIsBasicLandSet_infinity_grantTriggered 3 #[tr]
   have hnoCant : staticTransitivelyGrants staticHasCantHaveKeywords 3
@@ -2351,12 +2355,13 @@ theorem evalLayer6_singleton_infinity_harnessed_activated_nonMana (g : Game) (o 
       (g.evalLayer6Fast o).activated = o.printed.activatedAbilities ++ #[ab]) := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hnoBasic : staticIsBasicLandSet 3 (infinityStatic (.grantActivated #[ab])) = false :=
     staticIsBasicLandSet_infinity_grantActivated 3 #[ab]
   have hnoCant : staticTransitivelyGrants staticHasCantHaveKeywords 3
@@ -2469,12 +2474,13 @@ theorem evalLayer6_singleton_infinity_harnessed_fixedMana (g : Game) (o : GameOb
   intro ab
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hnoBasic : staticIsBasicLandSet 3 (infinityStatic (.grantActivated #[ab])) = false :=
     staticIsBasicLandSet_infinity_grantActivated 3 #[ab]
   have hnoCant : staticTransitivelyGrants staticHasCantHaveKeywords 3
@@ -2573,12 +2579,13 @@ theorem evalLayer6_singleton_infinity_harnessed_static (g : Game) (o : GameObjec
     sa ∈ g.staticAbilities o := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hfdm : isFaceDownMasked o = false := by simp [isFaceDownMasked, hfd]
+  have hfde : isFaceDownExiled o = false := by simp [isFaceDownExiled, hfd]
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
     unfold copiableValues unmaskedCopiableValues
-    simp [hlki, hls, hfdm, hnotRoom]
+    simp [hlki, hls, hfdm, hfde, hnotRoom]
   have hforb : ∀ peerStaticsOf?, cantHaveForbiddenKeywords g peerStaticsOf? o = #[] :=
     fun peerStaticsOf? =>
       cantHaveForbiddenKeywords_singleton_infinity_empty g peerStaticsOf? o
@@ -2648,7 +2655,7 @@ theorem copiableValues_infinity_not_harnessed (g : Game) (o : GameObject) (mod :
   refine ⟨?_, hind⟩
   rw [hind]
   unfold copiableValues unmaskedCopiableValues
-  simp [hlki, hnoCopy, hfd, isFaceDownMasked, hmem]
+  simp [hlki, hnoCopy, hfd, isFaceDownMasked, isFaceDownExiled, hmem]
 
 /-- CR 702.186b / CR 701.64b / CR 400.7: Moving a harnessed Infinity permanent to any zone via
 `materializeMovedObject` produces a new object with `status.harnessed = false`, immediately

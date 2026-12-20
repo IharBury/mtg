@@ -252,6 +252,9 @@ private structure PredPartAcc where
   | .cardsPutIntoGraveyardThisTurn =>
     if isYou then "the number of cards put into your graveyard from anywhere this turn"
     else s!"the number of cards put into {poss} graveyard from anywhere this turn"
+  | .opponentsWhoLostLifeThisTurn =>
+    if isYou then "the number of opponents who lost life this turn"
+    else s!"the number of {poss} opponents who lost life this turn"
   | .partySize =>
     s!"the number of creatures in {poss} party"
 
@@ -269,6 +272,8 @@ private structure PredPartAcc where
 @[noinline] private def printValueStepMetric : StepMetric → String
   | .movedCount => "the number of cards moved this way"
   | .movedCardsCount => "the number of cards that changed zones this way"
+  | .movedFromHandCount => "the number of cards exiled from their hand this way"
+  | .movedToGraveyardCount => "the number of cards put into your graveyard this way"
   | .createdCount => "the number of tokens created this way"
   | .damageDealt => "the amount of damage dealt this way"
   | .excessDamage => "the excess damage dealt this way"
@@ -383,6 +388,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .timesDescendedThisTurn => "number of times descended this turn"
       | .totalCounters => "number of counters"
       | .cardsPutIntoGraveyardThisTurn => "number of cards put into graveyard this turn"
+      | .opponentsWhoLostLifeThisTurn => "number of opponents who lost life this turn"
       | .partySize => "number of creatures in party"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
@@ -404,6 +410,9 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isStartingPlayer => "is the starting player"
   | .isWayBehind => "is way behind"
   | .isAfraidOfYou => "is afraid of you"
+  | .controlsMost pred =>
+    let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    s!"controls the most {noun}"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
@@ -411,6 +420,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .defendingPlayer => "the defending player"
   | .monarch => "the monarch"
   | .target _ => "target player"
+  | .allTargets => "those players"
   | .targetOrController _ => "that player or that planeswalker's controller"
   | .controllerOf obj => s!"{printObjectExpr { ctx with capitalize := false } obj}'s controller"
   | .ownerOf obj => s!"{printObjectExpr { ctx with capitalize := false } obj}'s owner"
@@ -675,7 +685,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .outlaw => { acc with preMods := acc.preMods ++ ["non-outlaw"] }
   | .hasType t => { acc with nonTypeMods := acc.nonTypeMods ++ [s!"non{t.oracleWord}"] }
   | .controlledBy { relation := .you, pred := .any } =>
-    { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you don't control"] }
+    if acc.ctrlSuffix.contains "you own" then
+      { acc with ctrlSuffix := acc.ctrlSuffix ++ ["but don't control"] }
+    else
+      { acc with ctrlSuffix := acc.ctrlSuffix ++ ["you don't control"] }
   | .ownedBy { relation := .you, pred := .any } =>
     if acc.ctrlSuffix.contains "you control" then
       { acc with ctrlSuffix := acc.ctrlSuffix ++ ["but don't own"] }
@@ -712,9 +725,15 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         | .opponent => "an opponent controls"
         | .teammate => "a teammate controls"
         | _ => s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} controls"
+      else if pf.pred == .matchesExpr .allTargets then
+        "those players control"
       else s!"{printPlayerFilter { ctx with capitalize := false, plural := false } pf} controls"
     { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .ownedBy pf =>
+    if pf == PlayerFilter.you && acc.ctrlSuffix.contains "you don't control" then
+      let rest := acc.ctrlSuffix.filter (· != "you don't control")
+      { acc with ctrlSuffix := rest ++ ["you own", "but don't control"] }
+    else
     let s :=
       if pf.pred == .any then
         match pf.relation with
@@ -782,6 +801,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     let s :=
       match ref with
       | .this => s!"that is {ctx.selfRef}"
+      | .attachedHost => "that is enchanted or equipped permanent"
       | .stepVar _ => "that is one of those objects"
       | .chosenObject => "that is the chosen creature"
       | _ => "that is that object"
@@ -854,6 +874,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["another opponent controls that spell could target"] }
   | .couldBeTargetedByTriggerSpell false =>
     { acc with thatClauses := acc.thatClauses ++ ["that spell could target"] }
+  | .inZone z =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"in {renderZonePhrase z}"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtomRoleStatus (ctx : PrintCtx)
@@ -938,6 +960,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .hasSacrificeAddColorless => { acc with withClauses := acc.withClauses ++ ["\"Sacrifice this permanent: Add {C}.\""] }
   | .isKind .familiar => { acc with thatClauses := acc.thatClauses ++ ["that's familiar"] }
   | .isKind .outlaw => { acc with subtypeMods := acc.subtypeMods ++ ["outlaw"] }
+  | .isKind .nameless =>
+    { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that don't have a name" else "that doesn't have a name"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -960,6 +984,13 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     "your commander"
   else if pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] && zones == .battlefield then
     "your commander you control"
+  else if let some (sub, nm) :=
+      (match pred with
+       | .all #[.any #[.hasSubtype (.literal s), .named (.literal n)], .isKind .card, .ownedBy { relation := .you, pred := .any }]
+       | .all #[.isKind .card, .ownedBy { relation := .you, pred := .any }, .any #[.hasSubtype (.literal s), .named (.literal n)]] =>
+         if zones.zones == #[ZoneKind.exile, .graveyard] then some (s, n) else none
+       | _ => none) then
+    s!"cards you own in exile and in your graveyard that are {sub.pluralName} or are named {nm}"
   else if let some (p1, p2) :=
       (match pred with
        | .all #[.any #[a, b], .isKind .card]
@@ -1016,7 +1047,6 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .this => ctx.selfRef
   | .grantor => "the permanent that granted this ability"
   | .target _ => "target"
-  | .targetOrController _ => "target"
   | .allTargets => "each target"
   | .attachedHost => "enchanted or equipped permanent"
   | .triggerSubject => "that object"
@@ -1229,6 +1259,23 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
       | { relation := .anyPlayer, pred := .any } => ""
       | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
     s!"the number of {predS} that were exiled{whoS} this turn"
+  | .countTurnEvents .distinctDamageSources who _ =>
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => " you controlled"
+      | { relation := .anyPlayer, pred := .any } => ""
+      | pf => s!" {printPlayerFilter { ctx with capitalize := false } pf} controlled"
+    s!"the number of sources{whoS} that dealt damage this turn"
+  | .countTurnEvents .cardPutIntoGraveyardFromAnywhere who pred =>
+    let predS :=
+      if pred == .anyObject || pred == .isKind .card then "cards"
+      else printObjectPredParts { ctx with plural := true, capitalize := false } pred .yourGraveyard
+    let gyS :=
+      match who with
+      | { relation := .you, pred := .any } => "your graveyard"
+      | { relation := .anyPlayer, pred := .any } => "graveyards"
+      | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s graveyard"
+    s!"the number of {predS} that were put into {gyS} from anywhere this turn"
   | .spellChosenX obj =>
     s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
@@ -1257,6 +1304,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .excessDamageDealtThisTurn obj =>
     let objS := printObjectExpr { ctx with capitalize := false } obj
     s!"the excess damage dealt to {objS} this turn"
+  | .distinctExactTwoColorPairs objs =>
+    let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
+    s!"the number of different color pairs among {objsS} that are exactly two colors"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1349,6 +1399,9 @@ where
     | .attackedWith (.all #[]) 1 thisCombat =>
       let w := if thisCombat then "this combat" else whenS
       s!"{whoS} attacked {w}"
+    | .attackedWith (.sameAs .this) 1 thisCombat =>
+      let w := if thisCombat then "this combat" else whenS
+      s!"{ctx.selfRef} attacked {w}"
     | .attackedWith pred 1 thisCombat =>
       let w := if thisCombat then "this combat" else whenS
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield

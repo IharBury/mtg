@@ -319,6 +319,15 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
   if let some afterOther := dropPrefixCI? afterQuant "other target " then
     if lower afterOther == "creature or spell" || lower afterOther == "creatures or spells" then
       return some (mkSlot (.anyOf #[.object .battlefield (.all #[.otherThan .this, .hasType .creature]), .object .stack .isSpell]) qCount qXBound?)
+    if lower afterOther == "creatures from the battlefield and/or creature cards from graveyards" ||
+        lower afterOther == "creatures on the battlefield and/or creature cards in graveyards" ||
+        lower afterOther == "creature from the battlefield or creature card from a graveyard" ||
+        lower afterOther == "creatures or creature cards in graveyards" ||
+        lower afterOther == "creatures or creature cards in a graveyard" then
+      return some (mkSlot (.anyOf #[
+        .object .battlefield (.all #[.otherThan .this, .hasType .creature]),
+        .object .anyGraveyard (.all #[.hasType .creature, .isKind .card])
+      ]) qCount qXBound?)
     if let some (.player pf) := parseTargetPlayerDomain? afterOther then
       if pf.relation == .anyPlayer && pf.pred == .any then
         return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)
@@ -370,6 +379,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot TargetDomain.spellOrCreature qCount qXBound?)
     if atLow == "spell or permanent" || atLow == "spells or permanents" then
       return some (mkSlot (.anyOf #[.object .stack .isSpell, .object .battlefield .anyObject]) qCount qXBound?)
+    if atLow == "spell or nonland permanent" || atLow == "spells or nonland permanents" then
+      return some (mkSlot (.anyOf #[.object .stack .isSpell, .object .battlefield (.not (.hasType .land))]) qCount qXBound?)
     if atLow == "creature or spell" || atLow == "creatures or spells" then
       return some (mkSlot (.anyOf #[.object .battlefield (.hasType .creature), .object .stack .isSpell]) qCount qXBound?)
     if atLow == "permanent or player" || atLow == "permanents or players" then

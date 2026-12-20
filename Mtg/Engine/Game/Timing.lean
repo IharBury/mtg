@@ -1903,10 +1903,11 @@ def morphCharacteristicFace (isDisguise : Bool := false) : CardDef :=
 /-- Probe `GameObject` representing `orig` evaluated as a face-down Morph/Disguise spell
 (CR 202.3b / 601.3 / 708.2a) against origin-zone play-permission filters. -/
 def morphFaceDownProbe (g : Game) (orig : GameObject) : GameObject :=
-  let kwFace := { g.baseCard orig with keywords := g.currentKeywords orig }
+  let kwFace := { g.playBaseCard orig with keywords := g.currentKeywords (unmaskExiledForPlay orig) }
   { orig with
     id := noSourceSentinelId
     printed := morphCharacteristicFace kwFace.disguiseCost?.isSome
+    status := { orig.status with faceDown := false }
     adventurerCard := none }
 
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
@@ -2112,7 +2113,8 @@ excluding cast-only permissions (Elven Chorus creature-only library top, flashba
 `withoutManaCost`, `payLifeEqualManaValue`, or `prepareSource`; `fromAdventure`
 exile permissions allow playing Adventure lands under CR 716.3d). -/
 def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  isDiscardableCard o && g.isLand o && !g.cantPlayLandFromZoneByRule p o.zone.kind &&
+  let isLandCard := if isFaceDownExiled o then (g.unmaskedCopiableValues o).isLand else g.isLand o
+  isDiscardableCard o && isLandCard && !g.cantPlayLandFromZoneByRule p o.zone.kind &&
     ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayLandFromExile p o ||
       g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o ||
       g.mayPlayLandFromOtherHand p o)

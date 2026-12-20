@@ -87,6 +87,7 @@ private theorem manaObjectPred_beq_eq : ∀ {a b : ManaObjectPred}, (a == b) = t
   | hasDevoid => intro b h; cases b <;> first | rfl | exact nomatch h
   | isOutlaw => intro b h; cases b <;> first | rfl | exact nomatch h
   | notOwnedByCaster => intro b h; cases b <;> first | rfl | exact nomatch h
+  | faceDown => intro b h; cases b <;> first | rfl | exact nomatch h
   | not p1 ih =>
     intro b h; cases b with
     | not p2 => exact congrArg ManaObjectPred.not (ih (show (p1 == p2) = true from h))
@@ -121,6 +122,7 @@ private theorem manaObjectPred_beq_refl : ∀ (a : ManaObjectPred), (a == a) = t
   | .hasDevoid => rfl
   | .isOutlaw => rfl
   | .notOwnedByCaster => rfl
+  | .faceDown => rfl
   | .not p => manaObjectPred_beq_refl p
   | .and a b => by
       change ((a == a) && (b == b)) = true

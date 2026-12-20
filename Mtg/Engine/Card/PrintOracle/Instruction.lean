@@ -189,6 +189,11 @@ namespace PrintOracle
     else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped and attacking"
   | .entersWithCounters s k v add =>
     printReplEntersCounters ctx targets anaphor0 isStatic s k v add
+  | .asTurnedFaceUpWithCounters k v alsoEnters =>
+    let whenS := if alsoEnters then s!"as {ctx.selfRef} enters or is turned face up" else s!"as {ctx.selfRef} is turned face up"
+    match printCountInt v with
+    | some n => fin s!"{whenS}, put {k.countersPhrase n} on it"
+    | none => fin s!"{whenS}, put X {k.oracleName} counters on it, where X is {printVal ctx v}"
   | .entersWithDesignation tag =>
     if isStatic then
       match tag with
@@ -427,6 +432,12 @@ namespace PrintOracle
     else
       let whoS := toOracleStr who { ctx with capitalize := false }
       fin s!"if {whoS} would draw a card while their library has no cards in it, they win the game instead"
+  | .skipEmptyLibraryDraw who =>
+    if who == .you then
+      fin "if you would draw a card while your library has no cards in it, skip that draw instead"
+    else
+      let whoS := toOracleStr who { ctx with capitalize := false }
+      fin s!"if {whoS} would draw a card while their library has no cards in it, they skip that draw instead"
   | .exileFoundWhileSearching who ctrlMayPlay anyColor =>
     let whoS := if who == .opponent then "an opponent" else toOracleStr who { ctx with capitalize := false }
     let playS :=
@@ -852,7 +863,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     (isStatic : Bool := false) : String :=
   match spec with
   | .entersTapped .. | .entersTappedUnlessPay .. | .mayEnterTappedGetCounters .. | .entersUntapped .. | .entersBackFaceUp ..
-  | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithDesignation ..
+  | .entersTappedAndAttacking .. | .entersWithCounters .. | .asTurnedFaceUpWithCounters .. | .entersWithDesignation ..
   | .entersWithKeywords .. | .asEntersChoosePtAndKeyword ..
   | .asEntersChoose .. | .asTransformsChoose .. | .asTransformsCreateEmblem ..
   | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. | .entersTappedAndAttackingSameDefender
@@ -863,7 +874,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .extraTokenWith .. | .replaceTokens .. | .replaceTokensWithSet .. | .extraDraw .. | .redirectDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
   | .exileInsteadOfGraveyard .. | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent | .discardToLibraryTop ..
-  | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw ..
+  | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw .. | .skipEmptyLibraryDraw ..
   | .exileFoundWhileSearching .. | .exileSpellOnResolve ..
   | .exileIfNotCast .. | .replaceDraw .. | .replaceTappedMana ..
   | .entersUnderChosenOpponentControl | .preventDamageFrom ..
@@ -2044,12 +2055,15 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"each player may draw {drawS}, then each player who drew a card this way gains {life} life"
   | .exileAndCloakPile objs topCnt enterTapped =>
     let objS := printObjRef ctx targets objs anaphor0
-    let cntS := match printCountInt topCnt with
-      | some 1 => "the top card"
-      | some n => s!"the top {englishNumber n} cards"
-      | none => s!"the top {printVal ctx topCnt} cards"
     let tapS := if enterTapped then ". They enter tapped" else ""
-    applyCap ctx s!"exile {objS} and {cntS} of your library in a face-down pile, shuffle that pile, then cloak those cards{tapS}"
+    if topCnt == .const 0 then
+      applyCap ctx s!"exile {objS} in a face-down pile, shuffle that pile, then cloak them{tapS}"
+    else
+      let cntS := match printCountInt topCnt with
+        | some 1 => "the top card"
+        | some n => s!"the top {englishNumber n} cards"
+        | none => s!"the top {printVal ctx topCnt} cards"
+      applyCap ctx s!"exile {objS} and {cntS} of your library in a face-down pile, shuffle that pile, then cloak those cards{tapS}"
   | .selectiveObliteration =>
     applyCap ctx "each player chooses a color. Then exile each permanent unless it's colorless or it's only the color its controller chose"
   | .eachMayExileHandAndDraw drawCount =>
@@ -2091,6 +2105,16 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .drawThenDiscardCompareMv other =>
     let otherS := printPlayerRef ctx targets other anaphor0
     applyCap ctx s!"you and {otherS} each draw a card, then discard a card"
+  | .collectEvidence who amt? optional =>
+    let amtS := match amt? with
+      | some v => printVal ctx v
+      | none => "X"
+    let verb := if who == .you then (if optional then "you may collect evidence" else "collect evidence")
+      else s!"{printPlayerRef ctx targets who anaphor0} {if optional then "may collect evidence" else "collects evidence"}"
+    applyCap ctx s!"{verb} {amtS}"
+  | .secretChooseSubtype opts =>
+    let names := opts.toList.map CardSubtype.englishName
+    applyCap ctx s!"secretly choose {orJoin names}"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2406,6 +2430,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .applyRule (.combat (.mustBlockIfAble .self)) =>
     if dur == .untilEndOfTurn then s!"{if isPlural then "block" else "blocks"} this turn if able"
     else s!"{if isPlural then "block" else "blocks"} if able"
+  | .applyRule (.combat (.mustAttackOrBlockIfAble .self)) =>
+    if dur == .untilEndOfTurn then s!"{if isPlural then "attack or block" else "attacks or blocks"} this turn if able"
+    else s!"{if isPlural then "attack or block" else "attacks or blocks"} if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self (some who) none none)) =>
     s!"{if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} each combat if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self none none none)) =>
@@ -2441,6 +2468,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | _, .combat (.mustBlockIfAble .self) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} {if isPlural then "block" else "blocks"}{turnS} if able"
+  | _, .combat (.mustAttackOrBlockIfAble .self) =>
+    let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
+    some s!"{subj} {if isPlural then "attack or block" else "attacks or blocks"}{turnS} if able"
   | _, .combat (.attackDespiteDefender .self false) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     let pron := if isPlural then "they" else "it"
@@ -2918,6 +2948,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     match cond with
     | .playerPred who .highestSpeedStrict =>
       s!"{printPossessivePlayer ctx targets who anaphor0} speed is greater than each other player's speed"
+    | .exists (.filter (.target i) (.hasSubtype .chosenOnSource)) =>
+      let refS := if anaphor0.contains i then "it" else printSlotRef targets i "target creature"
+      s!"{refS} is the chosen type"
     | _ => toOracleStr cond { ctx with capitalize := false }
   let tTargets : TargetSpec :=
     if h0 : 0 < targets.slots.size then
@@ -2938,7 +2971,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
     printScopedSemiCore h ctx tgts instr seen
   let anaphorAfterCond : Array Nat :=
-    if condS.startsWith "target player" || condS.startsWith "target opponent" then
+    if condS.startsWith "target player" || condS.startsWith "target opponent" ||
+        (condS.startsWith "target " && condS.endsWith " is the chosen type") then
       mergeSlots anaphor0 (condMentionedSlots cond)
     else anaphor0
   let base :=
@@ -3752,6 +3786,9 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           let subjPron := if isYouSac then "you" else "that player"
           some s!"{a}. If {subjPron} can't, {failS}"
         else none
+      | .player (.chooseObjects .you .triggerSubject (.exact (.const 1)) false false none),
+        .permanent (.setDesignation (.stepObjects v') .suspected true) =>
+        if v == v' then some "suspect one of the other creatures" else none
       | .optional .you none (.player (.searchLibrary sp1)) .noop 1,
         .bind v2 (.ifCond c2 (.optional .you none (.player (.searchLibrary sp2)) .noop 1) .noop)
           (.ifCond (.any #[.stepSucceeded v1', .stepSucceeded v2']) (.player (.shuffle .you)) .noop) =>

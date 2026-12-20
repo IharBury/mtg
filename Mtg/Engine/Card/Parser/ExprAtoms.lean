@@ -276,6 +276,14 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
         else if predStr == "controls more creatures than they do and is their opponent" ||
             predStr == "controls more creatures than that player and is an opponent of that player" then
           some { relation := rel, pred := .all #[.controlsMoreThan (.triggerPlayer .actor) (.hasType .creature), .isOpponentOf (.triggerPlayer .actor)] }
+        else if let some mostRest := (dropPrefixCI? predStr "controls the most ").orElse (fun _ => dropPrefixCI? predStr "control the most ") then
+          let ml := lower (cleanClause mostRest)
+          if ml == "permanents" || ml == "permanent" then
+            some { relation := rel, pred := .controlsMost .anyObject }
+          else
+            match CardType.ofOracle? ml with
+            | some ty => some { relation := rel, pred := .controlsMost (.hasType ty) }
+            | none => (CardSubtype.ofOracle? ml).map fun sub => { relation := rel, pred := .controlsMost (.hasSubtype (.literal sub)) }
         else if let some oppOfStr := dropPrefixCI? predStr "is an opponent of " then
           (parsePlayerExpr? oppOfStr).map fun pe => { relation := rel, pred := .isOpponentOf pe }
         else if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
@@ -421,6 +429,8 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" an opponent controls you own", #[.controlledBy .opponent, .ownedBy .you]),
   (" you own an opponent controls", #[.ownedBy .you, .controlledBy .opponent]),
   (" you own and control", #[.ownedBy .you, .controlledBy .you]),
+  (" you own but don't control", #[.ownedBy .you, .not (.controlledBy .you)]),
+  (" you own and don't control", #[.ownedBy .you, .not (.controlledBy .you)]),
   (" you control but don't own", #[.controlledBy .you, .not (.ownedBy .you)]),
   (" you don't own you control", #[.controlledBy .you, .not (.ownedBy .you)]),
   (" you already control", #[.controlledBy .you]),
@@ -438,6 +448,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" the chosen player controls", #[.controlledBy { relation := .anyPlayer, pred := .isChosenPlayer }]),
   (" target player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.target 0) }]),
   (" target opponent controls", #[.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }]),
+  (" those players control", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .allTargets }]),
   (" that player controls", #[.controlledBy .thatPlayer]),
   (" that opponent controls", #[.controlledBy .thatPlayer]),
   (" they control", #[.controlledBy .thatPlayer]),

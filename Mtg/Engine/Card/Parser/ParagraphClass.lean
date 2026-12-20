@@ -270,6 +270,14 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     if let some ab := parseActivatedAbilityComp pre c.name then
       return some (.ok { c with activatedAbilities := c.activatedAbilities.push ab })
 
+  -- 5a. Disguise with trailing cost reduction (`Fugitive Codebreaker`: `"Disguise {5}{R}. This cost is reduced by ..."`)
+  if bLow.startsWith "disguise " && !hasTopLevelColon body && body.contains '.' then
+    if let some (disgPart, redPart) := pSplitFirstCI? body ". " then
+      if let some kws := parseKeywordLine disgPart then
+        if !kws.isEmpty then
+          if let some sas := parseStaticAbilityComp redPart c.name then
+            return some (.ok { c with keywords := c.keywords ++ kws, staticAbilities := c.staticAbilities ++ sas })
+
   -- 6. Keyword line (`parseKeywordLine` — includes plain `Equip`, `Equip <Subtype>`,
   -- `Equip worthy`, `Cycling`, `<Type>cycling`, `Ward`, `Kicker`, `Flashback`, `Gift`,
   -- `Morph`, `Impending`, `Crew`, `Sneak`, `Affinity`, `Protection`, `Toxic`, etc.)

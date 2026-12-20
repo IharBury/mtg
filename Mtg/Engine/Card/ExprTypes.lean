@@ -150,6 +150,9 @@ inductive PlayerMetric where
   | totalCounters
   /-- Total number of cards put into this player's graveyard from anywhere this turn (e.g. Fraying Sanity). -/
   | cardsPutIntoGraveyardThisTurn
+  /-- Number of opponents of this player who lost life this turn, including opponents who
+  subsequently lost the game (CR 119 / Teysa, Opulent Oligarch ruling 11503). -/
+  | opponentsWhoLostLifeThisTurn
   /-- Number of creatures in this player's party: maximum distinct-creature assignment across
   Cleric, Rogue, Warrior, and Wizard creatures they control (0–4, CR 700.8a–b). -/
   | partySize
@@ -169,6 +172,12 @@ inductive TurnEventCountKind where
   | putIntoGraveyardFromHandOrLibrary
   /-- Permanents exiled from the battlefield under matching player's control this turn (e.g. Vren, the Relentless). -/
   | exiledFromBattlefield
+  /-- Distinct source objects controlled by matching player when they dealt damage this turn
+  (CR 400.7 / Case of the Burning Masks). -/
+  | distinctDamageSources
+  /-- Non-token cards matching `pred` (by arrival characteristics) put into matching player's
+  graveyard from anywhere this turn (Case of the Gorgon's Kiss / Macabre Reconstruction). -/
+  | cardPutIntoGraveyardFromAnywhere
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/
@@ -189,6 +198,10 @@ inductive StepMetric where
   | movedCount
   /-- Number of physical cards that changed zones in the step (CR 713.8e: 2 for a split melded permanent). -/
   | movedCardsCount
+  /-- Number of cards moved from a hand in the step (e.g. Deadly Cover-Up). -/
+  | movedFromHandCount
+  /-- Number of cards put into a graveyard in the step (e.g. Intrude on the Mind). -/
+  | movedToGraveyardCount
   | maxMovedPerPlayer
   | createdCount
   | damageDealt
@@ -1513,6 +1526,8 @@ inductive ObjectCategory where
   | familiar
   /-- CR 700.12a: An Assassin, Mercenary, Pirate, Rogue, or Warlock (immune to Layer 3 creature-type text-changing effects per CR 612.2). -/
   | outlaw
+  /-- CR 708.2a / 201.2: An object with no name (such as a face-down creature; Pompous Gadabout). -/
+  | nameless
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

@@ -256,7 +256,7 @@ private def maskAddPermanentSpecJs (m : BatchEventMask) : PermanentEvent → Bat
   | .becamePlotted .. => { m with hasPlotted := true }
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
-  | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
+  | .turnedFaceUp _ _ => { m with hasTurnedFaceUp := true }
   | .doorChanged .. => { m with hasDoorChange := true }
   | .mutated .. => { m with hasMutate := true }
   | _ => m
@@ -268,7 +268,7 @@ private def maskAddPlayerSpecJs (m : BatchEventMask) : PlayerEvent → BatchEven
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
-  | .expended .. | .foraged .. | .gaveGift .. =>
+  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }

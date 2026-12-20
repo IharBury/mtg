@@ -249,7 +249,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
         (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this) then
       .triggerSubject
     else
-      ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+      ctx.lastSubject?.getD (if ctx.isTrigger && !ctx.isSelfTrigger then .triggerSubject else .this)
   if l == "those objects's power" then
     return some (.objectStat .power (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)))
   if l == "its power" || l == "that creature's power" || l == "that permanent's power" ||
@@ -265,7 +265,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if l == "target's loyalty" || l == "its loyalty" then
     let obj :=
       if l == "target's loyalty" then .target (ctx.lastTargetSlot?.getD 0)
-      else ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+      else ctx.lastSubject?.getD (if ctx.isTrigger && !ctx.isSelfTrigger then .triggerSubject else .this)
     return some (.objectStat .loyalty obj)
   if l == "this toughness" || l == "this permanent's toughness" || l == "this creature's toughness" ||
       l == "this card's toughness" then

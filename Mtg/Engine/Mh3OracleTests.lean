@@ -44,7 +44,7 @@ Live `Game` checks in `Part2` exercise official Gatherer MH3 rulings across:
 namespace Mtg.Engine.Mh3RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11672
 #guard uniqueMh3OracleRulingCount == 745
 #guard uniqueMh3OracleRulings.all (fun r => (mh3Ruling r.id).id == r.id)
 #guard uniqueMh3OracleRulings.all (fun r => r.sets.any (· == "mh3"))

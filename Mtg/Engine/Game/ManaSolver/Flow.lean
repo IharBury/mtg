@@ -736,7 +736,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     (prop? : Option ProposedSpell := none) : Bool :=
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
-      (if isTurnFaceUp then ManaSpend.forTurnFaceUp
+      (if isTurnFaceUp then { ManaSpend.forTurnFaceUp with turnFaceUpIsCreature := g.isCreature o }
        else
          let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)
          { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
@@ -781,12 +781,12 @@ def canPayUnlockDoorCostFromSources (g : Game) (p : PlayerId) (cost : ManaCost) 
 by the caller's cost-affordability predicate `canPay morphObj perm?`. -/
 def canCastMorphFaceDownWith (g : Game) (p : PlayerId) (o : GameObject)
     (canPay : GameObject → Option PlayPermission → Bool) : Bool :=
-  let bc := g.baseCard o
+  let bc := g.playBaseCard o
   let preparedBlocksMorph :=
     o.zone == .exile &&
       ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome &&
       g.canCastFrontFace p o
-  let kwFace := { bc with keywords := g.currentKeywords o }
+  let kwFace := { bc with keywords := g.currentKeywords (unmaskExiledForPlay o) }
   !preparedBlocksMorph && g.canCastMorphFaceDown p o &&
     let morphObj :=
       { o with
@@ -830,8 +830,8 @@ def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
 `canPay casterObj impFace perm?`. -/
 def canCastImpendingWith (g : Game) (p : PlayerId) (o : GameObject)
     (canPay : GameObject → CardDef → Option PlayPermission → Bool) : Bool :=
-  let bc := g.baseCard o
-  let kwFace := { bc with keywords := g.currentKeywords o }
+  let bc := g.playBaseCard o
+  let kwFace := { bc with keywords := g.currentKeywords (unmaskExiledForPlay o) }
   match kwFace.impending with
   | some (_, alt) =>
     let fromGraveyard := o.zone == .graveyard o.owner

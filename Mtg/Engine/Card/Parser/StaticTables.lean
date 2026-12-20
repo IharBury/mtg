@@ -361,6 +361,10 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.ruleModifying none (.trigger (.suppressEnteringTriggers { zones := .battlefield, pred := .hasType .creature }))]),
     ("creatures entering the battlefield don't cause abilities to trigger",
       #[.ruleModifying none (.trigger (.suppressEnteringTriggers { zones := .battlefield, pred := .hasType .creature }))]),
+    ("artifacts and creatures entering don't cause abilities to trigger",
+      #[.ruleModifying none (.trigger (.suppressEnteringTriggers { zones := .battlefield, pred := .any #[.hasType .artifact, .hasType .creature] }))]),
+    ("artifacts and creatures entering the battlefield don't cause abilities to trigger",
+      #[.ruleModifying none (.trigger (.suppressEnteringTriggers { zones := .battlefield, pred := .any #[.hasType .artifact, .hasType .creature] }))]),
     ("if you control a creature, damage that would reduce your life total to less than 1 reduces it to 1 instead",
       #[.ruleModifying (some (.exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))) (.player (.damageReducesLifeToAtLeastOne .you))]),
     ("this permanent has all card names",
@@ -473,6 +477,20 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
         .play (.lookAtTopOfLibrary .you false),
         .play (.mayPlayFrom .you .library .anyObject true)
       ])]),
+    ("you may look at the top card of your library any time, and you may play lands and cast creature and enchantment spells from the top of your library",
+      fun c => #[
+        .ruleModifying c (.play (.lookAtTopOfLibrary .you false)),
+        .ruleModifying c (.play (.mayPlayFrom .you .library (.any #[.hasType .land, .hasType .creature, .hasType .enchantment]) true))
+      ]),
+    ("you may look at the top card of your library any time, and you may play lands and cast creature or enchantment spells from the top of your library",
+      fun c => #[
+        .ruleModifying c (.play (.lookAtTopOfLibrary .you false)),
+        .ruleModifying c (.play (.mayPlayFrom .you .library (.any #[.hasType .land, .hasType .creature, .hasType .enchantment]) true))
+      ]),
+    ("you may play lands and cast creature and enchantment spells from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library (.any #[.hasType .land, .hasType .creature, .hasType .enchantment]) true))]),
+    ("you may play lands and cast creature or enchantment spells from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library (.any #[.hasType .land, .hasType .creature, .hasType .enchantment]) true))]),
     ("each creature you control with toughness greater than its power assigns combat damage equal to its toughness rather than its power",
       fun c => #[.ruleModifying c (.combat (.assignCombatDamageByToughness StaticAbility.scopeCreaturesYouControl true))]),
     ("each creature you control with toughness greater than its power stations permanents using its toughness rather than its power",

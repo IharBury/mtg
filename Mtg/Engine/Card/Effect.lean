@@ -230,7 +230,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   let actionMoves :=
     match spec.action with
     | .none => false
-    | .takeMatching _ _ dest _ _ _ sec? split? _ _ alt? =>
+    | .takeMatching _ _ dest _ _ _ sec? split? _ _ alt? _ =>
       let movesDest (d : DestZoneSpec) := if fromOutside then destIsLibrary d else !destIsLibrary d
       movesDest dest || (sec?.any fun (_, _, d2, _) => movesDest d2) ||
         (split?.any fun (_, d3, _) => movesDest d3) ||

@@ -61,6 +61,10 @@ structure StepOutcome where
   rolledSixCount : Nat := 0
   /-- Count of revealed cards sharing a mana value with another revealed card in this step (Vault 21: House Gambit). -/
   matchingManaValueCount : Nat := 0
+  /-- Count of physical cards moved from a hand in this step (Deadly Cover-Up). -/
+  movedFromHandCount : Nat := 0
+  /-- Count of physical cards put into a graveyard in this step (Intrude on the Mind). -/
+  movedToGraveyardCount : Nat := 0
 deriving Inhabited, BEq
 
 /-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
@@ -69,6 +73,8 @@ structure MergedComponent where
   owner : PlayerId
   isToken : Bool := false
   isCommander : Bool := false
+  /-- Whether this merged component is currently face down (CR 708.9 / 731.2e–f). -/
+  faceDown : Bool := false
 deriving Inhabited, BEq
 
 /-- A target chosen while casting a spell or putting an ability on the stack
@@ -377,7 +383,7 @@ inductive GameRuleKind where
   | abilityFinishedResolving
   | unattachOnHostLeave
   | playerLeftGame
-  | gameEnded             -- 104 / 702.143f
+  | gameEnded             -- 104 / 702.143f / 708.9
   | stepAdvance
   | spellCast
   | abilityActivated
@@ -391,6 +397,7 @@ inductive GameRuleKind where
   | radiation             -- 729.1 inherent rad counter triggered ability
   | enlist                -- 702.154a enlist attack trigger
   | mutate                -- 702.140 / 731 mutating creature spell merge
+  | faceDownReveal        -- 708.9 face-down reveal on zone move / player leave / game end
 deriving DecidableEq, Inhabited, BEq
 
 /-- A turn-based action (CR 703.4). -/
@@ -558,6 +565,7 @@ inductive ReplacementEffectKind where
   | entersTappedGlobal                   -- 614.1c (Root Maze)
   | preventAllCombatDamage               -- 615 (Darkness)
   | winOnEmptyLibraryDraw                -- 104.2b / 614.1a (Laboratory Maniac)
+  | skipEmptyLibraryDraw                 -- 121.4 / 614.1a (Living Conundrum)
   | dredgeDraw (cardId : ObjectId) (n : Nat) -- 702.52a (Dredge)
   | declineDredgeDraw                    -- 702.52a (decline optional Dredge)
   | preventAllButDamage                  -- 615 (Hyperion, Supreme Hero)

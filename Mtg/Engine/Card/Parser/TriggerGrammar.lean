@@ -440,6 +440,13 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     | _, _ => pure ()
 
   -- Zone changes (CR 603.6a, 603.6c, 603.10a, 700.4)
+  if sl.low == "one or more creatures you control and/or creature cards in your graveyard are put into exile" then
+    let kayaSubj : ObjectPred := .any #[
+      .all #[.inZone .battlefield, .hasType .creature, .controlledBy .you],
+      .all #[.inZone .graveyard, .hasType .creature, .ownedBy .you]
+    ]
+    return some (.zoneChange kayaSubj (.inZones { zones := #[.battlefield, .graveyard], owner := .any }) .exile,
+      .oncePerBatch, .unlimited, #[.battlefield])
   for (sfx, mkPat) in [
       (" enters from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
       (" enter from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
@@ -979,6 +986,13 @@ private def canPrintManaSpent : ManaSpentPred → Bool
                 let sl := lower short.trimAscii.copy
                 !sl.isEmpty && cLow.contains sl)))
           let startsIt := (cLow.startsWith "it " || cLow.startsWith "its " || cLow.startsWith "it'") && !mentionsSelf
+          -- Sharp-Eyed Rookie: when an intervening-if refers to BOTH `"its"`/`"it"` AND self (`"this creature"`),
+          -- rewrite anaphoric `"its "` to `"that object's "` so `"its"` resolves to `.triggerSubject` rather than `.this`.
+          let condStrEff :=
+            if mentionsSelf && (cLow.startsWith "its " || cLow.contains " or its " || cLow.contains " and its ") then
+              let s1 := if cLow.startsWith "its " then "that object's " ++ (condStr.drop 4).copy else condStr
+              ((s1.replace " or its " " or that object's ").replace " and its " " and that object's ")
+            else condStr
           let rec tryLaterComma (acc : String) (rem : String) (fuel : Nat) : Option Condition × Bool × String :=
             match fuel with
             | 0 => (none, false, afterComma1.trimAscii.copy)
@@ -991,9 +1005,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
                 | none => tryLaterComma cand tail fuel'
               | none => (none, false, afterComma1.trimAscii.copy)
           if (lower restEff).startsWith "control a " then
-            tryLaterComma condStr restEff 16
+            tryLaterComma condStrEff restEff 16
           else
-            match parseStaticCondition? condStr cardName with
+            match parseStaticCondition? condStrEff cardName with
             | some (.turnHistory (.nthResolutionThisTurn _))
             | some (.turnHistory .optionalOnceUnusedThisTurn)
             | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>

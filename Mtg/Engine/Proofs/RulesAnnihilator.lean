@@ -342,6 +342,7 @@ theorem triggerUsesEventAmount_annihilator (n : Nat) :
     simp only [hsc, Bool.false_eq_true, ↓reduceIte]
     rw [hch]
     rw [foldArrayAttach_eq_init_an f.expr #[] false _ (fun _ _ hx => by simp at hx)]
+    rw [foldArrayAttach_eq_init_an f.expr #[] false _ (fun _ _ hx => by simp at hx)]
   have hinstr : f.foldInstruction false (.moveZone objs .graveyard .sacrifice mods) = false := by
     rw [AstFold.foldInstruction.eq_def]
     change (let a := ef.foldObjectExpr false objs

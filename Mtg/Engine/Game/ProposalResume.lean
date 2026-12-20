@@ -533,8 +533,31 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
           let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
           return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
       | _ =>
-        let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
-        return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
+        if pick.collectEvidenceMinMv? == some 0 && (g.costPickCandidates prop.caster (some sid) pick).isEmpty then
+          let g ← g.payCostPickWith drain prop.caster (some prop.spellId) (some sid) pick #[]
+            (tapSource := prop.tapSource) (sacrificeOrExileSource := sacSrc)
+            (discardOrExileHandSource := discSrc)
+            (exileGraveyardSource := exileGySrc)
+            (untapSource := untapSrc)
+          if g.proposedSpell.isNone then
+            return g
+          let restPicks := picks.extract 1 picks.size
+          if prop.kind != .spell && !g.propHasRemainingExtraCosts prop (remainingPicks := restPicks) then
+            let fallbackName :=
+              if prop.originalSnapshot.name.isEmpty then g.name prop.original
+              else prop.originalSnapshot.name
+            let srcName := ((g.findObject? sid).map g.name).getD fallbackName
+            let g := if g.pending != .none then g.change (.pending .none) else g
+            return (if g.consecutivePasses != 0 then g.change (.consecutivePasses 0) else g).becomeActivatedWith drain prop.caster
+              srcName (some sid) prop.activation
+              (abilityId := some prop.spellId)
+              (sourceSnapshot := some prop.originalSnapshot)
+              (sourceOriginal := some prop.original)
+          else
+            g.continueCostPicksWith drain prop restPicks true
+        else
+          let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost sid (.costPicks picks paid))), .consecutivePasses 0]
+          return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
   | none =>
     if prop.kind == .spell then
       let remLibAlt? : Option CostSpec :=
@@ -1635,6 +1658,27 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         extraPicks := extraPicks ++ costPicksOfCostSpec permExtraCs
       if prop.needsForage then
         extraPicks := extraPicks.push (.custom .forage)
+      if let some minMv := prop.needsCollectEvidence then
+        extraPicks := extraPicks.push
+          (.custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
+            .yourGraveyard (.filter (.isKind .card)) true))
+      if let some spell := g.findObject? prop.spellId then
+        let mandCe? : Option ValueExpr :=
+          (g.additionalCostsFor spell (g.baseCard spell)).findSome? fun ac =>
+            if !ac.optional && !ac.repeatable then
+              ac.cost.items.findSome? fun
+                | .exile (.totalManaValueAtLeast valExpr) _ _ true => some valExpr
+                | _ => none
+            else none
+        if let some valExpr := mandCe? then
+          let tSlots : Array (Array Target) :=
+            (g.stackEntry? prop.spellId).map (fun se => se.targets.map fun t => #[t]) |>.getD #[]
+          let ceEnv : EvalEnv :=
+            { controller := prop.caster, sourceId := some prop.spellId, targetSlots := tSlots, chosenX }
+          let minMv := (EvalExpr.evalValue g ceEnv valExpr).toNat
+          extraPicks := extraPicks.push
+            (.custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
+              .yourGraveyard (.filter (.isKind .card)) true))
       for offCs in prop.offspringPaidSpecs do
         extraPicks := extraPicks ++ costPicksOfCostSpec offCs
       if !extraPicks.isEmpty then
@@ -1907,18 +1951,26 @@ private def ProposalStage.rank : ProposalStage → Nat
           !ac.optional && !ac.repeatable &&
             ac.cost.items.any fun | .chooseObject .. => true | _ => false
       | none => false
+  let hasMandCollectEvidence : Bool :=
+    match g.findObject? prop.spellId with
+    | some sp =>
+      (g.additionalCostsFor sp (g.baseCard sp)).any fun ac =>
+        !ac.optional && !ac.repeatable &&
+          ac.cost.items.any fun | .exile (.totalManaValueAtLeast _) _ _ true => true | _ => false
+    | none => false
   if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
       !prop.cost.includesManaPayment && prop.payLife == 0 &&
       !prop.needsSacrificeOther && !prop.needsDiscardCard && !prop.needsJumpStartDiscard &&
       prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
-      !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone &&
+      !prop.teamworkPaid && prop.needsBehold.isNone && prop.needsCollectEvidence.isNone &&
+      prop.altCostSpec?.isNone &&
       prop.flashbackCostSpec?.isNone && prop.harmonizeCostSpec?.isNone &&
       prop.flashExtraCost?.isNone && prop.needsBlight == 0 &&
       prop.entwinePendingCostSpec?.isNone &&
       prop.escalatePendingCostSpec?.isNone &&
       prop.buybackPendingCostSpec?.isNone &&
       prop.conspireTapIds.isEmpty && (prop.origPerm.bind (·.extraCost?)).isNone &&
-      !hasMandChooseObj then
+      !hasMandChooseObj && !hasMandCollectEvidence then
     match g.findObject? prop.spellId with
     | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
     | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
@@ -2363,6 +2415,28 @@ private def ProposalStage.rank : ProposalStage → Nat
         else none).getD .human
     openP (.resolutionChoice p (.chooseOption (.optionalBehold sub)))
       s!"{pName} may behold a {sub} as an additional cost (CR 601.2b)"
+  else if !prop.optionalCollectEvidenceAnnounced &&
+      (match face.additionalCosts.findSome? fun ac =>
+          if ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? fun
+              | .exile (.totalManaValueAtLeast (.const n)) _ _ true => some n.toNat
+              | _ => none
+          else none with
+       | some minMv =>
+         minMv == 0 ||
+           g.costPicksPayable p (some prop.spellId)
+             #[.custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
+               .yourGraveyard (.filter (.isKind .card)) true)]
+       | none => false) then
+    let minMv :=
+      (face.additionalCosts.findSome? fun ac =>
+        if ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? fun
+            | .exile (.totalManaValueAtLeast (.const n)) _ _ true => some n.toNat
+            | _ => none
+        else none).getD 0
+    openP (.resolutionChoice p (.chooseOption (.optionalCollectEvidence minMv)))
+      s!"{pName} may collect evidence {minMv} as an additional cost (CR 601.2b / 701.59)"
   else if !prop.optionalChooseTypeBeholdAnnounced &&
       (match face.additionalCosts.findSome? fun ac =>
           if ac.optional && !ac.repeatable then
@@ -3014,26 +3088,29 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
+  let bc := g.playBaseCard o
+  let evalO := unmaskExiledForPlay o
+  let oName := bc.name
   let rawFace ←
     if castTransformed then
       match g.transformedBackFaceCardDef? o with
       | some bf => pure bf
-      | none => throw s!"{g.name o} has no castable transformed back face"
+      | none => throw s!"{oName} has no castable transformed back face"
     else if asBackFace then
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
-      | none => throw s!"{g.name o} has no modal back face to cast"
+      | none => throw s!"{oName} has no modal back face to cast"
     else if asOmen then
-      match (g.baseCard o).omenFace with
+      match bc.omenFace with
       | some om => pure om.toCardDef
-      | none => throw s!"{g.name o} has no Omen to cast"
+      | none => throw s!"{oName} has no Omen to cast"
     else if asPrototyped then
-      match (g.baseCard o).prototypeSpec? with
-      | some (mc, pw, tw) => pure ((g.baseCard o).prototypedCardDef mc pw tw)
-      | none => throw s!"{g.name o} does not have prototype (CR 702.160a)"
+      match bc.prototypeSpec? with
+      | some (mc, pw, tw) => pure (bc.prototypedCardDef mc pw tw)
+      | none => throw s!"{oName} does not have prototype (CR 702.160a)"
     else
-      pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if asBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords o }
+      pure bc
+  let kwFace := { rawFace with keywords := if asBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
   let hasNonPayLifePerm :=
@@ -3075,7 +3152,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     !g.castSpellsOnlyAsSorcery p &&
       (ignoreTiming || rawPerm.any (·.ignoreTiming) ||
         g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o))
-  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand o
+  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand evalO
   let frontLegalExceptTiming :=
     !faceIsLand && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
   if g.cantCastSpellsThisTurn p then
@@ -3156,7 +3233,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
     (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
-    (allowFaceDown : Bool := true) (asPrototyped : Bool := false) : Game :=
+    (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
+    (bottomOfLibraryOnGraveyard : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   let effBackFace := asBackFace || castTransformed
@@ -3165,10 +3243,14 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := if effBackFace || asOmen || asPrototyped then rawFace.name else g.name o
+    let name := if effBackFace || asOmen || asPrototyped || isFaceDownExiled o then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
+    let origPerm :=
+      if bottomOfLibraryOnGraveyard then
+        some { origPerm.getD { player := p, ignoreTiming } with bottomOfLibraryOnGraveyard := true }
+      else origPerm
     match g.beginSpellProposalWith drain {
       caster := p
       card := o

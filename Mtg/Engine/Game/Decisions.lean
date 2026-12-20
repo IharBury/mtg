@@ -687,6 +687,47 @@ def payWardWaterbend (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except S
     return g.finishWardAndDrain
   | _ => throw "Not time to choose permanents"
 
+/-- Pay a pending `Ward—Collect evidence N` cost by exiling graveyard cards `ids`
+whose total mana value is at least `N` (CR 701.59a / 702.21). -/
+def payWardCollectEvidence (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Game := do
+  match g.pending with
+  | .payWard q spellId cost _ =>
+    if p != q then
+      throw s!"Only {g.playerName q} may pay ward"
+    let ceExpr? : Option ValueExpr :=
+      cost.collectEvidenceExpr?.orElse fun _ =>
+        cost.items.findSome? fun
+          | .or choices => choices.findSome? CostSpec.collectEvidenceExpr?
+          | _ => none
+    let some ceExpr := ceExpr? | throw "Not time to choose permanents"
+    let minMv := (EvalExpr.evalValue g { controller := p } ceExpr).toNat
+    if ids.toList.eraseDups.length != ids.size then
+      throw "Choose each card at most once to collect evidence"
+    let mut totalMv : Nat := 0
+    for id in ids do
+      let some o := g.findObject? id | throw "no such object"
+      if !(o.zone == .graveyard p && isDiscardableCard o) then
+        throw s!"{g.name o} can't be exiled from your graveyard to collect evidence (CR 701.59a)"
+      totalMv := totalMv + g.objectManaValue o
+    if totalMv < minMv then
+      throw s!"Total mana value {totalMv} is less than {minMv} to collect evidence {minMv} (CR 701.59a)"
+    let ceCause := EventCause.costPayment .ward p (some spellId)
+    let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
+      let g1 :=
+        if ids.isEmpty then g
+        else g.withBatch (some ceCause) fun g0 => Id.run do
+          let mut acc := g0
+          for oid in ids do
+            if (acc.findObject? oid).isSome then
+              let (acc', _) := acc.move oid .exile none
+                (verb := some .exile) (actor := some p) (cause := some ceCause)
+              acc := acc'
+          return acc
+      let g2 := g1.record (GameEvent.collectedEvidence g1.turnNumber p (some ceCause))
+      return (g2.logMsg s!"{g2.playerName p} collects evidence {minMv} (ward)", ())
+    return g.finishWardAndDrain
+  | _ => throw "Not time to choose permanents"
+
 /-- Decline a core modal, optional-target, or ward prompt (CR 601.2b–c / 702.21). -/
 def decline (g : Game) (p : PlayerId) : Except String Game := do
   match g.pending with

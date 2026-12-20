@@ -463,7 +463,7 @@ namespace Game
       .chooseMode 0
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
-  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ => .decline
+  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ | .collectEvidenceX _ _ => .decline
   | .numberRange lo _ _ => .chooseMode lo
   | .chooseNamedCopyCard _ options =>
     if options.isEmpty then .decline else .chooseMode 0
@@ -487,7 +487,7 @@ namespace Game
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
     if avail == 0 then .decline else .chooseMode avail
-  | .optionalBehold _ | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ | .miracleReveal _ _ => .decline
+  | .optionalBehold _ | .optionalBlight _ | .optionalCollectEvidence _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ | .miracleReveal _ _ => .decline
   | .distributeCounters _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
   | .damageRecipient cands .. => if cands.isEmpty then .decline else .chooseMode 0
   | .removeCountersAmong opts _ _ _ exactCount =>

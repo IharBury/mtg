@@ -84,7 +84,7 @@ private theorem foldl_suspect_all_skipped (xs : Array GameObject) (g : Game)
     (value : Bool) (cause : EventCause)
     (hskip : ∀ o ∈ xs, o.isOnBattlefield = false ∨ o.status.suspected = value) :
     ((xs.filter (·.isOnBattlefield)).foldl (fun g o =>
-      if value == o.status.suspected then g
+      if value == o.status.suspected || (value && g.cantBecomeSuspected o) then g
       else
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .suspected value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes suspected"
@@ -92,7 +92,7 @@ private theorem foldl_suspect_all_skipped (xs : Array GameObject) (g : Game)
   have hlist : ∀ (ys : List GameObject) (acc : Game),
       (∀ o ∈ ys, o.isOnBattlefield = false ∨ o.status.suspected = value) →
       (ys.filter (·.isOnBattlefield)).foldl (fun g o =>
-        if value == o.status.suspected then g
+        if value == o.status.suspected || (value && g.cantBecomeSuspected o) then g
         else
           let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .suspected value (cause := cause))
           if value then g.logMsg s!"{g.name o} becomes suspected"
@@ -115,7 +115,7 @@ private theorem foldl_suspect_all_skipped (xs : Array GameObject) (g : Game)
           · rw [hbf] at h1; cases h1
           · exact h2
         have hbeq : (value == o.status.suspected) = true := beq_iff_eq.mpr hval.symm
-        simp only [List.filter_cons, hbf, ↓reduceIte, List.foldl_cons, hbeq]
+        simp only [List.filter_cons, hbf, ↓reduceIte, List.foldl_cons, hbeq, Bool.true_or]
         exact ih acc hrest
   rw [← Array.foldl_toList, Array.toList_filter]
   exact hlist xs.toList g (fun o ho => hskip o (Array.mem_def.mpr ho))
@@ -355,6 +355,7 @@ theorem execPermanent_suspect_unsuspected_inBatch (g : Game) (ctx : InterpCtx)
     (hres : resolveLiveObjects g (interpEnv g ctx) objs = #[o])
     (hbf : o.isOnBattlefield = true)
     (hunsus : o.status.suspected = false)
+    (hallowed : g.cantBecomeSuspected o = false)
     (hidx : g.findObjectIdx? o.id = some i) :
     let res := g.execPermanent ctx (.setDesignation objs .suspected true)
     let g' := res.1
@@ -390,7 +391,7 @@ theorem execPermanent_suspect_unsuspected_inBatch (g : Game) (ctx : InterpCtx)
     rw [execPermanent_setDesignation_suspected]
     dsimp only
     rw [hres, hfilt]
-    simp [hunsus]
+    simp [hunsus, hallowed]
   let cause := interpCause g ctx
   let snap := g.snapshot o
   have hsnapId : snap.id = some o.id := rfl
@@ -687,6 +688,7 @@ theorem execPermanent_suspect_this_unsuspected_inBatch (g : Game) (ctx : InterpC
     (hlive : g.findLiveSourceObject? sid = some o)
     (hbf : o.isOnBattlefield = true)
     (hunsus : o.status.suspected = false)
+    (hallowed : g.cantBecomeSuspected o = false)
     (hidx : g.findObjectIdx? o.id = some i) :
     let res := g.execPermanent ctx (.setDesignation .this .suspected true)
     let g' := res.1
@@ -712,7 +714,7 @@ theorem execPermanent_suspect_this_unsuspected_inBatch (g : Game) (ctx : InterpC
       (GetElem.getElem (coll := Array GameEvent) (idx := Nat) (elem := GameEvent)
           (valid := fun xs idx => idx < xs.size) g'.events g.events.size hev).batch = some batchId) :=
   execPermanent_suspect_unsuspected_inBatch g ctx .this o i batchId bc? hbatch
-    (resolveLiveObjects_this_live_suspect g ctx sid o hsrc hlki hlive) hbf hunsus hidx
+    (resolveLiveObjects_this_live_suspect g ctx sid o hsrc hlki hlive) hbf hunsus hallowed hidx
 
 /-- CR 701.60d: Two-step idempotence — after `execPermanent` suspects an unsuspected permanent
 `o` at slot `i` to produce `g'`, suspecting that updated permanent again returns
@@ -725,6 +727,7 @@ theorem execPermanent_suspect_twice_idempotent (g : Game) (ctx ctx' : InterpCtx)
     (hres : resolveLiveObjects g (interpEnv g ctx) objs = #[o])
     (hbf : o.isOnBattlefield = true)
     (hunsus : o.status.suspected = false)
+    (hallowed : g.cantBecomeSuspected o = false)
     (hidx : g.findObjectIdx? o.id = some i) :
     let g' := (g.execPermanent ctx (.setDesignation objs .suspected true)).1
     ∀ (hi' : i < g'.objects.size),
@@ -733,7 +736,7 @@ theorem execPermanent_suspect_twice_idempotent (g : Game) (ctx ctx' : InterpCtx)
             (valid := fun xs idx => idx < xs.size) g'.objects i hi'] →
       g'.execPermanent ctx' (.setDesignation objs' .suspected true) = (g', none, #[]) := by
   intro g' hi' hres'
-  have h1 := execPermanent_suspect_unsuspected_inBatch g ctx objs o i batchId bc? hbatch hres hbf hunsus hidx
+  have h1 := execPermanent_suspect_unsuspected_inBatch g ctx objs o i batchId bc? hbatch hres hbf hunsus hallowed hidx
   rcases h1.2.2.2.1 with ⟨hi'', hslot⟩
   let o' := GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
     (valid := fun xs idx => idx < xs.size) g'.objects i hi'
@@ -761,6 +764,7 @@ theorem execPermanent_unsuspect_then_resuspect_inBatch (g : Game) (ctx ctx' : In
         (valid := fun xs idx => idx < xs.size) g'.objects i hi'
       g'.currentBatch = some (batchId', bc'?) →
       resolveLiveObjects g' (interpEnv g' ctx') objs' = #[o'] →
+      g'.cantBecomeSuspected o' = false →
       g'.findObjectIdx? o'.id = some i →
       let g'' := (g'.execPermanent ctx' (.setDesignation objs' .suspected true)).1
       ∃ (hi'' : i < g''.objects.size),
@@ -769,7 +773,7 @@ theorem execPermanent_unsuspect_then_resuspect_inBatch (g : Game) (ctx ctx' : In
         (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
           (valid := fun xs idx => idx < xs.size) g''.objects i hi'').status.suspectedEventIdx =
             some (g.events.size + 2) := by
-  intro g' hi' o' hbatch' hres' hidx' g''
+  intro g' hi' o' hbatch' hres' hallowed' hidx' g''
   have h1 := execPermanent_unsuspect_suspected_inBatch g ctx objs o i batchId bc? hbatch hres hbf hsus hidx
   rcases h1.2.2.2.1 with ⟨_, hslot⟩
   have hbf' : o'.isOnBattlefield = true := by
@@ -781,7 +785,7 @@ theorem execPermanent_unsuspect_then_resuspect_inBatch (g : Game) (ctx ctx' : In
     dsimp only [o']
     rw [hslot]
   have h2 := execPermanent_suspect_unsuspected_inBatch g' ctx' objs' o' i batchId' bc'?
-    hbatch' hres' hbf' hunsus' hidx'
+    hbatch' hres' hbf' hunsus' hallowed' hidx'
   rcases h2.2.2.2.1 with ⟨hi'', hslot''⟩
   have hevSz' : g'.events.size = g.events.size + 2 := h1.2.2.2.2.2.1
   refine ⟨hi'', ?_, ?_⟩
@@ -798,12 +802,13 @@ theorem execPermanent_suspect_unsuspected_inBatch_timestamp (g : Game) (ctx : In
     (hres : resolveLiveObjects g (interpEnv g ctx) objs = #[o])
     (hbf : o.isOnBattlefield = true)
     (hunsus : o.status.suspected = false)
+    (hallowed : g.cantBecomeSuspected o = false)
     (hidx : g.findObjectIdx? o.id = some i) :
     let g' := (g.execPermanent ctx (.setDesignation objs .suspected true)).1
     g'.findObjectIdx? o.id = some i →
     g'.suspectedTimestamp o.id = (1, g.events.size) := by
   intro g' hidx'
-  have h1 := execPermanent_suspect_unsuspected_inBatch g ctx objs o i batchId bc? hbatch hres hbf hunsus hidx
+  have h1 := execPermanent_suspect_unsuspected_inBatch g ctx objs o i batchId bc? hbatch hres hbf hunsus hallowed hidx
   rcases h1.2.2.2.1 with ⟨hi', hslot⟩
   have hevSz : g'.events.size = g.events.size + 2 := h1.2.2.2.2.2.1
   have hfind' : g'.findObject? o.id = some (g'.objects[i]'hi') := by

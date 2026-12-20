@@ -178,6 +178,7 @@ inductive ManaObjectPred where
   | hasXInManaCost
   | hasFreerunning
   | hasDevoid
+  | faceDown
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
   | or (lhs rhs : ManaObjectPred)
@@ -247,7 +248,7 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
     (isCommander : Bool := false) (manaValue : Nat := 0)
     (hasXInManaCost : Bool := false) (isColorless : Bool := false)
     (hasFreerunning : Bool := false) (hasDevoid : Bool := false)
-    (notOwnedByCaster : Bool := false) : Bool :=
+    (notOwnedByCaster : Bool := false) (isFaceDown : Bool := false) : Bool :=
   match pred with
   | .any => true
   | .hasType t => types.contains t
@@ -265,13 +266,14 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .hasXInManaCost => hasXInManaCost
   | .hasFreerunning => hasFreerunning
   | .hasDevoid => hasDevoid
-  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster
+  | .faceDown => isFaceDown
+  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown
   | .and a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster &&
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown &&
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown
   | .or a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster ||
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown ||
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown
 
 /-- Short English modifier phrase for `pred` (used in `ManaSpendRestriction.label`). -/
 def label : ManaObjectPred → String
@@ -289,6 +291,7 @@ def label : ManaObjectPred → String
   | .hasXInManaCost => "with {X} in their mana costs"
   | .hasFreerunning => "with freerunning"
   | .hasDevoid => "with devoid"
+  | .faceDown => "face-down"
   | .not (.hasType t) => s!"non{t.oracleWord}"
   | .not (.hasSupertype s) => s!"non{s.oracleWord}"
   | .not (.hasSubtype s) => s!"non-{s}"
@@ -350,6 +353,8 @@ structure ManaSpend where
   spellHasDevoid : Bool := false
   /-- True when the spell being cast is not owned by the player casting it (e.g. Thieving Varmint). -/
   spellNotOwnedByCaster : Bool := false
+  /-- True when the spell being cast is face down (Morph / Disguise, CR 708.2; e.g. Tin Street Gossip). -/
+  spellIsFaceDown : Bool := false
   /-- True when the cost being paid (spell or ability) contains `{X}` (Elementalist's Palette). -/
   costContainsX : Bool := false
   /-- Card types of the source of an activated ability being paid for. -/
@@ -371,6 +376,8 @@ structure ManaSpend where
   unlockDoor : Bool := false
   /-- Turning a face-down permanent face up (CR 116.2b / 702.37e / 701.40b). -/
   turnFaceUp : Bool := false
+  /-- True when the face-down permanent being turned face up is currently a creature (e.g. Tin Street Gossip). -/
+  turnFaceUpIsCreature : Bool := false
   /-- True while paying a generic mana cost (`{1}`, `{2}`, `{X}`, or the `{2}` half of `{2/C}`;
   CR 106.6, e.g. Jegantha, the Wellspring). -/
   forGeneric : Bool := false
@@ -391,7 +398,7 @@ def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[
     (manaValue : Nat := 0) (hasXInManaCost : Bool := false)
     (costContainsX : Bool := false) (isColorless : Bool := false)
     (hasFreerunning : Bool := false) (hasDevoid : Bool := false)
-    (notOwnedByCaster : Bool := false) : ManaSpend :=
+    (notOwnedByCaster : Bool := false) (isFaceDown : Bool := false) : ManaSpend :=
   { spell := true
     fromHand := fromHand || castFromZone == some .hand
     castFromZone := castFromZone.orElse (fun _ => if fromHand then some .hand else none)
@@ -399,6 +406,7 @@ def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[
     spellHasFreerunning := hasFreerunning
     spellHasDevoid := hasDevoid
     spellNotOwnedByCaster := notOwnedByCaster
+    spellIsFaceDown := isFaceDown
     costContainsX := costContainsX || hasXInManaCost }
 
 /-- Mana payment context for activating an ability (CR 106.6). -/
@@ -424,8 +432,8 @@ def forUnlockDoor : ManaSpend :=
   { unlockDoor := true }
 
 /-- Mana payment context for turning a face-down permanent face up (CR 106.6 / 116.2b). -/
-def forTurnFaceUp : ManaSpend :=
-  { turnFaceUp := true }
+def forTurnFaceUp (isCreature : Bool := true) : ManaSpend :=
+  { turnFaceUp := true, turnFaceUpIsCreature := isCreature }
 
 def hasSupertype (s : ManaSpend) (sup : Supertype) : Bool :=
   s.supertypes.any (· == sup)
@@ -452,7 +460,7 @@ inductive ManaAbilityPred where
   | equip
   | powerUp
   | unlockDoor
-  | turnFaceUp
+  | turnFaceUp (creaturesOnly : Bool := false)
   | sourceMatches (pred : ManaObjectPred) (battlefieldOnly : Bool := false)
   | or (lhs rhs : ManaAbilityPred)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -464,7 +472,7 @@ def satisfies (p : ManaAbilityPred) (s : ManaSpend) : Bool :=
   | .equip => s.equip
   | .powerUp => s.powerUp
   | .unlockDoor => s.unlockDoor
-  | .turnFaceUp => s.turnFaceUp
+  | .turnFaceUp creaturesOnly => s.turnFaceUp && (!creaturesOnly || s.turnFaceUpIsCreature)
   | .sourceMatches pred battlefieldOnly =>
     !s.spell && !s.unlockDoor && !s.turnFaceUp &&
       (!battlefieldOnly || s.abilitySourceOnBattlefield) &&
@@ -476,7 +484,8 @@ def label : ManaAbilityPred → String
   | .equip => "equip abilities"
   | .powerUp => "power-up abilities"
   | .unlockDoor => "unlock a door"
-  | .turnFaceUp => "turn permanents face up"
+  | .turnFaceUp true => "turn creatures face up"
+  | .turnFaceUp false => "turn permanents face up"
   | .sourceMatches pred true => s!"abilities of {pred.pluralLabel}"
   | .sourceMatches pred false => s!"abilities of {pred.label} sources"
   | .or a b => s!"{a.label}, or {b.label}"
@@ -581,14 +590,14 @@ def isNarrow : ManaSpendRestriction → Bool
 def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
   match r with
   | .onlyForSpells pred _ =>
-    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster
+    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown
   | .onlyForAbilities pred =>
     pred.satisfies s
   | .onlyForSpellsOrAbilities spellPred abPred _ =>
-    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster) ||
+    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown) ||
       abPred.satisfies s
   | .cantSpendOnSpells pred =>
-    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster)
+    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown)
   | .notFromZone z =>
     if !s.spell then true
     else
@@ -600,13 +609,13 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
       (match z with
        | .hand => s.fromHand || s.castFromZone == some .hand
        | other => s.castFromZone == some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown
   | .onlyForSpellsNotFromZone z pred =>
     s.spell &&
       (match z with
        | .hand => !(s.fromHand || s.castFromZone == some .hand)
        | other => s.castFromZone != some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown
   | .onlyForCostsWithX => s.costContainsX
   | .cantPayGeneric => !s.forGeneric
 

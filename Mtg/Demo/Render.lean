@@ -295,7 +295,7 @@ def exilePlayManaCost (g : Game) (o : GameObject) : String :=
   let perms := g.activePlayPermissions o
   if perms.isEmpty then ""
   else
-    let mc := (g.baseCard o).manaCost
+    let mc := (g.playBaseCard o).manaCost
     if perms.any (·.withoutManaCost) && mc.includesManaPayment then
       toString ManaCost.zero
     else
@@ -991,6 +991,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"{prompt} ({minAmt}–{maxAmt}, chooseX/mode or decline)"
   | .payManaX _ prompt _ =>
     s!"{prompt}"
+  | .collectEvidenceX _ prompt =>
+    s!"{prompt}"
   | .numberRange lo hi prompt =>
     s!"{prompt} ({lo}–{hi}, mode <n>)"
   | .entwine cost =>
@@ -1018,6 +1020,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"may blight {amount} as an additional cost (accept/mode 0, or decline/mode 1)"
   | .optionalWaterbend wbMc =>
     s!"may waterbend {wbMc} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .optionalCollectEvidence amount =>
+    s!"may collect evidence {amount} as an additional cost (accept/mode 0, or decline/mode 1)"
   | .distributeCounters kind remaining candidates _ _ =>
     let names := renderIndexed candidates fun oid =>
       ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
@@ -1394,17 +1398,35 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
     s!"Turn {g.turnNumber} · {g.step} · priority: {g.playerName g.priority}{viewTag}{pending}{result}"
 
 /-- True when `viewer` is permitted to see the face of an exiled object `o`
-(CR 406.3 / 702.143a: a face-down foretold card may be looked at only by the
-player who foretold it (`foretoldBy`), not by an owner who did not foretell it). -/
-def canSeeExiledObject (o : GameObject) (viewer : Option PlayerId) : Bool :=
+(CR 406.3 / 702.143a / 724.4). Face-up exiled cards are visible to everyone;
+face-down exiled cards are hidden from every player (including their owner)
+unless an instruction allows `viewer` to look at them (Foretell `foretoldBy`,
+an active `.playFromExile` permission with `mayLookAt` / `faceDown`, or a
+recorded `PlayerEvent.lookedAt` for `o`), and only while the authorized player
+remains in the game. -/
+def canSeeExiledObject (g : Game) (o : GameObject) (viewer : Option PlayerId) : Bool :=
   match viewer with
   | none => true
   | some vp =>
     if !o.status.faceDown then true
     else
-      match o.status.foretoldBy with
-      | some fp => vp == fp
-      | none => vp == o.owner
+      let canLookAs (p : PlayerId) : Bool :=
+        g.stillInGame p && (vp == p || g.controllingPlayerOf? p == some vp)
+      let byForetell :=
+        match o.status.foretoldBy with
+        | some fp => canLookAs fp
+        | none => false
+      let byPlayPerm :=
+        (g.activePlayPermissions o).any (fun pm =>
+          (pm.mayLookAt || pm.faceDown) && canLookAs pm.player) ||
+        (g.playPermissionEntriesOf o.id).any fun (_, grantee, pm, _) =>
+          pm.prepareSource.isNone && (pm.mayLookAt || pm.faceDown) && canLookAs grantee
+      let byLookedAt :=
+        g.events.any fun ev =>
+          match ev.change with
+          | .rules (.player (.lookedAt p ids)) => ids.contains o.id && canLookAs p
+          | _ => false
+      byForetell || byPlayPerm || byLookedAt
 
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
@@ -1413,7 +1435,7 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     if exiled.isEmpty then []
     else
       let lines := exiled.toList.map fun o =>
-        if !canSeeExiledObject o viewer then
+        if !canSeeExiledObject g o viewer then
           s!"  {o.id} (face-down exiled card owned by {g.playerName o.owner})"
         else
           s!"  {exileLine g o}"
@@ -1447,10 +1469,14 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
       libraryPlacement ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
-/-- Hide draws and library rearrangements that `viewer` is not allowed to see
-(CR 401.2, 402.3, 103.5, 701.22, 701.25, 701.29, 724.4). Other log lines are public. -/
+/-- Hide draws, library rearrangements, and face-down exile card names that `viewer`
+is not allowed to see (CR 401.2, 402.3, 406.3, 103.5, 701.22, 701.25, 701.29, 724.4).
+Other log lines are public. -/
 def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
   Id.run do
+    let canSeeFaceDownName (cardName : String) : Bool :=
+      (g.zoneObjects .exile).any fun o =>
+        o.status.faceDown && o.printed.name == cardName && canSeeExiledObject g o (some viewer)
     for pl in g.players do
       if pl.id != viewer then
         let drawPrefix := s!"{pl.name} draws "
@@ -1469,6 +1495,18 @@ def redactLogLine (g : Game) (viewer : PlayerId) (line : String) : String :=
                 return s!"{pl.name} puts a card on the bottom of {opp.name}'s library"
               if line.endsWith s!" on top of {opp.name}'s library" then
                 return s!"{pl.name} puts a card on top of {opp.name}'s library"
+      let exilePrefix := s!"{pl.name} exiles "
+      let impulseFdSuffix := " face down and may play it until the end of their next turn"
+      if line.startsWith exilePrefix && line.endsWith impulseFdSuffix then
+        let rest := (line.drop exilePrefix.length).copy
+        let cardName := (rest.dropEnd impulseFdSuffix.length).copy
+        if cardName != "a card" && !canSeeFaceDownName cardName then
+          return s!"{pl.name} exiles a card face down and may play it until the end of their next turn"
+    let fdSuffix := " is exiled face down"
+    if line.endsWith fdSuffix then
+      let cardName := (line.dropEnd fdSuffix.length).copy
+      if cardName != "A card" && !canSeeFaceDownName cardName then
+        return "A card is exiled face down"
     return line
 
 /-- New log lines starting at `startIdx`, optionally redacted for `viewer`. -/
@@ -1659,7 +1697,7 @@ def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := 
       | some e => stackObjectLine g e true
       | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
     | .exile =>
-      if !canSeeExiledObject o viewer then
+      if !canSeeExiledObject g o viewer then
         s!"{o.id} (face-down exiled card owned by {g.playerName o.owner})"
       else
         exileLine g o

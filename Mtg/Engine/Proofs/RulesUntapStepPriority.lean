@@ -257,14 +257,14 @@ effective front face, `Game.canCastFrontFace` is `false` during the untap step. 
 theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     (hstep : g.step = .untap)
     (hnoIgn :
-      let bc0 := g.baseCard o
+      let bc0 := g.playBaseCard o
       let o' := if bc0.isSplitCard then { o with printed := bc0.leftSplitCardDef } else o
       ∀ perm ∈ g.playPermissionsFor p o' ++ g.libraryTopPlayPermissionsFor p o',
         perm.ignoreTiming = false) :
     g.canCastFrontFace p o = false := by
   unfold canCastFrontFace
   dsimp only at hnoIgn ⊢
-  let bc0 := g.baseCard o
+  let bc0 := g.playBaseCard o
   let rawFace := if bc0.isSplitCard then bc0.leftSplitCardDef else bc0
   let o' := if bc0.isSplitCard then { o with printed := rawFace } else o
   let perms := g.playPermissionsFor p o' ++ g.libraryTopPlayPermissionsFor p o'
@@ -273,7 +273,7 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
   have hnoIgn' : ∀ perm ∈ perms, perm.ignoreTiming = false := by
     intro perm hmem
     apply hnoIgn perm
-    have ho' : o' = (if (g.baseCard o).isSplitCard then { o with printed := (g.baseCard o).leftSplitCardDef } else o) := by
+    have ho' : o' = (if (g.playBaseCard o).isSplitCard then { o with printed := (g.playBaseCard o).leftSplitCardDef } else o) := by
       dsimp only [o', rawFace, bc0]
       split <;> rfl
     rwa [← ho']
@@ -287,7 +287,7 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
         (perms.filter (!·.asAdventureOnly)).any (fun perm =>
           ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) ||
               g.timingAllowsCast p rawFace (card? := some o')) &&
-            (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o')) &&
+            (!perm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o' (some rawFace))) &&
             perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
           (g.mayCastExiledBySource p o' &&
             g.timingAllowsCast p rawFace (card? := some o') &&
@@ -299,7 +299,7 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
           (perms.filter (!·.asAdventureOnly)).any (fun perm =>
             ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) ||
                 g.timingAllowsCast p rawFace (card? := some o')) &&
-              (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o')) &&
+              (!perm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o' (some rawFace))) &&
               perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) = false := by
         rw [Bool.eq_false_iff]
         intro htrue
@@ -379,7 +379,7 @@ theorem canCastMorphFaceDown_of_untap {g : Game} (p : PlayerId) (o : GameObject)
 theorem canCast_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     (hstep : g.step = .untap)
     (hnoIgnFront :
-      let bc0 := g.baseCard o
+      let bc0 := g.playBaseCard o
       let o' := if bc0.isSplitCard then { o with printed := bc0.leftSplitCardDef } else o
       ∀ perm ∈ g.playPermissionsFor p o' ++ g.libraryTopPlayPermissionsFor p o',
         perm.ignoreTiming = false)

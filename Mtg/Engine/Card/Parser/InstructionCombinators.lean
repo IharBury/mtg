@@ -222,11 +222,29 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 | none => none
               | _ => none
             else none
+          let basePtInsteadAlt? : Option (Instruction × TargetSpec) :=
+            if thenSents.size == 1 then
+              match steps[steps.size - 1]? with
+              | some (_, .installEffect (.applyContinuous prevDur prevObj (.all prevMods))) =>
+                if prevMods.any (fun | .setBasePT .. => true | _ => false) then
+                  match parseSingleClause qp { ctx with lastActionVar? := none } thenJoined with
+                  | some (.installEffect (.applyContinuous _ altObj (.setBasePT p t)), _, _) =>
+                    if altObj == prevObj then
+                      let patched := prevMods.map fun
+                        | .setBasePT .. => .setBasePT p t
+                        | other => other
+                      some (.installEffect (.applyContinuous prevDur prevObj (.all patched)), .none)
+                    else none
+                  | _ => none
+                else none
+              | _ => none
+            else none
           let altBodyAndTargets? : Option (Instruction × TargetSpec) :=
             thoseTokensAlt?.orElse fun _ =>
             dealsInsteadAlt?.orElse fun _ =>
             searchInsteadAlt?.orElse fun _ =>
             manaInsteadAlt?.orElse fun _ =>
+            basePtInsteadAlt?.orElse fun _ =>
               let chosenTypeVar? : Option VarId :=
                 if steps.size >= 2 then
                   Id.run do
@@ -472,7 +490,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       mbLow == "sacrifice enchanted or equipped permanent" ||
       mbLow == "sacrifice equipped creature" || mbLow == "sacrifice enchanted creature" ||
       (ctx.attachedHostCtx && mbLow == "sacrifice it")
-    if !refsStepAction && searchFollow?.isNone && !isAttachedHostSac then
+    let isTargetCounterPut :=
+      let mbLow := lower mayBody
+      mbLow.startsWith "put " && mbLow.contains " counter" &&
+        match ctx.lastSubject? with | some (.target _) | some .allTargets => true | _ => false
+    if !refsStepAction && searchFollow?.isNone && !isAttachedHostSac && !isTargetCounterPut then
       if let some cost0Raw := parsedCost? then
         let cost0 : CostSpec :=
           let mbLow := lower mayBody0
@@ -645,9 +667,23 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       let costProducesObj := cost0.items.any fun
         | .sacrifice .. | .exile .. | .discard .. | .behold .. => true
         | _ => false
+      let reflLow := lower reflFull
+      let costNeedsBindVar := costProducesObj &&
+        (reflLow.contains "sacrificed this way" || reflLow.contains "exiled this way" ||
+         reflLow.contains "discarded this way" || reflLow.contains "those cards" ||
+         reflLow.contains "those objects" || reflLow.contains "those creatures" ||
+         reflLow.contains "the total power" || reflLow.contains "their total power")
+      let (vCost?, ctxForRefl) :=
+        if costNeedsBindVar then
+          let (v, c) := ctx.allocVar
+          (some v, c)
+        else (none, ctx)
       if let some reflEff := recParse reflFull {
         cardName, isTrigger := true, isSelfTrigger := opts.isSelfTrigger && !costProducesObj,
-        initNextVarIdx := ctx.nextVarIdx
+        initLastActionVar? := vCost?,
+        initTriggerPlayerRole? := ctx.triggerPlayerRole?,
+        initLastPlayer? := ctx.lastPlayer?,
+        initNextVarIdx := ctxForRefl.nextVarIdx
       } then
         let (cost, reflInstr) : CostSpec × Instruction :=
           let isBolgSacRefl : Bool :=
@@ -660,8 +696,15 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               ({ cost0 with bindVar? := some ⟨0⟩ },
                 .queueReflexiveTrigger { word := .when, pattern := .sacrifice .you pred, effect := reflEff })
             else
-              (cost0, mkReflexiveWhenYouDo reflEff)
-          | _ => (cost0, mkReflexiveWhenYouDo reflEff)
+              let boundCost := match vCost? with
+                | some vc => if instrMentionsVar vc reflEff.body then { cost0 with bindVar? := some vc } else cost0
+                | none => cost0
+              (boundCost, mkReflexiveWhenYouDo reflEff)
+          | _ =>
+            let boundCost := match vCost? with
+              | some vc => if instrMentionsVar vc reflEff.body then { cost0 with bindVar? := some vc } else cost0
+              | none => cost0
+            (boundCost, mkReflexiveWhenYouDo reflEff)
         return some { st with steps := steps.push (none, .optional .you (some cost) reflInstr .noop maxTimes), idx := idx + 2 + extraR }
     if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
       let (v1?, ctx2) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)

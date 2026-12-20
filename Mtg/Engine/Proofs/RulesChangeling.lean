@@ -1306,12 +1306,28 @@ theorem hasSubtype_nonBattlefield_of_printed_changeling (g : Game) (o : GameObje
     · have : (o.zone == .battlefield) = false := beq_false_of_ne hz
       simp [this]
     · simp [hr]
+  have hfe : isFaceDownExiled o = false := by
+    cases hfe' : isFaceDownExiled o with
+    | false => rfl
+    | true =>
+      have ⟨hfdT, hzEx⟩ : o.status.faceDown = true ∧ o.zone = .exile := by
+        unfold isFaceDownExiled at hfe'
+        simpa [Bool.and_eq_true, beq_iff_eq] using hfe'
+      have hbcEmpty : g.baseCard o = { name := "" } := by
+        unfold baseCard copiableValues isFaceDownMasked isFaceDownExiled
+        rw [hfdT, hzEx]; rfl
+      have hnbEv : (g.evalLayer4NonBattlefield o).types = #[] := by
+        unfold evalLayer4NonBattlefield isBestowAura
+        rw [hbcEmpty, hzEx]
+        simp [isFaceDownMasked]
+      rw [hnbEv] at htype
+      rcases htype with h | h <;> simp at h
   have hbc : g.baseCard o = o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     rcases hnotRoom with hz | hr
     · have : (o.zone == .battlefield) = false := beq_false_of_ne hz
-      simp [hlki, hfd, hnoCopy, this]
-    · simp [hlki, hfd, hnoCopy, hr]
+      simp [hlki, hfd, hfe, hnoCopy, this]
+    · simp [hlki, hfd, hfe, hnoCopy, hr]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o = o.printed := by
     rw [hnoCopy]
     unfold fastBaseCard

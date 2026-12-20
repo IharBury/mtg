@@ -1228,12 +1228,14 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
     unfold evalLayer3
     simp [hnoText]
   unfold evalLayer4NonBattlefield
+  have hfeEq : isFaceDownExiled o' = isFaceDownExiled o := rfl
   have hbc : g.baseCard o' =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
         else { name := "", types := #[.creature],
                keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
                power := some (.fixed 2), toughness := some (.fixed 2) }
+      else if isFaceDownExiled o then { name := "" }
       else { o.printed with keywords := kws' } := by
     unfold baseCard copiableValues unmaskedCopiableValues
     cases hfd : isFaceDownMasked o with
@@ -1241,18 +1243,24 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
       have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
       cases o.status.faceDownForest <;> simp [hmask, hfd, hfd', o']
     | false =>
-      rcases hnotRoom with hz | hr
-      · have hz' : (o.zone == .battlefield) = false := by
-          cases h : o.zone <;> first | exact absurd h hz | rfl
-        simp [hmask, hfd, hnoCopy, hz', o']
-      · have hr' : o'.printed.isRoomCard = false := hr
-        simp [hmask, hfd, hnoCopy, hr', o']
+      cases hfe : isFaceDownExiled o with
+      | true =>
+        have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfe |>.1
+        simp [hmask, hfd, hfeEq, hfe, hfd', o']
+      | false =>
+        rcases hnotRoom with hz | hr
+        · have hz' : (o.zone == .battlefield) = false := by
+            cases h : o.zone <;> first | exact absurd h hz | rfl
+          simp [hmask, hfd, hfeEq, hfe, hnoCopy, hz', o']
+        · have hr' : o'.printed.isRoomCard = false := hr
+          simp [hmask, hfd, hfeEq, hfe, hnoCopy, hr', o']
   have hbc0 : g.baseCard o =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
         else { name := "", types := #[.creature],
                keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
                power := some (.fixed 2), toughness := some (.fixed 2) }
+      else if isFaceDownExiled o then { name := "" }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     cases hfd : isFaceDownMasked o with
@@ -1260,17 +1268,25 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
       have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
       cases o.status.faceDownForest <;> simp [hfd']
     | false =>
-      rcases hnotRoom with hz | hr
-      · have hz' : (o.zone == .battlefield) = false := by
-          cases h : o.zone <;> first | exact absurd h hz | rfl
-        simp [hnoCopy, hz']
-      · simp [hnoCopy, hr]
+      cases hfe : isFaceDownExiled o with
+      | true =>
+        have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfe |>.1
+        simp [hfd']
+      | false =>
+        rcases hnotRoom with hz | hr
+        · have hz' : (o.zone == .battlefield) = false := by
+            cases h : o.zone <;> first | exact absurd h hz | rfl
+          simp [hnoCopy, hz']
+        · simp [hnoCopy, hr]
   rw [hmask, hbestow, hl3', hl3, hbc, hbc0]
   cases isFaceDownMasked o with
   | true => rfl
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, CardDef.hasSimpleKeyword, hchEq]
-    rfl
+    cases isFaceDownExiled o with
+    | true => rfl
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, CardDef.hasSimpleKeyword, hchEq]
+      rfl
 
 
 private theorem evalLayer4Full_some_layerSummary (g : Game) (o : GameObject) :

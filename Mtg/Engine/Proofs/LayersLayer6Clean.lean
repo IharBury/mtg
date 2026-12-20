@@ -401,7 +401,9 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
         simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
         split
         · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-        · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+        · split
+          · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
         cases needStaticsTs with
         | false => exact hbcStat
@@ -410,7 +412,9 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
           simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
           split
           · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-          · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+          · split
+            · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+            · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hprep : evalLayer6Prepare g mode evalPeer? o'
           (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =
         evalLayer6Prepare g mode evalPeer? o
@@ -588,7 +592,9 @@ theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
         simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
         split
         · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-        · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+        · split
+          · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
         cases needStaticsTs with
         | false => exact hbcStat
@@ -597,7 +603,9 @@ theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
           simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
           split
           · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-          · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+          · split
+            · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+            · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hprep : evalLayer6Prepare g mode evalPeer? o'
           (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =
         evalLayer6Prepare g mode evalPeer? o

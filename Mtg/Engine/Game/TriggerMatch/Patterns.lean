@@ -256,7 +256,7 @@ structure BatchEventMask where
   | .becamePlotted .. => { m with hasPlotted := true }
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
-  | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
+  | .turnedFaceUp _ _ => { m with hasTurnedFaceUp := true }
   | .doorChanged .. => { m with hasDoorChange := true }
   | .mutated .. => { m with hasMutate := true }
   | _ => m
@@ -286,7 +286,7 @@ structure BatchEventMask where
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
-  | .player (.expended ..) | .player (.foraged ..) | .player (.gaveGift ..) =>
+  | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -2026,6 +2026,9 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         | .forage, .rules (.player (.foraged p)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+        | .collectEvidence, .rules (.player (.collectedEvidence p)) =>
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+            hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .giveGift, .rules (.player (.gaveGift p _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
@@ -2166,7 +2169,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
       let mut out : Array TriggerMatchPayload := #[]
       for h : ei in [0:batch.size] do
         let e := batch[ei]
-        if let .rules (.permanent (.turnedFaceUp eo)) := e.change then
+        if let .rules (.permanent (.turnedFaceUp eo chosenX)) := e.change then
           let obj := findTriggerEventObj post eo
           let matchesSubj :=
             if subjPred == .sameAs .this then eo.id == some src.id
@@ -2182,6 +2185,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
               eventIdx := ei
               cause := some obj
               causeController := effActor?
+              lastKnownPower := if chosenX > 0 then some (Int.ofNat chosenX) else none
               groupSourceId? := eo.id
             }
       return out

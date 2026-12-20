@@ -199,17 +199,21 @@ def activeLayer1CopyChain (g : Game) (o : GameObject)
     (ignoreDurationFor : Array EffectId := #[]) : Array (EffectId × CardDef) :=
   (g.evalLayer1CopyChain o ignoreDurationFor).map fun (eid, card, _) => (eid, card)
 
-/-- CR 731.2a: Merge all abilities from `under` (cards mutated beneath the top component)
-onto `top` in Layer 1a copiable values (keywords, activated, triggered, static abilities). -/
+/-- CR 731.2a / 731.2e: Merge all abilities from face-up components in `under`
+(cards mutated beneath the top component) onto `top` in Layer 1a copiable values
+(keywords, activated, triggered, static abilities). Face-down components have no
+printed abilities (CR 708.2a). -/
 private def mergeUnderAbilities (top : CardDef) (under : Array MergedComponent) : CardDef :=
   if under.isEmpty then top
   else
     under.foldl (fun acc u =>
-      { acc with
-        keywords := acc.keywords ++ u.card.keywords
-        activatedAbilities := acc.activatedAbilities ++ u.card.activatedAbilities
-        triggeredAbilities := acc.triggeredAbilities ++ u.card.triggeredAbilities
-        staticAbilities := acc.staticAbilities ++ u.card.staticAbilities }) top
+      if u.faceDown then acc
+      else
+        { acc with
+          keywords := acc.keywords ++ u.card.keywords
+          activatedAbilities := acc.activatedAbilities ++ u.card.activatedAbilities
+          triggeredAbilities := acc.triggeredAbilities ++ u.card.triggeredAbilities
+          staticAbilities := acc.staticAbilities ++ u.card.staticAbilities }) top
 
 /-- Layer 1a copiable values of `o` before Layer 1b face-down masking, paired with
 the CR 613.7a base ability timestamp (`max(objectEntryTimestamp,
@@ -245,8 +249,14 @@ as a 2/2 colorless nameless creature (battlefield or stack only). -/
 @[inline] def isFaceDownMasked (o : GameObject) : Bool :=
   o.status.faceDown && (o.zone == .battlefield || o.zone == .stack)
 
+/-- Whether `o` is face down in exile, where CR 406.3a gives it no characteristics
+(no name, no types/subtypes/supertypes, no colors, no mana cost / mana value 0,
+no abilities, and no power/toughness). -/
+@[inline] def isFaceDownExiled (o : GameObject) : Bool :=
+  o.status.faceDown && o.zone == .exile
+
 /-- Layer 1 copiable values of `o` after both Layer 1a copy effects and Layer 1b
-face-down status (CR 613.2a–c / 707.2 / 708.2), paired with the CR 613.7a base
+face-down status (CR 406.3a / 613.2a–c / 707.2 / 708.2), paired with the CR 613.7a base
 timestamp. -/
 def copiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=
   if isFaceDownMasked o then
@@ -257,12 +267,14 @@ def copiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
           keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
     (fdCard, g.objectEntryTimestamp o)
+  else if isFaceDownExiled o then
+    ({ name := "" }, g.objectEntryTimestamp o)
   else if o.isLkiSnapshot then (o.printed, g.objectEntryTimestamp o)
   else
     g.unmaskedCopiableValuesWithTs o
 
 /-- Layer 1 copiable values of `o` after Layer 1a copy effects and Layer 1b
-face-down status (CR 613.2a–c / 707.2 / 708.2). -/
+face-down status (CR 406.3a / 613.2a–c / 707.2 / 708.2). -/
 def copiableValues (g : Game) (o : GameObject) : CardDef :=
   if isFaceDownMasked o then
     if o.status.faceDownForest then
@@ -270,6 +282,8 @@ def copiableValues (g : Game) (o : GameObject) : CardDef :=
     else
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
+  else if isFaceDownExiled o then
+    { name := "" }
   else if o.isLkiSnapshot then o.printed
   else
     g.unmaskedCopiableValues o
@@ -297,6 +311,18 @@ the battlefield. -/
     c.roomActiveCardDef o.status.leftDoorUnlocked o.status.rightDoorUnlocked
   else c
 
+/-- Layer-1 characteristics used when checking whether a card may be played or cast
+(CR 305.1 / 601.2a): unmasks face-down exiled cards (which have no characteristics
+while sitting in exile per CR 406.3a, but are played/cast using their printed face
+under a play permission such as Foretell, Hideaway, or Outrageous Robbery). -/
+@[inline] def playBaseCard (g : Game) (o : GameObject) : CardDef :=
+  if isFaceDownExiled o then g.unmaskedCopiableValues o else g.baseCard o
+
+/-- Object view with face-down exile status cleared for play/cast legality checks
+(CR 305.1 / 601.2a). Leaves battlefield/stack face-down status untouched. -/
+@[inline] def unmaskExiledForPlay (o : GameObject) : GameObject :=
+  if isFaceDownExiled o then { o with status := { o.status with faceDown := false } } else o
+
 /-- Fast Layer 1 card lookup when `hasCopy` is already known: avoids re-scanning
 `activeEffects` when `hasCopy = false` while still honoring face-down masking
 and CR 709.5 Room door projection on battlefield permanents. -/
@@ -322,7 +348,7 @@ def doorUnlockTimestamp (g : Game) (o : GameObject) (rightDoor : Bool) : Nat × 
 - Battlefield Rooms have the individual names of their unlocked doors (0, 1, or 2 names).
 - Split/Room cards off the battlefield (not on the stack) have both halves' names. -/
 def objectNames (g : Game) (o : GameObject) : Array String :=
-  if isFaceDownMasked o then #[]
+  if isFaceDownMasked o || isFaceDownExiled o then #[]
   else
     let c := g.copiableValues o
     if o.zone == .battlefield && c.isRoomCard then
@@ -356,7 +382,7 @@ def battlefieldAndEmblems (g : Game) : Array GameObject :=
 
 /-- Latest Layer 3 `setName` override applying to `o`, if any (CR 613.1c, e.g. Honest Work). -/
 private def layer3SetName? (g : Game) (o : GameObject) : Option String :=
-  if o.isLkiSnapshot || isFaceDownMasked o then none
+  if o.isLkiSnapshot || isFaceDownMasked o || isFaceDownExiled o then none
   else Id.run do
     let ls := g.layerSummary
     let mut best : Option ((Nat × Nat) × String) := none
@@ -420,6 +446,14 @@ def name (g : Game) (o : GameObject) : String :=
     if o.isLkiSnapshot && o.zone == .battlefield && !o.status.faceDown && o.printed.isSplitCard then
       (o.printed.roomActiveCardDef o.status.leftDoorUnlocked o.status.rightDoorUnlocked).name
     else (g.baseCard o).name
+
+/-- CR 406.3a: A face-down exiled card has no name. -/
+theorem name_faceDownExiled (g : Game) (o : GameObject)
+    (hfd : o.status.faceDown = true) (hz : o.zone = .exile) :
+    g.name o = "" := by
+  unfold name layer3SetName? baseCard copiableValues isFaceDownMasked isFaceDownExiled
+  rw [hfd, hz]
+  cases o.isLkiSnapshot <;> rfl
 
 /-- Evaluated console/log name of `o`, marking tokens (CR 111 / 613.1a). -/
 def nameWithToken (g : Game) (o : GameObject) : String :=
@@ -591,7 +625,7 @@ deriving Inhabited
 /-- Evaluate Layer 3 text-changing effects on `o` across every `ObjectScope` in
 CR 613.7 timestamp and CR 613.8 dependency order (CR 612 / 613.1c). -/
 def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
-  if o.isLkiSnapshot || isFaceDownMasked o || !g.layerSummary.hasText then #[]
+  if o.isLkiSnapshot || isFaceDownMasked o || isFaceDownExiled o || !g.layerSummary.hasText then #[]
   else
       let bc := g.baseCard o
       let baseSubs := bc.subtypes
@@ -864,7 +898,7 @@ computed purely from Layer 1 copiable values (no `{X}` stack substitution and no
 Layer 4+ recursion), shared by Layer 4 predicate evaluation (`evalObjPredL4`) and
 full `objectManaValue`. -/
 def nonStackManaValue (g : Game) (o : GameObject) : Nat :=
-  if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  if isFaceDownMasked o || isFaceDownExiled o then 0
   else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
     match o.meldCards with
     | some (cardA, cardB) => cardA.manaCost.manaValue + cardB.manaCost.manaValue

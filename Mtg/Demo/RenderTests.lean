@@ -2,6 +2,7 @@ import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Demo.Render
 import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.RealityFractureFixtures
@@ -2308,6 +2309,116 @@ def freeCloudAfterDeath : Game :=
         gDone.objects.any (fun o => o.zone == .exile && gDone.name o == "Longhorn Demo Test" && o.status.plottedTurn.isSome)
     | .error _ => false
   ok2R && okPrompt && okExplicitLib && okExplicitPrinted
+
+-- CR 406.3 / MKM Connecting the Dots: face-down exiled card is hidden from ALL players, including its owner,
+-- across snapshots, zone blocks, public `g.log`, player-facing `newLog`, and return-to-hand logs.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := addPermanent (addPermanent (emptyHand (emptyHand (skipTo started .precombatMain 40) p0) p1) connectingTheDots p0 p0) grizzlyBears p0 p0
+  let g0 := { g0 with objects := g0.objects.map fun o =>
+    if o.isOnBattlefield then { o with status := { o.status with summoningSick := false } } else o }
+  let g0 := addToLibraryTop g0 forest p0
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let gAtk := skipToPending g0 .declareAttackers 40
+  let logStart := gAtk.log.size
+  let g1 := Idle.settle (mustApply gAtk p0 (.declareAttackers #[bear.id])) 40
+  match (g1.zoneObjects .exile).find? (fun o => o.status.faceDown && o.printed.name == "Forest") with
+  | none => false
+  | some exForest =>
+    let snapP0 := snapshot g1 (viewer := some p0)
+    let snapP1 := snapshot g1 (viewer := some p1)
+    let zoneP0 := zoneBlock g1 .exile (viewer := some p0)
+    let zoneP1 := zoneBlock g1 .exile (viewer := some p1)
+    let rawLogs := newLog g1 logStart none
+    let logsP0 := newLog g1 logStart (some p0)
+    let logsP1 := newLog g1 logStart (some p1)
+    -- Also activate Connecting the Dots' sacrifice ability in postcombat main: Forest returns to p0's hand
+    -- without leaking its name in the public return log.
+    let gMain2 := (skipTo g1 .postcombatMain 40)
+      |>.addMana p0 (.colored .red) 1
+      |>.addMana p0 .colorless 1
+    let ctd := namedPermanent gMain2 "Connecting the Dots"
+    let retLogStart := gMain2.log.size
+    let gRet := Idle.settle (mustApply (mustApply gMain2 p0 (.activate ctd.id 0)) p0 .pay) 40
+    let retLogs := newLog gRet retLogStart (some p1)
+    let retOk :=
+      (gRet.handObjects p0).any (fun o => o.printed.name == "Forest") &&
+      !retLogs.any (fun s => mentions s "Forest") &&
+      retLogs.any (fun s => mentions s "A face-down exiled card is returned to")
+    !canSeeExiledObject g1 exForest (some p0) &&
+    !canSeeExiledObject g1 exForest (some p1) &&
+    !mentions snapP0 "Forest" &&
+    !mentions snapP1 "Forest" &&
+    !mentions zoneP0 "Forest" &&
+    !mentions zoneP1 "Forest" &&
+    mentions snapP0 "face-down exiled card" &&
+    mentions zoneP0 "face-down exiled card" &&
+    rawLogs.any (· == "A card is exiled face down") &&
+    !rawLogs.any (fun s => mentions s "Forest") &&
+    !logsP0.any (fun s => mentions s "Forest") &&
+    !logsP1.any (fun s => mentions s "Forest") &&
+    redactLogLine g1 p0 "Forest is exiled face down" == "A card is exiled face down" &&
+    redactLogLine g1 p1 "Forest is exiled face down" == "A card is exiled face down" &&
+    retOk
+
+-- CR 406.3 / MKM Outrageous Robbery (Ruling 11549): caster may look at face-down exiled cards,
+-- owner may NOT, public/unauthorized logs never leak the hidden card name, and once the caster
+-- leaves the game no player may look at them.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := (addToHand (emptyHand (emptyHand (skipTo started .precombatMain 40) p0) p1) outrageousRobbery p0)
+    |>.addMana p0 (.colored .black) 2
+    |>.addMana p0 .colorless 1
+  let g0 := addToLibraryTop g0 grizzlyBears p1
+  let rob := handCardNamed g0 p0 "Outrageous Robbery"
+  let logStart := g0.log.size
+  let g1 := Idle.settle (mustApply (mustApply (mustApply (mustApply g0 p0 (.cast rob.id)) p0 (.chooseX 1)) p0 (.target (.player p1))) p0 .pay) 40
+  let twoPlayerOk :=
+    match (g1.zoneObjects .exile).find? (fun o => o.status.faceDown && o.printed.name == "Grizzly Bears") with
+    | none => false
+    | some exBear =>
+      let snapP0 := snapshot g1 (viewer := some p0)
+      let snapP1 := snapshot g1 (viewer := some p1)
+      let rawLogs := newLog g1 logStart none
+      let logsP1 := newLog g1 logStart (some p1)
+      canSeeExiledObject g1 exBear (some p0) &&
+      !canSeeExiledObject g1 exBear (some p1) &&
+      mentions snapP0 "Grizzly Bears" &&
+      !mentions snapP1 "Grizzly Bears" &&
+      mentions snapP1 "face-down exiled card" &&
+      rawLogs.any (· == "A card is exiled face down") &&
+      !rawLogs.any (fun s => mentions s "Grizzly Bears") &&
+      !logsP1.any (fun s => mentions s "Grizzly Bears") &&
+      redactLogLine g1 p0 "Grizzly Bears is exiled face down" == "Grizzly Bears is exiled face down" &&
+      redactLogLine g1 p1 "Grizzly Bears is exiled face down" == "A card is exiled face down"
+  -- 3-player game: after caster p0 leaves the game (concedes), NO player may look at the exiled card (Ruling 11549).
+  let g3 := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) p0) p1) p2
+  let g3 := (addToHand g3 outrageousRobbery p0)
+    |>.addMana p0 (.colored .black) 2
+    |>.addMana p0 .colorless 1
+  let g3 := addToLibraryTop g3 grizzlyBears p1
+  let rob3 := handCardNamed g3 p0 "Outrageous Robbery"
+  let logStart3 := g3.log.size
+  let g3Ex := Idle.settle (mustApply (mustApply (mustApply (mustApply g3 p0 (.cast rob3.id)) p0 (.chooseX 1)) p0 (.target (.player p1))) p0 .pay) 60
+  let g3Left := g3Ex.concede p0
+  let afterLeaveOk :=
+    match (g3Left.zoneObjects .exile).find? (fun o => o.status.faceDown && o.printed.name == "Grizzly Bears") with
+    | none => false
+    | some exBear =>
+      !canSeeExiledObject g3Left exBear (some p0) &&
+      !canSeeExiledObject g3Left exBear (some p1) &&
+      !canSeeExiledObject g3Left exBear (some p2) &&
+      !mentions (snapshot g3Left (viewer := some p1)) "Grizzly Bears" &&
+      !mentions (snapshot g3Left (viewer := some p2)) "Grizzly Bears" &&
+      !(newLog g3Left logStart3 (some p1)).any (fun s => mentions s "Grizzly Bears") &&
+      !(newLog g3Left logStart3 (some p2)).any (fun s => mentions s "Grizzly Bears") &&
+      redactLogLine g3Left p0 "Grizzly Bears is exiled face down" == "A card is exiled face down" &&
+      redactLogLine g3Left p1 "Grizzly Bears is exiled face down" == "A card is exiled face down" &&
+      redactLogLine g3Left p2 "Grizzly Bears is exiled face down" == "A card is exiled face down"
+  twoPlayerOk && afterLeaveOk
 
 end Mtg.Demo.RenderTestsB
 end

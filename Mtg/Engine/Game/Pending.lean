@@ -151,6 +151,9 @@ inductive SearchDest where
   /-- Reveal found cards; cards with mana value `≤ maxMv` enter the battlefield under searcher's control,
   otherwise they go to searcher's hand (Guidelight Pathmaker). -/
   | handOrBattlefieldIfMaxMv (maxMv : Nat)
+  /-- Reveal found cards; cards with card type `ty` enter the battlefield (tapped if `tapped`)
+  under searcher's control, otherwise they go to searcher's hand (Archdruid's Charm). -/
+  | handOrBattlefieldIfType (ty : CardType) (tapped : Bool)
   /-- Reveal found cards; `opponent` chooses `chooseCount` to move to `chosenDest` (`chosenMods`),
   and the remaining found cards move to `restDest` (`restMods`) (Elemental Teachings). -/
   | oppChooseDest (opponent : PlayerId) (chooseCount : Nat)
@@ -839,6 +842,7 @@ inductive OptionChoiceKind where
       (prompt : String := "choose one")
   | subtype (types : Array CardSubtype) (mustBeInList : Bool := false)
       (prompt : String := "choose a creature type") (writeToBuddyList : Bool := false)
+      (secretOnSource? : Option (ObjectId × PlayerId) := none)
   /-- Choose a card type from `options` (CR 205.2a / Winding Way). -/
   | cardType (options : Array CardType) (prompt : String := "choose a card type")
   | parity (prompt : String := "choose even (0) or odd (1)")
@@ -918,6 +922,8 @@ inductive OptionChoiceKind where
   choose a value for X and pay `mc.substituteX x` (or X mana of `c`), or decline. -/
   | payManaX (mc : ManaCost) (prompt : String := "choose X to pay, or decline")
       (anyManaColor? : Option Color := none)
+  /-- CR 701.59 (Incinerator of the Guilty): choose X (`0..maxMv`) to collect evidence X, or decline. -/
+  | collectEvidenceX (maxMv : Nat) (prompt : String := "choose X to collect evidence, or decline")
   /-- Choose an integer in `[lo, hi]` during resolution (e.g. Expel the Interlopers). -/
   | numberRange (lo hi : Nat) (prompt : String := "choose a number")
   /-- CR 707.13 (Garth One-Eye): choose a card name not yet chosen on `sourceId`. -/
@@ -948,6 +954,9 @@ inductive OptionChoiceKind where
   /-- CR 601.2b / 701.68 (Pyrrhic Strike, Burning Curiosity, Cinder Strike, Requiting Hex):
   announce whether to pay an optional blight additional cost. -/
   | optionalBlight (amount : Nat)
+  /-- CR 601.2b / 701.59 (Analyze the Pollen, Bite Down on Crime, Deadly Cover-Up, etc.):
+  announce whether to pay an optional collect evidence N additional cost. -/
+  | optionalCollectEvidence (amount : Nat)
   /-- CR 601.2b / 701.4 (Celestial Reunion): announce whether to choose a creature type and
   behold `count` creatures of that type as an additional cost. -/
   | optionalChooseTypeBehold (count : Nat)
@@ -1037,6 +1046,7 @@ structure ResolutionCastSpec where
   eligible : Array ObjectId
   withoutPaying : Bool := true
   exileInstantSorceryInstead : Bool := false
+  bottomOfLibraryOnGraveyard : Bool := false
   maxManaValue? : Option Int := none
   grantHasteWhileControlled : Bool := false
   grantCreatureHasteAndEndStepSacrifice : Bool := false

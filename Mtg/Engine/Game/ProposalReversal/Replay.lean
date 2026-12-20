@@ -552,7 +552,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
   | .revealed p cardIds =>
     let mappedIds := cardIds.map ro
     let validIds :=
-      if fromAction then mappedIds.filter (fun cid => (gCur.findObject? cid).isSome)
+      if fromAction || cause == .gameRule .faceDownReveal ||
+          cause == .gameRule .playerLeftGame || cause == .gameRule .gameEnded then
+        mappedIds.filter (fun cid => (gCur.findObject? cid).isSome)
       else mappedIds.filter (replayInLibraryObjs gCur.objects ·)
     if validIds.isEmpty then st
     else
@@ -635,7 +637,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .phasedOut eo i => .phasedOut (remapProposalEventObj ro eo) i
       | .phasedIn eo i => .phasedIn (remapProposalEventObj ro eo) i
       | .transformed eo b => .transformed (remapProposalEventObj ro eo) b
-      | .turnedFaceUp eo => .turnedFaceUp (remapProposalEventObj ro eo)
+      | .turnedFaceUp eo x => .turnedFaceUp (remapProposalEventObj ro eo) x
       | .turnedFaceDown eo => .turnedFaceDown (remapProposalEventObj ro eo)
       | .doorChanged eo rd u fu a => .doorChanged (remapProposalEventObj ro eo) rd u fu a
       | .counters (.object eo) k d a => .counters (.object (remapProposalEventObj ro eo)) k d a

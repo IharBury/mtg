@@ -453,7 +453,19 @@ private def chooseWard (g : Game) (p : PlayerId) (cost : CostSpec)
         if (g.findPlayer? p).any (·.life >= n) && !g.lifeLocked p && !g.lifeCantChange p then
           some .pay
         else some .decline
-      | _ => none
+      | _ =>
+        match c.collectEvidenceExpr? with
+        | some ceExpr =>
+          let minMv := (EvalExpr.evalValue g env ceExpr).toNat
+          if minMv == 0 then some (.choosePermanents #[])
+          else
+            let pick : CostPick :=
+              .custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
+                .yourGraveyard (.filter (.isKind .card)) true)
+            match g.firstPayableCostPickSlice? p none #[pick] with
+            | some ids => some (.choosePermanents ids)
+            | none => some .decline
+        | none => none
   match cost.items.toList with
   | [.or choices] =>
     let discardAct? := choices.findSome? fun ch =>
@@ -628,22 +640,23 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
     g.selectPlayPermission? p o { face? := some face, asAdventure, asOmen, timingMode := .preferLegal }
   let candidates := g.handObjects p ++ g.exiledPlayable p
   let playable := candidates.filter (fun o =>
-    let rawFace := g.baseCard o
-    let mv := g.objectManaValue o
+    let evalO := Game.unmaskExiledForPlay o
+    let rawFace := g.playBaseCard o
+    let mv := g.faceManaValue o (some rawFace)
     let perm? := selectBestPerm o rawFace
     g.canCastFrontFace p o &&
       (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p mv) &&
-      g.canPaySpellCostFromSources p o
-        (g.playManaCost { o with controller := some p } rawFace
+      g.canPaySpellCostFromSources p evalO
+        (g.playManaCost { evalO with controller := some p } rawFace
           (origPerm := perm?) (useImplicitPermissions := false)) &&
-      g.canPayAnnouncedAdditionalFromSources p o (origPerm := perm?)
+      g.canPayAnnouncedAdditionalFromSources p evalO (origPerm := perm?)
         (useImplicitPermissions := false))
   let morphOnlyPlayable := candidates.filter (fun o =>
     !playable.any (·.id == o.id) &&
       (g.canCastAndPayMorphFaceDown p o || g.canCastAndPayImpending p o))
   let adventurePlayable := candidates.filter (fun o =>
     g.canCastAdventure p o &&
-      match (g.baseCard o).adventure with
+      match (g.playBaseCard o).adventure with
       | some adv =>
         let face := adv.toCardDef
         let advObj :=
@@ -665,7 +678,7 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
       | none => false)
   let omenPlayable := candidates.filter (fun o =>
     g.canCastOmen p o &&
-      match (g.baseCard o).omenFace with
+      match (g.playBaseCard o).omenFace with
       | some om =>
         let face := om.toCardDef
         let omenObj :=
@@ -688,11 +701,11 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
   let oppHasCreature := !(g.creaturesControlledBy (g.opponent p)).isEmpty
   let ownCreature := (g.creaturesControlledBy p).back?
   let spellKind (o : GameObject) (k : SpellCastKind) : Bool :=
-    (g.baseCard o).hasCastKind k
+    (g.playBaseCard o).hasCastKind k
   let adventureKind (o : GameObject) (k : SpellCastKind) : Bool :=
-    (g.baseCard o).adventure.any (fun a => a.hasCastKind k)
+    (g.playBaseCard o).adventure.any (fun a => a.hasCastKind k)
   let modeKind (o : GameObject) (k : SpellCastKind) : Bool :=
-    (g.baseCard o).hasModeCastKind k
+    (g.playBaseCard o).hasModeCastKind k
   let hasLegalSpec (ts : TargetSpec) : Bool :=
     !(g.legalTargetsForSpec p ts).isEmpty
   let adventureRemoval :=
@@ -708,7 +721,7 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
   let fight := playable.find? (fun o => spellKind o .fight)
   let draw := playable.find? (fun o =>
     (spellKind o .draw || modeKind o .draw) &&
-      match (g.baseCard o).spellEffect with
+      match (g.playBaseCard o).spellEffect with
       | some e =>
         match e.body with
         | .seq #[.player (.drawCards .you (.const cards)), .life (.lose .you (.const life))] =>
@@ -724,31 +737,32 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
     (hasLegalSpec .artifactOrLand && spellKind o .destroyArtifactOrLand))
   let massPump := playable.find? (fun o =>
     spellKind o .massPump || modeKind o .massPump)
-  let creature := (playable.filter g.isCreature ++ morphOnlyPlayable)[0]?
+  let creature := (playable.filter (fun o => g.isCreature (Game.unmaskExiledForPlay o)) ++ morphOnlyPlayable)[0]?
   let artifact := playable.find? (fun o =>
-    g.isArtifact o &&
-      (!(g.baseCard o).allActivatedAbilities.isEmpty || g.isEquipment o))
+    let eo := Game.unmaskExiledForPlay o
+    g.isArtifact eo &&
+      (!(g.playBaseCard o).allActivatedAbilities.isEmpty || g.isEquipment eo))
   let pump :=
     if ownCreature.isSome then
       playable.find? (fun o =>
         spellKind o .pump ||
-          (g.baseCard o).modes.any (fun e =>
+          (g.playBaseCard o).modes.any (fun e =>
             e.castKind == .pump && !(g.legalTargetsForSpec p e.effectiveTargetSpec).isEmpty))
     else none
   let aura :=
     if ownCreature.isSome then
-      playable.find? (fun o => g.isAura o)
+      playable.find? (fun o => g.isAura (Game.unmaskExiledForPlay o))
     else none
   let extraLandAdventure :=
     adventurePlayable.find? (fun o => adventureKind o .extraLand)
   let isSpellCounter (o : GameObject) : Bool :=
-    (g.baseCard o).spellEffect.any (fun e => e.targetSpec.targetsStackSpell) ||
-      (g.baseCard o).modes.any (fun e => e.targetSpec.targetsStackSpell)
+    (g.playBaseCard o).spellEffect.any (fun e => e.targetSpec.targetsStackSpell) ||
+      (g.playBaseCard o).modes.any (fun e => e.targetSpec.targetsStackSpell)
   let hasOppSpellTarget (o : GameObject) : Bool :=
-    if !(g.baseCard o).modes.isEmpty then
-      (g.baseCard o).modes.any (g.effectHasOppSpellTarget p)
+    if !(g.playBaseCard o).modes.isEmpty then
+      (g.playBaseCard o).modes.any (g.effectHasOppSpellTarget p)
     else
-      (g.baseCard o).spellEffect.any (g.effectHasOppSpellTarget p)
+      (g.playBaseCard o).spellEffect.any (g.effectHasOppSpellTarget p)
   let counter :=
     playable.find? (fun o =>
       (spellKind o .counter || modeKind o .counter) &&

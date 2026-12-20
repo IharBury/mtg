@@ -38,6 +38,7 @@ import Mtg.Engine.Tests.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Tests.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Tests.OutlawsOfThunderJunctionTheBigScore
 import Mtg.Engine.Tests.Fallout
+import Mtg.Engine.Tests.MurdersAtKarlovManor
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal
@@ -57,6 +58,7 @@ import Mtg.Engine.Tests.ActivatedThisTurn
 import Mtg.Engine.Tests.Learn
 import Mtg.Engine.Tests.CounterLimit
 import Mtg.Engine.Tests.Party
+import Mtg.Engine.Tests.FaceDownReveal
 
 /-!
 # Engine Test Fixtures

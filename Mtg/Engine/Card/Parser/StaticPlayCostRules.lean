@@ -306,6 +306,18 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
     if let some amtStr := dropSuffixCI? rest " less" then
       if let some k := firstGenericBraceNat? amtStr then
         return some (some #[.costModifier none (.plotFromHand .you) (.reduceGeneric (.const (Int.ofNat k)))])
+  for pfx in #["this permanent's disguise cost is reduced by ", "this creature's disguise cost is reduced by ", "this cost is reduced by "] do
+    if let some rest := sl.dropPrefixLow? pfx then
+      if let some (amtStr, eachStr) := splitFirstCI? rest " for each " then
+        if let some k := firstGenericBraceNat? amtStr then
+          if let some v := parseValueExpr ("for each " ++ eachStr) then
+            let scaled := if k == 1 then v else .binary .mul (.const (Int.ofNat k)) v
+            return some (some #[.costModifier none .thisDisguise (.reduceGeneric scaled)])
+      if let some valStr := dropPrefixCI? rest "{x}, where x is " then
+        if let some v := parseValueExpr valStr then
+          return some (some #[.costModifier none .thisDisguise (.reduceGeneric v)])
+      if let some k := firstGenericBraceNat? rest then
+        return some (some #[.costModifier none .thisDisguise (.reduceGeneric (.const (Int.ofNat k)))])
   if selfLow.contains "from anywhere other than your hand cost" then
     let some k := firstGenericBraceNat? cleaned | return some none
     return some (some #[StaticAbility.costReductionNotFromHand k])
@@ -835,8 +847,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if selfLow == "once each turn, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then
     return some #[.costModifier none (.spells .you .anyObject none none #[.battlefield] (some .exile) false true) .alternativeFree]
 
-  -- Found Footage: `"You may look at face-down creatures your opponents control any time."`
-  if selfLow == "you may look at face-down creatures your opponents control any time" then
+  -- Found Footage / Lumbering Laundry: `"You may look at face-down creatures your opponents control / you don't control any time."`
+  if selfLow == "you may look at face-down creatures your opponents control any time" ||
+      selfLow == "you may look at face-down creatures you don't control any time" then
     return some #[.ruleModifying none (.play (.lookAtOpponentsFaceDown .you))]
 
   -- Darksteel Monolith: `"Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."`
@@ -855,6 +868,14 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
           | other => other
         return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false (some sp) true))]
+  if let some spTail := sl.dropPrefixLow? "you may spend mana as though it were mana of any color to cast " then
+    if let some stem := dropSuffixCI? spTail " spells" then
+      if let some np := parseNounPhrase (stem ++ " spells") then
+        let sp : ObjectPred := match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+        return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false (some sp) false))]
   if let some rest := sl.dropPrefixLow? "you may spend " then
     if let some (colPart, tail) := splitFirstCI? rest " mana as though it were mana of any color" then
       if let some col := parseColorWord? colPart then

@@ -716,7 +716,7 @@ theorem canCastFrontFace_false_of_global_cast_lock (g : Game) (p : PlayerId) (o 
   · simp [h]
   · simp [h]
   · simp [h]
-  · cases (g.baseCard o).isSplitCard <;> simp [h]
+  · cases (g.playBaseCard o).isSplitCard <;> simp [h]
 
 /-- CR 702.8a / 601.3 / 702.37a / 702.61a: Global casting prohibitions that stop instants also
 reject face-down Morph casting in `Game.canCastMorphFaceDown` regardless of flash. -/
@@ -755,7 +755,7 @@ theorem canCastAdventure_false_of_global_cast_lock (g : Game) (p : PlayerId) (o 
       g.cantCastFromZoneByRule p o.zone.kind = true) :
     g.canCastAdventure p o = false := by
   unfold canCastAdventure
-  cases (g.baseCard o).adventure with
+  cases (g.playBaseCard o).adventure with
   | none => rfl
   | some adv =>
     dsimp only

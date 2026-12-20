@@ -57,7 +57,10 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (discardOrExileHandSource := discOrExileHandSrc)
           (exileGraveyardSource := exileGySrc)
           (untapSource := ab.cost.untap)
-  handOk && gyOk && bfOk && zemoOk && crewOrPicksOk
+  let secretOk :=
+    !ab.cost.items.contains .revealSecretChoice ||
+      (o.status.secretChooser == some p && o.status.chosenCreatureType.isSome)
+  handOk && gyOk && bfOk && zemoOk && crewOrPicksOk && secretOk
 
 /-- CR 118.3: A card in hand cannot be discarded twice, both discarded and exiled from hand,
 or both discarded and returned/put on a library to pay a single activation cost (for example,
@@ -229,6 +232,9 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
           g.objectManaValue eq ≥ minT
       if validEqs.isEmpty then
         throw s!"{g.name o}'s ability requires an attached Equipment with mana value at least {minT} (CR 601.2b / 601.2d)"
+  if ab.cost.items.contains .revealSecretChoice then
+    if o.status.secretChooser != some p || o.status.chosenCreatureType.isNone then
+      throw s!"{g.playerName p} did not secretly choose a creature type for {g.name o}"
   if !g.abilityCanChooseTarget p ab (sourceId := some o.id) then
     throw s!"{g.name o}'s ability requires a target"
 
@@ -282,9 +288,33 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
       else if !strippedAll then morphOrDisguiseMana?
       else none
     match turnUpCost? with
-    | some cost =>
+    | some rawCost =>
+      let cost :=
+        if !isManifestTurnUp && unmasked.disguise.isSome then
+          let env : EvalEnv := { controller := p, sourceId := some o.id }
+          unmasked.staticAbilities.foldl (fun c ab =>
+            match ab with
+            | .costModifier cond? .thisDisguise (.reduceGeneric amt) =>
+              if cond?.all (EvalExpr.evalCondition g env) then
+                c.reduceGeneric (EvalExpr.evalValue g env amt).toNat
+              else c
+            | _ => c) rawCost
+        else rawCost
       let g := (g.pushProposalScope p .turnFaceUp).change (.consecutivePasses 0)
-      if cost.includesManaPayment then
+      if cost.containsX then
+        let prop : ProposedSpell := {
+          caster := p
+          cost
+          spellId := o.id
+          sourceId := some o.id
+          original := o
+          originalSnapshot := g.snapshot o
+          kind := .turnFaceUp
+          isMegamorphTurnUp
+        }
+        let g := g.changes #[.pending (.chooseX p), .proposedSpell (some prop)]
+        return g.logMsg s!"{g.playerName p} chooses X for turning {g.name o} face up (CR 702.168 / 601.2b)"
+      else if cost.includesManaPayment then
         let prop : ProposedSpell := {
           caster := p
           cost

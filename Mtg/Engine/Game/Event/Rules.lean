@@ -26,7 +26,7 @@ inductive PermanentEvent where
   | phasedOut (object : EventObject) (indirectly : Bool := false)            -- 702.26b / 702.26g
   | phasedIn (object : EventObject) (indirectly : Bool := false)             -- 702.26c / 702.26g
   | transformed (object : EventObject) (nowBackFace : Bool)                  -- 701.27a / 712.15
-  | turnedFaceUp (object : EventObject)                                      -- 116.2b / 708.8
+  | turnedFaceUp (object : EventObject) (chosenX : Nat := 0)                 -- 116.2b / 708.8
   | turnedFaceDown (object : EventObject)                                    -- 708.2
   | doorChanged (object : EventObject) (rightDoor : Bool) (unlocked : Bool)
       (fullyUnlocked : Bool := false) (actor : Option PlayerId := none)      -- 116.2m / 709.5e–i
@@ -232,6 +232,8 @@ inductive PlayerEvent where
   | expended (player : PlayerId) (prevSpent newSpent : Nat)
   /-- `player` foraged (exiled three cards from their graveyard or sacrificed a Food; CR 701.61). -/
   | foraged (player : PlayerId)
+  /-- `player` collected evidence (exiled cards with total mana value N or greater from graveyard; CR 701.59). -/
+  | collectedEvidence (player : PlayerId)
   /-- `player` gave a promised gift to `recipient` (CR 702.174c). -/
   | gaveGift (player : PlayerId) (recipient : PlayerId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/

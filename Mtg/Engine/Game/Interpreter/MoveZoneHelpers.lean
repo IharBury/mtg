@@ -66,6 +66,12 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => g
         | none => g
       let g :=
+        if !mods.enterKeywordsUntilEot.isEmpty then
+          g.createEffect (.layered (.objects #[enteredId])
+            (.abilities { keywords := mods.enterKeywordsUntilEot } .none) .untilEndOfTurn)
+            (cause := some cause)
+        else g
+      let g :=
         if mods.exileIfWouldLeaveBattlefield then
           let rspec : ReplacementSpec := {
             id := { kind := .exileIfLeavesBattlefield, object := some enteredId }
@@ -202,9 +208,16 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | some gp =>
         if gp.castNow then g else grantPlayPermToMoved g env fromId gp cause
       | none => g
+    let isFaceDown := movedAll.any (·.status.faceDown)
     let impulseNextTurn := mods.grantPlayPerm?.any fun gp =>
       !gp.castNow && match gp.duration with | .untilEndOfNextTurnOf _ => true | _ => false
-    if impulseNextTurn then
+    -- CR 406.3: Never publish the hidden card name in the public game log for face-down exiles.
+    if isFaceDown then
+      if impulseNextTurn then
+        g.logMsg s!"{g.playerName ctx.controller} exiles a card face down and may play it until the end of their next turn"
+      else
+        g.logMsg "A card is exiled face down"
+    else if impulseNextTurn then
       g.logMsg s!"{g.playerName ctx.controller} exiles {cardName} and may play it until the end of their next turn"
     else
       g.logMsg s!"{cardName} is exiled"
@@ -259,6 +272,7 @@ def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
 
 def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
   !mods.enterCounters.isEmpty || !mods.enterCountersIf.isEmpty || !mods.enterKeywords.isEmpty ||
+    !mods.enterKeywordsUntilEot.isEmpty ||
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
@@ -890,20 +904,22 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
     let canMorphObj (o : GameObject) : Bool :=
-      ({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
+      let evalO := Game.unmaskExiledForPlay o
+      ({ g.playBaseCard o with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
     let isEligibleCard (o : GameObject) : Bool :=
+      let evalO := Game.unmaskExiledForPlay o
       let castableOrCopy :=
         isCastableObject o ||
           (o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
       let landOrSpellOk :=
-        if g.isLand o then
+        if g.isLand evalO then
           (permSpec.landsAllowed && !o.isCopy && !o.printed.isToken) || canMorphObj o
         else
           castableOrCopy
       landOrSpellOk &&
-        permSpec.filter?.all (evalCastFilter g env o) &&
-        maxMv?.all (fun m => g.objectManaValue o ≤ m)
+        permSpec.filter?.all (evalCastFilter g env evalO) &&
+        maxMv?.all (fun m => g.faceManaValue o none ≤ m)
     let eligibleObjs := cards.filter isEligibleCard
     let eligible := eligibleObjs.map (·.id)
     let castsAllowed : Nat :=
@@ -919,9 +935,9 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if ineligibleCopyIds.isEmpty then g else g.ceaseExiledCopies ineligibleCopyIds
         else g
       let allExile := eligibleObjs.all (·.zone == .exile)
-      let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (g.isLand ·)
+      let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (fun o => g.isLand (Game.unmaskExiledForPlay o))
       let hasPayMods :=
-        permSpec.payLifeInsteadOfMana || permSpec.anyManaColor ||
+        permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
           permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
       let canUseLegacyExileUpTo :=
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
@@ -971,6 +987,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             eligible
             withoutPaying := permSpec.freeCast && permSpec.altCost?.isNone
             exileInstantSorceryInstead := permSpec.exileOnResolveInstead
+            bottomOfLibraryOnGraveyard := permSpec.bottomOfLibraryOnGraveyard
             maxManaValue? := maxMv?.map Int.ofNat
             acceptSingle := eligible.size == 1 && (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
             defaultTryCast
@@ -979,7 +996,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             cleanup
             landsAllowed := permSpec.landsAllowed
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
-            anyMana := permSpec.anyManaColor
+            anyMana := permSpec.anyManaColor || permSpec.anyManaType
             extraGenericCost := permSpec.extraGenericCost
             altCostSpec? := permSpec.altCost?
             grantCreatureHasteAndEndStepSacrifice := permSpec.grantCreatureHasteAndEndStepSacrifice
@@ -1006,15 +1023,16 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let (g, cs) := acc
       match g.findObject? id with
       | some card =>
+        let evalCard := Game.unmaskExiledForPlay card
         let canMorph :=
-          ({ g.baseCard card with keywords := g.currentKeywords card }).morphCost?.isSome &&
+          ({ g.playBaseCard card with keywords := g.currentKeywords evalCard }).morphCost?.isSome &&
             !forcedPerm && !g.spellNameForbidden ""
         if card.zone != .exile || card.printed.isToken || !isCastableObject card ||
-            (g.isLand card && !canMorph) ||
-            !gp.filter?.all (evalCastFilter g env card) ||
-            !maxMv?.all (fun m => g.objectManaValue card ≤ m) then (g, cs)
+            (g.isLand evalCard && !canMorph) ||
+            !gp.filter?.all (evalCastFilter g env evalCard) ||
+            !maxMv?.all (fun m => g.faceManaValue card none ≤ m) then (g, cs)
         else
-          let base := g.copiableValues card
+          let base := g.playBaseCard card
           let copyId : ObjectId := ⟨g.nextObjectId⟩
           let copyObj : GameObject := {
             id := copyId
@@ -1033,7 +1051,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             whileExiled := true
             withoutManaCost := gp.freeCast
             payLifeEqualManaValue := gp.payLifeInsteadOfMana
-            anyMana := gp.anyManaColor
+            anyMana := gp.anyManaColor || gp.anyManaType
             requireSubtype := reqSub?
             requireCondition? := reqCond?
             ignoreTiming := true
@@ -1052,6 +1070,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           eligible := #[copyId]
           withoutPaying := gp.freeCast
           exileInstantSorceryInstead := gp.exileOnResolveInstead
+          bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
           payLifeInsteadOfMana := gp.payLifeInsteadOfMana
           anyMana := gp.anyManaColor
           extraGenericCost := gp.extraGenericCost
@@ -1076,6 +1095,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (.castDuringResolution { baseSpec with
         withoutPaying := gp.freeCast
         exileInstantSorceryInstead := gp.exileOnResolveInstead
+        bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
         anyMana := gp.anyManaColor
         extraGenericCost := gp.extraGenericCost

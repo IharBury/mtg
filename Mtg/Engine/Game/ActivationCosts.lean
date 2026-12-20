@@ -178,6 +178,10 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
                   if (g.findObject? targetLinkId).isSome then
                     g := g.change (.object targetLinkId (.pushLeaveTriggerExile exObj.id))
                     g := g.change (.object exObj.id (.exiledBy (some targetLinkId)))
+                if let some sid := sourceId then
+                  if forObj != some sid && (g.findObject? sid).isSome then
+                    g := g.change (.object sid (.pushLeaveTriggerExile exObj.id))
+                    g := g.change (.object exObj.id (.exiledBy (some sid)))
                 g := g.logMsg msg
             | .custom (.returnToHand ..) =>
               let oName := g.name o
@@ -257,7 +261,13 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
               if !rem.isEmpty then
                 g := g.chainWork
                   (.payCostPickItems p abilityId sourceId pick rem remKinds)
+              else if pick.collectEvidenceMinMv?.isSome then
+                g := g.record (GameEvent.collectedEvidence g.turnNumber p
+                  (cause := some (.costPayment .exile p forObj)))
               return (g, true)
+        if pick.collectEvidenceMinMv?.isSome then
+          g := g.record (GameEvent.collectedEvidence g.turnNumber p
+            (cause := some (.costPayment .exile p forObj)))
         return (g, true)
       if g.currentBatch.isSome || ids.size ≤ 1 then run g
       else

@@ -486,7 +486,9 @@ private structure GrantPlayPeelState where
   let mut ctxWork := ctx
   let mut objRaw := ""
   let slMay := LowerSlice.of s
-  if let some r := slMay.dropPrefixLow? "you may play " then
+  if let some r := slMay.dropPrefixLow? "you may look at and play " then
+    st := { st with spec := { st.spec with landsAllowed := true, mayLookAt := true } }; objRaw := r
+  else if let some r := slMay.dropPrefixLow? "you may play " then
     st := { st with spec := { st.spec with landsAllowed := true } }; objRaw := r
   else if let some r := slMay.dropPrefixLow? "you may cast " then
     objRaw := r
@@ -561,10 +563,11 @@ private structure GrantPlayPeelState where
       (dropSuffixCI? predPart " spell").orElse fun _ =>
       (dropSuffixCI? predPart " cards").orElse fun _ =>
       dropSuffixCI? predPart " card") |>.getD predPart
-    if lower pCore == "permanent" then
+    let pCoreNorm := pCore.replace " and/or " " or " |>.replace " AND/OR " " or "
+    if lower pCoreNorm == "permanent" then
       st := { st with spec := { st.spec with filter? := some (.isKind .permanentCard) } }
-    else if !pCore.isEmpty && lower pCore != "spells" && lower pCore != "spell" then
-      if let some np := parseNounPhrase pCore then
+    else if !pCoreNorm.isEmpty && lower pCoreNorm != "spells" && lower pCoreNorm != "spell" then
+      if let some np := parseNounPhrase pCoreNorm then
         st := { st with spec := { st.spec with filter? := some np.filter.pred } }
     fromAmongStep? := lower fromAmong == "them"
     objRaw := fromAmong

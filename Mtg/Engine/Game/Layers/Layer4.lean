@@ -845,7 +845,7 @@ def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
               let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
               if e.turn == targetTurn then
                 match e.change with
-                | .rules (.permanent (.turnedFaceUp eo)) =>
+                | .rules (.permanent (.turnedFaceUp eo _)) =>
                   if (anyPlayer || matchesCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) && evalEventObjPred eo pred then
                     return true
                 | _ => pure ()
@@ -1799,7 +1799,7 @@ def types (g : Game) (o : GameObject) : Array CardType :=
   else if !o.isOnBattlefield then
     let bc := g.baseCard o
     let hasTypeCda :=
-      !isFaceDownMasked o &&
+      !isFaceDownMasked o && !isFaceDownExiled o &&
         bc.staticAbilities.any fun
           | .characteristicDefining (.setTypes tm) => !tm.types.isEmpty || !tm.removeTypes.isEmpty
           | .continuous (some (.not (.exists (.inZones z (.sameAs .this))))) sc mod =>
@@ -2109,7 +2109,7 @@ def attachedFortificationCount (g : Game) (o : GameObject) : Nat :=
 
 def baseColorsL5 (g : Game) (o : GameObject) : ColorSet :=
   if o.isLkiSnapshot then o.printed.colors
-  else if isFaceDownMasked o then ColorSet.empty
+  else if isFaceDownMasked o || isFaceDownExiled o then ColorSet.empty
   else
     let bc := g.baseCard o
     let hasColorCda := bc.staticAbilities.any fun

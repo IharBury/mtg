@@ -22,7 +22,7 @@ def recordLandPlayed (g : Game) (p : PlayerId) : Game :=
 /-- Back-face land `CardDef` (with front face linked as `otherFace`) when `o` is a
 modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.3 / 712.9). -/
 private def modalLandBackFaceOf? (g : Game) (o : GameObject) : Option CardDef :=
-  let bc := g.baseCard o
+  let bc := g.playBaseCard o
   if !bc.isModalDfc then none
   else
     match bc.otherFace with
@@ -98,7 +98,11 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
             (cause := some (.specialAction .playLand p))
         else g
       | none => g
-    let g := g.logMsg s!"{g.playerName p} plays {if asBackFace then landObj.printed.name else g.name card}"
+    let cardName :=
+      if asBackFace then landObj.printed.name
+      else if isFaceDownExiled card then (g.unmaskedCopiableValues card).name
+      else g.name card
+    let g := g.logMsg s!"{g.playerName p} plays {cardName}"
     let g :=
       if ownerDrawPerm && g.stillInGame p then
         let drawEff : Effect := { body := .player (.drawCards (.ownerOf .triggerSubject) (.const 1)) }
@@ -133,8 +137,9 @@ def playLandWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id : Objec
   let some card := g.findObject? id | throw "no such object"
   if !g.mayPlay p card then
     throw (g.playZoneError p card)
-  if !g.isLand card then
-    throw s!"{g.name card} is not a land"
+  let isLandCard := if isFaceDownExiled card then (g.unmaskedCopiableValues card).isLand else g.isLand card
+  if !isLandCard then
+    throw s!"{if isFaceDownExiled card then (g.unmaskedCopiableValues card).name else g.name card} is not a land"
   if !g.mayPlayLand p card then
     throw (g.playLandZoneError p card)
   let (g, stop, _) := g.withProtectedTaskPrefix fun g =>

@@ -96,19 +96,35 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
       let newTc := if didFlip then o.transformCount + 1 else o.transformCount
       g.setObjectAt i { o with printed, transformCount := newTc, status := { o.status with transformed := nowBackFace } } hi rfl rfl
     | none => g
-  | .turnedFaceUp object =>
+  | .turnedFaceUp object _ =>
     match h : findEventObjectIdx? g object.id with
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
-      g.setObjectAt i { o with status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } } hi rfl rfl
+      -- CR 731.2f: Turning a face-down merged permanent face up turns each face-down
+      -- component that represents it face up.
+      let mergedUnder' :=
+        if o.mergedUnder.any (·.faceDown) then
+          o.mergedUnder.map fun c => { c with faceDown := false }
+        else o.mergedUnder
+      g.setObjectAt i { o with
+        mergedUnder := mergedUnder'
+        status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } } hi rfl rfl
     | none => g
   | .turnedFaceDown object =>
     match h : findEventObjectIdx? g object.id with
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
-      g.setObjectAt i { o with status := { o.status with faceDown := true } } hi rfl rfl
+      -- CR 731.2f: Turning a merged permanent face down turns each face-up component
+      -- that represents it face down.
+      let mergedUnder' :=
+        if o.mergedUnder.any (!·.faceDown) then
+          o.mergedUnder.map fun c => { c with faceDown := true }
+        else o.mergedUnder
+      g.setObjectAt i { o with
+        mergedUnder := mergedUnder'
+        status := { o.status with faceDown := true } } hi rfl rfl
     | none => g
   | .notedManaType object mana =>
     match h : findEventObjectIdx? g object.id with

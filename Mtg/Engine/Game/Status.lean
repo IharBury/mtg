@@ -72,8 +72,10 @@ structure Status where
   transformed : Bool := false
   /-- Odd/even choice (Gollum). `none` until chosen; `some true` is odd. -/
   chosenOdd : Option Bool := none
-  /-- Creature type chosen as this permanent entered (Unexpected Party). -/
+  /-- Creature type chosen as this permanent entered (Unexpected Party) or secretly chosen (A Killer Among Us). -/
   chosenCreatureType : Option CardSubtype := none
+  /-- Player who secretly chose `chosenCreatureType` (A Killer Among Us, CR 701 / MKM). -/
+  secretChooser : Option PlayerId := none
   /-- Color chosen as this permanent entered (Room of Refuge). -/
   chosenColor : Option Color := none
   /-- Card name chosen as this permanent entered (Meddling Mage). -/

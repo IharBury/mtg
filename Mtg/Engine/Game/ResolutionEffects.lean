@@ -330,7 +330,9 @@ def putReflexiveTrigger (g : Game) (controller : PlayerId) (sourceId : Option Ob
     (lastKnownToughness : Option Int := none)
     (pattern : TriggerPattern := .thisEnters)
     (word : TriggerWord := .when)
-    (delayedStepEnv : Array (VarId × StepOutcome) := #[]) : Game :=
+    (delayedStepEnv : Array (VarId × StepOutcome) := #[])
+    (causeController : Option PlayerId := none)
+    (causePlayers : Array PlayerId := #[]) : Game :=
   if !g.stillInGame controller then g
   else
     let src := g.abilitySourceFor controller sourceId
@@ -343,6 +345,8 @@ def putReflexiveTrigger (g : Game) (controller : PlayerId) (sourceId : Option Ob
       pattern := pattern
       causeId := causeId
       causeIds := causeIds
+      causeController := causeController
+      causePlayers := causePlayers
       lastKnownPower := lastKnownPower
       lastKnownToughness := lastKnownToughness
       checked := true

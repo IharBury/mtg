@@ -79,7 +79,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "manifest" =>
       (parseZoneMoveLead? ctx norm sl lead).orElse fun _ =>
         parsePlayerStackTurnLead? ctx norm sl lead
-    | "destroy" | "exile" | "return"
+    | "cloak" | "destroy" | "exile" | "return"
     | "sacrifice" | "discard" | "mill" | "shuffle" =>
       parseZoneMoveLead? ctx norm sl lead
     | "put" =>
@@ -165,6 +165,13 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
   if let some rest := sl0.dropPrefixLow? "for each " then
     if let some (iterStr0, bodyStr) := splitFirstUnquotedCI? rest ", " then
       let iterLow0 := lower iterStr0
+      -- `Doppelgang`: `"For each of X target permanents, <bodyStr>"`
+      if iterLow0 == "of x target permanents" then
+        let (_, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield .anyObject, count := .exactX }
+        let (v, ctx2) := ctx1.allocLoopVar
+        let iterCtx : DiscourseCtx := { ctx2 with lastSubject? := some (.stepObjects v) }
+        if let some (body, b, ctx3) := parseSub iterCtx bodyStr then
+          return some (.forEach (.eachObject .allTargets) v body, b, { ctx3 with lastSubject? := some .allTargets })
       -- `Whirlwind Denial`: `"For each spell and ability your opponents control, counter it unless its controller pays {4}."`
       if iterLow0 == "spell and ability your opponents control" ||
           iterLow0 == "spell or ability your opponents control" then
@@ -299,7 +306,10 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         | none => (iterStr0, false)
       let iterStr := ((dropPrefixCI? iterNoSim "a ").orElse fun _ => dropPrefixCI? iterNoSim "an ") |>.getD iterNoSim
       if !isSim then
-        if let some pfFilter := (parsePlayerFilter? iterNoSim).orElse (fun _ => parsePlayerFilter? iterStr) then
+        let pfFilter? : Option PlayerFilter :=
+          if iterLow0 == "other player" then some .opponent
+          else (parsePlayerFilter? iterNoSim).orElse (fun _ => parsePlayerFilter? iterStr)
+        if let some pfFilter := pfFilter? then
           if pfFilter == .opponent || pfFilter == .any then
             let slotsBefore := ctx.slots.size
             let probeCtx := { ctx with lastPlayer? := some (.matching .anyPlayer .thatPlayer) }
@@ -532,6 +542,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if let some (act, b1, ctx1) := parseSub ctx actStr then
         if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
           let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
+          if let some valStr := dropPrefixCI? costNorm "mana equal to " then
+            if let some v := parseValueWithCtx ctx2 valStr then
+              return some (.unlessPays payer (CostSpec.ofItem (.payGenericValue v)) act, b1, ctx2)
           if let some cost := (parseCostSpec costNorm).orElse (fun _ => parseCostSpec ("pay " ++ costNorm)) then
             return some (.unlessPays payer cost act, b1, ctx2)
     if let some (payerStr, hasRest) := splitFirstUnquotedCI? unlessTail " has " then
@@ -632,7 +645,19 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
             ("that player " ++ (condStr0.drop "target opponent ".length).copy, { c1 with lastPlayer? := some (.target idx) })
           else (condStr0, ctx)
-        if let some cond := parseInstrCondition? condStr ctxPre.cardName (some ctxPre) then
+        let targetChosenTypeRes? : Option (Condition × DiscourseCtx) :=
+          if c0Low.startsWith "target " && c0Low.endsWith " is the chosen type" then
+            match dropSuffixCI? condStr0 " is the chosen type" >>= parseTargetSlot with
+            | some slot =>
+              let (idx, c1) := ctx.pushTargetSlot slot
+              some (.exists (.filter (.target idx) (.hasSubtype .chosenOnSource)), { c1 with lastSubject? := some (.target idx) })
+            | none => none
+          else none
+        let (condOpt?, ctxPre) : Option Condition × DiscourseCtx :=
+          match targetChosenTypeRes? with
+          | some (c, c1) => (some c, c1)
+          | none => (parseInstrCondition? condStr ctxPre.cardName (some ctxPre), ctxPre)
+        if let some cond := condOpt? then
           let condCtx :=
             match cond with
             | .cmp _ (.counterCount (some k) obj) _ =>
@@ -645,6 +670,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | .cmp .lt a b => { ctxPre with lastCmpDiff? := some (b, a) }
             | .playerPred (.stepPlayers v) .any => { ctxPre with lastPlayer? := some (.stepPlayers v) }
             | .exists (.filter .costPaidObjects _) => { ctxPre with lastSubject? := some .costPaidObjects }
+            | .exists (.filter .this _) => { ctxPre with lastSubject? := some .this }
             | .castPred (.castFrom _ .this _) =>
               let tl := lower thenStr
               let hasTargetSubj := match ctxPre.lastSubject? with | some (.target _) => true | _ => false
@@ -836,16 +862,17 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           if let some (i3, b3, ctx3) := parseSub ctx2 (addPlayerSubj tailC) then
             return some (flattenInstrSeq #[i1, i2, i3], b1 || b2 || b3, ctx3)
 
-  -- Compound `"create <token> and put <counters> on it"` (binding the created token var so `"it"` targets the token)
-  if let some (a, b) := sl0.splitFirstLow? " and put " then
-    if let some (i1, b1, ctx1) := parseAtom ctx a then
-      match i1 with
-      | .create (.tokens ..) =>
-        let (v1, ctxMid0) := ctx1.allocVar
-        let ctxMid := { ctxMid0 with lastSubject? := some (.stepObjects v1) }
-        if let some (i2, b2, ctx2) := parseSub ctxMid ("put " ++ b) then
-          return some (assembleBoundSteps #[(some v1, i1), (none, i2)], b1 || b2, ctx2)
-      | _ => pure ()
+  -- Compound `"create <token> and put <counters> on it"` / `"create <token> and suspect it"` (binding the created token var so `"it"` targets the token)
+  for (sep, verbPfx) in #[(" and put ", "put "), (" and suspect ", "suspect ")] do
+    if let some (a, b) := sl0.splitFirstLow? sep then
+      if let some (i1, b1, ctx1) := parseAtom ctx a then
+        match i1 with
+        | .create (.tokens ..) =>
+          let (v1, ctxMid0) := ctx1.allocVar
+          let ctxMid := { ctxMid0 with lastSubject? := some (.stepObjects v1) }
+          if let some (i2, b2, ctx2) := parseSub ctxMid (verbPfx ++ b) then
+            return some (assembleBoundSteps #[(some v1, i1), (none, i2)], b1 || b2, ctx2)
+        | _ => pure ()
 
   -- Compound `"remove <obj> from combat and untap them"` (binding the removed creatures var so `"them"` / `"those creatures"` lock onto removed IDs)
   if let some (a, b) := sl0.splitFirstLow? " and " then
