@@ -33,7 +33,7 @@ open Mtg.Engine.Tests
 private def ruling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
-#guard uniqueOracleRulingCount == 11151
+#guard uniqueOracleRulingCount == 11435
 #guard uniqueHobHocOracleRulingCount == 359
 #guard (List.range 359).all (fun i => (ruling (i + 1)).id == i + 1)
 #guard !(ruling 1).comment.contains "Whenever"
@@ -2657,7 +2657,7 @@ and `Mtg.Engine.Tests.StarTrek`.
 namespace Mtg.Engine.TrkRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11151
+#guard uniqueOracleRulingCount == 11435
 #guard uniqueTrkOracleRulingCount == 302
 #guard uniqueTrkOracleRulings.all (fun r => (trkRuling r.id).id == r.id)
 #guard uniqueTrkOracleRulings.all (fun r => r.sets.any (· == "trk"))
@@ -3636,7 +3636,7 @@ and `Mtg.Engine.Tests.StarTrekCommander`.
 namespace Mtg.Engine.TrcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11151
+#guard uniqueOracleRulingCount == 11435
 #guard uniqueTrcOracleRulingCount == 467
 #guard uniqueTrcOracleRulings.all (fun r => (trcRuling r.id).id == r.id)
 #guard uniqueTrcOracleRulings.all (fun r => r.sets.any (· == "trc"))
@@ -3968,7 +3968,7 @@ Runtime gameplay checks for MBA rulings live in `Mtg.Engine.MbaOracleTests2`,
 namespace Mtg.Engine.MbaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11151
+#guard uniqueOracleRulingCount == 11435
 #guard uniqueMbaOracleRulingCount == 45
 #guard uniqueMbaOracleRulings.all (fun r => (mbaRuling r.id).id == r.id)
 #guard uniqueMbaOracleRulings.all (fun r => r.sets.any (· == "mba"))

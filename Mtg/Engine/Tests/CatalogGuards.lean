@@ -53,6 +53,7 @@ import Mtg.Engine.Catalog.OutlawsOfThunderJunction
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
+import Mtg.Engine.Catalog.Fallout
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1556,5 +1557,56 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := transmutationFont; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := vaultbornTyrant; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := worldwalkerHelm; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### Magic: The Gathering—Fallout (`Fallout.lean`) -/
+
+#guard [
+  (aradeshTheFounder, "Aradesh, the Founder"),
+  (bloatflySwarm, "Bloatfly Swarm"),
+  (caesarLegionsEmperor, "Caesar, Legion's Emperor"),
+  (caitCageBrawler, "Cait, Cage Brawler"),
+  (camp, "C.A.M.P."),
+  (cassHandOfVengeance, "Cass, Hand of Vengeance"),
+  (desdemonaFreedomsEdge, "Desdemona, Freedom's Edge"),
+  (dogmeatEverLoyal, "Dogmeat, Ever Loyal"),
+  (drMadisonLi, "Dr. Madison Li"),
+  (expertLevelSafe, "Expert-Level Safe"),
+  (gemrazer, "Gemrazer"),
+  (haroldAndBobFirstNumens, "Harold and Bob, First Numens"),
+  (jamesWanderingDad, "James, Wandering Dad"),
+  (lilyBowenRagingGrandma, "Lily Bowen, Raging Grandma"),
+  (luckBobblehead, "Luck Bobblehead"),
+  (mariposaMilitaryBase, "Mariposa Military Base"),
+  (mrHousePresidentAndCeo, "Mr. House, President and CEO"),
+  (mutationalAdvantage, "Mutational Advantage"),
+  (mysteriousStranger, "Mysterious Stranger"),
+  (nuclearFallout, "Nuclear Fallout"),
+  (overseerOfVault76, "Overseer of Vault 76"),
+  (screechingScorchbeast, "Screeching Scorchbeast"),
+  (strongBack, "Strong Back"),
+  (strongTheBrutishThespian, "Strong, the Brutish Thespian"),
+  (survivorsMedKit, "Survivor's Med Kit"),
+  (theWiseMothman, "The Wise Mothman"),
+  (threeDogGalaxyNewsDj, "Three Dog, Galaxy News DJ"),
+  (vats, "V.A.T.S."),
+  (vault11VotersDilemma, "Vault 11: Voter's Dilemma"),
+  (vault21HouseGambit, "Vault 21: House Gambit"),
+  (wearTear, "Wear"),
+  (yesManPersonalSecuritron, "Yes Man, Personal Securitron")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := aradeshTheFounder; c.keywords.contains (.simple (.mechanic .enlist)) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := camp; c.keywords.any (fun | .fortify _ => true | _ => false) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := gemrazer; c.keywords.any (fun | .mutate _ => true | _ => false) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := jamesWanderingDad; c.hasAdventure && c.modellingError?.isNone) &&
+  (let c := wearTear; c.isSplitCard && c.keywords.contains (.simple (.mechanic .fuse)) && c.modellingError?.isNone) &&
+  (let c := theWiseMothman; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := mrHousePresidentAndCeo; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := strongTheBrutishThespian; c.triggeredAbilities.size == 1 && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := haroldAndBobFirstNumens; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := vats; c.keywords.contains (.simple .splitSecond) && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := bloatflySwarm; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := mutationalAdvantage; c.spellEffect.isSome && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -836,11 +836,12 @@ private inductive ForEachPlayerBatchKind where
       ctx.lastKnownPower.isSome || (g.resolvingAbility.bind g.lastKnownPowerOf?).isSome
     let eff := freezeReflexiveTargetEffect g (interpEnv g ctx) whenDone.effect
       (freezeEventAmount := hasEvtAmt)
-    let boundObj? :=
-      (g.currentStepEnv.find? (·.1 == ⟨0⟩)).bind (fun (_, o) => o.objects[0]?)
-    let causeId? := boundObj?.orElse (fun _ => ctx.triggerSubjectId)
+    let boundObjs :=
+      (g.currentStepEnv.find? (·.1 == ⟨0⟩)).map (·.2.objects) |>.getD #[]
+    let causeId? := boundObjs[0]?.orElse (fun _ => ctx.triggerSubjectId)
+    let causeIds := if boundObjs.isEmpty then ctx.triggerSubjectIds else boundObjs
     let g := g.putReflexiveTrigger ctx.controller ctx.sourceId eff
-      (causeIds := ctx.triggerSubjectIds) (causeId := causeId?)
+      (causeIds := causeIds) (causeId := causeId?)
       (lastKnownPower := ctx.lastKnownPower) (lastKnownToughness := ctx.lastKnownToughness)
       (pattern := whenDone.pattern) (word := whenDone.word)
       (delayedStepEnv := g.currentStepEnv)

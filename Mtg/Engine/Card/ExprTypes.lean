@@ -146,6 +146,10 @@ inductive PlayerMetric where
   | countersLostThisTurn (kind : CounterKind)
   /-- Number of permanent cards put into this player's graveyard from anywhere this turn (CR 700.11). -/
   | timesDescendedThisTurn
+  /-- Total number of counters of all kinds currently on this player (CR 122.1, e.g. Lumbering Megasloth). -/
+  | totalCounters
+  /-- Total number of cards put into this player's graveyard from anywhere this turn (e.g. Fraying Sanity). -/
+  | cardsPutIntoGraveyardThisTurn
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/
@@ -193,6 +197,10 @@ inductive StepMetric where
   | dieResult
   | oddCount
   | evenCount
+  /-- Number of dice rolled in the step whose result was exactly 6 (Luck Bobblehead). -/
+  | rolledSixCount
+  /-- Number of objects in `stepObjects` that share a mana value with at least one other object in `stepObjects` (Vault 21: House Gambit). -/
+  | matchingManaValueCount
   | distinctPlayersAffected
   | headsCount
   | powerDiff
@@ -359,6 +367,8 @@ inductive MechanicKeyword where
   | provoke
   /-- CR 702.99a: Cipher — if this spell is represented by a card, you may exile this card encoded on a creature you control; for as long as it's encoded on that creature, that creature has "Whenever this creature deals combat damage to a player, you may copy the encoded card and you may cast the copy without paying its mana cost." -/
   | cipher
+  /-- CR 702.154a: Enlist — as this creature attacks, you may tap a nonattacking creature you control without summoning sickness; when you do, add its power to this creature's until end of turn. -/
+  | enlist
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -409,13 +419,14 @@ def oracleName : MechanicKeyword → String
   | .jumpStart => "jump-start"
   | .provoke => "provoke"
   | .cipher => "cipher"
+  | .enlist => "enlist"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -464,10 +475,11 @@ def ofName? : String → Option MechanicKeyword
   | "jump-start" => some .jumpStart
   | "provoke" => some .provoke
   | "cipher" => some .cipher
+  | "enlist" => some .enlist
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous | .soulbond | .exploit | .provoke => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous | .soulbond | .exploit | .provoke | .enlist => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -516,6 +528,7 @@ def displayOffset : MechanicKeyword → Nat
   | .jumpStart => 42
   | .provoke => 43
   | .cipher => 44
+  | .enlist => 45
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1094,6 +1107,7 @@ inductive ParamKeywordTag where
   | cleave
   | recover
   | fortify
+  | mutate
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1177,6 +1191,7 @@ def oracleName : ParamKeywordTag → String
   | .cleave => "cleave"
   | .recover => "recover"
   | .fortify => "fortify"
+  | .mutate => "mutate"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1258,6 +1273,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "cleave" => some .cleave
   | "recover" => some .recover
   | "fortify" => some .fortify
+  | "mutate" => some .mutate
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

@@ -392,7 +392,17 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
     | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
       cond?.any Condition.mentionsTarget || amt.mentionsTarget
     | _ => false
-  if !hasTargetRed then 0
+  let spellPredMentionsTargets (pr : ObjectPred) : Bool :=
+    let fold : ExprFold Bool := {
+      shortCircuit := id
+      onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
+    }
+    fold.foldObjectPred false pr
+  let hasBfSpellTargetRed := g.battlefieldAndEmblems.any fun bObj =>
+    (g.staticAbilities bObj).any fun
+      | .costModifier _ (.spells _ sp ..) (.reduceGeneric _) => spellPredMentionsTargets sp
+      | _ => false
+  if !hasTargetRed && !hasBfSpellTargetRed then 0
   else
     let tgts : Array Target :=
       if face.isModal then
@@ -411,7 +421,7 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
           { controller := p
             sourceId := some o.id
             targetSlots := #[#[tgt]] }
-        let red := faceStatics.foldl (fun acc ab =>
+        let selfRed := faceStatics.foldl (fun acc ab =>
           match ab with
           | .costModifier cond? .thisSpell (.reduceGeneric amt) =>
             if (cond?.any Condition.mentionsTarget || amt.mentionsTarget) &&
@@ -419,7 +429,37 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
               acc + (EvalExpr.evalValue g spellEnv amt).toNat
             else acc
           | _ => acc) 0
-        max best red
+        let bfRed :=
+          if !hasBfSpellTargetRed then 0
+          else
+            let probeG : Game := { g with stack := g.stack.push { objectId := spellObj.id, controller := p, targets := #[tgt] } }
+            probeG.battlefieldAndEmblems.foldl (fun acc bObj =>
+              let bCtrl := (probeG.controllerOf bObj).getD bObj.owner
+              if !probeG.stillInGame bCtrl then acc
+              else
+                let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                (probeG.staticAbilities bObj).foldl (fun acc sab =>
+                  match sab with
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.reduceGeneric amt) =>
+                    let fromZOk :=
+                      match fromZone?, secondFromZone? with
+                      | none, none => true
+                      | some z1, none => o.zone.kind == z1
+                      | none, some z2 => o.zone.kind == z2
+                      | some z1, some z2 => o.zone.kind == z1 || o.zone.kind == z2
+                    if spellPredMentionsTargets spellPred &&
+                        activeZones.contains bObj.zone.kind &&
+                        EvalExpr.matchesPlayerFilter probeG bEnv casterFilter p &&
+                        (!duringYourTurnOnly || probeG.isOnActiveTeam bCtrl) &&
+                        notFrom?.all (fun zk => o.zone.kind != zk) &&
+                        fromZOk &&
+                        nth?.all (fun n => probeG.countMatchingSpellsCastThisTurn p bEnv spellPred + 1 == n) &&
+                        cond?.all (EvalExpr.evalCondition probeG bEnv) &&
+                        EvalExpr.evalObjectPred probeG bEnv (.live spellObj) spellPred then
+                      acc + (EvalExpr.evalValue probeG bEnv amt).toNat
+                    else acc
+                  | _ => acc) acc) 0
+        max best (selfRed + bfRed)
       | _ => best) 0
 
 /-- Maximum generic cost reduction a legal target of activated ability `ab` on `o`
@@ -1015,6 +1055,19 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g bestowObj altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+        let mutateOk :=
+          gyAllowsSecondAlt && g.canCastFrontFace p o &&
+            !(g.legalMutateTargetsOf p casterObj).isEmpty &&
+            (spellMutateCosts kwFace).any fun cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p casterObj altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g casterObj altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
         let optSacOk :=
           g.canCastFrontFace p o &&
             match optionalSacrificeAnyPred? rawFace with
@@ -1056,7 +1109,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                     canPayManaOrPhyrexian g o altFace cost
                       (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || mutateOk || optSacOk)
       if canCast then true
       else
         let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)

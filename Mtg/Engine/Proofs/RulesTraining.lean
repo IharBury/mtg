@@ -312,6 +312,7 @@ private def maskAddRuleSpecTr (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .counters .. => { m with hasCounters := true }
     | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
     | .doorChanged .. => { m with hasDoorChange := true }
+    | .mutated .. => { m with hasMutate := true }
     | _ => m
   | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
@@ -337,6 +338,7 @@ private def maskAddRuleSpecTr (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.expended ..) | .player (.foraged ..) | .player (.gaveGift ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
+  | .player (.dieRolled ..) => { m with hasDieRoll := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m

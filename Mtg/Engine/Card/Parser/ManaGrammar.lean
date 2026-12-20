@@ -69,7 +69,8 @@ private def parseSpellPredList? (raw : String) : Option ManaObjectPred :=
         else seg
       let segLow := lower seg
       let subParts :=
-        if segLow.contains " or " then seg.splitOn " or "
+        if segLow.contains " and/or " then seg.splitOn " and/or "
+        else if segLow.contains " or " then seg.splitOn " or "
         else if segLow.contains " and " then seg.splitOn " and "
         else [seg]
       acc ++ (subParts.map (fun x => x.trimAscii.copy) |>.filter (!·.isEmpty))) []

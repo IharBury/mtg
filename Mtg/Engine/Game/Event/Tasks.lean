@@ -224,6 +224,9 @@ structure MillFollowUp where
   mustOne : Bool := false
   allMatches : Bool := false
   maxPut : Option Nat := none
+  /-- CR 729.1 inherent radiation trigger follow-up: after milling completes, count nonland cards
+  milled, remove that many rad counters, and lose (or gain with Strong) that much life. -/
+  isRadTrigger : Bool := false
   deriving BEq
 
 /-- Atomic rules action, batch close, or loop/completion continuation stored
@@ -258,6 +261,9 @@ inductive WorkStep where
   | createReplacementToken (p : PlayerId) (spec : TokenSpec) (cause : EventCause)
   | mill (p : PlayerId) (n : Nat) (cause : Option EventCause)
       (followUp? : Option MillFollowUp := none)
+  /-- CR 729.1 post-mill radiation step: count nonland cards among `preIds` that were milled,
+  remove that many rad counters from `p`, and lose (or gain if `playerGainsLifeFromRadiation`) that much life. -/
+  | finishRadMill (p : PlayerId) (preIds : Array ObjectId) (cause : Option EventCause)
   | putCounters (targetId : ObjectId) (kind : CounterKind) (n : Nat)
       (byPlayer : Option PlayerId := none) (cause : Option EventCause := none)
       (log? : Option PutCounterLog := none) (entersWith : Bool := false)

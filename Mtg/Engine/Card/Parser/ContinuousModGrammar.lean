@@ -87,6 +87,9 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("can't be blocked", .applyRule (.combat (.cantBeBlocked .self))),
     ("can't be blocked this turn", .applyRule (.combat (.cantBeBlocked .self))),
     ("can't be blocked until end of turn", .applyRule (.combat (.cantBeBlocked .self))),
+    ("can't be blocked except by creatures with haste", .applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))),
+    ("can't be blocked this turn except by creatures with haste", .applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))),
+    ("can't be blocked by creatures without haste", .applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))),
     ("can't block", .applyRule (.combat (.cantBlock .self none))),
     ("can't attack", .applyRule (.combat (.cantAttack .self))),
     ("can't attack or block", .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)])),
@@ -137,6 +140,9 @@ private def rebindSharedTriggerTr : ExprTransform := {
   let ptRest0' := (dropPrefixCI? ptRest0 "an additional ").getD ptRest0
   let ptRest1 := (dropPrefixCI? ptRest0' "until end of turn ").getD ptRest0'
   let ptRest := (dropSuffixCI? ptRest1 " until end of turn").getD ptRest1
+  if lower ptRest == "twice -x/-x" then
+    let neg2x : ValueExpr := .binary .mul (.const (-2)) .chosenX
+    return some (.modifyPT neg2x neg2x, ctx)
   if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
     let (pv, tv) :=
       if ctx.isTrigger && !ctx.isSelfTrigger then

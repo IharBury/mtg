@@ -59,6 +59,8 @@ inductive PermanentEvent where
   | protectorChanged (battle : EventObject) (protector : Option PlayerId)    -- 310.9 / 310.12a (Battle)
   /-- CR 702.170a / 702.170e: `object` became plotted in exile. -/
   | becamePlotted (object : EventObject) (actor : Option PlayerId := none)
+  /-- CR 702.140d: `object` mutated (a mutating creature spell merged over or under it). -/
+  | mutated (object : EventObject) (controller : PlayerId)
 deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/
@@ -210,6 +212,8 @@ inductive PlayerEvent where
   | randomAction (player : PlayerId)
   /-- `player` flipped a coin with result `heads` (CR 705, e.g. Edgar, King of Figaro). -/
   | coinFlipped (player : PlayerId) (heads : Bool)
+  /-- `player` rolled a `sides`-sided die with result `result` (CR 706, e.g. Mr. House). -/
+  | dieRolled (player : PlayerId) (sides : Nat) (result : Nat)
   /-- `player` performed a bending action (CR 701.65–67 / 702.189). -/
   | bent (player : PlayerId) (kind : BendingKind)
   /-- `player` committed a crime (CR 700.13). -/

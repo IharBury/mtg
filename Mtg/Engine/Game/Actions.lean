@@ -137,6 +137,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           match c.kind with
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
           | .entersTappedDeclineRevealHand | .declineEntersAsCopy
+          | .declineMayEnterTappedGetCounters
           | .declineReplaceTokens | .devourDone _ | .unleashDecline _ | .amplifyDone _ => true
           | .entersRemovingAllCounters ids => ids.isEmpty
           | .entersExilingCardsForCounters ids => ids.isEmpty
@@ -152,6 +153,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           match c.kind with
           | .entersUntappedPayLife _ | .entersUntappedBehold _ _
           | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _
+          | .mayEnterTappedGetCounters
           | .mimeoplasmExileCopy _ _ | .unleashPlusOneCounter _ => true
           | .entersAsCopy => c.grantor.isSome
           | .artifactTokensBecome => choices.any (·.kind == .declineReplaceTokens)

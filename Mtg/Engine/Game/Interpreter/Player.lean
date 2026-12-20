@@ -379,6 +379,12 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
               return (g, if rem.isEmpty then #[] else #[.afterAddManaLoop rem out mp cause])
   return (g, #[])
 
+/-- Count how many cards among `ids` have the same mana value as at least one other
+card in `ids` (`Vault 21: House Gambit` Ch III, PIP ruling). -/
+def countMatchingManaValues (g : Game) (ids : Array ObjectId) : Nat :=
+  let mvs : Array Nat := ids.filterMap fun id => (g.findObject? id).map g.objectManaValue
+  mvs.foldl (fun acc mv => if (mvs.filter (· == mv)).size ≥ 2 then acc + 1 else acc) 0
+
 /-- Multi-player `.reveal` loop attributing each player's `GameEvent.revealed`
 event to that player and combining all revealed objects and players into a single
 `StepOutcome` (pausing cleanly for interactive `count?` choices). -/
@@ -480,7 +486,11 @@ def execRevealLoopStep (g : Game) (env : EvalEnv) (_ctx : InterpCtx)
                 logMsg
               return (g, none,
                 #[.onObjectsChoice (.revealObjects p cause rem whoExpr objsExpr count? objs players)])
-  return (g, some { objects := objs, players, succeeded := !objs.isEmpty }, #[])
+  return (g, some {
+    objects := objs, players,
+    matchingManaValueCount := countMatchingManaValues g objs,
+    succeeded := !objs.isEmpty
+  }, #[])
 
 /-- Put `chosen` from the revealed cards onto the battlefield, then the other
 revealed cards on the bottom of their owner's library in a random order. -/
@@ -2528,7 +2538,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       .afterRandom (.continueInterpreter roller)]
     let conts : Array InterpCont :=
       (if rem.isEmpty then #[] else #[.afterRollDieLoop rem effSides cause count]) ++
-      #[.afterRandomIndex (.rollDie roller effSides cause (count - 1) 0 0)]
+      #[.afterRandomIndex (.rollDie roller effSides cause (count - 1) 0 0 0)]
     (g1, conts)
 
 @[noinline] private def execPlayerDrawCardsFor (g : Game) (env : EvalEnv)
@@ -3728,10 +3738,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if !g.stillInGame p then (g, some { objects := #[], succeeded := false }, #[])
     else
       (g, none, #[.ext (.revealHandOrTopStep p pred cause none none)])
-  | .willOfTheCouncilExile pred =>
-    -- CR 701.38 / OTC rulings 10881, 10893, 10996, 11003 (Council's Judgment):
-    -- Starting with you, each player votes for a nonland permanent you don't control (matching `pred`).
-    -- Exile each permanent with the most votes or tied for most votes.
+  | .willOfTheCouncilExile pred secret upToOne destroyInstead =>
+    -- CR 701.38 / OTC rulings (Council's Judgment) and PIP Secret council (Vault 11: Voter's Dilemma):
+    -- Starting with you, each player votes for a matching permanent (or up to one when `upToOne`).
+    -- Exile (or destroy when `destroyInstead`) each permanent with the most votes or tied for most votes.
     let n := g.players.size
     let voters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
@@ -3741,7 +3751,35 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if voters.isEmpty || cands.isEmpty then
       (g, some { objects := #[], succeeded := false }, #[])
     else
-      (g, none, #[.willOfTheCouncilVote cands none voters #[] cause none])
+      (g, none, #[.willOfTheCouncilVote cands none voters #[] cause none secret upToOne destroyInstead false])
+  | .resolveRadiation =>
+    -- CR 729.1: Mill N cards where N is your current rad counter count; for each nonland
+    -- card milled this way, lose 1 rad counter and 1 life (or gain 1 life under Strong).
+    let p := ctx.controller
+    if !g.stillInGame p then (g, none, #[])
+    else
+      let radCount := ((g.findPlayer? p).map (·.counterCount .rad)).getD 0
+      if radCount == 0 then (g, none, #[])
+      else
+        let g1 := g.millWithFollowUp p radCount (cause := some (.gameRule .radiation))
+          (followUp? := some { isRadTrigger := true })
+        (g1, none, #[])
+  | .secretNumberMatch oppExpr lo hi =>
+    -- `Expert-Level Safe`: controller and opponent each secretly choose a number in `[lo, hi]`.
+    match (EvalExpr.evalPlayer g env oppExpr).find? g.stillInGame with
+    | none => (g, some { succeeded := false }, #[])
+    | some opp =>
+      (g, none, #[.ext (.secretNumberMatchStep opp lo hi none none cause)])
+  | .drawThenDiscardCompareMv oppExpr =>
+    -- `Cait, Cage Brawler`: you and defending player (or `oppExpr`) each draw a card, then discard a card;
+    -- succeeds iff you discarded a card with mana value ≥ the card that player discarded (PIP ruling).
+    let opp? := (EvalExpr.evalPlayer g env oppExpr).find? g.stillInGame
+    match opp? with
+    | none =>
+      let g1 := g.draw ctx.controller 1 (cause := some cause)
+      (g1, none, #[.ext (.drawThenDiscardCompareStep ctx.controller ctx.controller 1 none cause none)])
+    | some opp =>
+      (g, none, #[.ext (.drawThenDiscardCompareStep ctx.controller opp 0 none cause none)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

@@ -425,6 +425,26 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   sourceTransformCount? := dt.source.map (·.transformCount) }
             | _ => pure ()
       | .precombatMain =>
+        -- Inherent Radiation triggered ability (CR 729.1 / 805.4):
+        -- "At the beginning of your precombat main phase, if you have any rad counters,
+        -- mill that many cards. For each nonland card milled this way, you lose 1 life
+        -- and a rad counter."
+        if post.isSharedTurnFirstSeat then
+          for pl in post.players do
+            if post.stillInGame pl.id && post.isOnActiveTeam pl.id && pl.counterCount .rad > 0 then
+              let src : GameObject :=
+                { printed := { name := "Radiation", types := #[] }
+                  id := noSourceSentinelId, owner := pl.id,
+                  controller := some pl.id, zone := .command }
+              let pat : TriggerPattern := .stepBegins .precombatMain (.player .you)
+              let intIf : Condition := .cmp .ge (.playerMetric (.counterCount .rad) .you) (.const 1)
+              let ab : TriggeredAbility :=
+                TriggeredAbility.mkTrigger pat { body := .player .resolveRadiation } (interveningIf? := some intIf)
+              waiting := waiting.push
+                { controller := pl.id, source := src, ability := ab,
+                  pattern := pat,
+                  eventCause := some (.gameRule .radiation),
+                  checked := true }
         for dt in post.delayedTriggers do
           if post.stillInGame dt.controller then
             match dt.kind with

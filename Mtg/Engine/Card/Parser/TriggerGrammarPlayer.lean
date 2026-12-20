@@ -63,7 +63,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   let rLow := lower rest
   if isSelfObjectPhrase rLow then
     return some (.sameAs .this, isBatch)
-  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" then
+  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" || rLow == "fortified land" then
     return some (.sameAs .attachedHost, isBatch)
   if rLow == "fortified land" then
     return some (.all #[.hasType .land, .sameAs .attachedHost], isBatch)
@@ -362,14 +362,25 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       .perOccurrence, .unlimited, #[.stack, .hand])
   | "get one or more {e}" | "gets one or more {e}" =>
     some (.getPlayerCounters who .energy, .oncePerBatch, .unlimited, #[.battlefield])
+  | "get one or more {e} during your turn" | "gets one or more {e} during your turn" =>
+    some (.whenCond (.getPlayerCounters who .energy) .isYourTurn, .oncePerBatch, .unlimited, #[.battlefield])
   | "discard a card" | "discards a card" =>
     some (.discard who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
   | "discard one or more cards" | "discards one or more cards" =>
     some (.discard who .anyObject, .oncePerBatch, .unlimited, #[.battlefield])
+  | "discard one or more nonland cards for the first time each turn"
+  | "discards one or more nonland cards for the first time each turn" =>
+    some (.discard who (.not (.hasType .land)), .oncePerBatch, .nthEachTurn 1, #[.battlefield])
   | "mill a card" | "mills a card" =>
     some (.zoneChange .anyObject .library .graveyard (some .mill) (some who), .perOccurrence, .unlimited, #[.battlefield])
   | "mill one or more cards" | "mills one or more cards" =>
     some (.zoneChange .anyObject .library .graveyard (some .mill) (some who), .oncePerBatch, .unlimited, #[.battlefield])
+  | "mill a nonland card" | "mills a nonland card" =>
+    some (.zoneChange (.not (.hasType .land)) .library .graveyard (some .mill) (some who), .perOccurrence, .unlimited, #[.battlefield])
+  | "mill one or more nonland cards" | "mills one or more nonland cards" =>
+    some (.zoneChange (.not (.hasType .land)) .library .graveyard (some .mill) (some who), .oncePerBatch, .unlimited, #[.battlefield])
+  | "roll a die" | "rolls a die" =>
+    some (.rollDie who 1, .perOccurrence, .unlimited, #[.battlefield])
   | "discard one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
   | "discards one or more cards at random, selects one or more targets at random, chooses one or more modes at random, flips one or more coins, or rolls one or more dice" =>
     some (.playerAction who .randomAction, .perOccurrence, .unlimited, #[.battlefield])
@@ -672,6 +683,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if atkTgtLow == "an opponent or a planeswalker they control" then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker .opponent),
         .perPlayerInBatch, .unlimited, #[.battlefield])
+  if let some rollTail := (rSl.dropPrefixLow? "roll a ").orElse (fun _ => rSl.dropPrefixLow? "rolls a ") then
+    if let some nStr := dropSuffixCI? rollTail " or higher" then
+      if let some n := parseNatWord? nStr then
+        return some (.rollDie who n, .perOccurrence, .unlimited, #[.battlefield])
   if let some putRest := (rSl.dropPrefixLow? "put ").orElse (fun _ => rSl.dropPrefixLow? "puts ") then
     if let some (ctrPart, subjPart) := splitFirstCI? putRest " on " then
       let ctrLow := lower ctrPart

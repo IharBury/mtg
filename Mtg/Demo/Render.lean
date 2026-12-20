@@ -957,6 +957,13 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .prowlCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a prowl cost (CR 702.76a): {String.intercalate ", " opts}"
+  | .mutateCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a mutate cost (CR 702.140a): {String.intercalate ", " opts}"
+  | .mutateOverOrUnder spellId targetId =>
+    let sName := ((g.findObject? spellId).map g.name).getD "the mutating spell"
+    let tName := ((g.findObject? targetId).map g.name).getD "the target creature"
+    s!"put {sName} on top of (mode 0) or under (mode 1) {tName} (CR 702.140c)"
   | .plotCost cardId options =>
     let cName := ((g.findObject? cardId).map g.name).getD "the card"
     let opts := renderIndexed options fun (mc, life) =>
@@ -1026,14 +1033,15 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .miracleReveal cardId cost =>
     let nm := ((g.findObject? cardId).map g.name).getD "drawn card"
     s!"may reveal {nm} for miracle {cost.toNotation} (accept/mode 0, or decline/mode 1)"
-  | .removeCountersAmong options chosen _ maxCount? =>
+  | .removeCountersAmong options chosen _ maxCount? exactCount =>
     let opts := renderIndexed options fun (oid, k) =>
       let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
       s!"{k.oracleName} on {nm}"
     let countS := match maxCount? with
       | some m => s!"{chosen.size}/{m} chosen"
       | none => s!"{chosen.size} chosen"
-    s!"choose a counter to remove ({countS}): {String.intercalate ", " opts}, or decline to finish"
+    let tail := if exactCount then "" else ", or decline to finish"
+    s!"choose a counter to remove ({countS}): {String.intercalate ", " opts}{tail}"
   | .clashOpponent _ opponents _ =>
     let names := renderIndexed opponents g.playerName
     s!"choose an opponent to clash with (CR 701.30b): {String.intercalate ", " names}"
@@ -1313,6 +1321,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .dash => "dash (CR 702.109)"
       | .spectacle => "spectacle (CR 702.137)"
       | .freerunning => "freerunning (CR 702.173)"
+      | .mutate => "mutate (CR 702.140)"
       | .surge => "surge (CR 702.117)"
       | .prowl => "prowl (CR 702.76)"
       | .emerge => "emerge (CR 702.119)"

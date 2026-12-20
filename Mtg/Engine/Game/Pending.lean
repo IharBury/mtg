@@ -689,6 +689,13 @@ inductive ObjectChoiceAction where
       (cause : EventCause)
   /-- CR 702.99a Cipher: controller may choose a creature they control to encode resolving spell card `spellId` onto, or decline to put `spellId` into its owner's graveyard. -/
   | cipherEncode (spellId : ObjectId) (finishCause : EventCause)
+  /-- CR 702.154a Enlist: choose up to one nonattacking untapped creature without summoning sickness
+  (or with haste) to tap for `attackerId`'s enlist ability before committing declared attackers. -/
+  | enlistCreature (attackerId : ObjectId) (remainingAttackers : Array ObjectId)
+      (enlistedPairs : Array (ObjectId × ObjectId))
+      (declarer : PlayerId) (allIds : Array ObjectId)
+      (defender : Option PlayerId) (each : Array (Option PlayerId))
+      (planeswalkers : Array (Option ObjectId)) (exertAttackers : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -943,7 +950,7 @@ inductive OptionChoiceKind where
   `(permanentId, counterKind)` with at least one unchosen counter remaining. -/
   | removeCountersAmong (options : Array (ObjectId × CounterKind))
       (chosen : Array (ObjectId × CounterKind)) (cause : EventCause)
-      (maxCount? : Option Nat := none)
+      (maxCount? : Option Nat := none) (exactCount : Bool := false)
   /-- CR 701.30b (`Hoarder's Greed`): choose an opponent to clash with. -/
   | clashOpponent (actor : PlayerId) (opponents : Array PlayerId) (cause : EventCause)
   /-- CR 701.29a: choose an opponent whose library `actor` will fateseal `amount` cards from. -/
@@ -989,6 +996,11 @@ inductive OptionChoiceKind where
   | offspring (instIdx : Nat) (origin : OffspringOrigin) (cost : CostSpec)
   /-- CR 702.27a Buyback: announce whether to pay a buyback optional additional cost. -/
   | buyback (cost : CostSpec)
+  /-- CR 702.140a Mutate: choose which mutate cost to pay when multiple apply. -/
+  | mutateCost (options : Array CostSpec)
+  /-- CR 702.140c / 731.1 Mutate: choose whether resolving mutating spell `spellId` merges
+  over (0) or under (1) target non-Human creature `targetId`. -/
+  | mutateOverOrUnder (spellId targetId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

@@ -528,6 +528,16 @@ def bigRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.BigRulingTests
 
+namespace Mtg.Engine.PipRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def pipRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.PipRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

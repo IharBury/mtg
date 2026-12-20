@@ -400,6 +400,9 @@ inductive KeywordAbility where
   /-- Fortify `[cost]` (CR 702.67a): `"[Cost]: Attach this Fortification to target land you control.
   Activate only as a sorcery."` -/
   | fortify (cost : CostSpec)
+  /-- Mutate `[cost]` (CR 702.140a): alternative casting cost targeting a non-Human creature you own;
+  on resolution, merges over or under that permanent (CR 731). -/
+  | mutate (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -604,6 +607,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .cleave _, .param .cleave => true
   | .recover _, .param .recover => true
   | .fortify _, .param .fortify => true
+  | .mutate _, .param .mutate => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -653,7 +657,8 @@ def displayOrder : KeywordAbility → Nat
   | .simple .extort => 32
   | .simple .station => 33
   | .simple .sunburst => 34
-  | .simple (.mechanic m) => 35 + m.displayOffset
+  | .simple (.mechanic m) =>
+    if m.displayOffset < 45 then 35 + m.displayOffset else 140 + m.displayOffset
   | .simple (.playtest p) => 200 + p.displayOffset
   | .ward _ => 80
   | .protection _ => 81
@@ -732,6 +737,7 @@ def displayOrder : KeywordAbility → Nat
   | .cleave _ => 180
   | .recover _ => 181
   | .fortify _ => 182
+  | .mutate _ => 183
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and

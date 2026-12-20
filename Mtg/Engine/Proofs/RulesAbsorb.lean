@@ -2842,6 +2842,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
     (hnoShield : rep.shieldRemoved = false)
     (hnoPut : rep.putCounters = #[])
     (hnoRem : rep.removeCounters = #[])
+    (hnoRemCnt : rep.removeCounterCounts = #[])
     (hnoSrcPut : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[])
     (hnoCons : rep.consumedPreventions = #[]) :
@@ -2862,7 +2863,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
     hredir, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons,
-    consumeFinitePreventions, Array.foldl_empty, hnoPut, hnoRem, hnoSrcPut, hnoBack,
+    consumeFinitePreventions, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack,
     Bool.and_true, decide_true]
 
 /-- CR 702.64a / CR 615.6 / CR 120.3c–e,h / CR 702.2b / CR 702.80a / CR 702.90c: When
@@ -2892,6 +2893,7 @@ theorem markDamageOn_partial_absorb_prevented (g : Game) (o : GameObject) (n : I
     (hnoShield : rep.shieldRemoved = false)
     (hnoPut : rep.putCounters = #[])
     (hnoRem : rep.removeCounters = #[])
+    (hnoRemCnt : rep.removeCounterCounts = #[])
     (hnoSrcPut : rep.putCountersOnSource = #[])
     (hnoCons : rep.consumedPreventions = #[]) :
     let srcSnap := (source.map g.refreshOrKeepDamageSnapshot)
@@ -2922,7 +2924,7 @@ theorem markDamageOn_partial_absorb_prevented (g : Game) (o : GameObject) (n : I
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
     hredir, Option.bind_none, Option.filter_none, hn, hnotPrev, hnoShield, hnoCons,
-    consumeFinitePreventions, Array.foldl_empty, hnoPut, hnoRem, hnoSrcPut, hnotLeN,
+    consumeFinitePreventions, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnotLeN,
     hremAmt, hremPosI, hprevAmt, hprevPos, Bool.and_true, decide_true, htoNat]
 
 /-- CR 702.64a / CR 702.15a–b (Lifelink): When `dealDamageToPermanentCore` resolves a named-source

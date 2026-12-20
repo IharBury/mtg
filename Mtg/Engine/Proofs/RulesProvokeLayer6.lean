@@ -67,7 +67,7 @@ def isProvokeTrigger (tr : TriggeredAbility) : Bool :=
               (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .isDefendingPlayer }]),
            count := .exact 1, division? := none, groupConstraint? := none, forEach? := none,
            onlyIf? := none, xBound? := none, atRandom := false, chooser? := none,
-           altDomainIf? := none, altCountIf? := none }],
+           altDomainIf? := none, altCountIf? := none, forEachSkipEmpty := false }],
         [],
         .optional .you none
           (.seq #[

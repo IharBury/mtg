@@ -213,6 +213,10 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "dragons" => some (.anchor "Dragons")
   | "believe" => some (.anchor "Believe")
   | "doubt" => some (.anchor "Doubt")
+  | "ncr" => some (.anchor "NCR")
+  | "legion" => some (.anchor "Legion")
+  | "brotherhood" => some (.anchor "Brotherhood")
+  | "enclave" => some (.anchor "Enclave")
   | other =>
     if let some nStr := other.dropPrefix? "level " then
       let s := nStr.copy.trimAscii.copy
@@ -297,7 +301,7 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
     let startsLikeRulesClause :=
       headLow.startsWith "when " || headLow.startsWith "whenever " || headLow.startsWith "at " ||
       headLow.startsWith "if " || headLow.startsWith "as " || headLow.startsWith "during " ||
-      headLow.startsWith "for " || headLow.startsWith "choose " || headLow.startsWith "while " ||
+      headLow.startsWith "for each " || headLow.startsWith "for any " || headLow.startsWith "choose " || headLow.startsWith "while " ||
       headLow.startsWith "until " || headLow.startsWith "each " || headLow.startsWith "you "
     let hasSpacedEmDash :=
       (idx > 0 && cs[idx - 1]? == some ' ') && cs[idx + 1]? == some ' '

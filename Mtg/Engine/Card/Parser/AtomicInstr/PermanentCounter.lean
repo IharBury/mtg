@@ -280,8 +280,9 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     | none => (onRest1, none)
   if let some res := parsePutCountersCompound? hooks ctx ctrPart0 onRest0 onRest then
     return some res
-  -- `"put a <k1>, <k2>, or <k3> counter on <obj>"` (`Reluctant Role Model`)
-  if let some afterArt := (dropPrefixCI? ctrPart0 "an ").orElse (fun _ => dropPrefixCI? ctrPart0 "a ") then
+  -- `"put [your choice of ]a <k1>, <k2>, or <k3> counter on <obj>"` (`Reluctant Role Model`, `Assaultron Dominator`, `T-45 Power Armor`)
+  let ctrChoiceStr := (dropPrefixCI? ctrPart0 "your choice of ").getD ctrPart0
+  if let some afterArt := (dropPrefixCI? ctrChoiceStr "an ").orElse (fun _ => dropPrefixCI? ctrChoiceStr "a ") then
     if let some ctrListStr := dropSuffixCI? afterArt " counter" then
       if (lower ctrListStr).contains " or " then
         let normList := ctrListStr.replace ", or " ", " |>.replace " or " ", "
@@ -637,17 +638,21 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           let kCore := ((dropSuffixCI? anyRest " counters").orElse fun _ => dropSuffixCI? anyRest " counter") |>.getD anyRest
           if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
             return some (.permanent (.modifyCounters (.removeAnyAmong (some k) none) poolObj), true, { ctx1 with lastSubject? := some poolObj })
+        if let some (k, v) := parseCounterSpec? ctrPart then
+          return some (.permanent (.modifyCounters (.removeAnyAmong (some k) (some v) true) poolObj), true, { ctx1 with lastSubject? := some poolObj })
         if let some (cntR, kindRest) := parseExprCountRange? ctrPart then
-          match cntR with
-          | .upTo maxV =>
-            let kCore := ((dropSuffixCI? kindRest " counter(s)").orElse fun _ =>
-              (dropSuffixCI? kindRest " counters").orElse fun _ => dropSuffixCI? kindRest " counter") |>.getD kindRest
-            let kind? :=
-              if kCore.isEmpty then none
-              else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
-            if kCore.isEmpty || kind?.isSome then
-              return some (.permanent (.modifyCounters (.removeAnyAmong kind? (some maxV)) poolObj), true, { ctx1 with lastSubject? := some poolObj })
-          | _ => pure ()
+          let kCore := ((dropSuffixCI? kindRest " counter(s)").orElse fun _ =>
+            (dropSuffixCI? kindRest " counters").orElse fun _ => dropSuffixCI? kindRest " counter") |>.getD kindRest
+          let kind? :=
+            if kCore.isEmpty then none
+            else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+          if kCore.isEmpty || kind?.isSome then
+            match cntR with
+            | .upTo maxV =>
+              return some (.permanent (.modifyCounters (.removeAnyAmong kind? (some maxV) false) poolObj), true, { ctx1 with lastSubject? := some poolObj })
+            | .exact v =>
+              return some (.permanent (.modifyCounters (.removeAnyAmong kind? (some v) true) poolObj), true, { ctx1 with lastSubject? := some poolObj })
+            | _ => pure ()
     let (ch?, fromPart) : Option MoveChoiceSpec × String :=
       match splitFirstUnquotedCI? fromPart0 " among " with
       | some (chS, poolS) =>
@@ -687,6 +692,24 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           | _ => pure ()
         let (obj, ch) := refinePool none
         return some (.permanent (.modifyCounters (.remove none .anyNumber true) obj ch), true, ctx1)
+      if let some butRest := dropPrefixCI? ctrPart "all but " then
+        if let some (k, .const n) := parseCounterSpec? butRest then
+          if n > 0 then
+            let (obj, ch) := refinePool (some k)
+            return some (.permanent (.modifyCounters (.remove (some k) .anyNumber true n.toNat) obj ch), true, ctx1)
+        else
+          let ws := splitWordsRaw butRest
+          if hws : ws.size >= 2 then
+            if let some n := parseNatWord? ws[0] then
+              let tailStr := String.intercalate " " (ws.extract 1 ws.size).toList
+              let kCore := ((dropSuffixCI? tailStr " counter(s)").orElse fun _ =>
+                (dropSuffixCI? tailStr " counters").orElse fun _ => dropSuffixCI? tailStr " counter") |>.getD tailStr
+              let kind? :=
+                if kCore.isEmpty then none
+                else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+              if n > 0 && (kCore.isEmpty || kind?.isSome) then
+                let (obj, ch) := refinePool kind?
+                return some (.permanent (.modifyCounters (.remove kind? .anyNumber true n) obj ch), true, ctx1)
       if let some allRest := dropPrefixCI? ctrPart "all " then
         let kCore := ((dropSuffixCI? allRest " counters").orElse fun _ => dropSuffixCI? allRest " counter") |>.getD allRest
         if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then

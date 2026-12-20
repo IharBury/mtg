@@ -769,21 +769,61 @@ def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
       s!"{g.playerName p} chooses cards to put into their hand"
       (cause := cause) (minCount := if mustOne then 1 else 0)
 
-/-- Execute a post-mill CR 701.17c hand-selection follow-up once all cards in
-`preIds` have been milled into their public destination zones. -/
+/-- CR 729.1: Post-mill follow-up for the inherent Radiation triggered ability:
+count how many cards in `preIds` were actually milled (moved via `.mill`) and are
+nonland cards, remove that many rad counters from `p` (capped by `p`'s current rad
+counters), and have `p` lose that much life (or gain that much life under
+`Strong, the Brutish Thespian`). -/
+def runRadMillFollowUp (g : Game) (p : PlayerId) (preIds : Array ObjectId)
+    (cause : Option EventCause := none) : Game :=
+  if !g.stillInGame p || preIds.isEmpty then g
+  else
+    let nonlandMilled : Nat :=
+      preIds.foldl (fun acc preId =>
+        let matched : Bool :=
+          (g.events.findSomeRev? fun ev =>
+            match ev.change with
+            | .rules (.zone (.moved before after (.library q) _ .mill ..)) =>
+              if q == p && before.id == some preId then some (!after.types.contains .land)
+              else none
+            | _ => none).getD false
+        if matched then acc + 1 else acc) 0
+    if nonlandMilled == 0 then g
+    else
+      let effCause := cause.getD (.gameRule .radiation)
+      let g :=
+        match g.findPlayer? p with
+        | some pl =>
+          let toRemove := min nonlandMilled (pl.counterCount .rad)
+          if toRemove > 0 then
+            g.record (GameEvent.playerCounters g.turnNumber p .rad (.removed toRemove)
+              (byPlayer := some p) (cause := effCause))
+              |>.logMsg s!"{pl.name} loses {toRemove} rad counter(s) (CR 729.1)"
+          else g
+        | none => g
+      if g.playerGainsLifeFromRadiation p then
+        g.gainLife p nonlandMilled (cause := some effCause)
+      else
+        g.loseLife p nonlandMilled (cause := some effCause)
+
+/-- Execute a post-mill CR 701.17c hand-selection follow-up (or CR 729.1 radiation
+follow-up) once all cards in `preIds` have been milled. -/
 def runMillFollowUp (g : Game) (p : PlayerId) (preIds : Array ObjectId)
     (fu : MillFollowUp) (cause : Option EventCause := none)
     (syncPred? : Option (GameObject → Bool) := none) : Game :=
-  let pred : ObjectId → GameObject → Bool :=
-    match syncPred? with
-    | some f => fun _ o => f o
-    | none =>
-      if !fu.types.isEmpty then fun _ o => fu.types.any (g.hasType o ·)
-      else fun preId _ => fu.matchedPreIds.contains preId
-  if fu.allMatches then
-    g.finishMillThenPutFromPublic p preIds pred fu.maxPut cause
+  if fu.isRadTrigger then
+    g.runRadMillFollowUp p preIds cause
   else
-    g.finishMillChooseForHand p preIds pred fu.max fu.mustOne (cause := cause)
+    let pred : ObjectId → GameObject → Bool :=
+      match syncPred? with
+      | some f => fun _ o => f o
+      | none =>
+        if !fu.types.isEmpty then fun _ o => fu.types.any (g.hasType o ·)
+        else fun preId _ => fu.matchedPreIds.contains preId
+    if fu.allMatches then
+      g.finishMillThenPutFromPublic p preIds pred fu.maxPut cause
+    else
+      g.finishMillChooseForHand p preIds pred fu.max fu.mustOne (cause := cause)
 
 /-- Put the top `n` cards of `p`'s library into their graveyard (CR 701.17),
 applying CR 616.1 mill-modifying replacement effects (e.g., Bruvac) and
@@ -841,9 +881,12 @@ def millWithFollowUp (g : Game) (p : PlayerId) (n : Nat)
         | none => g
         | some fu =>
           if g.sbaPaused then
-            g.chainWork
-              (.finishMillChooseForHand p tops fu.types fu.matchedPreIds fu.max fu.mustOne
-                fu.allMatches fu.maxPut baseCause?)
+            if fu.isRadTrigger then
+              g.chainWork (.finishRadMill p tops baseCause?)
+            else
+              g.chainWork
+                (.finishMillChooseForHand p tops fu.types fu.matchedPreIds fu.max fu.mustOne
+                  fu.allMatches fu.maxPut baseCause?)
           else
             g.runMillFollowUp p tops fu baseCause? syncPred?
 

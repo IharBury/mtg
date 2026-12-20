@@ -167,6 +167,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     let kw := KeywordAbility.encore (CostSpec.ofMana (ManaCost.ofGeneric mv))
     (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
       s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
+  | .grantEscapeEqualManaCost extraCost =>
+    let mc := (g.copiableValues o).manaCost
+    let items := (if mc.symbols.isEmpty then #[] else #[CostItem.mana mc]) ++ extraCost.items
+    let kw := KeywordAbility.escape { items }
+    (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
+      s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
     let ks := ks.map fun
@@ -516,7 +522,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .all _ => g
   | .modifyPT .. | .setBasePT .. | .switchPT | .doublePower | .doublePT | .triplePT =>
     applyContinuousModPT g env o dur mod cause
-  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .loseKeywords .. | .loseAllAbilities =>
+  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEscapeEqualManaCost .. | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
   | .modifyTypes .. | .addAllCreatureTypes | .addAllBasicLandTypes | .addAllLandTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
@@ -578,6 +584,10 @@ termination_by p => sizeOf p
           if n == 1 then s!"{g.playerName p} may play an additional land this turn"
           else s!"{g.playerName p} may play {n} additional lands this turn"
         (g.createEffect (.playerRule p (.additionalLands n) dur) (cause := some cause)).logMsg msg) g
+    | .gainLifeFromRadiation who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .gainLifeFromRadiation dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} gains life rather than loses life from radiation") g
     | .cantCastSpells who spellPred onlyOutsideZone? =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         match onlyOutsideZone? with
@@ -1019,7 +1029,7 @@ private def modNonBattlefieldGrant : ContinuousModification → Bool
 termination_by m => sizeOf m
 
 private def modValidInGraveyard : ContinuousModification → Bool
-  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
+  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEscapeEqualManaCost _ => true
   | .grantKeywords ks _ => ks.any (keywordFunctionsInZone .graveyard)
   | .all ms => ms.attach.any fun ⟨m, _⟩ => modValidInGraveyard m
   | _ => false
@@ -1121,8 +1131,8 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .exileSpellOnResolve o.id withCtr? becomesPlotted linkSrc?
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)) g
-  | .preventDamage _ none _ true _ _ _ false _ _ | .preventDamageToPlayer _ none true .. => g
-  | .preventDamage (.matching filter) none srcPred? false none none true _ _ false =>
+  | .preventDamage _ none _ true _ _ _ false _ _ _ | .preventDamageToPlayer _ none true .. => g
+  | .preventDamage (.matching filter) none srcPred? false none none true _ _ false _ =>
     let pspec : PreventionSpec := {
       id := { kind := .preventDamageDealBack, grantor := ctx.sourceId }
       source := ctx.sourceId
@@ -1130,14 +1140,14 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       kind := .preventDamageToMatchingDealBack filter srcPred? ctx.controller true
     }
     g.createEffect (.prevention pspec dur) (cause := some cause)
-  | .preventDamage subj none srcPred? combatOnly none none false true none false =>
+  | .preventDamage subj none srcPred? combatOnly none none false true none false none =>
     match subj with
     | .matching filter =>
-      let isTargetRef : Bool :=
+      let isLockedRef : Bool :=
         match filter.pred with
-        | .sameAs (.target _) => true
+        | .sameAs (.target _) | .sameAs (.stepVar _) => true
         | _ => false
-      if isTargetRef && srcPred?.isNone then
+      if isLockedRef && srcPred?.isNone then
         let live := (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
         live.foldl (fun g o =>
           let pspec : PreventionSpec := {
@@ -1168,7 +1178,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           kind := .preventAllDamageToPermanent o.id combatOnly
         }
         g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamage subj none _ false none (some ctrKind) false true none false =>
+  | .preventDamage subj none _ false none (some ctrKind) false true none false none =>
     let live : Array GameObject :=
       match subj with
       | .self =>
@@ -1190,7 +1200,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .preventDamagePutCounters o.id ctrKind
       }
       g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamage subj amount? _ _ .. =>
+  | .preventDamage subj amount? _ combatOnly _ _ _ toPermanentEffect .. =>
     let live : Array GameObject :=
       match subj with
       | .self =>
@@ -1202,21 +1212,34 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     match amount? with
     | none =>
       live.foldl (fun g o =>
-        match dur with
-        | .whileSourceOnBattlefield sid =>
-          g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)
-        | _ =>
+        if toPermanentEffect then
           let pspec : PreventionSpec := {
             id := {
-              kind := .preventDamageGrantedBy
+              kind := .preventAllDamageToPermanent
               object := some o.id
               grantor := ctx.sourceId
             }
             source := ctx.sourceId
             controller := some ctx.controller
-            kind := .preventAllDamageFromSource o.id
+            kind := .preventAllDamageToPermanent o.id combatOnly
           }
-          g.createEffect (.prevention pspec dur) (cause := some cause)) g
+          g.createEffect (.prevention pspec dur) (cause := some cause)
+        else
+          match dur with
+          | .whileSourceOnBattlefield sid =>
+            g.createEffect (.preventDamageWhileSource o.id sid) (cause := some cause)
+          | _ =>
+            let pspec : PreventionSpec := {
+              id := {
+                kind := .preventDamageGrantedBy
+                object := some o.id
+                grantor := ctx.sourceId
+              }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              kind := .preventAllDamageFromSource o.id
+            }
+            g.createEffect (.prevention pspec dur) (cause := some cause)) g
     | some amtExpr =>
       let amt := (EvalExpr.evalValue g env amtExpr).toNat
       if amt == 0 then g

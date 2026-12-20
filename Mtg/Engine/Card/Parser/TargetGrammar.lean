@@ -206,6 +206,7 @@ private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) :=
   (" controlled by the same player", .sameController),
   (" with different names", .distinctNames),
   (" with different powers", .distinctPowers),
+  (" with equal toughness", .sameToughness),
   (" of each card type", .distinctCardTypes)
 ]
 

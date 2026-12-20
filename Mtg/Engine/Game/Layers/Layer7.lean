@@ -1428,6 +1428,24 @@ def playerCantLoseLife (g : Game) (p : PlayerId) : Bool :=
                 team.any (fun m => g.matchStaticPlayerFilterFull o srcCtrl who m)
             | _ => false
 
+/-- True when `p` currently gains life rather than loses life from radiation
+(CR 729.1 / Strong, the Brutish Thespian). -/
+def playerGainsLifeFromRadiation (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q .gainLifeFromRadiation d => q == p && g.durationActive d
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun o =>
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    g.stillInGame srcCtrl &&
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.gainLifeFromRadiation who) =>
+            cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+              g.matchStaticPlayerFilterFull o srcCtrl who p
+          | _ => false
+
 /-- Whether `p` can pay `n` life (CR 119.4 / 119.8 / 800.4a). Paying 0 life is always legal for a player in the game. -/
 def canPayLife (g : Game) (p : PlayerId) (n : Nat) : Bool :=
   if h : g.stillInGame p then

@@ -52,6 +52,8 @@ structure EtbReplacementResult where
   entersKeywords : Array KeywordAbility := #[]
   /-- Indefinite Layer-1 copiable base P/T & keyword set on entry (e.g. Corrupted Shapeshifter, CR 707.2 / MH3 rulings 10183 & 10203). -/
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  /-- Player counters given on entry (e.g. Mariposa Military Base: may enter tapped to get 2 rad counters). -/
+  playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -90,6 +92,7 @@ structure EtbLoopState where
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -277,9 +280,31 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               kind := .asEntersChooseBasicLandType cur.id sub
             }
       | _ => pure ()
-  -- 616.1e / 614.12: interactive pay-life / behold / reveal enters-tapped replacements
+  -- 616.1e / 614.12: interactive pay-life / behold / reveal / may-enter-tapped-get-counters replacements
   for sp in flatSelfReps do
     match sp with
+    | .mayEnterTappedGetCounters k n =>
+      if !pushedInteractive616e then
+        let idAccept : ReplacementId :=
+          { kind := .mayEnterTappedGetCounters, object := some cur.id, player := some ctrl, counterKind := some k }
+        let idDecline : ReplacementId :=
+          { kind := .declineMayEnterTappedGetCounters, object := some cur.id, player := some ctrl }
+        if !curApplied.contains idAccept && !curApplied.contains idDecline then
+          pushedInteractive616e := true
+          specs := specs.push {
+            id := idAccept
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .mayEnterTappedGetCounters cur.id k n
+          }
+          specs := specs.push {
+            id := idDecline
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .declineMayEnterTappedGetCounters cur.id
+          }
     | .entersTappedUnlessPay cost unlessCond? =>
       let condAlreadyMet := unlessCond?.any (fun c => board.evalStaticCondFull curBf ctrl c)
       if !pushedInteractive616e && !condAlreadyMet then
@@ -1654,6 +1679,21 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     (st, #[{ kind := .entersTappedDeclineBehold, object := some cur.id, player := some ctrl }], false)
   | .entersUntappedRevealHand _ _ =>
     (st, #[{ kind := .entersTappedDeclineRevealHand, object := some cur.id, player := some ctrl }], false)
+  | .mayEnterTappedGetCounters _ k n =>
+    ({ st with
+        cur := { cur with status := { cur.status with tapped := true } }
+        playerCountersOnEnter := st.playerCountersOnEnter.push (ctrl, k, n) },
+     #[{ kind := .declineMayEnterTappedGetCounters, object := some cur.id, player := some ctrl }], false)
+  | .declineMayEnterTappedGetCounters _ =>
+    let excl :=
+      match spec.id.counterKind with
+      | some k => #[{ kind := .mayEnterTappedGetCounters, object := some cur.id, player := some ctrl, counterKind := some k }]
+      | none =>
+        #[]
+    -- Also exclude any matching accept id for this entering object.
+    let acceptExcl : Array ReplacementId :=
+      #[{ kind := .mayEnterTappedGetCounters, object := some cur.id, player := some ctrl, counterKind := some .rad }]
+    (st, excl ++ acceptExcl, false)
   | .entersUntapped _ =>
     ({ st with cur := { cur with status := { cur.status with tapped := false } } }, #[], false)
   | .entersTappedAndAttacking _ tgt? =>
@@ -1950,6 +1990,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     buddyListSub? := loop.state.buddyListSub?
     entersKeywords := loop.state.entersKeywords
     entersBasePt? := loop.state.entersBasePt?
+    playerCountersOnEnter := loop.state.playerCountersOnEnter
   }
 
 end Game

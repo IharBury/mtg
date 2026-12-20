@@ -702,6 +702,27 @@ def manaUnitsSpentOn (events : Array GameEvent) (oid : ObjectId) : Array ManaUni
         if forObj == some spellId then acc ++ units else acc
       | _, _ => acc) #[]
 
+/-- Mana units recorded as spent to activate non-mana ability `abilityObjId`
+(CR 106.6 / 602.2b, e.g. Mr. House, President and CEO). Copies of activated
+abilities on the stack were not activated by paying mana (CR 707.10) and return `#[]`. -/
+def manaUnitsSpentOnActivation (events : Array GameEvent) (abilityObjId : ObjectId) : Array ManaUnit :=
+  if GameEvent.isUncastStackCopy events abilityObjId then #[]
+  else
+    let bound :=
+      match events.findIdx? (fun e =>
+        match e.change with
+        | .rules (.cast (.abilityActivated ab ..)) => ab == abilityObjId
+        | _ => false) with
+      | some idx => idx
+      | none => events.size
+    (events.extract 0 bound).foldl (fun acc e =>
+      match e.change, e.cause? with
+      | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+        if forObj == some abilityObjId || oid? == some abilityObjId then acc ++ units else acc
+      | .rules (.player (.manaSpent _ units forObj)), _ =>
+        if forObj == some abilityObjId then acc ++ units else acc
+      | _, _ => acc) #[]
+
 /-- Another player (distinct from the spell's caster) who spent mana to cast `oid`
 via Assist (CR 702.132 / Yume, Chronicler of Valor), if any. -/
 def manaSpentByAnotherPlayer? (events : Array GameEvent) (oid : ObjectId)
@@ -775,6 +796,18 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>
       match e.change with
       | .rules (.zone (.moved _ _ (.library q) _ .mill _ _ _)) => if q == p then n + 1 else n
+      | _ => n) lo hi)
+  | .totalCounters =>
+    match pl? with
+    | some pl => Int.ofNat (pl.counters.foldl (fun acc (_, cnt) => acc + cnt) 0)
+    | none => 0
+  | .cardsPutIntoGraveyardThisTurn =>
+    Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.zone (.moved before after fromZ (.graveyard q) ..)) =>
+        if q == p && !before.token && !after.token &&
+            (match fromZ with | .graveyard _ => false | _ => true) then n + 1
+        else n
       | _ => n) lo hi)
   | .otherSpellsManaValueThisTurn =>
     let selfSpellId? : Option ObjectId :=

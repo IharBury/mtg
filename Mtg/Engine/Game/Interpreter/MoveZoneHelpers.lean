@@ -46,13 +46,21 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => g
         | none => g
       let g :=
+        match mods.enterAsEnchant? with
+        | some enchantSlot =>
+          g.createEffect (.layered (.objects #[enteredId])
+            (.abilities { enchantRestrictionOverride? := some enchantSlot } .none) .indefinite)
+            (cause := some cause)
+        | none => g
+      let g :=
         match mods.attachTo? with
         | some hostExpr =>
           match (resolveLiveObjects g env hostExpr)[0]? with
           | some host =>
             if host.isOnBattlefield then
               match g.findObject? enteredId with
-              | some curEnt => g.attachSourceTo curEnt host
+              | some curEnt =>
+                if curEnt.attachedTo != some host.id then g.attachSourceTo curEnt host else g
               | none => g
             else g
           | none => g
@@ -226,7 +234,7 @@ def finishLibraryPlacement (g : Game) (env : EvalEnv) (o : GameObject)
       g.logMsg s!"{g.playerName dstP} puts {oName} on the {side} of their library"
     else g
 
-private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
+def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   let mut em : Array EnterMod := #[]
   if mods.enterLoseAllAbilities then em := em.push .loseAllAbilities
   if !mods.enterKeywords.isEmpty then em := em.push (.keywords mods.enterKeywords)
@@ -252,7 +260,7 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
 def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
   !mods.enterCounters.isEmpty || !mods.enterCountersIf.isEmpty || !mods.enterKeywords.isEmpty ||
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
-    mods.goaded || mods.attachTo?.isSome || mods.enterAsPredefined?.isSome ||
+    mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
     mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand ||
     mods.attacking || mods.enterTappedAndAttackingIf?.isSome ||
@@ -657,6 +665,46 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
             (finishExileMove g env ctx o.id oName mods cause, none)
   | .battlefield under, _ =>
     let dstP := resolveDestPlayer g env o under
+    match mods.enterAsEnchant? with
+    | some enchantSlot =>
+      if o.printed.isToken || !g.stillInGame dstP then
+        ((g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g, none)
+      else
+        let probeAura : GameObject := {
+          o with
+          controller := some dstP
+          zone := .battlefield
+          printed := { o.printed with types := #[.enchantment], subtypes := #[.aura] }
+        }
+        let legalHosts : Array ObjectId :=
+          match enchantSlot.domain with
+          | .object _ pred =>
+            g.battlefield.filterMap fun h =>
+              if h.id != o.id &&
+                  EvalExpr.evalObjectPred g { env with controller := dstP } (.live h) pred &&
+                  !g.protectedFrom h probeAura then
+                some h.id
+              else none
+          | _ => #[]
+        let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+        if legalHosts.isEmpty then
+          let g1 := g.logMsg s!"No legal permanent for {oName} to enchant; it remains in its zone (CR 303.4g)"
+          ((g1.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g1, none)
+        else if legalHosts.size == 1 then
+          (g, some (.ext (.enterAsEnchantStep o.id dstP fromGyOrExile mods cause (some legalHosts))))
+        else
+          let g1 := g.beginResolutionChoice dstP
+            (.chooseObjects {
+              candidates := legalHosts
+              prompt := s!"choose a permanent for {oName} to enchant"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName dstP} chooses a permanent for {oName} to enchant"
+          (g1, some (.ext (.enterAsEnchantStep o.id dstP fromGyOrExile mods cause none)))
+    | none =>
     let baseCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
       let n := (EvalExpr.evalValue g env ve).toNat
       if n > 0 then some (k, n) else none
@@ -677,6 +725,11 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     let enterMods0 := enterModsOfMoveMods mods
     let enterMods :=
       if condTapAtk && !mods.attacking then enterMods0.push .attacking else enterMods0
+    let attachHostId? : Option ObjectId :=
+      mods.attachTo?.bind fun hostExpr =>
+        match (resolveLiveObjects g env hostExpr)[0]? with
+        | some host => if host.isOnBattlefield then some host.id else none
+        | none => none
     if effAttacking then
       let logKind : EnteringAttackLog :=
         if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
@@ -714,7 +767,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
       if options.isEmpty then
         let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
         let (g, _) := g.putOntoBattlefield o.id dstP
-          (tapped := effTapped) (returnedAsArtifact := returnedAsArtifact)
+          (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
           (extraEntersWith := extraCounters)
           (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
           (nightBack := mods.enterTransformed)
@@ -749,7 +802,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     else
       let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
       let (g, _) := g.putOntoBattlefield o.id dstP
-        (tapped := effTapped) (returnedAsArtifact := returnedAsArtifact)
+        (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (nightBack := mods.enterTransformed)

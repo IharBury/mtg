@@ -921,6 +921,29 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     throw "Must choose a creature to fight (CR 701.14)"
   | .cipherEncode spellId finishCause =>
     return (finishDeclinedCipherSpell g p spellId finishCause).finishResolutionChoice
+  | .enlistCreature _ remainingAttackers enlistedPairs declarer allIds defender each planeswalkers exertAttackers =>
+    let already := enlistedPairs.map Prod.snd
+    let cands := g.legalEnlistCandidates declarer allIds already
+    match remainingAttackers[0]? with
+    | some nextAtk =>
+      if !cands.isEmpty then
+        let rest := remainingAttackers.extract 1 remainingAttackers.size
+        let atkName := (g.findObject? nextAtk).map g.name |>.getD "attacking creature"
+        return g.change (.pending (.resolutionChoice declarer (.chooseObjects {
+          candidates := cands
+          prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+          policy := .range 0 1 true
+          defaultPick := .decline
+          action := .enlistCreature nextAtk rest enlistedPairs declarer allIds defender each planeswalkers exertAttackers
+          liveZone? := some .battlefield
+          requireUntapped := true
+        })))
+      else
+        (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+          declarer allIds defender each planeswalkers exertAttackers enlistedPairs
+    | none =>
+      (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+        declarer allIds defender each planeswalkers exertAttackers enlistedPairs
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseEscalateDiscard _ =>
@@ -1498,6 +1521,33 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
           g.logMsg s!"{objName} is exiled encoded on {crName} (cipher)"
         | none => g
       return g.finishResolutionChoice
+  | .enlistCreature attackerId remainingAttackers enlistedPairs declarer allIds defender each planeswalkers exertAttackers =>
+    let nextPairs :=
+      match ids[0]? with
+      | some enlId => enlistedPairs.push (attackerId, enlId)
+      | none => enlistedPairs
+    let already := nextPairs.map Prod.snd
+    let cands := g.legalEnlistCandidates declarer allIds already
+    match remainingAttackers[0]? with
+    | some nextAtk =>
+      if !cands.isEmpty then
+        let rest := remainingAttackers.extract 1 remainingAttackers.size
+        let atkName := (g.findObject? nextAtk).map g.name |>.getD "attacking creature"
+        return g.change (.pending (.resolutionChoice declarer (.chooseObjects {
+          candidates := cands
+          prompt := s!"may tap a creature to enlist with {atkName} (choose <id>), or decline"
+          policy := .range 0 1 true
+          defaultPick := .decline
+          action := .enlistCreature nextAtk rest nextPairs declarer allIds defender each planeswalkers exertAttackers
+          liveZone? := some .battlefield
+          requireUntapped := true
+        })))
+      else
+        (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+          declarer allIds defender each planeswalkers exertAttackers nextPairs
+    | none =>
+      (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+        declarer allIds defender each planeswalkers exertAttackers nextPairs
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
@@ -1680,6 +1730,156 @@ theorem answerChooseObjects_sacrificeOne_battlefield_pick_ok (g : Game) (p : Pla
   simp only [hget, hfind, hbf, hctrl, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   have hemp : (toString "" : String) = "" := rfl
   rw [hemp, String.append_empty]
+
+private theorem logMsg_topInterp?_bo (g : Game) (msg : String) :
+    (g.logMsg msg).topInterp? = g.topInterp? := by
+  unfold Game.logMsg Game.change applyEngineEvent GameEvent.change
+    applyChange applyEngineChange Game.pushEvent Game.topInterp?
+  dsimp only
+  split <;> rfl
+
+/-- CR 118.12 / CR 608.2d / CR 702.123a: Declining a `.chooseBool` prompt with `kind = .interp`
+and `guard.declineLog? = none` while the top interpreter frame has `.afterOptionalCost` on top of
+its continuation stack logs `"{player} declines"`, delivers `(false, 0)` to the interpreter, and
+finishes the resolution choice. -/
+theorem answerChooseBool_interp_afterOptionalCost_decline (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (prompt : String) (cost? : Option CostSpec)
+    (maxTimes : Nat) (sourceId : Option ObjectId) (guard : BoolChoiceGuard)
+    (st : InterpState) (who : PlayerExpr) (c : CostSpec) (onYes onNo : Instruction)
+    (startIdx maxExtra : Nat) (accepted? : Option Bool) (paidTimes : Nat)
+    (hdeclLog : guard.declineLog? = none)
+    (htop : g.topInterp? = some st)
+    (hback : st.stack.back? = some (.afterOptionalCost who c onYes onNo startIdx maxExtra accepted? paidTimes)) :
+    answerChooseBool g p resolvingForObj prompt cost? maxTimes .interp sourceId guard .decline =
+      .ok (((g.logMsg s!"{g.playerName p} declines").deliverBoolChoice false 0).finishResolutionChoice) := by
+  unfold answerChooseBool answerChooseBoolDecline
+  simp only [hdeclLog, Option.isNone_none, Bool.false_eq_true, ↓reduceIte,
+    logMsg_topInterp?_bo, htop, Option.any_some, hback]
+  rfl
+
+/-- CR 118.12 / CR 608.2d / CR 614.17b / CR 702.123a: Accepting a `.chooseBool` prompt for a
+self-counter-placement cost `CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)`
+(`maxTimes = 1`) when `canPayResolutionNonManaCost` is `false` (e.g. source left battlefield,
+phased out, or blocked by `cantHaveCountersPutOn`) is rejected with an error. -/
+theorem answerChooseBool_interp_putCountersSelf_unpayable_error (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (prompt : String) (n : Nat) (ck : CounterKind)
+    (sourceId : Option ObjectId) (guard : BoolChoiceGuard)
+    (hcant : g.canPayResolutionNonManaCost p
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) sourceId guard 1 = false) :
+    let cost := CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)
+    answerChooseBool g p resolvingForObj prompt (some cost) 1 .interp sourceId guard .accept =
+      .error s!"{g.playerName p} cannot pay {cost.toNotation}" := by
+  have hsplit : splitResolutionNonManaCost
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) =
+      some (#[.putCounters (.const (Int.ofNat n)) ck .self], #[]) := by
+    unfold splitResolutionNonManaCost CostSpec.ofItem
+    dsimp only [Id.run]
+    rw [← Array.forIn_toList]
+    rfl
+  have hmana : (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)).mana.includesManaPayment = false := by
+    unfold CostSpec.mana CostSpec.manaCost CostSpec.ofItem
+    rw [← Array.foldl_toList]
+    rfl
+  have h10 : (1 == 0) = false := rfl
+  unfold answerChooseBool payAnswerChooseBoolCost
+  dsimp only [CostSpec.ofItem] at hsplit hmana hcant ⊢
+  simp only [hsplit, hmana, hcant,
+    h10, Nat.lt_irrefl, Bool.false_and, Bool.false_eq_true, Bool.not_false,
+    ↓reduceIte, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- CR 118.12 / CR 122.6 / CR 702.123a: Accepting a `.chooseBool` prompt for a zero-count
+self-counter-placement cost (`n = 0`, e.g. `Fabricate 0`) with `sourceId` pointing to a phased-in
+battlefield object and `guard.optionalOnceSource? = none` puts zero counters (no counter event
+emitted) and delivers `(true, 1)` to the interpreter. -/
+theorem answerChooseBool_interp_putCountersSelf_accept_zero (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (prompt : String) (ck : CounterKind)
+    (sourceId : Option ObjectId) (guard : BoolChoiceGuard) (o : GameObject)
+    (honce : guard.optionalOnceSource? = none)
+    (hsrc : sourceId.bind g.findObject? = some o)
+    (hbf : o.isOnBattlefield = true)
+    (hcan : g.canPayResolutionNonManaCost p
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat 0)) ck .self)) sourceId guard 1 = true) :
+    let cost := CostSpec.ofItem (.putCounters (.const (Int.ofNat 0)) ck .self)
+    answerChooseBool g p resolvingForObj prompt (some cost) 1 .interp sourceId guard .accept =
+      .ok ((g.deliverBoolChoice true 1).finishResolutionChoice) := by
+  have hsplit : splitResolutionNonManaCost
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat 0)) ck .self)) =
+      some (#[.putCounters (.const (Int.ofNat 0)) ck .self], #[]) := by
+    unfold splitResolutionNonManaCost CostSpec.ofItem
+    dsimp only [Id.run]
+    rw [← Array.forIn_toList]
+    rfl
+  have hmana : (CostSpec.ofItem (.putCounters (.const (Int.ofNat 0)) ck .self)).mana.includesManaPayment = false := by
+    unfold CostSpec.mana CostSpec.manaCost CostSpec.ofItem
+    rw [← Array.foldl_toList]
+    rfl
+  have heval0 : EvalExpr.evalValue g { controller := p, sourceId } (.const (Int.ofNat 0)) = 0 := by
+    unfold EvalExpr.evalValue EvalExpr.evalValueWith EvalExpr.defaultEvalFuel
+    rw [EvalExpr.evalValueFuel.eq_def]
+    rfl
+  have h10 : (1 == 0) = false := rfl
+  unfold answerChooseBool payAnswerChooseBoolCost finishAnswerChooseBoolAccept
+  dsimp only [CostSpec.ofItem] at hsplit hmana hcan ⊢
+  simp only [hsplit, hmana, hcan, honce,
+    h10, Nat.lt_irrefl, Bool.false_and, Bool.false_eq_true, Bool.not_true,
+    ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  rw [← Array.forIn_toList]
+  simp only [List.forIn_cons, List.forIn_nil, heval0, hsrc, hbf,
+    Int.toNat_zero, Nat.zero_mul, beq_self_eq_true, Bool.true_or, Bool.and_true,
+    Nat.lt_irrefl, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  rfl
+
+/-- CR 118.12 / CR 614.16 / CR 702.123a: Accepting a `.chooseBool` prompt for a positive
+self-counter-placement cost (`n > 0`, e.g. `Fabricate N`) with `sourceId` pointing to a phased-in
+battlefield object `o` that can receive `ck` counters (`!g.cantHaveCountersPutOn o ck`) and
+`guard.optionalOnceSource? = none` invokes `putCountersDeferredLog o.id ck n (some p) (.playerPutsOn p)`
+with `cause := some (.costPayment .putCounters p forObj)` (CR 614.16 cost-payment cause) and
+delivers `(true, 1)` to the interpreter. -/
+theorem answerChooseBool_interp_putCountersSelf_accept_pos (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (prompt : String) (n : Nat) (ck : CounterKind)
+    (sourceId : Option ObjectId) (guard : BoolChoiceGuard) (o : GameObject)
+    (hpos : 0 < n)
+    (honce : guard.optionalOnceSource? = none)
+    (hsrc : sourceId.bind g.findObject? = some o)
+    (hbf : o.isOnBattlefield = true)
+    (hnotCant : g.cantHaveCountersPutOn o ck = false)
+    (hcan : g.canPayResolutionNonManaCost p
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) sourceId guard 1 = true) :
+    let cost := CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)
+    let forObj :=
+      if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+      else g.resolvingAbility <|> g.resolvingSpell
+    let g1 := g.putCountersDeferredLog o.id ck n (some p) (.playerPutsOn p)
+      (cause := some (.costPayment .putCounters p forObj))
+    answerChooseBool g p resolvingForObj prompt (some cost) 1 .interp sourceId guard .accept =
+      .ok ((g1.deliverBoolChoice true 1).finishResolutionChoice) := by
+  have hsplit : splitResolutionNonManaCost
+      (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)) =
+      some (#[.putCounters (.const (Int.ofNat n)) ck .self], #[]) := by
+    unfold splitResolutionNonManaCost CostSpec.ofItem
+    dsimp only [Id.run]
+    rw [← Array.forIn_toList]
+    rfl
+  have hmana : (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) ck .self)).mana.includesManaPayment = false := by
+    unfold CostSpec.mana CostSpec.manaCost CostSpec.ofItem
+    rw [← Array.foldl_toList]
+    rfl
+  have hevalN : EvalExpr.evalValue g { controller := p, sourceId } (.const (Int.ofNat n)) = Int.ofNat n := by
+    unfold EvalExpr.evalValue EvalExpr.evalValueWith EvalExpr.defaultEvalFuel
+    rw [EvalExpr.evalValueFuel.eq_def]
+    rfl
+  have htoNat : (Int.ofNat n).toNat * 1 = n := by simp
+  have h10 : (1 == 0) = false := rfl
+  unfold answerChooseBool payAnswerChooseBoolCost finishAnswerChooseBoolAccept
+  dsimp only [CostSpec.ofItem] at hsplit hmana hcan ⊢
+  simp only [hsplit, hmana, hcan, honce,
+    h10, Nat.lt_irrefl, Bool.false_and, Bool.false_eq_true, Bool.not_true,
+    ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  rw [← Array.forIn_toList]
+  simp only [List.forIn_cons, List.forIn_nil, hevalN, htoNat, hsrc, hbf,
+    hnotCant, hpos, Bool.not_false, Bool.or_true, Bool.and_true, ↓reduceIte,
+    bind, Except.bind, pure, Except.pure]
+  rfl
 
 end Game
 end Mtg.Engine

@@ -863,6 +863,7 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
               let nxtClean := cleanClause sents[idx + 1]
               let elseStr? : Option String :=
                 (dropPrefixCI? nxtClean "otherwise, ").orElse fun _ =>
+                (dropPrefixCI? nxtClean "if it doesn't, ").orElse fun _ =>
                 (dropPrefixCI? nxtClean "if you don't put it onto the battlefield, ").orElse fun _ =>
                 (if (match tInstr with | .optional .you none _ .noop _ => true | _ => false) then
                    dropPrefixCI? nxtClean "if you don't, "

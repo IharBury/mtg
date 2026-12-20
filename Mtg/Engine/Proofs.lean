@@ -79,6 +79,8 @@ import Mtg.Engine.Proofs.RulesEmerge
 import Mtg.Engine.Proofs.RulesEscalate
 import Mtg.Engine.Proofs.RulesExaltedLayer6
 import Mtg.Engine.Proofs.RulesExalted
+import Mtg.Engine.Proofs.RulesFabricateLayer6
+import Mtg.Engine.Proofs.RulesFabricate
 import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesFateseal
 import Mtg.Engine.Proofs.RulesFirebendingLayer6

@@ -246,6 +246,12 @@ private structure PredPartAcc where
     else
       if isYou then s!"the number of {k.oracleName} counters you've paid or lost this turn"
       else s!"the number of {k.oracleName} counters {subj} paid or lost this turn"
+  | .totalCounters =>
+    if isYou then "the number of counters you have"
+    else s!"the number of counters {subj} has"
+  | .cardsPutIntoGraveyardThisTurn =>
+    if isYou then "the number of cards put into your graveyard from anywhere this turn"
+    else s!"the number of cards put into {poss} graveyard from anywhere this turn"
 
 @[noinline] private def printValueCastCount (k : CastCountKind) (objS : String) : String :=
   match k with
@@ -277,6 +283,8 @@ private structure PredPartAcc where
   | .powerDiff => "the difference between the chosen creatures' powers"
   | .clashWon => "you win the clash"
   | .controllerLifeLost => "the amount of life you lost this way"
+  | .rolledSixCount => "the number of times you rolled 6"
+  | .matchingManaValueCount => "the number of cards revealed this way that share a mana value with another card revealed this way"
 
 mutual
 
@@ -370,6 +378,8 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .counterCount k => s!"{k.oracleName} counters"
       | .countersLostThisTurn k => s!"{k.oracleName} counters lost this turn"
       | .timesDescendedThisTurn => "number of times descended this turn"
+      | .totalCounters => "number of counters"
+      | .cardsPutIntoGraveyardThisTurn => "number of cards put into graveyard this turn"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
     match minC with
@@ -478,6 +488,11 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with preMods := acc.preMods ++ ["attacking or tapped"] }
   else if ps == #[.combatRole .attacking, .combatRole .blocking, .tapped true] then
     { acc with preMods := acc.preMods ++ ["attacking, blocking, or tapped"] }
+  else if ps == #[.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) },
+                  .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }] ||
+          ps == #[.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) },
+                  .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }] then
+    { acc with thatClauses := acc.thatClauses ++ ["that's enchanted or equipped"] }
   else if let some (op0, rhs0, base0) :=
       (match ps.toList with
        | .stat _ op0 rhs0 base0 :: rest =>
@@ -553,7 +568,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .not (.hasType neg) => some s!"non{neg.oracleWord}"
       | _ => none
     let mixedWords := ps.toList.filterMap mixedWord?
-    if mixedWords.length == ps.size && !mixedWords.isEmpty then
+    if mixedWords.length == ps.size && !mixedWords.isEmpty && acc.typeWords.isEmpty then
       { acc with typeWords := acc.typeWords ++ [orJoin mixedWords] }
     else if acc.typeWords.isEmpty && acc.subtypeMods.isEmpty && !hasCard && !hasSpell && !hasPermCard && !hasToken then
       { acc with typeWords := acc.typeWords ++
@@ -570,6 +585,14 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
           | .hasType t => if ctx.plural then t.pluralName else s!"{indefinite t.oracleWord} {t.oracleWord}"
           | p => printObjectPredParts ctx p zones
         { acc with thatClauses := acc.thatClauses ++ [rel ++ String.intercalate " or " parts] }
+      else if let [.hasType t, .stat k op rhs baseOnly] := ps.toList then
+        let w := if baseOnly then s!"base {k.oracleWord}" else k.oracleWord
+        let rhsS := printValueExpr { ctx with capitalize := false } rhs
+        let cmpS := match op, rhs with | .eq, .const _ => rhsS | .eq, _ => s!"equal to {rhsS}" | _, _ => renderCmpBound op rhsS
+        let tS := if ctx.plural then t.pluralName else s!"{indefinite t.oracleWord} {t.oracleWord}"
+        let rel := if ctx.plural then "that are" else "that's"
+        let hasW := if ctx.plural then "that have" else "that has"
+        { acc with thatClauses := acc.thatClauses ++ [s!"{rel} {tS} or {hasW} {w} {cmpS}"] }
       else
         { acc with thatClauses := acc.thatClauses ++
             [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
@@ -633,6 +656,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .wasDealtExcessDamageThisTurn => "that was dealt excess damage this turn"
     | .activatedThisTurn =>
       if ctx.plural then "that were activated this turn" else "that was activated this turn"
+    | .milledThisTurn => "that was milled this turn"
+    | .enlistedThisCombat => "that enlisted a creature this combat"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1726,6 +1751,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
   | .isPrime v => s!"{printValueExpr { ctx with capitalize := false } v} is a prime number"
+  | .sharesColorWithTriggerMana obj =>
+    s!"{printObjectExpr { ctx with capitalize := false } obj} shares a color with the mana that land produced"
   | .all #[.exists .this, .forAll .this (.history .attackedThisTurn)] =>
     s!"{ctx.selfRef} attacked this turn"
   | .all #[.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)] =>
