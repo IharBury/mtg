@@ -770,7 +770,12 @@ theorem evalSpellCostModsObj_exile_faceUp_undauntedCount (g : Game) (card : Game
   have hcntsObj : (evalSpellCostModsObj card face caster).status.counters = #[] := hcnts
   have hbc : g.baseCard (evalSpellCostModsObj card face caster) = face := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp only [hmask, hnoCopy, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte]
+    have hnotFdEx : isFaceDownExiled (evalSpellCostModsObj card face caster) = false := by
+      unfold isFaceDownExiled evalSpellCostModsObj
+      simp
+      intro _
+      rfl
+    simp only [hmask, hnotFdEx, hnoCopy, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte]
     split <;> rfl
   have hbcStat : (g.baseCard (evalSpellCostModsObj card face caster)).staticAbilities = #[] := by
     rw [hbc]; exact hfaceStat

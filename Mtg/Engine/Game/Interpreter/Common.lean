@@ -470,7 +470,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
     let canMorph :=
-      ({ g.baseCard moved with keywords := g.currentKeywords moved }).morphCost?.isSome &&
+      ({ g.playBaseCard moved with keywords := g.currentKeywords (Game.unmaskExiledForPlay moved) }).morphCost?.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
     let lesserMvOk : Bool :=
       if !spec.lesserMvThanOwnedCard || moved.owner == beneficiary then true
@@ -495,13 +495,14 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
                         return some o
           return none
         match ownExiled? with
-        | some ownCard => g.objectManaValue moved < g.objectManaValue ownCard
+        | some ownCard => g.faceManaValue moved none < g.faceManaValue ownCard none
         | none => false
+    let evalMoved := Game.unmaskExiledForPlay moved
     if !g.stillInGame perm0.player ||
         (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
-    else if !(!g.isLand moved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
-        !spec.filter?.all (evalCastFilter g env moved) ||
-        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) || !lesserMvOk then g
+    else if !(!g.isLand evalMoved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
+        !spec.filter?.all (evalCastFilter g env evalMoved) ||
+        !maxMv?.all (fun m => g.faceManaValue moved none ≤ m) || !lesserMvOk then g
     else if spec.asFlashback then
       g.createEffect (.flashbackUntilEot moved.id spec.altCost?) (cause := some cause)
     else

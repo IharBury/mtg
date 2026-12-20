@@ -1810,8 +1810,8 @@ theorem hasSubtype_graveyard_noncreature_kindred_spirit (g : Game) (o : GameObje
     unfold isBestowAura
     simp [hzone]
   have hbc : g.baseCard o = o.printed := by
-    unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hfd, hnoCopy, hnotBf]
+    unfold baseCard copiableValues unmaskedCopiableValues isFaceDownExiled
+    simp [hlki, hfd, hnoCopy, hzone]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o = o.printed := by
     rw [hnoCopy]
     unfold fastBaseCard
@@ -1925,7 +1925,7 @@ theorem objectManaValue_graveyard_card (g : Game) (o : GameObject) (p : PlayerId
     g.objectManaValue o =
       (g.copiableValues o).manaCost.manaValue +
         ((g.copiableValues o).splitFace.map (·.manaCost.manaValue)).getD 0 := by
-  unfold objectManaValue nonStackManaValue
+  unfold objectManaValue nonStackManaValue isFaceDownMasked isFaceDownExiled
   simp [hzone, hlki, htr, htok]
 
 /-- CR 202.3e / CR 702.46a: Any `{X}` symbol in a graveyard card's mana cost contributes `0` to

@@ -295,7 +295,7 @@ def exilePlayManaCost (g : Game) (o : GameObject) : String :=
   let perms := g.activePlayPermissions o
   if perms.isEmpty then ""
   else
-    let mc := (g.baseCard o).manaCost
+    let mc := (g.playBaseCard o).manaCost
     if perms.any (·.withoutManaCost) && mc.includesManaPayment then
       toString ManaCost.zero
     else
@@ -1398,17 +1398,35 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
     s!"Turn {g.turnNumber} · {g.step} · priority: {g.playerName g.priority}{viewTag}{pending}{result}"
 
 /-- True when `viewer` is permitted to see the face of an exiled object `o`
-(CR 406.3 / 702.143a: a face-down foretold card may be looked at only by the
-player who foretold it (`foretoldBy`), not by an owner who did not foretell it). -/
-def canSeeExiledObject (o : GameObject) (viewer : Option PlayerId) : Bool :=
+(CR 406.3 / 702.143a / 724.4). Face-up exiled cards are visible to everyone;
+face-down exiled cards are hidden from every player (including their owner)
+unless an instruction allows `viewer` to look at them (Foretell `foretoldBy`,
+an active `.playFromExile` permission with `mayLookAt` / `faceDown`, or a
+recorded `PlayerEvent.lookedAt` for `o`), and only while the authorized player
+remains in the game. -/
+def canSeeExiledObject (g : Game) (o : GameObject) (viewer : Option PlayerId) : Bool :=
   match viewer with
   | none => true
   | some vp =>
     if !o.status.faceDown then true
     else
-      match o.status.foretoldBy with
-      | some fp => vp == fp
-      | none => vp == o.owner
+      let canLookAs (p : PlayerId) : Bool :=
+        g.stillInGame p && (vp == p || g.controllingPlayerOf? p == some vp)
+      let byForetell :=
+        match o.status.foretoldBy with
+        | some fp => canLookAs fp
+        | none => false
+      let byPlayPerm :=
+        (g.activePlayPermissions o).any (fun pm =>
+          (pm.mayLookAt || pm.faceDown) && canLookAs pm.player) ||
+        (g.playPermissionEntriesOf o.id).any fun (_, grantee, pm, _) =>
+          pm.prepareSource.isNone && (pm.mayLookAt || pm.faceDown) && canLookAs grantee
+      let byLookedAt :=
+        g.events.any fun ev =>
+          match ev.change with
+          | .rules (.player (.lookedAt p ids)) => ids.contains o.id && canLookAs p
+          | _ => false
+      byForetell || byPlayPerm || byLookedAt
 
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
@@ -1417,7 +1435,7 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     if exiled.isEmpty then []
     else
       let lines := exiled.toList.map fun o =>
-        if !canSeeExiledObject o viewer then
+        if !canSeeExiledObject g o viewer then
           s!"  {o.id} (face-down exiled card owned by {g.playerName o.owner})"
         else
           s!"  {exileLine g o}"
@@ -1663,7 +1681,7 @@ def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := 
       | some e => stackObjectLine g e true
       | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
     | .exile =>
-      if !canSeeExiledObject o viewer then
+      if !canSeeExiledObject g o viewer then
         s!"{o.id} (face-down exiled card owned by {g.playerName o.owner})"
       else
         exileLine g o

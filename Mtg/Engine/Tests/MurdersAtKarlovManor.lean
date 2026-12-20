@@ -15,7 +15,7 @@ Exercises *Murders at Karlov Manor* (MKM) signature mechanics end-to-end in live
 - **Collect Evidence (CR 701.59)**: *Cryptex* CR 605 mana ability + *Evidence Examiner*,
   optional spell additional cost (*Bite Down on Crime* `{2}` reduction), and
   *Incinerator of the Guilty* `collectEvidenceX`.
-- **Cases & Solving (CR 719)**: *Case of the Burning Masks* distinct damage sources.
+- **Cases & Solving (CR 720)**: *Case of the Burning Masks* distinct damage sources.
 - **A Killer Among Us**: secret subtype choice, LKI match after self-sacrifice, and `Agent.choose`.
 - **Break Out** and **Intrude on the Mind** (`Agent.choose` safety on optional split-dest and pile prompts).
 - **Split (`Hustle // Bustle`)** and **Adventure (`Kellan, Inquisitive Prodigy // Tail the Suspect`)**.
@@ -165,7 +165,7 @@ private def clearLibMkmR (g : Game) (p : PlayerId) : Game :=
   agentPileOk && agentPickOk &&
     (namedPermanent gReplayed "Thopter").status.counterCount .plusOnePlusOne == 5
 
-/-! ### Game.replayEvents determinism across Case Solving (CR 719) — Case of the Burning Masks -/
+/-! ### Game.replayEvents determinism across Case Solving (CR 720) — Case of the Burning Masks -/
 
 #guard
   let g0 := addPermanent (withRedMana (addToHand (addToHand (addToHand mkmReplayMain shock ⟨0⟩) lightningBolt ⟨0⟩) shock ⟨0⟩) ⟨0⟩ 3) caseOfTheBurningMasks ⟨0⟩ ⟨0⟩

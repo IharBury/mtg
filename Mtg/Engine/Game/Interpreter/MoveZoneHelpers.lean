@@ -897,20 +897,22 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
     let canMorphObj (o : GameObject) : Bool :=
-      ({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
+      let evalO := Game.unmaskExiledForPlay o
+      ({ g.playBaseCard o with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
     let isEligibleCard (o : GameObject) : Bool :=
+      let evalO := Game.unmaskExiledForPlay o
       let castableOrCopy :=
         isCastableObject o ||
           (o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
       let landOrSpellOk :=
-        if g.isLand o then
+        if g.isLand evalO then
           (permSpec.landsAllowed && !o.isCopy && !o.printed.isToken) || canMorphObj o
         else
           castableOrCopy
       landOrSpellOk &&
-        permSpec.filter?.all (evalCastFilter g env o) &&
-        maxMv?.all (fun m => g.objectManaValue o ≤ m)
+        permSpec.filter?.all (evalCastFilter g env evalO) &&
+        maxMv?.all (fun m => g.faceManaValue o none ≤ m)
     let eligibleObjs := cards.filter isEligibleCard
     let eligible := eligibleObjs.map (·.id)
     let castsAllowed : Nat :=
@@ -926,7 +928,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if ineligibleCopyIds.isEmpty then g else g.ceaseExiledCopies ineligibleCopyIds
         else g
       let allExile := eligibleObjs.all (·.zone == .exile)
-      let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (g.isLand ·)
+      let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (fun o => g.isLand (Game.unmaskExiledForPlay o))
       let hasPayMods :=
         permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
           permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
@@ -1014,15 +1016,16 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let (g, cs) := acc
       match g.findObject? id with
       | some card =>
+        let evalCard := Game.unmaskExiledForPlay card
         let canMorph :=
-          ({ g.baseCard card with keywords := g.currentKeywords card }).morphCost?.isSome &&
+          ({ g.playBaseCard card with keywords := g.currentKeywords evalCard }).morphCost?.isSome &&
             !forcedPerm && !g.spellNameForbidden ""
         if card.zone != .exile || card.printed.isToken || !isCastableObject card ||
-            (g.isLand card && !canMorph) ||
-            !gp.filter?.all (evalCastFilter g env card) ||
-            !maxMv?.all (fun m => g.objectManaValue card ≤ m) then (g, cs)
+            (g.isLand evalCard && !canMorph) ||
+            !gp.filter?.all (evalCastFilter g env evalCard) ||
+            !maxMv?.all (fun m => g.faceManaValue card none ≤ m) then (g, cs)
         else
-          let base := g.copiableValues card
+          let base := g.playBaseCard card
           let copyId : ObjectId := ⟨g.nextObjectId⟩
           let copyObj : GameObject := {
             id := copyId

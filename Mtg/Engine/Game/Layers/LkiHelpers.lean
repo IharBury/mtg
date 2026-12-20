@@ -496,7 +496,7 @@ object is itself double-faced (CR 202.3b / 712.6d). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.zone != .stack && !includeLkiX then
     g.nonStackManaValue o
-  else if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  else if isFaceDownMasked o || isFaceDownExiled o then 0
   else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
     -- CR 713.5c / 202.3c: The mana value of a melded permanent is the sum of the
     -- mana values of its front faces; a copy of a melded permanent has mana value 0.
@@ -538,17 +538,20 @@ with masked face-down copiable values (CR 708.2a), preserved stack `{X}` mana co
 Layers 6–7 (CR 113.7a / 608.2h). -/
 def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := none) : GameObject :=
   let isFaceDownMasked := eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack)
+  let isFaceDownExiled := eo.faceDown && eo.zone == .exile
   let basePrinted : CardDef :=
     if isFaceDownMasked then
       adjustTokenCardDef eo.token
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+    else if isFaceDownExiled then
+      adjustTokenCardDef eo.token { name := "" }
     else
       let rawCard := (if !isFaceDownMasked then eo.copiable else none).getD eo.toCardDef
       adjustTokenCardDef eo.token rawCard
   let kws := if eo.changeling then KeywordAbility.merge eo.keywords #[Keyword.changeling] else eo.keywords
   let kws := if eo.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic eo.toxic) else kws
   let (lkiName, lkiSubFaces) : String × Array SubFace :=
-    if isFaceDownMasked then ("", #[])
+    if isFaceDownMasked || isFaceDownExiled then ("", #[])
     else if eo.zone == .battlefield && basePrinted.isRoomCard then
       let activeDisplay := (basePrinted.roomActiveCardDef eo.leftDoorUnlocked eo.rightDoorUnlocked).name
       let hasSetNameOverride := !eo.name.isEmpty && eo.name != activeDisplay

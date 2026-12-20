@@ -341,6 +341,12 @@ def waterbendExpr? (c : CostSpec) : Option ValueExpr :=
     | .waterbend amt => some amt
     | _ => none
 
+/-- First collect-evidence minimum mana value expression in `c`, if any (CR 701.59a). -/
+def collectEvidenceExpr? (c : CostSpec) : Option ValueExpr :=
+  c.items.findSome? fun
+    | .exile (.totalManaValueAtLeast ve) _ _ true => some ve
+    | _ => none
+
 /-- Mana portion of this cost specification. -/
 @[inline] def mana (c : CostSpec) : ManaCost := c.manaCost
 

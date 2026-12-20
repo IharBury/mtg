@@ -3088,26 +3088,29 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
+  let bc := g.playBaseCard o
+  let evalO := unmaskExiledForPlay o
+  let oName := bc.name
   let rawFace ←
     if castTransformed then
       match g.transformedBackFaceCardDef? o with
       | some bf => pure bf
-      | none => throw s!"{g.name o} has no castable transformed back face"
+      | none => throw s!"{oName} has no castable transformed back face"
     else if asBackFace then
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
-      | none => throw s!"{g.name o} has no modal back face to cast"
+      | none => throw s!"{oName} has no modal back face to cast"
     else if asOmen then
-      match (g.baseCard o).omenFace with
+      match bc.omenFace with
       | some om => pure om.toCardDef
-      | none => throw s!"{g.name o} has no Omen to cast"
+      | none => throw s!"{oName} has no Omen to cast"
     else if asPrototyped then
-      match (g.baseCard o).prototypeSpec? with
-      | some (mc, pw, tw) => pure ((g.baseCard o).prototypedCardDef mc pw tw)
-      | none => throw s!"{g.name o} does not have prototype (CR 702.160a)"
+      match bc.prototypeSpec? with
+      | some (mc, pw, tw) => pure (bc.prototypedCardDef mc pw tw)
+      | none => throw s!"{oName} does not have prototype (CR 702.160a)"
     else
-      pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if asBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords o }
+      pure bc
+  let kwFace := { rawFace with keywords := if asBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
   let hasNonPayLifePerm :=
@@ -3149,7 +3152,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     !g.castSpellsOnlyAsSorcery p &&
       (ignoreTiming || rawPerm.any (·.ignoreTiming) ||
         g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o))
-  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand o
+  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand evalO
   let frontLegalExceptTiming :=
     !faceIsLand && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
   if g.cantCastSpellsThisTurn p then
@@ -3240,7 +3243,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := if effBackFace || asOmen || asPrototyped then rawFace.name else g.name o
+    let name := if effBackFace || asOmen || asPrototyped || isFaceDownExiled o then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?

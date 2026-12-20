@@ -75,9 +75,10 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                     !onceEachTurn || !g.optionalOnceUsedThisTurn src.id
                   let ownerOk :=
                     zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src srcCtrl zf o.owner)
+                  let evalO := if linkedExile then unmaskExiledForPlay o else o
                   if turnOk && yourTurnOk && onceOk && ownerOk &&
                       g.matchStaticPlayerFilterFull src srcCtrl who p &&
-                      g.evalStaticPredFull src srcCtrl o pred then
+                      g.evalStaticPredFull src srcCtrl evalO pred then
                     some ({ player := p
                             anyMana := castAnyColorMana || castAnyTypeMana
                             withoutManaCost := freeCast

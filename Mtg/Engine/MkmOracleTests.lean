@@ -32,7 +32,7 @@ Live `Game` checks in `Part2` exercise official Gatherer MKM rulings and mechani
   (`movedFromHandCount`), *Urgent Necropsy* (target-sum X & X = 0), *Incinerator of the Guilty*
   (collect evidence X & X = 0 + reflexive `thatPlayer`), *Cryptex* (CR 605 mana ability),
   *Lamplight Phoenix* (`11641` self-exile exclusion), and *Kylox's Voltstrider*.
-- **Cases & Solving (CR 719)** (`11436`, `11442`, `11445`, `11464`, `11513`, `11599`, `11623`,
+- **Cases & Solving (CR 720)** (`11436`, `11442`, `11445`, `11464`, `11513`, `11599`, `11623`,
   `11661`): *Case of the Burning Masks* (`distinctDamageSources`), *Case of the Gorgon's Kiss*
   (nontoken cards in all graveyards), *Case of the Gateway Express*, and *Case of the Stashed Skeleton*.
 - **Suspect & `cantBecomeSuspected`** (`11501`, `11621`): *Airtight Alibi*, *Absolving Lammasu*,
@@ -859,7 +859,7 @@ private def testWipeMkm : CardDef :=
     !(gyObjsMkm g5 ⟨0⟩).any (·.printed.name == "Lightning Bolt") &&
     botIsBolt
 
-/-! ### 4. Cases & Solving (CR 719): Burning Masks, Gorgon's Kiss, Gateway Express (11436, 11442, 11464, 11599, 11623, 11661) -/
+/-! ### 4. Cases & Solving (CR 720): Burning Masks, Gorgon's Kiss, Gateway Express (11436, 11442, 11464, 11599, 11623, 11661) -/
 
 #guard
   -- 11442 & 11661: Case of the Burning Masks.
@@ -1087,17 +1087,26 @@ private def testWipeMkm : CardDef :=
     (gDone.player ⟨1⟩).life == oppLife0 - 6 - 2
 
 #guard
-  -- 11550 & 11593: Slime Against Humanity counts Oozes/Slimes in graveyard & face-up exile,
-  -- excluding face-down exiled copies (11550) and the resolving spell itself (11593)!
+  -- 11550 & 11593 (CR 406.3a): Slime Against Humanity counts Oozes/Slimes in graveyard & face-up exile,
+  -- excluding face-down exiled copies (11550) and the resolving spell itself (11593).
+  -- Live characteristic queries on the face-down exiled card also return no characteristics (CR 406.3a)!
   let g0 := withGreenMana (addToHand (mkmMain.addMana ⟨0⟩ .colorless 2) slimeAgainstHumanity ⟨0⟩) ⟨0⟩ 1
   let g0 := addToGraveyard g0 slimeAgainstHumanity ⟨0⟩ -- counts (+1)
   let (g0, _) := g0.allocObject slimeAgainstHumanity ⟨0⟩ .exile none -- face-up exile counts (+1)
-  let (g0, _) := g0.allocObject slimeAgainstHumanity ⟨0⟩ .exile none (status := { faceDown := true }) -- face-down ignored!
+  let (g0, fdSlime) := g0.allocObject slimeAgainstHumanity ⟨0⟩ .exile none (status := { faceDown := true }) -- face-down ignored!
+  let fdMaskedOk :=
+    g0.name fdSlime == "" &&
+    g0.objectNames fdSlime == #[] &&
+    g0.types fdSlime == #[] &&
+    g0.subtypes fdSlime == #[] &&
+    g0.colors fdSlime == ColorSet.empty &&
+    g0.nonStackManaValue fdSlime == 0 &&
+    g0.objectManaValue fdSlime == 0
   let sah := handCardNamed g0 ⟨0⟩ "Slime Against Humanity"
   let gDone := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast sah.id)) ⟨0⟩ .pay) 40
   let ooze := namedPermanent gDone "Ooze"
   -- 2 + 2 = 4 counters (NOT 5 from face-down exile and NOT 5 from self on stack!)
-  ooze.status.counterCount .plusOnePlusOne == 4 && gDone.power ooze == 4 && gDone.toughness ooze == 4
+  fdMaskedOk && ooze.status.counterCount .plusOnePlusOne == 4 && gDone.power ooze == 4 && gDone.toughness ooze == 4
 
 #guard
   -- 11587: Outrageous Robbery grants `anyManaType`, allowing colored {R} to pay {C} on an exiled spell!
@@ -1112,16 +1121,81 @@ private def testWipeMkm : CardDef :=
   (gDone.player ⟨1⟩).life == oppLife0 - 2
 
 #guard
-  -- Hustle // Bustle (Split card, mustAttackOrBlockIfAble): casting Hustle forces target creature to attack!
-  let g0 := readyBfMkm (addPermanent (withRedMana (addToHand mkmMain hustleBustle ⟨0⟩) ⟨0⟩ 1) grizzlyBears ⟨0⟩ ⟨0⟩)
+  -- Hustle // Bustle (Split card, mustAttackOrBlockIfAble):
+  -- 1) Casting Hustle on Grizzly Bears forces it to attack in combat 1.
+  -- 2) After attacking alongside Anzrag, the Quake-Mole and having Anzrag blocked, Anzrag untaps Bears
+  --    and creates an extra combat; because Bears ALREADY attacked this turn, empty attackers is legal!
+  -- 3) Similarly on the blocking branch: a Hustled defender that already blocked in combat 1 is not
+  --    forced to block again in combat 2.
+  let g0 := readyBfMkm (addPermanent (addPermanent (addPermanent
+    (withRedMana (addToHand mkmMain hustleBustle ⟨0⟩) ⟨0⟩ 1)
+    grizzlyBears ⟨0⟩ ⟨0⟩) anzragTheQuakeMole ⟨0⟩ ⟨0⟩) crawWurm ⟨1⟩ ⟨1⟩)
   let hb := handCardNamed g0 ⟨0⟩ "Hustle"
   let bear := namedPermanent g0 "Grizzly Bears"
+  let anzrag := namedPermanent g0 "Anzrag, the Quake-Mole"
+  let oppWurm := namedPermanent g0 "Craw Wurm"
   let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast hb.id)) ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ .pay) 40
-  let gAtk := skipToPending g1 .declareAttackers 40
-  -- Declaring 0 attackers is rejected because Bears must attack or block if able!
-  let emptyRejected := isErrMkm (gAtk.apply ⟨0⟩ (.declareAttackers #[]))
-  let atkOk := (gAtk.apply ⟨0⟩ (.declareAttackers #[bear.id])).isOk
-  emptyRejected && atkOk
+  let gAtk1 := skipToPending g1 .declareAttackers 40
+  let empty1Rejected := isErrMkm (gAtk1.apply ⟨0⟩ (.declareAttackers #[]))
+  let gBlk1 := skipToPending (mustApply gAtk1 ⟨0⟩ (.declareAttackers #[bear.id, anzrag.id])) .declareBlockers 40
+  -- Opponent blocks Anzrag -> Anzrag trigger untaps Bears and creates an extra combat phase!
+  let gAtk2 := skipToPending (Idle.settle (mustApply gBlk1 ⟨1⟩ (.declareBlockers #[(oppWurm.id, anzrag.id)])) 40) .declareAttackers 60
+  let bear2 := gAtk2.object! bear.id
+  let extraCombatNoAtkOk :=
+    !bear2.status.tapped && gAtk2.declaredAsAttackerThisTurn bear.id &&
+    (gAtk2.apply ⟨0⟩ (.declareAttackers #[])).isOk
+  -- Blocking branch: Hustled defender blocked in combat 1 (while Anzrag triggered extra combat) -> not forced to block in combat 2!
+  let gB0 := readyBfMkm (addPermanent (addPermanent (addPermanent
+    (withRedMana (addToHand mkmMain hustleBustle ⟨0⟩) ⟨0⟩ 1)
+    anzragTheQuakeMole ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) testVanilla55Mkm ⟨1⟩ ⟨1⟩)
+  let hbB := handCardNamed gB0 ⟨0⟩ "Hustle"
+  let anzB := namedPermanent gB0 "Anzrag, the Quake-Mole"
+  let bearB := namedPermanent gB0 "Grizzly Bears"
+  let oxB := namedPermanent gB0 "Giant Ox MKM Test"
+  let gB1 := Idle.settle (mustApply (mustApply (mustApply gB0 ⟨0⟩ (.cast hbB.id)) ⟨0⟩ (.target (.permanent oxB.id))) ⟨0⟩ .pay) 40
+  let gBBlk1 := skipToPending (mustApply (skipToPending gB1 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[anzB.id])) .declareBlockers 40
+  let emptyBlk1Rejected := isErrMkm (gBBlk1.apply ⟨1⟩ (.declareBlockers #[]))
+  let gBAtk2 := skipToPending (Idle.settle (mustApply gBBlk1 ⟨1⟩ (.declareBlockers #[(oxB.id, anzB.id)])) 40) .declareAttackers 60
+  let gBBlk2 := skipToPending (mustApply gBAtk2 ⟨0⟩ (.declareAttackers #[bearB.id])) .declareBlockers 40
+  let extraCombatNoBlkOk :=
+    gBBlk2.declaredAsBlockerThisTurn oxB.id &&
+    (gBBlk2.apply ⟨1⟩ (.declareBlockers #[])).isOk
+  empty1Rejected && extraCombatNoAtkOk && emptyBlk1Rejected && extraCombatNoBlkOk
+
+#guard
+  -- Axebane Ferox: Ward—Collect evidence 4 (CR 701.59a / 702.21a).
+  -- 1) Targeting Ferox opens `Pending.payWard` with Collect evidence 4.
+  -- 2) Insufficient graveyard MV is rejected; exiling Craw Wurm (MV 6) via `choosePermanents` pays
+  --    ward, emits `collectedEvidence`, and lets Murder destroy Ferox.
+  -- 3) `Agent.choose` pays with `choosePermanents #[crawWurm]` when payable, and declines when not.
+  let g0 := addPermanent (withBlackMana (addToHand (mkmMain.addMana ⟨0⟩ .colorless 1) murder ⟨0⟩) ⟨0⟩ 2) axebaneFerox ⟨1⟩ ⟨1⟩
+  let gWithWurm := addToGraveyard g0 crawWurm ⟨0⟩
+  let gWithBear := addToGraveyard g0 grizzlyBears ⟨0⟩
+  let mur1 := handCardNamed gWithWurm ⟨0⟩ "Murder"
+  let fer1 := namedPermanent gWithWurm "Axebane Ferox"
+  let wurmGy := (gyObjsMkm gWithWurm ⟨0⟩)[0]!
+  let gWard := passBoth (mustApply (mustApply (mustApply gWithWurm ⟨0⟩ (.cast mur1.id)) ⟨0⟩ (.target (.permanent fer1.id))) ⟨0⟩ .pay)
+  let wardPendingOk := match gWard.pending with | .payWard ⟨0⟩ _ _ _ => true | _ => false
+  let agentPaysOk := match Agent.choose gWard ⟨0⟩ with
+    | some (.choosePermanents ids) => ids == #[wurmGy.id]
+    | _ => false
+  let gPaid := Idle.settle (mustApply gWard ⟨0⟩ (.choosePermanents #[wurmGy.id])) 40
+  let paidOk :=
+    !hasPermanentMkm gPaid ⟨1⟩ "Axebane Ferox" &&
+    (exileObjsMkm gPaid).any (·.printed.name == "Craw Wurm") &&
+    gPaid.events.any (fun e => match e.change with | .rules (.player (.collectedEvidence ⟨0⟩)) => true | _ => false)
+  -- Insufficient MV (Grizzly Bears = MV 2 < 4): rejected by `choosePermanents`, and `Agent.choose` declines!
+  let mur2 := handCardNamed gWithBear ⟨0⟩ "Murder"
+  let fer2 := namedPermanent gWithBear "Axebane Ferox"
+  let bearGy := (gyObjsMkm gWithBear ⟨0⟩)[0]!
+  let gWardLow := passBoth (mustApply (mustApply (mustApply gWithBear ⟨0⟩ (.cast mur2.id)) ⟨0⟩ (.target (.permanent fer2.id))) ⟨0⟩ .pay)
+  let lowRejected := isErrMkm (gWardLow.apply ⟨0⟩ (.choosePermanents #[bearGy.id]))
+  let agentDeclinesLow := match Agent.choose gWardLow ⟨0⟩ with
+    | some .decline => true
+    | _ => false
+  let gDeclined := Idle.settle (mustApply gWardLow ⟨0⟩ .decline) 40
+  wardPendingOk && agentPaysOk && paidOk && lowRejected && agentDeclinesLow &&
+    hasPermanentMkm gDeclined ⟨1⟩ "Axebane Ferox"
 
 #guard
   -- 11598, 11605 & 11625: Tenth District Hero.

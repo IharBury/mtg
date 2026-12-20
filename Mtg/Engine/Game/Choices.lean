@@ -242,9 +242,11 @@ def mustAttackCanDeclineIfOnlyAttackCosts (onlyAttacksRequireCost : Bool) : Bool
 /-- Ares and similar “attacks each combat if able” / “attacks or blocks this turn if able”
 statics and continuous rules (MSH 130 / Hustle / CR 508.1d). -/
 def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
+  let notYetInCombat := !(g.declaredAsAttackerThisTurn o.id || g.declaredAsBlockerThisTurn o.id)
   g.activeEffects.any (fun (_, s) =>
     match s with
-    | .gameRule (.mustAttackOrBlockIfAble oid) d => oid == o.id && g.durationActive d
+    | .gameRule (.mustAttackOrBlockIfAble oid) d =>
+      oid == o.id && g.durationActive d && notYetInCombat
     | _ => false) ||
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
@@ -253,7 +255,7 @@ def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
       g.ruleScopeMatches src srcCtrl o outerScope? rs &&
         !(unlessCond?.any (EvalExpr.evalCondition g env))
     | .combat (.mustAttackOrBlockIfAble rs) =>
-      g.ruleScopeMatches src srcCtrl o outerScope? rs
+      notYetInCombat && g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
 /-- Targeted must-attack requirements on `o` (CR 508.1d, e.g. Galactus, Devourer of Worlds

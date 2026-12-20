@@ -1198,7 +1198,7 @@ def types (g : Game) (o : GameObject) : Array CardType :=
   else if !o.isOnBattlefield then
     let bc := g.baseCard o
     let hasTypeCda :=
-      !isFaceDownMasked o &&
+      !isFaceDownMasked o && !isFaceDownExiled o &&
         bc.staticAbilities.any fun
           | .characteristicDefining (.setTypes tm) => !tm.types.isEmpty || !tm.removeTypes.isEmpty
           | .continuous (some (.not (.exists (.inZones z (.sameAs .this))))) sc mod =>
@@ -1414,7 +1414,7 @@ def attachedFortificationCount (g : Game) (o : GameObject) : Nat :=
 
 def baseColorsL5 (g : Game) (o : GameObject) : ColorSet :=
   if o.isLkiSnapshot then o.printed.colors
-  else if isFaceDownMasked o then ColorSet.empty
+  else if isFaceDownMasked o || isFaceDownExiled o then ColorSet.empty
   else
     let bc := g.baseCard o
     let hasColorCda := bc.staticAbilities.any fun

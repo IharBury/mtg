@@ -1579,12 +1579,15 @@ theorem snapshotPT_eotObjectPtOrSwitch_layer7c_7d (g : Game) (o : GameObject)
         · have hsrcCmd : src ∈ g.zoneObjects .command := Array.mem_toList_iff.mp hsrc
           have hbcSrc : Game.isCommandActiveCard src (g.baseCard src) = true := by
             have hbcEq : g.baseCard src = src.printed := by
-              unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked
+              unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked Game.isFaceDownExiled
               have hz := zone_eq_command_of_mem_zoneObjects_command g src hsrcCmd
               have hnotFd : (src.status.faceDown && (src.zone == .battlefield || src.zone == .stack)) = false := by
                 rw [hz]
                 cases src.status.faceDown <;> rfl
-              simp only [hnotFd, Bool.false_eq_true, ↓reduceIte]
+              have hnotFdEx : (src.status.faceDown && (src.zone == .exile)) = false := by
+                rw [hz]
+                cases src.status.faceDown <;> rfl
+              simp only [hnotFd, hnotFdEx, Bool.false_eq_true, ↓reduceIte]
               have hcmdNeBf : (Zone.command == Zone.battlefield) = false := rfl
               cases src.isLkiSnapshot <;> simp [hz, hcmdNeBf, hnoCopy]
             rw [hbcEq]

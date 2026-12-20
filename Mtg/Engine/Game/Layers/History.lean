@@ -1374,6 +1374,15 @@ def declaredAsAttackerThisTurn (g : Game) (id : ObjectId) : Bool :=
       decls.any (fun (attacker, _) => attacker.id == some id)
     | _ => false) lo hi
 
+/-- True when `id` was declared as a blocker this turn (CR 509.1g). -/
+def declaredAsBlockerThisTurn (g : Game) (id : ObjectId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.combat (.blockersDeclared _ decls)) =>
+      decls.any (fun (blocker, _) => blocker.id == some id)
+    | _ => false) lo hi
+
 /-- True when `id` became tapped this turn (CR 701.26a). -/
 def becameTappedThisTurn (g : Game) (id : ObjectId) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber

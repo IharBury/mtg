@@ -174,6 +174,22 @@ theorem unmaskedCopiableValuesWithTs_fst (g : Game) (o : GameObject) :
     rw [← Array.foldl_toList, foldl_copyChain_fst, array_back?_eq_toList_getLast?]
     rfl
 
+theorem copiableValues_faceDownExiled (g : Game) (o : GameObject)
+    (hfd : o.status.faceDown = true)
+    (hz : o.zone = .exile) :
+    g.copiableValues o = { name := "" } := by
+  unfold copiableValues isFaceDownMasked isFaceDownExiled
+  rw [hfd, hz]
+  rfl
+
+theorem nonStackManaValue_faceDownExiled (g : Game) (o : GameObject)
+    (hfd : o.status.faceDown = true)
+    (hz : o.zone = .exile) :
+    g.nonStackManaValue o = 0 := by
+  unfold nonStackManaValue isFaceDownMasked isFaceDownExiled
+  rw [hfd, hz]
+  rfl
+
 theorem copiableValuesWithTs_fst (g : Game) (o : GameObject) :
     (g.copiableValuesWithTs o).1 = g.copiableValues o := by
   unfold copiableValuesWithTs copiableValues
@@ -181,7 +197,9 @@ theorem copiableValuesWithTs_fst (g : Game) (o : GameObject) :
   · rfl
   · split
     · rfl
-    · exact g.unmaskedCopiableValuesWithTs_fst o
+    · split
+      · rfl
+      · exact g.unmaskedCopiableValuesWithTs_fst o
 
 theorem baseCardWithTs_fst (g : Game) (o : GameObject) :
     (g.baseCardWithTs o).1 = g.baseCard o := by

@@ -190,7 +190,7 @@ theorem canCastSplitRight_false_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (o : GameObject) (hss : g.splitSecondOnStack = true) :
     g.canCastSplitRight p o = false := by
   unfold canCastSplitRight
-  cases (g.baseCard o).rightSplitCardDef? with
+  cases (g.playBaseCard o).rightSplitCardDef? with
   | none => rfl
   | some rightFace => exact canCastFrontFace_false_of_splitSecondOnStack g p _ hss
 
@@ -212,7 +212,7 @@ theorem canCastAdventure_false_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (o : GameObject) (hss : g.splitSecondOnStack = true) :
     g.canCastAdventure p o = false := by
   unfold canCastAdventure
-  cases (g.baseCard o).adventure with
+  cases (g.playBaseCard o).adventure with
   | none => rfl
   | some adv => simp [hss]
 

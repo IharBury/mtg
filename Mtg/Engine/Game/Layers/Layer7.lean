@@ -1679,7 +1679,7 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
           | _ => cnt) 0
     g.snapshotPT o = if switchCnt % 2 == 1 then (preT, preP) else (preP, preT) := by
   have hbc : g.baseCard o = o.printed := by
-    unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked
+    unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked Game.isFaceDownExiled
     simp [hnoCopy, hfaceUp, hnotLki, hnotRoom]
   have hcda : ∀ recFn, g.cdaBasePTAux recFn #[] o =
       (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0) := by

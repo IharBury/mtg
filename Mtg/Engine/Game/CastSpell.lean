@@ -423,15 +423,16 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     throw "You can't cast spells from that zone (CR 101.2)"
   if !g.mayPlay p card then
     throw (g.playZoneError p card)
-  let bc := g.baseCard card
+  let bc := g.playBaseCard card
+  let cardName := bc.name
   if asAdventure then
     if bc.adventure.isNone then
-      throw s!"{g.name card} has no Adventure"
+      throw s!"{cardName} has no Adventure"
     if g.adventureExileForbidsRecast card (some p) then
       throw "You may not cast that card as an Adventure this way (CR 716.3d)"
   else
     if asOmen && bc.omenFace.isNone then
-      throw s!"{g.name card} has no Omen"
+      throw s!"{cardName} has no Omen"
     let pPerms := g.playPermissionsFor p card
     if !pPerms.isEmpty && pPerms.all (·.asAdventureOnly) && !g.mayCastExiledBySource p card &&
         card.zone != .hand p then
@@ -440,7 +441,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     if asBackFace then
       match g.modalBackFaceCardDef? card with
       | some bf => pure (some bf)
-      | none => throw s!"{g.name card} has no castable back face (CR 712.8b)"
+      | none => throw s!"{cardName} has no castable back face (CR 712.8b)"
     else pure none
   let splitOverride? : Option CardDef ←
     if asFused then
@@ -448,11 +449,11 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
         throw "You may cast both halves of a card with fuse only from your hand (CR 702.102a)"
       match fusedCardDef? bc with
       | some ff => pure (some ff)
-      | none => throw s!"{g.name card} does not have fuse (CR 702.102)"
+      | none => throw s!"{cardName} does not have fuse (CR 702.102)"
     else if asSplitRight then
       match bc.rightSplitCardDef? with
       | some rf => pure (some rf)
-      | none => throw s!"{g.name card} is not a split card (CR 709)"
+      | none => throw s!"{cardName} is not a split card (CR 709)"
     else if !asAdventure && !asOmen && !asBackFace && bc.isSplitCard then
       pure (some bc.leftSplitCardDef)
     else pure none
@@ -460,7 +461,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     if asPrototyped then
       match bc.prototypeSpec? with
       | some (mc, pw, tw) => pure (some (bc.prototypedCardDef mc pw tw))
-      | none => throw s!"{g.name card} does not have prototype (CR 702.160a)"
+      | none => throw s!"{cardName} does not have prototype (CR 702.160a)"
     else pure none
   let isSplitCast := splitOverride?.isSome
   let rawFace :=
@@ -477,12 +478,14 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     | none, some sf, _ => { card with printed := sf }
     | none, none, some pf => { card with printed := pf, unprototypedCard := some bc }
     | none, none, none => card
+  let unmaskedCard := unmaskExiledForPlay card
+  let evalUnmasked := unmaskExiledForPlay evalCard
   let grantedSpellKws :=
-    g.staticSpellKeywordGrants p evalCard ++ g.matchingNextSpellKeywords p evalCard
+    g.staticSpellKeywordGrants p evalUnmasked ++ g.matchingNextSpellKeywords p evalUnmasked
   let kwFace :=
     if asAdventure || asOmen || asBackFace || isSplitCast || asPrototyped then
       { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
-    else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
+    else { bc with keywords := KeywordAbility.merge (g.currentKeywords unmaskedCard) grantedSpellKws }
   let pName := g.playerName p
   let (sneakCost, sneakCostOptions, chosenBeamMeUpCost) ←
     validateCastSpellSpecialCosts g p evalCard rawFace kwFace sneakAttacker beamMeUpCreature

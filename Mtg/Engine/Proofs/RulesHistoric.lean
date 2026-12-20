@@ -264,8 +264,8 @@ theorem baseCard_morphFaceDownProbe_nonBattlefield (g : Game) (orig : GameObject
     (hnoCopy : g.layerSummary.hasCopy = false) :
     g.baseCard (g.morphFaceDownProbe orig) =
       morphCharacteristicFace
-        { g.baseCard orig with keywords := g.currentKeywords orig }.disguiseCost?.isSome := by
-  unfold morphFaceDownProbe baseCard copiableValues unmaskedCopiableValues isFaceDownMasked
+        { g.playBaseCard orig with keywords := g.currentKeywords (unmaskExiledForPlay orig) }.disguiseCost?.isSome := by
+  unfold morphFaceDownProbe baseCard copiableValues unmaskedCopiableValues isFaceDownMasked isFaceDownExiled
   have hbfBeq : (orig.zone == .battlefield) = false := by
     cases hoz : orig.zone with
     | battlefield => exact absurd hoz hzoneBf
@@ -290,14 +290,10 @@ theorem evalLayer4NonBattlefield_morphFaceDownProbe_not_historic (g : Game) (ori
   have hnbProbe : isBestowAura (g.morphFaceDownProbe orig) = false := hnb
   have hfdProbe : isFaceDownMasked (g.morphFaceDownProbe orig) = false := by
     unfold isFaceDownMasked morphFaceDownProbe
-    dsimp only
-    cases hoz : orig.zone with
-    | battlefield => exact absurd hoz hzoneBf
-    | stack => exact absurd hoz hzoneSt
-    | _ => cases orig.status.faceDown <;> rfl
+    rfl
   unfold evalLayer4NonBattlefield
   rw [hbc, hnbProbe, hfdProbe]
-  generalize { g.baseCard orig with keywords := g.currentKeywords orig }.disguiseCost?.isSome = isD
+  generalize { g.playBaseCard orig with keywords := g.currentKeywords (unmaskExiledForPlay orig) }.disguiseCost?.isSome = isD
   have hch : (morphCharacteristicFace isD).hasSimpleKeyword .changeling = false :=
     morphCharacteristicFace_not_changeling isD
   have hsubsEmpty :
@@ -345,7 +341,7 @@ theorem morphFaceDownProbe_nonBattlefield_not_historic (g : Game) (orig : GameOb
   have hnbProbe : isBestowAura (g.morphFaceDownProbe orig) = false := hnb
   have hfbc : g.fastBaseCard g.layerSummary.hasCopy (g.morphFaceDownProbe orig) =
       morphCharacteristicFace
-        { g.baseCard orig with keywords := g.currentKeywords orig }.disguiseCost?.isSome := by
+        { g.playBaseCard orig with keywords := g.currentKeywords (unmaskExiledForPlay orig) }.disguiseCost?.isSome := by
     unfold fastBaseCard
     have hbfBeq : ((g.morphFaceDownProbe orig).zone == .battlefield) = false := by
       unfold morphFaceDownProbe
@@ -373,7 +369,7 @@ theorem morphFaceDownProbe_nonBattlefield_not_historic (g : Game) (orig : GameOb
     simp only [hlkiProbe, hnbProbe, hbfProbe, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
       hfbc, hnoPeer, Bool.not_true, Bool.and_false]
     have hch : (morphCharacteristicFace
-        { g.baseCard orig with keywords := g.currentKeywords orig }.disguiseCost?.isSome).hasSimpleKeyword .changeling = false :=
+        { g.playBaseCard orig with keywords := g.currentKeywords (unmaskExiledForPlay orig) }.disguiseCost?.isSome).hasSimpleKeyword .changeling = false :=
       morphCharacteristicFace_not_changeling _
     simp only [hch, Bool.not_false]
     simp only [morphCharacteristicFace, Array.isEmpty_empty, hAnyEmpty, Bool.and_false,
