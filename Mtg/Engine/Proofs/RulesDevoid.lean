@@ -1165,7 +1165,10 @@ theorem baseColorsL5_of_devoid_no_colorCda (g : Game) (o : GameObject)
     exact hmatch
   rw [hfunEq _ (fun ab => by cases ab with | characteristicDefining c => cases c <;> rfl | _ => rfl)]
   simp only [Bool.not_false, ↓reduceIte]
-  exact CardDef.colors_of_devoid (g.baseCard o) hlkiColors hsplit hd
+  by_cases hfe : isFaceDownExiled o = true
+  · simp [hfe]
+  · simp only [hfe, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    exact CardDef.colors_of_devoid (g.baseCard o) hlkiColors hsplit hd
 
 /-- CR 702.114a / 604.3 / 113.6a / 613.1e: In *any* zone, when `g` has no Layer-1 copy
 continuous effects (`hasCopy = false`), any face-up non-LKI object whose printed card is
@@ -1183,14 +1186,17 @@ theorem baseColorsL5_of_printed_devoid_no_copy (g : Game) (o : GameObject)
       | .characteristicDefining (.setColors _) => true
       | _ => false) = false) :
     g.baseColorsL5 o = ColorSet.empty := by
-  have hbc : g.baseCard o = o.printed := by
-    unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hfd, hnoCopy, CardDef.isRoomCard, CardDef.isSplitCard, hsplit]
-  exact baseColorsL5_of_devoid_no_colorCda g o hlki hfd
-    (by rw [hbc]; exact hlkiColors)
-    (by rw [hbc]; exact hsplit)
-    (by rw [hbc]; exact hd)
-    (by rw [hbc]; exact hnoCda)
+  by_cases hfe : isFaceDownExiled o = true
+  · unfold baseColorsL5
+    simp [hlki, hfe]
+  · have hbc : g.baseCard o = o.printed := by
+      unfold baseCard copiableValues unmaskedCopiableValues
+      simp [hfd, hfe, hnoCopy, CardDef.isRoomCard, CardDef.isSplitCard, hsplit]
+    exact baseColorsL5_of_devoid_no_colorCda g o hlki hfd
+      (by rw [hbc]; exact hlkiColors)
+      (by rw [hbc]; exact hsplit)
+      (by rw [hbc]; exact hd)
+      (by rw [hbc]; exact hnoCda)
 
 /-- CR 702.114a / 604.3 / 613.1e: In *any* zone, a face-up non-LKI object carrying
 the exact expanded Devoid CDA static ability
@@ -1220,7 +1226,10 @@ theorem baseColorsL5_of_devoid_cda_static (g : Game) (o : GameObject)
     simp [hf]
   rw [hanyEq _ rfl]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hl3]
-  rfl
+  by_cases hfe : isFaceDownExiled o = true
+  · simp [hfe]
+  · simp only [hfe, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    rfl
 
 /-! ### 7. CR 702.114a / 604.3 / 105.2c / 113.7a / 608.2h / 613.1e,f / 613.3 — Full Layer-5 Colors, LKI Preservation, Layer-6 Independence & Post-CDA Overrides -/
 

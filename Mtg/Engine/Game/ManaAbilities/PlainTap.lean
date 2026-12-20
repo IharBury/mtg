@@ -371,6 +371,8 @@ private def manaAbilityCostItemModeled : CostItem → Bool
       (zones.zones.contains .battlefield || zones.zones.contains .hand || zones.zones.contains .graveyard)
   | .exile (.totalManaSymbolsAtLeast _ (.const n)) zones (.filter _) false =>
     n ≥ 0 && zones.zones == #[.graveyard]
+  | .exile (.totalManaValueAtLeast (.const n)) zones (.filter _) _ =>
+    n ≥ 0 && zones.zones == #[.graveyard]
   | .exile (.count (.const n)) zones (.filter _) false =>
     n > 0 && !zones.zones.isEmpty &&
       zones.zones.all (fun z => z == .graveyard || z == .hand || z == .battlefield)

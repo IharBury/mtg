@@ -184,6 +184,8 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .controlsMoreThan who pred =>
     unfold foldPlayerPred
     exact step_if h.trans (foldPlayerExpr_rel h acc who) (foldObjectPred_rel h _ pred)
+  | .controlsMost pred =>
+    unfold foldPlayerPred; exact foldObjectPred_rel h acc pred
 termination_by sizeOf p
 
 theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -192,7 +194,7 @@ theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldPlayerExpr
   apply step_if h.trans (h.onPlayerExpr pe acc)
   match pe with
-  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .targetOrController _ | .triggerPlayer _
+  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .allTargets | .targetOrController _ | .triggerPlayer _
   | .enchantedPlayer => exact h.refl _
   | .stepPlayers v | .stepSecondaryPlayers v => exact h.onVar v _
   | .controllerOf obj | .ownerOf obj => exact foldObjectExpr_rel h _ obj
@@ -308,7 +310,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
         foldObjectPred_rel h a p)
     | .not p | .unlessBracketRemoved _ p => exact foldObjectPred_rel h _ p
     | .hasType _ | .hasSupertype _ | .colorCount _ _ | .cardTypeCount _ _ | .named _ | .hasKeyword _
-    | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
+    | .inZone _ | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
     | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
     | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasNonbasicLandType
@@ -342,7 +344,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldObjectExpr
   apply step_if h.trans (h.onObjectExpr oe acc)
   match oe with
-  | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .costPaidObjects
+  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .costPaidObjects
   | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard =>
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf

@@ -115,9 +115,12 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   if let .multiFreeCopies _ castsLeft := spec.cleanup then
     if castsLeft == 0 then throw "No copy casts remain"
   let some o := g.findObject? id | throw "no such object"
+  let evalO := unmaskExiledForPlay o
+  let bc := g.playBaseCard o
+  let oName := bc.name
   -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
   -- restrictions but still obeys active-turn and land-play-per-turn rules.
-  if !asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand o then
+  if !asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand evalO then
     return (← validateResolutionPlayLand g p spec o)
   if asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? o).isSome then
     return (← validateResolutionPlayLand g p spec o)
@@ -127,22 +130,22 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     if spec.castTransformed then
       match g.transformedBackFaceCardDef? o with
       | some bf => pure bf
-      | none => throw s!"{g.name o} has no castable transformed back face"
+      | none => throw s!"{oName} has no castable transformed back face"
     else if asBackFace then
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
-      | none => throw s!"{g.name o} has no modal back face to cast"
+      | none => throw s!"{oName} has no modal back face to cast"
     else if asOmen then
-      match (g.baseCard o).omenFace with
+      match bc.omenFace with
       | some om => pure om.toCardDef
-      | none => throw s!"{g.name o} has no Omen to cast"
+      | none => throw s!"{oName} has no Omen to cast"
     else if asPrototyped then
-      match (g.baseCard o).prototypeSpec? with
-      | some (mc, pw, tw) => pure ((g.baseCard o).prototypedCardDef mc pw tw)
-      | none => throw s!"{g.name o} does not have prototype (CR 702.160a)"
+      match bc.prototypeSpec? with
+      | some (mc, pw, tw) => pure (bc.prototypedCardDef mc pw tw)
+      | none => throw s!"{oName} does not have prototype (CR 702.160a)"
     else
-      pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if effBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords o }
+      pure bc
+  let kwFace := { rawFace with keywords := if effBackFace || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
     match spec.cleanup with
@@ -182,7 +185,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       !g.spellNameForbidden "" &&
       (g.spellCastRuleForbiddenError? p o (morphCharacteristicFace kwFace.disguiseCost?.isSome)).isNone &&
       spec.maxManaValue?.all (0 ≤ ·)
-  let faceIsLand := if effBackFace || asOmen then rawFace.isLand else g.isLand o
+  let faceIsLand := if effBackFace || asOmen then rawFace.isLand else g.isLand evalO
   if faceIsLand && !canMorph then
     throw (if spec.filter == .any then s!"{rawFace.name} can't be cast this way" else "A land can't be cast")
   if !canMorph then
@@ -297,6 +300,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let g := g.changes #[.postCastCleanup (some postCleanup), .pending .none]
   let g := g.castAsPartOfResolution p id (withoutManaCost := withoutManaCost)
     (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+    (bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard)
     (callerCheckpoint := true)
     (maxManaValue? := spec.maxManaValue?.map Int.toNat)
     (onlyExplicitPerm := onlyExplicitPerm)
@@ -331,6 +335,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   ]
   let g := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
     (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+    (bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard)
     (callerCheckpoint := true)
     (maxManaValue? := spec.maxManaValue?.map Int.toNat)
     (grantHasteWhileControlled := spec.grantHasteWhileControlled)
@@ -363,7 +368,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     (asOmen : Bool := false) (asPrototyped : Bool := false) : Except String Game := do
   let card ← validateResolutionCast g p spec id (asBackFace := asBackFace) (asOmen := asOmen) (asPrototyped := asPrototyped)
   -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
-  if !asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand card then
+  if !asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand (unmaskExiledForPlay card) then
     return executeResolutionPlayLand g p spec id
   if asBackFace && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? card).isSome then
     return executeResolutionPlayLand g p spec id (asBackFace := true)
@@ -392,6 +397,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       let g := g.change (.pending .none)
       let g' := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
         (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+        (bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard)
         (callerCheckpoint := true)
         (maxManaValue? := spec.maxManaValue?.map Int.toNat)
         (onlyExplicitPerm := spec.onlyExplicitPerm)
@@ -410,6 +416,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     let g := g.change (.pending .none)
     let g' := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
       (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+      (bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard)
       (callerCheckpoint := true)
       (maxManaValue? := spec.maxManaValue?.map Int.toNat)
       (onlyExplicitPerm := spec.onlyExplicitPerm)

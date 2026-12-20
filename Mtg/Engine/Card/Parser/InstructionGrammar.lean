@@ -119,6 +119,13 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         steps := st.steps.push (some vRem, iRem) |>.push (none, iNext)
         idx := st.idx + 1
       }
+    | some (.bind v1 i1 i2@(.moveZone _ .exile _ _), true, ctx1) =>
+      let (v2, ctx2) := ctx1.allocVar
+      st := {
+        ctx := ctx2
+        steps := st.steps.push (some v1, i1) |>.push (some v2, i2)
+        idx := st.idx + 1
+      }
     | some (instr0, bindable, ctx1) =>
       let instr1 :=
         match st.steps.back?, instr0 with

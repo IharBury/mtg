@@ -262,7 +262,33 @@ def printEffectCore (h : PrintOracleHooks) (ctx : PrintCtx) (e : Effect) : Strin
           let bodyS := h.printInstructionWith { ctx with capitalize := true } e.targets e.body #[0]
           let full := s!"choose {baseSlotS}. If {condS}, instead choose {altSlotS}. {bodyS}"
           if ctx.capitalize then capitalizeAscii full else full
-        | none => h.printInstructionWith ctx e.targets e.body #[]
+        | none =>
+          if slot.count == .anyNumber && (match slot.domain with | .player _ => true | _ => false) &&
+              !(instrMentionedSlots e.body).contains 0 then
+            let slotS := slot.renderOracle { ctx with capitalize := false }
+            let bodyS := h.printInstructionWith { ctx with capitalize := true } e.targets e.body #[]
+            let full := s!"choose {slotS}. {bodyS}"
+            if ctx.capitalize then capitalizeAscii full else full
+          else h.printInstructionWith ctx e.targets e.body #[]
+    | [slot0, slot1] =>
+      match slot0.forEach?, slot1.forEach?, e.body with
+      | none, some pf, .seq #[s0, s1] =>
+        let who :=
+          if pf == PlayerFilter.opponent then "each opponent"
+          else if pf == PlayerFilter.any then "each player"
+          else s!"each {ToOracle.toOracle { ctx with capitalize := false } pf}"
+        let innerDom :=
+          if pf == PlayerFilter.opponent then slot1.domain.substituteOpponent .thatPlayer
+          else slot1.domain
+        let innerTargets1 : TargetSpec := {
+          e.targets with slots := #[{ slot1 with domain := innerDom, forEach? := none }]
+        }
+        let s0Str := h.printInstructionWith { ctx with capitalize := true } { e.targets with slots := #[slot0] } s0 #[]
+        let s1Str := h.printInstructionWith { ctx with capitalize := false } innerTargets1 s1 #[]
+        let s0Dot := if s0Str.endsWith "." then s0Str else s!"{s0Str}."
+        let full := s!"{s0Dot} For {who}, {s1Str}"
+        if ctx.capitalize then capitalizeAscii full else full
+      | _, _, _ => h.printInstructionWith ctx e.targets e.body #[]
     | _ => h.printInstructionWith ctx e.targets e.body #[]
   match e.targets.slots.findSome? (fun s => match s.xBound? with | some .eventAmount => none | other => other) with
   | some xv =>
@@ -707,10 +733,12 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .game (.doesntUntapDuringUntapStep .self none) =>
     (["doesn't untap during its controller's untap step"], [])
   | .game (.cantBecomeUntapped .self) => (["can't become untapped"], [])
+  | .game (.cantBecomeSuspected .self) => (["can't become suspected"], [])
   | .game (.cantBeBeamedUp .self) => (["can't be beamed up"], [])
   | .combat (.goaded .self) => ([s!"{isVerb} goaded"], [])
   | .combat (.mustBeBlockedIfAble .self) => (["must be blocked if able"], [])
   | .combat (.mustBlockIfAble .self) => (["blocks each combat if able"], [])
+  | .combat (.mustAttackOrBlockIfAble .self) => (["attacks or blocks each combat if able"], [])
   | .combat (.attacksEachCombatIfAble .self none none none) => (["attacks each combat if able"], [])
   | .combat (.canBlockAnyNumber .self) => (["can block any number of creatures"], [])
   | .player (.hexproof { relation := .you, pred := .any } none) =>

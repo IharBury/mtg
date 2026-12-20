@@ -139,8 +139,8 @@ private structure InspectSourceParse where
     inlineRest? := some .topAnyOrder
   let (r0, inlAct?) :=
     let cands : Array (String × String) := #[
-      (", put ", "put "), (", exile ", "exile "),
-      (", then put ", "put "), (", then exile ", "exile ")
+      (", put ", "put "), (", exile ", "exile "), (", cloak ", "cloak "),
+      (", then put ", "put "), (", then exile ", "exile "), (", then cloak ", "cloak ")
     ].filterMap fun (sep, pfx) =>
       (pSplitFirstCI? r01b sep).map fun (a, b) =>
         let b' := match pSplitFirstCI? b ", then shuffle" with
@@ -679,6 +679,23 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
       if let some (d, m, c2) := parseDestZoneWithMods? c cardDest then
         let cnt : ExprCountRange := if isMay then .upTo (.const 1) else .exact (.const 1)
         return some (.takeMatching .anyObject cnt d m revTaken atRand none none none none, c2)
+  if let some r := pDropPrefixCI? work "cloak " then
+    let fromSplit? :=
+      (pSplitFirstCI? r " of them").orElse fun _ =>
+      (pSplitFirstCI? r " of those cards").orElse fun _ =>
+      pSplitFirstCI? r " from among them"
+    if let some (whatPart, tailPart) := fromSplit? then
+      if (pClean tailPart).isEmpty then
+        let (cnt0, fRaw0) : ExprCountRange × String :=
+          if let some nv := parseCountVal? whatPart then (.exact nv, "")
+          else (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
+        let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
+        let rawPred :=
+          if fRaw0.isEmpty then .anyObject
+          else (parseNounPhrase fRaw0).map (·.filter.pred)
+            |>.orElse (fun _ => (parseNounPhrase (fRaw0 ++ " card")).map (·.filter.pred))
+            |>.getD .anyObject
+        return some (.takeMatching (stripCardKindPred rawPred) cnt (.battlefield .controller) { enterAsCloak := true } revTaken atRand none none none none, c)
   if let some r := pDropPrefixCI? work "exile " then
     let fromSplit? :=
       (pSplitFirstCI? r " from among them").orElse fun _ =>
@@ -1161,6 +1178,42 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
                   match parseCondition condStr, parseDestZoneWithMods? ctx1 altDestStr, parseDestZoneWithMods? ctx1 fallDestStr with
                   | some cond, some (ad, am, _), some (d, m, c3) =>
                     action := .takeMatching (stripCardKindPred rawPred) cnt d m true false none none none none (some (cond, ad, am))
+                    ctx1 := c3
+                    consumed := consumed + 3
+                    handledSplitReveal := true
+                  | _, _, _ => pure ()
+    -- Three-sentence optional split-destination reveal (`Break Out`):
+    -- `"You may reveal <what> from among them. If that card has mana value <N> or less, you may put it <splitDest>[ and it gains <kws> until end of turn]. If you didn't put the revealed card onto the battlefield this way, put it <dest>."`
+    if !handledSplitReveal then
+      if h3 : idx + consumed + 2 < sents.size then
+        let sRev := pClean (sents[idx + consumed]'(by omega))
+        let sSplit := pClean (sents[idx + consumed + 1]'(by omega))
+        let sFall := pClean sents[idx + consumed + 2]
+        if let some revRest0 := pDropPrefixCI? sRev "you may reveal " then
+          if let some whatPart := pDropSuffixCI? revRest0 " from among them" then
+            if let some ifRest := pDropPrefixCI? sSplit "if that card has mana value " then
+              if let some (mvPart, putSplitRest0) := pSplitFirstCI? ifRest ", you may put it " then
+                if let some (_, fallDestStr) := pSplitFirstCI? sFall ", put it " then
+                  let (putSplitRest, eotKws) : String × Array KeywordAbility :=
+                    match pSplitFirstCI? putSplitRest0 " and it gains " with
+                    | some (dPart, kwTail) =>
+                      let kwStr := (pDropSuffixCI? kwTail " until end of turn").getD kwTail
+                      match parseKeywordList? kwStr with
+                      | some kws => (dPart, kws)
+                      | none => (putSplitRest0, #[])
+                    | none => (putSplitRest0, #[])
+                  let (cnt0, fRaw0) := (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
+                  let cnt := match cnt0 with | .exact v => .upTo v | other => other
+                  let fRaw := ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
+                    (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
+                  let rawPred := (parseNounPhrase fRaw).map (·.filter.pred)
+                    |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                    |>.getD .anyObject
+                  match parseCmpBound? mvPart, parseDestZoneWithMods? ctx1 putSplitRest, parseDestZoneWithMods? ctx1 fallDestStr with
+                  | some (op, mvVal), some (sd, sm, _), some (d, m, c3) =>
+                    let sm' := if eotKws.isEmpty then sm else { sm with enterKeywordsUntilEot := sm.enterKeywordsUntilEot ++ eotKws }
+                    action := .takeMatching (stripCardKindPred rawPred) cnt d m true false none
+                      (some (.stat .manaValue op mvVal false, sd, sm')) none none none true
                     ctx1 := c3
                     consumed := consumed + 3
                     handledSplitReveal := true

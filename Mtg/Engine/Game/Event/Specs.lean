@@ -33,6 +33,7 @@ inductive ObjectChange where
   | castTimeControlledSubtypes (v : Array CardSubtype)
   | chosenName (v : Option String)
   | chosenCreatureType (v : Option CardSubtype)
+  | secretChooser (v : Option PlayerId)
   | spellCopyEnterMods (v : Option EnterMods)
   | bestowed (v : Bool)
   | faceDown (v : Bool)
@@ -132,6 +133,8 @@ inductive ProposalChange where
   | teamworkNeed (v : Option Nat)
   | additionalGeneric (n : Nat)
   | needsBehold (v : Option CardSubtype)
+  | optionalCollectEvidenceAnnounced (v : Bool)
+  | needsCollectEvidence (v : Option Nat)
   | payLife (n : Nat)
   | alternativeCost (v : Bool)
   | origPerm (v : Option PlayPermission)
@@ -363,6 +366,8 @@ inductive ReplacementKind where
   | discardSelfToBattlefield (object : ObjectId)
   /-- CR 616.1e / 104.2b: Replaces drawing from an empty library with winning the game (Laboratory Maniac). -/
   | winOnEmptyLibraryDraw (player : PlayerId)
+  /-- CR 616.1e / 121.4: Skips drawing a card while the player's library is empty (Living Conundrum). -/
+  | skipEmptyLibraryDraw (player : PlayerId)
   /-- CR 616.1e / 702.52a: Replaces drawing a card with milling `n` cards and returning `cardId` from graveyard to hand (Dredge). -/
   | dredgeDraw (player : PlayerId) (cardId : ObjectId) (n : Nat)
   /-- CR 616.1e / 702.52a: Declines optional Dredge replacement on this draw. -/
@@ -788,6 +793,10 @@ inductive GameRule where
   /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/
   | mustBeBlockedByAll (object : ObjectId)
   | mustBlockIfAble (object : ObjectId)
+  /-- `object` must attack or block this turn/combat if able (CR 508.1d / 509.1c, Hustle). -/
+  | mustAttackOrBlockIfAble (object : ObjectId)
+  /-- `object` can't become suspected (CR 701.60 / 101.2, Airtight Alibi). -/
+  | cantBecomeSuspected (object : ObjectId)
   /-- `blocker` must block `attacker` this turn/combat if able (CR 509.1c, Maraleaf Rider). -/
   | mustBlockObject (blocker attacker : ObjectId)
   /-- Matching creatures must attack each combat if able and attack a player other than `excluded` if able
@@ -1161,6 +1170,7 @@ inductive AdditionalCostChoice where
   | staticAltCostSource (source : ObjectId)
   | webSlinging
   | mayhem
+  | collectEvidence (amount : Nat)
   | bestow
   | phyrexianLife
   | foretell

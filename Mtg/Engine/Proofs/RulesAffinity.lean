@@ -836,7 +836,12 @@ theorem affinityEvalSpellObj_exile_faceUp_affinity (g : Game) (card : GameObject
   have hcntsObj : (affinityEvalSpellObj card face caster).status.counters = #[] := hcnts
   have hbc : g.baseCard (affinityEvalSpellObj card face caster) = face := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp only [hmask, hnoCopy, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte]
+    have hnotFdEx : isFaceDownExiled (affinityEvalSpellObj card face caster) = false := by
+      unfold isFaceDownExiled affinityEvalSpellObj
+      simp
+      intro _
+      rfl
+    simp only [hmask, hnotFdEx, hnoCopy, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte]
     split <;> rfl
   have hbcStat : (g.baseCard (affinityEvalSpellObj card face caster)).staticAbilities = #[] := by
     rw [hbc]; exact hfaceStat

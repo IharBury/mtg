@@ -157,7 +157,8 @@ def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
   | .manaSymbols _ o | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
-  | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o => some o
+  | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o
+  | .distinctExactTwoColorPairs o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -183,6 +184,7 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
   | .controlsMoreThan who pred =>
     let acc := foldPlayerExpr f acc who
     if f.shortCircuit acc then acc else foldObjectPred f acc pred
+  | .controlsMost pred => foldObjectPred f acc pred
   | .matchesExpr who | .isOpponentOf who => foldPlayerExpr f acc who
   | .wasDealtDamageThisTurn _ sp? =>
     match sp? with
@@ -528,6 +530,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .targetCountOf _ => .targetCountOf o'
   | .distinctManaValueCount _ => .distinctManaValueCount o'
   | .excessDamageDealtThisTurn _ => .excessDamageDealtThisTurn o'
+  | .distinctExactTwoColorPairs _ => .distinctExactTwoColorPairs o'
   | other => other
 
 theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}
@@ -552,6 +555,7 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .metric m op rhs => .metric m op (mapValueExpr tr rhs)
     | .controls flt minC => .controls (mapObjectFilter tr flt) (mapValueExpr tr minC)
     | .controlsMoreThan who pred => .controlsMoreThan (mapPlayerExpr tr who) (mapObjectPred tr pred)
+    | .controlsMost pred => .controlsMost (mapObjectPred tr pred)
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
     | .isOpponentOf who => .isOpponentOf (mapPlayerExpr tr who)
     | .wasDealtDamageThisTurn co sp? =>
@@ -804,7 +808,7 @@ end ExprTransform
 private def mentionsTargetFold : ExprFold Bool := {
   shortCircuit := id
   onObjectRef := fun r acc => acc || match r with | .target _ => true | _ => false
-  onPlayerExpr := fun p acc => acc || match p with | .target _ | .targetOrController _ => true | _ => false
+  onPlayerExpr := fun p acc => acc || match p with | .target _ | .allTargets | .targetOrController _ => true | _ => false
   onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
   onValueExpr := fun v acc => acc || match v with | .targetCount => true | _ => false
 }

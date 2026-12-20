@@ -382,7 +382,7 @@ def riddlesInTheDark : Effect :=
   mkSpell .none
     (.player (.inspectLibrary {
       source := .topCards .you (.const 4) false
-      action := .splitIntoPiles .you .opponents 2 (.hand .controller) .graveyard
+      action := .splitIntoPiles .you .opponents 2 (.hand .controller) .graveyard true
       rest := .leaveInPlace
     }))
 

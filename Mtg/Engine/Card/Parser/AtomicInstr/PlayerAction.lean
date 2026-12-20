@@ -336,6 +336,22 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some pf := parsePlayerFilter? pfStr then
       let (v, ctx1) := ctx.allocLoopVar
       return some (.forEach (.eachPlayer pf) v (Instruction.createTokensFixed .clue 1 .you), true, ctx1)
+  if let some pfStr := sl.dropPrefixLow? "investigate for each " then
+    if let some v := parseValueWithCtx ctx ("for each " ++ pfStr) then
+      return some (.create (.tokens .you v (.predefined .clue) {}), true, ctx)
+  if let some ceRest := (sl.dropPrefixLow? "you may collect evidence ").orElse (fun _ => sl.dropPrefixLow? "collect evidence ") then
+    let isOpt := sl.startsWithLow "you may "
+    let ceClean := cleanClause ceRest
+    if lower ceClean == "x" then
+      return some (.player (.collectEvidence .you none isOpt), true, ctx)
+    if let some v := parseValueWithCtx ctx ceClean then
+      return some (.player (.collectEvidence .you (some v) isOpt), true, ctx)
+  if let some secRest := sl.dropPrefixLow? "secretly choose " then
+    let parts := (secRest.replace ", or " ", " |>.replace " or " ", ").splitOn ","
+      |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let subs := parts.filterMap CardSubtype.ofOracle? |>.toArray
+    if subs.size >= 2 && subs.size == parts.length then
+      return some (.player (.secretChooseSubtype subs), true, ctx)
   if let some prRest := sl.dropPrefixLow? "for each kind of counter on " then
     if let some (tgtStr, _) := splitFirstUnquotedCI? prRest ", give " then
       if let some (obj, ctx1) := parseObjWithCtx ctx tgtStr then
@@ -608,6 +624,21 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if lower rest == "a card exiled this way" || lower rest == "one of those cards" then
     if let some v := ctx.lastActionVar? then
       return some (.player (.chooseObjects .you (.stepObjects v) (.exact (.const 1))), true, ctx)
+  if let some preFrom := (dropSuffixCI? rest " from among them").orElse (fun _ => dropSuffixCI? rest " from among those cards") then
+    let pool : ObjectExpr :=
+      match ctx.lastActionVar? with
+      | some v => .stepObjects v
+      | none => ctx.lastSubject?.getD .triggerSubject
+    let preLow := lower (cleanClause preFrom)
+    if preLow == "a card" || preLow == "one card" || preLow == "one" then
+      return some (.player (.chooseObjects .you pool (.exact (.const 1))), true, ctx)
+    else if let some np := parseNounPhrase preFrom then
+      let cleanP := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+        | other => other
+      let filtPool := if cleanP == .anyObject then pool else .filter pool cleanP
+      return some (.player (.chooseObjects .you filtPool (.exact (.const 1))), true, ctx)
   -- `Koh, the Face Stealer`: `"choose a creature card exiled with this permanent"` / `"choose <pred> card exiled with this permanent"`
   if let some (predPart, _) := (splitFirstUnquotedCI? rest " exiled with this permanent").orElse
       (fun _ => splitFirstUnquotedCI? rest " exiled with this creature") then

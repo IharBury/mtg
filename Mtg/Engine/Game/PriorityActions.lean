@@ -105,7 +105,13 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
             (forObject := some spellId)
             (cause := some (.costPayment .ward p (some spellId)))
         return g.finishWardAndDrain
-      | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
+      | _ =>
+        match cost.collectEvidenceExpr? with
+        | some ceExpr =>
+          let minMv := (EvalExpr.evalValue g { controller := p } ceExpr).toNat
+          if minMv == 0 then g.payWardCollectEvidence p #[]
+          else throw s!"Choose cards from your graveyard with total mana value {minMv} or greater (choosePermanents) to collect evidence {minMv} (CR 701.59a)"
+        | none => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
   | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
 /-- Prefer paying extra generic mana when the non-mana additional-cost
@@ -646,18 +652,19 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           (flashback := flashback) (useImplicitPermissions := false)
           (faceOverride? := faceOverride?)
       let canCast := playable.any (fun o =>
-        let rawFace := g.baseCard o
-        let grantedKws := g.staticSpellKeywordGrants p o ++ g.matchingNextSpellKeywords p o
-        let kwFace := { rawFace with keywords := KeywordAbility.merge (g.currentKeywords o) grantedKws }
-        let casterObj := { o with controller := some p }
+        let evalO := unmaskExiledForPlay o
+        let rawFace := g.playBaseCard o
+        let grantedKws := g.staticSpellKeywordGrants p evalO ++ g.matchingNextSpellKeywords p evalO
+        let kwFace := { rawFace with keywords := KeywordAbility.merge (g.currentKeywords evalO) grantedKws }
+        let casterObj := { evalO with controller := some p }
         let frontOk :=
           g.canCastFrontFace p o &&
-            (let targetRed := g.maxSpellTargetGenericReduction p o rawFace
+            (let targetRed := g.maxSpellTargetGenericReduction p evalO rawFace
              let payOk (cost : ManaCost) (perm? : Option PlayPermission := none)
                  (fb? : Option Bool := none) : Bool :=
-               canPayManaOrPhyrexian g o rawFace (cost.reduceGeneric targetRed)
+               canPayManaOrPhyrexian g evalO rawFace (cost.reduceGeneric targetRed)
                  (o.zone == .hand p) (some o.zone.kind) &&
-                 canPayAdd g o rawFace targetRed (origPerm := perm?)
+                 canPayAdd g evalO rawFace targetRed (origPerm := perm?)
                    (flashback := fb?)
                    (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
              if o.zone == .exile then
@@ -666,7 +673,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                  g.exiledBySourcePlayPermission? p o
                perms.any (fun pm =>
                  ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p rawFace (card? := some o)) &&
-                   (!pm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
+                   (!pm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o (some rawFace))) &&
                    pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := some pm)
                      (useImplicitPermissions := false)) (some pm)) ||
@@ -1181,7 +1188,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (o.zone == .hand p) (some o.zone.kind)
         let canCastAdventure := playable.any (fun o =>
           g.canCastAdventure p o &&
-            match (g.baseCard o).adventure with
+            match (g.playBaseCard o).adventure with
             | some adv =>
               let face := adv.toCardDef
               let advObj :=
@@ -1284,7 +1291,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | none => false)
         let canCastOmen := playable.any (fun o =>
           g.canCastOmen p o &&
-            match (g.baseCard o).omenFace with
+            match (g.playBaseCard o).omenFace with
             | some om =>
               let face := om.toCardDef
               let omenObj :=
@@ -1399,9 +1406,9 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | none => false)
         let canCastSplit := playable.any (fun o =>
           (g.canCastSplitRight p o &&
-            match (g.baseCard o).rightSplitCardDef? with
+            match (g.playBaseCard o).rightSplitCardDef? with
             | some rf =>
-              let rObj : GameObject := { o with controller := some p, printed := rf }
+              let rObj : GameObject := { unmaskExiledForPlay o with controller := some p, printed := rf }
               subfaceFreerunningOk o rObj rf ||
                 let targetRed := g.maxSpellTargetGenericReduction p rObj rf
                 let cost := (g.playManaCost rObj rf (flashback := some false)
@@ -1410,9 +1417,9 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   (o.zone == .hand p) (some o.zone.kind)
             | none => false) ||
           (g.canCastFused p o &&
-            match fusedCardDef? (g.baseCard o) with
+            match fusedCardDef? (g.playBaseCard o) with
             | some ff =>
-              let fObj : GameObject := { o with controller := some p, printed := ff }
+              let fObj : GameObject := { unmaskExiledForPlay o with controller := some p, printed := ff }
               subfaceFreerunningOk o fObj ff ||
                 let targetRed := g.maxSpellTargetGenericReduction p fObj ff
                 let cost := (g.playManaCost fObj ff (flashback := some false)
@@ -1422,11 +1429,11 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | none => false))
         let canCastProto := playable.any (fun o =>
           g.canCastPrototyped p o &&
-            match (g.baseCard o).prototypeSpec? with
+            match (g.playBaseCard o).prototypeSpec? with
             | some (mc, pw, tw) =>
-              let protoFace := (g.baseCard o).prototypedCardDef mc pw tw
+              let protoFace := (g.playBaseCard o).prototypedCardDef mc pw tw
               let protoObj : GameObject :=
-                { o with controller := some p, printed := protoFace, unprototypedCard := some (g.baseCard o) }
+                { unmaskExiledForPlay o with controller := some p, printed := protoFace, unprototypedCard := some (g.playBaseCard o) }
               let targetRed := g.maxSpellTargetGenericReduction p protoObj protoFace
               let cost := (g.playManaCost protoObj protoFace (flashback := some false)
                 (useImplicitPermissions := false)).reduceGeneric targetRed

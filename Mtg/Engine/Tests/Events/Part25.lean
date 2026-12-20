@@ -759,8 +759,9 @@ private def atBearId := (gAllTypes0.permanentsOf p0).find? (·.name == legRedBea
   mustHold "3.replay" (replayOk #[gProtDup])
 
 #guard
-  -- 3f. Face-down exiled card is NOT masked as a 2/2 creature by `copiableValues` (CR 708.2 applies
-  --     only on `.battlefield`/`.stack`), while battlefield face-down IS masked as 2/2;
+  -- 3f. Face-down exiled card has no characteristics per CR 406.3a (not masked as a 2/2 creature;
+  --     `!isLand && !isCreature && name == ""`, while `unmaskedCopiableValues == forest`),
+  --     whereas battlefield face-down IS masked as a 2/2 creature (CR 708.2a);
   --     AND Layer-6 granted Affinity reduces spell cost + non-idempotent Layer-3 `TextChange` applies once!
   let gFdEx0 := insertObject g0 forest p0 .exile
   let fdExId := (gFdEx0.objects.find? (fun o => o.zone == .exile && o.name == forest.name)).get!.id
@@ -804,8 +805,10 @@ private def atBearId := (gAllTypes0.permanentsOf p0).find? (·.name == legRedBea
       (cause := some testCause)
   let tcOrderObj := gTcOrder.object! tcHandId
   let faceDownAndLayer36Ok :=
-    gFdEx.isLand (gFdEx.object! fdExId) &&
-    gFdEx.name (gFdEx.object! fdExId) == forest.name &&
+    !gFdEx.isLand (gFdEx.object! fdExId) &&
+    !gFdEx.isCreature (gFdEx.object! fdExId) &&
+    gFdEx.name (gFdEx.object! fdExId) == "" &&
+    gFdEx.unmaskedCopiableValues (gFdEx.object! fdExId) == forest &&
     !gFdBf.isLand (gFdBf.object! fdBfId) &&
     gFdBf.isCreature (gFdBf.object! fdBfId) &&
     gAff0.playManaCost { affHandObj with controller := some p0 } (gAff0.baseCard affHandObj) == ManaCost.ofGeneric 1 &&
@@ -1845,7 +1848,8 @@ private def gStackFd1 := gStackFd0.record (GameEvent.turnedFaceDown gStackFd0.tu
     actOnStackFd.isEmpty &&
     !gSorc0.timingAllowsCast p0 sorcDef (card? := some (gSorc0.object! sorcHandId)) &&
     gSorcFlash.timingAllowsCast p0 sorcDef (card? := some (gSorcFlash.object! sorcHandId)) &&
-    fdLkiObj.printed.name == "VisibleExile" &&
+    fdLkiObj.printed.name == "" &&
+    fdLkiObj.printed.types.isEmpty &&
     EvalExpr.viewManaCost g0 (.lki fdExileEo) == ManaCost.ofGeneric 4 &&
     EvalExpr.viewHasKeyword g0 (.lki fdExileEo) (.simple .flying) &&
     gProtRuleRev.activeEffects.size == gGs.activeEffects.size

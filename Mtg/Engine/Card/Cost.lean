@@ -194,6 +194,9 @@ inductive CostItem where
   /-- Choose object(s) matching any of `options` as an additional cost (CR 118.8 / 601.2b,
   e.g. Close Encounter: choose a creature you control or a warped creature card you own in exile). -/
   | chooseObject (count : CostCountSpec) (options : Array ObjectFilter)
+  /-- Reveal the secret creature type chosen on this permanent (A Killer Among Us; payable only
+  by the player who secretly chose the creature type per Gatherer ruling 11586). -/
+  | revealSecretChoice
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -248,6 +251,7 @@ def costKind? : CostItem → Option CostKind
   | .unattach _ _ _ => some .unattach
   | .mill _ => some .mill
   | .chooseObject _ _ => none
+  | .revealSecretChoice => some .reveal
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/
@@ -335,6 +339,12 @@ def manaCost (c : CostSpec) : ManaCost :=
 def waterbendExpr? (c : CostSpec) : Option ValueExpr :=
   c.items.findSome? fun
     | .waterbend amt => some amt
+    | _ => none
+
+/-- First collect-evidence minimum mana value expression in `c`, if any (CR 701.59a). -/
+def collectEvidenceExpr? (c : CostSpec) : Option ValueExpr :=
+  c.items.findSome? fun
+    | .exile (.totalManaValueAtLeast ve) _ _ true => some ve
     | _ => none
 
 /-- Mana portion of this cost specification. -/

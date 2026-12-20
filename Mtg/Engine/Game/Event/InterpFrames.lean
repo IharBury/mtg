@@ -369,9 +369,12 @@ inductive InterpObjectsAction where
       (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
       (attachEquipmentTo? : Option ObjectExpr := none)
-  /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile. -/
+      (splitDestOptional : Bool := false)
+  /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile
+  (or prompt controller to pick an opponent from `pileChooserOptions` first in multiplayer). -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (pileChooserOptions : Array PlayerId := #[])
   /-- Reveal the chosen cards by `p` (optionally continuing across `remainingPids`),
   logging and delivering combined `StepOutcome` to any enclosing `.bindClose`. -/
   | revealObjects (p : PlayerId) (cause : EventCause)
@@ -452,6 +455,11 @@ inductive InterpObjectsAction where
   `targetId` to become a copy of for `dur`. -/
   | becomeCopyOfChosen (targetId : ObjectId) (dur : EffectDuration)
       (mods : Array CopyModification) (cause : EventCause)
+  /-- Expose the Culprit: exile chosen face-up creatures with disguise in a face-down pile,
+  shuffle that pile, then cloak them. -/
+  | exileAndCloakPileChosen (enterTapped : Bool) (cause : EventCause)
+  /-- CR 701.59: exile chosen graveyard cards to collect evidence `minMv` and emit `GameEvent.collectedEvidence`. -/
+  | collectEvidenceChosen (actor : PlayerId) (minMv : Nat) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -616,6 +624,22 @@ inductive InterpContExt where
   with `mods.enterAsEnchant?`, then enter attached with `mods` and install `enchantRestrictionOverride?`. -/
   | enterAsEnchantStep (cardId : ObjectId) (dstP : PlayerId) (fromGyOrExile : Bool)
       (mods : MoveMods) (cause : EventCause) (chosen? : Option (Array ObjectId) := none)
+  /-- Break Out: controller chooses whether to put matching revealed creature card(s) onto the
+  battlefield (`some true`) with `sMods`, or into hand (`some false`) with `mods`. -/
+  | optionalSplitDestChoice (splitIds mainIds : Array ObjectId)
+      (sDest : DestZoneSpec) (sMods : MoveMods)
+      (dest : DestZoneSpec) (mods : MoveMods) (cause : EventCause)
+      (answer? : Option Bool := none)
+  /-- Intrude on the Mind (multiplayer, Ruling 11648): after controller splits cards into two piles,
+  controller chooses which opponent chooses a pile. -/
+  | chooseSplitPileChooser (pile1 pile2 : Array ObjectId)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (chosenOpp? : Option PlayerId := none)
+  /-- Incinerator of the Guilty (Ruling 11656): optional `collect evidence X` (`X = 0..maxMv`,
+  including `X = 0` which still emits `GameEvent.collectedEvidence`), then pick graveyard cards
+  if `X > 0`, bind `ctx.chosenX`, and run `onYes` / `onNo`. -/
+  | collectEvidenceXStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
+      (chosenX? : Option (Option Nat) := none) (chosenIds? : Option (Array ObjectId) := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
@@ -689,7 +713,7 @@ inductive InterpCont where
   move the chosen pile to `chosenDest` and the other pile to `otherDest`. -/
   | afterSplitPilePick (pile1 pile2 : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
-      (choosePile1? : Option Bool := none)
+      (choosePile1? : Option Bool := none) (chooser? : Option PlayerId := none)
   /-- Run a second `takeMatching` pick over remaining looked-at cards (e.g. Wakanda Forever!),
   then place remaining cards according to `rest`. -/
   | afterInspectSecondTake (chooser : PlayerId) (ownersRem : Array (PlayerId × Array ObjectId))

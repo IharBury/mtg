@@ -427,7 +427,7 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
             cur? := some (if eo.transformed != nowBackFace then flipPrintedFace c0 else c0,
               nowBackFace, eo.faceDown)
           departed := false
-      | .rules (.permanent (.turnedFaceUp eo)) =>
+      | .rules (.permanent (.turnedFaceUp eo _)) =>
         if eo.id == some oid then
           match cur? with
           | some (c, tr, _) => cur? := some (c, tr, false)
@@ -456,7 +456,7 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
             back? := some (if tr != eo.transformed then flipPrintedFace c else c, eo.transformed, fd)
           | none =>
             back? := some (cardOfEventObject eo, eo.transformed, eo.faceDown)
-      | .rules (.permanent (.turnedFaceUp eo)) =>
+      | .rules (.permanent (.turnedFaceUp eo _)) =>
         if eo.id == some oid then
           match back? with
           | some (c, tr, _) => back? := some (c, tr, true)
@@ -1372,6 +1372,15 @@ def declaredAsAttackerThisTurn (g : Game) (id : ObjectId) : Bool :=
     match e.change with
     | .rules (.combat (.attackersDeclared _ decls)) =>
       decls.any (fun (attacker, _) => attacker.id == some id)
+    | _ => false) lo hi
+
+/-- True when `id` was declared as a blocker this turn (CR 509.1g). -/
+def declaredAsBlockerThisTurn (g : Game) (id : ObjectId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.combat (.blockersDeclared _ decls)) =>
+      decls.any (fun (blocker, _) => blocker.id == some id)
     | _ => false) lo hi
 
 /-- True when `id` became tapped this turn (CR 701.26a). -/

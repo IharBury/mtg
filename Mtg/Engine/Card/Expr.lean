@@ -72,6 +72,9 @@ inductive PlayerPred where
   /-- MB2 Creepy Crawler: a Horror, Nightmare, enchantment, or face-down creature you control
   entered the battlefield or attacked this opponent this turn. -/
   | isAfraidOfYou
+  /-- Player controls the most (or is tied for the most) permanents matching `pred` among all
+  living players (e.g. No Witnesses). -/
+  | controlsMost (pred : ObjectPred)
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -80,6 +83,8 @@ inductive PlayerExpr where
   | defendingPlayer
   | monarch
   | target (slot : Nat := 0)
+  /-- All announced player targets across slots (e.g. Officious Interrogation). -/
+  | allTargets
   /-- Target player at `slot`, or controller of target permanent at `slot` (e.g. Chain Lightning). -/
   | targetOrController (slot : Nat := 0)
   | controllerOf (obj : ObjectExpr)
@@ -196,7 +201,8 @@ inductive ObjectPred where
   `allBattlefield := true`, e.g. Summon: Fenrir, Padeem, Consul of Innovation). -/
   | greatestStatAmongControllers (kind : StatKind) (allBattlefield : Bool := false)
       (scopeType : CardType := .creature)
-  -- Status & identity (CR 110.5 / 111 / 708) (10)
+  /-- Status & identity (CR 110.5 / 111 / 708) (10) -/
+  | inZone (zone : ZoneKind)
   | isToken (v : Bool := true)
   | isFaceDown (v : Bool := true)
   | isCopy (v : Bool := true)
@@ -255,8 +261,6 @@ inductive ObjectExpr where
   | this
   | grantor
   | target (slot : Nat := 0)
-  /-- Target player at `slot`, or controller of target permanent at `slot` (e.g. Chain Lightning). -/
-  | targetOrController (slot : Nat := 0)
   | allTargets
   | attachedHost
   | triggerSubject
@@ -335,6 +339,9 @@ inductive ValueExpr where
   | playersWhoLostCount
   /-- Total excess damage dealt to `obj` this turn (CR 120.10, e.g. Overclocked Electromancer). -/
   | excessDamageDealtThisTurn (obj : ObjectExpr)
+  /-- Number of distinct color pairs among objects in `objs` that are exactly two colors
+  (Niv-Mizzet, Guildpact; up to 10 pairs). -/
+  | distinctExactTwoColorPairs (objs : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end

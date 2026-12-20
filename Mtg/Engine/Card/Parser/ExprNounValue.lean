@@ -67,6 +67,9 @@ open Mtg.Engine.OracleNorm
     some (.history .playedFromHand)
   else if low == "'s familiar" || low == "is familiar" || low == "are familiar" then
     some (.isKind .familiar)
+  else if low == "don't have a name" || low == "doesn't have a name" ||
+      low == "do not have a name" || low == "does not have a name" then
+    some (.isKind .nameless)
   else if low == "has any abilities other than keywords" || low == "have any abilities other than keywords" ||
       low == "has an ability that isn't a keyword ability" || low == "have an ability that isn't a keyword ability" then
     some (.isKind .hasNonKeywordAbility)
@@ -249,6 +252,8 @@ open Mtg.Engine.OracleNorm
             (parseNP ("permanent with " ++ afterThatHas)).map (·.filter.pred)
           else if let some afterHas := (pSl.dropPrefixLow? "has ").orElse (fun _ => pSl.dropPrefixLow? "have ") then
             (parseNP ("permanent with " ++ afterHas)).map (·.filter.pred)
+          else if let some nm := (pSl.dropPrefixLow? "are named ").orElse (fun _ => pSl.dropPrefixLow? "is named ") then
+            some (.named (.literal (cleanClause nm)))
           else (parseNP p).map (·.filter.pred)
         if disjPreds.length == parts.length then
           some (ObjectPred.orAny disjPreds.toArray)

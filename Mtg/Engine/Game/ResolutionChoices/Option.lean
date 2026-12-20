@@ -167,8 +167,17 @@ namespace Game
 @[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
-  | .subtype types mustBeInList _ writeToBuddyList =>
+  | .subtype types mustBeInList _ writeToBuddyList secretOnSource? =>
     let applySubtype (g : Game) (sub : CardSubtype) : Game :=
+      match secretOnSource? with
+      | some (sid, chooser) =>
+        let g :=
+          if (g.findObject? sid).isSome then
+            (g.changeObject sid (.chosenCreatureType (some sub)))
+              |>.changeObject sid (.secretChooser (some chooser))
+          else g
+        (g.logMsg s!"{g.playerName p} secretly chooses a creature type").finishResolutionChoice
+      | none =>
       if writeToBuddyList then
         ((g.changePlayer p (.addBuddyListType sub)).logMsg
           s!"{g.playerName p} writes {sub.englishName} on their buddy list").finishResolutionChoice
@@ -1889,6 +1898,16 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let g := g.logMsg (if paidCost.includesManaPayment then s!"{g.playerName p} pays {paidCost}" else s!"{g.playerName p} pays 0")
         return (g.deliverPayManaX (some x)).finishResolutionChoice
     | _ => .error s!"Choose a value for X to pay {mc}, or decline"
+  | .collectEvidenceX maxMv _ =>
+    match answer with
+    | .decline =>
+      .ok ((g.deliverCollectEvidenceX none).finishResolutionChoice)
+    | .mode x =>
+      if x > maxMv then
+        .error s!"Choose a value for X between 0 and {maxMv} to collect evidence, or decline"
+      else
+        .ok ((g.deliverCollectEvidenceX (some x)).finishResolutionChoice)
+    | _ => .error s!"Choose a value for X between 0 and {maxMv} to collect evidence, or decline"
   | .numberRange lo hi _ =>
     match answer with
     | .mode n =>
@@ -2118,6 +2137,51 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .proposal (.optionalBlightAnnounced true),
         .proposal (.needsBlight 0)]
       .ok (g.advanceProposalWindow .afterX)
+  | .optionalCollectEvidence amount =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error s!"Choose whether to collect evidence {amount} (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      let pick : CostPick :=
+        .custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat amount)))
+          .yourGraveyard (.filter (.isKind .card)) true)
+      let sid? := g.proposedSpell.map (·.spellId)
+      if amount > 0 && !g.costPicksPayable p sid? #[pick] then
+        .error s!"{g.playerName p} cannot collect evidence {amount}"
+      else
+        let g :=
+          match g.proposedSpell with
+          | some prop =>
+            let g0 := g.changes #[
+              .pending .none,
+              .proposal (.optionalCollectEvidenceAnnounced true),
+              .proposal (.needsCollectEvidence (some amount))]
+            let g0 := g0.record (GameEvent.announced g0.turnNumber prop.spellId
+              (costs := #[.collectEvidence amount]))
+            match g0.findObject? prop.spellId with
+            | some spell =>
+              let prop' := g0.proposedSpell.getD
+                { prop with optionalCollectEvidenceAnnounced := true, needsCollectEvidence := some amount }
+              let (_, newCost) := prop'.effectiveFaceAndCost g0 spell
+              g0.changeProposal (.cost newCost)
+            | none => g0
+          | none =>
+            g.changes #[
+              .pending .none,
+              .proposal (.optionalCollectEvidenceAnnounced true),
+              .proposal (.needsCollectEvidence (some amount))]
+        let g := g.logMsg s!"{g.playerName p} chooses to collect evidence {amount} as an additional cost (CR 601.2b / 701.59)"
+        .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | some false =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.optionalCollectEvidenceAnnounced true),
+        .proposal (.needsCollectEvidence none)]
+      .ok (g.advanceProposalWindow .afterAdditionalCost)
   | .optionalChooseTypeBehold count =>
     match answer with
     | .decline =>

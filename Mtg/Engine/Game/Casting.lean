@@ -722,7 +722,8 @@ def canPlayFaceDownFromOrigin (g : Game) (p : PlayerId) (orig : GameObject)
 
 /-- Whether `p` may begin to cast `o` face down via Morph or Disguise (CR 702.37a–c / 702.168a–b / 708.2). -/
 def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  let kwFace := { g.baseCard o with keywords := g.currentKeywords o }
+  let evalO := unmaskExiledForPlay o
+  let kwFace := { g.playBaseCard o with keywords := g.currentKeywords evalO }
   let fdFace := morphCharacteristicFace kwFace.disguiseCost?.isSome
   let perms := g.playPermissionsFor p o
   let cleanPerms :=
@@ -1141,21 +1142,22 @@ def canAnnounceCleanSpellAlt (g : Game) (p : PlayerId) (o : GameObject) (face : 
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  let bc0 := g.baseCard o
+  let bc0 := g.playBaseCard o
   let rawFace := if bc0.isSplitCard then bc0.leftSplitCardDef else bc0
   let o := if bc0.isSplitCard then { o with printed := rawFace } else o
+  let evalO := unmaskExiledForPlay o
   let fromGraveyard := o.zone == .graveyard o.owner
-  let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o rawFace else #[]
+  let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p evalO rawFace else #[]
   let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
   let frontPerms := perms.filter (!·.asAdventureOnly)
-  !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
-  !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
+  !g.isLand evalO && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
+  !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name evalO) &&
   !g.cantCastSpellsThisTurn p &&
   !g.cantCastFromZoneByRule p o.zone.kind &&
   (!Game.isNoManaCostSuspendCard rawFace || g.hasNoManaCostAltCast p o rawFace perms) &&
-  (g.spellCastRuleForbiddenError? p o rawFace).isNone &&
+  (g.spellCastRuleForbiddenError? p evalO rawFace).isNone &&
   (!fromGraveyard || !gyOpts.isEmpty) &&
-  (o.zone != .library p || g.isCreature o || g.controlsStaticPlayFromZone p o .library ||
+  (o.zone != .library p || g.isCreature evalO || g.controlsStaticPlayFromZone p evalO .library ||
     !(g.libraryTopPlayPermissionsFor p o).isEmpty) &&
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
@@ -1166,7 +1168,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
    else
     frontPerms.any (fun perm =>
       ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) || g.timingAllowsCast p rawFace (card? := some o)) &&
-        (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
+        (!perm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o (some rawFace))) &&
         perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
       (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o) &&
         (g.exiledBySourceExtraCost? p o).all fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) &&
@@ -1174,7 +1176,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   -- Untargeted permanents, and untargeted instants/sorceries with a modeled
   -- effect (e.g. Night's Whisper), may be proposed (CR 601.3).
   if rawFace.isModal then
-    let tcs := g.evalLayer3 o
+    let tcs := g.evalLayer3 evalO
     rawFace.modes.any (fun e =>
       let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
       g.modeIsChoosable p m (some o.id)) ||
@@ -1186,7 +1188,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     -- a clean alternative cost can still be announced from `o`'s zone.
     let allowCleanAlt := g.canAnnounceCleanSpellAlt p o rawFace
     rawFace.allowsZeroTargets ||
-      g.castFaceHasLegalTarget p rawFace (g.evalLayer3 o) (some o.id)
+      g.castFaceHasLegalTarget p rawFace (g.evalLayer3 evalO) (some o.id)
         (allowOverload := allowCleanAlt) (allowCleave := allowCleanAlt)
   else rawFace.isPermanentCard || rawFace.spellEffect.isSome || rawFace.isModal
 
@@ -1199,7 +1201,7 @@ def canCast (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 /-- Back-face `CardDef` (with front face linked as `otherFace`) when `o` is a
 modal double-faced card whose back face can be cast as a spell (CR 712.8b). -/
 def modalBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
-  let bc := g.baseCard o
+  let bc := g.playBaseCard o
   match bc.otherFace with
   | some back =>
     if !back.isLand && !back.manaCost.symbols.isEmpty then
@@ -1212,7 +1214,7 @@ def modalBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
 /-- Back-face `CardDef` (with front face linked as `otherFace`) for any transforming DFC
 cast transformed (Siege defeated CR 310.12b or Disturb CR 702.146a). -/
 def transformedBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
-  let bc := g.baseCard o
+  let bc := g.playBaseCard o
   match bc.otherFace with
   | some back =>
     if !back.isLand then
@@ -1234,7 +1236,7 @@ def canCastBackFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 /-- Back-face land `CardDef` (with front face linked as `otherFace`) when `o` is a
 modal double-faced card (`isModalDfc == true`) whose back face is a land (CR 712.3 / 712.9). -/
 def modalLandBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
-  let bc := g.baseCard o
+  let bc := g.playBaseCard o
   if !bc.isModalDfc then none
   else
     match bc.otherFace with
@@ -1258,8 +1260,8 @@ def canPlayBackFaceLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 
 /-- Whether `p` may begin to cast prototype card `o` as a prototyped spell (CR 702.160 / 719.3). -/
 def canCastPrototyped (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  let bc := g.baseCard o
-  if o.status.faceDown then false
+  let bc := g.playBaseCard o
+  if isFaceDownMasked o then false
   else
     match bc.prototypeSpec? with
     | none => false
@@ -1319,7 +1321,7 @@ def fusedCardDef? (c : CardDef) : Option CardDef :=
 
 /-- Whether `p` may begin to cast the right half of split card `o` (CR 709.3a). -/
 def canCastSplitRight (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  match (g.baseCard o).rightSplitCardDef? with
+  match (g.playBaseCard o).rightSplitCardDef? with
   | none => false
   | some rightFace =>
     g.canCastFrontFace p { o with printed := rightFace }
@@ -2311,7 +2313,7 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
 
 /-- Whether `p` may begin to cast `o` as an Adventure (CR 716.3). -/
 def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  match (g.baseCard o).adventure with
+  match (g.playBaseCard o).adventure with
   | none => false
   | some adv =>
     let face := adv.toCardDef
@@ -2369,7 +2371,7 @@ def maxHarmonizeTapReduction (g : Game) (p : PlayerId) : Nat :=
 
 /-- Whether `p` may currently cast the Omen spell on `o` (CR 721.3 / 601.3). -/
 def canCastOmen (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  match (g.baseCard o).omenFace with
+  match (g.playBaseCard o).omenFace with
   | none => false
   | some om =>
     let face := om.toCardDef

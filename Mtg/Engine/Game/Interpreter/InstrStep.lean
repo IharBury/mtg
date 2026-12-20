@@ -840,11 +840,14 @@ private inductive ForEachPlayerBatchKind where
       (g.currentStepEnv.find? (·.1 == ⟨0⟩)).map (·.2.objects) |>.getD #[]
     let causeId? := boundObjs[0]?.orElse (fun _ => ctx.triggerSubjectId)
     let causeIds := if boundObjs.isEmpty then ctx.triggerSubjectIds else boundObjs
+    let trigCtrl? := ctx.triggerPlayers.findSome? fun (role, q) => if role == .actor then some q else none
+    let trigDamaged := ctx.triggerPlayers.filterMap fun (role, q) => if role == .damagedPlayer then some q else none
     let g := g.putReflexiveTrigger ctx.controller ctx.sourceId eff
       (causeIds := causeIds) (causeId := causeId?)
       (lastKnownPower := ctx.lastKnownPower) (lastKnownToughness := ctx.lastKnownToughness)
       (pattern := whenDone.pattern) (word := whenDone.word)
       (delayedStepEnv := g.currentStepEnv)
+      (causeController := trigCtrl?) (causePlayers := trigDamaged)
     (g, { ctx, queue, pc, stack }, false)
   | .moveZone objs dest verb mods =>
     let (g1, conts) := execMoveZone g ctx objs dest verb mods

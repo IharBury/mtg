@@ -65,9 +65,13 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
       let isNonCard (eo : EventObject) (z : Zone) : Bool :=
         eo.token || (z != .battlefield && eo.isCopy)
       let isCard := !isNonCard before fromZone && !isNonCard after toZone
+      let fromHand := match fromZone with | .hand _ => true | _ => false
+      let toGy := match toZone with | .graveyard _ => true | _ => false
       ({ out with
         movedCount := if meldSec then out.movedCount else out.movedCount + 1
         movedCardsCount? := some (out.movedCardsCount?.getD 0 + if isCard then 1 else 0)
+        movedFromHandCount := out.movedFromHandCount + if isCard && fromHand then 1 else 0
+        movedToGraveyardCount := out.movedToGraveyardCount + if isCard && toGy then 1 else 0
         maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
         objects := objs
         sumPower := out.sumPower + pw
@@ -138,7 +142,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         | some oid => pushUniq out.objects oid
         | none => out.objects
       ({ out with movedCount := out.movedCount + 1, objects := objs, succeeded := true }, movedByPlayer)
-    | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo)
+    | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo _)
     | .permanent (.phasedOut eo _) | .permanent (.phasedIn eo _) =>
       let objs :=
         match eo.id with
@@ -219,6 +223,8 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         evenCount := max out.evenCount ov.evenCount
         rolledSixCount := max out.rolledSixCount ov.rolledSixCount
         matchingManaValueCount := max out.matchingManaValueCount ov.matchingManaValueCount
+        movedFromHandCount := max out.movedFromHandCount ov.movedFromHandCount
+        movedToGraveyardCount := max out.movedToGraveyardCount ov.movedToGraveyardCount
         headsCount := max out.headsCount ov.headsCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon
@@ -426,7 +432,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     whileExiled := whileEx
     withoutManaCost := spec.freeCast
     payLifeEqualManaValue := spec.payLifeInsteadOfMana
-    anyMana := spec.anyManaColor
+    anyMana := spec.anyManaColor || spec.anyManaType
     requireSubtype := reqSub?
     requireCondition? := reqCond?
     ignoreTiming := spec.castNow
@@ -464,7 +470,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
     let canMorph :=
-      ({ g.baseCard moved with keywords := g.currentKeywords moved }).morphCost?.isSome &&
+      ({ g.playBaseCard moved with keywords := g.currentKeywords (Game.unmaskExiledForPlay moved) }).morphCost?.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
     let lesserMvOk : Bool :=
       if !spec.lesserMvThanOwnedCard || moved.owner == beneficiary then true
@@ -489,13 +495,14 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
                         return some o
           return none
         match ownExiled? with
-        | some ownCard => g.objectManaValue moved < g.objectManaValue ownCard
+        | some ownCard => g.faceManaValue moved none < g.faceManaValue ownCard none
         | none => false
+    let evalMoved := Game.unmaskExiledForPlay moved
     if !g.stillInGame perm0.player ||
         (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
-    else if !(!g.isLand moved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
-        !spec.filter?.all (evalCastFilter g env moved) ||
-        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) || !lesserMvOk then g
+    else if !(!g.isLand evalMoved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
+        !spec.filter?.all (evalCastFilter g env evalMoved) ||
+        !maxMv?.all (fun m => g.faceManaValue moved none ≤ m) || !lesserMvOk then g
     else if spec.asFlashback then
       g.createEffect (.flashbackUntilEot moved.id spec.altCost?) (cause := some cause)
     else

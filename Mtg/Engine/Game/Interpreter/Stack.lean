@@ -345,14 +345,16 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
       let forcedCopyPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
       let canMorphObj (o : GameObject) : Bool :=
-        ({ g.baseCard o with keywords := g.currentKeywords o }).morphCost?.isSome &&
+        let evalO := Game.unmaskExiledForPlay o
+        ({ g.playBaseCard o with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
           !forcedCopyPerm && !g.spellNameForbidden ""
       let eligible := ids.filter fun id =>
         (g.findObject? id).any fun o =>
+          let evalO := Game.unmaskExiledForPlay o
           isCastableObject o &&
-            (!g.isLand o || permSpec.landsAllowed || canMorphObj o) &&
-            permSpec.filter?.all (evalCastFilter g env o) &&
-            maxMv?.all (fun m => g.objectManaValue o ≤ m)
+            (!g.isLand evalO || permSpec.landsAllowed || canMorphObj o) &&
+            permSpec.filter?.all (evalCastFilter g env evalO) &&
+            maxMv?.all (fun m => g.faceManaValue o none ≤ m)
       if permSpec.asFlashback then
         eligible.foldl (fun g id =>
           match g.findObject? id with
@@ -383,7 +385,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | some beneficiary =>
         let isGySpec :=
           !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
-            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
+            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
             permSpec.extraGenericCost == 0 && !permSpec.landsAllowed &&
             !permSpec.grantCreatureHasteAndEndStepSacrifice && !permSpec.asAdventureOnly &&
             permSpec.reduceGenericCost == 0 &&
@@ -396,7 +398,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         let isHandInstSorc :=
           !hasCopies && permSpec.freeCast && permSpec.maxCasts?.isNone &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
-            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
+            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
             permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
             !permSpec.grantCreatureHasteAndEndStepSacrifice && !permSpec.asAdventureOnly &&
             permSpec.reduceGenericCost == 0 &&
@@ -445,7 +447,10 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                 | .lki eo => some eo.manaValue
           let liveObjs :=
             match lesserRefMv? with
-            | some cap => liveObjs.filter (fun o => !g.isLand o && g.objectManaValue o < cap)
+            | some cap =>
+              liveObjs.filter fun o =>
+                let evalO := Game.unmaskExiledForPlay o
+                !g.isLand evalO && g.faceManaValue o none < cap
             | none => liveObjs
           if liveObjs.isEmpty then g
           else
@@ -457,7 +462,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | some beneficiary =>
         if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
             permSpec.extraGenericCost == 0 && permSpec.reduceGenericCost == 0 &&
-            permSpec.anyManaColor &&
+            (permSpec.anyManaColor || permSpec.anyManaType) &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
             !permSpec.asAdventureOnly && !permSpec.grantCreatureHasteAndEndStepSacrifice &&
             permSpec.maxCasts? != some 0 && permSpec.maxTotalManaValue?.isNone &&

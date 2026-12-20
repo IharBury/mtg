@@ -893,6 +893,37 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         return some #[.replacement none (.multiplyTappedMana who factor)]
   if sl.low == "if you would draw a card while your library has no cards in it, you win the game instead" then
     return some #[.replacement none (.winOnEmptyLibraryDraw .you)]
+  if sl.low == "if you would draw a card while your library has no cards in it, skip that draw instead" then
+    return some #[.replacement none (.skipEmptyLibraryDraw .you)]
+  -- Bubble Smuggler / Crowd-Control Warden: `"As this creature [enters or ]is turned face up, put <N/X> <kind> counter(s) on it[, where X is <val>]"`
+  for (pfx, alsoEnters) in #[
+      ("as this creature enters or is turned face up, put ", true),
+      ("as this permanent enters or is turned face up, put ", true),
+      ("as this creature is turned face up, put ", false),
+      ("as this permanent is turned face up, put ", false)
+    ] do
+    if let some rest0 := sl.dropPrefixLow? pfx then
+      let (ctrPart, whereVal?) : String × Option ValueExpr :=
+        match splitFirstCI? rest0 " on it, where x is " with
+        | some (lhs, rhs) => (lhs, parseValueExpr rhs)
+        | none =>
+          match dropSuffixCI? rest0 " on it" with
+          | some lhs => (lhs, none)
+          | none => ("", none)
+      if !ctrPart.isEmpty then
+        let cLow := lower (cleanClause ctrPart)
+        if let some xRest := dropPrefixCI? cLow "x " then
+          if let some val := whereVal? then
+            let ws := (splitWords xRest).toList
+            match CounterKind.ofPrefix ws with
+            | some (k, _) =>
+              return some #[.replacement none (.asTurnedFaceUpWithCounters k val alsoEnters)]
+            | none => pure ()
+        else
+          match parseFlexCounterCount? ctrPart with
+          | some (val, some k) =>
+            return some #[.replacement none (.asTurnedFaceUpWithCounters k val alsoEnters)]
+          | _ => pure ()
   if let some scopeStr := sl.dropSuffixLow? " enter untapped" then
     if let some np := parseNounPhrase scopeStr then
       return some #[.replacement none (.entersUntapped np.filter)]

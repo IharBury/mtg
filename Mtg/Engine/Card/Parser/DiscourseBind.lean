@@ -289,9 +289,26 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       l == "that spell" || l == "that land" || l == "that planeswalker" ||
       l == "that target" || l == "those targets" || l == "that nonland permanent" ||
       (l.startsWith "that " && (CardSubtype.ofOracle? ((l.drop 5).trimAscii.copy)).isSome) then
-    if l.startsWith "that " && (CardSubtype.ofOracle? ((l.drop 5).trimAscii.copy)).isSome &&
+    let subOpt? := if l.startsWith "that " then CardSubtype.ofOracle? ((l.drop 5).trimAscii.copy) else none
+    let lastSubjMatchesSub : Bool :=
+      match subOpt?, ctx.lastSubject? with
+      | some sub, some (.target slotIdx) =>
+        match ctx.slots[slotIdx]? with
+        | some slot =>
+          match slot.domain with
+          | .object _ p =>
+            let hasSub : ObjectPred → Bool := fun pr =>
+              match pr with
+              | .hasSubtype (.literal s) => s == sub
+              | .all ps => ps.any fun | .hasSubtype (.literal s) => s == sub | _ => false
+              | _ => false
+            hasSub p
+          | _ => false
+        | none => false
+      | _, _ => false
+    if subOpt?.isSome &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
-        (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this) then
+        (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this || !lastSubjMatchesSub) then
       some .triggerSubject
     else
       match ctx.lastSubject? with
@@ -379,8 +396,18 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
   | some v =>
     if l == "the number of cards that changed zones this way" then
       some (.stepMetric .movedCardsCount v)
+    else if l == "the number of cards exiled from their hand this way" ||
+        l == "card exiled from their hand this way" || l == "cards exiled from their hand this way" ||
+        l == "for each card exiled from their hand this way" then
+      some (.stepMetric .movedFromHandCount v)
+    else if l == "the number of cards put into your graveyard this way" ||
+        l == "card put into your graveyard this way" || l == "cards put into your graveyard this way" ||
+        l == "for each card put into your graveyard this way" then
+      some (.stepMetric .movedToGraveyardCount v)
     else if l == "the number of cards moved this way" then
       some (.stepMetric .movedCount v)
+    else if l == "their total power" || (l.contains "total power" && l.contains "this way") then
+      some (.stepMetric .sumPower v)
     else if l.contains "excess damage" && l.contains "this way" then
       some (.stepMetric .excessDamage v)
     else if l.contains "damage dealt this way" || l.contains "amount of damage dealt this way" then

@@ -572,7 +572,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
         match tgt with
         | .thisSpell => isCastableZoneKind zk
         | .spells _ _ _ _ activeZones .. => activeZones.contains zk
-        | .abilities .. | .unlockDoors .. | .plotFromHand _ => false
+        | .abilities .. | .unlockDoors .. | .plotFromHand _ | .thisDisguise => false
       | .ruleModifying _ rule =>
         rule.flatten.any fun
           | .play (.mayPlayFrom (fromZone := z) (pred := pred) (secondZone? := z2?)

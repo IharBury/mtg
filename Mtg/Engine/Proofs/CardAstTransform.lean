@@ -431,7 +431,7 @@ theorem id_mapInspectSource (s : InspectSource) :
 theorem id_mapInspectAction (a : InspectAction) :
     ({} : AstTransform).mapInspectAction a = a := by
   cases a with
-  | takeMatching flt cnt dest mods rev rand sec? split? _ _ _ =>
+  | takeMatching flt cnt dest mods rev rand sec? split? _ _ _ _ =>
     cases sec? <;> cases split? <;>
       simp [mapInspectAction, ExprTransform.id_mapObjectPred, id_mapExprCountRange,
         id_mapDestZoneSpec, id_mapMoveMods, option_map_id_of id_mapGroupTargetConstraint,
@@ -474,6 +474,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     id_mapExprCountRange, ExprTransform.id_mapObjectPred, id_mapDestZoneSpec, id_mapMoveMods,
     option_map_id_of id_mapExprCountRange, id_mapManaProductionSpec,
     option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapCondition,
+    option_map_id_of ExprTransform.id_mapValueExpr,
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectFilter,
     array_map_id_of ExprTransform.id_mapPlayerExpr]

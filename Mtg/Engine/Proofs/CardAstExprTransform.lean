@@ -88,12 +88,14 @@ theorem id_mapPlayerPred (p : PlayerPred) :
     unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .controlsMoreThan who pred =>
     unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
+  | .controlsMost pred =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapObjectPred pred]
 termination_by sizeOf p
 
 theorem id_mapPlayerExpr (pe : PlayerExpr) :
     ({} : ExprTransform).mapPlayerExpr pe = pe := by
   match pe with
-  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .targetOrController _ | .triggerPlayer _
+  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .allTargets | .targetOrController _ | .triggerPlayer _
   | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
   | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
@@ -194,7 +196,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
     exact id_mapObjectPred p
   | .not p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]
   | .hasType _ | .hasSupertype _ | .colorCount _ _ | .cardTypeCount _ _ | .named _ | .hasKeyword _
-  | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
+  | .inZone _ | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
   | .hasNonbasicLandType | .couldBeTargetedByTriggerSpell _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
@@ -231,7 +233,7 @@ termination_by sizeOf flt
 theorem id_mapObjectExpr (oe : ObjectExpr) :
     ({} : ExprTransform).mapObjectExpr oe = oe := by
   match oe with
-  | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor
+  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor
   | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard => unfold mapObjectExpr; rfl
   | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]

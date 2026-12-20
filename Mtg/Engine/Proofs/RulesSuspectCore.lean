@@ -1955,7 +1955,9 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
     simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
     · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-    · exact hnotRoom
+    · split
+      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · exact hnotRoom
   have hbcStat : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
     cases needStaticsTs with
     | false =>
@@ -1963,13 +1965,17 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
       simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
       split
       · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-      · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+      · split
+        · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
     | true =>
       unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
       simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
       split
       · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-      · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+      · split
+        · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hne1 : ∀ {α : Type} (x : α), (#[x]).isEmpty = false := fun _ => rfl
   have hstep : ∀ evalPeer?,
       let st := evalLayer6Step g needStaticsTs mode evalPeer? o
@@ -2196,14 +2202,21 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
         else { name := "", types := #[.creature],
                keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
                power := some (.fixed 2), toughness := some (.fixed 2) }
+      else if isFaceDownExiled o then { name := "" }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
     · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-    · simp [hnotRoom]
+    · split
+      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · simp [hnotRoom]
   have hbcStat : (g.baseCard o).staticAbilities = #[] := by
-    rw [hbc]; split <;> first | (split <;> rfl) | exact hostat
+    rw [hbc]; split
+    · split <;> rfl
+    · split
+      · rfl
+      · exact hostat
   have hpend : ∀ mode evalPeer?,
       (evalLayer6Prepare g mode evalPeer? o (g.baseCard o)).pending = #[] := fun mode evalPeer? => by
     have hp := (evalLayer6Prepare_vanilla_pending g mode evalPeer? o (g.baseCard o)
@@ -2255,13 +2268,19 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
       · simp [KeywordAbility.hasSimple]; rfl
       · simp [KeywordAbility.hasSimple]
     | false =>
-      have hprintedNo : KeywordAbility.hasMenace o.printed.keywords = false := by
-        rcases hnoMen with h1 | h2
-        · rw [hfd] at h1; cases h1
-        · exact h2
-      have hbcO : g.baseCard o = o.printed := by rw [hbc, hfd]; rfl
-      simp only [Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, hbcO]
-      exact (resolveProtectionKeywords_hasSimple .menace o o.printed.keywords false).trans hprintedNo
+      cases hfe : isFaceDownExiled o with
+      | true =>
+        have hbcO : g.baseCard o = { name := "" } := by rw [hbc, hfd, hfe]; rfl
+        simp only [Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, hbcO]
+        exact (resolveProtectionKeywords_hasSimple .menace o #[] false).trans (by simp [KeywordAbility.hasSimple])
+      | false =>
+        have hprintedNo : KeywordAbility.hasMenace o.printed.keywords = false := by
+          rcases hnoMen with h1 | h2
+          · rw [hfd] at h1; cases h1
+          · exact h2
+        have hbcO : g.baseCard o = o.printed := by rw [hbc, hfd, hfe]; rfl
+        simp only [Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, hbcO]
+        exact (resolveProtectionKeywords_hasSimple .menace o o.printed.keywords false).trans hprintedNo
 
 /-- CR 701.60c / CR 613.1f: When `o.status.suspected = false` on a vanilla battlefield (with
 no printed static abilities, counters, or Blitz/Dash), `o` has empty `Game.staticAbilities g o`
@@ -2473,7 +2492,9 @@ theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
     simp only [hlki, hlsCopy, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
     · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-    · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+    · split
+      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hmode : ∀ (mode : Layer6Mode),
       let st := g.evalLayer6Aux false mode 2 o
       (mode = .keywords → st.kw = #[]) ∧ (mode = .statics → st.staticsWithTs = #[]) := by
@@ -2582,7 +2603,9 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
     simp only [hlki, hlsCopy, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
     split
     · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
-    · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
+    · split
+      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hmode : ∀ (mode : Layer6Mode),
       let st := g.evalLayer6Aux false mode 2 o
       (mode = .keywords → KeywordAbility.hasMenace st.kw = true) ∧

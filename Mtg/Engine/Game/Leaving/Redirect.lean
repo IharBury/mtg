@@ -1183,7 +1183,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
   | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
-  | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ =>
+  | .optionalBlight _ | .optionalCollectEvidence _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .endure _ _ _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
@@ -1208,7 +1208,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ | .numberRange _ _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
+  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ | .collectEvidenceX _ _ | .numberRange _ _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | .tapOrUntap objectIds cause prompt =>
     if q == p then
@@ -1377,10 +1377,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
-  | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
+  | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight .. | .optionalCollectEvidence ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .buyback .. | .miracleReveal ..
-  | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
+  | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .collectEvidenceX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .fatesealOpponent .. | .clashPlacement ..

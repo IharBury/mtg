@@ -44,7 +44,7 @@ Live `Game` checks in `Part2` exercise official Gatherer OTP rulings across:
 namespace Mtg.Engine.OtpRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11672
 #guard uniqueOtpOracleRulingCount == 224
 #guard uniqueOtpOracleRulings.all (fun r => (otpRuling r.id).id == r.id)
 #guard uniqueOtpOracleRulings.all (fun r => r.sets.any (· == "otp"))
@@ -719,7 +719,7 @@ private def testSolRingOtp : CardDef :=
   let g0 := withBlueMana (withBlackMana (addToHand g0 siphonInsight ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1
   let si := handCardNamed g0 ⟨0⟩ "Siphon Insight"
   let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast si.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
-  let exLand? := g1.objects.find? (fun o => o.zone == .exile && g1.name o == "Mountain" && o.status.faceDown)
+  let exLand? := g1.objects.find? (fun o => o.zone == .exile && o.printed.name == "Mountain" && o.status.faceDown)
   match exLand? with
   | some m =>
     let g2 := mustApply g1 ⟨0⟩ (.playLand m.id)

@@ -454,7 +454,10 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
   let effBodyText := String.intercalate ". " keptSents.toList
   let k0Low := lower k0
   let costHasExileObj : Bool :=
-    cost0.items.any fun | .exile _ _ (.filter _) _ => true | _ => false
+    cost0.items.any fun
+      | .exile (.totalManaValueAtLeast _) _ _ _ => false
+      | .exile _ _ (.filter _) _ => true
+      | _ => false
   let actInitSubj? : Option ObjectExpr :=
     if costHasExileObj then some .costPaidObjects else none
   let eff? : Option Effect :=
@@ -644,6 +647,25 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
             { sl with domain := .player { relation := .anyPlayer, pred := .not (.matchesExpr (.triggerPlayer .actor)) } }
           | _ => sl
         eff := { eff with targets := { eff.targets with slots := patchedSlots } }
+      | _ => pure ()
+    -- On `"When this creature dies, you may exile it ..."` (`Lamplight Phoenix`), the dead card is in
+    -- its owner's graveyard, not on the battlefield.
+    if isSelfTriggerPattern hdr.pattern then
+      match hdr.pattern with
+      | .zoneChange (.sameAs .this) (.inZones zFrom) (.inZones zTo) .. =>
+        if zFrom.zones.contains .battlefield && zTo.zones.contains .graveyard then
+          let fixCost (c : CostSpec) : CostSpec :=
+            { c with items := c.items.map fun
+                | .exile cnt zs .self rev =>
+                  if zs == .battlefield then .exile cnt .yourGraveyard .self rev
+                  else .exile cnt zs .self rev
+                | other => other }
+          let tr : AstTransform := {
+            onInstrPost := fun
+              | .optional w (some c) y n mt => .optional w (some (fixCost c)) y n mt
+              | other => other
+          }
+          eff := { eff with body := tr.mapInstruction eff.body }
       | _ => pure ()
     -- On `"if it had one or more <kind> counters on it, ... that many / that much"` (`Oft-Nabbed Goat`),
     -- resolve `.eventAmount` to the checked counter count on the triggering object.

@@ -32,7 +32,8 @@ namespace Game
       | some (.ext (.mayEnterFaceDown ..)) | some (.ext (.temptingOfferSearchStep ..))
       | some (.ext (.eachPlayerMayDrawStep ..))
       | some (.ext (.eachMayExileHandAndDrawStep ..))
-      | some (.ext (.revealHandOrTopStep ..)) => true
+      | some (.ext (.revealHandOrTopStep ..))
+      | some (.ext (.optionalSplitDestChoice ..)) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0
@@ -301,6 +302,18 @@ namespace Game
               if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
               else g.resolvingAbility <|> g.resolvingSpell
             g := g.mill p n (cause := some (.costPayment .mill p forObj))
+        | .exile (.count (.const 1)) zones .self _ =>
+          if !zones.zones.contains .graveyard then
+            throw s!"{g.playerName p} cannot pay {cost.toNotation}"
+          match sourceId.bind fun sid => g.followMovedToZone? sid (· == .graveyard p) with
+          | some gySelf =>
+            let forObj :=
+              if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+              else g.resolvingAbility <|> g.resolvingSpell
+            let (g', _) := g.move gySelf.id .exile none (verb := some .exile) (actor := some p)
+              (cause := some (.costPayment .exile p forObj))
+            g := g'
+          | none => throw "The card is no longer in your graveyard"
         | _ => throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let allPicks :=
         if times == 1 then basePicks
