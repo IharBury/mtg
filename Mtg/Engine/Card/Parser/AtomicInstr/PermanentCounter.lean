@@ -917,12 +917,17 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | "turn" =>
     if let some rest := sl.dropPrefixLow? "turn " then
-      if let some objStr := dropSuffixCI? rest " face up" then
+      if let some objStr0 := dropSuffixCI? rest " face up" then
+        let (objStr, fromChoice?) : String × Option MoveChoiceSpec :=
+          match dropPrefixCI? objStr0 "one from " with
+          | some poolStr => (poolStr, some { chooser := .controller, count := .exact (.const 1) })
+          | none => (objStr0, none)
         let rl := lower objStr
-        let isIndef := !rl.contains "target " && (rl.startsWith "a " || rl.startsWith "an ")
+        let isIndef := fromChoice?.isNone && !rl.contains "target " && (rl.startsWith "a " || rl.startsWith "an ")
         if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
           let ch? : Option MoveChoiceSpec :=
-            if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
+            fromChoice?.orElse fun _ =>
+              if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
           return some (.permanent (.turnFaceUp obj ch?), false, ctx1)
     return none
   | "goad" =>
@@ -937,6 +942,10 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | "suspect" =>
     if let some rest := sl.dropPrefixLow? "suspect " then
+      if lower (cleanClause rest) == "one of the other creatures" then
+        let (v, ctx1) := ctx.allocVar
+        return some (.bind v (.player (.chooseObjects .you .triggerSubject (.exact (.const 1))))
+          (.permanent (.setDesignation (.stepObjects v) .suspected true)), true, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.setDesignation obj .suspected true), false, ctx1)
     return none
@@ -1133,7 +1142,15 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
   if let some objStr := sl.dropSuffixLow? " is no longer solved" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .solved false), false, ctx1)
-  if let some objStr := sl.dropSuffixLow? " is no longer suspected" then
+  if sl.low == "it's no longer suspected" || sl.low == "they're no longer suspected" then
+    let obj := ctx.lastSubject?.orElse (fun _ => ctx.lastActionVar?.map .stepObjects) |>.getD
+      (if ctx.attachedHostCtx then .attachedHost else if ctx.isTrigger && !ctx.isSelfTrigger then .triggerSubject else .this)
+    return some (.permanent (.setDesignation obj .suspected false), false, ctx)
+  if let some objStr0 := (sl.dropSuffixLow? " is no longer suspected").orElse
+      (fun _ => (sl.dropSuffixLow? " are no longer suspected").orElse
+        (fun _ => (sl.dropSuffixLow? " become no longer suspected").orElse
+          (fun _ => sl.dropSuffixLow? " becomes no longer suspected"))) then
+    let objStr := (dropPrefixCI? objStr0 "have ").getD objStr0
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .suspected false), false, ctx1)
   if let some objStr := sl.dropSuffixLow? " becomes renowned" then

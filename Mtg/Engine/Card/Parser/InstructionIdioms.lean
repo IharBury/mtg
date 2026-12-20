@@ -214,10 +214,13 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                   idx := idx + 2
                 }
 
-  -- 2a0a0c1b. `Become Anonymous`:
-  -- `"Exile <obj> and the top <N> cards of your library in a face-down pile, shuffle that pile, then cloak those cards[. They enter tapped.]"`
+  -- 2a0a0c1b. `Become Anonymous` / `Expose the Culprit`:
+  -- `"Exile <obj>[ and the top <N> cards of your library] in a face-down pile, shuffle that pile, then cloak those cards/them[. They enter tapped.]"`
   if let some exRest := sl.dropPrefixLow? "exile " then
-    if let some (objAndTop, _) := splitFirstUnquotedCI? exRest " in a face-down pile, shuffle that pile, then cloak those cards" then
+    let pileSplit? :=
+      (splitFirstUnquotedCI? exRest " in a face-down pile, shuffle that pile, then cloak those cards").orElse
+        fun _ => splitFirstUnquotedCI? exRest " in a face-down pile, shuffle that pile, then cloak them"
+    if let some (objAndTop, _) := pileSplit? then
       if let some (objStr, topTail) := splitFirstUnquotedCI? objAndTop " and the top " then
         let cntStr? : Option String :=
           (dropSuffixCI? topTail " cards of your library").orElse fun _ =>
@@ -236,6 +239,18 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               idx := idx + (if enterTapped then 2 else 1)
             }
           | _, _ => pure ()
+      else
+        let objRaw := (dropPrefixCI? objAndTop "any number of ").getD objAndTop
+        if let some (obj, ctx1) := parseObjWithCtx ctx objRaw then
+          let enterTapped :=
+            if h1 : idx + 1 < sents.size then
+              lower (cleanClause sents[idx + 1]) == "they enter tapped"
+            else false
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, .player (.exileAndCloakPile obj (.const 0) enterTapped))
+            idx := idx + (if enterTapped then 2 else 1)
+          }
 
   -- 2a0a0c1c. `Apple of Eden, Isu Relic` (Gatherer & canonical RT):
   -- `"Look at target opponent's hand and exile those cards face down. You may play those cards this turn, and mana of any type can be spent to cast them. Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card. At the beginning of the next end step, return the exiled cards to their owner's hand."`
@@ -6242,12 +6257,202 @@ cards and their canonical `PrintOracle` round-trip forms. -/
 
   return none
 
+/-- Multi-sentence idioms for *Murders at Karlov Manor* (`MKM`) and their canonical round-trip forms. -/
+@[noinline] private def tryParseMkmMultiSentenceIdiom? (sents : Array String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let sLow := sl.low
+
+  -- 1. `Deadly Cover-Up`: conditional opponent-graveyard exile + Surgical Extraction + draw for each card exiled from hand
+  if sLow == "if evidence was collected, exile a card from an opponent's graveyard" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "then search its owner's graveyard, hand, and library for any number of cards with that name and exile them" &&
+          s2 == "that player shuffles, then draws a card for each card exiled from their hand this way" then
+        let (vEx, ctx1) := ctx.allocVar
+        let (vSrch, ctx2) := ctx1.allocVar
+        let exOne : Instruction := .moveZone (.inZones .opponentGraveyard .anyObject) .exile .exile
+          { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+        let ownerExpr : PlayerExpr := .ownerOf (.stepObjects vEx)
+        let srchI : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer ownerExpr }
+          filter := .shares .name (.stepObjects vEx)
+          count := .anyNumber
+          reveal := false
+          dest := .exile
+          mods := {}
+          shuffle := true
+        })
+        let drawI : Instruction := .player (.drawCards ownerExpr (.stepMetric .movedFromHandCount vSrch))
+        let body : Instruction := .ifCond (.castPred (.additionalCostPaid .this))
+          (.bind vEx exOne (.bind vSrch srchI drawI)) .noop
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 3 }
+  if sLow == "if this spell's additional cost was paid, exile one from card in an opponent's graveyard; search those cards's owner's graveyard and/or hand and/or library for any number of cards with the same name as those objects, exile those cards, then shuffle; those cards's owner draws the number of cards exiled from their hand this way cards" then
+    let (vEx, ctx1) := ctx.allocVar
+    let (vSrch, ctx2) := ctx1.allocVar
+    let exOne : Instruction := .moveZone (.inZones .opponentGraveyard .anyObject) .exile .exile
+      { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+    let ownerExpr : PlayerExpr := .ownerOf (.stepObjects vEx)
+    let srchI : Instruction := .player (.searchLibrary {
+      searcher := .you
+      zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer ownerExpr }
+      filter := .shares .name (.stepObjects vEx)
+      count := .anyNumber
+      reveal := false
+      dest := .exile
+      mods := {}
+      shuffle := true
+    })
+    let drawI : Instruction := .player (.drawCards ownerExpr (.stepMetric .movedFromHandCount vSrch))
+    let body : Instruction := .ifCond (.castPred (.additionalCostPaid .this))
+      (.bind vEx exOne (.bind vSrch srchI drawI)) .noop
+    return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 2. `Flotsam // Jetsam`: each opponent mills 3 + cast 1 free spell from each opponent's graveyard with exile-instead-of-graveyard replacement
+  if sLow == "each opponent mills three cards, then you may cast a spell from each opponent's graveyard without paying its mana cost" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if a spell cast this way would be put into a graveyard, exile it instead" then
+        let (vOpp, ctx1) := ctx.allocLoopVar
+        let millI : Instruction := .moveZone (.topOfLibrary .opponents (.const 3)) .graveyard .mill {}
+        let castI : Instruction := .forEach (.eachPlayer .opponent) vOpp
+          (.stack (.mayCastOrPlay (.inZones (.graveyardOf (.stepPlayers vOpp)) .anyObject) {
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+            maxCasts? := some 1
+            exileOnResolveInstead := true
+          }))
+        return some { ctx := ctx1, steps := steps.push (none, .seq #[millI, castI]), idx := idx + 2 }
+  if sLow == "for each an opponent, you may cast up to 1 of card in that player's graveyard now without paying their mana costs" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if a spell cast this way would be put into a graveyard, exile it instead" then
+        let (vOpp, ctx1) := ctx.allocLoopVar
+        let castI : Instruction := .forEach (.eachPlayer .opponent) vOpp
+          (.stack (.mayCastOrPlay (.inZones (.graveyardOf (.stepPlayers vOpp)) .anyObject) {
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+            maxCasts? := some 1
+            exileOnResolveInstead := true
+          }))
+        return some { ctx := ctx1, steps := steps.push (none, castI), idx := idx + 2 }
+
+  -- 3. `Kaya, Spirits' Justice`: optional choose a creature card from among exiled cards + target token becomes a copy with flying
+  if sLow == "you may choose a creature card from among them" ||
+      sLow == "you may choose exactly 1 from among that permanent matching creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "until end of turn, target token you control becomes a copy of it, except it has flying" ||
+          s1 == "target token you control becomes a copy of those cards, except it has flying until end of turn" then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.isToken true, .controlledBy .you])
+        }
+        let (vCh, ctx2) := ctx1.allocVar
+        let chI : Instruction := .optional .you none
+          (.player (.chooseObjects .you (.filter .triggerSubject (.hasType .creature)) (.exact (.const 1)))) .noop
+        let copyI : Instruction := .installEffect (.applyContinuous .untilEndOfTurn (.target slotIdx)
+          (.becomeCopyOf (.stepObjects vCh) #[.addKeywords #[.simple .flying]]))
+        return some { ctx := ctx2, steps := steps.push (none, .bind vCh chI copyI), idx := idx + 2 }
+
+  -- 4. `Anzrag's Rampage`: optional put a creature card exiled this way onto the battlefield with haste + delayed return to hand
+  if sLow == "you may put one from those cards matching creature onto the battlefield under your control with haste" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "return that creature into your hand at the beginning of the next end step" ||
+          s1 == "return that creature to your hand at the beginning of the next end step" then
+        if let some vEx := ctx.lastActionVar? then
+          let putI : Instruction := .optional .you none
+            (.moveZone (.filter (.stepObjects vEx) (.hasType .creature)) (.battlefield .controller) .put {
+              choice? := some { chooser := .controller, count := .exact (.const 1) }
+              enterKeywords := #[.simple .haste]
+              delayedReturn? := some (.toZoneAtStep .end (.hand .controller))
+            }) .noop
+          return some { ctx, steps := steps.push (none, putI), idx := idx + 2 }
+  if sLow == "you may put a creature card exiled this way onto the battlefield" ||
+      sLow == "you may put one from those cards matching creature onto the battlefield under your control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1 == "it gains haste" || s1.endsWith " gains haste for the rest of the game") &&
+          (s2 == "return it to your hand at the beginning of the next end step" ||
+           s2.startsWith "at the beginning of the next end step, return ") then
+        if let some vEx := ctx.lastActionVar? then
+          let putI : Instruction := .optional .you none
+            (.moveZone (.filter (.stepObjects vEx) (.hasType .creature)) (.battlefield .controller) .put {
+              choice? := some { chooser := .controller, count := .exact (.const 1) }
+              enterKeywords := #[.simple .haste]
+              delayedReturn? := some (.toZoneAtStep .end (.hand .controller))
+            }) .noop
+          return some { ctx, steps := steps.push (none, putI), idx := idx + 3 }
+
+  -- 5. `Intrude on the Mind`: split 5 into 2 piles (you split, opp chooses) + create 0/0 Thopter + counters equal to cards put into graveyard
+  if sLow == "reveal the top five cards of your library and separate them into two piles" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1 == "an opponent chooses one of those piles" || s1 == "an opponent chooses one of the piles" then
+        if s2 == "put that pile into your hand and the other into your graveyard" &&
+            s3 == "create a 0/0 colorless thopter artifact creature token with flying, then put a +1/+1 counter on it for each card put into your graveyard this way" then
+          let (vInsp, ctx1) := ctx.allocVar
+          let (vTok, ctx2) := ctx1.allocVar
+          let inspI : Instruction := .player (.inspectLibrary {
+            source := .topCards .you (.const 5) true
+            action := .splitIntoPiles .you .opponents 2 (.hand .controller) .graveyard false
+            rest := .leaveInPlace
+          })
+          let thopSpec : TokenSpec := .custom {
+            types := #[.artifact, .creature]
+            subtypes := #[.thopter]
+            colors := ColorSet.empty
+            power? := some (.const 0)
+            toughness? := some (.const 0)
+            keywords := #[.simple .flying]
+          }
+          let tokI : Instruction := .create (.tokens .you (.const 1) thopSpec {})
+          let ctrI : Instruction := .permanent (.modifyCounters (.put .plusOnePlusOne (.stepMetric .movedToGraveyardCount vInsp)) (.stepObjects vTok))
+          let body : Instruction := .bind vInsp inspI (.bind vTok tokI ctrI)
+          return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 4 }
+
+  -- 6. `Etrata, Deadly Fugitive`: turn this creature face up; if you can't, exile this permanent and cast it free now
+  if sLow == "turn this creature face up" || sLow == "turn this permanent face up" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you can't, exile it, then you may cast the exiled card without paying its mana cost" ||
+          s1 == "if not (you do), exile this permanent" then
+        let hasTrailingCast :=
+          if s1 == "if not (you do), exile this permanent" then
+            if h2 : idx + 2 < sents.size then
+              let s2 := lower (cleanClause sents[idx + 2])
+              s2 == "you may cast it now without paying its mana cost" ||
+                s2 == "you may cast that card now without paying its mana cost" ||
+                s2 == "you may cast those cards now without paying their mana costs"
+            else false
+          else false
+        if s1 == "if you can't, exile it, then you may cast the exiled card without paying its mana cost" || hasTrailingCast then
+          let (vTurn, ctx1) := ctx.allocVar
+          let turnI : Instruction := .permanent (.turnFaceUp .this none)
+          let exCastI : Instruction := .moveZone .this .exile .exile {
+            grantPlayPerm? := some { landsAllowed := false, freeCast := true, castNow := true }
+          }
+          let body : Instruction := .bind vTurn turnI (.ifCond (.not (.stepSucceeded vTurn)) exCastI .noop)
+          return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + (if hasTrailingCast then 3 else 2) }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseMkmMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParsePipMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseOtcMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseOtpMultiSentenceIdiom? sents sl st then return some r

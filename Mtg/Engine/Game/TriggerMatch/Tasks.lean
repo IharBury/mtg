@@ -117,8 +117,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
     | .unlessPays payer ifUnpaid _ => some (.unlessPays payer ifUnpaid (some ans))
     | .whirlwindDenialStep cost rem unpaid cur? _ =>
       some (.whirlwindDenialStep cost rem unpaid cur? (some ans))
-    | .afterSplitPilePick p1 p2 d1 d2 cause _ =>
-      some (.afterSplitPilePick p1 p2 d1 d2 cause (some ans))
+    | .afterSplitPilePick p1 p2 d1 d2 cause _ ch? =>
+      some (.afterSplitPilePick p1 p2 d1 d2 cause (some ans) ch?)
     | .afterMayTransform oid cause _ =>
       some (.afterMayTransform oid cause (some ans))
     | .collectPlayersChoice mode cur rest ch dObj _ =>
@@ -147,6 +147,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.eachMayExileHandAndDrawStep order idx optIn dc cause (some ans)))
     | .ext (.revealHandOrTopStep who pred cause _ ch) =>
       some (.ext (.revealHandOrTopStep who pred cause (some ans) ch))
+    | .ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause _) =>
+      some (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some ans)))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -171,6 +173,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause (some ids)))
     | .ext (.enterAsEnchantStep cardId dstP slot mods cause _) =>
       some (.ext (.enterAsEnchantStep cardId dstP slot mods cause (some ids)))
+    | .ext (.collectEvidenceXStep payer onYes onNo cause cx _) =>
+      some (.ext (.collectEvidenceXStep payer onYes onNo cause cx (some ids)))
     | .willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ =>
       some (.willOfTheCouncilVote cands cur rem votes cause ids[0]? secret upToOne destroyInstead ids.isEmpty)
     | _ => none
@@ -234,6 +238,14 @@ def deliverPayManaX (g : Game) (chosenX? : Option Nat) : Game :=
   g.modifyTopInterpCont fun
     | .payManaXStep payer mc onYes onNo cause _ =>
       some (.payManaXStep payer mc onYes onNo cause (some chosenX?))
+    | _ => none
+
+/-- Deliver a chosen `collect evidence X` decision (`OptionChoiceKind.collectEvidenceX`:
+`some x` = chose X, `none` = declined) to the topmost `TaskFrame.interp`. -/
+def deliverCollectEvidenceX (g : Game) (chosenX? : Option Nat) : Game :=
+  g.modifyTopInterpCont fun
+    | .ext (.collectEvidenceXStep payer onYes onNo cause _ cids) =>
+      some (.ext (.collectEvidenceXStep payer onYes onNo cause (some chosenX?) cids))
     | _ => none
 
 /-- Merge a new `StepOutcome` override into an existing `bindClose` override so
@@ -352,6 +364,15 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
         let pick := ov.chosenNumber.toNat
         let st' := { st with stack := st.stack.pop.push (.ext (.secretNumberMatchStep opp lo hi (some cPick) (some pick) cause)) }
         some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+      | some (.ext (.chooseSplitPileChooser p1 p2 d1 d2 cause none)) =>
+        match ov.players[0]? with
+        | some opp =>
+          let st' := { st with stack := st.stack.pop.push (.ext (.chooseSplitPileChooser p1 p2 d1 d2 cause (some opp))) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
       | _ =>
         match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
         | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
@@ -400,6 +421,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.secretNumberMatchStep ..))
       | some (.ext (.drawThenDiscardCompareStep ..))
       | some (.ext (.enterAsEnchantStep ..))
+      | some (.ext (.optionalSplitDestChoice ..))
+      | some (.ext (.chooseSplitPileChooser ..)) => true
+      | some (.ext (.collectEvidenceXStep _ _ onNo _ _ _)) => onNo != .noop
       | some (.willOfTheCouncilVote ..) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
@@ -450,8 +474,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         g.updateTopInterp { st with stack := st.stack.pop.push (.unlessPays payer ifUnpaid (some false)) }
       | some (.whirlwindDenialStep cost rem unpaid cur? _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.whirlwindDenialStep cost rem unpaid cur? (some false)) }
-      | some (.afterSplitPilePick p1 p2 d1 d2 cause _) =>
-        g.updateTopInterp { st with stack := st.stack.pop.push (.afterSplitPilePick p1 p2 d1 d2 cause (some false)) }
+      | some (.afterSplitPilePick p1 p2 d1 d2 cause _ ch?) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.afterSplitPilePick p1 p2 d1 d2 cause (some false) ch?) }
       | some (.afterMayTransform oid cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterMayTransform oid cause (some false)) }
       | some (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause _ drawCards) =>
@@ -487,6 +511,17 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.enterAsEnchantStep cardId dstP slot mods cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.enterAsEnchantStep cardId dstP slot mods cause (some #[]))) }
+      | some (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some false))) }
+      | some (.ext (.chooseSplitPileChooser ..)) =>
+        g.updateTopInterp { st with stack := st.stack.pop }
+      | some (.ext (.collectEvidenceXStep payer onYes onNo cause cx _)) =>
+        let nextFrame :=
+          match cx with
+          | none => .ext (.collectEvidenceXStep payer onYes onNo cause (some none) none)
+          | some _ => .ext (.collectEvidenceXStep payer onYes onNo cause (some none) (some #[]))
+        g.updateTopInterp { st with stack := st.stack.pop.push nextFrame }
       | some (.afterLibraryTopBottom oid whose topPos verb mods cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterLibraryTopBottom oid whose topPos verb mods cause (some 0)) }
       | some (.onObjectsChoice act _) =>

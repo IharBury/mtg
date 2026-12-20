@@ -230,7 +230,7 @@ open Mtg.Engine.OracleNorm
             return some { st with steps := steps.set j (vj?, .installEffect (.createDelayedTrigger dt')) hj, idx := st.idx + 1 }
           | _ => pure ()
         | _ => pure ()
-  let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
+  let obj := ctx.lastSubject?.orElse (fun _ => ctx.lastActionVar?.map .stepObjects) |>.getD (.target (ctx.lastTargetSlot?.getD 0))
   let pat : TriggerPattern :=
     if isEoc then .stepBegins .endOfCombat (.player .any)
     else if sLow.contains "your next end step" then .stepYourEndStep
@@ -1257,15 +1257,20 @@ open Mtg.Engine.OracleNorm
         return some { st with steps := steps.set (steps.size - 1) (v?, .optional ow oc newTok oElse om) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- Madcap Jester / Bloodsoaked Insight: `"[If you cast a spell this way, ]Mana of any type can be spent to cast ..."`
-  if sl.startsWithLow "mana of any type can be spent to cast " ||
+  -- Madcap Jester / Bloodsoaked Insight / Outrageous Robbery:
+  -- `"[If you cast a spell this way, ]Mana of any type can be spent to cast ..."`
+  -- `"If you cast a spell this way, you may spend mana as though it were mana of any type to cast it"`
+  let isAnyManaType := sl.startsWithLow "if you cast a spell this way, you may spend mana as though it were mana of any type"
+  if isAnyManaType || sl.startsWithLow "mana of any type can be spent to cast " ||
       sl.startsWithLow "if you cast a spell this way, mana of any type can be spent to cast " then
+    let patchGpp (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+      if isAnyManaType then { gpp with anyManaType := true } else { gpp with anyManaColor := true }
     match prev with
     | .stack (.mayCastOrPlay o gpp) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with anyManaColor := true })) (by omega), idx := idx + 1 }
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o (patchGpp gpp))) (by omega), idx := idx + 1 }
     | .moveZone obj .exile .exile mods =>
       if let some gpp := mods.grantPlayPerm? then
-        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with anyManaColor := true } }) (by omega), idx := idx + 1 }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some (patchGpp gpp) }) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"It gains <kws>[ until end of turn]."` folding into preceding `CreateOp.tokens`

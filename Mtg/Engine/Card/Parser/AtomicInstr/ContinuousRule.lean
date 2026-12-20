@@ -64,7 +64,8 @@ private def untilBodyVerbSeps : Array (String × String) := #[
   (" each have ", "have"), (" each get ", "get"), (" each gain ", "gain"), (" each lose ", "lose"), (" each become ", "become"),
   (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),
   (" gains ", "gains"), (" gain ", "gain"), (" has ", "has"), (" have ", "have"),
-  (" loses ", "loses"), (" lose ", "lose"), (" attacks ", "attacks"), (" attack ", "attack")
+  (" loses ", "loses"), (" lose ", "lose"), (" attacks ", "attacks"), (" attack ", "attack"),
+  (" must ", "must")
 ]
 
 private def subjectContModVerbSeps : Array (String × String) := #[
@@ -74,7 +75,7 @@ private def subjectContModVerbSeps : Array (String × String) := #[
   (" loses ", "loses"), (" lose ", "lose"), (" becomes ", "becomes"), (" become ", "become"),
   (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" doesn't ", "doesn't"),
   (" don't ", "don't"), (" attacks ", "attacks"), (" blocks ", "blocks"), (" block ", "block"),
-  (" assigns ", "assigns"), (" assign ", "assign"),
+  (" assigns ", "assigns"), (" assign ", "assign"), (" must ", "must"),
   (" is ", "is"), (" are ", "are")
 ]
 
@@ -270,6 +271,8 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
             return some (.installEffect (.applyReplacement dur repl), false, ctx)
         if let some (.ruleModifying none rule@(.combat (.attackTax ..))) := qp.parseStatic bodyStr ctx.cardName then
           return some (.installEffect (.applyRule dur rule), false, ctx)
+        if let some (.ruleModifying none rule@(.play (.lookAtOpponentsFaceDown _))) := qp.parseStatic bodyStr ctx.cardName then
+          return some (.installEffect (.applyRule dur rule), false, ctx)
         if let some (.costModifier none target mod) := qp.parseStatic bodyStr ctx.cardName then
           return some (.installEffect (.applyRule dur (.costMod target mod false)), false, ctx)
         if bSl.startsWithLow "whenever " || bSl.startsWithLow "when " then
@@ -329,6 +332,9 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
 def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let low := sl.low
+  if low == "you may look at face-down creatures your opponents control any time until end of turn" ||
+      low == "you may look at face-down creatures you don't control any time until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.lookAtOpponentsFaceDown .you))), false, ctx)
   if let some blkRest := sl.dropPrefixLow? "all creatures able to block " then
     if let some subjDur := dropSuffixCI? blkRest " do so" then
       let (subjStr, dur?) := peelTrailingDuration subjDur (some ctx)
@@ -680,7 +686,12 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         let blkStr :=
           ((dropPrefixCI? blkStr0 "choose to have ").orElse (fun _ => dropPrefixCI? blkStr0 "have ")).getD blkStr0
         if let some (blkObj, ctx1) := parseObjWithCtx ctx blkStr then
-          if let some (tgtObj, ctx2) := parseObjWithCtx ctx1 tgtObjStr then
+          let ctxForTgt :=
+            if ctx.isTrigger && !ctx.isSelfTrigger &&
+                (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this) then
+              { ctx1 with lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot? }
+            else ctx1
+          if let some (tgtObj, ctx2) := parseObjWithCtx ctxForTgt tgtObjStr then
             let blkSubj : StaticSubject :=
               match blkObj with
               | .this => .self

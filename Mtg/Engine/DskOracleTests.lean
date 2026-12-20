@@ -48,7 +48,7 @@ Live `Game` checks in `Part2` exercise official Gatherer DSK rulings across:
 namespace Mtg.Engine.DskRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueDskOracleRulingCount == 269
 #guard uniqueDskOracleRulings.all (fun r => (dskRuling r.id).id == r.id)
 #guard uniqueDskOracleRulings.all (fun r => r.sets.any (· == "dsk"))

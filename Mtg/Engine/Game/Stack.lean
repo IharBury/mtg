@@ -321,6 +321,11 @@ structure ProposedSpell where
   /-- Deferred behold subtype announced at CR 601.2b and performed at CR 601.2h
   cost payment (e.g. Countersculpt). -/
   needsBehold : Option CardSubtype := none
+  /-- Whether an optional collect-evidence additional cost has been announced (CR 601.2b / 701.59). -/
+  optionalCollectEvidenceAnnounced : Bool := false
+  /-- Deferred collect-evidence minimum mana value announced at CR 601.2b (optional) or computed at
+  CR 601.2h (mandatory) and paid during cost payment (CR 701.59). -/
+  needsCollectEvidence : Option Nat := none
   /-- Index of the activated ability on `sourceId` when activation was announced
   (CR 602.2a / 602.5b), preserved even if Layer 3/6 abilities change during cost payment. -/
   abilityIdx : Option Nat := none

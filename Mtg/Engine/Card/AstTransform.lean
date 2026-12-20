@@ -630,6 +630,7 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .maxBlockers s n => .maxBlockers (tr.mapStaticSubject s) n
   | .mustBeBlockedIfAble s => .mustBeBlockedIfAble (tr.mapStaticSubject s)
   | .mustBlockIfAble s => .mustBlockIfAble (tr.mapStaticSubject s)
+  | .mustAttackOrBlockIfAble s => .mustAttackOrBlockIfAble (tr.mapStaticSubject s)
   | .mustBlockObject s atk => .mustBlockObject (tr.mapStaticSubject s) (tr.expr.mapObjectExpr atk)
   | .mustBeBlockedByAll s => .mustBeBlockedByAll (tr.mapStaticSubject s)
   | .assignCombatDamageByToughness sc onlyGt =>
@@ -680,10 +681,12 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .cantEnterFromZones p zs => .cantEnterFromZones (tr.expr.mapObjectPred p) zs
   | .maxUntapsDuringUntapStep w n => .maxUntapsDuringUntapStep (tr.expr.mapPlayerFilter w) n
   | .cantBeTurnedFaceUp s => .cantBeTurnedFaceUp (tr.mapStaticSubject s)
+  | .cantBecomeSuspected s => .cantBecomeSuspected (tr.mapStaticSubject s)
   | .ignoreHexproofAndWard sc => .ignoreHexproofAndWard (tr.expr.mapObjectFilter sc)
 
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .thisSpell => .thisSpell
+  | .thisDisguise => .thisDisguise
   | .spells caster pred nth notFrom az fromZ yourTurn once fromZ2 =>
     .spells (tr.expr.mapPlayerFilter caster) (tr.expr.mapObjectPred pred) nth notFrom az
       fromZ yourTurn once fromZ2
@@ -794,6 +797,7 @@ def mapMoveMods (tr : AstTransform) (m : MoveMods) : MoveMods :=
     grantPlayPerm? := m.grantPlayPerm?.map tr.mapGrantPlayPermSpec
     choice? := m.choice?.map tr.mapMoveChoiceSpec
     enterKeywords := m.enterKeywords.map tr.mapKeywordAbility
+    enterKeywordsUntilEot := m.enterKeywordsUntilEot.map tr.mapKeywordAbility
     enterTappedAndAttackingIf? := m.enterTappedAndAttackingIf?.map tr.expr.mapObjectPred
     enterAsEnchant? := m.enterAsEnchant?.map tr.mapTargetSlot }
 
@@ -926,7 +930,7 @@ def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .revealSideboardRandomUntil w p => .revealSideboardRandomUntil (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectPred p)
 
 def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
-  | .takeMatching flt cnt dest mods rev rand sec? split? gc? eqTo? altDest? =>
+  | .takeMatching flt cnt dest mods rev rand sec? split? gc? eqTo? altDest? splitOpt =>
     .takeMatching (tr.expr.mapObjectPred flt) (tr.mapExprCountRange cnt)
       (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) rev rand
       (sec?.map fun (p2, c2, d2, m2) =>
@@ -938,6 +942,7 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
       (eqTo?.map tr.expr.mapObjectPred)
       (altDest?.map fun (ac, ad, am) =>
         (tr.expr.mapCondition ac, tr.mapDestZoneSpec ad, tr.mapMoveMods am))
+      splitOpt
   | .sequentialPicks picks byOpp =>
     .sequentialPicks (picks.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)) byOpp
   | .splitIntoPiles sp ch n d1 d2 fdfu =>
@@ -1096,6 +1101,9 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .resolveRadiation => .resolveRadiation
   | .secretNumberMatch opp lo hi => .secretNumberMatch (tr.expr.mapPlayerExpr opp) lo hi
   | .drawThenDiscardCompareMv other => .drawThenDiscardCompareMv (tr.expr.mapPlayerExpr other)
+  | .collectEvidence who amt? opt =>
+    .collectEvidence (tr.expr.mapPlayerExpr who) (amt?.map tr.expr.mapValueExpr) opt
+  | .secretChooseSubtype opts => .secretChooseSubtype opts
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1149,6 +1157,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .entersTappedAndAttacking sc => .entersTappedAndAttacking (tr.expr.mapObjectFilter sc)
   | .entersWithCounters subj k cnt add =>
     .entersWithCounters (tr.mapStaticSubject subj) k (tr.expr.mapValueExpr cnt) add
+  | .asTurnedFaceUpWithCounters k cnt alsoEnt =>
+    .asTurnedFaceUpWithCounters k (tr.expr.mapValueExpr cnt) alsoEnt
   | .entersWithKeywords kws => .entersWithKeywords (kws.map tr.mapKeywordAbility)
   | .asEntersChoosePtAndKeyword opts =>
     .asEntersChoosePtAndKeyword (opts.map fun (p, t, kw) => (p, t, tr.mapKeywordAbility kw))
@@ -1194,6 +1204,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .replaceDrawWithRevealUntil (tr.expr.mapPlayerFilter w) opt
   | .modifyMill w add mult => .modifyMill (tr.expr.mapPlayerFilter w) add mult
   | .winOnEmptyLibraryDraw w => .winOnEmptyLibraryDraw (tr.expr.mapPlayerFilter w)
+  | .skipEmptyLibraryDraw w => .skipEmptyLibraryDraw (tr.expr.mapPlayerFilter w)
   | .exileFoundWhileSearching w cmp acm =>
     .exileFoundWhileSearching (tr.expr.mapPlayerFilter w) cmp acm
   | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)

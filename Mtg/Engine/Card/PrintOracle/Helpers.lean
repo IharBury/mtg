@@ -409,6 +409,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     else if perm.payLifeInsteadOfMana then " by paying life equal to their mana value rather than paying their mana cost"
     else if perm.waterbendManaValue then " by waterbending {X} rather than paying its mana cost, where X is its mana value"
     else if let some ac := perm.altCost? then s!" by paying {ac.toNotation} rather than paying their mana costs"
+    else if perm.anyManaType then ", and you may spend mana as though it were mana of any type to cast them"
     else if perm.anyManaColor then ", and mana of any type can be spent to cast them"
     else ""
   let advS := if perm.asAdventureOnly then " as an Adventure" else ""
@@ -454,6 +455,9 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   if perm.onePerNonlandCardType then
     let freeS := if perm.freeCast then " without paying its mana cost" else ""
     s!"{durS}, for each nonland card type, {whoS} may cast one spell of that type from among {objStr}{freeS}"
+  else if perm.mayLookAt && perm.anyManaType && perm.landsAllowed && !perm.ownerDrawsOnPlay then
+    let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as they remain exiled" else durS
+    s!"{whoS} may look at and play those cards {lookDurS}. If {whoS} cast a spell this way, {whoS} may spend mana as though it were mana of any type to cast it"
   else if perm.mayLookAt && perm.anyManaColor && !perm.ownerDrawsOnPlay then
     let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as those cards remain exiled" else durS
     let filtS := match perm.filter? with
@@ -550,6 +554,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [s!"with enchant {dS}"]
   if !mods.enterKeywords.isEmpty then
     parts := parts ++ [s!"with {KeywordAbility.joinedAnd mods.enterKeywords}"]
+  if !mods.enterKeywordsUntilEot.isEmpty then
+    parts := parts ++ [s!" and it gains {KeywordAbility.joinedAnd mods.enterKeywordsUntilEot} until end of turn"]
   if mods.enterLoseAllAbilities then
     parts := parts ++ ["with no abilities"]
   if mods.exileUntilSourceLeaves then
@@ -984,7 +990,14 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   match dest with
   | .battlefield under =>
     if mods.enterAsCloak then
-      s!"cloak {subj}"
+      match objs, mods.choice? with
+      | .topOfLibrary w (.const 1), none =>
+        if w == .you then "cloak the top card of your library"
+        else s!"cloak the top card of {printPlayerRef ctx targets w anaphor0}'s library"
+      | .inZones zs .anyObject, some { chooser := .controller, count := .exact (.const 1), .. } =>
+        if zs == .handOf .you then "cloak a card from your hand"
+        else s!"cloak {subj}"
+      | _, _ => s!"cloak {subj}"
     else if mods.enterAsManifest then
       match objs, mods.choice? with
       | .topOfLibrary w (.const 1), none =>
@@ -1215,7 +1228,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
     | _ => srcS
   let actS :=
     match spec.action with
-    | .takeMatching pred cnt dest mods rev rand sec? split? gc? attachEq? altDest? =>
+    | .takeMatching pred cnt dest mods rev rand sec? split? gc? attachEq? altDest? splitOpt =>
       let revS := if rev then "reveal it and " else ""
       let randS := if rand then " at random" else ""
       let sfx := printMoveSuffix ctx targets mods
@@ -1282,10 +1295,23 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           s!"you may reveal {whatS}{gcS} from among them. You may put it {altDestS} if {condS}. If you don't put it {altDestS}, put it {mainDestS}{attachEqS}"
         | none =>
           match split? with
-          | none => s!"{revS}put {whatS}{gcS} from among them{randS} {printDestZone ctx targets dest}{sfx}{attachEqS}"
+          | none =>
+            if mods.enterAsCloak && dest == .battlefield .controller && !rev && !rand && pred == .anyObject && gc?.isNone && attachEq?.isNone then
+              s!"cloak {printExprCount ctx cnt} of them"
+            else
+              s!"{revS}put {whatS}{gcS} from among them{randS} {printDestZone ctx targets dest}{sfx}{attachEqS}"
           | some (sp, sd, sm) =>
-            let spS := toOracleStr sp { ctx with capitalize := false }
-            s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
+            if splitOpt then
+              let spS := toOracleStr sp { ctx with capitalize := false }
+              let condPhrase :=
+                if spS.startsWith "with " then s!"has {(spS.drop 5).copy}"
+                else if spS.startsWith "permanent with " then s!"has {(spS.drop 15).copy}"
+                else s!"is {indefinite spS} {spS}"
+              let sdS := s!"{printDestZone ctx targets sd}{printMoveSuffix ctx targets sm}"
+              s!"you may reveal {whatS}{gcS} from among them. If that card {condPhrase}, you may put it {sdS}. If you didn't put the revealed card onto the battlefield this way, put it {printDestZone ctx targets dest}{sfx}{attachEqS}"
+            else
+              let spS := toOracleStr sp { ctx with capitalize := false }
+              s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
       match sec? with
       | none => firstS
       | some (p2, c2, d2, m2) =>
@@ -1326,9 +1352,9 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       | x :: xs =>
         let all := x :: xs
         s!"{String.intercalate ", " all.dropLast}, and {all.getLast (List.cons_ne_nil _ _)}"
-    | .splitIntoPiles sp ch n d1 d2 faceDownAndFaceUp =>
+    | .splitIntoPiles _ ch n d1 d2 faceDownAndFaceUp =>
       let pilesS :=
-        if faceDownAndFaceUp || (sp == .you && ch == .opponents && n == 2) then
+        if faceDownAndFaceUp then
           "a face-down pile and a face-up pile"
         else s!"{englishNumber n} piles"
       let chS :=

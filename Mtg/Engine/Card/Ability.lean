@@ -86,6 +86,9 @@ inductive StaticReplacementSpec where
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)
+  /-- CR 614.1c / 708.8: As this permanent is turned face up (and also as it enters when `alsoEnters`),
+  put `count` `kind` counters on it (Bubble Smuggler, Crowd-Control Warden). -/
+  | asTurnedFaceUpWithCounters (kind : CounterKind) (count : ValueExpr) (alsoEnters : Bool := false)
   /-- CR 614.1c: This permanent enters with `keywords` indefinitely (e.g. Voidpouncer kicked
   entering with haste). -/
   | entersWithKeywords (keywords : Array KeywordAbility)
@@ -215,6 +218,9 @@ inductive StaticReplacementSpec where
   /-- CR 121.4 / 614.1a: If `who` would draw a card while their library has no cards in it,
   they win the game instead (e.g. Laboratory Maniac). -/
   | winOnEmptyLibraryDraw (who : PlayerFilter := .you)
+  /-- CR 121.4 / 614.1a: If `who` would draw a card while their library has no cards in it,
+  skip that draw instead (e.g. Living Conundrum). -/
+  | skipEmptyLibraryDraw (who : PlayerFilter := .you)
   /-- CR 614.1a: While a matching player is searching their library, they exile each card they find
   (and when `controllerMayPlay`, this permanent's controller may play those cards while exiled,
   optionally spending mana as though it were any color; e.g. Opposition Agent). -/

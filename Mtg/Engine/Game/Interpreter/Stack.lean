@@ -383,7 +383,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | some beneficiary =>
         let isGySpec :=
           !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
-            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
+            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
             permSpec.extraGenericCost == 0 && !permSpec.landsAllowed &&
             !permSpec.grantCreatureHasteAndEndStepSacrifice && !permSpec.asAdventureOnly &&
             permSpec.reduceGenericCost == 0 &&
@@ -396,7 +396,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         let isHandInstSorc :=
           !hasCopies && permSpec.freeCast && permSpec.maxCasts?.isNone &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
-            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
+            !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
             permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
             !permSpec.grantCreatureHasteAndEndStepSacrifice && !permSpec.asAdventureOnly &&
             permSpec.reduceGenericCost == 0 &&
@@ -457,7 +457,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | some beneficiary =>
         if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
             permSpec.extraGenericCost == 0 && permSpec.reduceGenericCost == 0 &&
-            permSpec.anyManaColor &&
+            (permSpec.anyManaColor || permSpec.anyManaType) &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
             !permSpec.asAdventureOnly && !permSpec.grantCreatureHasteAndEndStepSacrifice &&
             permSpec.maxCasts? != some 0 && permSpec.maxTotalManaValue?.isNone &&

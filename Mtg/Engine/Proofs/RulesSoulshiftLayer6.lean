@@ -101,7 +101,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
       mods.mayTransformOnEnter, mods.exileUntilSourceLeaves, mods.linkToSource,
       mods.championExile, mods.delayedReturn?, mods.grantPlayPerm?, mods.choice?,
       mods.shuffleAfter, mods.enterTypeMod?, mods.enterColorMod?, mods.enterAsPredefined?,
-      mods.enterKeywords.toList, mods.enterLoseAllAbilities, mods.grantSuspend,
+      mods.enterKeywords.toList, mods.enterKeywordsUntilEot.toList, mods.enterLoseAllAbilities, mods.grantSuspend,
       mods.exileUntilOpponentBecomesMonarch, mods.exileIfWouldLeaveBattlefield,
       mods.enterTransformed, mods.enterTappedAndAttackingIf?, mods.sameDefenderAsCostPaid,
       mods.shuffleTransformed, mods.mayEnterFaceDown, mods.enterFaceDownAsForestLand,
@@ -112,7 +112,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     false, false, false,
     false, none, none, none,
     false, none, none, none,
-    [], false, false,
+    [], [], false, false,
     false, false,
     false, none, false,
     false, false, false,
@@ -123,7 +123,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     _, _, _,
     _, _, _, _,
     _, _, _, _,
-    _, _, _,
+    _, _, _, _,
     _, _,
     _, _, _,
     _, _, _,
@@ -288,7 +288,7 @@ private theorem isEmptyMoveMods_eq_true_iff (mods : MoveMods) :
       mayTransformOnEnter, exileUntilSourceLeaves, linkToSource,
       championExile, delayedReturn?, grantPlayPerm?, choice?,
       shuffleAfter, enterTypeMod?, enterColorMod?, enterAsPredefined?,
-      enterKeywords, enterLoseAllAbilities, grantSuspend,
+      enterKeywords, enterKeywordsUntilEot, enterLoseAllAbilities, grantSuspend,
       exileUntilOpponentBecomesMonarch, exileIfWouldLeaveBattlefield,
       enterTransformed, enterTappedAndAttackingIf?, sameDefenderAsCostPaid,
       shuffleTransformed, mayEnterFaceDown, enterFaceDownAsForestLand,
@@ -296,11 +296,12 @@ private theorem isEmptyMoveMods_eq_true_iff (mods : MoveMods) :
     unfold isEmptyMoveMods at h
     dsimp only at h
     split at h
-    · rename_i hec hecif hek
+    · rename_i hec hecif hek hekeot
       have h1 : enterCounters = #[] := Array.ext' hec
       have h2 : enterCountersIf = #[] := Array.ext' hecif
       have h3 : enterKeywords = #[] := Array.ext' hek
-      rw [h1, h2, h3]
+      have h4 : enterKeywordsUntilEot = #[] := Array.ext' hekeot
+      rw [h1, h2, h3, h4]
     · exact Bool.noConfusion h
   · rintro rfl
     rfl

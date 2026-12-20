@@ -54,6 +54,7 @@ import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
 import Mtg.Engine.Catalog.Fallout
+import Mtg.Engine.Catalog.MurdersAtKarlovManor
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1608,5 +1609,75 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := vats; c.keywords.contains (.simple .splitSecond) && c.spellEffect.isSome && c.modellingError?.isNone) &&
   (let c := bloatflySwarm; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
   (let c := mutationalAdvantage; c.spellEffect.isSome && c.modellingError?.isNone)
+
+/-! ### Murders at Karlov Manor (`MurdersAtKarlovManor.lean`) -/
+
+#guard [
+  (aKillerAmongUs, "A Killer Among Us"),
+  (analyzeThePollen, "Analyze the Pollen"),
+  (archdruidsCharm, "Archdruid's Charm"),
+  (aureliasVindicator, "Aurelia's Vindicator"),
+  (behindTheMask, "Behind the Mask"),
+  (biteDownOnCrime, "Bite Down on Crime"),
+  (breakOut, "Break Out"),
+  (bubbleSmuggler, "Bubble Smuggler"),
+  (caseOfTheBurningMasks, "Case of the Burning Masks"),
+  (caseOfTheGatewayExpress, "Case of the Gateway Express"),
+  (caseOfTheGorgonsKiss, "Case of the Gorgon's Kiss"),
+  (caseOfTheStashedSkeleton, "Case of the Stashed Skeleton"),
+  (ceaseDesist, "Cease"),
+  (conspiracyUnraveler, "Conspiracy Unraveler"),
+  (crimestopperSprite, "Crimestopper Sprite"),
+  (crowdControlWarden, "Crowd-Control Warden"),
+  (cryptex, "Cryptex"),
+  (crypticCoat, "Cryptic Coat"),
+  (deadlyCoverUp, "Deadly Cover-Up"),
+  (delneyStreetwiseLookout, "Delney, Streetwise Lookout"),
+  (doorkeeperThrull, "Doorkeeper Thrull"),
+  (etrataDeadlyFugitive, "Etrata, Deadly Fugitive"),
+  (evidenceExaminer, "Evidence Examiner"),
+  (exposeTheCulprit, "Expose the Culprit"),
+  (extractAConfession, "Extract a Confession"),
+  (flotsamJetsam, "Flotsam"),
+  (fugitiveCodebreaker, "Fugitive Codebreaker"),
+  (fussBother, "Fuss"),
+  (hustleBustle, "Hustle"),
+  (incineratorOfTheGuilty, "Incinerator of the Guilty"),
+  (intrudeOnTheMind, "Intrude on the Mind"),
+  (judithCarnageConnoisseur, "Judith, Carnage Connoisseur"),
+  (kayaSpiritsJustice, "Kaya, Spirits' Justice"),
+  (kellanInquisitiveProdigy, "Kellan, Inquisitive Prodigy"),
+  (kyloxVisionaryInventor, "Kylox, Visionary Inventor"),
+  (kyloxsVoltstrider, "Kylox's Voltstrider"),
+  (lamplightPhoenix, "Lamplight Phoenix"),
+  (livingConundrum, "Living Conundrum"),
+  (nivMizzetGuildpact, "Niv-Mizzet, Guildpact"),
+  (noWitnesses, "No Witnesses"),
+  (outrageousRobbery, "Outrageous Robbery"),
+  (pushPull, "Push"),
+  (slimeAgainstHumanity, "Slime Against Humanity"),
+  (surveillanceMonitor, "Surveillance Monitor"),
+  (tenthDistrictHero, "Tenth District Hero"),
+  (teysaOpulentOligarch, "Teysa, Opulent Oligarch"),
+  (tinStreetGossip, "Tin Street Gossip"),
+  (tolsimirMidnightsLight, "Tolsimir, Midnight's Light"),
+  (urgentNecropsy, "Urgent Necropsy"),
+  (vengefulCreeper, "Vengeful Creeper"),
+  (yarusRoarOfTheOldGods, "Yarus, Roar of the Old Gods")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := aureliasVindicator; c.disguiseCost?.isSome && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := caseOfTheBurningMasks; c.hasSubtype .«case» && c.modellingError?.isNone) &&
+  (let c := ceaseDesist; c.isSplitCard && c.modellingError?.isNone) &&
+  (let c := flotsamJetsam; c.isSplitCard && c.modellingError?.isNone) &&
+  (let c := fussBother; c.isSplitCard && c.modellingError?.isNone) &&
+  (let c := hustleBustle; c.isSplitCard && c.modellingError?.isNone) &&
+  (let c := pushPull; c.isSplitCard && c.modellingError?.isNone) &&
+  (let c := kellanInquisitiveProdigy; c.hasAdventure && c.modellingError?.isNone) &&
+  (let c := slimeAgainstHumanity; c.deckLimitOverride == some .unlimited && c.modellingError?.isNone) &&
+  (let c := aKillerAmongUs; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := urgentNecropsy; c.spellEffect.isSome && !c.additionalCosts.isEmpty && c.modellingError?.isNone) &&
+  (let c := livingConundrum; !c.staticAbilities.isEmpty && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

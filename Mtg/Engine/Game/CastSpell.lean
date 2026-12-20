@@ -910,7 +910,16 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         else g'
       else
         return g.advanceProposalWindow nextStage
-    | .turnFaceUp | .unlockDoor _ =>
+    | .turnFaceUp =>
+      if prop.cost.includesManaPayment then
+        if g.costHasLifePayableSymbol p prop.cost then
+          return g.advanceProposalWindow .afterTargets
+        else
+          let g := g.change (.pending (.activateManaAbilities p))
+          return g.logMsg s!"{g.playerName p} may activate mana abilities to turn {g.name obj} face up (CR 601.2g / 702.168)"
+      else
+        return g.completeTurnFaceUp p prop.spellId
+    | .unlockDoor _ =>
       throw "Not time to choose X (CR 601.2b)"
   | _ => throw "Not time to choose X (CR 601.2b)"
 

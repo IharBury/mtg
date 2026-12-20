@@ -50,7 +50,7 @@ Live `Game` checks in `Part2` exercise official Gatherer M3C rulings across:
 namespace Mtg.Engine.M3cRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueM3cOracleRulingCount == 708
 #guard uniqueM3cOracleRulings.all (fun r => (m3cRuling r.id).id == r.id)
 #guard uniqueM3cOracleRulings.all (fun r => r.sets.any (· == "m3c"))

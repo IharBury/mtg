@@ -523,9 +523,7 @@ private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
   apply except_ite_false_isOk (by rw [hctrl]; rfl)
   apply except_ite_false_isOk hcanTurn
   rw [hcost]; dsimp only
-  split
-  · split <;> rfl
-  · rfl
+  repeat (first | rfl | split)
 
 /-- CR 702.61b / 116.2b / 702.37e / 702.168d: Executing the Morph/Disguise turn-face-up special
 action via `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is

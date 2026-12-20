@@ -1563,6 +1563,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " can't become untapped" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.game (.cantBecomeUntapped subj))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't become suspected" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.game (.cantBecomeSuspected subj))]
   if let some (ctrHead, scopeStr) := b1Sl.splitFirstLow? " can't be removed from " then
     if (lower ctrHead).endsWith "counters" || (lower ctrHead).endsWith "counter" then
       if let some scope := parseStaticScope? scopeStr cardName then
@@ -1639,6 +1642,10 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       return some #[.ruleModifying cond? (.combat (.cantBeBlockedBy .self np.filter.pred))]
   if let some (blkStr, atkStr) := b1Sl.splitFirstLow? " can't block " then
     if !(lower atkStr).startsWith "unless " then
+      let bLow := lower (cleanClause blkStr)
+      if bLow == "enchanted creature" || bLow == "enchanted permanent" || bLow == "equipped creature" then
+        if let some aNp := parseNounPhrase atkStr then
+          return some #[.ruleModifying cond? (.combat (.cantBlockMatching (.sameAs .attachedHost) aNp.filter.pred))]
       match parseNounPhrase blkStr, parseNounPhrase atkStr with
       | some bNp, some aNp =>
         return some #[.ruleModifying cond? (.combat (.cantBlockMatching bNp.filter.pred aNp.filter.pred))]
@@ -2273,6 +2280,18 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
             .continuous (some cond) scope (normStaticCm cm1),
             .continuous (some (.not cond)) scope (normStaticCm cm2)
           ]
+        | some np, some (cm1, _), none =>
+          -- Burden of Proof: `"Enchanted creature gets +2/+2 as long as it's a Detective you control. Otherwise, it has base power and toughness 1/1 and can't block Detectives."`
+          if let some (s2Base, blkPredStr) := splitFirstUnquotedCI? s2 " and can't block " then
+            match parseContinuousMod? qp { cardName } s2Base, parseNounPhrase blkPredStr with
+            | some (cm2, _), some blkNp =>
+              let cond := Condition.exists (.filter .attachedHost np.filter.pred)
+              return some #[
+                .continuous (some cond) scope (normStaticCm cm1),
+                .continuous (some (.not cond)) scope (normStaticCm cm2),
+                .ruleModifying (some (.not cond)) (.combat (.cantBlockMatching (.sameAs .attachedHost) blkNp.filter.pred))
+              ]
+            | _, _ => pure ()
         | _, _, _ => pure ()
   if let some (s1, s2) := normSl.splitFirstLow? ". if it's " then
     if let some (predStr, mod2Tail) := splitFirstUnquotedCI? s2 ", it " then

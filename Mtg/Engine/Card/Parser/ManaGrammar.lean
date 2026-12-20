@@ -44,6 +44,7 @@ private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
   | "sorcery" | "sorceries" => some (.hasType .sorcery)
   | "commander" => some .isCommander
   | "outlaw" | "outlaws" => some .isOutlaw
+  | "face-down" => some .faceDown
   | _ =>
     match dropPrefixCI? s "non-" with
     | some subStr => (CardSubtype.ofOracle? subStr).map fun sub => .not (.hasSubtype sub)
@@ -139,7 +140,9 @@ private def parseSingleAbilityClause? (raw : String) : Option ManaAbilityPred :=
   else if sl.low == "unlock a door" || sl.low == "unlock doors" then
     some .unlockDoor
   else if sl.low == "turn a permanent face up" || sl.low == "turn permanents face up" then
-    some .turnFaceUp
+    some (.turnFaceUp false)
+  else if sl.low == "turn a creature face up" || sl.low == "turn creatures face up" then
+    some (.turnFaceUp true)
   else if sl.low == "an ability" || sl.low == "abilities" ||
       sl.low == "an activated ability" || sl.low == "activated abilities" then
     some (.sourceMatches .any)

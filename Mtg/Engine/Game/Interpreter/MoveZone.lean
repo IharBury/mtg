@@ -495,7 +495,24 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       if (dest == .exile && verb == .exile && !selfDied) || fromHand then #[]
       else
         match ctx.sourceId with
-        | some id => g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
+        | some id =>
+          let directMoved := g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
+          if !directMoved.isEmpty then directMoved
+          else if !ctx.costPaidObjects.isEmpty then
+            -- CR 400.7h (Lamplight Phoenix): dies trigger (bf → gy) whose optional cost exiled the card (gy → exile).
+            match g.events.reverse.findSome? (fun e =>
+                match e.change with
+                | .rules (.zone (.moved before after _ toZone _ _ _ _)) =>
+                  if before.id == some id then
+                    match toZone with
+                    | .graveyard _ => after.id.filter (· != id)
+                    | _ => none
+                  else none
+                | _ => none) with
+            | some gyId =>
+              (g.followMovedAllToZone gyId (· == .exile)).filter (fun o => ctx.costPaidObjects.contains o.id)
+            | none => #[]
+          else #[]
         | none => #[]
     | _ => #[]
 

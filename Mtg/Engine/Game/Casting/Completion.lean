@@ -242,7 +242,10 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
     if !(allFood || allGy) then
       throw "To forage, exile three cards from your graveyard or sacrifice a Food (CR 701.61a)"
   else
-    let countOk := if pick.isVariableCount then ids.size ≥ 1 else ids.size == pick.count
+    let countOk :=
+      if pick.collectEvidenceMinMv? == some 0 then true
+      else if pick.isVariableCount then ids.size ≥ 1
+      else ids.size == pick.count
     if !countOk || ids.toList.eraseDups.length != ids.size then
       throw s!"Choose {if pick.isVariableCount then "one or more" else toString pick.count} to {pick.phrase}"
     for id in ids do
@@ -1275,7 +1278,8 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
 /-- Turn face-down permanent `id` face up and reconcile control/linked-exile
 state without touching proposal or priority state (CR 708.8 / 708.10). -/
 def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
-    (cause : EventCause := .specialAction .turnFaceUp actor) (putMegamorphCounter : Bool := false) : Game :=
+    (cause : EventCause := .specialAction .turnFaceUp actor) (putMegamorphCounter : Bool := false)
+    (chosenX : Nat := 0) : Game :=
   match (g.findObject? id).filter (fun o => o.isOnBattlefield && o.status.faceDown) with
   | none => g
   | some o =>
@@ -1287,13 +1291,35 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
       g.logMsg s!"{g.name o} can't be turned face up"
     else
       let pre := g
-      let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
+      let g := g.change (.object id (.chosenX (some chosenX)))
+      let oCur := (g.findObject? id).getD o
+      let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot oCur) (cause := cause) (chosenX := chosenX))
       let g :=
         if putMegamorphCounter then
           match g.findObject? id with
           | some live => g.addPlusOnePlusOneTo live 1 (byPlayer := some actor) (cause := some cause)
           | none => g
         else g
+      let g :=
+        match g.findObject? id with
+        | some live =>
+          let ctrl := (g.controllerOf live).getD actor
+          let env : EvalEnv := { controller := ctrl, sourceId := some live.id, chosenX }
+          (g.staticAbilities live).foldl (fun g (ab : StaticAbility) =>
+            match ab with
+            | .replacement cond? spec =>
+              if cond?.all (EvalExpr.evalCondition g env) then
+                spec.flatten.foldl (fun g (sp : StaticReplacementSpec) =>
+                  match sp with
+                  | .asTurnedFaceUpWithCounters kind cnt _ =>
+                    let n := (EvalExpr.evalValue g env cnt).toNat
+                    if n > 0 then
+                      g.recordPutCounters live.id kind n (byPlayer := some ctrl) (cause := some cause)
+                    else g
+                  | _ => g) g
+              else g
+            | _ => g) g
+        | none => g
       let objName := (g.findObject? id).map g.name |>.getD (g.name o)
       let g := g.logMsg s!"{g.playerName actor} turns {objName} face up"
       (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
@@ -1443,14 +1469,16 @@ def completeTurnFaceUpWith (g : Game) (drain : TrampolineDrain) (caster : Player
         let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
         if g.over || g.pending != .none || g.afterRandom != .none then g
         else g.ensureControlOwnerAndDrainIfIdleWith drain caster
-    | some _ =>
+    | some oFaceDown =>
       let isMega := g.proposedSpell.any (fun pr => pr.spellId == spellId && pr.isMegamorphTurnUp)
+      let turnX := oFaceDown.chosenX.getD 0
       let clearPending : Array EngineChange :=
         if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
       let clearCkpt : Array EngineChange :=
         if g.hasProposalScope then #[.clearProposalScope] else #[]
       let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
-      let g := g.turnPermanentFaceUp caster spellId (cause := .specialAction .turnFaceUp caster) (putMegamorphCounter := isMega)
+      let g := g.turnPermanentFaceUp caster spellId (cause := .specialAction .turnFaceUp caster)
+        (putMegamorphCounter := isMega) (chosenX := turnX)
       g.ensureControlOwnerAndDrainIfIdleWith drain caster
 
 def becomeActivatedWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sourceName : String)

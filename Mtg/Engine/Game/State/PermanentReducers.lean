@@ -96,7 +96,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
       let newTc := if didFlip then o.transformCount + 1 else o.transformCount
       g.setObjectAt i { o with printed, transformCount := newTc, status := { o.status with transformed := nowBackFace } } hi rfl rfl
     | none => g
-  | .turnedFaceUp object =>
+  | .turnedFaceUp object _ =>
     match h : findEventObjectIdx? g object.id with
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h

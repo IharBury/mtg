@@ -28,7 +28,7 @@ open Mtg.Engine.Tests
 open Mtg.Engine.Tests.Idle
 
 #guard uniqueMshOracleRulingCount == 376
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueMshOracleRulings.all (fun r => (mshRuling r.id).id == r.id)
 #guard uniqueMshOracleRulings.all (fun r => r.sets.any (· == "msh"))
 
@@ -2355,7 +2355,7 @@ official rulings:
 namespace Mtg.Engine.InrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueInrOracleRulingCount == 495
 #guard uniqueInrOracleRulings.all (fun r => (inrRuling r.id).id == r.id)
 #guard uniqueInrOracleRulings.all (fun r => r.sets.any (· == "inr"))
@@ -3597,7 +3597,7 @@ official Gatherer rulings:
 namespace Mtg.Engine.Mb2RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueMb2OracleRulingCount == 564
 #guard uniqueMb2OracleRulings.all (fun r => (mb2Ruling r.id).id == r.id)
 #guard uniqueMb2OracleRulings.all (fun r => r.sets.any (· == "mb2"))

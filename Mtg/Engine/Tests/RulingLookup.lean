@@ -538,6 +538,16 @@ def pipRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.PipRulingTests
 
+namespace Mtg.Engine.MkmRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def mkmRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.MkmRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

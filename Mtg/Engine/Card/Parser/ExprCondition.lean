@@ -76,7 +76,12 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("this permanent isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
     ("this planeswalker isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
     ("this creature isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
-    ("this card isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this))))
+    ("this card isn't on the battlefield", .not (.exists (.inZones .battlefield (.sameAs .this)))),
+    ("this permanent is suspected", Condition.thisMatches (.hasDesignation .suspected)),
+    ("this creature is suspected", Condition.thisMatches (.hasDesignation .suspected)),
+    ("it's not suspected", .not (Condition.thisMatches (.hasDesignation .suspected))),
+    ("this permanent isn't suspected", .not (Condition.thisMatches (.hasDesignation .suspected))),
+    ("this creature isn't suspected", .not (Condition.thisMatches (.hasDesignation .suspected)))
   ]
 
 /-- Static-mode canonical shortcuts (preserving `StaticAbility.cond*` canonical shapes). -/
@@ -784,11 +789,19 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
       (fun _ => (slI.dropPrefixLow? "that creature isn't ").orElse
       (fun _ => slI.dropPrefixLow? "that creature is not ")))) then
     if let some np := parseNounPhrase predStr then
-      let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD .triggerSubject)
+      let defaultSubj := if opts.isTrigger && !opts.isSelfTrigger then ObjectExpr.triggerSubject else .this
+      let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD defaultSubj)
       return some (.not (.exists (.filter subj np.filter.pred)))
+  if let some predStr := (slI.dropPrefixLow? "any of them are ").orElse
+      (fun _ => slI.dropPrefixLow? "any of them is ") then
+    if let some np := parseNounPhrase predStr then
+      let defaultSubj := if opts.isTrigger && !opts.isSelfTrigger then ObjectExpr.triggerSubject else .this
+      let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD defaultSubj)
+      return some (.exists (.filter subj np.filter.pred))
   if let some predStr := (slI.dropPrefixLow? "it's ").orElse (fun _ => slI.dropPrefixLow? "that creature's ") then
     if let some np := parseNounPhrase predStr then
-      let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD .triggerSubject)
+      let defaultSubj := if opts.isTrigger && !opts.isSelfTrigger then ObjectExpr.triggerSubject else .this
+      let subj := opts.lastSubject?.getD (opts.lastActionVar?.map .stepObjects |>.getD defaultSubj)
       return some (.exists (.filter subj np.filter.pred))
   if (slI.dropPrefixLow? "excess damage was dealt").isSome then
     return some (.cmp .ge (.stepMetric .excessDamage stepVar) (.const 1))

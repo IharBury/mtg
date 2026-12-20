@@ -965,6 +965,24 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
           }
     for sp in flatSelfReps do
       match sp with
+      | .asTurnedFaceUpWithCounters k amtExpr true =>
+        let cnt := (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
+        if cnt > 0 then
+          let rk : ReplacementEffectKind :=
+            match k with
+            | .plusOnePlusOne => .entersWithPlusOneCounters
+            | .indestructible => .entersWithIndestructibleCounter
+            | .shield => .entersWithShield
+            | .hope => .entersWithHopePerCreature
+            | _ => .entersWithPlusOneCounters
+          let ck? := if rk == .entersWithPlusOneCounters && k != .plusOnePlusOne then some k else none
+          specs := specs.push {
+            id := { kind := rk, object := some cur.id, counterKind := ck? }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithCountersSelf cur.id k cnt
+          }
       | .entersWithCounters .self k amtExpr false =>
         let xFromSpell : Nat :=
           ((cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).orElse

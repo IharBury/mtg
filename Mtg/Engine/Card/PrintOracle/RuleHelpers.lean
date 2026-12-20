@@ -252,6 +252,10 @@ def interveningClause (ab : TriggeredAbility) : String :=
         .turnHistory (.eventOccurredThisTurn _ (.permanentEntered (.hasSubtype (.literal _)) _))] =>
       let a := if sub == .hero then "a Hero" else s!"a {sub}"
       s!", if you attacked with {a} this turn or {a} entered the battlefield under your control this turn"
+    | .all #[.exists .this, .forAll .this (.hasDesignation .suspected)] =>
+      ", if this permanent is suspected"
+    | .not (.all #[.exists .this, .forAll .this (.hasDesignation .suspected)]) =>
+      ", if this permanent isn't suspected"
     | _ =>
       s!", if {ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond}"
 
@@ -1111,9 +1115,14 @@ def activationTagWord : ActivationMechanicTag → String
                 let pS := (toOracleStr p { ctx with plural := false, capitalize := false }).replace "permanent " ""
                 if lands then s!"a card {pS}" else s!"a spell {pS}"
               | _ =>
-                let pS := toOracleStr p { ctx with plural := false, capitalize := false }
-                let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
-                s!"{indefinite noun} {noun}"
+                if lands then
+                  let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+                  let noun := if pS.contains "card" then pS else s!"{pS} card"
+                  s!"{indefinite noun} {noun}"
+                else
+                  let pS := (toOracleStr (ObjectFilter.mk .stack p) { ctx with plural := false, capitalize := false }).replace " on the stack" ""
+                  let noun := if pS.contains "spell" then pS else s!"{pS} spell"
+                  s!"{indefinite noun} {noun}"
           else
             if p == .anyObject then (if lands then "cards" else "spells")
             else if !lands && p == .hasType .creature then "creature spells"
@@ -1620,6 +1629,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantBlock s (some c) => fin s!"{(subjPhrase s).1} can't block unless {condStr c}"
   | .cantBlockMatching (.sameAs .this) (.not inner) =>
     fin s!"this creature can block only {toOracleStr (ObjectFilter.mk .battlefield (.all #[.hasType .creature, inner])) { ctx with plural := true, capitalize := false }}"
+  | .cantBlockMatching (.sameAs .attachedHost) ap =>
+    fin s!"enchanted creature can't block {toOracleStr ap { ctx with plural := isStatic, capitalize := false }}"
   | .cantBlockMatching bp ap =>
     fin s!"{toOracleStr bp { ctx with plural := isStatic, capitalize := false }} can't block {toOracleStr ap { ctx with plural := isStatic, capitalize := false }}"
   | .maxBlockersPerPlayer w n =>
@@ -1663,6 +1674,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .mustBlockIfAble s =>
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     fin s!"{(subjPhrase s).1} blocks{turnS} if able"
+  | .mustAttackOrBlockIfAble s =>
+    let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
+    fin s!"{(subjPhrase s).1} attacks or blocks{turnS} if able"
   | .mustBlockObject s target =>
     let turnS :=
       if isStatic then ""
@@ -1963,6 +1977,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{whoS} can't untap more than {permS} during their untap steps"
   | .cantBeTurnedFaceUp s =>
     fin s!"{(subjPhrase s).1} can't be turned face up"
+  | .cantBecomeSuspected s =>
+    fin s!"{(subjPhrase s).1} can't become suspected"
   | .ignoreHexproofAndWard sc =>
     let scS := (renderScopeSubject ctx sc).1
     fin s!"{scS} can be the targets of spells and abilities as though they didn't have hexproof. Ward abilities of those creatures don't trigger"
@@ -2021,7 +2037,8 @@ def activationTagWord : ActivationMechanicTag → String
     | .plotFromHand who =>
       if who == PlayerFilter.you then "plotting cards from your hand"
       else s!"plotting cards from {toOracleStr who { ctx with capitalize := false }}'s hand"
-  let castSfx := match appliesTo with | .unlockDoors _ | .plotFromHand _ => "" | _ => " to cast"
+    | .thisDisguise => s!"{ctx.selfRef}'s disguise cost"
+  let castSfx := match appliesTo with | .unlockDoors _ | .plotFromHand _ | .thisDisguise => "" | _ => " to cast"
   let costV := if nextOnly then "costs" else "cost"
   match mod with
   | .reduceGeneric (.const n) => fin s!"{subjS} {costV} \{{n.toNat}} less{castSfx}"
@@ -2623,6 +2640,16 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
       | .increaseGeneric v => s!"costs \{X} more, where X is {toOracleStr v { ctx with capitalize := false }}."
       | _ => "costs {1} less."
     wrapCostModCond ctx cond? s!"Plotting cards from {poss} hand {tail}"
+  | .thisDisguise =>
+    let tail := match mod with
+      | .reduceGeneric (.const n) => s!"is reduced by \{{n.toNat}}."
+      | .reduceGeneric (.aggregate .count .one (.inZones zs pred)) =>
+        let fS := toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }
+        s!"is reduced by \{1} for each {fS}."
+      | .reduceGeneric v => s!"is reduced by \{X}, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .reduceMana m _ => s!"is reduced by {m}."
+      | _ => "is reduced by {1}."
+    wrapCostModCond ctx cond? s!"This permanent's disguise cost {tail}"
 
 def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
   match slot.domain with

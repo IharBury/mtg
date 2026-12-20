@@ -192,6 +192,8 @@ inductive PlayerActionTrigger where
   | forage
   /-- CR 702.174c: Player gives a gift (instant/sorcery with promised gift resolves, or permanent's gift ETB trigger resolves). -/
   | giveGift
+  /-- CR 701.59: Player collects evidence (as a cost or effect, even for X = 0; Evidence Examiner, Surveillance Monitor). -/
+  | collectEvidence
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -444,9 +446,14 @@ evaluate `post`. For `.or a b`, callers should flatten disjuncts via `flattenOr`
 so each disjunct evaluates on `pre` or `post` independently. -/
 def usesLookBack : TriggerPattern → Bool
   | .zoneChange _ fromZ toZ verb? _ _ =>
+    let fromBfOrGy : Bool :=
+      match fromZ with
+      | .inZones zs => !zs.zones.isEmpty && zs.zones.all (fun z => z == .battlefield || z == .graveyard)
+      | _ => false
     verb? == some .sacrifice ||
       (fromZ.isBattlefieldOnly && !toZ.isBattlefieldOnly) ||
       (fromZ.isGraveyardOnly && !toZ.isGraveyardOnly && !toZ.isBattlefieldOnly) ||
+      (fromBfOrGy && !toZ.isBattlefieldOnly && !toZ.isGraveyardOnly) ||
       (fromZ.isPublicOnly && toZ.targetsHandOrLibrary)
   | .sacrifice _ _ => true
   | .exploits _ _ => true
@@ -639,6 +646,7 @@ def label : TriggerPattern → String
   | .playerAction _ (.expend n) _ => s!"expend-{n} trigger"
   | .playerAction _ .forage _ => "forage trigger"
   | .playerAction _ .giveGift _ => "give-gift trigger"
+  | .playerAction _ .collectEvidence _ => "collect-evidence trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

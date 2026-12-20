@@ -203,6 +203,14 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                         controller := some oCtrl
                         affectedPlayer := p
                         kind := .winOnEmptyLibraryDraw p }
+                  | .skipEmptyLibraryDraw who =>
+                    if pl.library.isEmpty && EvalExpr.matchesPlayerFilter g env who p then
+                      acc := acc.push {
+                        id := { kind := .skipEmptyLibraryDraw, object := some o.id }
+                        source := some o.id
+                        controller := some oCtrl
+                        affectedPlayer := p
+                        kind := .skipEmptyLibraryDraw p }
                   | _ => pure ()
             | _ => pure ()
         for (_, eff) in g.activeEffects do
@@ -220,6 +228,9 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                 if who == p then
                   acc := acc.push { spec with affectedPlayer := p }
               | .winOnEmptyLibraryDraw who =>
+                if pl.library.isEmpty && who == p then
+                  acc := acc.push { spec with affectedPlayer := p }
+              | .skipEmptyLibraryDraw who =>
                 if pl.library.isEmpty && who == p then
                   acc := acc.push { spec with affectedPlayer := p }
               | _ => pure ()
@@ -301,6 +312,8 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
             exact hq.2)
           let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
           (g.record (GameEvent.gameEnded g.turnNumber (.won p) (cause := cause'))).logMsg msg
+      | .skipEmptyLibraryDraw _ =>
+        g.logMsg s!"{g.playerName p} skips drawing a card from an empty library"
       | .dredgeDraw _ cardId n =>
         let lib := ((g.findPlayer? p).map (·.library)).getD #[]
         let stillInGy := (g.findObject? cardId).any (·.zone == .graveyard p)

@@ -259,6 +259,11 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
       if slot.count == CountRange.exact 1 then s!"another target {noun}"
       else if qPfx.isEmpty then s!"other target {noun}"
       else s!"{qPfx} other target {noun}"
+    | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.all #[.otherThan .this, .hasType .creature]), .object { zones := #[.graveyard], owner := .any } (.all #[.hasType .creature, .isKind .card])] =>
+      let noun := if plural then "creatures from the battlefield and/or creature cards from graveyards" else "creature from the battlefield or creature card from a graveyard"
+      if slot.count == CountRange.exact 1 then s!"another target {noun}"
+      else if qPfx.isEmpty then s!"other target {noun}"
+      else s!"{qPfx} other target {noun}"
     | other =>
       let body := renderDomainBody subCtx other
       if qPfx.isEmpty then s!"target {body}"
@@ -508,6 +513,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if batch then s!"{s} are exiled from the battlefield"
       else s!"{s} is exiled from the battlefield"
     else if toZ == .exile then
+      if batch && subj == .any #[.all #[.inZone .battlefield, .hasType .creature, .controlledBy .you], .all #[.inZone .graveyard, .hasType .creature, .ownedBy .you]] then
+        "one or more creatures you control and/or creature cards in your graveyard are put into exile"
+      else
       let fromS :=
         match fromZ with
         | .inZones { zones := #[.library, .graveyard], owner := .matching pf } =>
@@ -828,6 +836,15 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .mutates s =>
     s!"{subjPhrase ctx s} mutates"
   | .becomesDesignation s tag firstTime =>
+    if tag == .solved && !firstTime && grouping == .perOccurrence then
+      match s with
+      | .all #[.hasSubtype (.literal sub), .controlledBy who] =>
+        if sub == .«case» then
+          s!"{playerClause ctx who} {pluralVerb who "solves" "solve"} a Case"
+        else
+          s!"{subjPhrase ctx s} becomes solved"
+      | _ => s!"{subjPhrase ctx s} becomes solved"
+    else
     let tagS := match tag with
       | .classLevel n => s!"level {n}"
       | .solved => "solved"
@@ -1200,6 +1217,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"{w} {pluralVerb who "forages" "forage"}"
       | .giveGift =>
         s!"{w} {pluralVerb who "gives" "give"} a gift"
+      | .collectEvidence =>
+        s!"{w} {pluralVerb who "collects" "collect"} evidence"
     s!"{base}{dytS}"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""

@@ -470,7 +470,7 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
   | .mayExertAsItAttacks s _ | .attackDespiteDefender s _ | .maxAttackersPerPermanent s _
   | .cantAttackPlayerAlreadyAttackedThisTurn s
   | .cantAttackOwner s
-  | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBlockIfAble s | .mustBeBlockedByAll s
+  | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBlockIfAble s | .mustAttackOrBlockIfAble s | .mustBeBlockedByAll s
   | .assignNegativePowerAsPositive s | .canBlockAnyNumber s => f.foldStaticSubject acc s
   | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
     let acc := f.foldStaticSubject acc s
@@ -556,11 +556,11 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
     f.foldOption f.expr.foldObjectPred acc sc?
   | .cantEnterFromZones p _ => f.expr.foldObjectPred acc p
   | .maxUntapsDuringUntapStep w _ => f.expr.foldPlayerFilter acc w
-  | .cantBeTurnedFaceUp s => f.foldStaticSubject acc s
+  | .cantBeTurnedFaceUp s | .cantBecomeSuspected s => f.foldStaticSubject acc s
   | .ignoreHexproofAndWard sc => f.expr.foldObjectFilter acc sc
 
 def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec → α
-  | .thisSpell => acc
+  | .thisSpell | .thisDisguise => acc
   | .spells caster pred _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc caster
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
@@ -663,6 +663,7 @@ def foldMoveMods {α : Type} (f : AstFold α) (acc : α) (m : MoveMods) : α :=
   let acc := f.foldOption f.foldGrantPlayPermSpec acc m.grantPlayPerm?
   let acc := f.foldOption f.foldMoveChoiceSpec acc m.choice?
   let acc := f.foldArray f.foldKeywordAbility acc m.enterKeywords
+  let acc := f.foldArray f.foldKeywordAbility acc m.enterKeywordsUntilEot
   let acc := f.foldOption f.expr.foldObjectPred acc m.enterTappedAndAttackingIf?
   f.foldOption f.foldTargetSlot acc m.enterAsEnchant?
 
@@ -795,7 +796,7 @@ def foldInspectSource {α : Type} (f : AstFold α) (acc : α) : InspectSource �
     if f.sc acc then acc else f.expr.foldObjectPred acc p
 
 def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction → α
-  | .takeMatching flt cnt dest mods _ _ sec? split? gc? eqTo? altDest? =>
+  | .takeMatching flt cnt dest mods _ _ sec? split? gc? eqTo? altDest? _ =>
     let acc := f.expr.foldObjectPred acc flt
     let acc := if f.sc acc then acc else f.foldExprCountRange acc cnt
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
@@ -990,6 +991,10 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .resolveRadiation => acc
   | .secretNumberMatch opp _ _ => f.expr.foldPlayerExpr acc opp
   | .drawThenDiscardCompareMv other => f.expr.foldPlayerExpr acc other
+  | .collectEvidence who amt? _ =>
+    let acc := f.expr.foldPlayerExpr acc who
+    f.foldOption f.expr.foldValueExpr acc amt?
+  | .secretChooseSubtype _ => acc
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ =>
@@ -1068,7 +1073,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .multiplyTokens w _ _ | .extraDraw w _ _ _ _ | .unspentManaBecomesColorless w _
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .discardToLibraryTop w _ _
-  | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
+  | .winOnEmptyLibraryDraw w | .skipEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
   | .modifyProliferate w _ | .replaceLearnReturnSelf w _ | .multiplyTappedMana w _
   | .replaceLifeLossWithLinkedShield w | .replaceCoinFlipWithD20 w | .replaceD20WithCoinFlip w =>
     f.expr.foldPlayerFilter acc w
@@ -1111,6 +1116,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .replaceTappedMana p _ | .preventDamageFrom p _ | .asEntersExileAsBackFace _ p _ _ =>
     f.expr.foldObjectPred acc p
   | .entersUnderChosenOpponentControl => acc
+  | .asTurnedFaceUpWithCounters _ cnt _ => f.expr.foldValueExpr acc cnt
   | _ => acc
 
 def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction → α

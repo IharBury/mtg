@@ -88,7 +88,7 @@ theorem KeywordAbility.recoverTrigger_properties (c : CostSpec) :
   · simp [KeywordAbility.recoverTrigger, TriggerPattern.usesLookBack,
       ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.battlefield,
       ZoneEndpointSpec.yourGraveyard, ZoneEndpointSpec.ofZone, ZoneEndpointSpec.ofOwnedZone]
-    exact Or.inl (Or.inl ⟨by decide, by decide⟩)
+    exact Or.inl (Or.inl (Or.inl ⟨by decide, by decide⟩))
   · simp [TriggeredAbility.isManaAbility, KeywordAbility.recoverTrigger,
       TriggerPattern.triggersOnActivatedManaAbilityOrManaAdded]
 

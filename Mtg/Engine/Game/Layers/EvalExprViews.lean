@@ -352,7 +352,8 @@ def viewIsCard (st : Game) : ObjectView → Bool
     !o.printed.isToken && !o.isCopy && !viewIsStackAbility st (.live o) &&
       (o.zone != .command || !(st.types o).isEmpty) && !(st.types o).isEmpty
   | .lki eo =>
-    !eo.token && !(eo.zone != .battlefield && eo.isCopy) && !eo.types.isEmpty
+    !eo.token && !(eo.zone != .battlefield && eo.isCopy) &&
+      ((eo.zone == .exile && eo.faceDown) || !eo.types.isEmpty)
 
 /-- Whether `v` is a permanent card (a card with at least one permanent card type;
 CR 110.4a / 108.2 / 111.6). Tokens are never permanent cards. -/
@@ -846,6 +847,12 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .opponentsAttackedThisTurn => Int.ofNat (st.opponentsAttackedThisTurn p)
   | .opponentsAttackedThisCombat => Int.ofNat (st.opponentsAttackedThisCombat p)
   | .opponentsDealtCombatDamageThisTurn => Int.ofNat (st.opponentsDealtCombatDamageThisTurn p)
+  | .opponentsWhoLostLifeThisTurn =>
+    -- MKM Ruling 11503 (Teysa, Opulent Oligarch): include opponents who lost life this turn
+    -- even if they have since lost or left the game.
+    Int.ofNat (st.players.foldl (fun acc q =>
+      if q.id != p && !st.areTeammates p q.id &&
+          GameEvent.lifeLost st.events st.turnNumber q.id lo hi > 0 then acc + 1 else acc) 0)
   | .damageDealtToOpponentsThisTurn =>
     Int.ofNat (GameEvent.damageDealtToPlayersThisTurn st.events st.turnNumber
       (fun q => q != p && !st.areTeammates p q) lo hi)

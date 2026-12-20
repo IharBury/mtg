@@ -58,6 +58,11 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("lose all land types and abilities", .all #[.loseAllLandTypes, .loseAllAbilities]),
     ("must be blocked if able", .applyRule (.combat (.mustBeBlockedIfAble .self))),
     ("must be blocked this turn if able", .applyRule (.combat (.mustBeBlockedIfAble .self))),
+    ("must be blocked each combat this turn if able", .applyRule (.combat (.mustBeBlockedIfAble .self))),
+    ("attacks or blocks this turn if able", .applyRule (.combat (.mustAttackOrBlockIfAble .self))),
+    ("attack or block this turn if able", .applyRule (.combat (.mustAttackOrBlockIfAble .self))),
+    ("attacks or blocks if able", .applyRule (.combat (.mustAttackOrBlockIfAble .self))),
+    ("attacks or blocks each combat if able", .applyRule (.combat (.mustAttackOrBlockIfAble .self))),
     ("blocks this turn if able", .applyRule (.combat (.mustBlockIfAble .self))),
     ("block this turn if able", .applyRule (.combat (.mustBlockIfAble .self))),
     ("blocks if able", .applyRule (.combat (.mustBlockIfAble .self))),
@@ -103,6 +108,7 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
       .applyRule (.combat (.assignCombatDamageByToughness { zones := .battlefield, pred := .sameAs .this } false))),
     ("can't be sacrificed", .applyRule (.player (.cantSacrifice .any (.sameAs .this)))),
     ("can't become untapped", .applyRule (.game (.cantBecomeUntapped .self))),
+    ("can't become suspected", .applyRule (.game (.cantBecomeSuspected .self))),
     ("doesn't untap during its controller's untap step", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
     ("doesn't untap during your untap step", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
     ("don't untap during their controllers' untap steps", .applyRule (.game (.doesntUntapDuringUntapStep .self none)))
@@ -125,7 +131,13 @@ private def compoundModVerbSeps : Array (String × String) := #[
   (", gains ", "gains"), (", gain ", "gain"), (", has ", "has"), (", have ", "have"),
   (", gets ", "gets"), (", get ", "get"), (", loses ", "loses"), (", lose ", "lose"),
   (", becomes ", "becomes"), (", become ", "become"), (", is ", "is"), (", are ", "are"),
-  (", can't ", "can't"), (", doesn't ", "doesn't")
+  (", can't ", "can't"), (", doesn't ", "doesn't"),
+  (", and it gains ", "gains"), (", and it has ", "has"), (", and it gets ", "gets"),
+  (", and it loses ", "loses"), (", and it becomes ", "becomes"), (", and it is ", "is"),
+  (", it gains ", "gains"), (", it has ", "has"), (", it gets ", "gets"),
+  (", it loses ", "loses"), (", it becomes ", "becomes"), (", it is ", "is"),
+  (" and it gains ", "gains"), (" and it has ", "has"), (" and it gets ", "gets"),
+  (" and it loses ", "loses"), (" and it becomes ", "becomes"), (" and it is ", "is")
 ]
 
 private def rebindSharedTriggerTr : ExprTransform := {
@@ -241,9 +253,19 @@ private def rebindSharedTriggerTr : ExprTransform := {
       return some (.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx }, ctx)
   if bRestLow == "all colors" then
     return some (.modifyColors { colors := ColorSet.ofList Color.all, mode := .set }, ctx)
+  let isValidModCardName (nm : String) : Bool :=
+    let l := lower nm
+    !nm.isEmpty && !nm.contains '"' && !l.contains " and " &&
+      !l.contains ", it " && !l.contains ", they " &&
+      !l.contains " gains " && !l.contains " gain " &&
+      !l.contains " has " && !l.contains " have " &&
+      !l.contains " gets " && !l.contains " loses "
   let (bRestNoName, setNameMod?) : String × Option ContinuousModification :=
     match splitLastUnquotedCI? bRest " named " with
-    | some (preN, nm) => (preN, some (.setName (cleanClause nm)))
+    | some (preN, nm) =>
+      let nmClean := cleanClause nm
+      if isValidModCardName nmClean then (preN, some (.setName nmClean))
+      else (bRest, none)
     | none => (bRest, none)
   let (inAddBoth, core0) :=
     match (dropSuffixCI? bRestNoName " in addition to its other colors and types").orElse fun _ =>
@@ -382,9 +404,15 @@ private def rebindSharedTriggerTr : ExprTransform := {
       | [m] => return some (m, ctx)
       | _ => return some (.all ms, ctx)
     else if ok && !cols.isColorless then
-      return some (.modifyColors { mode := if inAdd || inAddCol then .add else .set, colors := cols }, ctx)
+      let colMod : ContinuousModification := .modifyColors { mode := if inAdd || inAddCol then .add else .set, colors := cols }
+      match setNameMod? with
+      | some nmMod => return some (.all #[colMod, nmMod], ctx)
+      | none => return some (colMod, ctx)
     else if lower core3 == "colorless" then
-      return some (.modifyColors { mode := .set, colors := ColorSet.empty }, ctx)
+      let colMod : ContinuousModification := .modifyColors { mode := .set, colors := ColorSet.empty }
+      match setNameMod? with
+      | some nmMod => return some (.all #[colMod, nmMod], ctx)
+      | none => return some (colMod, ctx)
   return none
 
 /-- Parse a single continuous modification clause on a permanent/creature
@@ -523,10 +551,13 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
         | some ex => parseCopyModifications? qp ex ctx.cardName
       if let some cMods := cMods? then
         return some (.becomeCopyOf refObj cMods, ctx1)
-  -- `"is/are named <Name>"` (`Honest Work` canonical round-trip)
+  -- `"is/are named <Name>"` (`Honest Work`, `Tenth District Hero` canonical round-trip)
   if let some nmStr := (sl.dropPrefixLow? "is named ").orElse (fun _ => sl.dropPrefixLow? "are named ") then
     let nm := cleanClause nmStr
-    if !nm.isEmpty && !nm.contains ',' && !nm.contains '"' && !(lower nm).contains " and " then
+    let l := lower nm
+    if !nm.isEmpty && !nm.contains '"' && !l.contains " and " &&
+        !l.contains ", it " && !l.contains ", they " &&
+        !l.contains " gains " && !l.contains " has " then
       return some (.setName nm, ctx)
   -- `"becomes that type"` / `"becomes the chosen creature type"` (`Unnatural Selection`)
   if sl.low == "becomes that type" || sl.low == "become that type" ||

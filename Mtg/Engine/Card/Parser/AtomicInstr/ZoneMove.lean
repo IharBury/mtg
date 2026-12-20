@@ -445,6 +445,17 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           return some (.forEach (.eachPlayer pf) vP
             (.moveZone (.inZones (.graveyardOf (.stepPlayers vP)) pred) .exile .exile
               { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }), true, ctx1)
+        if gwl == "a" || gwl == "an opponent's" then
+          if let some (cntR, whatRest) := parseExprCountRange? chPart then
+            let wLow := lower whatRest
+            let pred : ObjectPred :=
+              if wLow.isEmpty || wLow == "card" || wLow == "cards" then .anyObject
+              else (parseNounPhrase whatRest).map (·.filter.pred) |>.getD .anyObject
+            let gyZones : ZoneSetSpec :=
+              if gwl == "a" then { zones := #[.graveyard], owner := .any }
+              else .opponentGraveyard
+            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev, groupConstraint? }
+            return some (.moveZone (.inZones gyZones pred) .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx gyWhoRaw then
           if let some (cntR, whatRest) := parseExprCountRange? chPart then
             let wLow := lower whatRest
@@ -1082,6 +1093,20 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.moveZone obj (.battlefield .controller) .put { enterAsManifest := true }, true, ctx1)
     return none
+  | "cloak" =>
+    if sl.low == "cloak the top card of your library" then
+      return some (.moveZone (.topOfLibrary .you (.const 1)) (.battlefield .controller) .put { enterAsCloak := true }, true, ctx)
+    if let some rest := sl.dropPrefixLow? "cloak " then
+      if lower rest == "a card from your hand" then
+        return some (.moveZone (.inZones (.handOf .you) .anyObject) (.battlefield .controller) .put
+          { enterAsCloak := true, choice? := some { chooser := .controller, count := .exact (.const 1) } }, true, ctx)
+      if let some topRest := dropPrefixCI? rest "the top card of " then
+        if let some whoRaw := dropSuffixCI? topRest " library" then
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            return some (.moveZone (.topOfLibrary who (.const 1)) (.battlefield .controller) .put { enterAsCloak := true }, true, { ctx1 with lastPlayer? := some who })
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.moveZone obj (.battlefield .controller) .put { enterAsCloak := true }, true, ctx1)
+    return none
   | "destroy" =>
     if let some rest := sl.dropPrefixLow? "destroy " then
       -- Multi-target destroy (`Convert to Slime`: `"Destroy up to one target artifact, up to one target creature, and up to one target enchantment"`)
@@ -1117,6 +1142,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         if let some anyRest := dropPrefixCI? preMv "any number of " then
           if let some (poolObj, ctx1) := parseObjWithCtx ctx anyRest then
             let ch : MoveChoiceSpec := { chooser := .controller, count := .anyNumber, groupConstraint? := some .distinctManaValues }
+            return some (.moveZone poolObj .graveyard .destroy { choice? := some ch }, true, ctx1)
+      if !(lower rest).contains "target " && (lower rest).startsWith "up to " then
+        if let some (cntR, restObj0) := parseExprCountRange? rest then
+          let restObj := (dropPrefixCI? restObj0 "from ").getD restObj0
+          if let some (poolObj, ctx1) := parseObjWithCtx ctx restObj then
+            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR }
             return some (.moveZone poolObj .graveyard .destroy { choice? := some ch }, true, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (Instruction.destroy obj, true, ctx1)
@@ -1156,7 +1187,7 @@ def parseZoneMoveLead? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) (
   | "return" => parseReturnLead? ctx sl
   | "sacrifice" => parseSacrificeLead? ctx sl
   | "discard" => parseDiscardLead? ctx sl
-  | "manifest" | "destroy" | "mill" | "shuffle" => parseSimpleZoneMoveLead? ctx sl lead
+  | "manifest" | "cloak" | "destroy" | "mill" | "shuffle" => parseSimpleZoneMoveLead? ctx sl lead
   | _ => none
 
 private def extractLibDest (restOwn : String) : Option String :=

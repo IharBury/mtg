@@ -454,6 +454,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.setStatus ..) | .player (.choose ..)
       | .player (.giveCounters ..) | .player (.removeCounters ..) | .player (.doubleCounters ..) | .player (.secretNumberBid ..)
       | .player .resolveRadiation | .player (.secretNumberMatch ..) | .player (.drawThenDiscardCompareMv ..)
+      | .player (.collectEvidence ..) | .player (.secretChooseSubtype ..)
       | .player (.willOfTheCouncilExile ..)
       | .player (.flipCoin ..) | .player (.rollDie ..)
       | .player (.emptyManaPool ..) | .player (.clash ..) | .player (.modifySpeed ..)

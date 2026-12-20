@@ -427,7 +427,7 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
             cur? := some (if eo.transformed != nowBackFace then flipPrintedFace c0 else c0,
               nowBackFace, eo.faceDown)
           departed := false
-      | .rules (.permanent (.turnedFaceUp eo)) =>
+      | .rules (.permanent (.turnedFaceUp eo _)) =>
         if eo.id == some oid then
           match cur? with
           | some (c, tr, _) => cur? := some (c, tr, false)
@@ -456,7 +456,7 @@ in `g.events`, tracking zone arrivals, transforms, and face-up/face-down flips. 
             back? := some (if tr != eo.transformed then flipPrintedFace c else c, eo.transformed, fd)
           | none =>
             back? := some (cardOfEventObject eo, eo.transformed, eo.faceDown)
-      | .rules (.permanent (.turnedFaceUp eo)) =>
+      | .rules (.permanent (.turnedFaceUp eo _)) =>
         if eo.id == some oid then
           match back? with
           | some (c, tr, _) => back? := some (c, tr, true)

@@ -96,6 +96,9 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
         rwLow == "is that player" || rwLow == "did so" || rwLow == "did" then
       if let some v := ctx.lastActionVar? then
         return some (.matching rel (.matchesExpr (.stepPlayers v)), ctx)
+    if let some mostRest := dropPrefixCI? restWho "controls the most " then
+      if let some np := parseNounPhrase mostRest then
+        return some (.matching rel (.controlsMost np.filter.pred), ctx)
     if let some ctrlRest := dropPrefixCI? restWho "controls " then
       if let some np := parseNounPhrase ctrlRest then
         return some (.matching rel (.controls np.filter (.const 1)), ctx)
@@ -268,7 +271,7 @@ def parseZoneSetWithCtx (ctx : DiscourseCtx) (raw : String) : Option (ZoneSetSpe
       let (p, c2) := (parsePossessivePlayerWithCtx ctx "target opponent's").getD (.target 0, ctx)
       (.ofPlayer p, r, c2)
     else
-      match sl.splitFirstLow? "'s " with
+      match sl.splitLastLow? "'s " with
       | some (whoRaw, r) =>
         match parsePossessivePlayerWithCtx ctx (whoRaw ++ "'s") with
         | some (p, c2) => (.ofPlayer p, r, c2)
@@ -323,6 +326,11 @@ private def thisWaySuffixes : Array String := #[
 @[noinline] private def parseObjLinkedAndSpecial? (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) := Id.run do
   let l := sl.low
+  -- `"each of those creatures you don't control"` / `"those creatures you don't control"` (`Lost in the Maze`)
+  if l == "each of those creatures you don't control" || l == "those creatures you don't control" ||
+      l == "each of those permanents you don't control" || l == "those permanents you don't control" then
+    let base := ctx.lastSubject?.orElse (fun _ => ctx.lastActionVar?.map .stepObjects) |>.getD .allTargets
+    return some (.filter base (.not (.controlledBy .you)), ctx)
   -- Explicit self-from-zone (`"this card from your graveyard"`, `"this card from your hand"`)
   if l == "this card from your graveyard" || l == "this card from your hand" ||
       l == "this card in your graveyard" || l == "this permanent from your graveyard" then
@@ -373,7 +381,8 @@ private def thisWaySuffixes : Array String := #[
           return some (.topOfLibrary who (.const 1), ctx1)
       if let some (cntStr, libStr) := (splitFirstUnquotedCI? topRest " cards of ").orElse
           (fun _ => splitFirstUnquotedCI? topRest " card of ") then
-        let cnt := if cntStr.isEmpty then .const 1 else (parseCountVal? cntStr).getD (.const 1)
+        let cnt := if cntStr.isEmpty then .const 1
+          else (ctx.resolveStepMetric? cntStr).orElse (fun _ => parseCountVal? cntStr) |>.getD (.const 1)
         let whoRaw := (dropSuffixCI? libStr " library").getD libStr
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
           return some (.topOfLibrary who cnt, ctx1)

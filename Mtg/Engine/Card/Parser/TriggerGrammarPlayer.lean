@@ -470,6 +470,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .forage, .perOccurrence, .unlimited, #[.battlefield])
   | "give a gift" | "gives a gift" =>
     some (.playerAction who .giveGift, .perOccurrence, .unlimited, #[.battlefield])
+  | "collect evidence" | "collects evidence" =>
+    some (.playerAction who .collectEvidence, .perOccurrence, .unlimited, #[.battlefield])
+  | "solve a case" | "solves a case" =>
+    some (.becomesDesignation (.all #[.hasSubtype (.literal .«case»), .controlledBy who]) .solved, .perOccurrence, .unlimited, #[.battlefield])
   | _ => none
 
 @[noinline] private def parsePlayerLedDrawDiscardCopyPlayTrigger? (who : PlayerFilter)
@@ -878,6 +882,26 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           else .perOccurrence
         return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn,
           grp, dmgLim, #[.battlefield])
+
+  -- Innocent Bystander: `"<subj> is/are dealt <N> or more [combat/noncombat] damage"`
+  for mid in #[" is dealt ", " are dealt "] do
+    if let some (subjStr, rest) := sNoTurnSl.splitFirstLow? mid false then
+      let (amtPart?, combatOnly, noncombatOnly) :=
+        match dropSuffixCI? rest " or more combat damage" with
+        | some a => (some a, true, false)
+        | none =>
+          match dropSuffixCI? rest " or more noncombat damage" with
+          | some a => (some a, false, true)
+          | none =>
+            match dropSuffixCI? rest " or more damage" with
+            | some a => (some a, false, false)
+            | none => (none, false, false)
+      if let some nStr := amtPart? then
+        if let some n := parseNatWord? nStr then
+          if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+            let grp := if isBatch || pred == .sameAs .this then BatchGrouping.oncePerBatch else .perOccurrence
+            return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn none (some n),
+              grp, dmgLim, #[.battlefield])
 
   -- Taii Wakeen: `"<subj> deals noncombat damage to a creature equal to that creature's toughness"`
   for (sfx, combatOnly, noncombatOnly) in [

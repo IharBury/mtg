@@ -223,8 +223,9 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       GameEvent.additionalCostPaid st.events oid ||
         (match st.proposedSpell with
          | some prop =>
-           prop.spellId == oid &&
+           (prop.spellId == oid || prop.original.id == oid) &&
              (prop.needsBehold.isSome || prop.needsBlight > 0 ||
+              prop.needsCollectEvidence.isSome ||
               prop.needsChooseTypeBehold > 0 || prop.timesConspire > 0 ||
               prop.additionalGeneric > 0 ||
               prop.needsSacrificeOther || prop.needsDiscardCard ||
@@ -236,7 +237,7 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     evalObj ref fun oid =>
       GameEvent.beheldFor st.events oid sub ||
         (match st.proposedSpell with
-         | some prop => prop.spellId == oid && prop.needsBehold == some sub
+         | some prop => (prop.spellId == oid || prop.original.id == oid) && prop.needsBehold == some sub
          | none => false)
   | .castByYouFromOtherThanHand ref =>
     (resolveRefViewsWith ops g env ref).any fun v =>
@@ -542,7 +543,7 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .turnedFaceUp pred =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.permanent (.turnedFaceUp eo)) =>
+        | .rules (.permanent (.turnedFaceUp eo _)) =>
           (anyPlayer || matchesOwnerOrCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false

@@ -991,6 +991,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"{prompt} ({minAmt}–{maxAmt}, chooseX/mode or decline)"
   | .payManaX _ prompt _ =>
     s!"{prompt}"
+  | .collectEvidenceX _ prompt =>
+    s!"{prompt}"
   | .numberRange lo hi prompt =>
     s!"{prompt} ({lo}–{hi}, mode <n>)"
   | .entwine cost =>
@@ -1018,6 +1020,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"may blight {amount} as an additional cost (accept/mode 0, or decline/mode 1)"
   | .optionalWaterbend wbMc =>
     s!"may waterbend {wbMc} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .optionalCollectEvidence amount =>
+    s!"may collect evidence {amount} as an additional cost (accept/mode 0, or decline/mode 1)"
   | .distributeCounters kind remaining candidates _ _ =>
     let names := renderIndexed candidates fun oid =>
       ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"

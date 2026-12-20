@@ -108,9 +108,31 @@ open Mtg.Engine.OracleNorm
             return (.upTo (.const 1), first, none, rest.toArray, gc?)
           | [] => pure ()
 
-  -- Dual-filter single search (`"a basic land card and a Shrine card"`, `Aang's Journey`)
+  -- Dual-filter single search (`"a basic land card and a Shrine card"`, `Aang's Journey`;
+  -- `"a card named Magnifying Glass and/or a card named Thinking Cap"`, `Agency Outfitter`)
   let mut secondFilter? : Option ObjectPred := none
-  if let some (lhsCard, rhsCard) := (pSplitFirstCI? specCore " card and a ").orElse
+  if let some (lhsCard, rhsCard) := (pSplitFirstCI? specCore " and/or a ").orElse
+      (fun _ => (pSplitFirstCI? specCore " and/or an ").orElse
+        (fun _ => (pSplitFirstCI? specCore " and a card named ").map (fun (l, r) => (l, "card named " ++ r)))) then
+    let rhsProbe := "a " ++ rhsCard
+    let rawSf : ObjectPred :=
+      match parseNounPhrase rhsProbe with
+      | some np => np.filter.pred
+      | none =>
+        match parseNounPhrase (rhsCard ++ " card") with
+        | some np => np.filter.pred
+        | none => .anyObject
+    let sf : ObjectPred :=
+      match rawSf with
+      | .isKind .card => .anyObject
+      | .all ps =>
+        let kept := ps.filter (· != .isKind .card)
+        match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
+      | other => other
+    if sf != .anyObject then
+      secondFilter? := some sf
+      specCore := lhsCard
+  else if let some (lhsCard, rhsCard) := (pSplitFirstCI? specCore " card and a ").orElse
       (fun _ => pSplitFirstCI? specCore " card and an ") then
     let rhsClean := (pDropSuffixCI? rhsCard " card").getD rhsCard
     let rawSf : ObjectPred :=
@@ -276,6 +298,7 @@ private structure SearchAfterParsed where
                 return { reveal, shuffle, dest, mods, secondDest?, altDest?, altDestIf?, consumed, ctx := ctx3 }
               | _, _, _ => pure ()
       -- `Guidelight Pathmaker`: `"Search your library for <filter> and reveal it. Put it <d2> if its mana value is <N> or less. Otherwise, put it <d1>. [If you search your library this way, shuffle.]"`
+      -- `Archdruid's Charm`: `"Search your library for <filter> and reveal it. Put it <d2> if it's <pred>. Otherwise, put it <d1>. Then shuffle."`
       if let some putD2Rest := pDropPrefixCI? s1 "put it " then
         if let some (d2Raw, mvCond) := pSplitFirstCI? putD2Rest " if its mana value is " then
           if let some mvStr := pDropSuffixCI? mvCond " or less" then
@@ -288,6 +311,20 @@ private structure SearchAfterParsed where
                 consumed := 3; ctx3 := c4
                 return { reveal, shuffle, dest, mods, secondDest?, conditionalDest? := condDest, consumed, ctx := ctx3 }
               | _, _, _ => pure ()
+        else if let some (d2Raw, predCond) := (pSplitFirstCI? putD2Rest " if it's ").orElse (fun _ => pSplitFirstCI? putD2Rest " if it is ") then
+          if let some d1Raw := pDropPrefixCI? s2 "otherwise, put it " then
+            match parseNounPhrase predCond, parseDestZoneWithMods? ctx3 d2Raw, parseDestZoneWithMods? ctx3 d1Raw with
+            | some np, some (d2, m2, _), some (d1, m1, c4) =>
+              reveal := true
+              dest := d1; mods := m1
+              let cleanPred := match np.filter.pred with
+                | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+              let condDest := some (Condition.all #[], cleanPred, d2, m2)
+              consumed := 3; ctx3 := c4
+              return { reveal, shuffle, dest, mods, secondDest?, conditionalDest? := condDest, consumed, ctx := ctx3 }
+            | _, _, _ => pure ()
 
   -- `Loyal Inventor`: `"Search your library for <filter>, reveal it, then shuffle. Put that card <d2> if <cond>. Otherwise, put that card <d1>."`
   if pLower after == "reveal it, then shuffle" || pLower after == "reveal that card, then shuffle" then
@@ -510,6 +547,21 @@ private structure SearchAfterParsed where
               conditionalDest? := some (cond, pred, d2, m2)
               consumed := consumed + 1
             | _, _, _ => pure ()
+        else if let some predPart := pDropPrefixCI? condPair "the revealed card is " then
+          if let some (d2Raw, _) := pSplitFirstCI? putTail " instead of putting it " then
+            let pred? : Option ObjectPred :=
+              let pl := pLower predPart
+              if pl == "the chosen type" || pl == "permanent of the chosen type" then some (.hasSubtype .chosenOnSource)
+              else (parseNounPhrase predPart).map fun np =>
+                match np.filter.pred with
+                | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+            match pred?, parseDestZoneWithMods? ctx d2Raw with
+            | some pred, some (d2, m2, _) =>
+              conditionalDest? := some (.all #[], pred, d2, m2)
+              consumed := consumed + 1
+            | _, _ => pure ()
         else if let some d2Raw := pDropSuffixCI? putTail " instead" then
           match parseCondition condPair, parseDestZoneWithMods? ctx d2Raw with
           | some cond, some (d2, m2, _) =>

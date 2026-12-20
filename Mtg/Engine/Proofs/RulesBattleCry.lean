@@ -389,7 +389,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .becamePlotted .. => { m with hasPlotted := true }
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
-    | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
+    | .turnedFaceUp _ _ => { m with hasTurnedFaceUp := true }
     | .doorChanged .. => { m with hasDoorChange := true }
     | .mutated .. => { m with hasMutate := true }
     | _ => m
@@ -414,7 +414,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
-  | .player (.expended ..) | .player (.foraged ..) | .player (.gaveGift ..) =>
+  | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }

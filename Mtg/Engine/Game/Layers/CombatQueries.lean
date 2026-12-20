@@ -371,15 +371,17 @@ def mustBeBlockedByAll (g : Game) (o : GameObject) : Bool :=
     | .combat (.mustBeBlockedByAll rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
-/-- Whether `o` must block this turn/each combat if able (CR 509.1c, e.g. Peema Aether-Seer). -/
+/-- Whether `o` must block this turn/each combat if able (CR 509.1c, e.g. Peema Aether-Seer, Hustle). -/
 def mustBlockIfAble (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .gameRule (.mustBlockIfAble oid) d => oid == o.id && g.durationActive d
+    | .gameRule (.mustAttackOrBlockIfAble oid) d => oid == o.id && g.durationActive d
     | _ => false) ||
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
-    | .combat (.mustBlockIfAble rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | .combat (.mustBlockIfAble rs) | .combat (.mustAttackOrBlockIfAble rs) =>
+      g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
 /-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers

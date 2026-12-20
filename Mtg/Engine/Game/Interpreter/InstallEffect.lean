@@ -461,6 +461,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .combat (.mustBlockIfAble _) =>
     g.createEffect (.gameRule (.mustBlockIfAble o.id) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} blocks if able"
+  | .combat (.mustAttackOrBlockIfAble _) =>
+    g.createEffect (.gameRule (.mustAttackOrBlockIfAble o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} attacks or blocks if able"
+  | .game (.cantBecomeSuspected _) =>
+    g.createEffect (.gameRule (.cantBecomeSuspected o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} can't become suspected"
   | .combat (.mustBlockObject _ atkExpr) =>
     (resolveLiveObjects g env atkExpr).foldl (fun g atk =>
       (g.createEffect (.gameRule (.mustBlockObject o.id atk.id) dur) (cause := some cause)).logMsg
@@ -873,6 +879,18 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.mustBlockIfAble o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} blocks if able") g
+    | .mustAttackOrBlockIfAble subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.mustAttackOrBlockIfAble o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} attacks or blocks if able") g
     | .mustBlockObject subj atkExpr =>
       let live : Array GameObject :=
         match subj with
@@ -1736,7 +1754,10 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
           match mod with
           | .gainControl _ => true
           | .grantKeywords ks _ =>
-            ks.any (fun k => k == .simple .sunburst || KeywordAbility.isStackTransferableEtbKeyword k)
+            ks.any (fun k =>
+              k == .simple .sunburst || k == .simple .deathtouch || k == .simple .lifelink ||
+              k == .simple (.mechanic .wither) || k == .simple (.mechanic .infect) ||
+              KeywordAbility.isStackTransferableEtbKeyword k)
           | _ => false
         let graveyardValid : Bool := modValidInGraveyard mod
         let objEligible (o : GameObject) : Bool :=

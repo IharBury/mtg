@@ -1,5 +1,6 @@
 import Mtg.Engine.Game.ActivationCosts.Reservations
 import Mtg.Engine.Game.ManaAbilities.PlainTap
+import Mtg.Engine.Game.State.ZoneReducers
 
 /-!
 # Activation-Cost Backtracking Search & Payability (`Game.ActivationCosts.Search`)
@@ -555,6 +556,9 @@ def splitResolutionNonManaCost (cost : CostSpec) :
       | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
       | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
       direct := direct.push item
+    | .exile (.count (.const 1)) zones .self _ =>
+      if zones.zones.contains .graveyard then direct := direct.push item
+      else return none
     | _ =>
       match optionalCostPickOfItem? item with
       | some pick => picks := picks.push pick
@@ -589,6 +593,8 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
         let mut lifeNeed : Nat := 0
         let mut tapSelfCount : Nat := 0
         let mut untapSelfCount : Nat := 0
+        let mut exileGySelfCount : Nat := 0
+        let mut gySelfObj? : Option GameObject := none
         let mut millNeed : Nat := 0
         let mut remNeeds : Array (CounterKind × Nat) := #[]
         let mut playerCtrNeeds : Array (CounterKind × Nat) := #[]
@@ -647,6 +653,13 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           | .mill amtExpr =>
             -- CR 118.12 / 701.13b: milling N cards as an optional resolution cost requires ≥ N cards in library.
             millNeed := millNeed + (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          | .exile (.count (.const 1)) zones .self _ =>
+            if !zones.zones.contains .graveyard then return false
+            exileGySelfCount := exileGySelfCount + times
+            if exileGySelfCount > 1 then return false
+            gySelfObj? := sourceId.bind fun sid =>
+              g.followMovedToZone? sid (· == .graveyard p)
+            if gySelfObj?.isNone then return false
           | _ => return false
         for (ck, need) in remNeeds do
           let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
@@ -665,8 +678,10 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
         let allPicks :=
           if times == 1 then basePicks
           else (List.replicate times basePicks.toList).flatten.toArray
-        return g.costPicksPayable p sourceId allPicks
+        let effSrcId := (gySelfObj?.map (·.id)) <|> sourceId
+        return g.costPicksPayable p effSrcId allPicks
           (tapSource := tapSelfCount > 0)
+          (exileGraveyardSource := exileGySelfCount > 0)
           (untapSource := untapSelfCount > 0)
 
 /-- Whether `p` can currently pay both mana (from pool) and all non-mana items

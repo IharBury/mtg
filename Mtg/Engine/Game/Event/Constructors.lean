@@ -463,8 +463,8 @@ def transformed (turn : Nat) (object : EventObject) (nowBackFace : Bool)
 
 /-- `object` was turned face up (CR 116.2b / 708.8). -/
 def turnedFaceUp (turn : Nat) (object : EventObject)
-    (cause : EventCause) : GameEvent :=
-  rules turn (.permanent (.turnedFaceUp object)) cause
+    (cause : EventCause) (chosenX : Nat := 0) : GameEvent :=
+  rules turn (.permanent (.turnedFaceUp object chosenX)) cause
 
 /-- `object` was turned face down (CR 708.2). -/
 def turnedFaceDown (turn : Nat) (object : EventObject)
@@ -492,6 +492,12 @@ def beheld (turn : Nat) (player : PlayerId) (quality : CardSubtype)
 def committedCrime (turn : Nat) (player : PlayerId)
     (cause : EventCause) : GameEvent :=
   rules turn (.player (.committedCrime player)) cause
+
+/-- `player` collected evidence (CR 701.59). -/
+def collectedEvidence (turn : Nat) (player : PlayerId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.collectedEvidence player))
+    (cause.getD (.gameRule .spellCast))
 
 /-- `player` used `muldrothaId`'s per-permanent-type graveyard permission for `cardType` this turn. -/
 def muldrothaTypeUsed (turn : Nat) (player : PlayerId) (muldrothaId : ObjectId)

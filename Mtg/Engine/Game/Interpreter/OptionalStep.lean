@@ -458,6 +458,24 @@ namespace Game
     stepInterpOptionalLifeCost g ctx queue pc stack env whoExpr chooser cost (some amtExpr) onYes onNo maxTimes
   | [.payPlayerCounters cnt kind] =>
     stepInterpOptionalPlayerCounterCost g ctx queue pc stack env whoExpr chooser cost cnt kind onYes onNo maxTimes
+  | [.exile (.totalManaValueAtLeast .chosenX) _ _ true] =>
+    if !g.stillInGame chooser then
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+    else
+      let maxMv : Nat := (((g.findPlayer? chooser).map (·.graveyard)).getD #[]).foldl (fun acc id =>
+        match g.findObject? id with
+        | some o => if isDiscardableCard o then acc + g.objectManaValue o else acc
+        | none => acc) 0
+      let cause := interpCause g ctx
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.ext (.collectEvidenceXStep chooser onYes onNo cause none none))
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseOption (.collectEvidenceX maxMv s!"may collect evidence X (choose 0 to {maxMv}, or decline)"))
+        s!"{g.playerName chooser} may collect evidence X"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.waterbend amtExpr] =>
     let wbN := (EvalExpr.evalValue g env amtExpr).toNat
     let wbMc := ManaCost.ofGeneric wbN
@@ -656,6 +674,15 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       match ctx.sourceId.bind g.findObject?, (resolveLiveObjects g env (.target 0))[0]? with
       | some src, some tgt => !(src.isOnBattlefield && src.status.hasCounters && tgt.isOnBattlefield)
       | _, _ => true
+    | .player (.collectEvidence ceWho (some amtExpr) _) =>
+      match (EvalExpr.evalPlayer g env ceWho).find? g.stillInGame with
+      | none => true
+      | some actor =>
+        let minMv := (EvalExpr.evalValue g env amtExpr).toNat
+        let pick : CostPick :=
+          .custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
+            .yourGraveyard (.filter (.isKind .card)) true)
+        !g.costPicksPayable actor ctx.sourceId #[pick]
     | _ => false
 
 @[noinline] private def optionalNoCostDefaultAndGuard (g : Game) (env : EvalEnv) (ctx : InterpCtx)

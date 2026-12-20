@@ -57,7 +57,7 @@ Live `Game` checks in `Part2` exercise official Gatherer BLB rulings across:
 namespace Mtg.Engine.BlbRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueBlbOracleRulingCount == 353
 #guard uniqueBlbOracleRulings.all (fun r => (blbRuling r.id).id == r.id)
 #guard uniqueBlbOracleRulings.all (fun r => r.sets.any (· == "blb"))

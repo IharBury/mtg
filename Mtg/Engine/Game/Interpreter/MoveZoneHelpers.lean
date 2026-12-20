@@ -66,6 +66,12 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => g
         | none => g
       let g :=
+        if !mods.enterKeywordsUntilEot.isEmpty then
+          g.createEffect (.layered (.objects #[enteredId])
+            (.abilities { keywords := mods.enterKeywordsUntilEot } .none) .untilEndOfTurn)
+            (cause := some cause)
+        else g
+      let g :=
         if mods.exileIfWouldLeaveBattlefield then
           let rspec : ReplacementSpec := {
             id := { kind := .exileIfLeavesBattlefield, object := some enteredId }
@@ -259,6 +265,7 @@ def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
 
 def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
   !mods.enterCounters.isEmpty || !mods.enterCountersIf.isEmpty || !mods.enterKeywords.isEmpty ||
+    !mods.enterKeywordsUntilEot.isEmpty ||
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
@@ -921,7 +928,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let allExile := eligibleObjs.all (·.zone == .exile)
       let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (g.isLand ·)
       let hasPayMods :=
-        permSpec.payLifeInsteadOfMana || permSpec.anyManaColor ||
+        permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
           permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
       let canUseLegacyExileUpTo :=
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
@@ -971,6 +978,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             eligible
             withoutPaying := permSpec.freeCast && permSpec.altCost?.isNone
             exileInstantSorceryInstead := permSpec.exileOnResolveInstead
+            bottomOfLibraryOnGraveyard := permSpec.bottomOfLibraryOnGraveyard
             maxManaValue? := maxMv?.map Int.ofNat
             acceptSingle := eligible.size == 1 && (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
             defaultTryCast
@@ -979,7 +987,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             cleanup
             landsAllowed := permSpec.landsAllowed
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
-            anyMana := permSpec.anyManaColor
+            anyMana := permSpec.anyManaColor || permSpec.anyManaType
             extraGenericCost := permSpec.extraGenericCost
             altCostSpec? := permSpec.altCost?
             grantCreatureHasteAndEndStepSacrifice := permSpec.grantCreatureHasteAndEndStepSacrifice
@@ -1033,7 +1041,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             whileExiled := true
             withoutManaCost := gp.freeCast
             payLifeEqualManaValue := gp.payLifeInsteadOfMana
-            anyMana := gp.anyManaColor
+            anyMana := gp.anyManaColor || gp.anyManaType
             requireSubtype := reqSub?
             requireCondition? := reqCond?
             ignoreTiming := true
@@ -1052,6 +1060,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           eligible := #[copyId]
           withoutPaying := gp.freeCast
           exileInstantSorceryInstead := gp.exileOnResolveInstead
+          bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
           payLifeInsteadOfMana := gp.payLifeInsteadOfMana
           anyMana := gp.anyManaColor
           extraGenericCost := gp.extraGenericCost
@@ -1076,6 +1085,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (.castDuringResolution { baseSpec with
         withoutPaying := gp.freeCast
         exileInstantSorceryInstead := gp.exileOnResolveInstead
+        bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
         anyMana := gp.anyManaColor
         extraGenericCost := gp.extraGenericCost

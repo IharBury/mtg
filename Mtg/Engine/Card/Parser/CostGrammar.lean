@@ -512,6 +512,9 @@ private def parseReturnCostItem? (rest : String) : Option CostItem := Id.run do
   return none
 
 private def parseRevealCostItem? (rest0 : String) : Option CostItem := do
+  let rLow := lower (cleanClause rest0)
+  if rLow == "the creature type you chose" || rLow == "the chosen creature type" then
+    return .revealSecretChoice
   let rest := (dropSuffixCI? rest0 " from your hand").getD rest0
   let np ← parseNounPhrase rest
   guard (!np.isTarget)
@@ -676,6 +679,11 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest := sl.dropPrefixLow? "collect evidence " then
     if let some n := parseNatWord? rest then
       return some (.exile (.totalManaValueAtLeast (.const n)) .yourGraveyard (.filter (.isKind .card)) true)
+    if let some valStr := (dropPrefixCI? rest "x, where x is ").orElse (fun _ => dropPrefixCI? rest "x where x is ") then
+      if let some v := parseValueExpr valStr then
+        return some (.exile (.totalManaValueAtLeast v) .yourGraveyard (.filter (.isKind .card)) true)
+    if let some v := parseValueExpr rest then
+      return some (.exile (.totalManaValueAtLeast v) .yourGraveyard (.filter (.isKind .card)) true)
 
   if let some rest := sl.dropPrefixLow? "sacrifice " then
     if let some (cnt, what) := parseSacrificePhrase? rest then

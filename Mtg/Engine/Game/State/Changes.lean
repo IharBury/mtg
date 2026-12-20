@@ -51,6 +51,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .castTimeControlledSubtypes v => { o with castTimeControlledSubtypes := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
   | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
+  | .secretChooser v => { o with status := { o.status with secretChooser := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
   | .bestowed v => { o with status := { o.status with bestowed := v } }
   | .faceDown v => { o with status := { o.status with faceDown := v } }
@@ -208,6 +209,8 @@ namespace ProposedSpell
   | .giftAnnounced v => { p with giftAnnounced := v }
   | .additionalGeneric v => { p with additionalGeneric := v }
   | .needsBehold v => { p with needsBehold := v }
+  | .optionalCollectEvidenceAnnounced v => { p with optionalCollectEvidenceAnnounced := v }
+  | .needsCollectEvidence v => { p with needsCollectEvidence := v }
   | .payLife v => { p with payLife := v }
   | _ => p
 
@@ -405,6 +408,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .needsBeholdCount _ | .needsBeholdExile _ | .needsBeholdChosen _
   | .needsChooseTypeBehold _ | .optionalChooseTypeBeholdAnnounced _
   | .giftTo _ | .giftAnnounced _ | .additionalGeneric _ | .needsBehold _
+  | .optionalCollectEvidenceAnnounced _ | .needsCollectEvidence _
   | .payLife _ =>
     applyChangeModesAndExtra p c
   | .teamworkPaid _ | .teamworkAnnounced _ | .teamworkCreatures _

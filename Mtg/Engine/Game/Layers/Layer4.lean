@@ -682,7 +682,7 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
               let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
               if e.turn == targetTurn then
                 match e.change with
-                | .rules (.permanent (.turnedFaceUp eo)) =>
+                | .rules (.permanent (.turnedFaceUp eo _)) =>
                   if (anyPlayer || matchesCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) && evalEventObjPred eo pred then
                     return true
                 | _ => pure ()

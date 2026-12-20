@@ -167,6 +167,16 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of cards revealed this way that share a mana value with another card revealed this way", .stepMetric .matchingManaValueCount ⟨0⟩),
     ("the number of opponents that were dealt combat damage this turn", .playerMetric .opponentsDealtCombatDamageThisTurn .you),
     ("for each opponent that was dealt combat damage this turn", .playerMetric .opponentsDealtCombatDamageThisTurn .you),
+    ("the number of opponents who lost life this turn", .playerMetric .opponentsWhoLostLifeThisTurn .you),
+    ("for each opponent who lost life this turn", .playerMetric .opponentsWhoLostLifeThisTurn .you),
+    ("the number of opponents that lost life this turn", .playerMetric .opponentsWhoLostLifeThisTurn .you),
+    ("for each opponent that lost life this turn", .playerMetric .opponentsWhoLostLifeThisTurn .you),
+    ("the number of cards exiled from their hand this way", .stepMetric .movedFromHandCount ⟨0⟩),
+    ("for each card exiled from their hand this way", .stepMetric .movedFromHandCount ⟨0⟩),
+    ("the number of cards put into your graveyard this way", .stepMetric .movedToGraveyardCount ⟨0⟩),
+    ("for each card put into your graveyard this way", .stepMetric .movedToGraveyardCount ⟨0⟩),
+    ("the total mana value of the permanents this spell targets", .aggregate .sum (.stat .manaValue) .allTargets),
+    ("the total mana value of each target", .aggregate .sum (.stat .manaValue) .allTargets),
     ("the damage dealt to your opponents this turn", .playerMetric .damageDealtToOpponentsThisTurn .you),
     ("the total amount of damage dealt to your opponents this turn", .playerMetric .damageDealtToOpponentsThisTurn .you),
     ("the number of colors of mana spent to cast this spell", .manaSpent .this true),
@@ -398,7 +408,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
 @[noinline] private def parseValueAggregateAndCounterA? (parseObj : String → Option ObjectExpr)
     (sl : LowerSlice) : Option ValueExpr := Id.run do
   -- Mana symbols (`the number of [<colors>] mana symbols in the mana costs of <objs>`).
-  if let some rest := sl.dropPrefixLow? "the number of " then
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "the total number of ") then
     if let some (pre, objStr) := splitFirstCI? rest "mana symbols in the mana costs of " then
       if let some objs := parseObj objStr then
         let preT := pre.trimAscii.copy
@@ -532,7 +542,36 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       match parseStatKind? statStr, parseObj objStr with
       | some sk, some objs => return some (.aggregate .min (.stat sk) objs)
       | _, _ => pure ()
-  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => (sl.dropPrefixLow? "the total number of ").orElse (fun _ => sl.dropPrefixLow? "for each ")) then
+    if let some cpRest := dropPrefixCI? rest "different color pairs among " then
+      if let some objStr := (dropSuffixCI? cpRest " that are exactly two colors").orElse (fun _ => some cpRest) then
+        if let some objs := parseObj objStr then
+          return some (.distinctExactTwoColorPairs objs)
+    if lower (cleanClause rest) == "sources you controlled that dealt damage this turn" ||
+        lower (cleanClause rest) == "sources you control that dealt damage this turn" then
+      return some (.countTurnEvents .distinctDamageSources .you .anyObject)
+    if lower (cleanClause rest) == "sources that dealt damage this turn" then
+      return some (.countTurnEvents .distinctDamageSources .any .anyObject)
+    if let some preGy := (dropSuffixCI? rest " that were put into your graveyard from anywhere this turn").orElse
+        (fun _ => dropSuffixCI? rest " put into your graveyard from anywhere this turn") then
+      match parseObj preGy with
+      | some (.inZones _ pred0) =>
+        let pred := match pred0 with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        return some (.countTurnEvents .cardPutIntoGraveyardFromAnywhere .you pred)
+      | _ => pure ()
+    if let some preGy := (dropSuffixCI? rest " that were put into graveyards from anywhere this turn").orElse
+        (fun _ => dropSuffixCI? rest " put into graveyards from anywhere this turn") then
+      match parseObj preGy with
+      | some (.inZones _ pred0) =>
+        let pred := match pred0 with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        return some (.countTurnEvents .cardPutIntoGraveyardFromAnywhere .any pred)
+      | _ => pure ()
     if lower (cleanClause rest) == "tokens you created this turn" then
       return some (.countTurnEvents .createdTokens .you .anyObject)
     if let some tgtOfObj := dropPrefixCI? rest "targets of " then
@@ -567,7 +606,9 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       | some (.inZones _ pred) =>
         return some (.countTurnEvents .died .you pred)
       | _ => pure ()
-    if let some preDied := dropSuffixCI? rest " that died this turn" then
+    if let some preDied := (dropSuffixCI? rest " that died this turn").orElse
+        (fun _ => (dropSuffixCI? rest " that were put into graveyards from the battlefield this turn").orElse
+          (fun _ => dropSuffixCI? rest " put into graveyards from the battlefield this turn")) then
       match parseObj preDied with
       | some (.inZones _ pred) =>
         return some (.countTurnEvents .died .any pred)
@@ -602,7 +643,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   if let some rest := sl.dropPrefixLow? "the number of players matching " then
     if let some pf := parsePlayerFilter? rest then
       return some (.playerMetric .one (.matching pf.relation pf.pred))
-  if let some rest := sl.dropPrefixLow? "the number of " then
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "the total number of ") then
     if let some objs := parseObj rest then
       return some (.aggregate .count .one objs)
     if let some pf := parsePlayerFilter? rest then

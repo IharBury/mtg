@@ -1303,6 +1303,20 @@ def cantBeTurnedFaceUp (g : Game) (target : GameObject) : Bool :=
         g.ruleScopeMatches src srcCtrl target outerScope? rs
       | _ => false
 
+/-- Whether an active static or continuous `cantBecomeSuspected` rule (e.g. Airtight Alibi)
+forbids `target` from becoming suspected (CR 101.2 / 701.60). -/
+def cantBecomeSuspected (g : Game) (target : GameObject) : Bool :=
+  target.isOnBattlefield && (
+    g.activeEffects.any (fun (_, s) =>
+      match s with
+      | .gameRule (.cantBecomeSuspected oid) d => oid == target.id && g.durationActive d
+      | _ => false) ||
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantBecomeSuspected rs) =>
+        g.ruleScopeMatches src srcCtrl target outerScope? rs
+      | _ => false)
+
 /-- Whether an active static `cantRemoveCounters` rule (e.g. Fear of Sleep Paralysis)
 forbids removing counters of kind `kind` from `target` (CR 101.2 / 122.1d). -/
 def cantRemoveCounterFrom (g : Game) (target : GameObject) (kind : CounterKind) : Bool :=

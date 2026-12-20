@@ -320,7 +320,25 @@ def collectInZonesCandidates (ops : CharacteristicOps) (st : Game) (env : EvalEn
         if ownerOk o then acc := acc.push (.live o)
     | .exile =>
       for o in st.zoneObjects .exile do
-        if ownerOk o then acc := acc.push (.live o)
+        if ownerOk o then
+          if o.status.faceDown then
+            -- CR 406.3a: A card exiled face down has no characteristics (no name, card types,
+            -- supertypes, subtypes, colors, mana cost, P/T, or abilities), while remaining
+            -- an exiled card with its owner, counters, and zone status.
+            acc := acc.push (.lki {
+              id := some o.id
+              owner := o.owner
+              controller := o.controller
+              zone := .exile
+              faceDown := true
+              warpedTurn := o.status.warpedTurn
+              counters := o.status.toCounterBag
+              token := o.printed.isToken
+              isCopy := o.isCopy
+              isCommander := o.isCommander
+            })
+          else
+            acc := acc.push (.live o)
     | .command =>
       for o in st.zoneObjects .command do
         if ownerOk o then acc := acc.push (.live o)
@@ -532,6 +550,7 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   let count : Nat := Id.run do
     let mut n := 0
     let mut seenAttackIds : Array ObjectId := #[]
+    let mut seenDmgSrcIds : Array ObjectId := #[]
     for h : i in [lo:hi'] do
       let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
       if e.turn == st.turnNumber then
@@ -569,6 +588,20 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
             n := n + 1
         | .exiledFromBattlefield, .rules (.zone (.moved before _ .battlefield .exile _ _ _ _ false)) =>
           if !before.phasedOut && matchesCtrl before.controller && matchesPred i before then
+            n := n + 1
+        | .distinctDamageSources, .rules (.damage (.dealt pkts)) =>
+          for pkt in pkts do
+            if pkt.amount > 0 && matchesCtrl (pkt.source.controller.orElse (fun _ => some pkt.source.owner)) &&
+                matchesPred i pkt.source then
+              match pkt.source.id with
+              | some oid =>
+                if !seenDmgSrcIds.contains oid then
+                  seenDmgSrcIds := seenDmgSrcIds.push oid
+                  n := n + 1
+              | none => n := n + 1
+        | .cardPutIntoGraveyardFromAnywhere, .rules (.zone (.moved before after fromZ (.graveyard gyOwner) _ _ _ _ _)) =>
+          let fromNonGy := match fromZ with | .graveyard _ => false | _ => true
+          if fromNonGy && !before.token && !after.token && pids.contains gyOwner && matchesPred i after then
             n := n + 1
         | _, _ => pure ()
     return n
@@ -792,6 +825,12 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     match (sourceViewWith? ops g env).bind viewAttachedToPlayer? with
     | some p => if st.stillInGame p then #[p] else #[]
     | none => #[]
+  | .allTargets =>
+    env.targetSlots.foldl (fun acc slot =>
+      slot.foldl (fun a t =>
+        match t with
+        | .player p => if st.stillInGame p then pushUnique a p else a
+        | .permanent _ | .card _ => a) acc) #[]
   | _ => #[]
 
 private def collectControllersOfViews (st : Game) (views : Array ObjectView) : Array PlayerId :=
@@ -986,7 +1025,9 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     v.zone == .exile &&
       match (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId), v.id? with
       | some sid, some oid =>
-        (match v with | .live o => o.exiledBy == some sid | .lki _ => false) ||
+        (match v with
+         | .live o => o.exiledBy == some sid
+         | .lki eo => (eo.id.bind st.findObject?).any (·.exiledBy == some sid)) ||
           (st.allLinkedExilesOf sid).contains oid
       | _, _ => false
   | .lastChosenBySource =>
@@ -994,7 +1035,9 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       match (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId), v.id? with
       | some sid, some oid =>
         (st.allLinkedObjectsOf sid).contains oid &&
-          ((match v with | .live o => o.exiledBy == some sid | .lki _ => false) ||
+          ((match v with
+            | .live o => o.exiledBy == some sid
+            | .lki eo => (eo.id.bind st.findObject?).any (·.exiledBy == some sid)) ||
             (st.allLinkedExilesOf sid).contains oid)
       | _, _ => false
   | .damageSource =>
@@ -1050,6 +1093,7 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
               capTgts.any fun | .permanent tid | .card tid => refersTo tid | _ => false
             | _ => false
         referredByStack || referredByReplOrPrev || referredByDelayed
+  | .nameless => (viewNames st v).isEmpty
 
 @[noinline] def evalObjectPredLeaf (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (st : Game) (v : ObjectView) (hoist : HoistedPredCtx)
@@ -1235,6 +1279,7 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       match eo.id with
       | some oid => objectCastFrom st.events oid zk (viewIsCopy st v)
       | none => false
+  | .inZone zk => v.zone.kind == zk
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
   | .manaCostOneOf costs =>
@@ -1807,6 +1852,8 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .evenCount => Int.ofNat out.evenCount
       | .rolledSixCount => Int.ofNat out.rolledSixCount
       | .matchingManaValueCount => Int.ofNat out.matchingManaValueCount
+      | .movedFromHandCount => Int.ofNat out.movedFromHandCount
+      | .movedToGraveyardCount => Int.ofNat out.movedToGraveyardCount
       | .headsCount => Int.ofNat out.headsCount
       | .clashWon => if out.clashWon then 1 else 0
       | .controllerLifeLost => out.controllerLifeLost
@@ -2088,6 +2135,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
+  | .distinctExactTwoColorPairs e
   | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
   | _ => none
@@ -2176,6 +2224,11 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
   | .subtypeCount cat _ => evalSubtypeCount st cat views
   | .noncreatureSubtypeCount _ => evalNoncreatureSubtypeCount st views
   | .colorCountAmong _ => evalColorCountAmong ops st views
+  | .distinctExactTwoColorPairs _ =>
+    let pairs := views.foldl (fun acc v =>
+      let cs := viewColorsWith ops st v
+      if cs.count == 2 && !acc.contains cs then acc.push cs else acc) (#[] : Array ColorSet)
+    Int.ofNat pairs.size
   | .manaSymbols cols _ => evalManaSymbols st cols views
   | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? =>
     evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype?
@@ -2232,6 +2285,18 @@ def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         let myCnt := countFor p
         let others := evalPlayerFuel ops g env other fuel
         !others.isEmpty && others.all fun q => myCnt > countFor q
+      | .controlsMost pred =>
+        let countFor (q : PlayerId) : Nat :=
+          let subEnv := { env with controller := q }
+          let objs := evalInZonesFuel ops g subEnv #[.battlefield] false (st.players.map (·.id)) pred
+            (fun v =>
+              match viewController? st v with
+              | some ctrl => (!v.isLive || st.stillInGame ctrl) && ctrl == q
+              | none => false) fuel
+          objs.size
+        let myCnt := countFor p
+        let living := st.livingPlayers
+        living.any (·.id == p) && living.all fun q => myCnt ≥ countFor q.id
       | .wasDealtDamageThisTurn combatOnly sourcePred? =>
         let (lo, hi) := st.turnEventRange st.turnNumber
         GameEvent.anyTurnRange st.events st.turnNumber (fun e =>

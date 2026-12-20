@@ -293,7 +293,9 @@ private def manaPickSliceCount (g : Game) (pick : CostPick) (rest : Array Object
     match rest[0]?.bind g.findObject? with
     | some o => if o.isOnBattlefield then 1 else 3
     | none => 1
-  | _ => pick.count
+  | _ =>
+    if pick.collectEvidenceMinMv?.isSome then rest.size
+    else pick.count
 
 /-- True when `slice` is a valid homogeneous payment for `.custom .forage`
 (either 1 battlefield Food or 3 graveyard cards, CR 701.61a). -/
@@ -796,6 +798,10 @@ private structure ManaAbilityModeResolved where
     if pick == .custom .forage then
       if !manaForageSliceOk g p id sacOrExileSelf exileGy slice then
         throw "To forage, exile three cards from your graveyard or sacrifice a Food (CR 701.61a)"
+    if let some minMv := pick.collectEvidenceMinMv? then
+      let totalMv := slice.foldl (fun s cid => s + ((g.findObject? cid).map g.objectManaValue).getD 0) 0
+      if totalMv < minMv || (minMv > 0 && slice.isEmpty) then
+        throw s!"Collect evidence {minMv} requires cards with total mana value {minMv} or greater (got {totalMv}; CR 701.59a)"
     for cid in slice do
       let some co := g.findObject? cid | throw "no such object"
       if !g.costPickAllows p (some id) pick co

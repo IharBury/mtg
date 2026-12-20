@@ -49,7 +49,7 @@ Live `Game` checks in `Part2` exercise official Gatherer OTC rulings across:
 namespace Mtg.Engine.OtcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11435
+#guard uniqueOracleRulingCount == 11664
 #guard uniqueOtcOracleRulingCount == 707
 #guard uniqueOtcOracleRulings.all (fun r => (otcRuling r.id).id == r.id)
 #guard uniqueOtcOracleRulings.all (fun r => r.sets.any (· == "otc"))

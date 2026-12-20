@@ -61,6 +61,10 @@ structure StepOutcome where
   rolledSixCount : Nat := 0
   /-- Count of revealed cards sharing a mana value with another revealed card in this step (Vault 21: House Gambit). -/
   matchingManaValueCount : Nat := 0
+  /-- Count of physical cards moved from a hand in this step (Deadly Cover-Up). -/
+  movedFromHandCount : Nat := 0
+  /-- Count of physical cards put into a graveyard in this step (Intrude on the Mind). -/
+  movedToGraveyardCount : Nat := 0
 deriving Inhabited, BEq
 
 /-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
@@ -558,6 +562,7 @@ inductive ReplacementEffectKind where
   | entersTappedGlobal                   -- 614.1c (Root Maze)
   | preventAllCombatDamage               -- 615 (Darkness)
   | winOnEmptyLibraryDraw                -- 104.2b / 614.1a (Laboratory Maniac)
+  | skipEmptyLibraryDraw                 -- 121.4 / 614.1a (Living Conundrum)
   | dredgeDraw (cardId : ObjectId) (n : Nat) -- 702.52a (Dredge)
   | declineDredgeDraw                    -- 702.52a (decline optional Dredge)
   | preventAllButDamage                  -- 615 (Hyperion, Supreme Hero)

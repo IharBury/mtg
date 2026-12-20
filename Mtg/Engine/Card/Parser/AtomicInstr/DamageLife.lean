@@ -681,10 +681,15 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
                 | _ => .binary .mul amtBase (.aggregate .count .one eachObj)
               let ctxOut := match recip with | .players p => if p != .you then { ctx3 with lastPlayer? := some p } else ctx3 | _ => ctx3
               return some (.damage (.deal src recip scaledAmt), true, ctxOut)
-      let ctxForValRec :=
+      let ctxForVal :=
         if src != .this then { ctx1 with lastSubject? := some src } else ctx1
-      if let some amt := parseValueWithCtx ctxForValRec amtStr then
-        if let some (rec0, ctx2) := parseRecipientWithCtx ctxForValRec recStr then
+      let ctxForRec :=
+        match src, ctx.lastSubject? with
+        | .inZones .., some (.target _) => { ctx1 with lastSubject? := ctx.lastSubject? }
+        | .inZones .., some .allTargets => { ctx1 with lastSubject? := ctx.lastSubject? }
+        | _, _ => ctxForVal
+      if let some amt := parseValueWithCtx ctxForVal amtStr then
+        if let some (rec0, ctx2) := parseRecipientWithCtx ctxForRec recStr then
           let recip := match rec0 with | .objects .allTargets => .allTargets | r => r
           let ctxOut := match recip with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
           let ctxOut := match src with | .target _ => { ctxOut with lastSubject? := some src } | _ => ctxOut

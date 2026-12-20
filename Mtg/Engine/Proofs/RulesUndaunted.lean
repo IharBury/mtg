@@ -481,6 +481,7 @@ private theorem selfCostModStep_shift (g : Game) (selfEnv : EvalEnv)
     | abilities _ _ _ _ _ _ => rfl
     | unlockDoors _ => rfl
     | plotFromHand _ => rfl
+    | thisDisguise => rfl
   | characteristicDefining _ => rfl
   | continuous _ _ _ => rfl
   | ruleModifying _ _ => rfl

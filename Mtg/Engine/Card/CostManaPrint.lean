@@ -316,6 +316,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
       | .count (.const 1) => s!"choose {joined}"
       | .count e => s!"choose {ToOracle.toOracle { ctx with capitalize := false } e} of {joined}"
       | _ => s!"choose {joined}"
+    | .revealSecretChoice => "reveal the creature type you chose"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with
@@ -476,12 +477,15 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     "Spend this mana only to activate abilities."
   | .onlyForAbilities .unlockDoor =>
     "Spend this mana only to unlock doors."
-  | .onlyForAbilities .turnFaceUp =>
+  | .onlyForAbilities (.turnFaceUp false) =>
     "Spend this mana only to turn permanents face up."
+  | .onlyForAbilities (.turnFaceUp true) =>
+    "Spend this mana only to turn creatures face up."
   | .onlyForAbilities (.or a b) =>
     let renderAct : ManaAbilityPred → String
       | .unlockDoor => "unlock a door"
-      | .turnFaceUp => "turn a permanent face up"
+      | .turnFaceUp false => "turn a permanent face up"
+      | .turnFaceUp true => "turn creatures face up"
       | .equip => "activate equip abilities"
       | .powerUp => "activate power-up abilities"
       | .sourceMatches .any _ => "activate abilities"
@@ -497,7 +501,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       s!"Spend this mana only to cast a creature spell of the chosen type or activate an ability of a creature source of the chosen type{riderText rs}."
     | .hasChosenSubtype, .sourceMatches .hasChosenSubtype false =>
       s!"Spend this mana only to cast a spell of the chosen type or activate an ability of a source of the chosen type{riderText rs}."
-    | .hasType .enchantment, .or .unlockDoor .turnFaceUp =>
+    | .hasType .enchantment, .or .unlockDoor (.turnFaceUp false) =>
       s!"Spend this mana only to cast an enchantment spell, unlock a door, or turn a permanent face up{riderText rs}."
     | .or (.hasSubtype sub) .hasFreerunning, .sourceMatches (.hasSubtype sub2) false =>
       s!"Spend this mana only to cast {indefinite sub.englishName} {sub.englishName} spell or a spell that has freerunning, or to activate an ability of {indefinite sub2.englishName} {sub2.englishName} source{riderText rs}."
@@ -507,7 +511,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
         | .equip => "or activate equip abilities"
         | .powerUp => "or activate power-up abilities"
         | .unlockDoor => "and unlock doors"
-        | .turnFaceUp => "or turn permanents face up"
+        | .turnFaceUp false => "or turn permanents face up"
+        | .turnFaceUp true => "or to turn creatures face up"
         | .or x y => s!"or {x.label}, or {y.label}"
         | .sourceMatches .any _ => "or activate abilities"
         | .sourceMatches ap true => s!"or activate abilities of {ap.pluralLabel}"

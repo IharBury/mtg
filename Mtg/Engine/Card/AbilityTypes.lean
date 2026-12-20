@@ -464,6 +464,8 @@ inductive StaticCombatRule where
   | mustBeBlockedIfAble (subject : StaticSubject := .self)
   /-- Matching creatures must block this turn/combat if able (CR 509.1c, e.g. Peema Aether-Seer). -/
   | mustBlockIfAble (subject : StaticSubject := .self)
+  /-- Matching creatures attack or block this turn if able (CR 508.1d / 509.1c, e.g. Hustle). -/
+  | mustAttackOrBlockIfAble (subject : StaticSubject := .self)
   /-- Matching creatures must block `attacker` this turn/combat if able (CR 509.1c, e.g. Maraleaf Rider). -/
   | mustBlockObject (subject : StaticSubject := .self) (attacker : ObjectExpr)
   /-- All creatures able to block matching creatures must do so (CR 509.1c, e.g. Taunting Challenge). -/
@@ -575,6 +577,8 @@ inductive StaticGameRule where
   /-- Permanents matching `scope` can be targeted as though they didn't have hexproof, and their
   ward abilities don't trigger (CR 702.11 / 702.21, e.g. Nowhere to Run). -/
   | ignoreHexproofAndWard (scope : ObjectFilter)
+  /-- Matching permanents can't become suspected (CR 701.60 / 101.2, e.g. Airtight Alibi). -/
+  | cantBecomeSuspected (subject : StaticSubject := .self)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -601,6 +605,8 @@ inductive CostTargetSpec where
   | unlockDoors (who : PlayerFilter := .you)
   /-- CR 702.170e: Special-action plot costs paid by `who` to plot cards from their hand (e.g. Doc Aurlock). -/
   | plotFromHand (who : PlayerFilter := .you)
+  /-- CR 702.168b: This permanent's own disguise turn-face-up cost (e.g. Fugitive Codebreaker). -/
+  | thisDisguise
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
@@ -876,6 +882,8 @@ structure GrantPlayPermSpec where
   landsAllowed : Bool := true
   freeCast : Bool := false
   anyManaColor : Bool := false
+  /-- Cast spells via this permission spending mana as though it were mana of any type (including `{C}`; e.g. Outrageous Robbery). -/
+  anyManaType : Bool := false
   payLifeInsteadOfMana : Bool := false
   /-- Copy the exiled cards and allow casting the copies (CR 707.12). -/
   copyAndCast : Bool := false
@@ -1023,6 +1031,8 @@ structure MoveMods where
   /-- Optional predefined-token ability grant on enter (e.g. Food `{2}, {T}, Sacrifice: Gain 3 life`). -/
   enterAsPredefined? : Option PredefinedToken := none
   enterKeywords : Array KeywordAbility := #[]
+  /-- Keywords granted to the moved permanent(s) until end of turn (e.g. Break Out). -/
+  enterKeywordsUntilEot : Array KeywordAbility := #[]
   enterLoseAllAbilities : Bool := false
   /-- CR 702.62: If exiled card doesn't have suspend, it gains suspend (e.g. Kang Prime, Doom's Time Platform). -/
   grantSuspend : Bool := false
@@ -1329,6 +1339,8 @@ inductive InspectAction where
       -- Optional alternative destination offered when `cond` holds; if declined or `cond` is false,
       -- the taken card goes to `dest` instead (e.g. Whiskervale Forerunner).
       (altDestIf? : Option (Condition × DestZoneSpec × MoveMods) := none)
+      -- When true, `splitDest?` is optional ("you may put it onto the battlefield... If you didn't, put it into your hand", e.g. Break Out).
+      (splitDestOptional : Bool := false)
   /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
   (e.g. Expressive Iteration, Memories Returning). When `byChosenOpponent[i]? == some true`,
   an opponent chosen by the controller makes that pick. -/
@@ -1658,6 +1670,11 @@ inductive PlayerOp where
   controller discarded a card whose mana value is greater than or equal to every card discarded this way
   (`false` if controller did not discard a card; Cait, Cage Brawler). -/
   | drawThenDiscardCompareMv (other : PlayerExpr)
+  /-- CR 701.59: `who` collects evidence `amount` (or chosen `X ≥ 0` when `amount? := none`, e.g. Incinerator of the Guilty).
+  When `optional := true`, `who` may decline; if accepted, binds `stepMetric .chosenNumber` to the collected N/X and `stepSucceeded := true`. -/
+  | collectEvidence (who : PlayerExpr := .you) (amount? : Option ValueExpr := none) (optional : Bool := false)
+  /-- Secretly choose one creature subtype from `options` and record both the subtype and the choosing player on the source (A Killer Among Us). -/
+  | secretChooseSubtype (options : Array CardSubtype)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
