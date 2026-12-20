@@ -31,7 +31,7 @@ Runtime gameplay checks for TLE rulings live in `Mtg.Engine.TleOracleTests2`,
 namespace Mtg.Engine.TleRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11664
+#guard uniqueOracleRulingCount == 11672
 #guard uniqueTleOracleRulingCount == 320
 #guard uniqueTleOracleRulings.all (fun r => (tleRuling r.id).id == r.id)
 #guard uniqueTleOracleRulings.all (fun r => r.sets.any (· == "tle"))
@@ -943,7 +943,7 @@ official Gatherer rulings:
 namespace Mtg.Engine.FdnRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11664
+#guard uniqueOracleRulingCount == 11672
 #guard uniqueFdnOracleRulingCount == 618
 #guard uniqueFdnOracleRulings.all (fun r => (fdnRuling r.id).id == r.id)
 #guard uniqueFdnOracleRulings.all (fun r => r.sets.any (· == "fdn"))
@@ -1906,7 +1906,7 @@ Runtime gameplay checks for MSC rulings live in `Mtg.Engine.MscOracleTests2`,
 namespace Mtg.Engine.MscRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11664
+#guard uniqueOracleRulingCount == 11672
 #guard uniqueMscOracleRulingCount == 612
 #guard uniqueMscOracleRulings.all (fun r => (mscRuling r.id).id == r.id)
 #guard uniqueMscOracleRulings.all (fun r => r.sets.any (· == "msc"))
@@ -2674,7 +2674,7 @@ and `Mtg.Engine.Tests.PromoCards`.
 namespace Mtg.Engine.PrmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11664
+#guard uniqueOracleRulingCount == 11672
 #guard uniquePrmOracleRulingCount == 84
 #guard uniquePrmOracleRulings.all (fun r => (prmRuling r.id).id == r.id)
 #guard uniquePrmOracleRulings.all (fun r => r.sets.any (· == "prm"))

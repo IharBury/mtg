@@ -13,8 +13,8 @@ import Mtg.Engine.Tests.RulingLookup
 # Murders at Karlov Manor (MKM) Oracle rulings table invariants & gameplay checks
 
 Every official Gatherer judge ruling for *Murders at Karlov Manor* (MKM) is recorded in
-`uniqueOracleRulings` (295 unique comments across 201 ruled cards / 1,202 card-ruling pairs:
-229 new MKM rulings `11436–11664` plus 66 shared with earlier sets). Full MKM catalog-to-ruling
+`uniqueOracleRulings` (304 unique comments across 206 ruled cards / 1,241 card-ruling pairs:
+237 new MKM rulings `11436–11672` plus 67 shared with earlier sets). Full MKM catalog-to-ruling
 card-name coverage and `modellingError?` checks run natively in `Mtg/OracleRoundtrip.lean`.
 
 Live `Game` checks in `Part2` exercise official Gatherer MKM rulings and mechanics across:
@@ -41,7 +41,8 @@ Live `Game` checks in `Part2` exercise official Gatherer MKM rulings and mechani
   *Archdruid's Charm*, *Intrude on the Mind* (`11648`, `11655`), *Living Conundrum* (`11557`),
   *Tin Street Gossip* (`11609`), *Teysa, Opulent Oligarch* (`11503`), *Niv-Mizzet, Guildpact*
   (`11437`), *Slime Against Humanity* (`11550`, `11593`, `11607`), *Outrageous Robbery* (`11587`),
-  *Hustle // Bustle* (`mustAttackOrBlockIfAble`), *Tenth District Hero* (`11598`, `11625`),
+  *Split Cards* (`11665–11672`: *Cease // Desist*, *Flotsam // Jetsam*, *Fuss // Bother*,
+  *Hustle // Bustle* `mustAttackOrBlockIfAble`, *Push // Pull*), *Tenth District Hero* (`11598`, `11625`),
   *Judith, Carnage Connoisseur* (`11448`, `11468`, `11569`), *Delney, Streetwise Lookout*
   (`11443`, `11589`), *Doorkeeper Thrull* (`11480`), *No Witnesses* (`controlsMost`),
   *Kellan, Inquisitive Prodigy // Tail the Suspect* (`11515`, `11604`), *Officious Interrogation*
@@ -51,13 +52,13 @@ Live `Game` checks in `Part2` exercise official Gatherer MKM rulings and mechani
 namespace Mtg.Engine.MkmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11664
-#guard uniqueMkmOracleRulingCount == 295
+#guard uniqueOracleRulingCount == 11672
+#guard uniqueMkmOracleRulingCount == 304
 #guard uniqueMkmOracleRulings.all (fun r => (mkmRuling r.id).id == r.id)
 #guard uniqueMkmOracleRulings.all (fun r => r.sets.any (· == "mkm"))
-#guard (uniqueMkmOracleRulings.filter (fun r => r.id ≥ 11436)).size == 229
+#guard (uniqueMkmOracleRulings.filter (fun r => r.id ≥ 11436)).size == 237
 
-/-! ### Complete verbatim check for all 229 new MKM rulings (11436–11664) -/
+/-! ### Complete verbatim check for all 237 new MKM rulings (11436–11672) -/
 
 #guard (checkRulingComments #[
 (11436, "\"Solved — [Triggered ability]\" means \"[Triggered ability]. This ability triggers"),
@@ -288,8 +289,26 @@ open Mtg.Engine
   (11661, "You need to control the sources that dealt damage only at the times when they de"),
   (11662, "You pay all costs and follow all normal timing rules for the card played from ex"),
   (11663, "You'll still cloak the top card of your library even if Cryptic Coat isn't on th"),
-  (11664, "Your opponents can't look at cards they own that you cloaked.")
+  (11664, "Your opponents can't look at cards they own that you cloaked."),
+  (11665, "A split card's characteristics are a combination of its two halves while it is n"),
+  (11666, "Each split card has two names. If an effect instructs you to choose a card name,"),
+  (11667, "Each split card is a single card. For example, if you discard a split card, you'"),
+  (11668, "If an effect allows you to cast a spell with certain characteristics, consider o"),
+  (11669, "If the creature targeted by Hustle is tapped or is affected by a spell or abilit"),
+  (11670, "Split cards have two card faces on a single card. The characteristics of the hal"),
+  (11671, "To cast a split card, choose one of its halves to cast. There's no way to cast b"),
+  (11672, "You choose whether to cast spells from opponents' graveyards as Jetsam resolves.")
 ]).isNone
+
+-- All five MKM split cards are associated with their shared split-card, Hustle, Jetsam, Clue, and free-cast rulings.
+#guard
+  let splits := #["Cease // Desist", "Flotsam // Jetsam", "Fuss // Bother", "Hustle // Bustle", "Push // Pull"]
+  let sharedSplitOk := #[11665, 11666, 11667, 11668, 11670, 11671].all fun rid =>
+    splits.all (mkmRuling rid).cards.contains
+  let hustleOk := (mkmRuling 11669).cards.contains "Hustle // Bustle"
+  let jetsamOk := #[158, 196, 1655, 1656, 1657, 1658, 1659, 11672].all fun rid =>
+    (mkmRuling rid).cards.contains "Flotsam // Jetsam" && (mkmRuling rid).sets.contains "mkm"
+  sharedSplitOk && hustleOk && jetsamOk
 
 end Mtg.Engine.MkmRulingTests.Part1
 
@@ -1094,6 +1113,8 @@ private def testWipeMkm : CardDef :=
   let g0 := addToGraveyard g0 slimeAgainstHumanity ⟨0⟩ -- counts (+1)
   let (g0, _) := g0.allocObject slimeAgainstHumanity ⟨0⟩ .exile none -- face-up exile counts (+1)
   let (g0, fdSlime) := g0.allocObject slimeAgainstHumanity ⟨0⟩ .exile none (status := { faceDown := true }) -- face-down ignored!
+  let (g0, fuForest) := g0.allocObject forest ⟨0⟩ .exile none
+  let (g0, fdForest) := g0.allocObject forest ⟨0⟩ .exile none (status := { faceDown := true })
   let fdMaskedOk :=
     g0.name fdSlime == "" &&
     g0.objectNames fdSlime == #[] &&
@@ -1101,7 +1122,15 @@ private def testWipeMkm : CardDef :=
     g0.subtypes fdSlime == #[] &&
     g0.colors fdSlime == ColorSet.empty &&
     g0.nonStackManaValue fdSlime == 0 &&
-    g0.objectManaValue fdSlime == 0
+    g0.objectManaValue fdSlime == 0 &&
+    g0.types fdForest == #[] &&
+    -- CR 108.2 / 406.3: A live face-down exiled card is still a card (`viewIsCard` / `.isKind .card`),
+    -- while lacking card types (`isKind .permanentCard` is false, unlike face-up exiled Forest).
+    EvalExpr.evalObjectPred g0 { controller := ⟨0⟩ } (.live fdSlime) (.isKind .card) &&
+    EvalExpr.evalObjectPred g0 { controller := ⟨0⟩ } (.live fdForest) (.isKind .card) &&
+    EvalExpr.evalObjectPred g0 { controller := ⟨0⟩ } (.live fuForest) (.isKind .card) &&
+    !EvalExpr.evalObjectPred g0 { controller := ⟨0⟩ } (.live fdForest) (.isKind .permanentCard) &&
+    EvalExpr.evalObjectPred g0 { controller := ⟨0⟩ } (.live fuForest) (.isKind .permanentCard)
   let sah := handCardNamed g0 ⟨0⟩ "Slime Against Humanity"
   let gDone := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast sah.id)) ⟨0⟩ .pay) 40
   let ooze := namedPermanent gDone "Ooze"
@@ -1160,7 +1189,15 @@ private def testWipeMkm : CardDef :=
   let extraCombatNoBlkOk :=
     gBBlk2.declaredAsBlockerThisTurn oxB.id &&
     (gBBlk2.apply ⟨1⟩ (.declareBlockers #[])).isOk
-  empty1Rejected && extraCombatNoAtkOk && emptyBlk1Rejected && extraCombatNoBlkOk
+  -- Ruling 11669: A tapped creature targeted by Hustle is not forced to attack.
+  let gT0 := readyBfMkm (addPermanent (withRedMana (addToHand mkmMain hustleBustle ⟨0⟩) ⟨0⟩ 1) grizzlyBears ⟨0⟩ ⟨0⟩)
+  let bearT := namedPermanent gT0 "Grizzly Bears"
+  let hbT := handCardNamed gT0 ⟨0⟩ "Hustle"
+  let gT0 := { gT0 with objects := gT0.objects.map fun o => if o.id == bearT.id then { o with status := { o.status with tapped := true } } else o }
+  let gT1 := Idle.settle (mustApply (mustApply (mustApply gT0 ⟨0⟩ (.cast hbT.id)) ⟨0⟩ (.target (.permanent bearT.id))) ⟨0⟩ .pay) 40
+  let gTAtk := skipToPending gT1 .declareAttackers 40
+  let tappedNoAtkOk := (gTAtk.apply ⟨0⟩ (.declareAttackers #[])).isOk
+  empty1Rejected && extraCombatNoAtkOk && emptyBlk1Rejected && extraCombatNoBlkOk && tappedNoAtkOk
 
 #guard
   -- Axebane Ferox: Ward—Collect evidence 4 (CR 701.59a / 702.21a).

@@ -346,11 +346,12 @@ def viewIsStackAbility (st : Game) : ObjectView → Bool
   | .lki eo => eo.zone == .stack && eo.types.isEmpty
 
 /-- Whether `v` is represented by a card (not a token, stack ability, emblem, or
-non-card copy; CR 108.2 / 111.6 / 114.4 / 707.10 / 707.12). -/
+non-card copy; CR 108.2 / 111.6 / 114.4 / 406.3 / 707.10 / 707.12). -/
 def viewIsCard (st : Game) : ObjectView → Bool
   | .live o =>
     !o.printed.isToken && !o.isCopy && !viewIsStackAbility st (.live o) &&
-      (o.zone != .command || !(st.types o).isEmpty) && !(st.types o).isEmpty
+      (o.zone != .command || !(st.types o).isEmpty) &&
+      (Game.isFaceDownExiled o || !(st.types o).isEmpty)
   | .lki eo =>
     !eo.token && !(eo.zone != .battlefield && eo.isCopy) &&
       ((eo.zone == .exile && eo.faceDown) || !eo.types.isEmpty)

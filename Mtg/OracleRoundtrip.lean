@@ -869,7 +869,7 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "otc", setLabel := "OTC", catalogLabel := "outlawsOfThunderJunctionCommanderCards", rulings := uniqueOtcOracleRulings, cards := outlawsOfThunderJunctionCommanderCards, expCards := 219, expAssocs := 885, splitSlash := true },
     { setCode := "big", setLabel := "BIG", catalogLabel := "outlawsOfThunderJunctionTheBigScoreCards", rulings := uniqueBigOracleRulings, cards := outlawsOfThunderJunctionTheBigScoreCards, expCards := 25, expAssocs := 92 },
     { setCode := "pip", setLabel := "PIP", catalogLabel := "falloutCards", rulings := uniquePipOracleRulings, cards := falloutCards, expCards := 234, expAssocs := 1002, splitSlash := true },
-    { setCode := "mkm", setLabel := "MKM", catalogLabel := "murdersAtKarlovManorCards", rulings := uniqueMkmOracleRulings, cards := murdersAtKarlovManorCards, expCards := 201, expAssocs := 1202, splitSlash := true }
+    { setCode := "mkm", setLabel := "MKM", catalogLabel := "murdersAtKarlovManorCards", rulings := uniqueMkmOracleRulings, cards := murdersAtKarlovManorCards, expCards := 206, expAssocs := 1241, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards
