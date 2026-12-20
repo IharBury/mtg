@@ -179,6 +179,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it is untapped", .exists (.filter .this (.tapped false))),
     ("it's untapped", .exists (.filter .this (.tapped false))),
     ("this card is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
+    ("this creature is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
     ("this permanent is in your graveyard", .exists (.inZones .yourGraveyard (.sameAs .this))),
     ("this card is exiled", .exists (.inZones .exile (.sameAs .this))),
     ("this permanent is exiled", .exists (.inZones .exile (.sameAs .this))),

@@ -1009,6 +1009,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .proliferate (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
       (tgt?.map tr.expr.mapObjectExpr)
   | .timeTravel w t => .timeTravel (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
+  | .learn w t => .learn (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
   | .temptWithRing w => .temptWithRing (tr.expr.mapPlayerExpr w)
   | .explore o => .explore (tr.expr.mapObjectExpr o)
   | .amass w sub a => .amass (tr.expr.mapPlayerExpr w) sub (tr.expr.mapValueExpr a)
@@ -1187,6 +1188,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .exileFoundWhileSearching (tr.expr.mapPlayerFilter w) cmp acm
   | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)
   | .modifyProliferate w factor => .modifyProliferate (tr.expr.mapPlayerFilter w) factor
+  | .replaceLearnReturnSelf w opt => .replaceLearnReturnSelf (tr.expr.mapPlayerFilter w) opt
   | .entersRemovingAllCounters sc k mult => .entersRemovingAllCounters (tr.expr.mapObjectFilter sc) k mult
   | .entersExilingCardsForCounters zs p mc k pc l =>
     .entersExilingCardsForCounters (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred p) (tr.expr.mapValueExpr mc) k pc l

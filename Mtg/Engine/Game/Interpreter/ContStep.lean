@@ -2082,6 +2082,175 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       (g', { ctx, queue, pc, stack })
   | _ => (g, { ctx, queue, pc, stack })
 
+/-- Step one phase of the CR 701.48a Learn continuation (`InterpContExt.learnStep`).
+Handles active graveyard learn replacements (CR 614.1a / 614.4 / 614.6, e.g. *Retriever Phoenix*),
+optional discard-to-draw with CR 701.9c replacement-redirect tracking, optional outside-the-game
+Lesson reveal-to-hand (CR 400.11b / 701.20a / 205.3k / 712.8a), CR 724.5b controlled-player
+outside-the-game restriction, and CR 800.4a departed-player skipping. -/
+def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat)
+    (stack : Array InterpCont) (learnQueue : Array PlayerId) (idx phase discardsBefore : Nat)
+    (didLearn : Bool) (cause : EventCause) (chosenIds? : Option (Array ObjectId)) :
+    Game × InterpState :=
+  match learnQueue[idx]? with
+  | none =>
+    let (g1, st1) := deliverStepOutcomeOverride g stack { succeeded := didLearn }
+    (g1, { ctx, queue := q, pc, stack := st1 })
+  | some p =>
+    if !g.stillInGame p then
+      let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 didLearn cause none))
+      (g, { ctx, queue := q, pc, stack := stack' })
+    else
+      match phase with
+      | 0 =>
+        let repls := g.learnReplacementEntries p
+        if repls.isEmpty then
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 2 0 didLearn cause none))
+          (g, { ctx, queue := q, pc, stack := stack' })
+        else
+          let canDecline := repls.all Prod.snd
+          let cands := repls.map Prod.fst
+          let policy : ObjectChoicePolicy :=
+            if canDecline then .range 0 1 true else .range 1 1 false
+          let prompt :=
+            if canDecline then
+              "may return a card from your graveyard to the battlefield instead of learning, or decline"
+            else
+              "choose a card from your graveyard to return to the battlefield instead of learning"
+          let g1 := g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := cands
+              prompt := prompt
+              policy := policy
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .graveyard
+            })
+            s!"{g.playerName p} may replace learning with a graveyard replacement effect"
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 1 0 didLearn cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+      | 1 =>
+        match chosenIds?.bind (·[0]?) with
+        | some cid =>
+          match g.findObject? cid with
+          | some card =>
+            if card.zone == .graveyard p && card.owner == p && isDiscardableCard card then
+              let cardName := g.name card
+              let isLand := g.isLand card
+              let (g1, _) := g.putOntoBattlefield cid p (cause := some cause)
+              let g2 :=
+                if g1.sbaPaused || (match g1.pending with | .chooseReplacement .. => true | _ => false) then
+                  g1.chainWork (.finishPostStep (.enteredBattlefieldSilent cid isLand none))
+                else
+                  match g1.followMovedToZone? cid (· == .battlefield) with
+                  | some entered =>
+                    let g1 := g1.logMsg s!"{g1.playerName p} returns {cardName} from their graveyard to the battlefield instead of learning"
+                    if isLand then g1.afterLandEnters entered else g1.afterPermanentEnters entered
+                  | none => g1
+              let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 didLearn cause none))
+              (g2, { ctx, queue := q, pc, stack := stack' })
+            else
+              let stack' := stack.push (.ext (.learnStep learnQueue idx 2 0 didLearn cause none))
+              (g, { ctx, queue := q, pc, stack := stack' })
+          | none =>
+            let stack' := stack.push (.ext (.learnStep learnQueue idx 2 0 didLearn cause none))
+            (g, { ctx, queue := q, pc, stack := stack' })
+        | none =>
+          let g1 := g.logMsg s!"{g.playerName p} declines to replace learning"
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 2 0 didLearn cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+      | 2 =>
+        let handIds := g.discardableHandIds p
+        if handIds.isEmpty then
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 5 0 didLearn cause none))
+          (g, { ctx, queue := q, pc, stack := stack' })
+        else
+          let g1 := g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := handIds
+              prompt := "may discard a card to draw a card (learn), or decline"
+              policy := .range 0 1 true
+              defaultPick := .decline
+              action := .resumeInterp
+              acceptDiscardAlias := true
+              liveZone? := some .hand
+            })
+            s!"{g.playerName p} learns: may discard a card to draw a card, or decline"
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 3 0 didLearn cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+      | 3 =>
+        match chosenIds?.bind (·[0]?) with
+        | some cid =>
+          let before := GameEvent.discards g.events g.turnNumber p
+          let g1 := g.discardFromHand p cid (cause := some cause)
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 4 before didLearn cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+        | none =>
+          let g1 := g.logMsg s!"{g.playerName p} declines to discard a card (learn)"
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 5 0 didLearn cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+      | 4 =>
+        if GameEvent.discards g.events g.turnNumber p > discardsBefore then
+          let g1 := g.draw p 1 (cause := some cause)
+          let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+        else
+          let stack' := stack.push (.ext (.learnStep learnQueue idx 5 0 didLearn cause none))
+          (g, { ctx, queue := q, pc, stack := stack' })
+      | 5 =>
+        if !g.canLearnOutsideLesson p then
+          let g1 := g.logMsg s!"{g.playerName p} cannot choose a Lesson card from outside the game while controlled by another player (CR 724.5b)"
+          let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+        else
+          let g1 := g.materializeSideboard p
+          let lessonIds := g1.outsideLessonCardIds p
+          if lessonIds.isEmpty then
+            let g2 := g1.logMsg s!"{g1.playerName p} has no Lesson card outside the game (learn)"
+            let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+            (g2, { ctx, queue := q, pc, stack := stack' })
+          else
+            let g2 := g1.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := lessonIds
+                prompt := "may reveal a Lesson card you own from outside the game and put it into your hand (learn), or decline"
+                policy := .range 0 1 true
+                defaultPick := .first 1
+                action := .resumeInterp
+                liveZone? := some .outside
+              })
+              s!"{g1.playerName p} may reveal a Lesson card from outside the game and put it into their hand (learn)"
+            let stack' := stack.push (.ext (.learnStep learnQueue idx 6 0 didLearn cause none))
+            (g2, { ctx, queue := q, pc, stack := stack' })
+      | _ =>
+        match chosenIds?.bind (·[0]?) with
+        | some cid =>
+          match g.findObject? cid with
+          | some card =>
+            if isOutsideLessonCard p card then
+              let cardName := g.name card
+              let g1 := g.withBatch (some cause) fun g =>
+                let g := g.record (GameEvent.revealed g.turnNumber p #[cid] (cause := some cause))
+                let g := g.logMsg s!"{g.playerName p} reveals {cardName} from outside the game"
+                let (g, _) := g.move cid (.hand p) none (verb := some .put)
+                  (actor := some p) (cause := some cause)
+                g
+              let g2 :=
+                if (g1.followMovedToZone? cid (· == .hand p)).isSome then
+                  g1.logMsg s!"{g1.playerName p} puts {cardName} into their hand (learn)"
+                else g1
+              let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+              (g2, { ctx, queue := q, pc, stack := stack' })
+            else
+              let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+              (g, { ctx, queue := q, pc, stack := stack' })
+          | none =>
+            let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+            (g, { ctx, queue := q, pc, stack := stack' })
+        | none =>
+          let g1 := g.logMsg s!"{g.playerName p} declines to put a Lesson card into their hand (learn)"
+          let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
+          (g1, { ctx, queue := q, pc, stack := stack' })
+
 @[noinline] private def stepInterpContExt (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (sub : InterpContExt) : Game × InterpState :=
@@ -2753,6 +2922,8 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         | none =>
           let (g1, st1) := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
           (g1, { ctx, queue, pc, stack := st1 })
+  | .learnStep learnQueue idx phase discardsBefore didLearn cause chosenIds? =>
+    stepLearnCont g ctx queue pc stack learnQueue idx phase discardsBefore didLearn cause chosenIds?
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

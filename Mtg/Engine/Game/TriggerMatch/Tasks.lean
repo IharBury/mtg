@@ -165,6 +165,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.benthicAnomalyStep opps idx picked pickingTemplate cause (some ids)))
     | .ext (.revealHandOrTopStep who pred cause fh _) =>
       some (.ext (.revealHandOrTopStep who pred cause fh (some ids)))
+    | .ext (.learnStep q idx ph db dl cause _) =>
+      some (.ext (.learnStep q idx ph db dl cause (some ids)))
     | .willOfTheCouncilVote cands cur rem votes cause _ =>
       some (.willOfTheCouncilVote cands cur rem votes cause ids[0]?)
     | _ => none
@@ -379,7 +381,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.benthicAnomalyStep ..))
       | some (.ext (.temptingOfferCopySpellStep ..))
       | some (.ext (.eachMayExileHandAndDrawStep ..))
-      | some (.ext (.revealHandOrTopStep ..)) => true
+      | some (.ext (.revealHandOrTopStep ..))
+      | some (.ext (.learnStep ..)) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
@@ -454,6 +457,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
           if fh.isNone then .ext (.revealHandOrTopStep who pred cause (some false) none)
           else .ext (.revealHandOrTopStep who pred cause fh (some #[]))
         g.updateTopInterp { st with stack := st.stack.pop.push nextFrame }
+      | some (.ext (.learnStep q idx ph db dl cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.learnStep q idx ph db dl cause (some #[]))) }
       | some (.afterLibraryTopBottom oid whose topPos verb mods cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterLibraryTopBottom oid whose topPos verb mods cause (some 0)) }
       | some (.onObjectsChoice act _) =>
