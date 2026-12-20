@@ -2871,10 +2871,19 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             if tgt.isOnBattlefield && spell.zone == Zone.stack then
               let spellName := g.name spell
               let tgtName := g.name tgt
+              -- CR 707.10f / 731.2d: a resolving copy of a mutating creature spell merges as
+              -- a token component; if placed on top, the merged permanent becomes a token.
+              let spellIsToken := spell.isCopy || spell.printed.isToken
+              let spellPrinted : CardDef :=
+                if spellIsToken && !spell.printed.isToken then
+                  { spell.printed with
+                    isToken := true
+                    otherFace := spell.printed.otherFace.map fun (f : CardDef) => { f with isToken := true } }
+                else spell.printed
               let spellComp : MergedComponent := {
-                card := spell.printed
+                card := spellPrinted
                 owner := spell.owner
-                isToken := spell.isCopy
+                isToken := spellIsToken
                 isCommander := spell.isCommander
               }
               let tgtTopComp : MergedComponent := {
@@ -2885,10 +2894,33 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
               }
               let g :=
                 if onTop then
-                  let g := g.changeObject targetId (.printed spell.printed)
+                  let g := g.changeObject targetId (.printed spellPrinted)
                   g.changeObject targetId (.mergedUnder (#[tgtTopComp] ++ tgt.mergedUnder))
                 else
                   g.changeObject targetId (.mergedUnder (tgt.mergedUnder.push spellComp))
+              -- CR 400.7a: carry over characteristic/ability grants placed on a resolving
+              -- permanent spell copy on the stack (e.g. Choreographed Sparks haste/sacrifice).
+              let g :=
+                match spell.spellCopyEnterMods? with
+                | none => g
+                | some em =>
+                  let g :=
+                    if !em.grantKeywordsIndefinite.isEmpty then
+                      g.createEffect (.layered (.objects #[targetId]) (.abilities { keywords := em.grantKeywordsIndefinite } .none) .indefinite)
+                        (cause := some (.gameRule .mutate))
+                    else g
+                  let g :=
+                    if !em.grantKeywordsUntilEot.isEmpty then
+                      g.createEffect (.layered (.objects #[targetId]) (.abilities { keywords := em.grantKeywordsUntilEot } .none) .untilEndOfTurn)
+                        (cause := some (.gameRule .mutate))
+                    else g
+                  match em.delayedAction? with
+                  | some .sacrificeAtEndStep =>
+                    let trig : TriggeredAbility :=
+                      { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+                    g.createEffect (.layered (.objects #[targetId]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+                      (cause := some (.gameRule .mutate))
+                  | _ => g
               let mergeEff : ContinuousEffectSpec :=
                 .gameRule (.mergedPermanent targetId) (.untilSourceLeaves targetId)
               let g :=

@@ -376,6 +376,31 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
       toGraveyard g
   | none => toGraveyard g
 
+/-- Apply enter-the-battlefield modifiers carried by a permanent spell copy on the stack
+(CR 400.7a / 707.10f, e.g. Choreographed Sparks granting haste and an end-step sacrifice trigger). -/
+def applySpellCopyEnterMods (g : Game) (o : GameObject)
+    (mods? : Option EnterMods) (cause : EventCause) : Game :=
+  match mods? with
+  | none => g
+  | some em =>
+    let g :=
+      if !em.grantKeywordsIndefinite.isEmpty then
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := em.grantKeywordsIndefinite } .none) .indefinite)
+          (cause := some cause)
+      else g
+    let g :=
+      if !em.grantKeywordsUntilEot.isEmpty then
+        g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := em.grantKeywordsUntilEot } .none) .untilEndOfTurn)
+          (cause := some cause)
+      else g
+    match em.delayedAction? with
+    | some .sacrificeAtEndStep =>
+      let trig : TriggeredAbility :=
+        { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+        (cause := some cause)
+    | _ => g
+
 /-- Resolve a mutating creature spell (CR 702.140b–d / 731.2): if its target is
 still a legal non-Human creature owned by the spell's controller on the battlefield,
 prompt whether to put it on top of (0) or under (1) that creature; otherwise it
@@ -400,15 +425,18 @@ def resolveMutateSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game
       (.chooseOption (.mutateOverOrUnder obj.id tgt.id))
       s!"{g.playerName entry.controller} chooses whether to put {g.name obj} on top of (0) or under (1) {g.name tgt} (CR 702.140c)"
   | none =>
+    let copyMods? := obj.spellCopyEnterMods?
     let g := g.logMsg s!"{g.name obj}'s mutate target is illegal; it resolves onto the battlefield as a creature (CR 702.140b)"
     let (g, newId) := g.putOntoBattlefield obj.id entry.controller
+      (tapped := copyMods?.any (·.tapped))
       (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
     if let .chooseReplacement .. := g.pending then
-      g.chainWork (.afterLastPermanentEnters (some obj.id))
+      g.chainWork (.afterLastPermanentEnters (some obj.id) (copyMods? := copyMods?))
     else
       match g.findObject? newId with
       | some o =>
         if o.isOnBattlefield then
+          let g := g.applySpellCopyEnterMods o copyMods? (.gameRule .permanentSpellResolved)
           (g.logMsg s!"{g.name o} enters the battlefield").afterPermanentEnters o
         else g
       | none => g
@@ -489,31 +517,6 @@ def finishAbilityResolutionTail (g : Game) (snap : EventObject) (controller : Pl
       g.record (GameEvent.resolved g.turnNumber controller 0 snap
         (sourceId := sourceId) (ability := ab?)
         (cause := some (.gameRule .abilityFinishedResolving)))
-
-/-- Apply enter-the-battlefield modifiers carried by a permanent spell copy on the stack
-(CR 400.7a / 707.10f, e.g. Choreographed Sparks granting haste and an end-step sacrifice trigger). -/
-def applySpellCopyEnterMods (g : Game) (o : GameObject)
-    (mods? : Option EnterMods) (cause : EventCause) : Game :=
-  match mods? with
-  | none => g
-  | some em =>
-    let g :=
-      if !em.grantKeywordsIndefinite.isEmpty then
-        g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := em.grantKeywordsIndefinite } .none) .indefinite)
-          (cause := some cause)
-      else g
-    let g :=
-      if !em.grantKeywordsUntilEot.isEmpty then
-        g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := em.grantKeywordsUntilEot } .none) .untilEndOfTurn)
-          (cause := some cause)
-      else g
-    match em.delayedAction? with
-    | some .sacrificeAtEndStep =>
-      let trig : TriggeredAbility :=
-        { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
-      g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
-        (cause := some cause)
-    | _ => g
 
 /-- Perform the final CR 608.2n / 608.2p / 608.3 stack-exit and `StackObjectEvent.resolved`
 step for one finished `ResolutionFinish`. -/

@@ -782,6 +782,132 @@ private def testGiantGrowthPip : CardDef :=
     !hasPermanentPip gDone ⟨0⟩ "Llanowar Elves" &&
     hasPermanentPip gDone ⟨1⟩ "C.A.M.P."
 
+#guard
+  -- Copying a mutating creature spell (CR 707.10 / 707.10f / 608.3d / 702.140c / 731.2d):
+  -- Mutate Gemrazer onto Llanowar Elves, copy it with Choreographed Sparks (mode 1), put copy ON TOP,
+  -- then put original Gemrazer UNDER. The copy must merge (not enter as a separate token),
+  -- make the merged permanent a token (topmost component is a token) with haste, trigger `mutates`
+  -- once on the copy merge and twice on the second merge, and when destroyed leave only the two
+  -- physical cards (Gemrazer + Llanowar Elves) in the graveyard while the token ceases to exist (CR 731.3c / 704.5d).
+  let g0 := readyBfPip (addPermanent (addPermanent (addPermanent (addPermanent pipTestMain llanowarElves ⟨0⟩ ⟨0⟩) camp ⟨1⟩ ⟨1⟩) camp ⟨1⟩ ⟨1⟩) camp ⟨1⟩ ⟨1⟩)
+  let g0 := withRedMana (withGreenMana (addToHand (addToHand (g0.addMana ⟨0⟩ .colorless 1) gemrazer ⟨0⟩) choreographedSparks ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 2
+  let gem := handCardNamed g0 ⟨0⟩ "Gemrazer"
+  let sparks := handCardNamed g0 ⟨0⟩ "Choreographed Sparks"
+  let elf := namedPermanent g0 "Llanowar Elves"
+  -- Cast Gemrazer for its mutate cost targeting Llanowar Elves:
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gem.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent elf.id))) ⟨0⟩ .pay
+  let gemOnStackId := g1.stack[0]!.objectId
+  -- Hold priority and cast Choreographed Sparks mode 1 copying the mutating Gemrazer spell:
+  let g2 := mustApply g1 ⟨0⟩ (.cast sparks.id)
+  let g3 := mustApply g2 ⟨0⟩ (.chooseMode 1)
+  let g4 := mustApply (mustApply g3 ⟨0⟩ (.target (.card gemOnStackId))) ⟨0⟩ .pay
+  -- Resolve Choreographed Sparks so the copy of mutating Gemrazer is on top of the stack:
+  let gCopied := passBoth g4
+  let copyEntry := gCopied.stack.back!
+  let copyObj := gCopied.object! copyEntry.objectId
+  let copyFlagOk := copyObj.isCopy && GameEvent.castWithMutate gCopied.events copyObj.id
+  -- Resolve the copy of Gemrazer -> prompts mutateOverOrUnder; put copy ON TOP (mode 0):
+  let gCopyChoice := passBoth gCopied
+  let gCopyTop := mustApply gCopyChoice ⟨0⟩ (.chooseMode 0)
+  -- Target one of opponent's C.A.M.P.s with the copy's `mutates` trigger and resolve it:
+  let oppArt1 := namedPermanent gCopyTop "C.A.M.P."
+  let gAfterCopyTrig := passBoth (mustApply gCopyTop ⟨0⟩ (.target (.permanent oppArt1.id)))
+  let merged1 := gAfterCopyTrig.object! elf.id
+  let copyTopOk := gAfterCopyTrig.name merged1 == "Gemrazer" &&
+    merged1.printed.isToken &&
+    merged1.mergedUnder.size == 1 &&
+    !merged1.mergedUnder[0]!.isToken &&
+    gAfterCopyTrig.hasSimpleKeyword merged1 .haste &&
+    gAfterCopyTrig.hasSimpleKeyword merged1 .reach &&
+    countPermanentsPip gAfterCopyTrig ⟨0⟩ "Gemrazer" == 1 &&
+    countPermanentsPip gAfterCopyTrig ⟨1⟩ "C.A.M.P." == 2
+  -- Resolve original Gemrazer -> prompts mutateOverOrUnder; put original UNDER (mode 1):
+  let gOrigChoice := passBoth gAfterCopyTrig
+  let gOrigUnder := mustApply gOrigChoice ⟨0⟩ (.chooseMode 1)
+  -- Two Gemrazer components => two `mutates` triggers; target the remaining two C.A.M.P.s:
+  let oppArt2 := namedPermanent gOrigUnder "C.A.M.P."
+  let gTrigA := mustApply gOrigUnder ⟨0⟩ (.target (.permanent oppArt2.id))
+  let oppArt3 := (gTrigA.battlefield.filter (fun o => gTrigA.name o == "C.A.M.P." && o.id != oppArt2.id))[0]!
+  let gTrigB := mustApply gTrigA ⟨0⟩ (.target (.permanent oppArt3.id))
+  let gAfterOrig := Idle.settle gTrigB 40
+  let merged2 := gAfterOrig.object! elf.id
+  let origUnderOk := gAfterOrig.name merged2 == "Gemrazer" &&
+    merged2.printed.isToken &&
+    merged2.mergedUnder.size == 2 &&
+    countPermanentsPip gAfterOrig ⟨0⟩ "Gemrazer" == 1 &&
+    countPermanentsPip gAfterOrig ⟨1⟩ "C.A.M.P." == 0
+  -- Destroy the 3-component merged permanent (token top + nontoken Elves + nontoken Gemrazer):
+  let gKill := withRedMana (addToHand (addToHand gAfterOrig lightningBolt ⟨0⟩) lightningBolt ⟨0⟩) ⟨0⟩ 2
+  let b1 := handCardNamed gKill ⟨0⟩ "Lightning Bolt"
+  let gKill := Idle.settle (mustApply (mustApply (mustApply gKill ⟨0⟩ (.cast b1.id)) ⟨0⟩ (.target (.permanent merged2.id))) ⟨0⟩ .pay) 40
+  let b2 := handCardNamed gKill ⟨0⟩ "Lightning Bolt"
+  let gSplit := Idle.settle (mustApply (mustApply (mustApply gKill ⟨0⟩ (.cast b2.id)) ⟨0⟩ (.target (.permanent merged2.id))) ⟨0⟩ .pay) 40
+  let gyGems := (gSplit.objects.filter (fun o => o.zone == .graveyard ⟨0⟩ && gSplit.name o == "Gemrazer")).size
+  let gyElves := (gSplit.objects.filter (fun o => o.zone == .graveyard ⟨0⟩ && gSplit.name o == "Llanowar Elves")).size
+  let splitOk := countPermanentsPip gSplit ⟨0⟩ "Gemrazer" == 0 && gyGems == 1 && gyElves == 1
+  copyFlagOk && copyTopOk && origUnderOk && splitOk
+
+#guard
+  -- Copying a mutating creature spell put UNDER nontoken target (CR 731.2d):
+  -- Permanent remains nontoken (topmost component is Llanowar Elves), gains Gemrazer's abilities,
+  -- then original Gemrazer mutates ON TOP keeping it nontoken; on death only physical cards stay in graveyard.
+  let g0 := readyBfPip (addPermanent (addPermanent pipTestMain llanowarElves ⟨0⟩ ⟨0⟩) camp ⟨1⟩ ⟨1⟩)
+  let g0 := withRedMana (withGreenMana (addToHand (addToHand (g0.addMana ⟨0⟩ .colorless 1) gemrazer ⟨0⟩) choreographedSparks ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 2
+  let gem := handCardNamed g0 ⟨0⟩ "Gemrazer"
+  let sparks := handCardNamed g0 ⟨0⟩ "Choreographed Sparks"
+  let elf := namedPermanent g0 "Llanowar Elves"
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gem.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent elf.id))) ⟨0⟩ .pay
+  let gemOnStackId := g1.stack[0]!.objectId
+  let g2 := mustApply (mustApply g1 ⟨0⟩ (.cast sparks.id)) ⟨0⟩ (.chooseMode 1)
+  let gCopied := passBoth (mustApply (mustApply g2 ⟨0⟩ (.target (.card gemOnStackId))) ⟨0⟩ .pay)
+  -- Resolve copy -> put UNDER (mode 1):
+  let gCopyUnder := mustApply (passBoth gCopied) ⟨0⟩ (.chooseMode 1)
+  let oppArt := namedPermanent gCopyUnder "C.A.M.P."
+  let gAfterCopy := passBoth (mustApply gCopyUnder ⟨0⟩ (.target (.permanent oppArt.id)))
+  let merged1 := gAfterCopy.object! elf.id
+  let copyUnderOk := gAfterCopy.name merged1 == "Llanowar Elves" &&
+    !merged1.printed.isToken &&
+    merged1.mergedUnder.size == 1 &&
+    merged1.mergedUnder[0]!.isToken &&
+    gAfterCopy.hasSimpleKeyword merged1 .reach &&
+    countPermanentsPip gAfterCopy ⟨0⟩ "Gemrazer" == 0 &&
+    countPermanentsPip gAfterCopy ⟨0⟩ "Llanowar Elves" == 1 &&
+    countPermanentsPip gAfterCopy ⟨1⟩ "C.A.M.P." == 0
+  -- Resolve original Gemrazer -> put ON TOP (mode 0); no artifacts left for triggers so settles cleanly:
+  let gAfterOrig := Idle.settle (mustApply (passBoth gAfterCopy) ⟨0⟩ (.chooseMode 0)) 40
+  let merged2 := gAfterOrig.object! elf.id
+  let origTopOk := gAfterOrig.name merged2 == "Gemrazer" &&
+    !merged2.printed.isToken &&
+    merged2.mergedUnder.size == 2 &&
+    countPermanentsPip gAfterOrig ⟨0⟩ "Gemrazer" == 1
+  copyUnderOk && origTopOk
+
+#guard
+  -- Copy of mutating creature spell with illegal target (CR 702.140b / 608.3f / 400.7a):
+  -- If Llanowar Elves dies in response, the copy enters as a standalone Gemrazer TOKEN with haste
+  -- and the original enters as a nontoken Gemrazer; neither triggers `mutates`.
+  let g0 := readyBfPip (addPermanent (addPermanent pipTestMain llanowarElves ⟨0⟩ ⟨0⟩) camp ⟨1⟩ ⟨1⟩)
+  let g0 := withRedMana (withGreenMana (addToHand (addToHand (g0.addMana ⟨0⟩ .colorless 1) gemrazer ⟨0⟩) choreographedSparks ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 2
+  let g0 := withRedMana (addToHand g0 lightningBolt ⟨1⟩) ⟨1⟩ 1
+  let gem := handCardNamed g0 ⟨0⟩ "Gemrazer"
+  let sparks := handCardNamed g0 ⟨0⟩ "Choreographed Sparks"
+  let elf := namedPermanent g0 "Llanowar Elves"
+  let bolt := handCardNamed g0 ⟨1⟩ "Lightning Bolt"
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gem.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ (.target (.permanent elf.id))) ⟨0⟩ .pay
+  let gemOnStackId := g1.stack[0]!.objectId
+  let g2 := mustApply (mustApply g1 ⟨0⟩ (.cast sparks.id)) ⟨0⟩ (.chooseMode 1)
+  let gCopied := passBoth (mustApply (mustApply g2 ⟨0⟩ (.target (.card gemOnStackId))) ⟨0⟩ .pay)
+  -- Opponent responds by killing Llanowar Elves before the copy resolves:
+  let gP1 := mustApply gCopied ⟨0⟩ .pass
+  let gBolted := mustApply (mustApply (mustApply gP1 ⟨1⟩ (.cast bolt.id)) ⟨1⟩ (.target (.permanent elf.id))) ⟨1⟩ .pay
+  let gDone := Idle.settle gBolted 40
+  let gems := gDone.battlefield.filter (fun o => gDone.controlledBy o ⟨0⟩ && gDone.name o == "Gemrazer")
+  let tokGems := gems.filter (fun o => o.printed.isToken && gDone.hasSimpleKeyword o .haste)
+  let cardGems := gems.filter (fun o => !o.printed.isToken)
+  gems.size == 2 && tokGems.size == 1 && cardGems.size == 1 &&
+    !hasPermanentPip gDone ⟨0⟩ "Llanowar Elves" &&
+    hasPermanentPip gDone ⟨1⟩ "C.A.M.P."
+
 /-! ### 8. Split + Fuse (`Wear // Tear`) & Adventure (`James, Wandering Dad // Follow Him`) -/
 
 #guard
