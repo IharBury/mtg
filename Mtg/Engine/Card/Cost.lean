@@ -425,12 +425,10 @@ def removeIndestructibleCounter (c : CostSpec) : Bool :=
 def removeStoryCounter (c : CostSpec) : Bool :=
   c.removesCounterFromSelf .story
 
-/-- Counter kind when `c` puts a single counter of a supported self-counter kind
-(`.stun` or `.minusZeroMinusOne`) on the source itself. -/
+/-- Counter kind when `c` puts a single counter on the source itself. -/
 def putSelfCounterOnSource? (c : CostSpec) : Option CounterKind :=
   c.items.findSome? fun
-    | .putCounters (.const 1) .stun .self => some .stun
-    | .putCounters (.const 1) .minusZeroMinusOne .self => some .minusZeroMinusOne
+    | .putCounters (.const 1) k .self => some k
     | _ => none
 
 /-- True when `c` puts a stun counter on the source itself. -/

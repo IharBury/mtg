@@ -263,18 +263,18 @@ theorem isTimeTravelEligible_of_owned_suspended (g : Game) (p : PlayerId) (o : G
     g.isTimeTravelEligible p o = true :=
   (isTimeTravelEligible_iff g p o).mpr (Or.inr ⟨ho, hs⟩)
 
-/-- CR 701.56a / 101.2 / 608.2d: Adding a time counter requires eligibility and no
-counter-placement prohibition (e.g. *Solemnity*). -/
+/-- CR 701.56a / 101.2 / 122.4 / 608.2d: Adding a time counter requires eligibility and no
+counter-placement prohibition or counter-limit cap (e.g. *Solemnity* or CR 122.4). -/
 theorem canTimeTravelAdd_iff (g : Game) (p : PlayerId) (o : GameObject) :
     g.canTimeTravelAdd p o = true ↔
-      g.isTimeTravelEligible p o = true ∧ g.cantHaveCountersPutOn o .time = false := by
+      g.isTimeTravelEligible p o = true ∧ g.cantPutCountersOn o .time 1 = false := by
   unfold canTimeTravelAdd
   simp [Bool.and_eq_true]
 
 theorem canTimeTravelAdd_false_of_cantPut (g : Game) (p : PlayerId) (o : GameObject)
     (hcant : g.cantHaveCountersPutOn o .time = true) :
     g.canTimeTravelAdd p o = false := by
-  unfold canTimeTravelAdd
+  unfold canTimeTravelAdd cantPutCountersOn
   simp [hcant]
 
 /-- CR 701.56a / 101.2 / 608.2d: Removing a time counter requires eligibility and no
@@ -306,9 +306,9 @@ theorem checkTimeTravelAddIds_ok_iff (g : Game) (p : PlayerId) (xs : List Object
     | some o =>
       dsimp only
       by_cases he : g.isTimeTravelEligible p o = true
-      · by_cases hc : g.cantHaveCountersPutOn o .time = true
+      · by_cases hc : g.cantPutCountersOn o .time 1 = true
         · simp [hf, he, hc, throw, throwThe, MonadExceptOf.throw, bind, Except.bind, canTimeTravelAdd]
-        · have hcf : g.cantHaveCountersPutOn o .time = false := Bool.eq_false_iff.mpr hc
+        · have hcf : g.cantPutCountersOn o .time 1 = false := Bool.eq_false_iff.mpr hc
           simp only [hf, he, hcf, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
             List.mem_cons, forall_eq_or_imp, ih, Option.some.injEq, exists_eq_left',
             canTimeTravelAdd, Bool.not_false, Bool.and_self, true_and]

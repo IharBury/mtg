@@ -786,13 +786,15 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       prop.kind == .spell &&
         (g.baseCard obj).additionalCosts.any fun ac =>
           !ac.optional && ac.cost.items.any fun | .blight .chosenX => true | _ => false
-    if hasBlightX && x > 0 && (g.blightCandidates p (some prop.spellId)).isEmpty then
+    if hasBlightX && x > 0 && (g.blightCandidates p (some prop.spellId) x).isEmpty then
       throw "You control no creature to blight (CR 701.68b)"
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (x := some x))
     if prop.loyaltyX then
       let some src := prop.sourceId.bind g.findObject?
         | throw "The planeswalker left the battlefield"
       if let some k := prop.activation.bind (·.cost.netLoyaltyDelta x) then
+        if k > 0 && g.cantPutCountersOn src .loyalty k.natAbs then
+          throw s!"loyalty counters can't be put on {g.name src} (CR 118.3 / 606.4 / 122.4)"
         if k < 0 && (src.status.loyaltyCounters : Int) < -k then
           throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
     if prop.removePlusOneX then

@@ -700,7 +700,7 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
       if !g.canPayPlayerCounters p k n then
         throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
     if let some k := d.putSelfCounterOnSource? then
-      if g.cantHaveCountersPutOn o k then
+      if g.cantPutCountersOn o k 1 then
         throw s!"Counters can't be put on {oname}"
 
 private structure ManaAbilityModeResolved where

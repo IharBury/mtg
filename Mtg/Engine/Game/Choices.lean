@@ -364,6 +364,7 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
         g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx ||
         (src.isOnBattlefield && g.controlledBy src prop.caster &&
           !g.loyaltyActivatedThisTurn src.id &&
+          (k ≤ 0 || !g.cantPutCountersOn src .loyalty k.natAbs) &&
           (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
   let removePlusOneXPayable :=
     !prop.removePlusOneX ||
@@ -394,7 +395,7 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
       | none => true
       | some k =>
         g.sourceCounterCostPaidFor sid forObj .putCounters (some k) sinceIdx ||
-          (src.isOnBattlefield && g.controlledBy src prop.caster && !g.cantHaveCountersPutOn src k)
+          (src.isOnBattlefield && g.controlledBy src prop.caster && !g.cantPutCountersOn src k 1)
   loyaltyPayable && removePlusOneXPayable && removeStoryPayable &&
     removeIndestructiblePayable && removeChargePayable && removeOtherPayable && putSelfCounterPayable
 

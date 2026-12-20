@@ -504,8 +504,8 @@ def checkTimeTravelAddIds (g : Game) (p : PlayerId) : List ObjectId → Except S
     let some o := g.findObject? id | throw "no such object"
     if !g.isTimeTravelEligible p o then
       throw s!"{g.name o} is not a permanent you control or suspended card you own with a time counter (CR 701.56a)"
-    if g.cantHaveCountersPutOn o .time then
-      throw s!"{g.name o} can't have time counters put on it (CR 101.2 / 608.2d)"
+    if g.cantPutCountersOn o .time 1 then
+      throw s!"{g.name o} can't have time counters put on it (CR 101.2 / 122.4 / 608.2d)"
     g.checkTimeTravelAddIds p rest
 
 /-- Validate each object in `removeIds` for removing a time counter during CR 701.56a time travel. -/

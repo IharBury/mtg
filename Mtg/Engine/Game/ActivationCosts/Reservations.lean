@@ -345,8 +345,9 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
   | .untapObjects _ pred =>
     perm && (!untapSource || other || g.canUntapSelfTwiceForCost o) &&
       g.canUntapSelfForCost o && EvalExpr.evalObjectPred g env (.live o) pred
-  | .blight _ =>
-    perm && g.isCreature o && !g.cantHaveCountersPutOn o .minusOneMinusOne
+  | .blight amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    perm && g.isCreature o && !g.cantPutCountersOn o .minusOneMinusOne n
   | .returnToHand _ (.filter pred) =>
     perm && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
   | .unattach _ pred host =>

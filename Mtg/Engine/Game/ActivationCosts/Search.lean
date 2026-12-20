@@ -627,7 +627,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           | .putCounters amtExpr ck .self =>
             let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
             let ok := (sourceId.bind g.findObject?).any fun o =>
-              o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o ck)
+              o.isOnBattlefield && (n == 0 || !g.cantPutCountersOn o ck n)
             if !ok then return false
           | .putCounters _ _ .payer =>
             if !g.stillInGame p then return false

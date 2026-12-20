@@ -483,7 +483,10 @@ namespace Game
               if let (some sCur, some dCur) := (g.findObject? targetId, g.findObject? destId) then
                 if sCur.isOnBattlefield && dCur.isOnBattlefield &&
                     !g.cantRemoveCounterFrom sCur rk && !g.cantHaveCountersPutOn dCur rk then
-                  let av := sCur.status.counterCount rk
+                  let baseAv := sCur.status.counterCount rk
+                  let av := match g.maxCountersHeadroom dCur rk with
+                    | some room => min baseAv room
+                    | none => baseAv
                   if av > 0 then
                     return some (targetId, rk, av, remKinds.extract (i + 1) remKinds.size, remSources)
           return none
@@ -497,12 +500,14 @@ namespace Game
                     match srcKindFilter? with
                     | some fk =>
                       if !g.cantRemoveCounterFrom sCur fk && !g.cantHaveCountersPutOn dCur fk then
-                        let av := sCur.status.counterCount fk
+                        let baseAv := sCur.status.counterCount fk
+                        let av := match g.maxCountersHeadroom dCur fk with
+                          | some room => min baseAv room
+                          | none => baseAv
                         if av > 0 then
                           return some (sCur.id, fk, av, #[], restS)
                     | none =>
-                      let bag := sCur.status.toCounterBag.filter fun (k, cnt) =>
-                        cnt > 0 && !g.cantRemoveCounterFrom sCur k && !g.cantHaveCountersPutOn dCur k
+                      let bag := movableCounterBag g sCur dCur none
                       if let some (k0, av0) := bag[0]? then
                         return some (sCur.id, k0, av0, (bag.extract 1 bag.size).map Prod.fst, restS)
             return none
@@ -522,7 +527,11 @@ namespace Game
         | none => g.finishResolutionChoice
       let avail :=
         if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn dst kind then 0
-        else min maxCount (src.status.counterCount kind)
+        else
+          let baseAvail := min maxCount (src.status.counterCount kind)
+          match g.maxCountersHeadroom dst kind with
+          | some room => min baseAvail room
+          | none => baseAvail
       match answer with
       | .decline =>
         return advanceNext g
@@ -559,8 +568,8 @@ namespace Game
           throw s!"{g.name src} doesn't have a {k.oracleName} counter"
         if g.cantRemoveCounterFrom src k then
           throw s!"{k.oracleName} counters can't be removed from {g.name src} (CR 122.5)"
-        if g.cantHaveCountersPutOn dst k then
-          throw s!"{g.name dst} can't have {k.oracleName} counters put on it (CR 122.5)"
+        if g.cantPutCountersOn dst k 1 then
+          throw s!"{g.name dst} can't have {k.oracleName} counters put on it (CR 122.4 / 122.5)"
         let beforeCnt := src.status.counterCount k
         let g := g.recordRemoveCounters src.id k 1 (byPlayer := some p) (cause := some cause)
         let afterCnt := (g.findObject? src.id).map (·.status.counterCount k) |>.getD beforeCnt
@@ -577,7 +586,7 @@ namespace Game
             g.putCountersDeferredLog dst.id k actualRemoved (some p) .isPutOn (cause := some cause)
         return g.finishResolutionChoice
       | .decline =>
-        if kinds.all (fun k => src.status.counterCount k == 0 || g.cantRemoveCounterFrom src k || g.cantHaveCountersPutOn dst k) then
+        if kinds.all (fun k => src.status.counterCount k == 0 || g.cantRemoveCounterFrom src k || g.cantPutCountersOn dst k 1) then
           return g.finishResolutionChoice
         else throw "Choose a counter kind to move"
       | _ => throw "Choose a counter kind to move"
@@ -2094,7 +2103,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     | none => .error s!"Choose whether to blight {amount} (accept/mode 0, or decline/mode 1)"
     | some true =>
       let exclId := g.proposedSpell.map (·.spellId)
-      if amount > 0 && (g.blightCandidates p exclId).isEmpty then
+      if amount > 0 && (g.blightCandidates p exclId amount).isEmpty then
         .error s!"{g.playerName p} controls no creature to blight"
       else
         let g := g.changes #[
@@ -2697,7 +2706,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       | some true =>
         match g.findObject? targetId with
         | some cur =>
-          if cur.isOnBattlefield && !g.cantHaveCountersPutOn cur .plusOnePlusOne then
+          if cur.isOnBattlefield && !g.cantPutCountersOn cur .plusOnePlusOne amt then
             let g1 := g.addCounters cur .plusOnePlusOne amt (byPlayer := some ctrl) (cause := some cause)
             .ok g1.finishResolutionChoice
           else
