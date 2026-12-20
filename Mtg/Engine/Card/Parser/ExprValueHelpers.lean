@@ -148,6 +148,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of poison counters you have", .playerMetric .poisonCounters .you),
     ("the number of opponents you have", .playerMetric .opponentsCount .you),
     ("for each opponent you have", .playerMetric .opponentsCount .you),
+    ("the number of creatures in your party", .playerMetric .partySize .you),
+    ("for each creature in your party", .playerMetric .partySize .you),
     ("the number of opponents you attacked this turn", .playerMetric .opponentsAttackedThisTurn .you),
     ("for each opponent you attacked this turn", .playerMetric .opponentsAttackedThisTurn .you),
     ("for each opponent you attacked", .playerMetric .opponentsAttackedThisTurn .you),
@@ -335,6 +337,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       let whoStr := (dropSuffixCI? whoPre "'s").getD whoPre
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .graveyardSize who)
+  if let some rest := (sl.dropPrefixLow? "the number of creatures in ").orElse
+      (fun _ => sl.dropPrefixLow? "for each creature in ") then
+    if let some whoPre := dropSuffixCI? rest " party" then
+      let whoStr := (dropSuffixCI? whoPre "'s").getD whoPre
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .partySize who)
   if let some rest := (sl.dropPrefixLow? "the amount of life ").orElse
       (fun _ => (sl.dropPrefixLow? "the total amount of life ").orElse
         (fun _ => (sl.dropPrefixLow? "for each 1 life ").orElse

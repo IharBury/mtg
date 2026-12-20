@@ -461,6 +461,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.separatePermanentsAndSacrificePile ..) | .player (.anyOpponentMayTakeDamage ..)
       | .player (.anyOpponentMaySacrifice ..) | .player (.killingWave ..)
       | .player (.airbend ..) | .player (.chooseSubsetTotalPowerThenSacrificeRest ..)
+      | .player (.choosePartyThenSacrificeRest ..)
       | .player (.eachPlayerChoosesThenExile ..) | .player (.chooseLinkedObject ..)
       | .player (.blight ..) | .player (.bolster ..) | .player (.chooseObjects ..)
       | .player (.manifestDread ..) | .player (.opponentPicksOneOfTwoTargets ..)

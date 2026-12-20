@@ -1326,7 +1326,7 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     unfold evalLayer4Full
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfd, ↓reduceIte, hfb,
         Bool.false_eq_true, hnoType, Array.isEmpty_empty, Bool.true_or, Bool.false_and]
       dsimp only [Id.run, bind, pure]
@@ -1364,8 +1364,9 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
           simp only [hst, Bool.not_false, Bool.true_and, hlmFalse, Array.isEmpty_empty,
             Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     unfold evalLayer4Finish
-    rw [evalLayer4Branch_types_of_empty _ hpend]
-    unfold evalLayer4Prepare
+    rw [hpend]
+    simp only [Array.isEmpty_empty, ↓reduceIte]
+    unfold evalLayer4Prepare evalLayer4PrepareWith
     simp only [Option.getD_none, hfd, Bool.true_or, hnotBestow, Bool.false_eq_true,
       ↓reduceIte, hfb, Array.isEmpty_empty, Array.foldl_empty]
   have htypes : g.types o = #[.creature] := by
@@ -1635,16 +1636,43 @@ theorem types_eq_evalLayer4Full_of_livingMetal (g : Game) (o : GameObject)
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       rw [hl4]
 
-private theorem evalObjPredL4_sameAs_this (g : Game) (o : GameObject) (ctrl : PlayerId)
+private theorem hasAnyPartyL4Static_false_of_no_stat (g : Game)
+    (hbfNoStat : ∀ src ∈ g.battlefield,
+      src.status.faceDown = true ∨
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
+    (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
+    g.hasAnyPartyL4Static none = false := by
+  unfold hasAnyPartyL4Static
+  simp only [Option.getD_none, Bool.or_eq_false_iff, Array.any_eq_false]
+  constructor
+  · intro i hi
+    rcases hbfNoStat g.battlefield[i] (Array.getElem_mem hi) with hfd | hst
+    · simp [hfd]
+    · simp [hst]
+  · intro i hi
+    have hst := hcmdNoStat (g.zoneObjects .command)[i] (Array.getElem_mem hi)
+    simp [hst]
+
+private theorem evalLayer4Finish_of_not_empty_no_party (g : Game) (o : GameObject)
+    (prep : Layer4Prepared) (hnoParty : g.hasAnyPartyL4Static none = false)
+    (hne : prep.pending.isEmpty = false) :
+    ∃ partyOf, g.evalLayer4Finish o prep = g.evalLayer4FinishWith partyOf o prep := by
+  unfold evalLayer4Finish
+  simp only [hne, hnoParty, Bool.false_eq_true, ↓reduceIte]
+  split <;> exact ⟨_, rfl⟩
+
+private theorem evalObjPredL4_sameAs_this (g : Game) (partyOf : PlayerId → Nat)
+    (o : GameObject) (ctrl : PlayerId)
     (cur : Array CardType × Array CardSubtype × Array Supertype) :
-    evalObjPredL4 g o ctrl o cur (.sameAs .this) = true := by
-  unfold evalObjPredL4
+    evalObjPredL4With g partyOf o ctrl o cur (.sameAs .this) = true := by
+  unfold evalObjPredL4With
   simp
 
-private theorem evalCondL4_isYourTurn (g : Game) (o : GameObject) (ctrl : PlayerId)
+private theorem evalCondL4_isYourTurn (g : Game) (partyOf : PartySizeOracle)
+    (o : GameObject) (ctrl : PlayerId)
     (cur : Array CardType × Array CardSubtype × Array Supertype) :
-    evalCondL4 g o ctrl o cur .isYourTurn = g.isOnActiveTeam ctrl := by
-  unfold evalCondL4 evalCondL4Atom
+    evalCondL4With g partyOf o ctrl o cur .isYourTurn = g.isOnActiveTeam ctrl := by
+  unfold evalCondL4With evalCondL4AtomWith
   rfl
 
 private theorem evalLayer4Branch_singleton
@@ -1792,7 +1820,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     unfold evalLayer4Full
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[(L4TsSource.base, lmEntry)] := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [hfd, hnoRec, Option.isSome_none, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
         hnoOwnStat, Array.isEmpty_empty,
@@ -1870,7 +1898,10 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
           simp only [hst, Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.false_eq_true,
             ↓reduceIte]
           rfl
-    unfold evalLayer4Finish
+    rcases evalLayer4Finish_of_not_empty_no_party g o _
+        (hasAnyPartyL4Static_false_of_no_stat g hbfNoStat hcmdNoStat) (by rw [hpend]; rfl) with ⟨_, hfin⟩
+    rw [hfin]
+    unfold evalLayer4FinishWith
     rw [evalLayer4Branch_singleton _ lmEntry hpend]
     have hprepFields :
         (g.evalLayer4Prepare o none).initTypes = initTypes ∧
@@ -1881,7 +1912,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
              CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x) textSubs
            else textSubs) ∧
         (g.evalLayer4Prepare o none).initSups = bc.supertypes := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfd, Bool.false_eq_true, ↓reduceIte,
         hnotBestow, hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Array.foldl_empty,
         Bool.or_false, Bool.false_or, bc, initTypes]
@@ -2244,7 +2275,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     unfold evalLayer4Full
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[(L4TsSource.base, lmEntry)] := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [hfd, hnoRec, Option.isSome_none, hnoCopy, hfbO, hnoText, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
         hnoOwnStat, Array.isEmpty_empty,
@@ -2272,7 +2303,11 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
         simp only [hst, Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.false_eq_true,
           ↓reduceIte]
         rfl
-    unfold evalLayer4Finish
+    rcases evalLayer4Finish_of_not_empty_no_party g o _
+        (hasAnyPartyL4Static_false_of_no_stat g (fun src hsrc => by rw [hnoCopy]; exact hbfNoStat src hsrc) hcmdNoStat)
+        (by rw [hpend]; rfl) with ⟨_, hfin⟩
+    rw [hfin]
+    unfold evalLayer4FinishWith
     rw [evalLayer4Branch_singleton _ lmEntry hpend]
     have hprepFields :
         (g.evalLayer4Prepare o none).initTypes =
@@ -2290,7 +2325,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
              CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x) o.printed.subtypes
            else o.printed.subtypes) ∧
         (g.evalLayer4Prepare o none).initSups = o.printed.supertypes := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfd, hnoCopy, hfbO, hnoText, Bool.false_eq_true,
         ↓reduceIte, hnotBestow, hnoOwnStat, Array.any_empty, Array.isEmpty_empty, Array.foldl_empty,
         Bool.or_false, Bool.false_or]
@@ -2349,7 +2384,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     simp only [hlkiExp, hbfExp, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare oExp none).pending = #[(L4TsSource.base, lmEntryExp)] := by
       have hnoRecExp : oExp.attachedTo = none := hnoRec
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [hfdExp, hnoRecExp, Option.isSome_none, hnoCopy, hfbExp, hnoText, Bool.false_eq_true,
         Bool.not_true, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct,
         Bool.or_self, Array.isEmpty_empty, Bool.not_false, Bool.true_or, Bool.true_and,
@@ -2383,7 +2418,11 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
         simp only [hst, Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.false_eq_true,
           ↓reduceIte]
         rfl
-    unfold evalLayer4Finish
+    rcases evalLayer4Finish_of_not_empty_no_party g oExp _
+        (hasAnyPartyL4Static_false_of_no_stat g (fun src hsrc => by rw [hnoCopy]; exact hbfNoStat src hsrc) hcmdNoStat)
+        (by rw [hpend]; rfl) with ⟨_, hfin⟩
+    rw [hfin]
+    unfold evalLayer4FinishWith
     rw [evalLayer4Branch_singleton _ lmEntryExp hpend]
     have hprepFields :
         (g.evalLayer4Prepare oExp none).initTypes =
@@ -2401,7 +2440,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
              CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x) o.printed.subtypes
            else o.printed.subtypes) ∧
         (g.evalLayer4Prepare oExp none).initSups = o.printed.supertypes := by
-      unfold evalLayer4Prepare
+      unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfdExp, hnoCopy, hfbExp, hnoText, Bool.false_eq_true,
         ↓reduceIte, hnotBestowExp, hprotExp, hchExp, htypesExp, hsubsExp, hsupsExp, hchosenExp,
         hstExpEq, Array.isEmpty_empty, hnotEmpty1, ← Array.any_toList, ← Array.foldl_toList,

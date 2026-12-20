@@ -144,7 +144,7 @@ theorem evalObjPredL4_hasDesignation_harnessed (g : Game) (src : GameObject) (sr
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype) :
     g.evalObjPredL4 src srcCtrl cand candL4 (.hasDesignation .harnessed) =
       cand.status.harnessed := by
-  unfold evalObjPredL4
+  unfold evalObjPredL4 evalObjPredL4With
   rfl
 
 end Game
@@ -1295,7 +1295,7 @@ private theorem evalLayer4Prepare_clean_pending_empty (g : Game) (o : GameObject
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
   have hbasic : g.hasActiveBasicLandSetEffect (some {}) = false :=
     hasActiveBasicLandSetEffect_clean_false g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2.2⟩) hcmd heff
-  unfold evalLayer4Prepare
+  unfold evalLayer4Prepare evalLayer4PrepareWith
   dsimp only
   rw [hls, hcmd]
   simp only [Option.getD_some, hbasic, Bool.or_false, Bool.not_false, Bool.true_and,
@@ -1337,7 +1337,7 @@ private theorem evalLayer4Prepare_init_congr (g : Game) (o1 o2 : GameObject)
     (g.evalLayer4Prepare o1 ls?).initTypes = (g.evalLayer4Prepare o2 ls?).initTypes ∧
     (g.evalLayer4Prepare o1 ls?).initSubs = (g.evalLayer4Prepare o2 ls?).initSubs ∧
     (g.evalLayer4Prepare o1 ls?).initSups = (g.evalLayer4Prepare o2 ls?).initSups := by
-  unfold evalLayer4Prepare
+  unfold evalLayer4Prepare evalLayer4PrepareWith
   dsimp only
   rw [hfbc, hl3, hbe, hfd, hcct]
   exact ⟨rfl, rfl, rfl⟩
@@ -1375,7 +1375,7 @@ theorem evalLayer4Full_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bo
         evalLayer4Prepare_clean_pending_empty g o hostat hnotRoom holm horec hbf hcmd heff
       rcases evalLayer4Prepare_init_congr g o' o (some g.layerSummary)
           (fastBaseCard_harnessed_indep g _ o b) (evalLayer3_harnessed_indep g o b) rfl rfl rfl with ⟨ht, hsub, hsup⟩
-      unfold evalLayer4Finish
+      unfold evalLayer4Finish evalLayer4FinishWith
       change (if (g.evalLayer4Prepare o' (some g.layerSummary)).pending.isEmpty then _ else _) =
         (if (g.evalLayer4Prepare o (some g.layerSummary)).pending.isEmpty then _ else _)
       rw [hp', hp]

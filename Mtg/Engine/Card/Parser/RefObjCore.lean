@@ -92,6 +92,10 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
       return some (.matching rel (.not (.metric .speed .ge (.const 4))), ctx)
     if rwLow == "has max speed" || rwLow == "have max speed" then
       return some (.matching rel (.metric .speed .ge (.const 4)), ctx)
+    if rwLow == "has a full party" || rwLow == "have a full party" then
+      return some (.matching rel .hasFullParty, ctx)
+    if rwLow == "doesn't have a full party" || rwLow == "don't have a full party" then
+      return some (.matching rel (.not .hasFullParty), ctx)
     if rwLow == "discarded their hand this way" || rwLow == "discarded a card this way" ||
         rwLow == "is that player" || rwLow == "did so" || rwLow == "did" then
       if let some v := ctx.lastActionVar? then

@@ -1301,6 +1301,26 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
 /-- Sections 3b–3c: CDAs, cast restriction, max hand size, and extra triggers. -/
 @[noinline] private def parseCdaAndCastRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
+  -- CR 604.3 subtype-addition CDA (`"~ is also a Cleric, Rogue, Warrior, and Wizard"`, e.g. Burakos / Tajuru Paragon / Stonework Packbeast)
+  if cond?.isNone then
+    if let some rawSubList := (b1Sl.dropPrefixLow? "this card is also ").orElse fun _ =>
+        (b1Sl.dropPrefixLow? "this permanent is also ").orElse fun _ =>
+        b1Sl.dropPrefixLow? "this creature is also " then
+      let bodySub := ((dropPrefixCI? rawSubList "an ").orElse fun _ => dropPrefixCI? rawSubList "a ") |>.getD rawSubList
+      let parts :=
+        (bodySub.splitOn ",").flatMap fun seg =>
+          let s := cleanClause seg
+          if let some afterAnd := dropPrefixCI? s "and " then [cleanClause afterAnd]
+          else
+            match splitFirstCI? s " and " with
+            | some (a, b) => [cleanClause a, cleanClause b]
+            | none => [s]
+        |>.filter (!·.isEmpty)
+      if !parts.isEmpty then
+        let parsed := parts.filterMap CardSubtype.ofOracle?
+        if parsed.length == parts.length then
+          return some #[.characteristicDefining (.setTypes { mode := .add, subtypes := parsed.toArray })]
+
   -- 3b. CDAs (`This power is equal to ...`, `power and toughness are each equal to ...`, Tarmogoyf/Subgoyf CDA)
   if b1Sl.startsWithLow "this permanent's power and toughness are each equal to " ||
       b1Sl.startsWithLow "this creature's power and toughness are each equal to " then

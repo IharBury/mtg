@@ -1047,6 +1047,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ tgt?)
   | explore o | airbend o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | chooseSubsetTotalPowerThenSacrificeRest _ => exact h.expr.refl acc
+  | choosePartyThenSacrificeRest who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
   | eachPlayerChoosesThenExile flt _ _ _ | willOfTheCouncilExile flt => exact ExprFold.foldObjectPred_rel h.expr acc flt
   | chooseLinkedObject src flt =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldObjectPred_rel h.expr _ flt)

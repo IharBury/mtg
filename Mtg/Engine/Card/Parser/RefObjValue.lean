@@ -465,6 +465,12 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       if let some (who, ctx') := parsePlayerWithCtx ctx whoStr then
         if ctx'.slots.size == ctx.slots.size then
           return some (.playerMetric .timesDescendedThisTurn who)
+  if let some rest := (sl.dropPrefixLow? "the number of creatures in ").orElse
+      (fun _ => sl.dropPrefixLow? "for each creature in ") then
+    if let some whoPre := dropSuffixCI? rest " party" then
+      if let some (who, ctx') := parsePossessivePlayerWithCtx ctx whoPre then
+        if ctx'.slots.size == ctx.slots.size then
+          return some (.playerMetric .partySize who)
   if let some rest := (sl.dropPrefixLow? "the number of cards that were put into ").orElse
       (fun _ => sl.dropPrefixLow? "the number of cards put into ") then
     if let some whoStr := (dropSuffixCI? rest " graveyard from target player's library this turn").orElse

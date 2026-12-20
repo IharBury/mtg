@@ -252,6 +252,8 @@ private structure PredPartAcc where
   | .cardsPutIntoGraveyardThisTurn =>
     if isYou then "the number of cards put into your graveyard from anywhere this turn"
     else s!"the number of cards put into {poss} graveyard from anywhere this turn"
+  | .partySize =>
+    s!"the number of creatures in {poss} party"
 
 @[noinline] private def printValueCastCount (k : CastCountKind) (objS : String) : String :=
   match k with
@@ -308,6 +310,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .anyOf ps => String.intercalate " or " (ps.toList.map (printPlayerPred { ctx with capitalize := false }))
   | .not (.metric .speed .ge (.const 4)) => "doesn't have max speed"
   | .not (.metric .timesDescendedThisTurn .ge (.const 1)) => "didn't descend this turn"
+  | .not .hasFullParty => "doesn't have a full party"
   | .not p => s!"does not ({printPlayerPred { ctx with capitalize := false } p})"
   | .hasDesignation .citysBlessing => "has the city's blessing"
   | .hasDesignation .enduringStory => "has an enduring story"
@@ -380,6 +383,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .timesDescendedThisTurn => "number of times descended this turn"
       | .totalCounters => "number of counters"
       | .cardsPutIntoGraveyardThisTurn => "number of cards put into graveyard this turn"
+      | .partySize => "number of creatures in party"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
     match minC with
@@ -1700,6 +1704,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .playerPred .you .isMonarch => "you're the monarch"
   | .playerPred .you .isDefendingPlayer => "you're the defending player"
   | .playerPred .you .hasFullParty => "you have a full party"
+  | .playerPred (.matching .opponent .hasFullParty) .any => "an opponent has a full party"
+  | .playerPred (.matching .anyPlayer .hasFullParty) .any => "a player has a full party"
   | .playerPred (.matching .opponent (.controlsMoreThan .you pred)) .any =>
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"an opponent controls more {noun} than you"
@@ -1875,6 +1881,12 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     else s!"not ({printCondition { ctx with capitalize := false } (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)])})"
   | .not (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
     "you don't have max speed"
+  | .not (.playerPred .you .hasFullParty) =>
+    "you don't have a full party"
+  | .not (.playerPred (.matching .anyPlayer .hasFullParty) .any) =>
+    "no player has a full party"
+  | .not (.playerPred (.matching .opponent .hasFullParty) .any) =>
+    "no opponent has a full party"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>
     "there is no monarch"
   | .not (.turnHistory .thisAbilityAddedManaThisTurn) =>

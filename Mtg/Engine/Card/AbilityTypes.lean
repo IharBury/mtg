@@ -1529,6 +1529,10 @@ inductive PlayerOp where
   `maxPower` or less, then all players simultaneously sacrifice all other creatures they control
   (Destined Confrontation). -/
   | chooseSubsetTotalPowerThenSacrificeRest (maxPower : Int)
+  /-- CR 700.8d (*Stick Together*): each player in `who` (in APNAP order) chooses a party from among
+  creatures they control (up to one each of Cleric, Rogue, Warrior, and Wizard, each creature filling
+  at most one role), then all those players simultaneously sacrifice all other creatures they control. -/
+  | choosePartyThenSacrificeRest (who : PlayerExpr := .eachPlayer)
   /-- Starting with controller (or next opponent when `startingWithNextOpponent := true`, e.g. Sadistic Shell Game)
   in turn order, each player chooses up to `maxPerPlayer` permanent(s)
   matching `filter` (evaluated relative to controller), then exile (or destroy when `destroyInstead`)

@@ -150,6 +150,9 @@ inductive PlayerMetric where
   | totalCounters
   /-- Total number of cards put into this player's graveyard from anywhere this turn (e.g. Fraying Sanity). -/
   | cardsPutIntoGraveyardThisTurn
+  /-- Number of creatures in this player's party: maximum distinct-creature assignment across
+  Cleric, Rogue, Warrior, and Wizard creatures they control (0–4, CR 700.8a–b). -/
+  | partySize
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/
