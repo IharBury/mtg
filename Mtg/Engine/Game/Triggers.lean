@@ -580,6 +580,19 @@ def promptTriggerTargetsIfNeeded (g : Game) : Game :=
       acc + 1 + pos) 0 + 1
   promptTriggerTargetsLoop fuel g
 
+/-- When the stack is empty, `promptTriggerTargetsIfNeeded` is a no-op (no
+stacked triggered abilities need targets, CR 603.3d). -/
+theorem promptTriggerTargetsIfNeeded_of_stack_empty (g : Game) (hstk : g.stack = #[]) :
+    g.promptTriggerTargetsIfNeeded = g := by
+  unfold promptTriggerTargetsIfNeeded
+  simp only [hstk, Array.foldl_empty]
+  unfold promptTriggerTargetsLoop
+  have ht : g.triggerNeedingTargets = none := by
+    unfold triggerNeedingTargets
+    rw [hstk]
+    rfl
+  rw [ht]
+
 /-- CR 603.3b: part 1 is every waiting trigger whose condition is not another
 ability triggering; part 2 is the remainder. -/
 def waitingTriggersPart (g : Game) (part2 : Bool) : Array WaitingTrigger :=

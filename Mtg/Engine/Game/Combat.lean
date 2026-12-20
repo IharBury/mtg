@@ -91,17 +91,10 @@ def legalEnlistCandidates (g : Game) (p : PlayerId) (attackingIds : Array Object
       some c.id
     else none
 
-/-- Commit validated attacker declarations together with any CR 702.154a `enlistedPairs`
-(`(attackerId, enlistedCreatureId)`), tapping enlisted creatures and setting `enlistedThisCombat`
-before `attackersDeclared` triggers check intervening-if clauses (Aradesh, the Founder). -/
-def commitDeclaredAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
-    (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
-    (planeswalkers : Array (Option ObjectId) := #[])
-    (exertAttackers : Array ObjectId := #[])
-    (enlistedPairs : Array (ObjectId × ObjectId) := #[]) :
-    Except String Game := do
-  if g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p then
-    throw "Not time to declare attackers"
+/-- Validate duplicate attacker IDs and CR 701.43 exert inputs prior to
+committing declared attackers. Pure read-only check. -/
+def validateDeclaredAttackerInputs (g : Game) (ids : Array ObjectId)
+    (exertAttackers : Array ObjectId) : Except String Unit := do
   let mut seenAttackers : Array ObjectId := #[]
   for id in ids do
     if seenAttackers.contains id then
@@ -113,126 +106,104 @@ def commitDeclaredAttackersWith (g : Game) (drain : TrampolineDrain) (p : Player
     let some eo := g.findObject? exId | throw "no such object"
     if !g.canExertAsItAttacks eo then
       throw s!"{g.name eo} cannot be exerted as it attacks (CR 701.43)"
-  let g ← g.withBatchM (some (.turnBased .declareAttackers)) fun g => do
-    let mut g := g
-    let mut decls : Array (EventObject × AttackTarget) := #[]
-    let mut steps : Array (ObjectId × PlayerId × Option GameObject) := #[]
-    for i in [0:ids.size] do
-      let some id := ids[i]? | pure ()
-      let some o := g.findObject? id | throw "no such object"
-      if !g.canAttack o then
-        throw s!"{g.name o} cannot attack"
-      if ids.size == 1 && g.hasCantAttackAlone o then
-        throw s!"{g.name o} can't attack alone"
-      let want :=
-        match each[i]? with
-        | some (some d) => some d
-        | some none => defender
-        | none => defender
-      let pw? ←
-        match planeswalkers[i]? with
-        | some (some pwId) =>
-          match g.findObject? pwId with
-          | some pw =>
-            if !pw.isOnBattlefield then
-              throw s!"{g.name pw} is not on the battlefield"
-            else if g.isPlaneswalker pw then
-              if !(g.livingOpponents p).any (fun pl => g.controlledBy pw pl.id) then
-                throw s!"{g.name pw} isn't controlled by an opponent (CR 508.1b)"
-              else pure (some pw)
-            else if g.isBattle pw then
-              let defP := pw.status.protector.orElse (fun _ => g.controllerOf pw)
-              if !(g.livingOpponents p).any (fun pl => defP == some pl.id) then
-                throw s!"{g.name pw} isn't protected by an opponent (CR 310.9b / 508.1b)"
-              else pure (some pw)
-            else
-              throw s!"{g.name pw} is not a planeswalker or battle on the battlefield"
-          | none => throw "no such planeswalker or battle"
-        | _ => pure none
-      match pw? with
+
+/-- Validate one declared attacker at index `i < ids.size` against legality,
+targets, and restrictions (CR 508.1a–d), returning its `attackersDeclared`
+entry and per-attacker tap/exert/log step. Pure read-only check. -/
+def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId) (each : Array (Option PlayerId))
+    (planeswalkers : Array (Option ObjectId)) (i : Nat) :
+    Except String ((EventObject × AttackTarget) × (ObjectId × PlayerId × Option GameObject)) := do
+  let some id := ids[i]? | throw "no such object"
+  let some o := g.findObject? id | throw "no such object"
+  if !g.canAttack o then
+    throw s!"{g.name o} cannot attack"
+  if ids.size == 1 && g.hasCantAttackAlone o then
+    throw s!"{g.name o} can't attack alone"
+  let want :=
+    match each[i]? with
+    | some (some d) => some d
+    | some none => defender
+    | none => defender
+  let pw? ←
+    match planeswalkers[i]? with
+    | some (some pwId) =>
+      match g.findObject? pwId with
       | some pw =>
-        if g.isPlaneswalker pw && g.cantAttackJace p pw then
-          throw s!"{g.name o} can't attack {g.name pw} this turn"
-      | none => pure ()
-      let dest ←
-        match pw? with
-        | some pw =>
-          if g.isBattle pw then
-            pure ((pw.status.protector.orElse (fun _ => g.controllerOf pw)).getD pw.owner)
-          else
-            pure ((g.controllerOf pw).getD pw.owner)
-        | none => g.resolveAttackDestination p want
-      if g.playerCantAttackTarget p dest pw?.isSome then
-        throw s!"{g.playerName p} can't attack {g.playerName dest}"
-      if g.creatureCantAttackDest o dest pw?.isSome pw? then
-        throw s!"{g.name o} can't attack {g.playerName dest}"
-      if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
-        throw s!"{g.name o} can't attack {g.playerName dest}"
-      let goaders := g.effectiveGoadersOf o
-      let avoidPlayers := goaders ++ g.mustAttackOtherThanExclusionsOf o
-      if !avoidPlayers.isEmpty then
-        let satisfied :=
-          if pw?.isNone then (avoidPlayers.filter (· != dest)).size else 0
-        let maxSatisfiable :=
-          (g.livingOpponents p).foldl (fun best opp =>
-            if g.attackTaxForCreature o opp.id false == 0 &&
-                !g.playerCantAttackTarget p opp.id &&
-                !g.creatureCantAttackDest o opp.id false &&
-                !(g.hasFlying o && g.leftoverFlyingRestriction opp.id) then
-              max best (avoidPlayers.filter (· != opp.id)).size
-            else best) 0
-        if satisfied < maxSatisfiable then
-          if !goaders.isEmpty then
-            throw s!"{g.name o} is goaded and must attack a player other than its goader if able (CR 701.15b)"
-          else
-            throw s!"{g.name o} must attack a player other than the excluded player if able (CR 508.1d)"
-      let target : AttackTarget :=
-        match pw? with
-        | some pw => if g.isBattle pw then .battle pw.id else .planeswalker pw.id
-        | none => .player dest
-      decls := decls.push ({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target)
-      steps := steps.push (id, dest, pw?)
-    let gPreTap := g
-    -- CR 702.154a: Enlist ("As this creature attacks, you may tap a nonattacking creature you
-    -- control without summoning sickness. When you do, add its power to this creature's until
-    -- end of turn.") happens before attack triggers check intervening-if conditions (Aradesh).
-    for (atkId, enlId) in enlistedPairs do
-      match g.findObject? atkId, g.findObject? enlId with
-      | some atkObj, some enlObj =>
-        if atkObj.isOnBattlefield && enlObj.isOnBattlefield && !enlObj.status.tapped then
-          g := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj)
-            (cause := .gameRule .enlist))
-          g := g.changeObject atkId (.enlistedThisCombat true)
-          g := g.logMsg s!"{g.name atkObj} enlists {g.name enlObj} (CR 702.154a)"
-          let enlistEff : Effect := {
-            body := .installEffect (.applyContinuous .untilEndOfTurn .this
-              (.modifyPT (.objectStat .power .triggerSubject) (.const 0)))
-          }
-          let enlistAb : TriggeredAbility :=
-            TriggeredAbility.mkTrigger (.attacks (.sameAs .this) .any false) enlistEff
-          g := g.recordReflexiveTrigger {
-            controller := p
-            source := (g.findObject? atkId).getD atkObj
-            ability := enlistAb
-            pattern := enlistAb.pattern
-            causeId := some enlId
-            cause := some enlObj
-            causeController := g.controllerOf enlObj
-            checked := true
-            eventCause := some (.gameRule .enlist)
-          }
-      | _, _ => pure ()
-    if !decls.isEmpty then
-      let taggedDecls :=
-        decls.map fun (eo, tgt) =>
-          let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
-          let otherLive := g.battlefield.any (fun x =>
-            x.status.attacking && some x.id != eo.id)
-          ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
-      g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
-        (cause := some (.turnBased .declareAttackers)))
-    applyDeclaredAttackerSteps gPreTap g p steps exertAttackers
-  let mut g := g
+        if !pw.isOnBattlefield then
+          throw s!"{g.name pw} is not on the battlefield"
+        else if g.isPlaneswalker pw then
+          if !(g.livingOpponents p).any (fun pl => g.controlledBy pw pl.id) then
+            throw s!"{g.name pw} isn't controlled by an opponent (CR 508.1b)"
+          else pure (some pw)
+        else if g.isBattle pw then
+          let defP := pw.status.protector.orElse (fun _ => g.controllerOf pw)
+          if !(g.livingOpponents p).any (fun pl => defP == some pl.id) then
+            throw s!"{g.name pw} isn't protected by an opponent (CR 310.9b / 508.1b)"
+          else pure (some pw)
+        else
+          throw s!"{g.name pw} is not a planeswalker or battle on the battlefield"
+      | none => throw "no such planeswalker or battle"
+    | _ => pure none
+  match pw? with
+  | some pw =>
+    if g.isPlaneswalker pw && g.cantAttackJace p pw then
+      throw s!"{g.name o} can't attack {g.name pw} this turn"
+  | none => pure ()
+  let dest ←
+    match pw? with
+    | some pw =>
+      if g.isBattle pw then
+        pure ((pw.status.protector.orElse (fun _ => g.controllerOf pw)).getD pw.owner)
+      else
+        pure ((g.controllerOf pw).getD pw.owner)
+    | none => g.resolveAttackDestination p want
+  if g.playerCantAttackTarget p dest pw?.isSome then
+    throw s!"{g.playerName p} can't attack {g.playerName dest}"
+  if g.creatureCantAttackDest o dest pw?.isSome pw? then
+    throw s!"{g.name o} can't attack {g.playerName dest}"
+  if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
+    throw s!"{g.name o} can't attack {g.playerName dest}"
+  let goaders := g.effectiveGoadersOf o
+  let avoidPlayers := goaders ++ g.mustAttackOtherThanExclusionsOf o
+  if !avoidPlayers.isEmpty then
+    let satisfied :=
+      if pw?.isNone then (avoidPlayers.filter (· != dest)).size else 0
+    let maxSatisfiable :=
+      (g.livingOpponents p).foldl (fun best opp =>
+        if g.attackTaxForCreature o opp.id false == 0 &&
+            !g.playerCantAttackTarget p opp.id &&
+            !g.creatureCantAttackDest o opp.id false &&
+            !(g.hasFlying o && g.leftoverFlyingRestriction opp.id) then
+          max best (avoidPlayers.filter (· != opp.id)).size
+        else best) 0
+    if satisfied < maxSatisfiable then
+      if !goaders.isEmpty then
+        throw s!"{g.name o} is goaded and must attack a player other than its goader if able (CR 701.15b)"
+      else
+        throw s!"{g.name o} must attack a player other than the excluded player if able (CR 508.1d)"
+  let target : AttackTarget :=
+    match pw? with
+    | some pw => if g.isBattle pw then .battle pw.id else .planeswalker pw.id
+    | none => .player dest
+  return (({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target),
+    (id, dest, pw?))
+
+/-- Validate each declared attacker in `ids` against legality, targets, and
+restrictions (CR 508.1a–d), collecting the simultaneous `attackersDeclared`
+event pairs and per-attacker tap/exert/log steps. Pure read-only fold. -/
+def collectDeclaredAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId) (each : Array (Option PlayerId))
+    (planeswalkers : Array (Option ObjectId)) :
+    Except String (Array (EventObject × AttackTarget) × Array (ObjectId × PlayerId × Option GameObject)) :=
+  (Array.finRange ids.size).foldlM (fun (decls, steps) i => do
+    let (d, s) ← g.collectDeclaredAttackerOne p ids defender each planeswalkers i.val
+    return (decls.push d, steps.push s)) (#[], #[])
+
+/-- Validate whole-declaration combat caps and attack requirements (CR 508.1c–d).
+Pure read-only check. -/
+def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array ObjectId) :
+    Except String Unit := do
   -- Global attacker cap (CR 508.1c, e.g. Dueling Grounds).
   if let some cap := g.maxAttackersEachCombat? then
     let totalAttackers := (g.battlefield.filter (·.status.attacking)).size
@@ -299,6 +270,102 @@ def commitDeclaredAttackersWith (g : Game) (drain : TrampolineDrain) (p : Player
             | _ => false
           if !okTarget then
             throw s!"{g.name o} must attack the required player if able"
+
+/-- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
+declare attackers step" delayed triggers right after attackers are declared (even if none). -/
+def fireNoctisDeclareAttackersTriggers (g : Game) : Game :=
+  let noctisDts := g.delayedTriggers.filter fun dt =>
+    match dt.kind with
+    | .atOwnersNextDeclareAttackers oid _ _ _ =>
+      g.stillInGame dt.controller && (g.findObject? oid).any (fun o => o.owner == g.activePlayer)
+    | _ => false
+  if !noctisDts.isEmpty then
+    g.withBatch (some (.turnBased .declareAttackers)) fun g =>
+      noctisDts.foldl (fun g dt =>
+        let g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .declareAttackers))
+        let srcObj : GameObject :=
+          match dt.kind with
+          | .atOwnersNextDeclareAttackers oid _ _ _ =>
+            (g.findObject? oid).orElse (fun _ => dt.source) |>.getD
+              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+                owner := dt.controller, controller := some dt.controller, zone := .exile }
+          | _ =>
+            dt.source.getD
+              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+                owner := dt.controller, controller := some dt.controller, zone := .exile }
+        let ab : TriggeredAbility := TriggeredAbility.ofPattern (.stepBegins .declareAttackers (.player .you)) .noop
+        g.recordReflexiveTrigger {
+          controller := dt.controller
+          source := srcObj
+          ability := ab
+          pattern := ab.pattern
+          checked := true
+          eventCause := some dt.cause
+          delayedTrigger := some (dt.kind, dt.cause)
+          delayedStepEnv := dt.stepEnv
+        }) g
+  else g
+
+/-- CR 702.154a: Apply each chosen `(attackerId, enlistedCreatureId)` enlist pair
+before `attackersDeclared` is recorded so attack triggers see `enlistedThisCombat`. -/
+def applyDeclaredEnlistPairs (g : Game) (p : PlayerId)
+    (enlistedPairs : Array (ObjectId × ObjectId)) : Game :=
+  enlistedPairs.foldl (fun g (atkId, enlId) =>
+    match g.findObject? atkId, g.findObject? enlId with
+    | some atkObj, some enlObj =>
+      if atkObj.isOnBattlefield && enlObj.isOnBattlefield && !enlObj.status.tapped then
+        let g := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj)
+          (cause := .gameRule .enlist))
+        let g := g.changeObject atkId (.enlistedThisCombat true)
+        let g := g.logMsg s!"{g.name atkObj} enlists {g.name enlObj} (CR 702.154a)"
+        let enlistEff : Effect := {
+          body := .installEffect (.applyContinuous .untilEndOfTurn .this
+            (.modifyPT (.objectStat .power .triggerSubject) (.const 0)))
+        }
+        let enlistAb : TriggeredAbility :=
+          TriggeredAbility.mkTrigger (.attacks (.sameAs .this) .any false) enlistEff
+        g.recordReflexiveTrigger {
+          controller := p
+          source := (g.findObject? atkId).getD atkObj
+          ability := enlistAb
+          pattern := enlistAb.pattern
+          causeId := some enlId
+          cause := some enlObj
+          causeController := g.controllerOf enlObj
+          checked := true
+          eventCause := some (.gameRule .enlist)
+        }
+      else g
+    | _, _ => g) g
+
+/-- Commit validated attacker declarations together with any CR 702.154a `enlistedPairs`
+(`(attackerId, enlistedCreatureId)`), tapping enlisted creatures and setting `enlistedThisCombat`
+before `attackersDeclared` triggers check intervening-if clauses (Aradesh, the Founder). -/
+def commitDeclaredAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
+    (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
+    (planeswalkers : Array (Option ObjectId) := #[])
+    (exertAttackers : Array ObjectId := #[])
+    (enlistedPairs : Array (ObjectId × ObjectId) := #[]) :
+    Except String Game := do
+  if g.pending != .declareAttackers || g.priorityInstead g.activePlayer != p then
+    throw "Not time to declare attackers"
+  g.validateDeclaredAttackerInputs ids exertAttackers
+  let g ← g.withBatchM (some (.turnBased .declareAttackers)) fun g => do
+    let (decls, steps) ← g.collectDeclaredAttackers p ids defender each planeswalkers
+    let gPreTap := g
+    let mut g := g.applyDeclaredEnlistPairs p enlistedPairs
+    if !decls.isEmpty then
+      let taggedDecls :=
+        decls.map fun (eo, tgt) =>
+          let otherDecl := decls.any (fun (eo', _) => eo'.id != eo.id)
+          let otherLive := g.battlefield.any (fun x =>
+            x.status.attacking && some x.id != eo.id)
+          ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
+      g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
+        (cause := some (.turnBased .declareAttackers)))
+    applyDeclaredAttackerSteps gPreTap g p steps exertAttackers
+  let mut g := g
+  g.validatePostDeclarationCombatRules p ids
   let tax := ids.foldl (fun acc id =>
     match g.findObject? id with
     | some o =>
@@ -319,40 +386,7 @@ def commitDeclaredAttackersWith (g : Game) (drain : TrampolineDrain) (p : Player
     g := g.logMsg s!"{g.playerName p} pays {tax} to attack"
   if ids.isEmpty then
     g := g.logMsg s!"{g.playerName p} does not attack"
-  -- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
-  -- declare attackers step" delayed triggers right after attackers are declared (even if none).
-  let noctisDts := g.delayedTriggers.filter fun dt =>
-    match dt.kind with
-    | .atOwnersNextDeclareAttackers oid _ _ _ =>
-      g.stillInGame dt.controller && (g.findObject? oid).any (fun o => o.owner == g.activePlayer)
-    | _ => false
-  if !noctisDts.isEmpty then
-    g := g.withBatch (some (.turnBased .declareAttackers)) fun g => Id.run do
-      let mut g := g
-      for dt in noctisDts do
-        g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .declareAttackers))
-        let srcObj : GameObject :=
-          match dt.kind with
-          | .atOwnersNextDeclareAttackers oid _ _ _ =>
-            (g.findObject? oid).orElse (fun _ => dt.source) |>.getD
-              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
-                owner := dt.controller, controller := some dt.controller, zone := .exile }
-          | _ =>
-            dt.source.getD
-              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
-                owner := dt.controller, controller := some dt.controller, zone := .exile }
-        let ab : TriggeredAbility := TriggeredAbility.ofPattern (.stepBegins .declareAttackers (.player .you)) .noop
-        g := g.recordReflexiveTrigger {
-          controller := dt.controller
-          source := srcObj
-          ability := ab
-          pattern := ab.pattern
-          checked := true
-          eventCause := some dt.cause
-          delayedTrigger := some (dt.kind, dt.cause)
-          delayedStepEnv := dt.stepEnv
-        }
-      return g
+  g := g.fireNoctisDeclareAttackersTriggers
   g := g.change (.pending .none)
   if g.tasks.isEmpty then
     g := g.promptTriggerTargetsIfNeeded

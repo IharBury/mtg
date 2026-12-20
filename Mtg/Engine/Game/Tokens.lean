@@ -66,7 +66,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
     owner := owner
     zone := .command }
 
-@[noinline] private def createOneTokenProbeAndSnap (g : Game) (controller : PlayerId)
+@[noinline] def createOneTokenProbeAndSnap (g : Game) (controller : PlayerId)
     (newId : ObjectId) (obj : GameObject) (etb : EtbReplacementResult) :
     GameObject × Option AttackTarget × EventObject :=
   -- CR 508.4a,c: a token that enters the battlefield as a noncreature (or whose
@@ -122,7 +122,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
     | none => gSnapBase.snapshot obj
   (obj, effectiveAttackTarget, snapObj)
 
-@[noinline] private def createOneTokenCommit (g : Game) (controller : PlayerId)
+@[noinline] def createOneTokenCommit (g : Game) (controller : PlayerId)
     (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult)
     (recordRecent : Bool) : Game × GameObject :=
   let obj := etb.candidate
@@ -156,20 +156,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
         g.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
           (cause := some baseHappenedCause)
       else g
-    let g : Game :=
-      match effectiveAttackTarget, g.findObject? newId with
-      | some tgt, some curObj =>
-        if curObj.isOnBattlefield then
-          let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
-          let atkSnap :=
-            { (g.snapshot curObj) with
-              attacking := true
-              attackingTarget := some tgt
-              attackingAlone := alone }
-          g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
-            (cause := resolvedEtbCause))
-        else g
-      | _, _ => g
+    let g : Game := g.recordEnteredAttackingIfNeeded effectiveAttackTarget newId resolvedEtbCause
     let curTokName :=
       match g.findObject? newId with
       | some curObj => g.nameWithToken curObj
@@ -279,7 +266,9 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
       | none =>
         let g := g.consumeReplacementOrder etb.applied
         createOneTokenCommit g controller printed newId etb recordRecent
-    if !hadOpenBatch then (g.flushQueuedLinkedExile, tok) else (g, tok)
+    if !hadOpenBatch && g.currentBatch.isNone && !g.queuedLinkedExile.isEmpty then
+      (g.flushQueuedLinkedExile, tok)
+    else (g, tok)
 
 /-- A 0/0 black Army creature token of the given subtype (amass). -/
 def armyToken (subtype : CardSubtype) : CardDef := {

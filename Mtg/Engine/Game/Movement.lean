@@ -1209,17 +1209,13 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
       (cause := resolvedFinalCause)
   (happened, resolvedFinalCause)
 
-@[noinline] private def finishMovePostRecord (preMove g : Game) (localHooks : MovementHooks)
-    (old : GameObject) (oldName : String) (dest : Zone)
-    (returnedAsArtifact onlyFoodArtifact : Bool) (enterMods : Array EnterMod)
-    (effSkipIds : Array ObjectId) (moveRep : ZoneMoveReplacementResult)
-    (arr : MoveArrivalResult) (resolvedFinalCause : EventCause)
-    (verb : Option ZoneVerb := none) : Game :=
-  let fresh := arr.fresh
+/-- CR 400.7a / 508.4 / 508.8: Retarget active stack-spell characteristic-changing
+effects onto an arriving battlefield permanent `newId` and, when `dest == .battlefield`
+and `fresh.status.attackingTarget = some tgt`, record `CombatEvent.becameAttacking`
+via `recordEnteredAttackingIfNeeded`. -/
+def finishMoveArrivalBecameAttacking (preMove g : Game) (old fresh : GameObject)
+    (dest : Zone) (baseHappenedCause : EventCause) (verb : Option ZoneVerb := none) : Game :=
   let newId := fresh.id
-  let happenedCause :=
-    (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
-  let baseHappenedCause := happenedCause.unreplaced
   -- CR 400.7a / 613.7b: retarget active stack-spell characteristic-changing effects
   -- (Layer-3 text/name changes such as Artificial Evolution, Layer-4 type changes, and
   -- Layer-5 color changes) onto `newId` in place before leaving-zone expiry so each
@@ -1240,20 +1236,22 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
           else g
         | _ => g) g
     else g
-  let g : Game :=
-    match (if dest == .battlefield then fresh.status.attackingTarget else none), g.findObject? newId with
-    | some tgt, some curObj =>
-      if curObj.isOnBattlefield then
-        let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
-        let atkSnap :=
-          { (g.snapshot curObj) with
-            attacking := true
-            attackingTarget := some tgt
-            attackingAlone := alone }
-        g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
-          (cause := baseHappenedCause))
-      else g
-    | _, _ => g
+  g.recordEnteredAttackingIfNeeded
+    (if dest == .battlefield then fresh.status.attackingTarget else none)
+    newId baseHappenedCause
+
+@[noinline] private def finishMovePostRecord (preMove g : Game) (localHooks : MovementHooks)
+    (old : GameObject) (oldName : String) (dest : Zone)
+    (returnedAsArtifact onlyFoodArtifact : Bool) (enterMods : Array EnterMod)
+    (effSkipIds : Array ObjectId) (moveRep : ZoneMoveReplacementResult)
+    (arr : MoveArrivalResult) (resolvedFinalCause : EventCause)
+    (verb : Option ZoneVerb := none) : Game :=
+  let fresh := arr.fresh
+  let newId := fresh.id
+  let happenedCause :=
+    (g.events.findSomeRev? (·.cause?)).getD resolvedFinalCause
+  let baseHappenedCause := happenedCause.unreplaced
+  let g := finishMoveArrivalBecameAttacking preMove g old fresh dest baseHappenedCause (verb := verb)
   let g := g.expireLeavingObjectEffectsWithLogsWith localHooks old (preState? := some preMove)
     (skipLogIds := effSkipIds) (includeWhileSource := old.zone == .battlefield)
   let g :=
@@ -2448,7 +2446,7 @@ outermost batch closes. -/
 def withBatchReturn {α : Type} (g : Game) (cause : Option EventCause := none)
     (f : Game → Game × α) : Game × α :=
   let (g', res) := g.withBatchCoreReturn cause f
-  (g'.flushQueuedLinkedExile, res)
+  (if g'.currentBatch.isSome || g'.queuedLinkedExile.isEmpty then g' else g'.flushQueuedLinkedExile, res)
 
 /-- Run `f` inside an event batch and flush deferred CR 610.3 `linkedExile` returns. -/
 def withBatch (g : Game) (cause : Option EventCause := none) (f : Game → Game) : Game :=

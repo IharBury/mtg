@@ -610,7 +610,7 @@ namespace Game
       | _ => throw s!"Choose 0 to {maxCount} {kind.oracleName} counter(s) to put, or decline"
   | _ => return g
 
-@[noinline] private def answerChooseOptionCombatAssist (g : Game) (p : PlayerId)
+@[noinline] def answerChooseOptionCombatAssist (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
   | .attackTarget remaining optional cause =>

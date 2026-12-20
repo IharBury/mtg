@@ -1598,8 +1598,6 @@ private theorem commitDeclaredAttackersWith_not_ok_of_tapped_singleton (g : Game
   apply except_ite_isOk_false_vig _ _ _ (except_throw_bind_isOk_false_vig _ _)
   apply except_bind_isOk_false_of_cont_vig
   intro _
-  apply except_bind_isOk_false_of_cont_vig
-  intro _
   apply except_bind_isOk_false_of_first_vig
   apply withBatchM_isOk_false_of_err
   intro g0 hobj hix
@@ -1609,12 +1607,11 @@ private theorem commitDeclaredAttackersWith_not_ok_of_tapped_singleton (g : Game
     exact hfind
   have hcant : g0.canAttack o = false := canAttack_false_of_tapped g0 o htap
   apply except_bind_isOk_false_of_first_vig
-  rw [Std.Legacy.Range.forIn_eq_forIn_range']
-  have hsz : ([0:(#[id] : Array ObjectId).size] : Std.Legacy.Range).size = 1 := by
-    simp [Std.Legacy.Range.size]
+  unfold collectDeclaredAttackers collectDeclaredAttackerOne
   have hget0 : (#[id] : Array ObjectId)[0]? = some id := rfl
-  simp only [hsz, List.range'_succ, List.range'_zero, List.forIn_cons, hget0, hfind0, hcant,
-    Bool.not_false, ↓reduceIte]
+  have hfr : (Array.finRange (#[id] : Array ObjectId).size).toList = [⟨0, Nat.zero_lt_one⟩] := rfl
+  rw [← Array.foldlM_toList, hfr]
+  simp only [List.foldlM_cons, hget0, hfind0, hcant, Bool.not_false, ↓reduceIte]
   rfl
 
 /-- CR 508.1a / 702.20b: `Game.declareAttackersWith` rejects declaring an already-tapped
