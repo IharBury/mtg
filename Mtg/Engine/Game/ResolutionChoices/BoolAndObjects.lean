@@ -1402,7 +1402,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"
     let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
     if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
-        !g.cantPutCountersOn perm .minusOneMinusOne 1) then
+        !g.cantPutCountersOn perm .minusOneMinusOne amount) then
       throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b / 122.4)"
     let blighted' := blighted.push cid
     let g := g.putCountersDeferredLog cid .minusOneMinusOne amount (some p)

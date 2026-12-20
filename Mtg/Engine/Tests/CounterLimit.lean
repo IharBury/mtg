@@ -39,6 +39,9 @@ Gatherer rulings and interactions across:
    - Counter-putting activation costs (CR 118.3 / 606.4): both `"Put a -1 / -1 counter
      on this creature:"` and planeswalker `+1` loyalty abilities blocked at/above cap
      while `-1` loyalty remains legal
+   - Endure N (CR 701.63a), Blight N spell-cost and effect paths (CR 701.68a–b), and
+     Fabricate N (CR 702.123a) under both full-cap (`headroom = 0`) and partial-headroom
+     (`0 < headroom < N`) counter limits
    - CR 122.5 counter moving (`.moveAll`, `.moveOne`, `.moveAnyOne`): partial move
      respecting headroom and zero-removal no-op when destination is at cap
 3. **Core CR 122.4 / CR 704.5r Counter-Limit SBA (*Rasputin Dreamweaver* Gatherer
@@ -261,6 +264,14 @@ private def clCloneCard : CardDef :=
     "{2}",
     "Creature — Shapeshifter",
     "2/2"
+  ]
+
+private def clUncappedBody : CardDef :=
+  fromOracle [
+    "Sturdy Construct",
+    "{3}",
+    "Artifact Creature — Construct",
+    "3/3"
   ]
 
 private def clMultiKindCap : CardDef :=
@@ -512,6 +523,7 @@ private def clLoseAllAbilities : CardDef :=
     rasp3.status.counterCount .dream == 7
 
 -- 2g. CR 701.63a Endure, CR 701.68b Blight cost, & CR 702.123a Fabricate under CR 122.4 counter limits
+-- (including partial headroom `0 < headroom < N` and stale-choice answer fallback)
 #guard
   -- Blight cost candidates respect exact `amount` headroom (CR 118.3 / 122.4)
   let (gB, cid) := clAddPerm clMain clMinusCostCap ⟨0⟩ ⟨0⟩
@@ -527,12 +539,112 @@ private def clLoseAllAbilities : CardDef :=
   let put2Cost := CostSpec.ofItem (.putCounters (.const 2) .plusOnePlusOne .self)
   let canFab1 := gF.canPayResolutionNonManaCost ⟨0⟩ put1Cost (some fid) {} 1
   let cantFab2 := !gF.canPayResolutionNonManaCost ⟨0⟩ put2Cost (some fid) {} 1
-  -- Endure 2 on creature already at +1/+1 cap skips prompt and creates 2/2 Spirit token
+  -- Endure 2 with partial headroom (limit 1, 0 counters -> headroom 1 < 2):
+  -- skips counter prompt, puts 0 counters, and creates a 2/2 Spirit token (CR 701.63a / 122.4)
+  let (gEPart, _, _) := gF.execPermanent { controller := ⟨0⟩, sourceId := some fid }
+    (.endure .this (.const 2))
+  let endurePartAutoSpirit :=
+    gEPart.pending == .none &&
+      (gEPart.object! fid).status.counterCount .plusOnePlusOne == 0 &&
+      gEPart.battlefield.any (fun o =>
+        o.printed.isToken && o.name == "Spirit" && gEPart.power o == 2 && gEPart.toughness o == 2)
+  -- Positive control: Endure 1 with exact headroom (limit 1, 0 counters -> headroom 1 >= 1)
+  -- offers the `.endure` choice and puts 1 +1/+1 counter when mode 0 is chosen
+  let (gEExact, _, _) := gF.execPermanent { controller := ⟨0⟩, sourceId := some fid }
+    (.endure .this (.const 1))
+  let endureExactPrompted :=
+    match gEExact.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.endure id ⟨0⟩ 1 _)) => id == fid
+    | _ => false
+  let gEExactDone := mustApply gEExact ⟨0⟩ (.chooseMode 0)
+  let endureExactCounterOk :=
+    gEExactDone.pending == .none &&
+      (gEExactDone.object! fid).status.counterCount .plusOnePlusOne == 1 &&
+      !gEExactDone.battlefield.any (fun o => o.printed.isToken && o.name == "Spirit")
+  -- Answer-time fallback (`Option.lean`): answering mode 0 on an `.endure` 2 prompt when
+  -- headroom is 1 (< 2) falls back to creating the 2/2 Spirit token instead of putting 1 counter
+  let gEStale := gF.beginResolutionChoice ⟨0⟩
+    (.chooseOption (.endure fid ⟨0⟩ 2 (.oneShotEffect none (some fid) (some ⟨0⟩)))) "endure"
+  let gEStaleDone := mustApply gEStale ⟨0⟩ (.chooseMode 0)
+  let endureStaleFallback :=
+    gEStaleDone.pending == .none &&
+      (gEStaleDone.object! fid).status.counterCount .plusOnePlusOne == 0 &&
+      gEStaleDone.battlefield.any (fun o =>
+        o.printed.isToken && o.name == "Spirit" && gEStaleDone.power o == 2 && gEStaleDone.toughness o == 2)
+  -- Endure 2 on creature already at +1/+1 cap (headroom = 0) skips prompt and creates 2/2 Spirit token
   let gE0 := gF.recordPutCounters fid .plusOnePlusOne 1
   let (gE1, _, _) := gE0.execPermanent { controller := ⟨0⟩, sourceId := some fid }
     (.endure .this (.const 2))
-  let endureAutoSpirit := gE1.pending == .none && gE1.battlefield.any (fun o => o.printed.isToken && o.name == "Spirit")
-  canBlight1At0 && cantBlight2At0 && cantBlight1At1 && canFab1 && cantFab2 && endureAutoSpirit
+  let endureAtCapAutoSpirit :=
+    gE1.pending == .none &&
+      (gE1.object! fid).status.counterCount .plusOnePlusOne == 1 &&
+      gE1.battlefield.any (fun o =>
+        o.printed.isToken && o.name == "Spirit" && gE1.power o == 2 && gE1.toughness o == 2)
+  canBlight1At0 && cantBlight2At0 && cantBlight1At1 && canFab1 && cantFab2 &&
+    endurePartAutoSpirit && endureExactPrompted && endureExactCounterOk &&
+    endureStaleFallback && endureAtCapAutoSpirit
+
+-- 2h. CR 701.68a–b Blight N effect path (`stepBlightPlayers` & `.chooseBlightTarget`) under partial headroom (`0 < headroom < N`)
+#guard
+  let (g0, cid) := clAddPerm clMain clMinusCostCap ⟨0⟩ ⟨0⟩
+  let blightCause : EventCause := .oneShotEffect none (some cid) (some ⟨0⟩)
+  -- Single creature with limit 1 and 0 counters (headroom = 1):
+  -- Blight 2 cannot choose it -> no prompt, 0 counters, outcome unsuccessful
+  let (gB2Only, ov2Only, _) := g0.stepBlightPlayers #[⟨0⟩] 2 blightCause
+  let blight2OnlyBlocked :=
+    gB2Only.pending == .none &&
+      ov2Only.any (fun o => !o.succeeded && o.objects.isEmpty) &&
+      (gB2Only.object! cid).status.counterCount .minusOneMinusOne == 0
+  -- Positive control: Blight 1 on the same creature (headroom = 1 >= 1) succeeds
+  let (gB1Only, ov1Only, _) := g0.stepBlightPlayers #[⟨0⟩] 1 blightCause
+  let blight1OnlyOk :=
+    gB1Only.pending == .none &&
+      ov1Only.any (fun o => o.succeeded && o.objects == #[cid]) &&
+      (gB1Only.object! cid).status.counterCount .minusOneMinusOne == 1
+  -- Capped creature (headroom 1) + 1 uncapped creature -> Blight 2 auto-blights only the uncapped creature
+  let (g1, u1) := clAddPerm g0 clUncappedBody ⟨0⟩ ⟨0⟩
+  let (gB2Auto, ov2Auto, _) := g1.stepBlightPlayers #[⟨0⟩] 2 blightCause
+  let blight2AutoUncapped :=
+    gB2Auto.pending == .none &&
+      ov2Auto.any (fun o => o.succeeded && o.objects == #[u1]) &&
+      (gB2Auto.object! cid).status.counterCount .minusOneMinusOne == 0 &&
+      (gB2Auto.object! u1).status.counterCount .minusOneMinusOne == 2
+  -- Capped creature (headroom 1) + 2 uncapped creatures -> `.chooseBlightTarget` excludes capped creature
+  let (g2, u2) := clAddPerm g1 clUncappedBody ⟨0⟩ ⟨0⟩
+  let (gB2Prompt, _, _) := g2.stepBlightPlayers #[⟨0⟩] 2 blightCause
+  let blight2PromptExcludesCap :=
+    match gB2Prompt.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      spec.candidates.contains u1 && spec.candidates.contains u2 && !spec.candidates.contains cid &&
+        match spec.action with | .chooseBlightTarget ⟨0⟩ 2 .. => true | _ => false
+    | _ => false
+  let gB2Picked := mustApply gB2Prompt ⟨0⟩ (.choosePermanents #[u1])
+  let blight2PickOk :=
+    gB2Picked.pending == .none &&
+      (gB2Picked.object! u1).status.counterCount .minusOneMinusOne == 2 &&
+      (gB2Picked.object! u2).status.counterCount .minusOneMinusOne == 0 &&
+      (gB2Picked.object! cid).status.counterCount .minusOneMinusOne == 0
+  -- Answer-time `.chooseBlightTarget` validation (`BoolAndObjects.lean`):
+  -- picking a creature with headroom 1 (< 2) is rejected even if it was listed in `candidates`
+  let gB2Stale := g1.beginResolutionChoice ⟨0⟩
+    (.chooseObjects {
+      candidates := #[cid, u1]
+      prompt := "choose a creature you control to blight 2"
+      policy := .range 1 1 false
+      defaultPick := .first 1
+      action := .chooseBlightTarget ⟨0⟩ 2 blightCause #[] #[]
+    }) "blight 2"
+  let staleCapRejected :=
+    match gB2Stale.apply ⟨0⟩ (.choosePermanents #[cid]) with
+    | .error _ => true
+    | .ok _ => false
+  let gB2StaleOk := mustApply gB2Stale ⟨0⟩ (.choosePermanents #[u1])
+  let staleUncappedOk :=
+    gB2StaleOk.pending == .none &&
+      (gB2StaleOk.object! u1).status.counterCount .minusOneMinusOne == 2 &&
+      (gB2StaleOk.object! cid).status.counterCount .minusOneMinusOne == 0
+  blight2OnlyBlocked && blight1OnlyOk && blight2AutoUncapped &&
+    blight2PromptExcludesCap && blight2PickOk && staleCapRejected && staleUncappedOk
 
 /-! ### 3. Core CR 122.4 / CR 704.5r Counter-Limit SBA (*Rasputin Dreamweaver* Ruling 2) -/
 

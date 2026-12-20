@@ -1992,8 +1992,8 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     -- CR 701.63a–b: If N is 0, nothing happens (no prompt, no counters, no Spirit token).
     -- Otherwise, the permanent's controller chooses to put N +1/+1 counters on it
     -- or create an N/N white Spirit creature token. If the permanent isn't on the
-    -- battlefield or can't have +1/+1 counters put on it, its controller creates
-    -- the Spirit token instead.
+    -- battlefield or can't have N +1/+1 counters put on it (CR 701.63a / 122.4),
+    -- its controller creates the Spirit token instead.
     let n := (EvalExpr.evalValue g env amt).toNat
     if n == 0 then (g, #[])
     else
@@ -2003,7 +2003,7 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
       | some cur =>
         let ctrl := (g.controllerOf cur).getD ctx.controller
         if !g.stillInGame ctrl then (g, #[])
-        else if !g.cantPutCountersOn cur .plusOnePlusOne 1 then
+        else if !g.cantPutCountersOn cur .plusOnePlusOne n then
           (g.beginResolutionChoice ctrl
             (.chooseOption (.endure cur.id ctrl n cause))
             s!"{g.playerName ctrl} chooses whether {g.name cur} endures {n} with +1/+1 counters or a Spirit token",

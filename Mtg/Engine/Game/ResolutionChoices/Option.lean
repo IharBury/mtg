@@ -2706,7 +2706,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       | some true =>
         match g.findObject? targetId with
         | some cur =>
-          if cur.isOnBattlefield && !g.cantPutCountersOn cur .plusOnePlusOne 1 then
+          if cur.isOnBattlefield && !g.cantPutCountersOn cur .plusOnePlusOne amt then
             let g1 := g.addCounters cur .plusOnePlusOne amt (byPlayer := some ctrl) (cause := some cause)
             .ok g1.finishResolutionChoice
           else
