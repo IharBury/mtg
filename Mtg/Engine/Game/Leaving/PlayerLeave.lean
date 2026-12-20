@@ -988,6 +988,8 @@ def leavePlayersWhoLostCoreWith (g : Game) (drain : TrampolineDrain)
   if g.over then (g, none, departedIn, false)
   else if g.sbaPaused then
     (g, savedIn, departedIn, rewindProposalIn)
+  else if !flushDismissed && !rewindProposalIn && !g.players.any (·.lost) then
+    (g, savedIn, departedIn, rewindProposalIn)
   else Id.run do
     let mut g := g
     let mut saved? := savedIn

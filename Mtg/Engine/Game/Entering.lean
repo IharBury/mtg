@@ -711,7 +711,7 @@ private def hasBlockingResolutionTasks (g : Game) : Bool :=
 /-- Drain completed `ContinuationFrame`s once all `Pending`, `afterRandom`, and
 batch continuations have finished, running deferred CR 608.2n / 608.2p / 608.3
 stack-exit actions and popping frames back to `#[]`. -/
-partial def completeActiveResolutions (g : Game) : Game :=
+private partial def completeActiveResolutionsLoop (g : Game) : Game :=
   if !g.over && (g.pending != .none || g.afterRandom != .none || g.currentBatch.isSome ||
       g.hasBlockingResolutionTasks ||
       (g.proposedSpell.isNone &&
@@ -757,11 +757,11 @@ partial def completeActiveResolutions (g : Game) : Game :=
               g.change (.removeStackEntry entry.objectId)
             else g
           | none => g
-        completeActiveResolutions (g.change .popContinuationFrame)
+        completeActiveResolutionsLoop (g.change .popContinuationFrame)
       else if let some (snap, ctrl, fc) := top.pendingResolvedEvent then
         let g := (g.change (.pendingResolvedEvent none)).record
           (GameEvent.resolved g.turnNumber ctrl 0 snap (cause := some fc))
-        completeActiveResolutions (g.change .popContinuationFrame)
+        completeActiveResolutionsLoop (g.change .popContinuationFrame)
       else if let some fin := top.resolutionFinish then
         let g := g.changes #[
           .resolutionFinish none,
@@ -773,9 +773,21 @@ partial def completeActiveResolutions (g : Game) : Game :=
             g.hasBlockingResolutionTasks ||
             (g.proposedSpell.isNone &&
               (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome)) then g
-        else completeActiveResolutions (g.change .popContinuationFrame)
+        else completeActiveResolutionsLoop (g.change .popContinuationFrame)
       else
-        completeActiveResolutions (g.change .popContinuationFrame)
+        completeActiveResolutionsLoop (g.change .popContinuationFrame)
+
+def completeActiveResolutions (g : Game) : Game :=
+  if !g.over && (g.pending != .none || g.afterRandom != .none || g.currentBatch.isSome ||
+      g.hasBlockingResolutionTasks ||
+      (g.proposedSpell.isNone &&
+        (g.pendingMayCastFromExile.isSome || g.pendingFreeCopies.isSome))) then g
+  else
+    match g.continuations.back? with
+    | none =>
+      if g.over then completeActiveResolutionsLoop g
+      else g.promptTriggerTargetsIfNeeded
+    | some _ => completeActiveResolutionsLoop g
 
 /-- Trampoline step for `ControlDriver.finishResolution` (CR 117.3b / 608.2n /
 608.2p / 608.3): reopen deferred exile/free-copy casts once active prompts and

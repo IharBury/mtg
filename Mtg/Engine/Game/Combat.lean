@@ -316,7 +316,7 @@ def applyDeclaredEnlistPairs (g : Game) (p : PlayerId)
       if atkObj.isOnBattlefield && enlObj.isOnBattlefield && !enlObj.status.tapped then
         let g := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj)
           (cause := .gameRule .enlist))
-        let g := g.changeObject atkId (.enlistedThisCombat true)
+        let g := g.change (.object atkId (.enlistedThisCombat true))
         let g := g.logMsg s!"{g.name atkObj} enlists {g.name enlObj} (CR 702.154a)"
         let enlistEff : Effect := {
           body := .installEffect (.applyContinuous .untilEndOfTurn .this
