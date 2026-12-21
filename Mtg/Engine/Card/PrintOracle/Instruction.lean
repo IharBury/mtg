@@ -1465,7 +1465,7 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
     let cantPrev := if flags.cantBePrevented then ". Damage can't be prevented" else ""
     let base := s!"{printObjRef ctx targets src anaphor0} deals {amtS}{divS}{excessS}{cantPrev}"
     applyCap ctx base
-  | .dealConditional src branches flags =>
+  | .dealConditional src branches =>
     let seenAfterSrc := mergeSlots anaphor0 (objMentionedSlots src)
     let renderBranch (c : Condition) (to : RecipientExpr) (amt : ValueExpr) : String :=
       let amtS := s!"{printVal ctx amt} damage"
@@ -1489,8 +1489,7 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
       let condS := toOracleStr c { ctx with capitalize := false }
       s!"{amtS} to {toS} if {condS}"
     let parts := branches.toList.map fun (c, to, amt) => renderBranch c to amt
-    let cantPrev := if flags.cantBePrevented then ". Damage can't be prevented" else ""
-    let base := s!"{printObjRef ctx targets src anaphor0} deals {String.intercalate " and " parts}{cantPrev}"
+    let base := s!"{printObjRef ctx targets src anaphor0} deals {String.intercalate " and " parts}"
     applyCap ctx base
   | .fight a b oneWay =>
     let aS := printObjRef ctx targets a anaphor0

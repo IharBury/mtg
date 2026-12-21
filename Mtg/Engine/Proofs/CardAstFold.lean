@@ -809,7 +809,7 @@ theorem foldDamageOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | deal src to amt _ =>
     have h1 := step_sc h (ExprFold.foldObjectExpr_rel h.expr acc src) (foldRecipientExpr_rel h _ to)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ amt)
-  | dealConditional src branches _ =>
+  | dealConditional src branches =>
     refine step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) ?_
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (fun a (c, to, amt) => by
       have h1 := step_sc h (ExprFold.foldCondition_rel h.expr a c) (foldRecipientExpr_rel h _ to)

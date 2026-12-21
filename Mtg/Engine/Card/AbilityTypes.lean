@@ -999,9 +999,6 @@ structure MoveMods where
   tapped : Bool := false
   attacking : Bool := false
   attackingPlayer? : Option PlayerExpr := none
-  /-- When true and `attackingPlayer?` is `some p`, the token enters attacking only `p` itself
-  (not a planeswalker `p` controls, e.g. Stampede Surfer). -/
-  attackingPlayerOnly : Bool := false
   goaded : Bool := false
   attachTo? : Option ObjectExpr := none
   enterCounters : Array (CounterKind × ValueExpr) := #[]
@@ -1156,7 +1153,6 @@ inductive DamageOp where
   in a single simultaneous batch. -/
   | dealConditional (source : ObjectExpr)
       (branches : Array (Condition × RecipientExpr × ValueExpr))
-      (flags : DamageFlags := {})
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
   /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
   (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/

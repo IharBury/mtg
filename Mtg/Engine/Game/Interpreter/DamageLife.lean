@@ -577,7 +577,7 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         execDamageStandard g env ctx recExpr recipients amt srcName srcObj? srcSnap? cause
       else
         execDamageDividedOrTrackExcess g ctx op recipients amt flags srcName srcSnap? cause
-  | .dealConditional srcExpr branches _flags =>
+  | .dealConditional srcExpr branches =>
     if g.sbaPaused then
       (g.chainTask (.interp { ctx, queue := #[.damage op], stack := #[] }), none)
     else

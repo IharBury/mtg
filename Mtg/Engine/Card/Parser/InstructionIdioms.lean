@@ -269,7 +269,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
           | some (b2, ctx2) =>
             return some {
               ctx := ctx2
-              steps := steps.push (none, .damage (.dealConditional .this #[b1, b2] {}))
+              steps := steps.push (none, .damage (.dealConditional .this #[b1, b2]))
               idx := idx + 1
             }
           | none => pure ()
@@ -3005,9 +3005,11 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
       let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
       let s2 := lower (cleanClause sents[idx + 2])
       let isOrig :=
-        s1.contains "treasure tokens equal to twice the number of profit votes" &&
-        s2.contains "+1/+1 counters on each creature you control equal to the number of security votes"
-      let isCanon := s1.startsWith "for profit votes, " && s2.startsWith "for security votes, "
+        s1 == "you create a number of treasure tokens equal to twice the number of profit votes" &&
+        s2 == "put a number of +1/+1 counters on each creature you control equal to the number of security votes"
+      let isCanon :=
+        s1 == "for profit votes, create a number of treasure tokens equal to twice the chosen number" &&
+        s2 == "for security votes, put the chosen number +1/+1 counters on each creature you control"
       if isOrig || isCanon then
         let (vVote, c1) := ctx.allocLoopVar
         let voteCount : ValueExpr := .stepMetric .chosenNumber vVote

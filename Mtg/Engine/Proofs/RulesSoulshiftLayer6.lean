@@ -95,7 +95,7 @@ def soulshiftCount (ks : Array KeywordAbility) : Nat :=
 
 /-- Structural matcher checking whether `mods` is literally the default empty `MoveMods` (`{}`). -/
 private def isEmptyMoveMods (mods : MoveMods) : Bool :=
-  match mods.tapped, mods.attacking, mods.attackingPlayer?, mods.attackingPlayerOnly, mods.goaded, mods.attachTo?,
+  match mods.tapped, mods.attacking, mods.attackingPlayer?, mods.goaded, mods.attachTo?,
       mods.enterCounters.toList, mods.enterCountersIf.toList, mods.enterFaceDown,
       mods.enterAsManifest, mods.enterAsCloak, mods.assimilateOnEnter, mods.cantBeRegenerated,
       mods.mayTransformOnEnter, mods.exileUntilSourceLeaves, mods.linkToSource,
@@ -106,7 +106,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
       mods.enterTransformed, mods.enterTappedAndAttackingIf?, mods.sameDefenderAsCostPaid,
       mods.shuffleTransformed, mods.mayEnterFaceDown, mods.enterFaceDownAsForestLand,
       mods.controllerMayLookAt, mods.becomesPlotted, mods.enterAsEnchant? with
-  | false, false, none, false, false, none,
+  | false, false, none, false, none,
     [], [], false,
     false, false, false, false,
     false, false, false,
@@ -117,7 +117,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     false, none, false,
     false, false, false,
     false, false, none => true
-  | _, _, _, _, _, _,
+  | _, _, _, _, _,
     _, _, _,
     _, _, _, _,
     _, _, _,
@@ -282,7 +282,7 @@ private theorem isEmptyMoveMods_eq_true_iff (mods : MoveMods) :
     isEmptyMoveMods mods = true ↔ mods = {} := by
   constructor
   · intro h
-    rcases mods with ⟨tapped, attacking, attackingPlayer?, attackingPlayerOnly, goaded, attachTo?,
+    rcases mods with ⟨tapped, attacking, attackingPlayer?, goaded, attachTo?,
       enterCounters, enterCountersIf, enterFaceDown,
       enterAsManifest, enterAsCloak, assimilateOnEnter, cantBeRegenerated,
       mayTransformOnEnter, exileUntilSourceLeaves, linkToSource,

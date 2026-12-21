@@ -1387,8 +1387,12 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
         o.isOnBattlefield && g.controlledBy o chooser) with
     | some bounceObj =>
       let bounceCause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
-      let (g', _) := g.move bounceObj.id (.hand bounceObj.owner) none (verb := some .returnToHand)
-        (actor := some chooser) (cause := some bounceCause) (suppressInteractive := true)
+      -- Clear the outer `.chooseReplacement` pending state before invoking `g.move` so
+      -- `g.sbaPaused` does not defer the bounce behind the entering permanent (Ruling 11742),
+      -- while still allowing CR 616.1 interactive replacement choices on the bounce itself.
+      let gCleared := g.change (.pending .none)
+      let (g', _) := gCleared.move bounceObj.id (.hand bounceObj.owner) none (verb := some .returnToHand)
+        (actor := some chooser) (cause := some bounceCause)
       pure (g'.logMsg s!"{g'.playerName chooser} returns {g.name bounceObj} to its owner's hand")
     | none =>
       throw s!"{g.playerName chooser} cannot return that permanent to its owner's hand"
@@ -1492,7 +1496,15 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
           let doneId : ReplacementId := { effectiveId with kind := .amplifyDone instIdx }
           (baseOrder.filter (· != doneId)).push doneId
       | _ => baseOrder
-    let g := (g.changes #[.replacementOrder order, .pending .none]).popEmptyTopContinuationFrames
+    let openedNestedPending : Bool :=
+      match effectiveId.kind with
+      | .asEntersBounceForCounters _ => g.pending != .none
+      | _ => false
+    let g :=
+      if openedNestedPending then
+        (g.change (.replacementOrder order)).popEmptyTopContinuationFrames
+      else
+        (g.changes #[.replacementOrder order, .pending .none]).popEmptyTopContinuationFrames
     let g := g.runUntilIdleOrPrompt 0
     let g :=
       if !g.over && g.pending == .none && g.afterRandom == .none &&
