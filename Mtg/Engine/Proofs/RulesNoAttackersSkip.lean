@@ -5553,7 +5553,7 @@ theorem createOneTokenCommit_attacking_makes_hadAttackersThisCombat
     (etb : EtbReplacementResult) (recordRecent : Bool)
     (tgt : AttackTarget) (curObj : GameObject)
     (hnoAura : etb.stayInOriginNoAuraHost = false)
-    (hnoDfc : etb.stayInOriginInstantOrSorceryDfc = false)
+    (hnoInstSorc : etb.stayInOriginInstantOrSorcery = false)
     (heffTgt : (createOneTokenProbeAndSnap g controller newId etb.candidate etb).2.1 = some tgt)
     (hfindAfterEffects :
       let snapObj := (createOneTokenProbeAndSnap g controller newId etb.candidate etb).2.2
@@ -5576,7 +5576,7 @@ theorem createOneTokenCommit_attacking_makes_hadAttackersThisCombat
     g'.hadAttackersThisCombat = true := by
   dsimp only
   unfold createOneTokenCommit
-  simp only [hnoAura, hnoDfc, Bool.false_eq_true, ↓reduceIte]
+  simp only [hnoAura, hnoInstSorc, Bool.false_eq_true, ↓reduceIte]
   dsimp only at heffTgt hfindAfterEffects
   rw [heffTgt]
   have hl1 : ∀ st msg, CombatSliceTruePreserved st (st.logMsg msg) := fun st msg => (logMsg_preserves_all st msg).1.toSliceTruePreserved
@@ -6369,12 +6369,12 @@ private theorem consumeReplacementOrder_playersSig_activeEffects (g : Game)
 private theorem createOneTokenCommit_batchMeta (g : Game) (controller : PlayerId)
     (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult) (recordRecent : Bool)
     (hnoAura : etb.stayInOriginNoAuraHost = false)
-    (hnoDfc : etb.stayInOriginInstantOrSorceryDfc = false)
+    (hnoInstSorc : etb.stayInOriginInstantOrSorcery = false)
     (htempClean : etb.tempCopyUntilEot.isSome = true →
       g.players.all (fun pl => !pl.leftTheGame) = true ∧ NoWhileControlledByEffects g) :
     batchMeta (createOneTokenCommit g controller printed newId etb recordRecent).1 = batchMeta g := by
   unfold createOneTokenCommit
-  simp only [hnoAura, hnoDfc, Bool.false_eq_true, ↓reduceIte]
+  simp only [hnoAura, hnoInstSorc, Bool.false_eq_true, ↓reduceIte]
   have hchain : ∀ (snapObj : EventObject) (effTgt? : Option AttackTarget) (m1 m2 : String),
       let resolvedEtbCause := g.resolveOptionalCause etb.cause (fallbackCtrl := some controller)
       let g1 := g.record (GameEvent.created g.turnNumber controller snapObj (cause := resolvedEtbCause))
@@ -6472,7 +6472,7 @@ private theorem createOneTokenCommit_attacking_and_qle
     (haeOpen : gOpen.activeEffects = gOrig.activeEffects)
     (hqle : gOrig.queuedLinkedExile = #[])
     (hnoAura : etb.stayInOriginNoAuraHost = false)
-    (hnoDfc : etb.stayInOriginInstantOrSorceryDfc = false)
+    (hnoInstSorc : etb.stayInOriginInstantOrSorcery = false)
     (htempClean : etb.tempCopyUntilEot.isSome = true →
       gOrig.players.all (fun pl => !pl.leftTheGame) = true ∧ NoWhileControlledByEffects gOrig)
     (heffTgt : (createOneTokenProbeAndSnap (gOpen.consumeReplacementOrder etb.applied) controller newId etb.candidate etb).2.1 = some tgt)
@@ -6500,11 +6500,11 @@ private theorem createOneTokenCommit_attacking_and_qle
     (createOneTokenCommit (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent).1.queuedLinkedExile = #[] := by
   have hcom := createOneTokenCommit_attacking_makes_hadAttackersThisCombat
     (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent tgt curObj
-    hnoAura hnoDfc heffTgt hfind
+    hnoAura hnoInstSorc heffTgt hfind
   have hconsM := consumeReplacementOrder_playersSig_activeEffects gOpen etb.applied
   have hbmCom := createOneTokenCommit_batchMeta
     (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent
-    hnoAura hnoDfc (fun hsome => by
+    hnoAura hnoInstSorc (fun hsome => by
       rcases htempClean hsome with ⟨hnoL, hnoW⟩
       refine ⟨?_, ?_⟩
       · rw [players_all_not_left_eq_of_sig hconsM.1, hplOpen]; exact hnoL
@@ -6534,6 +6534,7 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
     (tgt : AttackTarget) (curObj : GameObject)
     (hsba : g.sbaPaused = false)
     (halive : g.stillInGame controller = true)
+    (hnotProhib : g.tokenProhibited controller printed = false)
     (hqle : g.queuedLinkedExile = #[])
     (hetb :
       let gOpen : Game := match g.currentBatch with
@@ -6581,7 +6582,7 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
         else g2
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
-      etb.stayInOriginInstantOrSorceryDfc = false ∧
+      etb.stayInOriginInstantOrSorcery = false ∧
       (etb.tempCopyUntilEot.isSome = true →
         g.players.all (fun pl => !pl.leftTheGame) = true ∧
         g.activeEffects.all (fun (_, e) =>
@@ -6594,7 +6595,7 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
     g'.hadAttackersThisCombat = true := by
   dsimp only
   unfold createOneToken
-  simp only [hsba, halive, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+  simp only [hsba, halive, hnotProhib, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
   dsimp only at hetb
   have hwrap : ∀ (body : Game → Game × GameObject),
       ((body (withBatchOpenState g cause false)).1.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
@@ -6664,6 +6665,7 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
     (origCard copyCard : CardDef) (tgt : AttackTarget) (curObj : GameObject)
     (hsba : g.sbaPaused = false)
     (halive : g.stillInGame controller = true)
+    (hnotProhib : g.tokenProhibited controller printed = false)
     (hbatch : g.currentBatch = none)
     (hqle : g.queuedLinkedExile = #[])
     (hnoLeft : g.players.all (fun pl => !pl.leftTheGame) = true)
@@ -6707,7 +6709,7 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
         else g2
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
-      etb.stayInOriginInstantOrSorceryDfc = false ∧
+      etb.stayInOriginInstantOrSorcery = false ∧
       etb.tempCopyUntilEot = some (origCard, copyCard) ∧
       (createOneTokenProbeAndSnap gCons controller newId etb.candidate etb).2.1 = some tgt ∧
       g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
@@ -6716,7 +6718,7 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
     g'.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
     g'.hadAttackersThisCombat = true := by
   apply createOneToken_attacking_makes_hadAttackersThisCombat g controller printed tapped attacking
-    attackingTarget extraCounters recordRecent cause attachToPlayer isEmbalmed tgt curObj hsba halive hqle
+    attackingTarget extraCounters recordRecent cause attachToPlayer isEmbalmed tgt curObj hsba halive hnotProhib hqle
   rw [hbatch]
   dsimp only at hetb ⊢
   refine ⟨hetb.1, hetb.2.1, hetb.2.2.1, fun _ => ⟨hnoLeft, hnoWhile⟩, hetb.2.2.2.2.1, ?_⟩
@@ -6740,6 +6742,7 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
     (tgt : AttackTarget) (curObj : GameObject)
     (hsba : g.sbaPaused = false)
     (halive : g.stillInGame controller = true)
+    (hnotProhib : g.tokenProhibited controller printed = false)
     (hbatch : g.currentBatch = some (bid, pc))
     (hetb :
       let gOpen : Game :=
@@ -6779,7 +6782,7 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
         else g2
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
-      etb.stayInOriginInstantOrSorceryDfc = false ∧
+      etb.stayInOriginInstantOrSorcery = false ∧
       (createOneTokenProbeAndSnap gCons controller newId etb.candidate etb).2.1 = some tgt ∧
       g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
     let g' := (g.createOneToken controller printed tapped attacking attackingTarget
@@ -6788,7 +6791,7 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
     g'.hadAttackersThisCombat = true := by
   dsimp only
   unfold createOneToken
-  simp only [hsba, halive, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+  simp only [hsba, halive, hnotProhib, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
   dsimp only at hetb
   have hwrap : ∀ (body : Game → Game × GameObject),
       (body (withBatchOpenState g cause false)).1.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true →
