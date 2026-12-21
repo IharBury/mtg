@@ -2249,11 +2249,16 @@ def clampDamageLifeLoss (g : Game) (pid : PlayerId) (lossAmt : Nat) : Nat :=
 after simultaneous lifelink life gains from the same damage event have been
 applied (CR 120.4c / 614.1a, Worship / Angel's Grace). -/
 def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bool)
-    (cause : Option EventCause := none) : Game := Id.run do
+    (cause : Option EventCause := none) (evIdxOnly? : Option Nat := none) : Game := Id.run do
   if startIdx >= g.events.size then
     return g
   let mut losses : Array (PlayerId × Nat × Option EventCause) := #[]
-  for i in [startIdx : g.events.size] do
+  let scanLo := evIdxOnly?.getD startIdx
+  let scanHi :=
+    match evIdxOnly? with
+    | some idx => min (idx + 1) g.events.size
+    | none => g.events.size
+  for i in [scanLo : scanHi] do
     if let some ev := g.events[i]? then
       if let .rules (.damage (.dealt pkts)) := ev.change then
         for pkt in pkts do
@@ -2632,7 +2637,8 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - n} life)"
     if deferSplitLifelink then
       let llSrcId? := (source.map (·.id)).orElse (fun _ => srcEvent.id)
-      g.chainWork (.applyLifelinkSince evBefore llSrcId? (some srcEvent) (some dmgCause))
+      let clampedEvIdx? : Option Nat := if deferClampedLoss then some evBefore else none
+      g.chainWork (.applyLifelinkSince evBefore llSrcId? (some srcEvent) (some dmgCause) clampedEvIdx?)
     else if suppressLifelink || applyLifelinkFirst || lifelinkAmt == 0 then g
     else
       match lifelinkCtrl? with

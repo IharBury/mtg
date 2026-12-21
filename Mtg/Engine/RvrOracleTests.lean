@@ -1641,5 +1641,121 @@ private def testDressDownRvr : CardDef :=
     gDone.objects.any (fun o => gDone.name o == "Canyon Minotaur" && o.zone == .exile)
   beforeOk && afterConcedeOk && exiledOk
 
+/-! #### 40. `WorkStep.applyLifelinkSince` avoids double clamped life loss while preserving deferred Worship/Angel's Grace accounting -/
+
+#guard
+  -- (a) `dealDamageToPlayer` with `damageReducesLifeToAtLeastOne` + partial redirect to Phytohydra
+  -- + Carom #2 to Canyon Minotaur: ⟨1⟩ takes 2 damage once (20 -> 18), C takes 1, ⟨0⟩ gains 3 (20 -> 23)!
+  let gA0 :=
+    withWhiteMana (withRedMana (addToHand (addToHand
+      (addPermanent (addPermanent rvrMain phytohydra ⟨1⟩ ⟨1⟩) canyonMinotaur ⟨1⟩ ⟨1⟩)
+      carom ⟨0⟩) testLifelinkThreeSpell ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 2
+  let hydraA := namedPermanent gA0 "Phytohydra"
+  let minoA := namedPermanent gA0 "Canyon Minotaur"
+  let carA := handCardNamed gA0 ⟨0⟩ "Carom"
+  let gACar := Idle.settle (mustApply (mustApply (mustApply (mustApply gA0 ⟨0⟩ (.cast carA.id))
+    ⟨0⟩ (.target (.permanent hydraA.id))) ⟨0⟩ (.target (.permanent minoA.id))) ⟨0⟩ .pay) 40
+  let gAFloor :=
+    (gACar.createEffect (.playerRule ⟨1⟩ .damageReducesLifeToAtLeastOne .untilEndOfTurn)).createEffect
+      (.replacement {
+        id := { kind := .redirectDamage, object := none }
+        kind := .redirectDamageToPermanent (.player .you) hydraA.id ⟨1⟩ none (some 1)
+      } .untilEndOfTurn)
+  let spA := handCardNamed gAFloor ⟨0⟩ "Lifelink Bolt RVR"
+  let gAChoice := passBoth (mustApply (proposeTargeted gAFloor ⟨0⟩ spA.id (.player ⟨1⟩)) ⟨0⟩ .pay)
+  let aRedirRid? :=
+    match gAChoice.pending with
+    | .chooseReplacement ⟨1⟩ cs => cs.find? (fun c => c.kind == .redirectDamage)
+    | _ => none
+  let caseAOk :=
+    match aRedirRid? with
+    | some rRid =>
+      let gADone := Idle.settle (mustApply gAChoice ⟨1⟩ (.chooseReplacement rRid)) 40
+      (gADone.player ⟨1⟩).life == 18 &&
+      (namedPermanent gADone "Canyon Minotaur").status.damage == 1 &&
+      (gADone.player ⟨0⟩).life == 23
+    | none => false
+  caseAOk
+
+#guard
+  -- (b) `applyLifelinkSince` with `clampedLossEvIdx? = none` (used by `dealDamageToPermanentCore` and
+  -- non-deferring player branches) MUST NOT re-apply clamped life loss to a player already damaged in `[startIdx:]`!
+  let gB0 :=
+    (addPermanent rvrMain testLifelinkThreeAttacker ⟨0⟩ ⟨0⟩).createEffect
+      (.playerRule ⟨1⟩ .damageReducesLifeToAtLeastOne .untilEndOfTurn)
+  let srcB := namedPermanent gB0 "Lifelink Brute RVR"
+  let evB := gB0.events.size
+  let gB1 := gB0.dealDamageToPlayer ⟨1⟩ 2 (source := some srcB) (suppressLifelink := true)
+  let gB2 := gB0.dealDamageToPlayer ⟨1⟩ 2 (source := some srcB) (suppressLifelink := false)
+  let lifeBeforeStep := (gB2.player ⟨1⟩).life
+  let gB3 := gB2.stepWorkStep
+    (.applyLifelinkSince evB (some srcB.id) (some (gB2.snapshot srcB)) none none)
+  gB1.events.size > evB &&
+    lifeBeforeStep == 18 &&
+    (gB3.player ⟨1⟩).life == 18 &&
+    (gB3.player ⟨0⟩).life == 24
+
+#guard
+  -- (c) Self-targeted lifelink under `damageReducesLifeToAtLeastOne` at 1 life + split redirect choice (CR 120.4c):
+  -- simultaneous +3 lifelink keeps post-event life at 1 + 3 - 2 = 2 >= 1, so full 2 loss applies (life == 2)!
+  let gA0 :=
+    withWhiteMana (withRedMana (addToHand (addToHand
+      (addPermanent (addPermanent rvrMain phytohydra ⟨1⟩ ⟨1⟩) canyonMinotaur ⟨1⟩ ⟨1⟩)
+      carom ⟨0⟩) testLifelinkThreeSpell ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 2
+  let hydraA := namedPermanent gA0 "Phytohydra"
+  let minoA := namedPermanent gA0 "Canyon Minotaur"
+  let carA := handCardNamed gA0 ⟨0⟩ "Carom"
+  let gACar := Idle.settle (mustApply (mustApply (mustApply (mustApply gA0 ⟨0⟩ (.cast carA.id))
+    ⟨0⟩ (.target (.permanent hydraA.id))) ⟨0⟩ (.target (.permanent minoA.id))) ⟨0⟩ .pay) 40
+  let gC0 := gACar.loseLife ⟨0⟩ 19
+  let gCFloor :=
+    (gC0.createEffect (.playerRule ⟨0⟩ .damageReducesLifeToAtLeastOne .untilEndOfTurn)).createEffect
+      (.replacement {
+        id := { kind := .redirectDamage, object := none }
+        kind := .redirectDamageToPermanent (.player .you) hydraA.id ⟨0⟩ none (some 1)
+      } .untilEndOfTurn)
+  let spC := handCardNamed gCFloor ⟨0⟩ "Lifelink Bolt RVR"
+  let gCChoice := passBoth (mustApply (proposeTargeted gCFloor ⟨0⟩ spC.id (.player ⟨0⟩)) ⟨0⟩ .pay)
+  let cRedirRid? :=
+    match gCChoice.pending with
+    | .chooseReplacement ⟨1⟩ cs => cs.find? (fun c => c.kind == .redirectDamage)
+    | _ => none
+  match cRedirRid? with
+  | some rRid =>
+    let gCDone := Idle.settle (mustApply gCChoice ⟨1⟩ (.chooseReplacement rRid)) 40
+    (gCDone.player ⟨0⟩).life == 2 &&
+    (namedPermanent gCDone "Canyon Minotaur").status.damage == 1
+  | none => false
+
+/-! #### 41. CR 508.1d: solo-only attacker is NOT excused by an undeclared non-solo group -/
+
+private def testMaxOneAttackerAtYouEnchRvr : CardDef :=
+  { name := "One Attacker Cap RVR"
+    types := #[.enchantment]
+    staticAbilities := #[.ruleModifying none (.combat (.maxAttackersAtPlayer .you 1))] }
+
+#guard
+  -- Master of Cruelties (1 req via Aura) + Grizzly Bears (ONLY req is `mustAttackPlayer ⟨1⟩`, 1 req)
+  -- + Hill Giant (0 reqs), while ⟨1⟩ has a 1-attacker player cap AND controls Ral Zarek (so Master
+  -- can still attack Ral Zarek cost-free even when Hill Giant fills ⟨1⟩'s player cap!).
+  -- Declaring only Hill Giant meets 0 reqs < bestSolo (1), so it MUST be rejected!
+  let g0 := readyBfRvr
+    (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent rvrMain
+      masterOfCruelties ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩)
+      ralZarek ⟨1⟩ ⟨1⟩) testMaxOneAttackerAtYouEnchRvr ⟨1⟩ ⟨1⟩)
+  let moc := namedPermanent g0 "Master of Cruelties"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let ral := namedPermanent g0 "Ral Zarek"
+  let g1 :=
+    ((addAttachedAura g0 testMustAttackAuraRvr moc ⟨0⟩ ⟨0⟩).addCounters ral .loyalty 4).createEffect
+      (.gameRule (.mustAttackPlayer bears.id ⟨1⟩) .untilEndOfTurn)
+  let gAtk := skipToPending g1 .declareAttackers 40
+  let mocId := (namedPermanent gAtk "Master of Cruelties").id
+  let bearsId := (namedPermanent gAtk "Grizzly Bears").id
+  let giantId := (namedPermanent gAtk "Hill Giant").id
+  isErrRvr (gAtk.apply ⟨0⟩ (.declareAttackers #[giantId])) &&
+    (gAtk.apply ⟨0⟩ (.declareAttackers #[bearsId])).isOk &&
+    (gAtk.apply ⟨0⟩ (.declareAttackers #[mocId])).isOk
+
 end Mtg.Engine.RvrRulingTests.Part2
 

@@ -744,7 +744,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
         (source := source) (sourceObj := srcObj) (applied := applied) (unpreventable := unpreventable)
         (cause := cause) (skipReplace := skipReplace)
     | none => g
-  | .applyLifelinkSince startIdx srcId? srcSnap? cause =>
+  | .applyLifelinkSince startIdx srcId? srcSnap? cause clampedLossEvIdx? =>
     let amt := g.dealtDamageAmountSince startIdx (combat := false) (srcId? := srcId?)
     let g :=
       if amt == 0 then g
@@ -752,7 +752,14 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
         match g.lifelinkControllerOf srcId? srcSnap? with
         | some c => g.gainLife c amt (cause := cause)
         | none => g
-    g.applyDeferredClampedDamageLossSince startIdx (combat := false) (cause := cause)
+    match clampedLossEvIdx? with
+    | some evIdx =>
+      -- Apply ONLY the single deferred damage-clamped-at-1 event recorded by the originating
+      -- `dealDamageToPlayer` call so player-damage events already finalized inside `[startIdx:]`
+      -- are never applied a second time.
+      g.applyDeferredClampedDamageLossSince startIdx (combat := false) (cause := cause)
+        (evIdxOnly? := some evIdx)
+    | none => g
   | .dealAssignedCombatDamage startIdx =>
     g.dealAssignedCombatDamageWith drain startIdx (isResume := true)
   | .gainLife p n cause =>

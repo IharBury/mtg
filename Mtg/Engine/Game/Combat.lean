@@ -244,10 +244,10 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
           max best (playerReqs.filter (·.contains pl.id)).size
         else best) 0
     baseMust + maxPlayerReqs
-  let computeSoloVsGroup : Unit → Nat × Nat × Bool := fun () =>
+  let computeSoloVsGroup : Unit → Nat × Nat × Nat × Bool := fun () =>
     let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
     let soloElig := eligible.filter g.hasCanOnlyAttackAlone
-    if soloElig.isEmpty then (0, 0, false)
+    if soloElig.isEmpty then (0, 0, 0, false)
     else
       let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
       let bestSolo : Nat :=
@@ -269,23 +269,41 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
       let nonSoloScores := (nonSoloElig.map maxReqsFor).qsort (· > ·)
       let bestNonSolo : Nat :=
         (nonSoloScores.extract 0 maxGroupSize).foldl (· + ·) 0
+      -- CR 508.1d: Actual attack requirements satisfied by the declared attackers `ids`, so a
+      -- solo-only attacker is excused only when the declared group itself meets at least `bestSolo`.
+      let declaredReqs : Nat :=
+        ids.foldl (fun acc id =>
+          acc + match g.findObject? id with
+            | some a =>
+              let baseMust : Nat :=
+                if (g.hasAttacksIfAble a || !(g.effectiveGoadersOf a).isEmpty ||
+                    !(g.mustAttackOtherThanExclusionsOf a).isEmpty) &&
+                    g.hasCostFreeLegalAttackTarget a && !g.everyAttackCosts a then 1
+                else 0
+              let satPlayerReqs : Nat :=
+                match a.status.attackingTarget with
+                | some (.player q) => ((g.requiredAttackPlayers a).filter (·.contains q)).size
+                | _ => 0
+              baseMust + satPlayerReqs
+            | none => 0) 0
       let declaredSoloMeetsMax : Bool :=
         ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
-          g.hasCanOnlyAttackAlone a && maxReqsFor a ≥ max bestSolo bestNonSolo && maxReqsFor a > 0
-      (bestSolo, bestNonSolo, declaredSoloMeetsMax)
+          g.hasCanOnlyAttackAlone a && declaredReqs ≥ max bestSolo bestNonSolo && declaredReqs > 0
+      (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)
   if ids.size == 1 then
     if let some a := ids[0]?.bind g.findObject? then
       if g.hasCanOnlyAttackAlone a then
-        let (bestSolo, bestNonSolo, _) := computeSoloVsGroup ()
+        let (bestSolo, bestNonSolo, declaredReqs, _) := computeSoloVsGroup ()
         let overallMax := max bestSolo bestNonSolo
-        if overallMax > 0 && maxReqsFor a < overallMax then
+        if overallMax > 0 && declaredReqs < overallMax then
           throw s!"Attacking alone with {g.name a} does not satisfy the maximum number of attack requirements (CR 508.1d)"
   for o in g.permanentsOf p do
     if g.mustAttackIfAble o && !ids.contains o.id then
-      let (bestSolo, bestNonSolo, declaredSoloMeetsMax) := computeSoloVsGroup ()
+      let (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax) := computeSoloVsGroup ()
       let excusedBySoloRule : Bool :=
         declaredSoloMeetsMax ||
-          (g.hasCanOnlyAttackAlone o && !ids.isEmpty && bestNonSolo ≥ bestSolo)
+          (g.hasCanOnlyAttackAlone o && !ids.isEmpty &&
+            bestNonSolo ≥ bestSolo && declaredReqs ≥ bestSolo)
       let onlyBlockedByTomik :=
         globalCapReached || excusedBySoloRule ||
         !(g.livingOpponents p).any fun pl =>
@@ -319,10 +337,11 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
            | none => true)
       if !legalCostFree.isEmpty && !globalCapReached && (ids.contains o.id || g.canAttack o) then
         if !ids.contains o.id then
-          let (bestSolo, bestNonSolo, declaredSoloMeetsMax) := computeSoloVsGroup ()
+          let (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax) := computeSoloVsGroup ()
           let excusedBySoloRule : Bool :=
             declaredSoloMeetsMax ||
-              (g.hasCanOnlyAttackAlone o && !ids.isEmpty && bestNonSolo ≥ bestSolo)
+              (g.hasCanOnlyAttackAlone o && !ids.isEmpty &&
+                bestNonSolo ≥ bestSolo && declaredReqs ≥ bestSolo)
           if !excusedBySoloRule then
             throw s!"{g.name o} must attack if able"
         else

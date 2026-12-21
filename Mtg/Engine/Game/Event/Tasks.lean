@@ -286,6 +286,7 @@ inductive WorkStep where
       (applied : Array ReplacementId := #[])
   | applyLifelinkSince (startIdx : Nat) (srcId? : Option ObjectId)
       (srcSnap? : Option EventObject) (cause : Option EventCause)
+      (clampedLossEvIdx? : Option Nat := none)
   | dealAssignedCombatDamage (startIdx : Nat := 0)
   | gainLife (p : PlayerId) (n : Nat) (cause : Option EventCause)
   /-- CR 614.1a / 614.6: Create a replacement-bundled token (e.g. Kalitas, Traitor of Ghet) directly during the replacement without using the stack. -/
