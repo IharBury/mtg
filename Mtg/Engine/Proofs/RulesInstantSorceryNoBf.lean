@@ -47,7 +47,12 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `hasEnteringBackFaceUpReplacement_false_of_modalDfc`,
      `hasEnteringBackFaceUpReplacement_false_of_singleFaced`,
      `hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_faceDown`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_manifest`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_cloak`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_faceDownForest`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_mayEnterFaceDown`,
      `enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_back`,
      `enteringMoveBlockedAsInstantOrSorcery_of_singleFaced_instantOrSorcery`,
      `enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery`.
@@ -444,17 +449,49 @@ theorem hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back (g : Gam
   unfold hasEnteringBackFaceUpReplacement
   cases printed.isModalDfc <;> simp [hother, hb]
 
-/-- Face-down entry (Manifest/Cloak) is never pre-blocked by `enteringMoveBlockedAsInstantOrSorcery`. -/
-theorem enteringMoveBlockedAsInstantOrSorcery_false_of_faceDown (g : Game) (o : GameObject)
-    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.enterFaceDown = true) :
+/-- Any face-down entry modifier (`enterFaceDown`, `enterAsManifest`, `enterAsCloak`,
+`enterFaceDownAsForestLand`, or `mayEnterFaceDown`) is never pre-blocked by
+`enteringMoveBlockedAsInstantOrSorcery`. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : moveModsAllowsFaceDownEntry mods = true) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false := by
   simp [enteringMoveBlockedAsInstantOrSorcery, hfd]
 
-/-- Entering transformed into an instant or sorcery back face is blocked by
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_faceDown (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.enterFaceDown = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false :=
+  enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown g o dstP mods
+    (by simp [moveModsAllowsFaceDownEntry, hfd])
+
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_manifest (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.enterAsManifest = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false :=
+  enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown g o dstP mods
+    (by simp [moveModsAllowsFaceDownEntry, hfd])
+
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_cloak (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.enterAsCloak = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false :=
+  enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown g o dstP mods
+    (by simp [moveModsAllowsFaceDownEntry, hfd])
+
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_faceDownForest (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.enterFaceDownAsForestLand = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false :=
+  enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown g o dstP mods
+    (by simp [moveModsAllowsFaceDownEntry, hfd])
+
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_mayEnterFaceDown (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (hfd : mods.mayEnterFaceDown = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false :=
+  enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown g o dstP mods
+    (by simp [moveModsAllowsFaceDownEntry, hfd])
+
+/-- Entering transformed into an instant or sorcery back face (face up) is blocked by
 `enteringMoveBlockedAsInstantOrSorcery`. -/
 theorem enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_back
     (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods) (back : CardDef)
-    (hfd : mods.enterFaceDown = false) (htr : mods.enterTransformed = true)
+    (hfd : moveModsAllowsFaceDownEntry mods = false) (htr : mods.enterTransformed = true)
     (hother : o.printed.otherFace = some back) (hb : cardFaceIsInstantOrSorcery back = true) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
   simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, hother, hb]
@@ -463,7 +500,7 @@ theorem enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_ba
 `enteringMoveBlockedAsInstantOrSorcery`. -/
 theorem enteringMoveBlockedAsInstantOrSorcery_of_singleFaced_instantOrSorcery
     (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods)
-    (hfd : mods.enterFaceDown = false) (htr : mods.enterTransformed = false)
+    (hfd : moveModsAllowsFaceDownEntry mods = false) (htr : mods.enterTransformed = false)
     (his : cardFaceIsInstantOrSorcery o.printed = true) (hsingle : o.printed.otherFace = none) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
   simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, his,
@@ -474,7 +511,7 @@ instant or sorcery (e.g. *Sink into Stupor*) is unconditionally blocked by
 `enteringMoveBlockedAsInstantOrSorcery`, skipping `enterAsEnchant?` and attack prompts. -/
 theorem enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery
     (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods)
-    (hfd : mods.enterFaceDown = false) (htr : mods.enterTransformed = false)
+    (hfd : moveModsAllowsFaceDownEntry mods = false) (htr : mods.enterTransformed = false)
     (his : cardFaceIsInstantOrSorcery o.printed = true) (hmdfc : o.printed.isModalDfc = true) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
   simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, his,

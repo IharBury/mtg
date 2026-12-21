@@ -716,13 +716,16 @@ private def countCreatedEvents (g : Game) : Nat :=
       }
     }
   }
+  let oppWalker : CardDef := { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 }
+  let addOppWalker (g : Game) : Game :=
+    insertObject g oppWalker ⟨1⟩ .battlefield (some ⟨1⟩) { counters := #[(.loyalty, 3)] }
   let gAtk0 := skipTo isMain .declareAttackers 40
-  let gAtk0 := addPermanent (withRedMana (addToHand gAtk0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
-    { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 } ⟨1⟩ ⟨1⟩
+  let gAtk0 := addOppWalker (withRedMana (addToHand gAtk0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
   let (gAtk0, gySorcAtk) := gAtk0.allocObject testSorcery ⟨0⟩ (.graveyard ⟨0⟩) none
   let atkSpell := handCardNamed gAtk0 ⟨0⟩ "Reanimate Attacking Test"
   let gAtk1 := Idle.settle (mustApply (proposeTargeted gAtk0 ⟨0⟩ atkSpell.id (.card gySorcAtk.id)) ⟨0⟩ .pay) 40
   let enterAttackingOk :=
+    (gAtk0.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
     gAtk1.stack.isEmpty &&
     gAtk1.pending == .none &&
     (gAtk1.player ⟨0⟩).graveyard.any (fun id => (gAtk1.findObject? id).any (·.printed.name == "Reanimate Attacking Test")) &&
@@ -731,12 +734,12 @@ private def countCreatedEvents (g : Game) : Nat :=
   -- MDFC (*Sink into Stupor*) entering attacking during combat with opponent planeswalker:
   -- skips attack-target prompt and stays in graveyard!
   let gAtkM0 := skipTo isMain .declareAttackers 40
-  let gAtkM0 := addPermanent (withRedMana (addToHand gAtkM0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
-    { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 } ⟨1⟩ ⟨1⟩
+  let gAtkM0 := addOppWalker (withRedMana (addToHand gAtkM0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
   let (gAtkM0, gySinkAtk) := gAtkM0.allocObject sinkIntoStupor ⟨0⟩ (.graveyard ⟨0⟩) none
   let atkSpellM := handCardNamed gAtkM0 ⟨0⟩ "Reanimate Attacking Test"
   let gAtkM1 := Idle.settle (mustApply (proposeTargeted gAtkM0 ⟨0⟩ atkSpellM.id (.card gySinkAtk.id)) ⟨0⟩ .pay) 40
   let enterAttackingMdfcOk :=
+    (gAtkM0.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
     gAtkM1.stack.isEmpty &&
     gAtkM1.pending == .none &&
     (gAtkM1.findObject? gySinkAtk.id).any (·.zone == .graveyard ⟨0⟩) &&
@@ -745,15 +748,79 @@ private def countCreatedEvents (g : Game) : Nat :=
   -- manifested Lightning Bolt: skips spurious attack-target prompt and leaves Bolt in exile!
   let (gFlk0, flkLib) := (skipTo isMain .declareAttackers 40).allocObject lightningBolt ⟨0⟩ (.library ⟨0⟩) none
   let (gFlk0, fdFlkId) := gFlk0.putOntoBattlefield flkLib.id ⟨0⟩ (enterMods := #[.manifest])
-  let gFlk0 := addPermanent gFlk0 { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 } ⟨1⟩ ⟨1⟩
+  let gFlk0 := addOppWalker gFlk0
   let (gFlk1, exFlkId) := gFlk0.move fdFlkId .exile none
   let flkMods : MoveMods := { tapped := true, attacking := true }
   let flkCtx : InterpCtx := { controller := ⟨0⟩, sourceId := none }
   let gFlk2 := Game.finishExileImmediateReturn gFlk1 flkCtx ⟨0⟩ fdFlkId true flkMods false (.oneShotEffect none none (some ⟨0⟩))
   let flickerAttackBlockedOk :=
+    (gFlk1.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
     gFlk2.pending == .none &&
     (gFlk2.findObject? exFlkId).any (·.zone == .exile) &&
     !onBattlefield gFlk2 "Lightning Bolt"
+  -- Manifest + attacking (and Cloak + attacking) on an instant/sorcery during combat with 2+
+  -- legal defenders MUST NOT be pre-blocked: it opens the attack-target prompt and enters
+  -- face down tapped and attacking the chosen planeswalker!
+  let manifestAttackSpell : CardDef := {
+    name := "Manifest Attack Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .moveZone (.target 0) (.battlefield .controller) .put
+          { enterAsManifest := true, tapped := true, attacking := true }
+      }
+    }
+  }
+  let gManAtk0 := skipTo isMain .declareAttackers 40
+  let gManAtk0 := addOppWalker (withRedMana (addToHand gManAtk0 manifestAttackSpell ⟨0⟩) ⟨0⟩ 2)
+  let oppPw := namedPermanent gManAtk0 "Opp Walker"
+  let (gManAtk0, gyBoltMan) := gManAtk0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let manAtkCard := handCardNamed gManAtk0 ⟨0⟩ "Manifest Attack Test"
+  let gManAtk1 := passBoth (mustApply (proposeTargeted gManAtk0 ⟨0⟩ manAtkCard.id (.card gyBoltMan.id)) ⟨0⟩ .pay)
+  let manifestPromptOpened :=
+    match gManAtk1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseEnteringAttackTarget ..) => true
+    | _ => false
+  let gManAtk2 := mustApply gManAtk1 ⟨0⟩ (.chooseMode 1)
+  let manifestAttackOk :=
+    manifestPromptOpened &&
+    gManAtk2.stack.isEmpty &&
+    gManAtk2.pending == .none &&
+    gManAtk2.battlefield.any (fun o =>
+      o.status.faceDown && o.status.manifested && o.status.tapped &&
+        o.status.attackingTarget == some (.planeswalker oppPw.id))
+  let cloakAttackSpell : CardDef := {
+    name := "Cloak Attack Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .moveZone (.target 0) (.battlefield .controller) .put
+          { enterAsCloak := true, tapped := true, attacking := true }
+      }
+    }
+  }
+  let gClkAtk0 := skipTo isMain .declareAttackers 40
+  let gClkAtk0 := addOppWalker (withRedMana (addToHand gClkAtk0 cloakAttackSpell ⟨0⟩) ⟨0⟩ 2)
+  let oppPwClk := namedPermanent gClkAtk0 "Opp Walker"
+  let (gClkAtk0, gySorcClk) := gClkAtk0.allocObject testSorcery ⟨0⟩ (.graveyard ⟨0⟩) none
+  let clkAtkCard := handCardNamed gClkAtk0 ⟨0⟩ "Cloak Attack Test"
+  let gClkAtk1 := passBoth (mustApply (proposeTargeted gClkAtk0 ⟨0⟩ clkAtkCard.id (.card gySorcClk.id)) ⟨0⟩ .pay)
+  let cloakPromptOpened :=
+    match gClkAtk1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseEnteringAttackTarget ..) => true
+    | _ => false
+  let gClkAtk2 := mustApply gClkAtk1 ⟨0⟩ (.chooseMode 1)
+  let cloakAttackOk :=
+    cloakPromptOpened &&
+    gClkAtk2.stack.isEmpty &&
+    gClkAtk2.pending == .none &&
+    gClkAtk2.battlefield.any (fun o =>
+      o.status.faceDown && o.status.faceDownWard && o.status.tapped &&
+        o.status.attackingTarget == some (.planeswalker oppPwClk.id))
   -- (g) CR 701.27e / 701.28e: Transforming a permanent whose back face is an instant or a
   --     non-Room split card with an instant half leaves it untransformed on the battlefield.
   let creatureSplitInstantDfc : CardDef := {
@@ -804,7 +871,8 @@ private def countCreatedEvents (g : Game) : Nat :=
     Game.replayEvents gOpen2.events == gOpen2
   stackStayOk && etbSuppressedOk && interpOutcomeOk && interpPositiveOk && openingHandOk &&
     typelessOk && enterAsEnchantOk && enterAsEnchantMdfcOk && enterAsEnchantTdfcOk &&
-    enterAttackingOk && enterAttackingMdfcOk && flickerAttackBlockedOk && transformBlockedOk &&
+    enterAttackingOk && enterAttackingMdfcOk && flickerAttackBlockedOk &&
+    manifestAttackOk && cloakAttackOk && transformBlockedOk &&
     revealSplitOk && replayOk
 
 end Mtg.Engine.Tests.InstantSorceryNoBf

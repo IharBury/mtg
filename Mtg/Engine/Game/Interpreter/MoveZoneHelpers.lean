@@ -480,6 +480,13 @@ def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
           finishReturnTappedEndStepExile g ctx dstP moved.id cardName cause tapped mods
       else g
 
+/-- True when `mods` puts (or allows the player to put) the moving card onto the
+battlefield face down (CR 708.2 / 701.40 / 701.58), in which case instant and sorcery
+cards may legally enter as face-down permanents. -/
+def moveModsAllowsFaceDownEntry (mods : MoveMods) : Bool :=
+  mods.enterFaceDown || mods.enterAsManifest || mods.enterAsCloak ||
+    mods.enterFaceDownAsForestLand || mods.mayEnterFaceDown
+
 /-- CR 304.4 / 307.4 / 400.4a / 712.11b: True when moving `o` onto `.battlefield`
 under `dstP` with `mods` is blocked because the entering face is an instant or sorcery
 (and no applicable `.entersBackFaceUp` replacement flips it to a permanent back face).
@@ -487,7 +494,7 @@ Used to avoid opening spurious Aura-host (`enterAsEnchant?`) or attack-target pr
 for cards that will remain in their previous zone. -/
 def enteringMoveBlockedAsInstantOrSorcery (g : Game) (o : GameObject)
     (dstP : PlayerId) (mods : MoveMods) : Bool :=
-  if mods.enterFaceDown then false
+  if moveModsAllowsFaceDownEntry mods then false
   else if mods.enterTransformed then
     o.printed.otherFace.any cardFaceIsInstantOrSorcery
   else
