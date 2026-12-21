@@ -606,11 +606,11 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
             g.resolveAdventureSpell entry obj
           else if obj.isOmenSpell && !hasActiveBuyback then
             g.resolveOmenSpell entry obj
-          else if g.isAura obj then
+          else if g.isAura obj && !g.isInstantOrSorcery obj then
             g.resolveAuraSpell entry obj
-          else if GameEvent.castWithMutate g.events obj.id then
+          else if GameEvent.castWithMutate g.events obj.id && !g.isInstantOrSorcery obj then
             g.resolveMutateSpell entry obj
-          else if g.isPermanentCard obj && !g.isLand obj then
+          else if g.isPermanentCard obj && !g.isLand obj && !g.isInstantOrSorcery obj then
             let copyMods? := obj.spellCopyEnterMods?
             let sneak := g.sneakPaid obj.id
             let sneakWhom := g.sneakAttackWhom? obj.id

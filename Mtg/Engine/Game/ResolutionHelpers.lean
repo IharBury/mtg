@@ -1000,7 +1000,7 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
       | some face =>
         let newTransformed := !o.status.transformed
         let newFace := face
-        if newFace.types.any CardType.isInstantOrSorcery then
+        if cardFaceIsInstantOrSorcery newFace then
           g.logMsg s!"{g.name o} can't transform into an instant or sorcery face (CR 701.27e)"
         else
           let oldName := g.name o

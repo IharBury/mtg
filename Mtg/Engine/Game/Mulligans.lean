@@ -157,17 +157,18 @@ exile a card from hand if required (`exileOwner?`) and advance to
 `continueOpeningBeginWith drain remainingIds` (CR 103.6 / MSH 84). -/
 def finishBeginOnBattlefieldWith (g : Game) (drain : TrampolineDrain) (fromId : ObjectId)
     (remainingIds : Array ObjectId) (exileOwner? : Option PlayerId := none) : Game :=
-  let g :=
+  let (g, entered) :=
     match g.followMovedToZone? fromId (· == Zone.battlefield) with
     | some newObj =>
       if newObj.isOnBattlefield then
-        (g.logMsg s!"{g.name newObj} begins the game on the battlefield").afterPermanentEnters newObj
-      else g
-    | none => g
+        ((g.logMsg s!"{g.name newObj} begins the game on the battlefield").afterPermanentEnters newObj, true)
+      else (g, false)
+    | none => (g, false)
+  let effExileOwner? := if entered then exileOwner? else none
   if let .chooseReplacement .. := g.pending then
-    g.chainWork (.finishPostStep (.continueOpeningBegin remainingIds exileOwner?))
+    g.chainWork (.finishPostStep (.continueOpeningBegin remainingIds effExileOwner?))
   else
-    g.continueOpeningBeginOrExileWith drain remainingIds exileOwner?
+    g.continueOpeningBeginOrExileWith drain remainingIds effExileOwner?
 
 /-- After mulligans, the starting player takes opening-hand actions first,
 then each other player in turn order (MSH 84). -/
