@@ -839,7 +839,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
 private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List String :=
   (List.finRange xs.size).map fun i => s!"{i.val} {f xs[i.val]}"
 
-@[noinline] private def chooseOptionHeaderText (g : Game) (kind : OptionChoiceKind) : String :=
+@[noinline] private def chooseOptionHeaderText (g : Game) (p : PlayerId) (kind : OptionChoiceKind) : String :=
   match kind with
   | .mode target available prompt =>
     match target with
@@ -968,7 +968,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let names := opponents.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
     s!"secretly choose an opponent (mode <n>): {String.intercalate ", " names}"
   | .secretCouncilVoteOtherPlayer .. =>
-    "secretly vote for another player (mode <n>)"
+    let nominees := (g.apnapOrder.filter g.stillInGame).filter (· != p)
+    let names := nominees.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
+    s!"secretly vote for another player (mode <n>): {String.intercalate ", " names}"
   | .secretBinaryChoiceDamage _ _ optA optB .. =>
     s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
   | .extraSurveil _ baseN rem chosenExtra =>
@@ -1144,7 +1146,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
   -- 4. chooseOption
   | .chooseOption kind =>
-    chooseOptionHeaderText g kind
+    chooseOptionHeaderText g p kind
   -- 5. castDuringResolution
   | .castDuringResolution spec =>
     if spec.isLookedLibrary then

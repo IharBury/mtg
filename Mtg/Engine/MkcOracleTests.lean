@@ -627,6 +627,22 @@ private def testControlMagicMkc : CardDef :=
 
 /-! ### 5. Esix, Fractal Bloom (`11949`, `11951`, `11957`, `12034`, `12035`) -/
 
+-- Accepting and declining Esix each emit exactly one `tokenReplacementUsed` event (no duplicate).
+#guard
+  let countUsed (g : Game) : Nat :=
+    (g.events.filter fun e => match e.change with
+      | .rules (.player (.tokenReplacementUsed p _)) => p == ⟨0⟩
+      | _ => false).size
+  let g0 := withBlueMana (addToHand (addPermanent (addPermanent mkcMain
+    esixFractalBloom ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩) testInvestigate1Mkc ⟨0⟩) ⟨0⟩ 1
+  let inv := handCardNamed g0 ⟨0⟩ "Investigate Once MKC Test"
+  let gRepl := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast inv.id)) ⟨0⟩ .pay)
+  let gDecline := Idle.settle (mustApply gRepl ⟨0⟩ (.chooseReplacement (pickReplMkc gRepl 0))) 40
+  let gAccept := Idle.settle (mustApply gRepl ⟨0⟩ (.chooseReplacement (pickReplMkc gRepl 1))) 40
+  countUsed gDecline == 1 && countUsed gAccept == 1 &&
+    countPermanentsMkc gAccept ⟨0⟩ "Hill Giant" == 2 &&
+    countPermanentsMkc gDecline ⟨0⟩ "Clue" == 1
+
 -- Declining Esix on first token creation burns the once-per-turn window (ruling 11951):
 -- second token creation on the same turn does NOT offer Esix again.
 #guard
@@ -696,6 +712,26 @@ private def testControlMagicMkc : CardDef :=
   let wEx := (gNextUpk.objects.find? (fun o => o.zone == .exile && o.printed.name == "Watcher of Hours")).get!
   wEx.zone == .exile && wEx.status.counterCount .time == 5
 
+-- Removing two time counters from exiled Watcher of Hours in one event triggers it twice (two separate surveil 1s).
+#guard
+  let g0 := clearLibMkc (withBlueMana (addToHand (mkcMain.addMana ⟨0⟩ .colorless 1)
+    watcherOfHours ⟨0⟩) ⟨0⟩ 1) ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) forest ⟨0⟩) mountain ⟨0⟩
+  let w := handCardNamed g0 ⟨0⟩ "Watcher of Hours"
+  let gSusp := mustApply g0 ⟨0⟩ (.suspend w.id)
+  let wEx := (gSusp.objects.find? (fun o => o.zone == .exile && o.printed.name == "Watcher of Hours")).get!
+  -- Remove 2 time counters at once -> puts 2 separate triggers on the stack!
+  let gRem := (gSusp.recordRemoveCounters wEx.id .time 2 (byPlayer := some ⟨0⟩)).receivePriority ⟨0⟩
+  let twoOnStack := gRem.stack.size == 2
+  -- First trigger resolves -> surveil 1 (keep top), then second trigger resolves -> second surveil 1!
+  let gSurv1 := passBoth gRem
+  let isSurv1 := gSurv1.pending == .surveil ⟨0⟩ 1 1
+  let gAfter1 := mustApply gSurv1 ⟨0⟩ (.surveil (gSurv1.scryLookedIds ⟨0⟩ 1) #[])
+  let gSurv2 := passBoth gAfter1
+  let isSurv2 := gSurv2.pending == .surveil ⟨0⟩ 1 1
+  let gDone := Idle.settle (mustApply gSurv2 ⟨0⟩ (.surveil (gSurv2.scryLookedIds ⟨0⟩ 1) #[])) 40
+  twoOnStack && isSurv1 && isSurv2 && gDone.stack.isEmpty && gDone.pending == .none
+
 /-! ### 8. Enhanced Surveillance (`11890`, `11952`, `12004`) -/
 
 -- Two Enhanced Surveillances stack additively (+2 + +2 = +4 -> surveil 1 becomes surveil 5, ruling 11952).
@@ -759,6 +795,33 @@ private def testControlMagicMkc : CardDef :=
   let gRes := Idle.settle (mustApply gCast ⟨0⟩ (.target (.card bearGy.id))) 40
   let gNext := skipTo gRes .upkeep 60
   hasPermanentMkc gNext ⟨0⟩ "Necromancy" && hasPermanentMkc gNext ⟨0⟩ "Grizzly Bears"
+
+-- Necromancy's enchant restriction is bound strictly to the returned creature: attempting to move
+-- Necromancy to a second creature via Codsworth, Handy Helper fails and leaves it on the returned creature.
+#guard
+  let g0 := readyBfMkc (withBlackMana (addToHand (addToGraveyard
+    (addPermanent (addPermanent (mkcMain.addMana ⟨0⟩ .colorless 2)
+      hillGiant ⟨0⟩ ⟨0⟩) codsworthHandyHelper ⟨0⟩ ⟨0⟩)
+    grizzlyBears ⟨0⟩) necromancy ⟨0⟩) ⟨0⟩ 1)
+  let bearGy := namedGraveyardCard g0 ⟨0⟩ "Grizzly Bears"
+  let necro := handCardNamed g0 ⟨0⟩ "Necromancy"
+  let gCast := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast necro.id)) ⟨0⟩ .pay)
+  let gRes := Idle.settle (mustApply gCast ⟨0⟩ (.target (.card bearGy.id))) 40
+  let necroPerm := namedPermanent gRes "Necromancy"
+  let bearPerm := namedPermanent gRes "Grizzly Bears"
+  let giantPerm := namedPermanent gRes "Hill Giant"
+  let cods := namedPermanent gRes "Codsworth, Handy Helper"
+  let canEnchantBear := gRes.auraObjCanEnchant bearPerm necroPerm
+  let cantEnchantGiant := !gRes.auraObjCanEnchant giantPerm necroPerm
+  -- Activate Codsworth's attach ability targeting Necromancy and Hill Giant: Necromancy must NOT move!
+  let gMoved := Idle.settle
+    (mustApply (mustApply (mustApply gRes ⟨0⟩ (.activate cods.id 1)) ⟨0⟩ (.target (.permanent necroPerm.id)))
+      ⟨0⟩ (.target (.permanent giantPerm.id))) 40
+  let necroAfter := gMoved.object! necroPerm.id
+  canEnchantBear && cantEnchantGiant &&
+    necroAfter.attachedTo == some bearPerm.id &&
+    hasPermanentMkc gMoved ⟨0⟩ "Necromancy" &&
+    hasPermanentMkc gMoved ⟨0⟩ "Grizzly Bears"
 
 -- Casting Necromancy at instant speed using its own flash ability DOES sacrifice it at cleanup.
 #guard
@@ -946,6 +1009,32 @@ private def testControlMagicMkc : CardDef :=
   let gP1Prio := mustApply (mustApply gAttacking ⟨2⟩ .pass) ⟨0⟩ .pass
   isErrMkc (gP1Prio.apply ⟨1⟩ (.activate catPerm.id 0))
 
+-- Stalking Leonin publicly reveals the secretly chosen opponent as soon as the activation cost is paid
+-- (before the ability resolves on the stack).
+#guard
+  let g0 := withWhiteMana (addToHand (mkcThreePlayerMain.addMana ⟨0⟩ .colorless 2)
+    stalkingLeonin ⟨0⟩) ⟨0⟩ 1
+  let cat := handCardNamed g0 ⟨0⟩ "Stalking Leonin"
+  let gEtb := passThreeMkc (passThreeMkc (mustApply (mustApply g0 ⟨0⟩ (.cast cat.id)) ⟨0⟩ .pay))
+  -- P0 secretly chooses P1 ("Bob", idx 0 among [P1, P2])
+  let g1 := Idle.settle (mustApply gEtb ⟨0⟩ (.chooseMode 0)) 40
+  let catPerm := namedPermanent g1 "Stalking Leonin"
+  -- Advance to P1's combat and have P1 attack P0 with Grizzly Bears
+  let gP1Main := readyBfMkc (addPermanent (skipTo (skipTo g1 .end 40) .precombatMain 60) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let gP1Atk := skipToPending gP1Main .declareAttackers 60
+  let atkBear := namedPermanent gP1Atk "Grizzly Bears"
+  let gAttacking := mustApply gP1Atk ⟨1⟩ (.declareAttackers #[atkBear.id] (defender := some ⟨0⟩))
+  -- P1 passes priority -> P2 passes priority -> P0 activates Stalking Leonin targeting attacking Bear
+  let gP0Prio := mustApply (mustApply gAttacking ⟨1⟩ .pass) ⟨2⟩ .pass
+  let logStart := gP0Prio.log.size
+  let gAct := mustApply (mustApply gP0Prio ⟨0⟩ (.activate catPerm.id 0)) ⟨0⟩ (.target (.permanent atkBear.id))
+  let newLogs := gAct.log.extract logStart gAct.log.size
+  let revealedBeforeResolve :=
+    !gAct.stack.isEmpty &&
+    newLogs.any fun s => s.contains "reveals" && s.contains "Bob"
+  let gResolved := Idle.settle gAct 40
+  revealedBeforeResolve && !hasPermanentMkc gResolved ⟨1⟩ "Grizzly Bears"
+
 /-! ### 17. Prisoner's Dilemma (`11874`): all-silence = 4, all-snitch = 8 -/
 
 #guard
@@ -981,6 +1070,37 @@ private def testControlMagicMkc : CardDef :=
   (gDone.player ⟨1⟩).life == (g0.player ⟨1⟩).life - 4 &&
     (gDone.player ⟨0⟩).life == (g0.player ⟨0⟩).life + 8 &&
     !hasPermanentMkc gDone ⟨1⟩ "Eight Mana Beast MKC Test"
+
+-- Conceding as the last chooser in Prisoner's Dilemma or Mob Verdict preserves all earlier choices and resolves!
+#guard
+  -- 1. Prisoner's Dilemma: P1 chooses silence, then P2 concedes at the prompt -> P1 takes 4 damage.
+  let g0 := withRedMana (addToHand (mkcThreePlayerMain.addMana ⟨0⟩ .colorless 3)
+    prisonersDilemma ⟨0⟩) ⟨0⟩ 2
+  let sp := handCardNamed g0 ⟨0⟩ "Prisoner's Dilemma"
+  let gC1 := passThreeMkc (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay)
+  let gC2 := mustApply gC1 ⟨1⟩ (.chooseMode 0)
+  let gPdDone := Idle.settle (gC2.concede ⟨2⟩) 40
+  let pdOk :=
+    !gPdDone.stillInGame ⟨2⟩ &&
+    gPdDone.pending == .none &&
+    gPdDone.stack.isEmpty &&
+    (gPdDone.player ⟨1⟩).life == (g0.player ⟨1⟩).life - 4
+  -- 2. Mob Verdict: P0 votes P1, P1 votes P0, then P2 concedes at the prompt -> P1 takes 2 + Bear dies, P0 draws 1.
+  let m0 := withRedMana (addToHand (addPermanent (mkcThreePlayerMain.addMana ⟨0⟩ .colorless 2)
+    grizzlyBears ⟨1⟩ ⟨1⟩) mobVerdict ⟨0⟩) ⟨0⟩ 2
+  let mv := handCardNamed m0 ⟨0⟩ "Mob Verdict"
+  let gV0 := passThreeMkc (mustApply (mustApply m0 ⟨0⟩ (.cast mv.id)) ⟨0⟩ .pay)
+  let gV1 := mustApply gV0 ⟨0⟩ (.chooseMode 0)
+  let gV2 := mustApply gV1 ⟨1⟩ (.chooseMode 0)
+  let gMvDone := Idle.settle (gV2.concede ⟨2⟩) 40
+  let mvOk :=
+    !gMvDone.stillInGame ⟨2⟩ &&
+    gMvDone.pending == .none &&
+    gMvDone.stack.isEmpty &&
+    (gMvDone.player ⟨1⟩).life == (m0.player ⟨1⟩).life - 2 &&
+    !hasPermanentMkc gMvDone ⟨1⟩ "Grizzly Bears" &&
+    (gMvDone.handObjects ⟨0⟩).size == 1
+  pdOk && mvOk
 
 /-! ### 18. Feather, Radiant Arbiter (`11892`, `11920`, `12006`, `12023`) -/
 

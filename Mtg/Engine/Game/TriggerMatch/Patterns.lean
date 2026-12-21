@@ -2242,13 +2242,16 @@ applying `ab.grouping` for families that do not self-aggregate. -/
                 if subj == .sameAs .this then eo.id == some src.id
                 else post.evalTriggerPred src srcCtrl obj subj (matchCtx? := matchCtx?)
               if subjOk then
-                out := out.push {
-                  eventIdx := ei
-                  cause := some obj
-                  causeController := effActor?
-                  lastKnownPower := some (Int.ofNat n)
-                  groupSourceId? := eo.id
-                }
+                let hitCount := if ab.grouping == .perOccurrence then n else 1
+                let perHitAmt := if ab.grouping == .perOccurrence then 1 else n
+                for _ in [0:hitCount] do
+                  out := out.push {
+                    eventIdx := ei
+                    cause := some obj
+                    causeController := effActor?
+                    lastKnownPower := some (Int.ofNat perHitAmt)
+                    groupSourceId? := eo.id
+                  }
       return out
     applyBatchGrouping ab.grouping rawHits
   | .damagePrevented recFilter =>

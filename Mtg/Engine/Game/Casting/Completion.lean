@@ -1253,6 +1253,20 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
       else
         g.record actEv
     let g := g.logMsg s!"{g.playerName p} activates {sourceName}"
+    let g :=
+      if activation.any (fun a => a.cost.items.contains .revealSecretPlayer) then
+        match srcObj?.bind (·.status.chosenPlayer) with
+        | some chosenP =>
+          g.logMsg s!"{g.playerName p} reveals {g.playerName chosenP} as the secretly chosen player for {sourceName}"
+        | none => g
+      else g
+    let g :=
+      if activation.any (fun a => a.cost.items.contains .revealSecretChoice) then
+        match srcObj?.bind (·.status.chosenCreatureType) with
+        | some chosenCt =>
+          g.logMsg s!"{g.playerName p} reveals {chosenCt} as the secretly chosen creature type for {sourceName}"
+        | none => g
+      else g
     -- Sunken Palace: "When you spend this mana to cast a spell or activate an ability,
     -- copy that spell or ability. You may choose new targets for the copy." (CR 106.6 / 603.7).
     let g :=

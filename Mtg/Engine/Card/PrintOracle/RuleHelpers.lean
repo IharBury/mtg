@@ -2702,6 +2702,8 @@ def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
     else s!"Enchant {toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }}"
   | .object _ (.all #[.hasType .creature, .controlledBy { relation := .you, pred := .any }]) =>
     "Enchant creature you control"
+  | .object _ (.all #[.hasType .creature, .sameAs .chosenObject]) =>
+    "Enchant creature put onto the battlefield with this permanent"
   | .object zs pred =>
     s!"Enchant {toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }}"
   | .player { relation := .anyPlayer, pred := .any } =>

@@ -1033,11 +1033,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                   attachToHost := keepAttachHost
                   cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
             else some b)
-          let extraApplied : Array ReplacementId :=
-            match chosen.id.object with
-            | some oid => #[{ kind := .declineReplaceTokens, object := some oid, abilityIdx := chosen.id.abilityIdx }]
-            | none => #[]
-          (nextBatches, extraApplied, false)
+          (nextBatches, #[], false)
         | .replaceTokensWithSet specPlayer fromPred repCards => Id.run do
           let mut nextBatches : Array ProposedTokenBatch := #[]
           for b in batches do
@@ -1091,11 +1087,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                       attachToHost := keepAttachHost
                       cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
                 else some b
-          let extraApplied : Array ReplacementId :=
-            match chosen.id.object with
-            | some oid => #[{ kind := .declineReplaceTokens, object := some oid, abilityIdx := chosen.id.abilityIdx }]
-            | none => #[]
-          (nextBatches, extraApplied, false)
+          (nextBatches, #[], false)
         | .multiplyTokenCreation _ factor =>
           (batches.map (fun b =>
             { b with
@@ -1168,12 +1160,14 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
 effect (CR 614.1a / *Esix, Fractal Bloom* rulings 97, 99, 105) accepted or declined in `applied`. -/
 def recordTokenReplacementUses (g : Game) (controller : PlayerId)
     (applied : Array ReplacementId) (cause : Option EventCause := none) : Game :=
-  applied.foldl (fun acc rid =>
+  let (g', _) := applied.foldl (fun (acc, seen) rid =>
     match rid.object, rid.kind with
     | some oid, .declineReplaceTokens
     | some oid, .replaceTokensWithChosenCreatureCopy _ =>
-      acc.record (GameEvent.tokenReplacementUsed acc.turnNumber controller oid (cause := cause))
-    | _, _ => acc) g
+      if seen.contains oid then (acc, seen)
+      else (acc.record (GameEvent.tokenReplacementUsed acc.turnNumber controller oid (cause := cause)), seen.push oid)
+    | _, _ => (acc, seen)) (g, (#[] : Array ObjectId))
+  g'
 
 /-- Create `count` tokens under `controller` in a single CR 616.1 token-creation
 event (Food/Treasure, Draconic Visitor, Flitwing, token-doubling). -/

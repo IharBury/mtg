@@ -6828,15 +6828,15 @@ and Unexplained Absence. -/
 
   -- 11. `Necromancy` ETB trigger body (Gatherer 3-sentence & canonical rendered form)
   if (sLow.startsWith "it becomes an aura with \"enchant creature put onto the battlefield with " ||
-      sLow.startsWith "this permanent becomes aura in addition to its other types and gains \"enchant creature\"" ||
-      sLow.startsWith "this permanent becomes an aura in addition to its other types and gains \"enchant creature\"") then
+      sLow.startsWith "this permanent becomes aura in addition to its other types and gains \"enchant creature put onto the battlefield with " ||
+      sLow.startsWith "this permanent becomes an aura in addition to its other types and gains \"enchant creature put onto the battlefield with ") then
     if h2 : idx + 2 < sents.size then
       let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
       let s2 := lower (cleanClause sents[idx + 2])
       let isGatherer := s1.startsWith "put target creature card from a graveyard onto the battlefield under your control and attach " &&
         (s2.startsWith "when this enchantment leaves the battlefield, " || s2.startsWith "when this permanent leaves the battlefield, ")
-      let isCanon := (s1 == "return target creature card from a graveyard onto the battlefield under your control" ||
-          s1 == "put target creature card in a graveyard onto the battlefield under your control") &&
+      let isCanon := (s1.startsWith "return target creature card from a graveyard onto the battlefield under your control" ||
+          s1.startsWith "put target creature card in a graveyard onto the battlefield under your control") &&
         (idx + 3 < sents.size && (s2.startsWith "attach this permanent to those cards" || s2.startsWith "attach this permanent to those objects"))
       if isGatherer || isCanon then
         let (slotIdx, ctx1) := ctx.pushTargetSlot {
@@ -6846,9 +6846,12 @@ and Unexplained Absence. -/
         let auraI : Instruction := .installEffect (.applyContinuous (.whileInZone .this .battlefield) .this
           (.all #[
             .modifyTypes { mode := .add, subtypes := #[.aura] },
-            .setEnchantRestriction { domain := .object .battlefield (.hasType .creature), count := .exact 1 }
+            .setEnchantRestriction {
+              domain := .object .battlefield (.all #[.hasType .creature, .sameAs .chosenObject])
+              count := .exact 1
+            }
           ]))
-        let putI : Instruction := .moveZone (.target slotIdx) (.battlefield .controller) .put {}
+        let putI : Instruction := .moveZone (.target slotIdx) (.battlefield .controller) .put { linkToSource := true }
         let attI : Instruction := .permanent (.attach .this (.stepObjects vPut) false)
         let ltbTrig : Instruction := .installEffect (.createDelayedTrigger {
           pattern := TriggerPattern.permanentLeaves (.sameAs .this)

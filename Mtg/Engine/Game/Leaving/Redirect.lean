@@ -1380,21 +1380,32 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else (g, pending)
   | .secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem votes cause =>
     let rem' := rem.filter fun o => o != p && g.stillInGame o
-    if q == p then
-      match rem'[0]? with
-      | some nextP =>
-        (g, .resolutionChoice nextP (.chooseOption (.secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou (rem'.extract 1 rem'.size) votes cause)))
-      | none => (clearPendingAndLocal g clearProp, .none)
-    else if rem' != rem then
-      (g, .resolutionChoice q (.chooseOption (.secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem' votes cause)))
-    else (g, pending)
+    if ctrl == p || !g.stillInGame ctrl then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepSecretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem' votes cause
+      (g, g.pending)
+    else
+      let qOthers := (g.apnapOrder.filter g.stillInGame).filter (· != q)
+      if qOthers.size ≤ 1 then
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).stepSecretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou (#[q] ++ rem') votes cause
+        (g, g.pending)
+      else if rem' != rem then
+        (g, .resolutionChoice q (.chooseOption (.secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem' votes cause)))
+      else (g, pending)
   | .secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem choices cause =>
     let rem' := rem.filter fun o => o != p && g.stillInGame o
-    if q == p then
-      match rem'[0]? with
-      | some nextP =>
-        (g, .resolutionChoice nextP (.chooseOption (.secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM (rem'.extract 1 rem'.size) choices cause)))
-      | none => (clearPendingAndLocal g clearProp, .none)
+    if ctrl == p || !g.stillInGame ctrl then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepSecretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices cause
+      (g, g.pending)
     else if rem' != rem then
       (g, .resolutionChoice q (.chooseOption (.secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices cause)))
     else (g, pending)
