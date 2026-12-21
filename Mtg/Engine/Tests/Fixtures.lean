@@ -60,6 +60,7 @@ import Mtg.Engine.Tests.Learn
 import Mtg.Engine.Tests.CounterLimit
 import Mtg.Engine.Tests.Party
 import Mtg.Engine.Tests.FaceDownReveal
+import Mtg.Engine.Tests.InstantSorceryNoBf
 
 /-!
 # Engine Test Fixtures

@@ -458,6 +458,7 @@ inductive EnteringAttackItem where
       (extraEntersWith : CounterBag)
       (mods : List EnterMod)
       (logKind : EnteringAttackLog) (options : Array AttackTarget)
+      (nightBack : Bool := false)
 deriving Inhabited, BEq
 
 namespace EnteringAttackItem
@@ -470,7 +471,7 @@ def controller : EnteringAttackItem → PlayerId
 /-- The legal attack targets to choose from (`options.size > 1` requires a player choice). -/
 def options : EnteringAttackItem → Array AttackTarget
   | .token _ _ _ opts => opts
-  | .card _ _ _ _ _ _ _ _ opts => opts
+  | .card _ _ _ _ _ _ _ _ opts _ => opts
 
 end EnteringAttackItem
 

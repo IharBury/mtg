@@ -856,7 +856,7 @@ private structure MoveArrivalResult where
   choice? : Option (PlayerId × Array ReplacementId)
   tempCopyUntilEot : Option (CardDef × CardDef)
   stayNoAuraHost : Bool
-  stayInstantSorceryDfc : Bool
+  stayInstantSorcery : Bool
   stayNotDfc : Bool := false
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
@@ -939,6 +939,17 @@ def recordFaceDownRevealOnMove (g : Game) (owner : PlayerId) (id : ObjectId) (ca
   let nm := if cardName.isEmpty then "a face-down card" else cardName
   (g.record (GameEvent.revealed g.turnNumber owner #[id] (cause := some cause))).logMsg
     s!"{g.playerName owner} reveals {nm} (CR 708.9)"
+
+/-- CR 304.4 / 307.4 / 400.4a / 701.27j / 701.28h / 712.11b / 608.2n: True when an
+object rejected from entering the battlefield as an instant or sorcery should move
+to its owner's graveyard instead of staying in its previous zone (namely: a DFC
+spell or spell copy on the stack per CR 712.11b / 701.27j / 701.28h, or a resolving
+spell finishing resolution on the stack per CR 608.2n). -/
+def instantOrSorceryStackGoesToGraveyard (old : GameObject)
+    (verb : Option ZoneVerb) (cause : Option EventCause) : Bool :=
+  old.zone == .stack &&
+    (old.printed.otherFace.isSome || verb == some .resolve ||
+      cause == some (.gameRule .permanentSpellResolved))
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -1123,7 +1134,7 @@ def recordFaceDownRevealOnMove (g : Game) (owner : PlayerId) (id : ObjectId) (ca
       choice? := etb.choice?
       tempCopyUntilEot := etb.tempCopyUntilEot
       stayNoAuraHost := etb.stayInOriginNoAuraHost
-      stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
+      stayInstantSorcery := etb.stayInOriginInstantOrSorcery
       stayNotDfc := etb.stayInOriginNotDfc
       riotHaste := etb.riotHaste
       exileCopiedTarget := etb.exileCopiedTarget
@@ -1151,7 +1162,7 @@ def recordFaceDownRevealOnMove (g : Game) (owner : PlayerId) (id : ObjectId) (ca
       choice? := none
       tempCopyUntilEot := none
       stayNoAuraHost := false
-      stayInstantSorceryDfc := false
+      stayInstantSorcery := false
       stayNotDfc := false }
 
 /-- Re-evaluate the live CR 616.1 ETB replacement choice for a queued `WorkStep.move`
@@ -1666,10 +1677,10 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         if (quietMove || moveRep.choice?.isNone) && dest == .battlefield then
           some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause)
         else none
-      let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorceryDfc, preCheckStayNotDfc, preCheckAllApplied) :=
+      let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorcery, preCheckStayNotDfc, preCheckAllApplied) :=
         match preCheckArrival? with
         | some arr =>
-          (arr.choice?, arr.stayNoAuraHost, arr.stayInstantSorceryDfc, arr.stayNotDfc, arr.allApplied)
+          (arr.choice?, arr.stayNoAuraHost, arr.stayInstantSorcery, arr.stayNotDfc, arr.allApplied)
         | none => (none, false, false, false, moveRep.applied)
       match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?.orElse (fun _ => mergedUnderChoice?))) with
       | some (chooser, choices) =>
@@ -1689,16 +1700,22 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         let oldName := g.name old
         (g.logMsg s!"{oldName} isn't a double-faced card and remains in its current zone (CR 712.11a)",
          (id, none, false))
-      else if preCheckStayInstantSorceryDfc then
+      else if preCheckStayInstantSorcery then
         let g := g.consumeReplacementOrder preCheckAllApplied
         let oldName := g.name old
-        if old.zone == .stack then
-          -- CR 701.27j / 701.28h / 712.11b: both card spells and spell copies move to their
-          -- owner's graveyard first; a copy then ceases to exist via SBA (CR 704.5e).
+        if instantOrSorceryStackGoesToGraveyard old verb cause then
+          -- CR 701.27j / 701.28h / 712.11b / 608.2n: a DFC spell (or spell copy) that
+          -- would enter with an instant or sorcery face up, or a resolving spell that
+          -- cannot enter the battlefield under CR 304.4 / 307.4, moves to its owner's
+          -- graveyard first; a copy then ceases to exist via SBA (CR 704.5e).
           let (g', gyId) :=
             g.move old.id (.graveyard old.owner) none (verb := verb) (actor := actor)
               (cause := cause) (suppressInteractive := suppressInteractive)
-          let msg := s!"{oldName} goes to the graveyard (instant or sorcery face can't enter the battlefield; CR 701.27j / 701.28h / 712.11b)"
+          let msg :=
+            if old.printed.otherFace.isSome then
+              s!"{oldName} goes to the graveyard (instant or sorcery face can't enter the battlefield; CR 701.27j / 701.28h / 712.11b)"
+            else
+              s!"{oldName} goes to the graveyard (an instant or sorcery can't enter the battlefield; CR 304.4 / 307.4 / 608.2n)"
           if let .chooseReplacement .. := g'.pending then
             (g'.chainWork
                 (.finishPostStep (.logDiscardIfInGraveyard old.id old.owner msg)),
@@ -1708,7 +1725,10 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           else
             (g', (gyId, none, false))
         else
-          (g.logMsg s!"{oldName} remains in its current zone (instant or sorcery face can't enter the battlefield; CR 712.11b)",
+          let crRef :=
+            if old.printed.otherFace.isSome then "CR 304.4 / 307.4 / 712.11b"
+            else "CR 304.4 / 307.4 / 400.4a"
+          (g.logMsg s!"{oldName} remains in its current zone (an instant or sorcery can't enter the battlefield; {crRef})",
            (id, none, false))
       else if preCheckStayNoAuraHost then
         let localHooks : MovementHooks := {

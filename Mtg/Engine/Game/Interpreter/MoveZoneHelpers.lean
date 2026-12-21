@@ -480,6 +480,28 @@ def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
           finishReturnTappedEndStepExile g ctx dstP moved.id cardName cause tapped mods
       else g
 
+/-- True when `mods` puts (or allows the player to put) the moving card onto the
+battlefield face down (CR 708.2 / 701.40 / 701.58), in which case instant and sorcery
+cards may legally enter as face-down permanents. -/
+def moveModsAllowsFaceDownEntry (mods : MoveMods) : Bool :=
+  mods.enterFaceDown || mods.enterAsManifest || mods.enterAsCloak ||
+    mods.enterFaceDownAsForestLand || mods.mayEnterFaceDown
+
+/-- CR 304.4 / 307.4 / 400.4a / 712.11b: True when moving `o` onto `.battlefield`
+under `dstP` with `mods` is blocked because the entering face (after `mods.enterTransformed`
+or any applicable CR 616.1d `.entersBackFaceUp` replacement) is an instant or sorcery and
+neither face-down entry nor a CR 616.1c copy replacement can produce a legal permanent face.
+Used to avoid opening spurious Aura-host (`enterAsEnchant?`) or attack-target prompts
+for cards that will remain in their previous zone. -/
+def enteringMoveBlockedAsInstantOrSorcery (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) : Bool :=
+  if moveModsAllowsFaceDownEntry mods then false
+  else if g.hasEnteringCopyReplacement o.printed dstP (some o.id) then false
+  else if mods.enterTransformed then
+    o.printed.otherFace.any cardFaceIsInstantOrSorcery
+  else
+    cardFaceIsInstantOrSorcery (g.effectiveEnteringFace o.printed dstP (some o.id))
+
 def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (tapped : Bool) (mods : MoveMods) (exileAtEndStep : Bool)
     (cause : EventCause) : Game :=
@@ -495,8 +517,11 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
       mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
     let enterMods := enterModsOfMoveMods mods
     let items := movedAll.map fun moved =>
+      let itemOpts :=
+        if g.enteringMoveBlockedAsInstantOrSorcery moved dstP mods then #[] else options
       EnteringAttackItem.card moved.id dstP ctx.controller tapped returnedAsArtifact
-        extraCounters enterMods.toList .putOntoBattlefield options
+        extraCounters enterMods.toList .putOntoBattlefield itemOpts
+        (nightBack := mods.enterTransformed)
     g.promptEnteringAttackItems items (cause := some cause)
   else if movedAll.size > 1 then
     let cardName := (movedAll[0]?.map g.name).getD ""
@@ -526,6 +551,7 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
           (returnedAsArtifact := returnedAsArtifact)
           (extraEntersWith := extraCounters)
           (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+          (nightBack := mods.enterTransformed)
           (enterMods := enterMods) (cause := some cause)
         if g.sbaPaused then
           g.chainTask (.interp {
@@ -537,12 +563,178 @@ def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
           (tapped := tapped) (returnedAsArtifact := returnedAsArtifact)
           (extraEntersWith := extraCounters)
           (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+          (nightBack := mods.enterTransformed)
           (enterMods := enterMods) (cause := some cause)
         if g.sbaPaused then
           g.chainTask (.interp {
             ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
         else
           finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
+
+/-- Move `o` onto `.battlefield` under already-resolved controller `dstP`, resolving
+optional face-down entry (`mods.mayEnterFaceDown`) before Aura-host (`enterAsEnchant?`)
+and entering-attack-target (`effAttacking`) choices so an instant or sorcery with
+`mayEnterFaceDown` + `attacking` chooses its orientation first (face down proceeds to
+defender choice and enters attacking; face up skips the defender prompt and stays in its
+previous zone). -/
+def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods) (cause : EventCause)
+    (coEnteringIds : Array ObjectId := #[]) :
+    Game × Option InterpCont :=
+  let oName := g.name o
+  if mods.mayEnterFaceDown then
+    let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+    let g1 := g.beginResolutionChoice dstP
+      (.chooseBool s!"return {oName} face down? (accept = face down, decline = face up)"
+        (defaultAns := .decline) (kind := .interp))
+      s!"{g.playerName dstP} chooses whether {oName} enters face up or face down"
+    (g1, some (.ext (.mayEnterFaceDown o.id dstP fromGyOrExile { mods with mayEnterFaceDown := false } cause)))
+  else
+  match mods.enterAsEnchant? with
+  | some enchantSlot =>
+    let blockedInstantSorcery := g.enteringMoveBlockedAsInstantOrSorcery o dstP mods
+    if o.printed.isToken || !g.stillInGame dstP || blockedInstantSorcery then
+      let g1 :=
+        if blockedInstantSorcery then
+          g.logMsg s!"{oName} remains in its current zone (an instant or sorcery can't enter the battlefield; CR 304.4 / 307.4 / 400.4a)"
+        else g
+      ((g1.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g1, none)
+    else
+      let probeAura : GameObject := {
+        o with
+        controller := some dstP
+        zone := .battlefield
+        printed := { o.printed with types := #[.enchantment], subtypes := #[.aura] }
+      }
+      let legalHosts : Array ObjectId :=
+        match enchantSlot.domain with
+        | .object _ pred =>
+          g.battlefield.filterMap fun h =>
+            if h.id != o.id &&
+                EvalExpr.evalObjectPred g { env with controller := dstP } (.live h) pred &&
+                !g.protectedFrom h probeAura then
+              some h.id
+            else none
+        | _ => #[]
+      let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+      if legalHosts.isEmpty then
+        let g1 := g.logMsg s!"No legal permanent for {oName} to enchant; it remains in its zone (CR 303.4g)"
+        ((g1.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g1, none)
+      else if legalHosts.size == 1 then
+        (g, some (.ext (.enterAsEnchantStep o.id dstP fromGyOrExile mods cause (some legalHosts))))
+      else
+        let g1 := g.beginResolutionChoice dstP
+          (.chooseObjects {
+            candidates := legalHosts
+            prompt := s!"choose a permanent for {oName} to enchant"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName dstP} chooses a permanent for {oName} to enchant"
+        (g1, some (.ext (.enterAsEnchantStep o.id dstP fromGyOrExile mods cause none)))
+  | none =>
+  let baseCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
+    let n := (EvalExpr.evalValue g env ve).toNat
+    if n > 0 then some (k, n) else none
+  let condCounters : CounterBag := mods.enterCountersIf.filterMap fun (pred, k, ve) =>
+    if EvalExpr.evalObjectPred g env (.live o) pred then
+      let n := (EvalExpr.evalValue g env ve).toNat
+      if n > 0 then some (k, n) else none
+    else none
+  let extraCounters0 := condCounters.foldl (fun acc (k, n) => acc.add k n) baseCounters
+  let extraCounters :=
+    if mods.assimilateOnEnter then extraCounters0.add .plusOnePlusOne 1 else extraCounters0
+  let returnedAsArtifact :=
+    mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
+  let condTapAtk :=
+    mods.enterTappedAndAttackingIf?.any (fun pred => EvalExpr.evalObjectPred g env (.live o) pred)
+  let effTapped := mods.tapped || condTapAtk
+  let effAttacking := mods.attacking || condTapAtk
+  let enterMods0 := enterModsOfMoveMods mods
+  let enterMods :=
+    if condTapAtk && !mods.attacking then enterMods0.push .attacking else enterMods0
+  let attachHostId? : Option ObjectId :=
+    mods.attachTo?.bind fun hostExpr =>
+      match (resolveLiveObjects g env hostExpr)[0]? with
+      | some host => if host.isOnBattlefield then some host.id else none
+      | none => none
+  if effAttacking then
+    let logKind : EnteringAttackLog :=
+      if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
+      else .putOntoBattlefield
+    let options : Array AttackTarget :=
+      if mods.sameDefenderAsCostPaid then
+        -- CR 702.49a/c (Ninjutsu): enter attacking the same player, planeswalker, or battle
+        -- the returned unblocked attacker was attacking; never substitute a free choice of
+        -- defender when that original defender is no longer legal (ruling 6074).
+        let legal := g.legalEnteringAttackTargets dstP
+        let paidTarget? : Option AttackTarget :=
+          (EvalExpr.evalObjects g env .costPaidObjects).findSome? fun v =>
+            match v with
+            | .lki eo => eo.attackingTarget
+            | .live o => o.status.attackingTarget
+        match paidTarget? with
+        | some tgt => if legal.contains tgt then #[tgt] else #[]
+        | none => #[]
+      else match mods.attackingPlayer? with
+      | some atkPExpr =>
+        match (EvalExpr.evalPlayer g env atkPExpr)[0]? with
+        | some opp =>
+          if g.step.phase != .combat || !g.isOnActiveTeam dstP || !g.isLivingOpponentOf dstP opp then #[]
+          else
+            let permTargets : Array AttackTarget :=
+              g.battlefield.filterMap fun b =>
+                if !g.controlledBy b opp then none
+                else if g.isPlaneswalker b then
+                  if g.cantAttackJace dstP b then none
+                  else some (.planeswalker b.id)
+                else none
+            #[.player opp] ++ permTargets
+        | none => #[]
+      | none => g.legalEnteringAttackTargets dstP
+    if options.isEmpty || g.enteringMoveBlockedAsInstantOrSorcery o dstP mods then
+      let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+      let (g, _) := g.putOntoBattlefield o.id dstP
+        (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
+        (extraEntersWith := extraCounters)
+        (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+        (nightBack := mods.enterTransformed)
+        (enterMods := enterMods.filter (· != .attacking)) (cause := some cause)
+        (coEnteringIds := coEnteringIds)
+      if g.sbaPaused then
+        (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
+      else
+        finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause
+    else
+      let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+      let item := EnteringAttackItem.card o.id dstP ctx.controller effTapped returnedAsArtifact
+        extraCounters enterMods.toList logKind options (nightBack := mods.enterTransformed)
+      let g1 := g.promptEnteringAttackItems #[item] (cause := some cause)
+      if g1.sbaPaused || g1.pending != g.pending then
+        (g1, some (.afterPutToBattlefield o.id fromGyOrExile mods cause true))
+      else
+        match g1.followMovedToZone? o.id (· == .battlefield) with
+        | some entered =>
+          let g2 := applyEnterModsToMoved g1 env ctx entered.id mods cause
+          if mods.mayTransformOnEnter then
+            maybePromptTransformEntered g2 ctx entered.id mods cause
+          else (g2, none)
+        | none => (g1, none)
+  else
+    let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
+    let (g, _) := g.putOntoBattlefield o.id dstP
+      (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
+      (extraEntersWith := extraCounters)
+      (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+      (nightBack := mods.enterTransformed)
+      (enterMods := enterMods) (cause := some cause)
+      (coEnteringIds := coEnteringIds)
+    if g.sbaPaused then
+      (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
+    else
+      finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause
 
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
@@ -679,153 +871,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
             (finishExileMove g env ctx o.id oName mods cause, none)
   | .battlefield under, _ =>
     let dstP := resolveDestPlayer g env o under
-    match mods.enterAsEnchant? with
-    | some enchantSlot =>
-      if o.printed.isToken || !g.stillInGame dstP then
-        ((g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g, none)
-      else
-        let probeAura : GameObject := {
-          o with
-          controller := some dstP
-          zone := .battlefield
-          printed := { o.printed with types := #[.enchantment], subtypes := #[.aura] }
-        }
-        let legalHosts : Array ObjectId :=
-          match enchantSlot.domain with
-          | .object _ pred =>
-            g.battlefield.filterMap fun h =>
-              if h.id != o.id &&
-                  EvalExpr.evalObjectPred g { env with controller := dstP } (.live h) pred &&
-                  !g.protectedFrom h probeAura then
-                some h.id
-              else none
-          | _ => #[]
-        let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
-        if legalHosts.isEmpty then
-          let g1 := g.logMsg s!"No legal permanent for {oName} to enchant; it remains in its zone (CR 303.4g)"
-          ((g1.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g1, none)
-        else if legalHosts.size == 1 then
-          (g, some (.ext (.enterAsEnchantStep o.id dstP fromGyOrExile mods cause (some legalHosts))))
-        else
-          let g1 := g.beginResolutionChoice dstP
-            (.chooseObjects {
-              candidates := legalHosts
-              prompt := s!"choose a permanent for {oName} to enchant"
-              policy := .range 1 1 false
-              defaultPick := .first 1
-              action := .resumeInterp
-              liveZone? := some .battlefield
-            })
-            s!"{g.playerName dstP} chooses a permanent for {oName} to enchant"
-          (g1, some (.ext (.enterAsEnchantStep o.id dstP fromGyOrExile mods cause none)))
-    | none =>
-    let baseCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
-      let n := (EvalExpr.evalValue g env ve).toNat
-      if n > 0 then some (k, n) else none
-    let condCounters : CounterBag := mods.enterCountersIf.filterMap fun (pred, k, ve) =>
-      if EvalExpr.evalObjectPred g env (.live o) pred then
-        let n := (EvalExpr.evalValue g env ve).toNat
-        if n > 0 then some (k, n) else none
-      else none
-    let extraCounters0 := condCounters.foldl (fun acc (k, n) => acc.add k n) baseCounters
-    let extraCounters :=
-      if mods.assimilateOnEnter then extraCounters0.add .plusOnePlusOne 1 else extraCounters0
-    let returnedAsArtifact :=
-      mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
-    let condTapAtk :=
-      mods.enterTappedAndAttackingIf?.any (fun pred => EvalExpr.evalObjectPred g env (.live o) pred)
-    let effTapped := mods.tapped || condTapAtk
-    let effAttacking := mods.attacking || condTapAtk
-    let enterMods0 := enterModsOfMoveMods mods
-    let enterMods :=
-      if condTapAtk && !mods.attacking then enterMods0.push .attacking else enterMods0
-    let attachHostId? : Option ObjectId :=
-      mods.attachTo?.bind fun hostExpr =>
-        match (resolveLiveObjects g env hostExpr)[0]? with
-        | some host => if host.isOnBattlefield then some host.id else none
-        | none => none
-    if effAttacking then
-      let logKind : EnteringAttackLog :=
-        if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
-        else .putOntoBattlefield
-      let options : Array AttackTarget :=
-        if mods.sameDefenderAsCostPaid then
-          -- CR 702.49a/c (Ninjutsu): enter attacking the same player, planeswalker, or battle
-          -- the returned unblocked attacker was attacking; never substitute a free choice of
-          -- defender when that original defender is no longer legal (ruling 6074).
-          let legal := g.legalEnteringAttackTargets dstP
-          let paidTarget? : Option AttackTarget :=
-            (EvalExpr.evalObjects g env .costPaidObjects).findSome? fun v =>
-              match v with
-              | .lki eo => eo.attackingTarget
-              | .live o => o.status.attackingTarget
-          match paidTarget? with
-          | some tgt => if legal.contains tgt then #[tgt] else #[]
-          | none => #[]
-        else match mods.attackingPlayer? with
-        | some atkPExpr =>
-          match (EvalExpr.evalPlayer g env atkPExpr)[0]? with
-          | some opp =>
-            if g.step.phase != .combat || !g.isOnActiveTeam dstP || !g.isLivingOpponentOf dstP opp then #[]
-            else
-              let permTargets : Array AttackTarget :=
-                g.battlefield.filterMap fun b =>
-                  if !g.controlledBy b opp then none
-                  else if g.isPlaneswalker b then
-                    if g.cantAttackJace dstP b then none
-                    else some (.planeswalker b.id)
-                  else none
-              #[.player opp] ++ permTargets
-          | none => #[]
-        | none => g.legalEnteringAttackTargets dstP
-      if options.isEmpty then
-        let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
-        let (g, _) := g.putOntoBattlefield o.id dstP
-          (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
-          (extraEntersWith := extraCounters)
-          (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
-          (nightBack := mods.enterTransformed)
-          (enterMods := enterMods.filter (· != .attacking)) (cause := some cause)
-          (coEnteringIds := coEnteringIds)
-        if g.sbaPaused then
-          (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
-        else
-          finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause
-      else
-        let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
-        let item := EnteringAttackItem.card o.id dstP ctx.controller effTapped returnedAsArtifact
-          extraCounters enterMods.toList logKind options
-        let g1 := g.promptEnteringAttackItems #[item] (cause := some cause)
-        if g1.sbaPaused || g1.pending != g.pending then
-          (g1, some (.afterPutToBattlefield o.id fromGyOrExile mods cause true))
-        else
-          match g1.followMovedToZone? o.id (· == .battlefield) with
-          | some entered =>
-            let g2 := applyEnterModsToMoved g1 env ctx entered.id mods cause
-            if mods.mayTransformOnEnter then
-              maybePromptTransformEntered g2 ctx entered.id mods cause
-            else (g2, none)
-          | none => (g1, none)
-    else if mods.mayEnterFaceDown then
-      let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
-      let g1 := g.beginResolutionChoice dstP
-        (.chooseBool s!"return {g.name o} face down? (accept = face down, decline = face up)"
-          (defaultAns := .decline) (kind := .interp))
-        s!"{g.playerName dstP} chooses whether {g.name o} enters face up or face down"
-      (g1, some (.ext (.mayEnterFaceDown o.id dstP fromGyOrExile { mods with mayEnterFaceDown := false } cause)))
-    else
-      let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
-      let (g, _) := g.putOntoBattlefield o.id dstP
-        (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
-        (extraEntersWith := extraCounters)
-        (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
-        (nightBack := mods.enterTransformed)
-        (enterMods := enterMods) (cause := some cause)
-        (coEnteringIds := coEnteringIds)
-      if g.sbaPaused then
-        (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
-      else
-        finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause
+    moveOneObjectToBattlefield g env ctx o dstP mods cause coEnteringIds
   | .library whose pos ownerChoosesTopBottom, _ =>
     if ownerChoosesTopBottom && o.isOnBattlefield then
       let topLabel : String :=

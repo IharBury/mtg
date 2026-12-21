@@ -12,6 +12,120 @@ CR 616.1g contained counter-putting replacements in a single loop.
 namespace Mtg.Engine
 namespace Game
 
+/-- True when printed card face `c` has the instant or sorcery card type on its
+face (or on any non-Room split half, CR 709.4 / 709.4c), and therefore cannot enter the
+battlefield face up or become a token (CR 304.4 / 307.4 / 400.4a / 111.5). -/
+def cardFaceIsInstantOrSorcery (c : CardDef) : Bool :=
+  c.isInstantOrSorcery ||
+    (!c.isRoomCard && c.splitFaces.any (fun sf => sf.types.any CardType.isInstantOrSorcery))
+
+/-- CR 304.4 / 307.4 / 400.4a / 701.27j / 701.28h / 712.11b: Pure predicate deciding
+whether entering candidate `cur` must stay in its previous zone (or move to its
+owner's graveyard from the stack) as an instant or sorcery once no earlier-tier
+control, copy, or `.entersBackFaceUp` replacement remains pending. -/
+def etbBlockedAsInstantOrSorcery (cur : GameObject)
+    (specs : Array ReplacementSpec) (curApplied : Array ReplacementId) : Bool :=
+  !cur.status.faceDown && cardFaceIsInstantOrSorcery cur.printed &&
+    !(specs.any (fun s => !curApplied.contains s.id &&
+      (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp)))
+
+/-- True when card face `c` is a nonmodal (transforming) double-faced card eligible to enter
+back-face-up via CR 616.1d `.entersBackFaceUp` replacement effects (self, daybound/night,
+battlefield static replacements, or active continuous effects). Modal double-faced cards and
+single-faced cards cannot be flipped onto the battlefield by `.entersBackFaceUp` replacements;
+their back face only enters when explicitly played or cast as that face (`forceBackFace := true`). -/
+def canEnterTransformedFace (c : CardDef) : Bool :=
+  !c.isModalDfc && c.otherFace.isSome
+
+/-- When `printed` is an eligible nonmodal double-faced card (`canEnterTransformedFace printed`)
+and an applicable CR 616.1d `.entersBackFaceUp` replacement exists in `g` for an object entering
+under `controller` (optionally with existing `id?`), returns `some back` (the back face that
+will be exposed on entry). Returns `none` when no flip occurs (single-faced card, modal DFC, or
+no applicable `.entersBackFaceUp` replacement), cleanly distinguishing "no flip" (`none`) from
+"flips to an instant or sorcery back face" (`some back` with `cardFaceIsInstantOrSorcery back`). -/
+def enteringBackFaceUpTarget? (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : Option CardDef :=
+  if !canEnterTransformedFace printed then none
+  else
+    match printed.otherFace with
+    | none => none
+    | some back =>
+      let probeId : ObjectId := id?.getD ⟨g.nextObjectId⟩
+      let probe : GameObject := {
+        id := probeId
+        printed := printed
+        owner := controller
+        controller := some controller
+        defaultController := some controller
+        zone := .battlefield
+      }
+      let board := g.putObject probe
+      let selfRep :=
+        printed.staticAbilities.any fun
+          | .replacement cond? spec =>
+            cond?.all (fun c => board.evalStaticCondFull probe controller c (fun _ => true)) &&
+              spec.flatten.any fun | .entersBackFaceUp .self => true | _ => false
+          | _ => false
+      let dayboundNight := printed.daybound && g.isNight
+      let bfRep :=
+        g.battlefield.any fun src =>
+          src.id != probeId &&
+            let srcCtrl := (board.controllerOf src).getD src.owner
+            (board.staticAbilities src).any fun
+              | .replacement cond? spec =>
+                cond?.all (fun c => board.evalStaticCondFull src srcCtrl c (fun _ => true)) &&
+                  spec.flatten.any fun
+                    | .entersBackFaceUp (.matching sc) =>
+                      board.matchesStaticScopeFull src srcCtrl probe sc
+                    | _ => false
+              | _ => false
+      let effRep :=
+        g.activeEffects.any fun (_, eff) =>
+          match eff with
+          | .replacement spec d =>
+            g.durationActive d &&
+              match spec.kind with
+              | .entersBackFaceUp tid => tid.isNone || (id?.isSome && tid == id?)
+              | _ => false
+          | _ => false
+      if selfRep || dayboundNight || bfRep || effRep then some back else none
+
+/-- The card face that will be exposed when an object printed as `printed` enters the battlefield
+under `controller` (optionally with existing `id?`) after any applicable CR 616.1d
+`.entersBackFaceUp` replacement: `back` when `enteringBackFaceUpTarget?` returns `some back`,
+otherwise `printed`. -/
+def effectiveEnteringFace (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : CardDef :=
+  (g.enteringBackFaceUpTarget? printed controller id?).getD printed
+
+/-- True when a CR 616.1c copy replacement effect in `g` could change the entering face of an
+object with `printed` under `controller` (optionally with existing `id?`) to a non-instant/non-sorcery
+face before CR 304.4 / 307.4 rejection runs: either a self `.asEntersMayCopy` /
+`.asEntersExileTwoCopyAndCounters` ability on `printed`, or an active `.entersAsCopy` continuous
+effect matching `id?` (or wildcard `none`) whose effective entering face is not an instant or
+sorcery. -/
+def hasEnteringCopyReplacement (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : Bool :=
+  let selfCopy :=
+    printed.staticAbilities.any fun
+      | .replacement _ spec =>
+        spec.flatten.any fun
+          | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. => true
+          | _ => false
+      | _ => false
+  let effCopy :=
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .replacement spec d =>
+        g.durationActive d &&
+          match spec.kind with
+          | .entersAsCopy tid template =>
+            !cardFaceIsInstantOrSorcery (g.effectiveEnteringFace template controller id?) &&
+              (tid.isNone || (id?.isSome && tid == id?))
+          | _ => false
+      | _ => false
+  selfCopy || effCopy
+
 /-- Result of applying CR 616.1a–g enters-the-battlefield replacement effects
 to a permanent or token about to enter the battlefield. -/
 structure EtbReplacementResult where
@@ -27,10 +141,11 @@ structure EtbReplacementResult where
   /-- True when a non-cast Aura could not legally enchant any object on the
   battlefield and therefore stays in its origin zone (CR 303.4f–g). -/
   stayInOriginNoAuraHost : Bool := false
-  /-- True when a double-faced card (or copy of one) would enter the battlefield
-  with an instant or sorcery face up and therefore stays in its origin zone or
-  goes to its owner's graveyard from the stack (CR 701.27j / 701.28h / 712.11b). -/
-  stayInOriginInstantOrSorceryDfc : Bool := false
+  /-- True when an instant or sorcery (single-faced, split, kindred/multi-type,
+  or double-faced card or copy) would enter the battlefield face up and therefore
+  stays in its previous zone (or goes to its owner's graveyard from the stack per
+  CR 701.27j / 701.28h / 712.11b / 608.2n) (CR 304.4 / 307.4 / 400.4a). -/
+  stayInOriginInstantOrSorcery : Bool := false
   /-- True when a non-double-faced card is instructed to enter the battlefield
   transformed or converted and therefore stays in its origin zone (CR 712.11a). -/
   stayInOriginNotDfc : Bool := false
@@ -1082,7 +1197,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             kind := .entersWithCountersSelf cur.id k cnt
           }
       | .entersBackFaceUp .self =>
-        if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome then
+        if !cur.status.transformed && canEnterTransformedFace (board.unmaskedCopiableValues curBf) then
           specs := specs.push {
             id := { kind := .entersBackFaceUp, object := some cur.id }
             source := some cur.id
@@ -1356,8 +1471,9 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
   return specs
 
 /-- Collect CR 616.1d daybound/back-face, external battlefield replacements,
-active continuous replacement effects, DFC instant/sorcery rejection (CR 712.11b),
-and non-cast Aura host selection (CR 303.4f–g). -/
+active continuous replacement effects, instant/sorcery battlefield-entry
+rejection (CR 304.4 / 307.4 / 400.4a / 712.11b), and non-cast Aura host
+selection (CR 303.4f–g). -/
 @[noinline] private def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (retains applyHope leavingPlay forceBackFace nonCastBattlefield : Bool)
     (preBattlefield : Option (Array GameObject)) (curApplied : Array ReplacementId)
@@ -1365,8 +1481,10 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     EtbLoopState × Array ReplacementSpec := Id.run do
   let mut specs := specs
   -- 616.1d: intrinsic daybound / back-face-up replacement (CR 702.145b / 712.11)
-  if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
-      (forceBackFace || (!leavingPlay && retains && bc.daybound && board.isNight)) then
+  let unmaskedBack := board.unmaskedCopiableValues curBf
+  if !cur.status.transformed &&
+      ((forceBackFace && unmaskedBack.otherFace.isSome) ||
+        (!leavingPlay && retains && bc.daybound && board.isNight && canEnterTransformedFace unmaskedBack)) then
     specs := specs.push {
       id := { kind := .entersBackFaceUp, object := some cur.id }
       source := some cur.id
@@ -1437,7 +1555,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                       kind := .entersUntapped (some cur.id)
                     }
                 | .entersBackFaceUp (.matching sc) =>
-                  if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+                  if !cur.status.transformed && canEnterTransformedFace (board.unmaskedCopiableValues curBf) &&
                       board.matchesStaticScopeFull src srcCtrl curBf sc then
                     specs := specs.push {
                       id := { kind := .entersBackFaceUp, object := some cur.id, grantor := some src.id }
@@ -1511,7 +1629,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
             specs := specs.push { spec with affectedPlayer := ctrl }
         | .entersBackFaceUp tid =>
           if !cur.status.faceDown && !cur.status.transformed &&
-              (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+              canEnterTransformedFace (board.unmaskedCopiableValues curBf) &&
               (tid.isNone || tid == some cur.id || (originStackId?.isSome && tid == originStackId?)) then
             specs := specs.push { spec with affectedPlayer := ctrl }
         | _ => pure ()
@@ -1525,18 +1643,14 @@ and non-cast Aura host selection (CR 303.4f–g). -/
         s.tier.rank < ReplacementTier.backFaceUp.rank)
     if !pendingCtrlCopy then
       return ({ st with stayInOriginNotDfc := true }, #[])
-  -- CR 701.27j / 701.28h / 712.11b: a double-faced card (or copy of a double-faced card)
-  -- cannot enter the battlefield with an instant or sorcery face up (`cur.printed` is the
-  -- currently face-up face; wait for any pending `.entersBackFaceUp` replacement first so
-  -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to enter
-  -- front face up as a Sorcery).
-  if !cur.status.faceDown && cur.printed.otherFace.isSome &&
-      cur.printed.types.any CardType.isInstantOrSorcery then
-    let pendingCtrlCopyFace :=
-      specs.any (fun s => !curApplied.contains s.id &&
-        (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp))
-    if !pendingCtrlCopyFace then
-      return ({ st with stayInOriginInstantOrSorceryDfc := true }, #[])
+  -- CR 304.4 / 307.4 / 400.4a / 701.27j / 701.28h / 712.11b: an instant or sorcery
+  -- (whether single-faced, split, kindred/multi-type, or double-faced card or copy)
+  -- cannot enter the battlefield face up (`cur.printed` is the currently face-up face;
+  -- wait for any pending control/copy/`.entersBackFaceUp` replacement first so e.g.
+  -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to
+  -- enter front face up as a Sorcery).
+  if etbBlockedAsInstantOrSorcery cur specs curApplied then
+    return ({ st with stayInOriginInstantOrSorcery := true }, #[])
   -- CR 303.4f–g,i: non-cast Aura (or untargeted Aura spell / copy) entering
   -- `.battlefield` must attach to an object or player it can legally enchant (or remain in
   -- its origin zone / go to graveyard / cease to exist if none exists).
@@ -1693,17 +1807,20 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   { cur with printed := newPrinted, status := st' }
 
 @[noinline] private def applyEtbEntersBackFaceUp (st : EtbLoopState)
-    (board : Game) (curBf : GameObject) : EtbLoopState :=
+    (board : Game) (curBf : GameObject) (forceBackFace : Bool := false) : EtbLoopState :=
   let cur := st.cur
   if cur.status.transformed then st
   else
-    match (board.unmaskedCopiableValues curBf).otherFace with
-    | some back => { st with cur := flipCandidateToBackFace cur back }
-    | none => st
+    let unmasked := board.unmaskedCopiableValues curBf
+    if forceBackFace || canEnterTransformedFace unmasked then
+      match unmasked.otherFace with
+      | some back => { st with cur := flipCandidateToBackFace cur back }
+      | none => st
+    else st
 
 @[noinline] private def applyEtbCandidateCopyAndFace (g : Game) (st : EtbLoopState)
     (spec : ReplacementSpec) (board : Game) (curBf : GameObject)
-    (flatSelfReps : Array StaticReplacementSpec) :
+    (flatSelfReps : Array StaticReplacementSpec) (forceBackFace : Bool := false) :
     EtbLoopState × Array ReplacementId × Bool :=
   let cur := st.cur
   match spec.kind with
@@ -1721,7 +1838,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
         exileCardsOnEnter := st1.exileCardsOnEnter ++ #[(copyId, false), (powerId, false)] }
     (st2, #[], false)
   | .entersBackFaceUp _ =>
-    (applyEtbEntersBackFaceUp st board curBf, #[], false)
+    (applyEtbEntersBackFaceUp st board curBf forceBackFace, #[], false)
   | .asEntersAttachAura _ hid =>
     if (g.findObject? hid).any (·.isOnBattlefield) then
       ({ st with cur := { cur with attachedTo := some hid } }, #[], false)
@@ -1863,7 +1980,8 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
 @[noinline] def applyEtbCandidate (g : Game) (st : EtbLoopState)
     (chosen : ReplacementCandidate) (spec : ReplacementSpec) (board : Game)
-    (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec) :
+    (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec)
+    (forceBackFace : Bool := false) :
     EtbLoopState × Array ReplacementId × Bool :=
   let ctrl := st.cur.controller.getD st.cur.owner
   let nextCause :=
@@ -1879,7 +1997,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
   | .mimeoplasmExileCopy .. | .entersBackFaceUp .. | .asEntersAttachAura .. =>
-    applyEtbCandidateCopyAndFace g st spec board curBf flatSelfReps
+    applyEtbCandidateCopyAndFace g st spec board curBf flatSelfReps forceBackFace
   | .declineEntersAsCopy _ => (st, #[], false)
   | _ =>
     applyEtbCandidateTapAndCounters st spec board
@@ -2007,13 +2125,13 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
         (st', specs.map (fun s =>
           ((ReplacementOrPrevention.replacement s).toCandidate, (s, board, curBf, flatSelfReps)))))
       (applyChosen := fun st chosen (spec, board, curBf, flatSelfReps) =>
-        applyEtbCandidate g st chosen spec board curBf flatSelfReps)
+        applyEtbCandidate g st chosen spec board curBf flatSelfReps forceBackFace)
   let cur := loop.state.cur
   let rawCounters := loop.state.rawCounters
   let rawWeaverBonus := loop.state.rawWeaverBonus
   let tempCopy := loop.state.tempCopy
   let stayInOriginNoAuraHost := loop.state.stayInOriginNoAuraHost
-  let stayInOriginInstantOrSorceryDfc := loop.state.stayInOriginInstantOrSorceryDfc
+  let stayInOriginInstantOrSorcery := loop.state.stayInOriginInstantOrSorcery
   let stayInOriginNotDfc := loop.state.stayInOriginNotDfc
   let riotHaste := loop.state.riotHaste
   let exileCopiedTarget := loop.state.exileCopiedTarget
@@ -2025,7 +2143,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let mut weaverBonus : Nat := 0
   -- CR 616.1g / 122.6: evaluate contained counter-putting replacements once per
   -- `CounterKind` on the combined entering counter bag after CR 616.1a–f.
-  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc && !stayInOriginNotDfc && !rawCounters.isEmpty then
+  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc && !rawCounters.isEmpty then
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
@@ -2058,7 +2176,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   -- non-Aura permanent onto the battlefield attached to an object it can't legally be attached to,
   -- an undefined object, or a player, it enters the battlefield unattached.
   let curBase :=
-    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorceryDfc &&
+    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery &&
         !stayInOriginNotDfc && (curBase0.attachedTo.isSome || curBase0.attachedToPlayer.isSome) then
       let effCtrl := cur.controller.getD cur.owner
       let enterTarget : GameObject :=
@@ -2099,7 +2217,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     choice? := choice?
     tempCopyUntilEot := tempCopy
     stayInOriginNoAuraHost := stayInOriginNoAuraHost
-    stayInOriginInstantOrSorceryDfc := stayInOriginInstantOrSorceryDfc
+    stayInOriginInstantOrSorcery := stayInOriginInstantOrSorcery
     stayInOriginNotDfc := stayInOriginNotDfc
     riotHaste := riotHaste
     exileCopiedTarget := exileCopiedTarget

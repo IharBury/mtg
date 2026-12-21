@@ -242,7 +242,7 @@ structure EtbLoopState where
   curCause : Option EventCause := none
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
-  stayInOriginInstantOrSorceryDfc : Bool := false
+  stayInOriginInstantOrSorcery : Bool := false
   stayInOriginNotDfc : Bool := false
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none

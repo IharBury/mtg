@@ -1368,9 +1368,10 @@ theorem resolveTokenPrinted?_afterlifeSpirit (g : Game) (x : Nat) (copyEnv : Sto
   unfold Game.resolveTokenPrinted?
   dsimp only [TokenSpec.afterlifeSpirit, TokenSpec.creature]
   change (let printed := resolveCustomTokenPrinted g _ afterlifeSpiritCustomSpec
-    if printed.isInstantOrSorcery then none else some printed) = some afterlifeSpiritPrinted
+    if cardFaceIsInstantOrSorcery printed then none else some printed) = some afterlifeSpiritPrinted
   rw [resolveCustomTokenPrinted_afterlifeSpirit]
-  simp [afterlifeSpiritPrinted_characteristics.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  simp [cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery, CardDef.splitFaces,
+    CardType.isInstantOrSorcery, afterlifeSpiritPrinted]
 
 /-! ### 8. CR 702.135a–b / CR 111.1–111.3, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 / CR 704.5d / CR 800.4b — Resolution, Token Creation, Replacements & Zone Reducers -/
 
@@ -1672,7 +1673,11 @@ theorem createToken_afterlife_replacement_pause (g : Game) (p : PlayerId) (n : N
         (.createToken p afterlifeSpiritPrinted false false none true #[] true cause n none none false) := by
   unfold createToken
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  simp only [hne, hnotPaused, hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hproh : g.tokenProhibited p afterlifeSpiritPrinted = false := by
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, afterlifeSpiritPrinted]
+  simp only [hne, hnotPaused, hlive, hproh, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold afterlifeProposedBatch at hrep
   simp only [hrep]
 
@@ -1695,7 +1700,11 @@ theorem createToken_afterlife_replacement_applied (g : Game) (p : PlayerId) (n :
         (recordRecent := true) (cause := cause) := by
   unfold createToken
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  simp only [hne, hnotPaused, hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hproh : g.tokenProhibited p afterlifeSpiritPrinted = false := by
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, afterlifeSpiritPrinted]
+  simp only [hne, hnotPaused, hlive, hproh, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold afterlifeProposedBatch at hrep
   simp only [hrep]
 

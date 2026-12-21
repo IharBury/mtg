@@ -1590,7 +1590,7 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
         s!"{g.playerName ctx.controller} reveals {unmasked.name}"
       let canTurn :=
         (!creatureCardOnly || unmasked.types.contains .creature) &&
-          !unmasked.isInstantOrSorcery &&
+          !cardFaceIsInstantOrSorcery unmasked &&
           !g1.cantBeTurnedFaceUp o
       if canTurn && g1.stillInGame ctx.controller then
         let g2 := g1.beginResolutionChoice ctx.controller

@@ -309,9 +309,9 @@ def sanitizeEnteringAttackItem (g : Game) : EnteringAttackItem → Option Enteri
   | .token c printed tapped opts =>
     if !g.stillInGame c then none
     else some (.token c printed tapped (filterLivingAttackTargets g c opts))
-  | .card cid c effCtrl tapped retArt extra mods logKind opts =>
+  | .card cid c effCtrl tapped retArt extra mods logKind opts nightBack =>
     if !g.stillInGame c || (g.findObject? cid).isNone then none
-    else some (.card cid c effCtrl tapped retArt extra mods logKind (filterLivingAttackTargets g c opts))
+    else some (.card cid c effCtrl tapped retArt extra mods logKind (filterLivingAttackTargets g c opts) nightBack)
 
 /-- Run `f` inside a fresh synchronous task scope above existing `g.tasks`
 frames so any work chained by `f` runs before outer tasks (CR 616.1 / 800.4a). -/

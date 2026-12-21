@@ -1649,9 +1649,10 @@ theorem resolveTokenPrinted?_fabricateServo (g : Game) (x : Nat) (copyEnv : Stor
   unfold Game.resolveTokenPrinted?
   dsimp only [TokenSpec.fabricateServo, TokenSpec.creature]
   change (let printed := resolveCustomTokenPrinted g _ fabricateServoCustomSpec
-    if printed.isInstantOrSorcery then none else some printed) = some fabricateServoPrinted
+    if cardFaceIsInstantOrSorcery printed then none else some printed) = some fabricateServoPrinted
   rw [resolveCustomTokenPrinted_fabricateServo]
-  simp [fabricateServoPrinted_characteristics.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  simp [cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery, CardDef.splitFaces,
+    CardType.isInstantOrSorcery, fabricateServoPrinted]
 
 /-! ### 9. CR 702.123a / CR 101.2 / CR 118.12 / CR 122.6 / CR 400.7 / CR 608.2d / CR 614.17b / CR 702.26b / CR 800.4b — Resolution Cost Payability, Optional Dispatch, Answering & Continuation Resumption -/
 
@@ -2748,7 +2749,11 @@ theorem createToken_fabricate_replacement_pause (g : Game) (p : PlayerId) (n : N
         (.createToken p fabricateServoPrinted false false none true #[] true cause n none none false) := by
   unfold createToken
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  simp only [hne, hnotPaused, hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hproh : g.tokenProhibited p fabricateServoPrinted = false := by
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, fabricateServoPrinted]
+  simp only [hne, hnotPaused, hlive, hproh, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold fabricateProposedBatch at hrep
   simp only [hrep]
 
@@ -2772,7 +2777,11 @@ theorem createToken_fabricate_replacement_applied (g : Game) (p : PlayerId) (n :
         (recordRecent := true) (cause := cause) := by
   unfold createToken
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hpos)
-  simp only [hne, hnotPaused, hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have hproh : g.tokenProhibited p fabricateServoPrinted = false := by
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, fabricateServoPrinted]
+  simp only [hne, hnotPaused, hlive, hproh, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   unfold fabricateProposedBatch at hrep
   simp only [hrep]
 
