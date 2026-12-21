@@ -1888,5 +1888,88 @@ private def testMaxOneAttackerAtYouEnchRvr : CardDef :=
     isErrRvr (gAtkB.apply ⟨0⟩ (.declareAttackers #[mustBId]))
   caseAOk && caseBOk
 
+/-! #### 45. CR 508.1d: Declared attackers retain `mustAttackOrBlockIfAble` requirements during post-declaration validation -/
+
+private def testMustAttackOrBlockEnchRvr : CardDef :=
+  { name := "Hustle Ench RVR"
+    types := #[.enchantment]
+    staticAbilities := #[.ruleModifying none (.combat (.mustAttackOrBlockIfAble (.matching (ObjectFilter.onBattlefield (.hasSubtype (.literal .demon))))))] }
+
+#guard
+  -- (a) Master of Cruelties under `.gameRule (.mustAttackOrBlockIfAble ..)` (1 req) vs. `Must Attacker RVR` (1 req):
+  -- Both `[Master]` alone and `[Must]` alone tie at 1 and are ACCEPTED; `#[]` is REJECTED!
+  let gA0 := readyBfRvr (addPermanent (addPermanent rvrMain
+    masterOfCruelties ⟨0⟩ ⟨0⟩) testMustAttackCreature ⟨0⟩ ⟨0⟩)
+  let mocA := namedPermanent gA0 "Master of Cruelties"
+  let gA1 := gA0.createEffect (.gameRule (.mustAttackOrBlockIfAble mocA.id) .untilEndOfTurn)
+  let gAtkA := skipToPending gA1 .declareAttackers 40
+  let mocAId := (namedPermanent gAtkA "Master of Cruelties").id
+  let mustAId := (namedPermanent gAtkA "Must Attacker RVR").id
+  let caseAOk :=
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[mocAId])).isOk &&
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[mustAId])).isOk &&
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[]))
+  -- (b) Static `.mustAttackOrBlockIfAble` on Master (Demon) vs. `Must Attacker RVR`:
+  -- Both `[Master]` alone and `[Must]` alone are ACCEPTED!
+  let gB1 := addPermanent gA0 testMustAttackOrBlockEnchRvr ⟨0⟩ ⟨0⟩
+  let gAtkB := skipToPending gB1 .declareAttackers 40
+  let mocBId := (namedPermanent gAtkB "Master of Cruelties").id
+  let mustBId := (namedPermanent gAtkB "Must Attacker RVR").id
+  let caseBOk :=
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[mocBId])).isOk &&
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[mustBId])).isOk
+  -- (c) Second combat after Master already attacked earlier this turn: Master's `mustAttackOrBlockIfAble`
+  -- was already fulfilled (0 reqs now), so `[Master]` alone is REJECTED against `Must Attacker RVR` (1 req)!
+  let gCPrev := gAtkA.record
+    (GameEvent.attackersDeclared gAtkA.turnNumber ⟨0⟩ #[(gAtkA.snapshot (namedPermanent gAtkA "Master of Cruelties"), .player ⟨1⟩)])
+  let caseCOk :=
+    isErrRvr (gCPrev.apply ⟨0⟩ (.declareAttackers #[mocAId])) &&
+    (gCPrev.apply ⟨0⟩ (.declareAttackers #[mustAId])).isOk
+  caseAOk && caseBOk && caseCOk
+
+/-! #### 46. CR 508.1d: Duplicate `.mustAttackOtherThan` effects from the same player each count individually -/
+
+#guard
+  let g3Base := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  -- (a) Two separate `.mustAttackOtherThan` effects excluding ⟨1⟩ affect Master of Cruelties
+  -- (2 "attack if able" + 2 "other than ⟨1⟩" = 4 reqs when attacking ⟨2⟩) vs. two non-solo creatures
+  -- each enchanted with two `testMustAttackAuraRvr`s (2 + 2 = 4 reqs):
+  -- Both `[Master -> ⟨2⟩]` and `[Bears -> ⟨2⟩, Giant -> ⟨2⟩]` tie at 4 and are ACCEPTED!
+  let gA0 := readyBfRvr
+    (addPermanent (addPermanent (addPermanent g3Base
+      masterOfCruelties ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩)
+  let bearsA := namedPermanent gA0 "Grizzly Bears"
+  let giantA := namedPermanent gA0 "Hill Giant"
+  let gA1 :=
+    addAttachedAura (addAttachedAura
+      (addAttachedAura (addAttachedAura gA0 testMustAttackAuraRvr bearsA ⟨0⟩ ⟨0⟩) testMustAttackAuraRvr bearsA ⟨0⟩ ⟨0⟩)
+      testMustAttackAuraRvr giantA ⟨0⟩ ⟨0⟩) testMustAttackAuraRvr giantA ⟨0⟩ ⟨0⟩
+  let demonScope : ObjectFilter := ObjectFilter.onBattlefield (.hasSubtype (.literal .demon))
+  let gA2 :=
+    (gA1.createEffect (.gameRule (.mustAttackOtherThan ⟨1⟩ demonScope ⟨1⟩) .untilEndOfTurn)).createEffect
+      (.gameRule (.mustAttackOtherThan ⟨1⟩ demonScope ⟨1⟩) .untilEndOfTurn)
+  let gAtkA := skipToPending gA2 .declareAttackers 40
+  let mocAId := (namedPermanent gAtkA "Master of Cruelties").id
+  let bearsAId := (namedPermanent gAtkA "Grizzly Bears").id
+  let giantAId := (namedPermanent gAtkA "Hill Giant").id
+  let caseAOk :=
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[mocAId] (defender := some ⟨2⟩))).isOk &&
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[bearsAId, giantAId] (defender := some ⟨2⟩))).isOk &&
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[bearsAId] (defender := some ⟨2⟩)))
+  -- (b) `collectDeclaredAttackerOne` also counts duplicate exclusions: 2 excluding ⟨1⟩ vs. 1 excluding ⟨2⟩
+  -- requires attacking ⟨2⟩ (2 > 1) and rejects attacking ⟨1⟩ (1 < 2)!
+  let gB0 := readyBfRvr (addPermanent g3Base grizzlyBears ⟨0⟩ ⟨0⟩)
+  let creatureScope : ObjectFilter := ObjectFilter.onBattlefield (.hasType .creature)
+  let gB1 :=
+    ((gB0.createEffect (.gameRule (.mustAttackOtherThan ⟨1⟩ creatureScope ⟨1⟩) .untilEndOfTurn)).createEffect
+      (.gameRule (.mustAttackOtherThan ⟨1⟩ creatureScope ⟨1⟩) .untilEndOfTurn)).createEffect
+      (.gameRule (.mustAttackOtherThan ⟨2⟩ creatureScope ⟨2⟩) .untilEndOfTurn)
+  let gAtkB := skipToPending gB1 .declareAttackers 40
+  let bearsBId := (namedPermanent gAtkB "Grizzly Bears").id
+  let caseBOk :=
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[bearsBId] (defender := some ⟨2⟩))).isOk &&
+    isErrRvr (gAtkB.apply ⟨0⟩ (.declareAttackers #[bearsBId] (defender := some ⟨1⟩)))
+  caseAOk && caseBOk
+
 end Mtg.Engine.RvrRulingTests.Part2
 

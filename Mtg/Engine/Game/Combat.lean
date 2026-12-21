@@ -107,6 +107,20 @@ def validateDeclaredAttackerInputs (g : Game) (ids : Array ObjectId)
     if !g.canExertAsItAttacks eo then
       throw s!"{g.name eo} cannot be exerted as it attacks (CR 701.43)"
 
+/-- Non-deduplicated active `.gameRule (.mustAttackOtherThan ..)` exclusions on `o` (CR 508.1d):
+each separate resolving effect (e.g. two copies of Maximum Carnage from the same player) creates
+its own "attacks each combat if able" and "attacks a player other than that player if able"
+requirements. -/
+private def allMustAttackOtherThanExclusions (g : Game) (o : GameObject) : Array PlayerId := Id.run do
+  let mut excluded : Array PlayerId := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustAttackOtherThan ctrl scope excl) d =>
+      if g.durationActive d && g.evalStaticPredFull o ctrl o scope.pred then
+        excluded := excluded.push excl
+    | _ => pure ()
+  return excluded
+
 /-- Validate one declared attacker at index `i < ids.size` against legality,
 targets, and restrictions (CR 508.1a–d), returning its `attackersDeclared`
 entry and per-attacker tap/exert/log step. Pure read-only check. -/
@@ -167,7 +181,7 @@ def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
   if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
     throw s!"{g.name o} can't attack {g.playerName dest}"
   let goaders := g.effectiveGoadersOf o
-  let avoidPlayers := goaders ++ g.mustAttackOtherThanExclusionsOf o
+  let avoidPlayers := goaders ++ allMustAttackOtherThanExclusions g o
   if !avoidPlayers.isEmpty then
     let satisfied :=
       if pw?.isNone then (avoidPlayers.filter (· != dest)).size else 0
@@ -262,11 +276,28 @@ private def maxWeightAssignCap (nL : Nat) (bucketCaps : Array Nat)
     | none => break
   return totalWeight
 
+/-- True when `id` was declared as an attacker in an *earlier* combat phase this turn,
+ignoring the current declaration's `attackersDeclared` event (which has already been recorded
+in `g.events` by the time `validatePostDeclarationCombatRules` runs for creatures in `ids`). -/
+private def declaredAsAttackerBeforeThisDecl (g : Game) (ids : Array ObjectId)
+    (id : ObjectId) : Bool :=
+  if !ids.contains id then
+    g.declaredAsAttackerThisTurn id
+  else
+    let (lo, hi) := g.turnEventRange g.turnNumber
+    let count := GameEvent.foldTurnRange g.events g.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.combat (.attackersDeclared _ decls)) =>
+        if decls.any (fun (attacker, _) => attacker.id == some id) then n + 1 else n
+      | _ => n) lo hi
+    count > 1
+
 /-- Count distinct "attacks each combat if able" / "attacks or blocks this turn if able"
-requirements on `o` (CR 508.1d), mirroring `Game.hasAttacksIfAble` while counting each
-separate active effect and static rule instance rather than collapsing them to a Bool. -/
-private def attacksIfAbleReqCount (g : Game) (o : GameObject) : Nat := Id.run do
-  let notYetInCombat := !(g.declaredAsAttackerThisTurn o.id || g.declaredAsBlockerThisTurn o.id)
+requirements on `o` (CR 508.1d) as of pre-declaration state, mirroring `Game.hasAttacksIfAble`
+while counting each separate active effect and static rule instance rather than collapsing
+them to a Bool. -/
+private def attacksIfAbleReqCount (g : Game) (ids : Array ObjectId) (o : GameObject) : Nat := Id.run do
+  let notYetInCombat := !(declaredAsAttackerBeforeThisDecl g ids o.id || g.declaredAsBlockerThisTurn o.id)
   let mut count : Nat := 0
   for (_, s) in g.activeEffects do
     match s with
@@ -317,12 +348,12 @@ private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array Obje
   else
     let baseMustFor (c : GameObject) : Nat :=
       if g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then
-        attacksIfAbleReqCount g c +
+        attacksIfAbleReqCount g ids c +
           (g.effectiveGoadersOf c).size +
-          (g.mustAttackOtherThanExclusionsOf c).size
+          (allMustAttackOtherThanExclusions g c).size
       else 0
     let playerReqScore (c : GameObject) (q : PlayerId) : Nat :=
-      let avoid := g.effectiveGoadersOf c ++ g.mustAttackOtherThanExclusionsOf c
+      let avoid := g.effectiveGoadersOf c ++ allMustAttackOtherThanExclusions g c
       baseMustFor c +
         (avoid.filter (· != q)).size +
         ((g.requiredAttackPlayers c).filter (·.contains q)).size
