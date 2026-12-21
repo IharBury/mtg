@@ -1389,11 +1389,18 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
       let bounceCause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
       -- Clear the outer `.chooseReplacement` pending state before invoking `g.move` so
       -- `g.sbaPaused` does not defer the bounce behind the entering permanent (Ruling 11742),
-      -- while still allowing CR 616.1 interactive replacement choices on the bounce itself.
+      -- and run inside `withFreshTaskScope` so any nested replacement work chained by the bounce
+      -- sits ABOVE the outer entering permanent's `.move` frame on `g.tasks` and resolves first.
       let gCleared := g.change (.pending .none)
-      let (g', _) := gCleared.move bounceObj.id (.hand bounceObj.owner) none (verb := some .returnToHand)
-        (actor := some chooser) (cause := some bounceCause)
-      pure (g'.logMsg s!"{g'.playerName chooser} returns {g.name bounceObj} to its owner's hand")
+      let (g', _) := gCleared.withFreshTaskScope fun gCleared =>
+        gCleared.move bounceObj.id (.hand bounceObj.owner) none (verb := some .returnToHand)
+          (actor := some chooser) (cause := some bounceCause)
+      let g' :=
+        if g'.pending != .none then g'
+        else if (g'.followMovedToZone? bounceObj.id (· == .hand bounceObj.owner)).isSome then
+          g'.logMsg s!"{g'.playerName chooser} returns {g.name bounceObj} to its owner's hand"
+        else g'
+      pure g'
     | none =>
       throw s!"{g.playerName chooser} cannot return that permanent to its owner's hand"
   | _ => pure g

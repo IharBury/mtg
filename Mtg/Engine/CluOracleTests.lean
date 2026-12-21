@@ -975,7 +975,53 @@ private def testExileDrawReturnSlot0Clu : CardDef :=
     hasPermanentClu gDecl ⟨0⟩ "Soul Watcher CLU Test" &&
     sphDecl.status.counterCount .plusOnePlusOne == 0 &&
     (gDecl.player ⟨0⟩).life == life0 + 2
-  landRejected && bounceOk && declineOk
+  -- PR Review Round 4 (Decisions.lean `openedNestedPending` + Ruling 11742):
+  -- When the permanent chosen to bounce has two non-commuting leave-the-battlefield replacement
+  -- effects, choosing it opens a nested `Pending.chooseReplacement` that must stay pending while
+  -- Rescuer Sphinx remains un-entered; once the nested choice resolves, the permanent's move runs
+  -- BEFORE Rescuer Sphinx enters so Soul Watcher's ETB trigger still does NOT fire!
+  let gN0 := withBlueMana (addToHand (addPermanent (addPermanent (cluMain.addMana ⟨0⟩ .colorless 2)
+    testEtbLifeWatcherClu ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) rescuerSphinx ⟨0⟩) ⟨0⟩ 2
+  let nWatcher := namedPermanent gN0 "Soul Watcher CLU Test"
+  let nBear := namedPermanent gN0 "Grizzly Bears"
+  let rLeaveA : ReplacementId :=
+    { kind := .exileIfLeavesBattlefield, object := some nWatcher.id, grantor := some nWatcher.id }
+  let rLeaveB : ReplacementId :=
+    { kind := .exileIfLeavesBattlefield, object := some nWatcher.id, grantor := some nBear.id }
+  let gN0 := gN0.createEffect (.replacement {
+    id := rLeaveA
+    source := some nWatcher.id
+    controller := some ⟨0⟩
+    affectedPlayer := ⟨0⟩
+    kind := .exileIfLeavesBattlefield nWatcher.id
+  } .indefinite)
+  let gN0 := gN0.createEffect (.replacement {
+    id := rLeaveB
+    source := some nWatcher.id
+    controller := some ⟨0⟩
+    affectedPlayer := ⟨0⟩
+    kind := .exileIfLeavesBattlefield nWatcher.id
+  } .indefinite)
+  let nSphinx := handCardNamed gN0 ⟨0⟩ "Rescuer Sphinx"
+  let nLife0 := (gN0.player ⟨0⟩).life
+  let gNOuter := passBoth (mustApply (mustApply gN0 ⟨0⟩ (.cast nSphinx.id)) ⟨0⟩ .pay)
+  let gNNested := mustApply gNOuter ⟨0⟩ (.choosePermanents #[nWatcher.id])
+  let nestedPausedOk :=
+    (match gNNested.pending with
+     | .chooseReplacement ⟨0⟩ cs => cs.contains rLeaveA && cs.contains rLeaveB
+     | _ => false) &&
+    !hasPermanentClu gNNested ⟨0⟩ "Rescuer Sphinx" &&
+    hasPermanentClu gNNested ⟨0⟩ "Soul Watcher CLU Test" &&
+    (gNNested.player ⟨0⟩).life == nLife0
+  let gNDone := Idle.settle (mustApply gNNested ⟨0⟩ (.chooseReplacement rLeaveA)) 40
+  let nSphObj := namedPermanent gNDone "Rescuer Sphinx"
+  let nestedResolvedOk :=
+    hasPermanentClu gNDone ⟨0⟩ "Rescuer Sphinx" &&
+    nSphObj.status.counterCount .plusOnePlusOne == 1 &&
+    !hasPermanentClu gNDone ⟨0⟩ "Soul Watcher CLU Test" &&
+    (exileObjsClu gNDone).any (·.printed.name == "Soul Watcher CLU Test") &&
+    (gNDone.player ⟨0⟩).life == nLife0 -- Soul Watcher left BEFORE Sphinx entered!
+  landRejected && bounceOk && declineOk && nestedPausedOk && nestedResolvedOk
 
 /-! ### 7. Master Biomancer (Ruling 11825) -/
 
