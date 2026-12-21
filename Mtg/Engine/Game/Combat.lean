@@ -316,6 +316,10 @@ def applyDeclaredEnlistPairs (g : Game) (p : PlayerId)
       if atkObj.isOnBattlefield && enlObj.isOnBattlefield && !enlObj.status.tapped then
         let g := g.record (GameEvent.tapped g.turnNumber (g.snapshot enlObj)
           (cause := .gameRule .enlist))
+        -- `enlistedThisCombat` only toggles a combat flag without changing counters,
+        -- zone, or card characteristics, and `atkObj` is already an attacking creature
+        -- on the battlefield whose CR 702.176a impending state is in sync, so the
+        -- `syncImpendingNotACreatureWith` tail of `changeObject` is a no-op here.
         let g := g.change (.object atkId (.enlistedThisCombat true))
         let g := g.logMsg s!"{g.name atkObj} enlists {g.name enlObj} (CR 702.154a)"
         let enlistEff : Effect := {
