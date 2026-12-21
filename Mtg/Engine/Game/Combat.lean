@@ -262,10 +262,53 @@ private def maxWeightAssignCap (nL : Nat) (bucketCaps : Array Nat)
     | none => break
   return totalWeight
 
-/-- CR 508.1d / 701.15b: Exact cost-free attack-requirement maximization comparing legal solo
-(`canOnlyAttackAlone`) vs. non-solo declarations, counting each goader / "other than" exclusion
-separately and respecting per-player, per-planeswalker, and global attacker caps. Returns
-`(bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)`. -/
+/-- Count distinct "attacks each combat if able" / "attacks or blocks this turn if able"
+requirements on `o` (CR 508.1d), mirroring `Game.hasAttacksIfAble` while counting each
+separate active effect and static rule instance rather than collapsing them to a Bool. -/
+private def attacksIfAbleReqCount (g : Game) (o : GameObject) : Nat := Id.run do
+  let notYetInCombat := !(g.declaredAsAttackerThisTurn o.id || g.declaredAsBlockerThisTurn o.id)
+  let mut count : Nat := 0
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustAttackOrBlockIfAble oid) d =>
+      if oid == o.id && g.durationActive d && notYetInCombat then
+        count := count + 1
+    | _ => pure ()
+  let checkRule (src : GameObject) (srcCtrl : PlayerId)
+      (cond? : Option Condition) (outerScope? : Option ObjectFilter)
+      (r : RuleModification) : Bool :=
+    cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+      match r with
+      | .combat (.attacksEachCombatIfAble rs none unlessCond? _) =>
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+          !(unlessCond?.any (EvalExpr.evalCondition g env))
+      | .combat (.mustAttackOrBlockIfAble rs) =>
+        notYetInCombat && g.ruleScopeMatches src srcCtrl o outerScope? rs
+      | _ => false
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        for r in rule.flatten do
+          if checkRule src srcCtrl cond? none r then
+            count := count + 1
+      | .continuous cond? sc mod =>
+        for m in mod.flatten do
+          match m with
+          | .applyRule r =>
+            for rl in r.flatten do
+              if checkRule src srcCtrl cond? (some sc) rl then
+                count := count + 1
+          | _ => pure ()
+      | _ => pure ()
+  return count
+
+/-- CR 508.1d / 701.15b–c: Exact cost-free attack-requirement maximization comparing legal solo
+(`canOnlyAttackAlone`) vs. non-solo declarations, counting each "attacks if able", goad, and
+"other than" exclusion requirement individually and respecting per-player, per-planeswalker,
+and global attacker caps. Returns `(bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)`. -/
 private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array ObjectId) :
     Nat × Nat × Nat × Bool :=
   let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
@@ -273,9 +316,10 @@ private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array Obje
   if soloElig.isEmpty then (0, 0, 0, false)
   else
     let baseMustFor (c : GameObject) : Nat :=
-      if (g.hasAttacksIfAble c || !(g.effectiveGoadersOf c).isEmpty ||
-          !(g.mustAttackOtherThanExclusionsOf c).isEmpty) &&
-          g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then 1
+      if g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then
+        attacksIfAbleReqCount g c +
+          (g.effectiveGoadersOf c).size +
+          (g.mustAttackOtherThanExclusionsOf c).size
       else 0
     let playerReqScore (c : GameObject) (q : PlayerId) : Nat :=
       let avoid := g.effectiveGoadersOf c ++ g.mustAttackOtherThanExclusionsOf c
