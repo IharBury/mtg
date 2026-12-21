@@ -604,6 +604,10 @@ inductive ReplacementEffectKind where
   | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
   | mayEnterTappedGetCounters                    -- 614.1c (Mariposa Military Base accept)
   | declineMayEnterTappedGetCounters             -- 614.1c (Mariposa Military Base decline)
+  | entersWithAddedSubtypes                      -- 614.1c (Master Biomancer)
+  | asEntersBounceForCounters (bounceId : ObjectId) -- 614.1c (Rescuer Sphinx accept)
+  | declineAsEntersBounceForCounters             -- 614.1c (Rescuer Sphinx decline)
+  | replaceDrawInstr                             -- 121.6 / 614.1a (Underrealm Lich, Hullbreacher, Magus of the Chains)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/

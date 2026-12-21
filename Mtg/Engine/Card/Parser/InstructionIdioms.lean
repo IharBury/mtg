@@ -189,12 +189,148 @@ multi-sentence mana production, and Emergent Ultimatum. -/
           s2Low == "you gain life equal to the number of cards moved this way" then
         return some (mkSuffer ctx steps (idx + 3))
 
+  -- 2a0a0c0. `Kraul Harpooner`: `"Choose up to one target creature you don't control with flying. This creature gets +X/+0 until end of turn, where X is <val>, then you may have this creature fight that creature."`
+  if let some tgtStr := sl.dropPrefixLow? "choose " then
+    let tgtLow := lower tgtStr
+    if tgtLow.startsWith "up to one target " then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        if let some (ptClause, fightClause) := splitFirstUnquotedCI? s1 ", then you may have this creature fight that creature" then
+          if fightClause.trimAscii.isEmpty then
+            if let some slot := parseTargetSlot tgtStr then
+              if let some (ptI, _, ctxPt) := parseSingleClause qp ctx ptClause then
+                let (slotIdx, ctx1) := ctxPt.pushTargetSlot slot
+                return some {
+                  ctx := { ctx1 with lastSubject? := some (.target slotIdx) }
+                  steps := steps.push (none, ptI) |>.push (none, .optional .you none (.damage (.fight .this (.target slotIdx) false)) .noop)
+                  idx := idx + 2
+                }
+
   -- 2a0a0c. Single-slot target introducer (`Swallowed by Leviathan`: `"Choose target spell."`)
   if let some tgtStr := sl.dropPrefixLow? "choose " then
-    if (lower tgtStr).startsWith "target " && !(lower tgtStr).contains " and " && idx + 1 < sents.size then
+    let tgtLow := lower tgtStr
+    if tgtLow.startsWith "target " && !tgtLow.contains " and " && idx + 1 < sents.size then
       if let some slot := parseTargetSlot tgtStr then
         let (slotIdx, ctx1) := ctx.pushTargetSlot slot
         return some { st with ctx := { ctx1 with lastSubject? := some (.target slotIdx) }, idx := idx + 1 }
+
+  -- 2a0a0c0a. `Portal Manipulator`: `"Choose target player and any number of target attacking creatures their opponents control. Those creatures are now attacking that player."`
+  if sLow.startsWith "choose target player and any number of target attacking creatures " then
+    if h1 : idx + 1 < sents.size then
+      if lower (cleanClause sents[idx + 1]) == "those creatures are now attacking that player" then
+        let (slotP, ctx1) := ctx.pushTargetSlot { domain := .player .any }
+        let (slotA, ctx2) := ctx1.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .combatRole .attacking,
+            .controlledBy { relation := .anyPlayer, pred := .isOpponentOf (.target slotP) }])
+          count := .anyNumber
+        }
+        return some {
+          ctx := { ctx2 with lastPlayer? := some (.target slotP), lastSubject? := some (.target slotA) }
+          steps := steps.push (none, .permanent (.setAttackTarget (.target slotA) (.target slotP)))
+          idx := idx + 2
+        }
+
+  -- 2a0a0c0b. `Amzu, Swarm's Hunger`: `"you may create <tok>, then put a number of <kind> counters on it equal to <val>"`
+  if let some createTail := sl.dropPrefixLow? "you may create " then
+    if let some (tokPart0, putTail) := splitFirstUnquotedCI? createTail ", then put a number of " then
+      if let some (ctrHead, valStr) := splitFirstUnquotedCI? putTail " on it equal to " then
+        let kindCore := ((dropSuffixCI? ctrHead " counters").orElse fun _ => dropSuffixCI? ctrHead " counter") |>.getD ctrHead
+        let kWords := (splitWordsRaw kindCore).toList.map lower
+        let tokPart := ((dropPrefixCI? tokPart0 "an ").orElse fun _ => dropPrefixCI? tokPart0 "a ") |>.getD tokPart0
+        match parseTokenDesc? qp ctx tokPart parseObjWithCtx, CounterKind.ofPrefix kWords, parseValueWithCtx ctx valStr with
+        | some (spec, mods, ctx1), some (kind, consumed), some val =>
+          if consumed == kWords.length then
+            let (vTok, ctx2) := ctx1.allocVar
+            let body : Instruction :=
+              .optional .you none
+                (.bind vTok (.create (.tokens .you (.const 1) spec mods))
+                  (.permanent (.modifyCounters (.put kind val) (.stepObjects vTok)))) .noop
+            return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 1 }
+        | _, _, _ => pure ()
+
+  -- 2a0a0c0c. `Firespout`: `"<self> deals <N1> damage to <objs1> if <cond1> and <N2> damage to <objs2> if <cond2>"`
+  if let some (srcStr, dealsTail) := sl.splitFirstLow? " deals " then
+    let srcNorm := replaceCardNameOutsideQuotes srcStr cardName "this spell"
+    if isSelfObjectPhrase srcNorm then
+      if let some (br1, br2) := splitFirstUnquotedCI? dealsTail " and " then
+        let parseDmgIfBranch (cIn : DiscourseCtx) (b : String) : Option ((Condition × RecipientExpr × ValueExpr) × DiscourseCtx) := do
+          let (amtStr, rest1) ← splitFirstUnquotedCI? b " damage to "
+          let (objsStr, condStr) ← splitFirstUnquotedCI? rest1 " if "
+          let amt ← parseCountVal? amtStr
+          let (objs, cOut) ←
+            match dropPrefixCI? objsStr "each " with
+            | some eachCore => (parseNounPhrase eachCore).map fun np => (.inZones np.filter.zones np.filter.pred, cIn)
+            | none => parseObjWithCtx cIn objsStr
+          let cond ← parseInstrCondition? condStr cardName (some cOut)
+          return ((cond, .objects objs, amt), cOut)
+        match parseDmgIfBranch ctx br1 with
+        | some (b1, ctx1) =>
+          match parseDmgIfBranch ctx1 br2 with
+          | some (b2, ctx2) =>
+            return some {
+              ctx := ctx2
+              steps := steps.push (none, .damage (.dealConditional .this #[b1, b2]))
+              idx := idx + 1
+            }
+          | none => pure ()
+        | none => pure ()
+
+  -- 2a0a0c0d. `Discovery // Dispersal` (`Dispersal`):
+  -- `"Each opponent returns <np> they control with the greatest mana value among permanents they control to its owner's hand[, then discards a card]"`
+  if let some retRest := sl.dropPrefixLow? "each opponent returns " then
+    let (retCore, alsoDiscard) : String × Bool :=
+      match dropSuffixCI? retRest ", then discards a card" with
+      | some pre => (pre, true)
+      | none => (retRest, false)
+    if let some npStr := dropSuffixCI? retCore " they control with the greatest mana value among permanents they control to its owner's hand" then
+      if let some np := parseNounPhrase npStr then
+        let (vP, ctx1) := ctx.allocLoopVar
+        let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers vP) }
+        let fullPred := ObjectPred.andAll #[np.filter.pred, ctrlPred]
+        let retI : Instruction :=
+          .forEach (.eachPlayer .opponent) vP
+            (.moveZone (.inZones .battlefield fullPred) (.hand .owner) .returnToHand
+              { choice? := some { chooser := .player (.stepPlayers vP), count := .exact (.const 1), extremeMetric? := some (true, .stat .manaValue) } })
+        if alsoDiscard then
+          let (vD, ctx2) := ctx1.allocVar
+          let discI : Instruction :=
+            .forEach (.eachPlayer .opponent) vD
+              (.moveZone (.inZones (.handOf (.stepPlayers vD)) .anyObject) .graveyard .discard
+                { choice? := some { chooser := .player (.stepPlayers vD), count := .exact (.const 1) } })
+          return some { ctx := ctx2, steps := steps.push (none, retI) |>.push (none, discI), idx := idx + 1 }
+        else
+          return some { ctx := ctx1, steps := steps.push (none, retI), idx := idx + 1 }
+
+  -- 2a0a0c0e. `Duskmantle Seer`:
+  -- `"Each player reveals the top card of their library, loses life equal to that card's mana value, then puts it into their hand"`
+  if sLow == "each player reveals the top card of their library, loses life equal to that card's mana value, then puts it into their hand" then
+    let (vP, ctx1) := ctx.allocLoopVar
+    let (vTop, ctx2) := ctx1.allocVar
+    let body : Instruction :=
+      .forEach (.eachPlayer .any) vP
+        (.bind vTop (.player (.reveal (.stepPlayers vP) (.topOfLibrary (.stepPlayers vP) (.const 1))))
+          (.seq #[
+            .life (.lose (.stepPlayers vP) (.objectStat .manaValue (.stepObjects vTop))),
+            .moveZone (.stepObjects vTop) (.hand .owner) .put {}
+          ]))
+    return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 2a0a0c0f. `Rakdos, the Showstopper`:
+  -- `"Flip a coin for each <np>. Destroy each creature whose coin comes up tails/heads."`
+  if let some flipRest := sl.dropPrefixLow? "flip a coin for each " then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      let keepHeads? : Option Bool :=
+        if s1Low == "destroy each creature whose coin comes up tails" then some false
+        else if s1Low == "destroy each creature whose coin comes up heads" then some true
+        else none
+      if let some keepHeads := keepHeads? then
+        if let some np := parseNounPhrase flipRest then
+          let (vCoin, ctx1) := ctx.allocVar
+          let body : Instruction :=
+            .bind vCoin (.player (.flipCoinForEach (.inZones .battlefield np.filter.pred) keepHeads))
+              (.moveZone (.stepObjects vCoin) .graveyard .destroy {})
+          return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 2a0a0c1. `Fall of the First Civilization` Ch III:
   -- `"Each player chooses <N> <noun> they control. Destroy all other <noun>."`
@@ -262,7 +398,8 @@ multi-sentence mana production, and Emergent Ultimatum. -/
       let s2Low := lower (cleanClause (sents[idx + 2]'(by omega)))
       let s3Low := lower (cleanClause sents[idx + 3])
       if (s1Low == "you may play those cards this turn, and mana of any type can be spent to cast them" ||
-          s1Low == "you may play those cards until end of turn, and mana of any type can be spent to cast them") &&
+          s1Low == "you may play those cards until end of turn, and mana of any type can be spent to cast them" ||
+          s1Low == "you may look at and play those cards until end of turn, and mana of any type can be spent to cast them") &&
           s2Low == "until end of turn, whenever you play a land or cast a spell this way, its owner draws a card" &&
           (s3Low == "at the beginning of the next end step, return the exiled cards to their owner's hand" ||
            s3Low == "at the beginning of the next end step, return those cards to its owner's hand" ||
@@ -2861,6 +2998,31 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
       if s1.startsWith "for wild votes, " && s4.startsWith "for free votes, " then
         let (instr, ctx1) := mkSelvala ctx
         return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 5 }
+
+  -- 6b2. `Emissary Green`: batched Council's dilemma (`profit` / `security`)
+  if sLow == "starting with you, each player votes for profit or security" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      let isOrig :=
+        s1 == "you create a number of treasure tokens equal to twice the number of profit votes" &&
+        s2 == "put a number of +1/+1 counters on each creature you control equal to the number of security votes"
+      let isCanon :=
+        s1 == "for profit votes, create a number of treasure tokens equal to twice the chosen number" &&
+        s2 == "for security votes, put the chosen number +1/+1 counters on each creature you control"
+      if isOrig || isCanon then
+        let (vVote, c1) := ctx.allocLoopVar
+        let voteCount : ValueExpr := .stepMetric .chosenNumber vVote
+        let onProfit : Instruction :=
+          .create (.tokens .you (.binary .mul (.const 2) voteCount) (.predefined .treasure) {})
+        let onSecurity : Instruction :=
+          .permanent (.modifyCounters (.put .plusOnePlusOne voteCount)
+            (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))
+        return some {
+          ctx := c1
+          steps := steps.push (none, .councilsDilemma "profit" "security" vVote onProfit onSecurity true)
+          idx := idx + 3
+        }
 
   -- 6c. `Tempt with Vengeance`: Tempting offer tokens (`Create <tok>. Each opponent may create <tok>. For each opponent who does, create <tok>.`)
   if let some tokRest := sl.dropPrefixLow? "create " then

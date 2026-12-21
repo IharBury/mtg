@@ -236,19 +236,22 @@ def preBatchAuraBoard (g : Game) (preBf? : Option (Array GameObject) := none)
         g.openBatch.effects ++ extra
   match preBf? with
   | some preBf =>
-    let nonBf := g.objects.filter (fun o => o.zone != .battlefield && !preBf.any (·.id == o.id))
-    { g.withObjects (preBf ++ nonBf) with activeEffects := isolatedEffects }
+    let livePreBf := preBf.filter fun o => (g.findObject? o.id).any GameObject.isOnBattlefield
+    let nonBf := g.objects.filter (fun o => o.zone != .battlefield && !livePreBf.any (·.id == o.id))
+    { g.withObjects (livePreBf ++ nonBf) with activeEffects := isolatedEffects }
   | none =>
     if g.currentBatch.isSome then
+      let liveOpenObjs := g.openBatch.objects.filter fun o =>
+        !o.isOnBattlefield || (g.findObject? o.id).any GameObject.isOnBattlefield
       let objs :=
         match enteringId? with
         | some eid =>
-          if g.openBatch.objects.any (·.id == eid) then g.openBatch.objects
+          if liveOpenObjs.any (·.id == eid) then liveOpenObjs
           else
             match g.findObject? eid with
-            | some eo => g.openBatch.objects.push eo
-            | none => g.openBatch.objects
-        | none => g.openBatch.objects
+            | some eo => liveOpenObjs.push eo
+            | none => liveOpenObjs
+        | none => liveOpenObjs
       { g.withObjects objs with
         players := g.openBatch.players
         activeEffects := isolatedEffects

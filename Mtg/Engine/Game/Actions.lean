@@ -138,7 +138,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
           | .entersTappedDeclineRevealHand | .declineEntersAsCopy
           | .declineMayEnterTappedGetCounters
-          | .declineReplaceTokens | .devourDone _ | .unleashDecline _ | .amplifyDone _ => true
+          | .declineReplaceTokens | .devourDone _ | .unleashDecline _ | .amplifyDone _
+          | .declineAsEntersBounceForCounters => true
           | .entersRemovingAllCounters ids => ids.isEmpty
           | .entersExilingCardsForCounters ids => ids.isEmpty
           | _ => false) with
@@ -192,6 +193,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
             | .amplifyReveal _ cid => cid == tid
             | .entersRemovingAllCounters #[sid] => sid == tid
             | .entersExilingCardsForCounters #[sid] => sid == tid
+            | .asEntersBounceForCounters bid => bid == tid
             | _ => false) with
         | some id => g.chooseReplacement p id
         | none => throw "Not time to choose permanents"

@@ -64,6 +64,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               match opp? with
               | some opp =>
                 if g.step.phase != .combat || !g.isOnActiveTeam p || !g.isLivingOpponentOf p opp then #[]
+                else if mods.attackingPlayerOnly then #[.player opp]
                 else
                   let permTargets : Array AttackTarget :=
                     g.battlefield.filterMap fun o =>
@@ -1795,6 +1796,21 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
         (g.beginResolutionChoice ctx.controller
           (.chooseOption (.attackTarget (live.map (·.id)) optional (some cause)))
           s!"{g.playerName ctx.controller} may reselect what {g.name first} is attacking", #[])
+  | .setAttackTarget attackersExpr targetPlayerExpr =>
+    let tgtP? := (EvalExpr.evalPlayer g env targetPlayerExpr).find? g.stillInGame
+    match tgtP? with
+    | none => (g, #[])
+    | some tgtP =>
+      let live := (resolveLiveObjects g env attackersExpr).filter fun o =>
+        if !o.isOnBattlefield || !o.status.attacking then false
+        else
+          let attCtrl := (g.controllerOf o).getD o.owner
+          attCtrl != tgtP && !g.areTeammates attCtrl tgtP
+      let g1 := live.foldl (fun g o =>
+        let snap := { g.snapshot o with attacking := true, attackingTarget := some (.player tgtP) }
+        (g.record (GameEvent.becameAttacking g.turnNumber snap (.player tgtP) (cause := cause))).logMsg
+          s!"{g.name o} is now attacking {g.playerName tgtP}") g
+      (g1, #[])
   | .indicate objs =>
     let live := resolveLiveObjects g env objs
     let names := String.intercalate ", " (live.toList.map g.name)
@@ -1935,6 +1951,20 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
           g.chainWork (.finishTrain o.id ctx.controller evIdxBefore cause)
         else
           g.finishTrain o.id ctx.controller evIdxBefore cause
+      (g, #[])
+  | .mentor objExpr =>
+    let live := (resolveLiveObjects g env objExpr).filter (·.isOnBattlefield)
+    match live[0]? with
+    | none => (g, #[])
+    | some o =>
+      let mentorSnap? : Option EventObject :=
+        (ctx.sourceId.bind g.findObject?).map g.snapshot |>.orElse fun _ => ctx.sourceSnapshot
+      let g := g.withBatch (some cause) fun g =>
+        let g := g.addPlusOnePlusOneTo o 1 (byPlayer := some ctx.controller) (cause := some cause)
+        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+          g.chainWork (.finishMentor ctx.sourceId mentorSnap? o.id ctx.controller cause)
+        else
+          g.finishMentor ctx.sourceId mentorSnap? o.id ctx.controller cause
       (g, #[])
   | .earthbend landExpr countersExpr =>
     -- CR 701.66a–b: Target land you control becomes a 0/0 land creature with haste

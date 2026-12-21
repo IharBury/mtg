@@ -628,6 +628,24 @@ def scopedSbaFixpointCount (g : Game) : Nat :=
   let base := min (g.taskInsertBase.getD g.tasks.size) g.tasks.size
   countSbaFixpointsLoop g.tasks base 0
 
+private def isDeferredDrawTask : TaskFrame → Bool
+  | .work (.runDrawReplacement ..) | .work (.draw ..)
+  | .work (.drawOne ..) | .work (.drawSubDraws ..) => true
+  | _ => false
+
+private def countDrawReplTasksLoop (tasks : Array TaskFrame) (i acc : Nat) : Nat :=
+  if hi : i < tasks.size then
+    let acc' := if isDeferredDrawTask tasks[i] then acc + 1 else acc
+    countDrawReplTasksLoop tasks (i + 1) acc'
+  else acc
+termination_by tasks.size - i
+
+/-- Count deferred draw / draw-replacement frames queued at or above the active
+task-chaining base (`g.taskInsertBase.getD g.tasks.size`). -/
+def scopedDrawReplTaskCount (g : Game) : Nat :=
+  let base := min (g.taskInsertBase.getD g.tasks.size) g.tasks.size
+  countDrawReplTasksLoop g.tasks base 0
+
 /-- Current active protected-prefix depth on `g.tasks` (`0` when no enclosing
 trampoline or protected scope is active). -/
 @[inline] def activeStopDepth (g : Game) : Nat :=

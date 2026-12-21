@@ -303,6 +303,12 @@ private structure GrantPlayPeelState where
       (fun _ => (LowerSlice.of s).dropPrefixLow? "during any turn you attacked with this permanent, ") then
     let cond := Condition.turnHistory (.eventOccurredThisTurn .you (.attackedWith (.sameAs .this) 1 false))
     st := { st with spec := { st.spec with duration := .indefinite, condition? := some cond }, hasDur := true }; s := r
+  -- Peel Boros Strike-Captain `"During any turn you attacked with N or more creatures, "`
+  if let some r0 := (LowerSlice.of s).dropPrefixLow? "during any turn you attacked with " then
+    if let some (nStr, rest) := splitFirstUnquotedCI? r0 " or more creatures, " then
+      if let some n := parseNatWord? nStr then
+        let cond := Condition.cmp .ge (.countTurnEvents .attacked .you (.hasType .creature)) (.const (Int.ofNat n))
+        st := { st with spec := { st.spec with duration := .indefinite, condition? := some cond }, hasDur := true }; s := rest
 
   -- Peel leading duration (`"Until the end of your next turn, you may play ..."`, `"For as long as they remain exiled, ..."`)
   let slLead := LowerSlice.of s

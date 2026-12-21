@@ -759,6 +759,21 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           (.player (.drawCards (.triggerPlayer .actor) (.const 1)))
           (.moveZone (.topOfLibrary (.triggerPlayer .actor) (.const 1)) .graveyard .mill {}))
     return some #[.replacement none (.replaceDraw .any true chainsBody)]
+  -- `Underrealm Lich`: `"If you would draw a card, instead look at the top N cards of your library, then put one into your hand and the rest into your graveyard"`
+  if let some topRest := sl.dropPrefixLow? "if you would draw a card, instead look at the top " then
+    if let some (nStr, afterCards) := (splitFirstCI? topRest " cards of your library, then put ").orElse
+        (fun _ => splitFirstCI? topRest " cards of your library. put ") then
+      let acLow := lower (cleanClause afterCards)
+      if acLow == "one into your hand and the rest into your graveyard" ||
+          acLow == "one of them into your hand and the rest into your graveyard" ||
+          acLow == "a card(s) from among them into your hand. put the rest into your graveyard" then
+        if let some n := parseNatWord? nStr then
+          let lichBody : Instruction := .player (.inspectLibrary {
+            source := .topCards .you (.const (Int.ofNat n)) false
+            action := .takeMatching .anyObject (.exact (.const 1)) (.hand .controller) {}
+            rest := .graveyard
+          })
+          return some #[.replacement none (.replaceDraw .you false lichBody)]
   if sl.startsWithLow "if a land is tapped for mana, it produces " &&
       selfLow.endsWith " instead of any other type and amount" then
     if let some rest := sl.dropPrefixLow? "if a land is tapped for mana, it produces " then
@@ -1418,13 +1433,68 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       selfLow == "creatures you control that was cast from exile enter with an additional +1/+1 counter on them" then
     let sc : ObjectFilter := { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .castFrom .exile] }
     return some #[.replacement none (.entersWithCounters (.matching sc) .plusOnePlusOne (.const 1) true)]
+  -- `Rescuer Sphinx`: `"As this creature enters, you may return a <flt> to its owner's hand. If you do, this creature enters with <cnt> on it"`
+  if let some afterAs := sl.dropPrefixLow? "as " then
+    if let some (head, afterEnt) := splitFirstCI? afterAs " enters, you may return " then
+      if isSelfObjectPhrase head then
+        if let some (fltStr, afterHand) := splitFirstCI? afterEnt " to its owner's hand. if you do, " then
+          if let some (head2, afterWith) := splitFirstCI? afterHand " enters with " then
+            if isSelfObjectPhrase head2 || lower head2 == "it" then
+              let ctrStr := (dropSuffixCI? afterWith " on it").getD afterWith
+              match parseNounPhrase fltStr, parseFlexCounterCount? ctrStr with
+              | some np, some (cntVal, some kind) =>
+                return some #[.replacement none (.asEntersMayBounceForCounters np.filter kind cntVal)]
+              | _, _ => pure ()
+  -- `Master Biomancer` (Gatherer combined & canonical split forms):
+  -- `"Each other creature you control enters with a number of additional +1/+1 counters on it equal to this creature's power and as a Mutant in addition to its other types"`
+  -- `"Each other creature you control enters as a Mutant in addition to its other types"`
+  if let some (scopeStr, asTail) := (sl.splitFirstLow? " enters as " false).orElse
+      (fun _ => sl.splitFirstLow? " enter as " false) then
+    if !isSelfObjectPhrase scopeStr then
+      if let some subRaw0 := (dropSuffixCI? asTail " in addition to its other types").orElse
+          (fun _ => dropSuffixCI? asTail " in addition to their other types") then
+        let subRaw := ((dropPrefixCI? subRaw0 "an ").orElse fun _ => dropPrefixCI? subRaw0 "a ") |>.getD subRaw0
+        let subWords := splitWordsRaw subRaw |>.filter (fun w => lower w != "and")
+        let subs := subWords.filterMap CardSubtype.ofOracle?
+        if !subs.isEmpty && subs.size == subWords.size then
+          if let some np := parseNounPhrase scopeStr then
+            return some #[.replacement none (.entersWithAddedSubtypes np.filter subs)]
   if let some (scopeStr, afterWith) := (sl.splitFirstLow? " enter with " false).orElse
       (fun _ => sl.splitFirstLow? " enters with " false) then
     if !isSelfObjectPhrase scopeStr then
-      let (ctrBase0, perEach?) :=
-        match splitFirstCI? afterWith " for each " with
-        | some (a, b) => (a, some b)
+      let (afterWithMain, addedSubs?) : String × Option (Array CardSubtype) :=
+        match splitFirstCI? afterWith " and as " with
+        | some (lhs, rhs) =>
+          match (dropSuffixCI? rhs " in addition to its other types").orElse
+              (fun _ => dropSuffixCI? rhs " in addition to their other types") with
+          | some subRaw0 =>
+            let subRaw := ((dropPrefixCI? subRaw0 "an ").orElse fun _ => dropPrefixCI? subRaw0 "a ") |>.getD subRaw0
+            let subWords := splitWordsRaw subRaw |>.filter (fun w => lower w != "and")
+            let subs := subWords.filterMap CardSubtype.ofOracle?
+            if !subs.isEmpty && subs.size == subWords.size then (lhs, some subs)
+            else (afterWith, none)
+          | none => (afterWith, none)
         | none => (afterWith, none)
+      let mkMasterResult (sc : ObjectFilter) (kind : CounterKind) (val : ValueExpr) (isAdd : Bool) : Array StaticAbility :=
+        match addedSubs? with
+        | some subs => #[.replacement none (.entersWithAddedSubtypes sc subs (some (kind, val, isAdd)))]
+        | none => #[.replacement none (.entersWithCounters (.matching sc) kind val isAdd)]
+      if let some numRest := dropPrefixCI? afterWithMain "a number of " then
+        if let some (ctrHead, valStr) := splitFirstCI? numRest " equal to " then
+          let ctrCore0 := ((dropSuffixCI? ctrHead " on it").orElse fun _ => dropSuffixCI? ctrHead " on them") |>.getD ctrHead
+          let isAdd := (lower ctrCore0).contains "additional "
+          let ctrCore := (dropPrefixCI? ctrCore0 "additional ").getD ctrCore0
+          let kindCore := ((dropSuffixCI? ctrCore " counters").orElse fun _ => dropSuffixCI? ctrCore " counter") |>.getD ctrCore
+          let kWords := (splitWordsRaw kindCore).toList.map lower
+          match parseNounPhrase scopeStr, CounterKind.ofPrefix kWords, parseValueExpr valStr with
+          | some np, some (kind, consumed), some v =>
+            if consumed == kWords.length then
+              return some (mkMasterResult np.filter kind v isAdd)
+          | _, _, _ => pure ()
+      let (ctrBase0, perEach?) :=
+        match splitFirstCI? afterWithMain " for each " with
+        | some (a, b) => (a, some b)
+        | none => (afterWithMain, none)
       let trimmed0 := (dropSuffixCI? ctrBase0 " on them").orElse
         (fun _ => dropSuffixCI? ctrBase0 " on it") |>.getD ctrBase0
       let isAdd := (lower trimmed0).contains "additional "
@@ -1447,9 +1517,9 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
                 (fun _ => parseValueExpr eachStr))
         if let some v := val? then
           let total := if n == 1 then v else .binary .mul (.const n) v
-          return some #[.replacement none (.entersWithCounters (.matching np.filter) kind total isAdd)]
+          return some (mkMasterResult np.filter kind total isAdd)
       | some np, some (v, some kind), none =>
-        return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
+        return some (mkMasterResult np.filter kind v isAdd)
       | _, _, _ => pure ()
   if let some ifRest := (sl.dropPrefixLow? "if ").orElse (fun _ => sl.dropPrefixLow? "as long as ") then
     if let some (condStr, entRest) := splitFirstCI? ifRest ", " then

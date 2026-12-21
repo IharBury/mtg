@@ -883,7 +883,12 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
 
   -- 15h. `"[have] <obj>'s base power and toughness become [equal to ...] [dur]"`
   -- and `"[have] the base power and toughness of <obj> become equal to <src>'s power and toughness [dur]"` (`Tanazir Quandrix`)
-  let basePtNorm := (sl.dropPrefixLow? "have ").getD norm
+  -- and `"[have] the base power and toughness of <obj> become X/X [dur], where X is <val>"` (`Unruly Krasis`)
+  let basePtNorm0 := (sl.dropPrefixLow? "have ").getD norm
+  let (basePtNorm, whereXPt?) : String × Option ValueExpr :=
+    match splitFirstUnquotedCI? basePtNorm0 ", where x is " with
+    | some (lhs, rhs) => (lhs, parseValueWithCtx ctx rhs)
+    | none => (basePtNorm0, none)
   let (corePt, durPt?) := peelTrailingDuration basePtNorm (some ctx)
   let cpSl := LowerSlice.of corePt
   if let some ofRest := cpSl.dropPrefixLow? "the base power and toughness of " then
@@ -898,6 +903,16 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
             if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
               return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
                 (.setBasePT (some (.objectStat .power srcObj)) (some (.objectStat .power srcObj)))), false, ctx2)
+        match ptStr.splitOn "/" with
+        | [p0, p1] =>
+          match parseCountVal? p0, parseCountVal? p1 with
+          | some pv0, some tv0 =>
+            let pv := match whereXPt?, pv0 with | some xv, .chosenX => xv | _, v => v
+            let tv := match whereXPt?, tv0 with | some xv, .chosenX => xv | _, v => v
+            return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
+              (.setBasePT (some pv) (some tv))), false, ctx1)
+          | _, _ => pure ()
+        | _ => pure ()
   if let some (objStr, ptStr) := (cpSl.splitFirstLow? "'s base power and toughness become ").orElse
       (fun _ => cpSl.splitFirstLow? " base power and toughness become ") then
     let objClean := if lower objStr == "its" then "it" else objStr

@@ -490,26 +490,35 @@ def commitBatch (g : Game) (cause : EventCause) (events : Array RulesEvent) : Ga
     let (cause', _) := g.resolveOneShotCause cause
     g.commitBatchWithCauses (events.map (fun r => (cause', r)))
 
+private def hasQueuedContinuationWork (tasks : Array TaskFrame) (prevSize : Nat) : Bool :=
+  tasks.size > prevSize &&
+    (tasks.extract prevSize tasks.size).any fun
+      | .interp _ | .work (.runDrawReplacement ..) | .work (.draw ..)
+      | .work (.drawOne ..) | .work (.drawSubDraws ..) => true
+      | _ => false
+
 /-- Run `f` under an active resolving context `(src, ctrl)` (CR 608 / 610.1),
 pushing a `ContinuationFrame` for the resolution and popping it if no pending
-choice or random continuation remains open. -/
+choice, random continuation, or deferred interpreter/draw task remains open. -/
 def withResolvingContext (g : Game) (src : Option ObjectId) (ctrl : PlayerId)
     (f : Game → Game) : Game :=
   let prevDepth := g.continuations.size
+  let prevTasks := g.tasks.size
   let g := f (g.change (.pushContinuationFrame { resolvingContext := some (src, ctrl) }))
-  if g.pending != .none || g.afterRandom != .none then g
+  if g.pending != .none || g.afterRandom != .none || hasQueuedContinuationWork g.tasks prevTasks then g
   else if g.continuations.size > prevDepth then g.change .popContinuationFrame
   else g
 
 /-- Ensure a `ContinuationFrame` exists for continuation-scoped scratch fields
-without fabricating a `resolvingContext`, popping it if no pending choice or
-`afterRandom` continuation remains open. -/
+without fabricating a `resolvingContext`, popping it if no pending choice,
+`afterRandom` continuation, or deferred interpreter/draw task remains open. -/
 def withContinuationFrame (g : Game) (f : Game → Game) : Game :=
   if !g.continuations.isEmpty then f g
   else
     let prevDepth := g.continuations.size
+    let prevTasks := g.tasks.size
     let g := f (g.change (.pushContinuationFrame {}))
-    if g.pending != .none || g.afterRandom != .none then g
+    if g.pending != .none || g.afterRandom != .none || hasQueuedContinuationWork g.tasks prevTasks then g
     else if g.continuations.size > prevDepth then g.change .popContinuationFrame
     else g
 

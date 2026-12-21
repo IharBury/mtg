@@ -55,6 +55,7 @@ import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
 import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
+import Mtg.Engine.Catalog.RavnicaClueEdition
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1679,5 +1680,62 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := aKillerAmongUs; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := urgentNecropsy; c.spellEffect.isSome && !c.additionalCosts.isEmpty && c.modellingError?.isNone) &&
   (let c := livingConundrum; !c.staticAbilities.isEmpty && c.modellingError?.isNone)
+
+/-! ### Ravnica: Clue Edition (`RavnicaClueEdition.lean`) -/
+
+#guard [
+  (aegisOfTheLegion, "Aegis of the Legion"),
+  (amzuSwarmsHunger, "Amzu, Swarm's Hunger"),
+  (apothecaryWhite, "Apothecary White"),
+  (borosStrikeCaptain, "Boros Strike-Captain"),
+  (carnageInterpreter, "Carnage Interpreter"),
+  (commanderMustard, "Commander Mustard"),
+  (conclaveEvangelist, "Conclave Evangelist"),
+  (corporealProjection, "Corporeal Projection"),
+  (deposeDeploy, "Depose"),
+  (dimirStrandcatcher, "Dimir Strandcatcher"),
+  (discoveryDispersal, "Discovery"),
+  (duskmantleSeer, "Duskmantle Seer"),
+  (emissaryGreen, "Emissary Green"),
+  (firespout, "Firespout"),
+  (frenziedGorespawn, "Frenzied Gorespawn"),
+  (headlinerScarlett, "Headliner Scarlett"),
+  (incubationIncongruity, "Incubation"),
+  (integrityIntervention, "Integrity"),
+  (kraulHarpooner, "Kraul Harpooner"),
+  (laviniaFoilToConspiracy, "Lavinia, Foil to Conspiracy"),
+  (masterBiomancer, "Master Biomancer"),
+  (mausoleumTurnkey, "Mausoleum Turnkey"),
+  (memoryVampire, "Memory Vampire"),
+  (orneryGoblin, "Ornery Goblin"),
+  (portalManipulator, "Portal Manipulator"),
+  (predatoryImpetus, "Predatory Impetus"),
+  (rakdosTheShowstopper, "Rakdos, the Showstopper"),
+  (rescuerSphinx, "Rescuer Sphinx"),
+  (scuttlingSentinel, "Scuttling Sentinel"),
+  (senatorPeacock, "Senator Peacock"),
+  (stampedeSurfer, "Stampede Surfer"),
+  (statusStatue, "Status"),
+  (streetSpasm, "Street Spasm"),
+  (suppressorSkyguard, "Suppressor Skyguard"),
+  (syndicateHeavy, "Syndicate Heavy"),
+  (trostaniDiscordant, "Trostani Discordant"),
+  (underrealmLich, "Underrealm Lich"),
+  (unrulyKrasis, "Unruly Krasis")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := deposeDeploy; c.isSplitCard && c.combinedName == "Depose // Deploy" && c.modellingError?.isNone) &&
+  (let c := discoveryDispersal; c.isSplitCard && c.combinedName == "Discovery // Dispersal" && c.modellingError?.isNone) &&
+  (let c := incubationIncongruity; c.isSplitCard && c.combinedName == "Incubation // Incongruity" && c.modellingError?.isNone) &&
+  (let c := integrityIntervention; c.isSplitCard && c.combinedName == "Integrity // Intervention" && c.modellingError?.isNone) &&
+  (let c := statusStatue; c.isSplitCard && c.combinedName == "Status // Statue" && c.modellingError?.isNone) &&
+  (let c := aegisOfTheLegion; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := underrealmLich; !c.staticAbilities.isEmpty && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := rescuerSphinx; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := masterBiomancer; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := portalManipulator; c.hasSimpleKeyword .flash && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := rakdosTheShowstopper; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := emissaryGreen; c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

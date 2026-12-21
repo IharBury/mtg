@@ -89,15 +89,15 @@ private def isFabricateServoSpec : TokenSpec → Bool
 
 /-- Structural matcher checking whether `mods` is literally the default empty `EnterMods` (`{}`). -/
 private def isEmptyEnterModsFab (mods : EnterMods) : Bool :=
-  match mods.tapped, mods.attacking, mods.attackingPlayer?, mods.mustAttackPlayer?,
+  match mods.tapped, mods.attacking, mods.attackingPlayer?, mods.attackingPlayerOnly, mods.mustAttackPlayer?,
       mods.attacksThisCombatIfAble, mods.linkObjects?, mods.goaded, mods.goadIndefinitely,
       mods.attachTo?, mods.attachToPlayer?, mods.counters.toList,
       mods.grantKeywordsUntilEot.toList, mods.grantKeywordsIndefinite.toList,
       mods.delayedAction?, mods.chooseOneCopySource, mods.isEmbalmed, mods.blocking?,
       mods.chooseName with
-  | false, false, none, none, false, none, false, false, none, none, [], [], [],
+  | false, false, none, false, none, false, none, false, false, none, none, [], [], [],
     none, false, false, none, false => true
-  | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => false
+  | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => false
 
 /-- Extract `n` when `tr` is the exact CR 702.123a Fabricate trigger `fabricateTrigger n`. -/
 def fabricateTriggerVal? (tr : TriggeredAbility) : Option Nat :=
@@ -269,7 +269,7 @@ private theorem isEmptyEnterModsFab_eq_true_iff (mods : EnterMods) :
     isEmptyEnterModsFab mods = true ↔ mods = {} := by
   constructor
   · intro h
-    rcases mods with ⟨tap, atk, atkP, mustAtk, atkIf, lnk, gd, gdInf, att, attP, cnts,
+    rcases mods with ⟨tap, atk, atkP, atkPOnly, mustAtk, atkIf, lnk, gd, gdInf, att, attP, cnts,
       gkEot, gkInf, del, chooseOne, emb, blk, chName⟩
     unfold isEmptyEnterModsFab at h
     dsimp only at h

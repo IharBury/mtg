@@ -41,15 +41,16 @@ def hasNthResolutionCheck (instr : Instruction) : Bool :=
   nthResolutionFold.foldInstruction false instr
 
 private def interpreterShouldPause (g : Game) (curSt : InterpState)
-    (pBefore : Pending) (rBefore : AfterRandom) (sbaBefore : Nat) : Game × Bool :=
-  let sbaQueued := g.scopedSbaFixpointCount > sbaBefore
+    (pBefore : Pending) (rBefore : AfterRandom) (sbaBefore drawBefore : Nat) : Game × Bool :=
+  let workQueued :=
+    g.scopedSbaFixpointCount > sbaBefore || g.scopedDrawReplTaskCount > drawBefore
   if g.pending == .none && g.afterRandom == .none then
-    if sbaQueued then
+    if workQueued then
       if curSt.isQueueEmpty && curSt.stack.isEmpty then (g, true)
       else (g.chainTask (.interp curSt), true)
     else (g, false)
   else if curSt.isQueueEmpty && curSt.stack.isEmpty then
-    if g.pending != pBefore || g.afterRandom != rBefore || sbaQueued then (g, true)
+    if g.pending != pBefore || g.afterRandom != rBefore || workQueued then (g, true)
     else (g, false)
   else if g.sbaPaused then
     (g.chainTask (.interp curSt), true)
@@ -63,22 +64,23 @@ private def interpreterShouldPause (g : Game) (curSt : InterpState)
       (g.chainTask (.interp curSt), true)
   else if g.afterRandom != rBefore && g.afterRandom != .none then
     (g.chainTask (.interp curSt), true)
-  else if sbaQueued then
+  else if workQueued then
     (g.chainTask (.interp curSt), true)
   else (g, false)
 
 private def resumeInterpreterLoop :
-    Nat → Game → InterpState → Bool → Pending → AfterRandom → Nat → Game
-  | 0, g, _, _, _, _, _ => g
-  | fuel + 1, g, st, stepped, prevPending, prevRandom, prevSbaCount =>
+    Nat → Game → InterpState → Bool → Pending → AfterRandom → Nat → Nat → Game
+  | 0, g, _, _, _, _, _, _ => g
+  | fuel + 1, g, st, stepped, prevPending, prevRandom, prevSbaCount, prevDrawCount =>
     let (gPaused, didPause) :=
-      if stepped then interpreterShouldPause g st prevPending prevRandom prevSbaCount
+      if stepped then interpreterShouldPause g st prevPending prevRandom prevSbaCount prevDrawCount
       else (g, false)
     if didPause then gPaused
     else
       let curPending := g.pending
       let curRandom := g.afterRandom
       let curSbaCount := g.scopedSbaFixpointCount
+      let curDrawCount := g.scopedDrawReplTaskCount
       match st.queue[st.pc]? with
       | none =>
         -- Pop the top continuation frame on `stack`.
@@ -86,16 +88,17 @@ private def resumeInterpreterLoop :
         | none => g
         | some cont =>
           let (g', st') := stepInterpCont g st.ctx st.queue st.pc st.stack.pop cont
-          resumeInterpreterLoop fuel g' st' true curPending curRandom curSbaCount
+          resumeInterpreterLoop fuel g' st' true curPending curRandom curSbaCount curDrawCount
       | some instr =>
         let (g', st', earlyReturn) := stepInterpInstr g st.ctx st.queue (st.pc + 1) st.stack instr
         if earlyReturn then g'
-        else resumeInterpreterLoop fuel g' st' true curPending curRandom curSbaCount
+        else resumeInterpreterLoop fuel g' st' true curPending curRandom curSbaCount curDrawCount
 
 /-- Resume the unified `Instruction` continuation-stack machine from `st`. -/
 def resumeInterpreter (g : Game) (st : InterpState) : Game :=
   g.withTaskScope fun g =>
-    resumeInterpreterLoop 2000 g st false g.pending g.afterRandom g.scopedSbaFixpointCount
+    resumeInterpreterLoop 2000 g st false g.pending g.afterRandom
+      g.scopedSbaFixpointCount g.scopedDrawReplTaskCount
 
 /-- Run a single `Instruction` under `ctx` inside a fresh continuation frame (or
 reusing the active frame when already inside one). -/
@@ -129,7 +132,8 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
       (g.continuations.size == 1 && { g.topFrame with stepEnv := #[] } == {})
   let g := g.withContinuationFrame fun g => g.resumeInterpreter st
   let hasMoreInterp := g.tasks.any fun
-    | .interp _ => true
+    | .interp _ | .work (.runDrawReplacement ..) | .work (.draw ..)
+    | .work (.drawOne ..) | .work (.drawSubDraws ..) => true
     | _ => false
   if canDropStepEnvOnlyFrame && g.pending == .none && g.afterRandom == .none &&
       !hasMoreInterp &&

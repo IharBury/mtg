@@ -301,6 +301,9 @@ inductive TriggerPattern where
   /-- A matching creature trains — a resolving training ability puts one or more +1/+1 counters on
   it (CR 702.149c, e.g. Savior of Ollenbock). -/
   | trains (subject : ObjectPred)
+  /-- A matching creature mentors a matching creature — a mentor ability of `mentor` resolves
+  targeting `mentored` (CR 702.134, e.g. Aegis of the Legion). Binds `triggerSubject` to `mentored`. -/
+  | mentors (mentor : ObjectPred) (mentored : ObjectPred := .hasType .creature)
   /-- A matching creature mutates (CR 702.140d, e.g. Gemrazer). -/
   | mutates (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
@@ -586,6 +589,7 @@ def label : TriggerPattern → String
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
   | .trains _ => "train trigger"
+  | .mentors _ _ => "mentor trigger"
   | .mutates _ => "mutate trigger"
   | .phasesOut _ => "phases-out trigger"
   | .becomesDesignation _ (.classLevel n) _ => s!"level-{n} trigger"

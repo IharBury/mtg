@@ -32,7 +32,7 @@ Runtime gameplay checks for ECL rulings live in `Mtg.Engine.EclOracleTests2`,
 namespace Mtg.Engine.EclRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniqueEclOracleRulingCount == 300
 #guard uniqueEclOracleRulings.all (fun r => (eclRuling r.id).id == r.id)
 #guard uniqueEclOracleRulings.all (fun r => r.sets.any (· == "ecl"))
@@ -1220,7 +1220,7 @@ Runtime gameplay checks for ECC rulings live in `Mtg.Engine.EccOracleTests2`,
 namespace Mtg.Engine.EccRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniqueEccOracleRulingCount == 340
 #guard uniqueEccOracleRulings.all (fun r => (eccRuling r.id).id == r.id)
 #guard uniqueEccOracleRulings.all (fun r => r.sets.any (· == "ecc"))
@@ -2026,7 +2026,7 @@ official rulings:
 namespace Mtg.Engine.J25RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniqueJ25OracleRulingCount == 904
 #guard uniqueJ25OracleRulings.all (fun r => (j25Ruling r.id).id == r.id)
 #guard uniqueJ25OracleRulings.all (fun r => r.sets.any (· == "j25"))
@@ -3607,7 +3607,7 @@ Runtime gameplay checks for PZA rulings live in `Mtg.Engine.PzaOracleTests2`,
 namespace Mtg.Engine.PzaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniquePzaOracleRulingCount == 73
 #guard uniquePzaOracleRulings.all (fun r => (pzaRuling r.id).id == r.id)
 #guard uniquePzaOracleRulings.all (fun r => r.sets.any (· == "pza"))

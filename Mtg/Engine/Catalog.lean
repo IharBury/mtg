@@ -83,7 +83,8 @@ of Thunder Junction Commander (OTC) live in
 Thunder Junction: The Big Score (BIG) live in
 `Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore`. Cards from Magic: The
 Gathering—Fallout (PIP) live in `Mtg.Engine.Catalog.Fallout`. Cards from Murders
-at Karlov Manor (MKM) live in `Mtg.Engine.Catalog.MurdersAtKarlovManor`.
+at Karlov Manor (MKM) live in `Mtg.Engine.Catalog.MurdersAtKarlovManor`. Cards
+from Ravnica: Clue Edition (CLU) live in `Mtg.Engine.Catalog.RavnicaClueEdition`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

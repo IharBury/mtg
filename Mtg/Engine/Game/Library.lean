@@ -70,6 +70,7 @@ this avoids false pauses when direct `g.draw` calls run while an unrelated
 `.priority` or proposal prompt is open. -/
 def drawPaused (g : Game) : Bool :=
   g.sbaPaused ||
+    g.tasks.any (fun | .work (.runDrawReplacement ..) => true | _ => false) ||
     match g.pending with
     | .resolutionChoice _ (.chooseOption (.mode (.replaceDraw ..) _ _))
     | .resolutionChoice _ (.chooseOption (.miracleReveal ..)) => true
@@ -195,6 +196,14 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                         controller := some oCtrl
                         affectedPlayer := p
                         kind := .replaceDrawWithRevealUntil p optional }
+                  | .replaceDraw who exceptFirst repl =>
+                    if EvalExpr.matchesPlayerFilter g env who p && (!exceptFirst || !firstOfYourDrawStep) then
+                      acc := acc.push {
+                        id := { kind := .replaceDrawInstr, object := some o.id }
+                        source := some o.id
+                        controller := some oCtrl
+                        affectedPlayer := p
+                        kind := .replaceDrawInstr p o.id oCtrl repl }
                   | .winOnEmptyLibraryDraw who =>
                     if pl.library.isEmpty && EvalExpr.matchesPlayerFilter g env who p then
                       acc := acc.push {
@@ -225,6 +234,9 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
                 if fromWho == p && (!exceptFirst || !firstOfYourDrawStep) && toWho != p && g.stillInGame toWho then
                   acc := acc.push { spec with affectedPlayer := p }
               | .replaceDrawWithRevealUntil who _ =>
+                if who == p then
+                  acc := acc.push { spec with affectedPlayer := p }
+              | .replaceDrawInstr who _ _ _ =>
                 if who == p then
                   acc := acc.push { spec with affectedPlayer := p }
               | .winOnEmptyLibraryDraw who =>
@@ -301,6 +313,8 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
             (.chooseOption (.mode (.replaceDraw optional applied' firstOfYourDrawStep cause cause') #[0, 1]
               "choose land (0) or nonland (1) for draw replacement"))
             s!"{g.playerName p} may choose land (mode 0) or nonland (mode 1) to replace the draw, or decline"
+      | .replaceDrawInstr _ srcId ctrl repl =>
+        g.chainWork (.runDrawReplacement srcId ctrl p repl applied' cause')
       | .winOnEmptyLibraryDraw _ =>
         if cantWinGameLocal g p then
           g.logMsg s!"{g.playerName p} can't win the game; empty-library draw replacement has no effect"
@@ -360,10 +374,11 @@ partial def drawSubDraws (g : Game) (p : PlayerId) (remaining : Nat)
 end
 
 def draw (g : Game) (p : PlayerId) (n : Nat := 1)
-    (cause : Option EventCause := none) : Game :=
+    (cause : Option EventCause := none)
+    (applied : Array ReplacementId := #[]) : Game :=
   if !g.stillInGame p then g
   else if g.drawPaused then
-    if n == 0 then g else g.chainWork (.draw p n cause)
+    if n == 0 then g else g.chainWork (.draw p n cause applied)
   else
   let (g0, cause?) : Game × Option EventCause :=
     match cause with
@@ -414,7 +429,7 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
                     | .extraDraw who _ _ _ batchAdd =>
                       if batchAdd > 0 && EvalExpr.matchesPlayerFilter g0 env who p then
                         let rid : ReplacementId := { kind := .batchExtraDraw, object := some o.id }
-                        if !rids.contains rid then
+                        if !applied.contains rid && !rids.contains rid then
                           extra := extra + batchAdd
                           rids := rids.push rid
                           c? := g0.wrapReplacedCause rid c? (some p)
@@ -422,7 +437,9 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
               | _ => pure ()
           return (n + extra, rids, c?)
   if !batchApplied.isEmpty then
-    g0.drawSubDraws p totalDraws batchApplied batchCause?
+    g0.drawSubDraws p totalDraws (applied ++ batchApplied) batchCause?
+  else if !applied.isEmpty then
+    g0.drawSubDraws p n applied cause?
   else
   Id.run do
     let mut g := g0

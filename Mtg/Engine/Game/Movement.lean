@@ -102,6 +102,7 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     (hooks? : Option MovementHooks := none)
     (riotHaste : Bool := false)
     (entersKeywords : Array KeywordAbility := #[])
+    (entersSubtypes : Array CardSubtype := #[])
     (entersBasePt? : Option (Int × Int × KeywordAbility) := none) : Game := Id.run do
   let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
     if record then
@@ -127,6 +128,8 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite) baseCause
   if !entersKeywords.isEmpty then
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := entersKeywords } .none) .indefinite) baseCause
+  if !entersSubtypes.isEmpty then
+    g' := addEff g' (.layered (.objects #[newId]) (.types .add #[] entersSubtypes #[]) .indefinite) baseCause
   if let some (p0, t0, kw) := entersBasePt? then
     let baseCard? :=
       (dedupSubtypeObj?.orElse fun _ => g'.findObject? newId).map fun obj => g'.copiableValues obj
@@ -861,8 +864,10 @@ private structure MoveArrivalResult where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
+  entersSubtypes : Array CardSubtype := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
+  etbResume? : Option (EtbLoopState × Array ReplacementId) := none
 
 /-- Ordered, deduplicated hand card `ObjectId`s already recorded in `g.replacementOrder`
 for Amplify instance `instIdx` of entering object `obj?`. -/
@@ -958,7 +963,8 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
     (applied : Array ReplacementId) (curCause : Option EventCause)
     (attachedToPlayer : Option PlayerId := none)
     (verb : Option ZoneVerb := none)
-    (coEnteringIds : Array ObjectId := #[]) : MoveArrivalResult :=
+    (coEnteringIds : Array ObjectId := #[])
+    (etbResume? : Option (EtbLoopState × Array ReplacementId) := none) : MoveArrivalResult :=
   let newId : ObjectId := ⟨g.nextObjectId⟩
   let ts := g.timestamp + 1
   let leavingPlay :=
@@ -1115,6 +1121,7 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
         (preBattlefield := preBattlefield)
         (originStackId? := if old.zone == .stack && verb != some .counter then some old.id else none)
         (coEnteringIds := if coEnteringIds.contains old.id then coEnteringIds else coEnteringIds.push old.id)
+        (resumeState? := etbResume?)
     let postImpendingNotCreature :=
       preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
     { fresh := etb.candidate
@@ -1135,8 +1142,10 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
       exileCardsOnEnter := etb.exileCardsOnEnter
       buddyListSub? := etb.buddyListSub?
       entersKeywords := etb.entersKeywords
+      entersSubtypes := etb.entersSubtypes
       entersBasePt? := etb.entersBasePt?
-      playerCountersOnEnter := etb.playerCountersOnEnter }
+      playerCountersOnEnter := etb.playerCountersOnEnter
+      etbResume? := etb.etbResume? }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -1169,7 +1178,8 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
     (isCopy : Option Bool) (overridePrinted adventurerCard : Option CardDef)
     (summoningSick : Bool) (attachedTo : Option ObjectId) (enterMods : Array EnterMod)
     (cause : Option EventCause) (lkiController? : Option PlayerId)
-    (coEnteringIds : Array ObjectId) : Option (PlayerId × Array ReplacementId) :=
+    (coEnteringIds : Array ObjectId)
+    (etbResume? : Option (EtbLoopState × Array ReplacementId) := none) : Option (PlayerId × Array ReplacementId) :=
   match g.findObject? id with
   | none => none
   | some old =>
@@ -1203,7 +1213,7 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
           applyHope resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack
           extraEntersWith preBattlefield isCopy effOverridePrinted adventurerCard faceDown?
           (some fromStackTime) enterMods false moveRep.applied moveRep.cause
-          (verb := verb) (coEnteringIds := coEnteringIds)
+          (verb := verb) (coEnteringIds := coEnteringIds) (etbResume? := etbResume?)
       arr.choice?
 
 @[noinline] private def buildMoveRecordEvent (g : Game) (old : GameObject) (beforeSnap : EventObject)
@@ -1234,7 +1244,7 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
       installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods
         (record := false) (dedupSubtypeObj? := some freshForSnap) (riotHaste := arr.riotHaste)
-        (entersKeywords := arr.entersKeywords) (entersBasePt? := arr.entersBasePt?)
+        (entersKeywords := arr.entersKeywords) (entersSubtypes := arr.entersSubtypes) (entersBasePt? := arr.entersBasePt?)
     else gBase
   let afterSnap : EventObject :=
     match arr.tempCopyUntilEot with
@@ -1320,6 +1330,7 @@ def finishMoveArrivalBecameAttacking (preMove g : Game) (old fresh : GameObject)
           (hooks? := some localHooks)
           (riotHaste := arr.riotHaste)
           (entersKeywords := arr.entersKeywords)
+          (entersSubtypes := arr.entersSubtypes)
           (entersBasePt? := arr.entersBasePt?)
           (betweenBaseAndMods := fun g =>
             let g : Game :=
@@ -1555,7 +1566,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (lkiController? : Option PlayerId := none)
     (skipUnattachIds : Array ObjectId := #[])
     (attachedToPlayer : Option PlayerId := none)
-    (coEnteringIds : Array ObjectId := #[]) : Game × ObjectId :=
+    (coEnteringIds : Array ObjectId := #[])
+    (etbResume? : Option (EtbLoopState × Array ReplacementId) := none) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
@@ -1573,7 +1585,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-        lkiController? skipUnattachIds coEnteringIds),
+        lkiController? skipUnattachIds coEnteringIds etbResume?),
      id)
   else
   match g.findObject? id with
@@ -1613,7 +1625,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
           preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
           quietMove applied curCause (attachedToPlayer := attachedToPlayer) (verb := verb)
-          (coEnteringIds := coEnteringIds)
+          (coEnteringIds := coEnteringIds) (etbResume? := etbResume?)
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -1671,12 +1683,14 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       match (if quietMove then none else moveRep.choice?.orElse (fun _ => preCheckArrivalChoice?.orElse (fun _ => mergedUnderChoice?))) with
       | some (chooser, choices) =>
         let fromStackTime := fromStackTime?.getD (if origDest == .battlefield && old.zone == .stack then old.status.time else 0)
+        let savedEtbResume? :=
+          if moveRep.choice?.isNone then preCheckArrival?.bind (·.etbResume?) else none
         (g.promptChooseReplacement chooser choices
           (.move id origDest controller verb actor faceDown? tapped
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds coEnteringIds),
+            lkiController? skipUnattachIds coEnteringIds savedEtbResume?),
          (id, none, false))
       | none =>
       if preCheckStayNotDfc then

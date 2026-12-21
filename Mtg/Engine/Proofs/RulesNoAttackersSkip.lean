@@ -5566,10 +5566,7 @@ theorem createOneTokenCommit_attacking_makes_hadAttackersThisCombat
           let copyTok : CardDef := { copyCard with isToken := true, otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
           g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
         | none => g1
-      let g3 := if etb.riotHaste then
-          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-            (cause := some baseHappenedCause)
-        else g2
+      let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
     let g' := (createOneTokenCommit g controller printed newId etb recordRecent).1
     g'.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true ∧
@@ -6387,10 +6384,7 @@ private theorem createOneTokenCommit_batchMeta (g : Game) (controller : PlayerId
             otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
           g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
         | none => g1
-      let g3 := if etb.riotHaste then
-          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-            (cause := some baseHappenedCause)
-        else g2
+      let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       let g4 := g3.recordEnteredAttackingIfNeeded effTgt? newId resolvedEtbCause
       let g5 := g4.logMsg m1
       let g6 := if etb.weaverBonus > 0 then g5.logMsg m2 else g5
@@ -6428,13 +6422,47 @@ private theorem createOneTokenCommit_batchMeta (g : Game) (controller : PlayerId
           unfold NoWhileControlledByEffects at hnoW ⊢; rw [hae]; exact hnoW
         exact createEffect_copyUntilEot_batchMeta_clean st newId _ (some c) hstL hstW
     have h2 : ∀ (st : Game) (c : EventCause),
-        batchMeta (if etb.riotHaste then
+        batchMeta (createTokenEtbPersistentEffects st newId etb c) = batchMeta st := by
+      intro st c
+      have hdesug : createTokenEtbPersistentEffects st newId etb c =
+          let g1 := if etb.riotHaste then
             st.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
               (cause := some c)
-          else st) = batchMeta st := by
-      intro st c; split
-      · exact createEffect_nonControlCopy_batchMeta st _ (some c) rfl
-      · rfl
+            else st
+          let g2 := if !etb.entersKeywords.isEmpty then
+            g1.createEffect (.layered (.objects #[newId]) (.abilities { keywords := etb.entersKeywords } .none) .indefinite)
+              (cause := some c)
+            else g1
+          if !etb.entersSubtypes.isEmpty then
+            g2.createEffect (.layered (.objects #[newId]) (.types .add #[] etb.entersSubtypes #[]) .indefinite)
+              (cause := some c)
+          else g2 := by
+        unfold createTokenEtbPersistentEffects
+        dsimp only [Id.run, Bind.bind, Pure.pure, Id.instMonad]
+        cases etb.riotHaste <;> cases (!etb.entersKeywords.isEmpty) <;> cases (!etb.entersSubtypes.isEmpty) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [hdesug]
+      have hstep : ∀ (st' : Game) (cond : Bool) (eff : ContinuousEffect),
+          (match eff with | .layered _ (.control _) _ | .layered _ (.copy _) _ => false | _ => true) = true →
+          batchMeta (if cond then st'.createEffect eff (cause := some c) else st') = batchMeta st' := by
+        intro st' cond eff hnc; split
+        · exact createEffect_nonControlCopy_batchMeta st' eff (some c) hnc
+        · rfl
+      let g1 := if etb.riotHaste then
+        st.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+          (cause := some c)
+        else st
+      let g2 := if !etb.entersKeywords.isEmpty then
+        g1.createEffect (.layered (.objects #[newId]) (.abilities { keywords := etb.entersKeywords } .none) .indefinite)
+          (cause := some c)
+        else g1
+      have hs1 : batchMeta g1 = batchMeta st := hstep st _ _ rfl
+      have hs2 : batchMeta g2 = batchMeta g1 := hstep g1 _ _ rfl
+      have hs3 : batchMeta (if !etb.entersSubtypes.isEmpty then
+          g2.createEffect (.layered (.objects #[newId]) (.types .add #[] etb.entersSubtypes #[]) .indefinite)
+            (cause := some c)
+          else g2) = batchMeta g2 := hstep g2 _ _ rfl
+      exact (hs3.trans hs2).trans hs1
     have h3 : ∀ (st : Game) (c : EventCause),
         batchMeta (st.recordEnteredAttackingIfNeeded effTgt? newId c) = batchMeta st :=
       fun st c => recordEnteredAttackingIfNeeded_batchMeta st effTgt? newId c
@@ -6490,10 +6518,7 @@ private theorem createOneTokenCommit_attacking_and_qle
             otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
           g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
         | none => g1
-      let g3 := if etb.riotHaste then
-          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-            (cause := some baseHappenedCause)
-        else g2
+      let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       g3.findObject? newId = some curObj ∧ curObj.isOnBattlefield = true) :
     (createOneTokenCommit (gOpen.consumeReplacementOrder etb.applied) controller printed newId etb recordRecent).1.currentCombatEventSlice.any
       isAttackerEnteredCombatEvent = true ∧
@@ -6576,10 +6601,7 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
             otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
           g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
         | none => g1
-      let g3 := if etb.riotHaste then
-          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-            (cause := some baseHappenedCause)
-        else g2
+      let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorcery = false ∧
@@ -6703,10 +6725,7 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
         isToken := true
         otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
       let g2 := g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
-      let g3 := if etb.riotHaste then
-          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-            (cause := some baseHappenedCause)
-        else g2
+      let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorcery = false ∧
@@ -6776,10 +6795,7 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
           let copyTok : CardDef := { copyCard with isToken := true, otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
           g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
         | none => g1
-      let g3 := if etb.riotHaste then
-          g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-            (cause := some baseHappenedCause)
-        else g2
+      let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       etb.choice? = none ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorcery = false ∧

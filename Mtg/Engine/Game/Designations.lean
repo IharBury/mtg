@@ -150,6 +150,24 @@ def finishTrain (g : Game) (targetId : ObjectId) (fallbackCtrl : PlayerId)
         (g.record (GameEvent.trained g.turnNumber (g.snapshot cur) ctrl (cause := cause)))
           |>.logMsg s!"{g.name cur} trains"
 
+/-- Finish resolving a mentor triggered ability on `targetId` once counter placement
+completes: under CR 702.134c and Ruling 11678, the mentor ability resolving with a legal
+target causes the creature to have mentored `targetId` even if the `+1/+1` counter was
+prevented, modified, or replaced (e.g. Solemnity). -/
+def finishMentor (g : Game) (mentorId? : Option ObjectId) (mentorSnap? : Option EventObject)
+    (targetId : ObjectId) (fallbackCtrl : PlayerId) (cause : EventCause) : Game :=
+  match g.findObject? targetId with
+  | none => g
+  | some mentoredCur =>
+    let mentorEo? : Option EventObject :=
+      (mentorId?.bind g.findObject?).map g.snapshot |>.orElse fun _ => mentorSnap?
+    match mentorEo? with
+    | none => g
+    | some mentorEo =>
+      let ctrl := mentorEo.controller.getD fallbackCtrl
+      (g.record (GameEvent.mentored g.turnNumber mentorEo (g.snapshot mentoredCur) ctrl (cause := cause)))
+        |>.logMsg s!"{mentorEo.name} mentors {g.name mentoredCur}"
+
 /-- Finish marking `targetId` monstrous after CR 701.37a counter placement completes
 (including across a CR 616.1 counter-replacement pause or when `N = 0` or counters were
 prevented). Under CR 701.37a–c, only live battlefield permanents that are not already

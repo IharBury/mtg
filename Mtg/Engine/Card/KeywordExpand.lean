@@ -1124,7 +1124,7 @@ def expand : KeywordAbility → ExpandedKeyword
             .combatRole .attacking,
             .stat .power .lt (.objectStat .power .this)
           ]))
-          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.target 0)) } }] }
+          body := .permanent (.mentor (.target 0)) } }] }
   -- CR 702.24a–b: Cumulative upkeep [cost] (at the beginning of your upkeep, if this
   -- permanent is on the battlefield, put an age counter on it, then you may pay [cost]
   -- for each age counter on it; if you don't, sacrifice it; cumulative per CR 702.24b)

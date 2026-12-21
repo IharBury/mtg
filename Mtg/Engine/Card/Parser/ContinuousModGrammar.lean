@@ -131,7 +131,7 @@ private def compoundModVerbSeps : Array (String × String) := #[
   (", gains ", "gains"), (", gain ", "gain"), (", has ", "has"), (", have ", "have"),
   (", gets ", "gets"), (", get ", "get"), (", loses ", "loses"), (", lose ", "lose"),
   (", becomes ", "becomes"), (", become ", "become"), (", is ", "is"), (", are ", "are"),
-  (", can't ", "can't"), (", doesn't ", "doesn't"),
+  (", can't ", "can't"), (", doesn't ", "doesn't"), (", must ", "must"),
   (", and it gains ", "gains"), (", and it has ", "has"), (", and it gets ", "gets"),
   (", and it loses ", "loses"), (", and it becomes ", "becomes"), (", and it is ", "is"),
   (", it gains ", "gains"), (", it has ", "has"), (", it gets ", "gets"),
@@ -394,7 +394,7 @@ private def rebindSharedTriggerTr : ExprTransform := {
       if let some (pv, tv) := inlinePt? then
         ms := ms.push (.setBasePT (some pv) (some tv))
       if !cols.isColorless then
-        ms := ms.push (.modifyColors { mode := if inAdd then .add else .set, colors := cols })
+        ms := ms.push (.modifyColors { mode := if inAddCol then .add else .set, colors := cols })
       else if explicitColorless then
         ms := ms.push (.modifyColors { mode := .set, colors := ColorSet.empty })
       ms := ms ++ extraWithMods

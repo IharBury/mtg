@@ -329,6 +329,13 @@ structure InterpCtx where
   costPaidObjects : Array ObjectId := #[]
   /-- Specific attachment object ID carried from a `becomesAttached` trigger (`ObjectExpr.triggerAttachment`). -/
   triggerAttachmentId? : Option ObjectId := none
+  /-- CR 614.5: Draw replacements already applied to the draw event being replaced by a
+  `WorkStep.runDrawReplacement` instruction (e.g. Chains of Mephistopheles). Carried into
+  follow-up draws executed directly by the replacement instruction and not inherited by
+  later independent draws. -/
+  drawReplApplied : Array ReplacementId := #[]
+  /-- Replaced cause chain carried into follow-up draws inside `WorkStep.runDrawReplacement`. -/
+  drawReplCause? : Option EventCause := none
 deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
@@ -353,6 +360,8 @@ deriving Inhabited, BEq
 inductive RandomIndexAction where
   | flipCoin (player : PlayerId) (onWin onLose : Instruction) (cause : EventCause)
       (remaining : Nat := 0) (headsAcc : Nat := 0)
+  | flipCoinForEach (player : PlayerId) (keepHeads : Bool) (current : ObjectId)
+      (rest : Array ObjectId) (matchedAcc : Array ObjectId) (cause : EventCause)
   | rollDie (player : PlayerId) (sides : Nat) (cause : EventCause)
       (remaining : Nat := 0) (oddAcc : Nat := 0) (evenAcc : Nat := 0) (sixAcc : Nat := 0)
   | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
@@ -492,6 +501,9 @@ inductive MultiPlayerCollectMode where
   once per searching player (CR 701.23h / 701.23i, e.g. Winds of Abandon). -/
   | searchLibraryPerPlayer (counts : Array (PlayerId × Nat)) (filter : ObjectPred)
       (tapped : Bool := true) (shuffle : Bool := true)
+  /-- Each player simultaneously chooses a permanent matching `pred` with extreme `metric`
+  (e.g. Dispersal: highest mana value nonland permanent) and returns all chosen permanents in one batch. -/
+  | returnExtremePerm (pred : ObjectPred) (isMax : Bool) (metric : ObjectMetric)
 deriving Inhabited, BEq
 
 /-- Post-batch continuation for `InterpCont.afterMultiPlayerBatch`. -/
