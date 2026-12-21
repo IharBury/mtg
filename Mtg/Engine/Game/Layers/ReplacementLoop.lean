@@ -730,9 +730,21 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
       dealBack
     | _ => false
+  let isExtraCounters : ReplacementKind → Bool
+    | .entersWithExtraCounters .. => true
+    | _ => false
+  let isAddedSubtypes : ReplacementKind → Bool
+    | .entersWithAddedSubtypes .. => true
+    | _ => false
   match a, b with
   | .replacement sa, .replacement sb =>
-    replClassCommutes (classifyReplKind sa.kind) (classifyReplKind sb.kind)
+    if (isExtraCounters sa.kind && isAddedSubtypes sb.kind) ||
+        (isAddedSubtypes sa.kind && isExtraCounters sb.kind) then
+      match sa.source, sb.source with
+      | some x, some y => x == y
+      | _, _ => false
+    else
+      replClassCommutes (classifyReplKind sa.kind) (classifyReplKind sb.kind)
   | .prevention pa, .replacement sb =>
     if isNonCommutingPrevention pa.kind then false
     else

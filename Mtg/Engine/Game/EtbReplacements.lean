@@ -1890,6 +1890,33 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   | _ =>
     applyEtbCandidateTapAndCounters st spec board
 
+/-- Augment the CR 614.12 lookahead board with accumulated ETB characteristic
+modifications (`entersSubtypes`, `entersKeywords`, `riotHaste`) from earlier
+passes of `applyEtbReplacements` so subsequent entry replacements see the
+permanent's updated hypothetical battlefield characteristics. -/
+private def mkEtbLookaheadBoard (g : Game) (cur : GameObject) (st : EtbLoopState)
+    (preBattlefield : Option (Array GameObject))
+    (originStackId? : Option ObjectId) : Game :=
+  let board := mkEtbStackCharBoard g
+    (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
+  let kws :=
+    if st.riotHaste then KeywordAbility.merge st.entersKeywords #[Keyword.haste]
+    else st.entersKeywords
+  if st.entersSubtypes.isEmpty && kws.isEmpty then board
+  else
+    let nextId := board.activeEffects.foldl (fun m (eid, _) => max m (eid.raw + 1)) (max 1 board.nextEffectId)
+    let effs1 :=
+      if st.entersSubtypes.isEmpty then board.activeEffects
+      else
+        board.activeEffects.push
+          (⟨nextId⟩, .layered (.objects #[cur.id]) (.types .add #[] st.entersSubtypes #[]) .indefinite)
+    let effs2 :=
+      if kws.isEmpty then effs1
+      else
+        effs1.push
+          (⟨nextId + 1⟩, .layered (.objects #[cur.id]) (.abilities { keywords := kws } .none) .indefinite)
+    { board with activeEffects := effs2 }
+
 def applyEtbReplacements (g : Game) (candidate : GameObject)
     (fromStackTime : Nat := 0) (applyHope : Bool := true)
     (asOf : Nat := g.timestamp) (extraCounters : CounterBag := #[])
@@ -1932,8 +1959,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
         let ctrl := cur.controller.getD cur.owner
         let curBf : GameObject :=
           { cur with zone := .battlefield, controller := some ctrl, defaultController := some ctrl }
-        let board := mkEtbStackCharBoard g
-          (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
+        let board := mkEtbLookaheadBoard g cur st preBattlefield originStackId?
         let bc := board.baseCard curBf
         let retains := board.retainsPrintedAbilities curBf
         let sas := board.staticAbilities curBf
@@ -1994,8 +2020,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
-    let board := mkEtbStackCharBoard g
-      (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
+    let board := mkEtbLookaheadBoard g cur loop.state preBattlefield originStackId?
     for (k, rawN) in rawCounters do
       if rawN > 0 && choice?.isNone then
         let (n', app', c', subChoice?, ord') :=
@@ -2029,8 +2054,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
       let effCtrl := cur.controller.getD cur.owner
       let enterTarget : GameObject :=
         { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
-      let board := mkEtbStackCharBoard g
-        (g.preBatchAuraBoard preBattlefield (enteringId? := some cur.id)) cur originStackId?
+      let board := mkEtbLookaheadBoard g cur loop.state preBattlefield originStackId?
       if board.isAura enterTarget then curBase0
       else
         let canAttachNonAura (host : GameObject) : Bool :=

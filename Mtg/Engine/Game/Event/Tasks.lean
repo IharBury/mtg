@@ -347,6 +347,7 @@ inductive WorkStep where
   | runDrawReplacement (sourceId : ObjectId) (controller affectedPlayer : PlayerId)
       (repl : Instruction) (applied : Array ReplacementId := #[])
       (cause : Option EventCause := none)
+  | popIsolatedContinuationFrame
   | connive (controller : PlayerId) (sourceId : Option ObjectId) (count : Nat := 1)
   | finishSbaSweep (moves : Array SbaGraveyardMove) (preBattlefield : Array GameObject)
       (stage : SbaSweepStage) (pwMoves : Array SbaGraveyardMove := #[])
@@ -650,6 +651,10 @@ structure ContinuationFrame where
   stepEnv : Array (VarId × StepOutcome) := #[]
   /-- LKI snapshots captured when a trigger fired (e.g. losing player's battlefield permanents). -/
   triggerLkiObjects : Array (ObjectId × EventObject) := #[]
+  /-- True for a dedicated lexical-scope frame pushed around a nested draw replacement
+  (`WorkStep.runDrawReplacement`), preventing its `stepEnv` and scratch fields from clobbering
+  an enclosing resolving spell or ability's `ContinuationFrame`. -/
+  isolatedStepEnv : Bool := false
 deriving Inhabited, BEq
 
 /-- Internal engine state mutations that are not rules-level occurrences. -/

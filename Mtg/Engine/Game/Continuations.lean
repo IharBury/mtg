@@ -863,7 +863,14 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       pc := 0
       stack := #[]
     }
-    g.pushTask (.interp st)
+    let isoFrame : ContinuationFrame := {
+      isolatedStepEnv := true
+      resolvingContext := g.currentResolvingContext?.map fun (src, c?) => (src, c?.getD ctrl)
+    }
+    let g := g.change (.pushContinuationFrame isoFrame)
+    g.pushTasks #[.interp st, .work .popIsolatedContinuationFrame]
+  | .popIsolatedContinuationFrame =>
+    if g.topFrame.isolatedStepEnv then g.change .popContinuationFrame else g
   | .connive controller sourceId count =>
     g.applyConnive controller sourceId count
   | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups =>
@@ -1148,6 +1155,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .commitEnteringAttackItems .. | .finishEnteringAttackCards ..
   | .finishEnteringAttackCard .. | .afterLastPermanentEnters ..
   | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws .. | .runDrawReplacement ..
+  | .popIsolatedContinuationFrame
   | .connive .. | .finishSbaSweep .. | .untapPermanent .. | .untapStepPermanents ..
   | .addLoreAfterDrawStep .. | .copyNontokenCreatures .. | .finishManaAbilityMountainTrigger .. =>
     stepWorkStepTokensDrawUntap g step

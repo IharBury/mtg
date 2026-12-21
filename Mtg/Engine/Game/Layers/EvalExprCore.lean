@@ -601,12 +601,12 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
               | none => n := n + 1
         | .cardPutIntoGraveyardFromAnywhere, .rules (.zone (.moved before after fromZ (.graveyard gyOwner) _ _ _ _ _)) =>
           let fromNonGy := match fromZ with | .graveyard _ => false | _ => true
-          if fromNonGy && !before.token && !after.token && !before.isCopy && !after.isCopy &&
+          if fromNonGy && !before.token && !after.token && !after.isCopy &&
               pids.contains gyOwner && matchesPred i after then
             n := n + 1
         | .cardPutIntoGraveyardFromOtherThanBattlefield, .rules (.zone (.moved before after fromZ (.graveyard gyOwner) _ _ _ _ _)) =>
           let fromOther := match fromZ with | .graveyard _ | .battlefield => false | _ => true
-          if fromOther && !before.token && !after.token && !before.isCopy && !after.isCopy &&
+          if fromOther && !before.token && !after.token && !after.isCopy &&
               pids.contains gyOwner && matchesPred i after then
             n := n + 1
         | _, _ => pure ()

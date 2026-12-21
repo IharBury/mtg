@@ -542,6 +542,43 @@ private def testLifeGainWatcherClu : CardDef :=
     "Whenever you gain life, create a 1/1 white Cat creature token."
   ]
 
+private def testDrawTwoDiscardTwoClu : CardDef :=
+  fromOracle [
+    "Looting CLU Test",
+    "{R}",
+    "Sorcery",
+    "Draw two cards, then discard two cards."
+  ]
+
+private def testBecomeCopyClu : CardDef :=
+  fromOracle [
+    "Mirror Mock CLU Test",
+    "{U}",
+    "Sorcery",
+    "Target creature you control becomes a copy of another target creature until end of turn."
+  ]
+
+private def testExileDrawReturnSlot0Clu : CardDef :=
+  let base := fromOracle [
+    "Exile Draw Return CLU Test",
+    "{U}",
+    "Sorcery",
+    "Exile target creature you control."
+  ]
+  { base with
+    spellAbility := base.spellAbility.map fun sa => {
+      sa with
+      effect := {
+        sa.effect with
+        body :=
+          .bind ⟨0⟩ (.moveZone (.target 0) .exile .exile {})
+            (.seq #[
+              .player (.drawCards .you (.const 1)),
+              .moveZone (.stepObjects ⟨0⟩) .battlefield .put {}
+            ])
+      }
+    } }
+
 #guard testSolemnityClu.modellingError?.isNone
 #guard testChainsClu.modellingError?.isNone
 #guard testDrawOneClu.modellingError?.isNone
@@ -553,6 +590,8 @@ private def testLifeGainWatcherClu : CardDef :=
 #guard testCopySpellArtifactClu.modellingError?.isNone
 #guard testSoulfireClu.modellingError?.isNone
 #guard testLifeGainWatcherClu.modellingError?.isNone
+#guard testDrawTwoDiscardTwoClu.modellingError?.isNone
+#guard testBecomeCopyClu.modellingError?.isNone
 
 /-! ### 1. Mentor & Aegis of the Legion (Rulings 11678, 6485, 6486, 10237) -/
 
@@ -839,7 +878,73 @@ private def testLifeGainWatcherClu : CardDef :=
     (gChEDone.handObjects ⟨0⟩).isEmpty &&
     (gyObjsClu gChEDone ⟨0⟩).any (·.printed.name == "Swamp") &&
     (gChEDone.player ⟨0⟩).library.size == 1
-  multiDrawOk && emptyNoLossOk && tappedActOk && chainsSingleOk && chainsMultiOk && chainsEmptyOk
+  -- PR Review Round 3 #1: Pause enclosing interpreter until queued draw replacements finish!
+  -- (a) With Underrealm Lich and an EMPTY hand, activating Erratic Visionary ("Draw a card,
+  --     then discard a card") must run Lich's look-3-pick-1 BEFORE running the discard so
+  --     the hand ends EMPTY!
+  let gEv0 := clearLibClu (readyBfClu (withBlueMana (addPermanent (addPermanent
+    (cluMain.addMana ⟨0⟩ .colorless 1) underrealmLich ⟨0⟩ ⟨0⟩) erraticVisionary ⟨0⟩ ⟨0⟩) ⟨0⟩ 1)) ⟨0⟩
+  let gEv0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop gEv0 plains ⟨0⟩)
+    island ⟨0⟩) swamp ⟨0⟩) mountain ⟨0⟩
+  let evObj := namedPermanent gEv0 "Erratic Visionary"
+  let gEvPrompt := passBoth (mustApply (mustApply gEv0 ⟨0⟩ (.activate evObj.id 0)) ⟨0⟩ .pay)
+  let evWaitingLich :=
+    (gEvPrompt.handObjects ⟨0⟩).isEmpty &&
+    match gEvPrompt.pending with | .resolutionChoice ⟨0⟩ (.chooseObjects _) => true | _ => false
+  let evMtn := (gEvPrompt.objects.find? (fun o => o.zone == .library ⟨0⟩ && o.printed.name == "Mountain")).get!
+  let gEvAfterLich := mustApply gEvPrompt ⟨0⟩ (.choosePermanents #[evMtn.id])
+  let gEvDone :=
+    match gEvAfterLich.pending with
+    | .none => gEvAfterLich
+    | _ =>
+      let evMtnHand := handCardNamed gEvAfterLich ⟨0⟩ "Mountain"
+      Idle.settle (mustApply gEvAfterLich ⟨0⟩ (.discard evMtnHand.id)) 40
+  let erraticLichOk :=
+    evWaitingLich &&
+    (gEvDone.handObjects ⟨0⟩).isEmpty &&
+    (gyObjsClu gEvDone ⟨0⟩).any (·.printed.name == "Mountain") &&
+    (gyObjsClu gEvDone ⟨0⟩).any (·.printed.name == "Swamp") &&
+    (gyObjsClu gEvDone ⟨0⟩).any (·.printed.name == "Island") &&
+    (gEvDone.player ⟨0⟩).library.size == 1
+  -- (b) Multi-draw before discard ("Draw two cards, then discard two cards") with Underrealm Lich
+  --     and an empty hand: BOTH replaced draws complete before the discard resumes, ending with an empty hand!
+  let gLoot0 := clearLibClu (withRedMana (addToHand (addPermanent cluMain underrealmLich ⟨0⟩ ⟨0⟩)
+    testDrawTwoDiscardTwoClu ⟨0⟩) ⟨0⟩ 1) ⟨0⟩
+  let gLoot0 := addToLibraryTop (addToLibraryTop (addToLibraryTop
+    (addToLibraryTop (addToLibraryTop (addToLibraryTop gLoot0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩)
+    mountain ⟨0⟩) forest ⟨0⟩) shock ⟨0⟩
+  let lootSpell := handCardNamed gLoot0 ⟨0⟩ "Looting CLU Test"
+  let gLootP1 := passBoth (mustApply (mustApply gLoot0 ⟨0⟩ (.cast lootSpell.id)) ⟨0⟩ .pay)
+  let lShock := (gLootP1.objects.find? (fun o => o.zone == .library ⟨0⟩ && o.printed.name == "Shock")).get!
+  let gLootP2 := mustApply gLootP1 ⟨0⟩ (.choosePermanents #[lShock.id])
+  let lSwamp := (gLootP2.objects.find? (fun o => o.zone == .library ⟨0⟩ && o.printed.name == "Swamp")).get!
+  let gLootAfterDraws := mustApply gLootP2 ⟨0⟩ (.choosePermanents #[lSwamp.id])
+  let gLootDone := Idle.settle gLootAfterDraws 40
+  let multiDrawDiscardLichOk :=
+    (gLootAfterDraws.handObjects ⟨0⟩).size == 2 &&
+    (gLootDone.handObjects ⟨0⟩).isEmpty &&
+    (gLootDone.player ⟨0⟩).library.isEmpty
+  -- PR Review Round 3 #4: Isolate draw replacement's lexical `stepEnv` across prompts & completion!
+  -- Enclosing spell binds VarId ⟨0⟩ to exiled Grizzly Bears, draws a card (replaced by Chains of
+  -- Mephistopheles, which binds VarId ⟨0⟩ to the discarded Hill Giant), then returns slot ⟨0⟩ to
+  -- the battlefield -> Grizzly Bears returns (NOT Hill Giant)!
+  let gIso0 := clearLibClu (withBlueMana (addToHand (addToHand (addPermanent (addPermanent cluMain
+    testChainsClu ⟨1⟩ ⟨1⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩) testExileDrawReturnSlot0Clu ⟨0⟩) ⟨0⟩ 1) ⟨0⟩
+  let gIso0 := addToLibraryTop (addToLibraryTop gIso0 forest ⟨0⟩) swamp ⟨0⟩
+  let isoBear := namedPermanent gIso0 "Grizzly Bears"
+  let isoSpell := handCardNamed gIso0 ⟨0⟩ "Exile Draw Return CLU Test"
+  let gIsoPrompt := passBoth (mustApply (mustApply (mustApply gIso0 ⟨0⟩ (.cast isoSpell.id)) ⟨0⟩
+    (.target (.permanent isoBear.id))) ⟨0⟩ .pay)
+  let isoGiant := handCardNamed gIsoPrompt ⟨0⟩ "Hill Giant"
+  let gIsoDone := Idle.settle (mustApply gIsoPrompt ⟨0⟩ (.discard isoGiant.id)) 40
+  let stepEnvIsoOk :=
+    hasPermanentClu gIsoDone ⟨0⟩ "Grizzly Bears" &&
+    !hasPermanentClu gIsoDone ⟨0⟩ "Hill Giant" &&
+    (gyObjsClu gIsoDone ⟨0⟩).any (·.printed.name == "Hill Giant") &&
+    (gIsoDone.handObjects ⟨0⟩).any (·.printed.name == "Swamp") &&
+    (exileObjsClu gIsoDone).isEmpty
+  multiDrawOk && emptyNoLossOk && tappedActOk && chainsSingleOk && chainsMultiOk && chainsEmptyOk &&
+    erraticLichOk && multiDrawDiscardLichOk && stepEnvIsoOk
 
 /-! ### 6. Rescuer Sphinx (Rulings 11709, 11742, 11844) -/
 
@@ -945,7 +1050,24 @@ private def testLifeGainWatcherClu : CardDef :=
       !hasPermanentClu gTokKill ⟨0⟩ "Master Biomancer" &&
       (gTokKill.subtypes (gTokKill.object! solTok.id)).contains .mutant &&
       (gTokKill.subtypes (gTokKill.object! cTok.id)).contains .mutant
-  enterOk && persistsOk && ordTokOk && copyTokOk
+  -- PR Review Round 3 #3 (CR 614.12): Subtypes added by Master Biomancer must be visible to
+  -- subsequent entry replacements on the same ETB loop! With Master Biomancer (power 2) and
+  -- Metallic Mimic set to Mutant, Grizzly Bears enters with 3 +1/+1 counters (2 + 1) and Bear + Mutant!
+  let gMim0 := withGreenMana (addToHand (addToHand (addPermanent
+    (cluMain.addMana ⟨0⟩ .colorless 3) masterBiomancer ⟨0⟩ ⟨0⟩)
+    metallicMimic ⟨0⟩) grizzlyBears ⟨0⟩) ⟨0⟩ 1
+  let mimCard := handCardNamed gMim0 ⟨0⟩ "Metallic Mimic"
+  let gMimPrompt := passBoth (mustApply (mustApply gMim0 ⟨0⟩ (.cast mimCard.id)) ⟨0⟩ .pay)
+  let gMimSet := Idle.settle (mustApply gMimPrompt ⟨0⟩ (.chooseName "Mutant")) 40
+  let bearCardM := handCardNamed gMimSet ⟨0⟩ "Grizzly Bears"
+  let gMimBear := passBoth (mustApply (mustApply gMimSet ⟨0⟩ (.cast bearCardM.id)) ⟨0⟩ .pay)
+  let bearM := namedPermanent gMimBear "Grizzly Bears"
+  let mimicChainsOk :=
+    gMimBear.pending == .none &&
+    bearM.status.counterCount .plusOnePlusOne == 3 &&
+    (gMimBear.subtypes bearM).contains .mutant &&
+    (gMimBear.subtypes bearM).contains .bear
+  enterOk && persistsOk && ordTokOk && copyTokOk && mimicChainsOk
 
 /-! ### 8. Scuttling Sentinel (Rulings 11810, 11811, 11812) -/
 
@@ -1398,7 +1520,42 @@ private def testLifeGainWatcherClu : CardDef :=
   let spellCopyExcludedOk :=
     copyMovedToP0Gy &&
     (gyObjsClu gCpCountered ⟨0⟩).size == 2 &&
+    EvalExpr.evalValue gCpCountered { controller := ⟨0⟩ }
+      (.countTurnEvents .cardPutIntoGraveyardFromAnywhere .you (.all #[])) == 2 &&
     !(gCpEnd.handObjects ⟨0⟩).any (·.printed.name == "Craw Wurm")
+  -- PR Review Round 3 #2: A physical nontoken creature card under an active copy effect on the
+  -- battlefield (`before.isCopy == true`, `after.isCopy == false`) STILL counts for
+  -- `.cardPutIntoGraveyardFromAnywhere` (and Macabre Reconstruction's `{2}` cost reduction) when it dies!
+  let gBc0 := withBlueMana (withBlackMana (addToHand (addToHand (addToHand (addPermanent (addPermanent
+    (cluMain.addMana ⟨0⟩ .colorless 2) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩)
+    testBecomeCopyClu ⟨0⟩) murder ⟨0⟩) macabreReconstruction ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 1
+  let bcBear := namedPermanent gBc0 "Grizzly Bears"
+  let bcGiant := namedPermanent gBc0 "Hill Giant"
+  let bcCopySpell := handCardNamed gBc0 ⟨0⟩ "Mirror Mock CLU Test"
+  let gBcCopied := Idle.settle (mustApply (mustApply (mustApply (mustApply gBc0 ⟨0⟩ (.cast bcCopySpell.id)) ⟨0⟩
+    (.target (.permanent bcBear.id))) ⟨0⟩ (.target (.permanent bcGiant.id))) ⟨0⟩ .pay) 40
+  let bcActiveCopyOk := gBcCopied.name (gBcCopied.object! bcBear.id) == "Hill Giant"
+  let bcMurder := handCardNamed gBcCopied ⟨0⟩ "Murder"
+  let evBeforeBcMurder := gBcCopied.events.size
+  let gBcDead := Idle.settle (mustApply (mustApply (mustApply gBcCopied ⟨0⟩ (.cast bcMurder.id)) ⟨0⟩
+    (.target (.permanent bcBear.id))) ⟨0⟩ .pay) 40
+  let copiedCardDiedEv := (gBcDead.events.extract evBeforeBcMurder gBcDead.events.size).any fun e =>
+    match e.change with
+    | .rules (.zone (.moved before after .battlefield (.graveyard ⟨0⟩) _ _ _ _ _)) =>
+      before.isCopy && !before.token && !after.isCopy && !after.token
+    | _ => false
+  -- Only `{1}{B}` remains in P0's pool; Macabre Reconstruction ({3}{B}, costs {2} less if a
+  -- creature card was put into your graveyard from anywhere this turn) must be castable!
+  let macRec := handCardNamed gBcDead ⟨0⟩ "Macabre Reconstruction"
+  let gyBearBc := namedGraveyardCard gBcDead ⟨0⟩ "Grizzly Bears"
+  let gMacCast := Idle.settle (mustApply (mustApply (mustApply gBcDead ⟨0⟩ (.cast macRec.id)) ⟨0⟩
+    (.targets #[.card gyBearBc.id])) ⟨0⟩ .pay) 40
+  let copiedCreatureDiedCountsOk :=
+    bcActiveCopyOk &&
+    copiedCardDiedEv &&
+    EvalExpr.evalValue gBcDead { controller := ⟨0⟩ }
+      (.countTurnEvents .cardPutIntoGraveyardFromAnywhere .you (.hasType .creature)) == 1 &&
+    (gMacCast.handObjects ⟨0⟩).any (·.printed.name == "Grizzly Bears")
   -- Unruly Krasis (11818, 11832): adapt 3 -> 7/7; attack trigger sets target other creature's base P/T to 7/7!
   let gK0 := readyBfClu (withGreenMana (withBlueMana (addPermanent (addPermanent
     (cluMain.addMana ⟨0⟩ .colorless 5) unrulyKrasis ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1)
@@ -1413,7 +1570,7 @@ private def testLifeGainWatcherClu : CardDef :=
   let krasisOk :=
     (gAdapt.object! krasis.id).status.counterCount .plusOnePlusOne == 3 &&
     gK2.power kBearAfter == 7 && gK2.toughness kBearAfter == 7
-  surveil2Ok && millDrawOk && spellCopyExcludedOk && krasisOk
+  surveil2Ok && millDrawOk && spellCopyExcludedOk && copiedCreatureDiedCountsOk && krasisOk
 
 /-! ### 21. Signature CLU Cards: Commander Mustard (11675), Senator Peacock (11710), Syndicate Heavy (11760, 11796), Frenzied Gorespawn (11691) -/
 
