@@ -5896,7 +5896,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
   let mkInfernalTutor (c0 : DiscourseCtx) (consumed : Nat) : EffectLoopState :=
     let noHand : Condition := .cmp .eq (.playerMetric .handSize .you) (.const 0)
     let hellbentSearch : Instruction := .player (.searchLibrary {
-      zones := .yourLibrary, filter := .anyObject, count := .upTo (.const 1),
+      zones := .yourLibrary, filter := .anyObject, count := .exact (.const 1),
       dest := .hand .controller, reveal := false, shuffle := true
     })
     let (vRev, c1) := c0.allocVar

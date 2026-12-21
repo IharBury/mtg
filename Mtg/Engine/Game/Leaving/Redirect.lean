@@ -779,9 +779,14 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (clearPendingLocal g).stepEachExilesCardOrPermanent liveTail cardPred permPred liveChosen cause
       (g, g.pending)
     else
-      let liveCands := spec.candidates.filter fun cid =>
-        (g.findObject? cid).any fun o =>
-          o.isOnBattlefield || o.zone == .hand q
+      let envQ : EvalEnv := { controller := q }
+      let handCands := (((g.findPlayer? q).map (·.hand)).getD #[]).filter fun hid =>
+        !liveChosen.contains hid &&
+          (g.findObject? hid).any fun o =>
+            o.zone == .hand q && isDiscardableCard o && EvalExpr.evalObjectPred g envQ (.live o) cardPred
+      let bfCands := ((g.permanentsOf q).filter fun o =>
+        !liveChosen.contains o.id && EvalExpr.evalObjectPred g envQ (.live o) permPred).map (·.id)
+      let liveCands := handCands ++ bfCands
       if liveCands.isEmpty then
         let g := if clearProp.isEmpty then g else g.changes clearProp
         let g := g.withFreshScope fun g =>

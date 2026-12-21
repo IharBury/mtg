@@ -1,4 +1,6 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
@@ -1314,6 +1316,330 @@ private def testGrantTapAnyManaEnch : CardDef :=
   -- Granted "Sacrifice this creature: Add {C}" does NOT have `{T}` -> rejected by Magewright's Stone!
   -- Granted "{T}: Add one mana of any color" DOES have `{T}` -> accepted by Magewright's Stone!
   !gSac.objectHasTapActivatedAbility sacBears && gTap.objectHasTapActivatedAbility tapBears
+
+/-! #### 33. Infernal Tutor (CR 701.23d): hellbent unrestricted search requires 1 card; same-name search may fail to find -/
+
+#guard
+  -- (a) Hellbent (empty hand, nonempty library): unrestricted search CANNOT fail to find (`#[]` rejected!)
+  let gHb0 :=
+    withBlackMana (addToLibraryTop (addToLibraryTop
+      (addToHand (emptyHand rvrMain ⟨0⟩) infernalTutor ⟨0⟩)
+      hillGiant ⟨0⟩) grizzlyBears ⟨0⟩) ⟨0⟩ 2
+  let tutHb := handCardNamed gHb0 ⟨0⟩ "Infernal Tutor"
+  let gHbSearch := passBoth (mustApply (mustApply gHb0 ⟨0⟩ (.cast tutHb.id)) ⟨0⟩ .pay)
+  let hbFailRejected := isErrRvr (gHbSearch.apply ⟨0⟩ (.choosePermanents #[]))
+  let hbBearsId := ((gHbSearch.objects.find? fun o =>
+    o.zone == .library ⟨0⟩ && gHbSearch.name o == "Grizzly Bears").map (·.id)).getD ⟨9999⟩
+  let gHbDone := Idle.settle (mustApply gHbSearch ⟨0⟩ (.choosePermanents #[hbBearsId])) 40
+  let hbFoundOk := (gHbDone.handObjects ⟨0⟩).any (fun o => gHbDone.name o == "Grizzly Bears")
+  -- (b) Non-hellbent (cards in hand to reveal): restricted same-name search MAY fail to find (`#[]` accepted!)
+  let gNh0 :=
+    withBlackMana (addToLibraryTop
+      (addToHand (addToHand (addToHand (emptyHand rvrMain ⟨0⟩) grizzlyBears ⟨0⟩) hillGiant ⟨0⟩) infernalTutor ⟨0⟩)
+      grizzlyBears ⟨0⟩) ⟨0⟩ 2
+  let tutNh := handCardNamed gNh0 ⟨0⟩ "Infernal Tutor"
+  let gNhRev := passBoth (mustApply (mustApply gNh0 ⟨0⟩ (.cast tutNh.id)) ⟨0⟩ .pay)
+  let bearsInHand := handCardNamed gNhRev ⟨0⟩ "Grizzly Bears"
+  let gNhSearch := mustApply gNhRev ⟨0⟩ (.choosePermanents #[bearsInHand.id])
+  let nhFailOk := (gNhSearch.apply ⟨0⟩ (.choosePermanents #[])).isOk
+  hbFailRejected && hbFoundOk && nhFailOk
+
+/-! #### 34. CR 508.1d: global attack-requirement maximization across solo (`canOnlyAttackAlone`) vs. non-solo declarations -/
+
+private def testMustAttackAuraRvr : CardDef :=
+  fromOracle [
+    "Mandatory Charge RVR",
+    "{R}",
+    "Enchantment — Aura",
+    "Enchant creature",
+    "Enchanted creature attacks each combat if able."
+  ]
+
+#guard
+  -- (a) Master of Cruelties (1 req via Aura) + two ordinary must-attack creatures (1 req each):
+  -- Non-solo pair meets 2 > 1, so declaring Master alone is REJECTED, omitting either ordinary is REJECTED,
+  -- and declaring both ordinary creatures is ACCEPTED (excusing Master)!
+  let gA0 := readyBfRvr
+    (addPermanent (addPermanent (addPermanent rvrMain
+      masterOfCruelties ⟨0⟩ ⟨0⟩) testMustAttackCreature ⟨0⟩ ⟨0⟩) testMustAttackCreature ⟨0⟩ ⟨0⟩)
+  let mocA := namedPermanent gA0 "Master of Cruelties"
+  let gA1 := addAttachedAura gA0 testMustAttackAuraRvr mocA ⟨0⟩ ⟨0⟩
+  let gAtkA := skipToPending gA1 .declareAttackers 40
+  let mocAId := (namedPermanent gAtkA "Master of Cruelties").id
+  let mustIdsA := ((gAtkA.permanentsOf ⟨0⟩).filter fun o => gAtkA.name o == "Must Attacker RVR").map (·.id)
+  let m1A := mustIdsA[0]!
+  let m2A := mustIdsA[1]!
+  let caseAOk :=
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[mocAId])) &&
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[m1A])) &&
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[m1A, m2A])).isOk
+  -- (b) Tie (Master 1 req + one ordinary must-attacker 1 req): BOTH `[Master]` and `[Must1]` accepted; `#[]` rejected!
+  let gB0 := readyBfRvr (addPermanent (addPermanent rvrMain masterOfCruelties ⟨0⟩ ⟨0⟩) testMustAttackCreature ⟨0⟩ ⟨0⟩)
+  let mocB := namedPermanent gB0 "Master of Cruelties"
+  let gB1 := addAttachedAura gB0 testMustAttackAuraRvr mocB ⟨0⟩ ⟨0⟩
+  let gAtkB := skipToPending gB1 .declareAttackers 40
+  let mocBId := (namedPermanent gAtkB "Master of Cruelties").id
+  let m1B := (namedPermanent gAtkB "Must Attacker RVR").id
+  let caseBOk :=
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[mocBId])).isOk &&
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[m1B])).isOk &&
+    isErrRvr (gAtkB.apply ⟨0⟩ (.declareAttackers #[]))
+  -- (c) Master strictly ahead (2 reqs: Aura + mustAttackPlayer ⟨1⟩ vs. one ordinary 1 req):
+  -- ONLY `[Master]` accepted; `[Must1]` rejected!
+  let gC0 := gB1.createEffect (.gameRule (.mustAttackPlayer mocB.id ⟨1⟩) .untilEndOfTurn)
+  let gAtkC := skipToPending gC0 .declareAttackers 40
+  let mocCId := (namedPermanent gAtkC "Master of Cruelties").id
+  let m1C := (namedPermanent gAtkC "Must Attacker RVR").id
+  let caseCOk :=
+    (gAtkC.apply ⟨0⟩ (.declareAttackers #[mocCId])).isOk &&
+    isErrRvr (gAtkC.apply ⟨0⟩ (.declareAttackers #[m1C]))
+  caseAOk && caseBOk && caseCOk
+
+/-! #### 35. Edgar, King of Figaro + Ral Zarek (-7) + Chance Encounter (FIN Release Notes / Ruling 5647) -/
+
+private def testChanceEncounterRvr : CardDef :=
+  fromOracle [
+    "Chance Encounter RVR",
+    "{2}{R}{R}",
+    "Enchantment",
+    "Whenever you win a coin flip, put a luck counter on this enchantment."
+  ]
+
+#guard
+  -- (a) With Edgar + Ral Zarek + Chance Encounter (first coin flips of the turn):
+  -- All 5 flips are forced heads AND recorded as wins (`won? = some true`), putting 5 luck counters on
+  -- Chance Encounter and granting 5 extra turns without prompting random!
+  let gE0 := addPermanent (addPermanent (addPermanent rvrMain
+    edgarKingOfFigaro ⟨0⟩ ⟨0⟩) ralZarek ⟨0⟩ ⟨0⟩) testChanceEncounterRvr ⟨0⟩ ⟨0⟩
+  let ralE := namedPermanent gE0 "Ral Zarek"
+  let gE0 := gE0.addCounters ralE .loyalty 7
+  let gEDone := Idle.settle (mustApply gE0 ⟨0⟩ (.activate ralE.id 2)) 60
+  let edgarWins := (gEDone.events.filter fun e =>
+    match e.change with
+    | .rules (.player (.coinFlipped ⟨0⟩ true (some true))) => true
+    | _ => false).size
+  let ceE := namedPermanent gEDone "Chance Encounter RVR"
+  let edgarOk :=
+    edgarWins == 5 &&
+    ceE.status.counterCount .luck == 5 &&
+    gEDone.extraTurns.size == 5
+  -- (b) Without Edgar: ordinary Ral Zarek -7 flips remain uncalled (`won? = none`), so even 5 heads
+  -- grant 5 extra turns but put 0 luck counters on Chance Encounter!
+  let gN0 := addPermanent (addPermanent rvrMain ralZarek ⟨0⟩ ⟨0⟩) testChanceEncounterRvr ⟨0⟩ ⟨0⟩
+  let ralN := namedPermanent gN0 "Ral Zarek"
+  let gN0 := gN0.addCounters ralN .loyalty 7
+  let gNF0 := mustApply (mustApply (mustApply gN0 ⟨0⟩ (.activate ralN.id 2)) ⟨0⟩ .pass) ⟨1⟩ .pass
+  let rec supplyHeads : Nat → Game → Game
+    | 0, g => g
+    | n + 1, g =>
+      match g.pending with
+      | .resolveRandom (.chooseIndex 2) => supplyHeads n (mustApply g ⟨0⟩ (.supplyIndex 0))
+      | _ => g
+  let gNDone := Idle.settle (supplyHeads 5 gNF0) 60
+  let plainUncalled := (gNDone.events.filter fun e =>
+    match e.change with
+    | .rules (.player (.coinFlipped ⟨0⟩ true none)) => true
+    | _ => false).size
+  let ceN := namedPermanent gNDone "Chance Encounter RVR"
+  let plainOk :=
+    plainUncalled == 5 &&
+    ceN.status.counterCount .luck == 0 &&
+    gNDone.extraTurns.size == 5
+  edgarOk && plainOk
+
+/-! #### 36. Entering blocking (CR 506.3): noncreature God & non-defending opponent rejected; "can't block" still bypassed -/
+
+#guard
+  -- (a) Aetherplasm putting a Theros God (Purphoros, devotion to red < 5 -> not a creature on battlefield)
+  -- onto the battlefield: enters as a noncreature enchantment and is NOT blocking!
+  let gTurn1 := skipTo (skipTo started .end 40) .precombatMain 60
+  let gGod0 := readyBfRvr (addToHand
+    (addPermanent (addPermanent (emptyHand gTurn1 ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩) aetherplasm ⟨0⟩ ⟨0⟩)
+    purphorosGodOfTheForge ⟨0⟩)
+  let gGodAtk := skipToPending gGod0 .declareAttackers 40
+  let giantG := namedPermanent gGodAtk "Hill Giant"
+  let gGodBlk := passBoth (mustApply gGodAtk ⟨1⟩ (.declareAttackers #[giantG.id]))
+  let plasmG := namedPermanent gGodBlk "Aetherplasm"
+  let gGodPrompt := passBoth (mustApply gGodBlk ⟨0⟩ (.declareBlockers #[(plasmG.id, giantG.id)]))
+  let gGodAcc := mustApply gGodPrompt ⟨0⟩ .accept
+  let purphHand := handCardNamed gGodAcc ⟨0⟩ "Purphoros, God of the Forge"
+  let gGodPut := Idle.settle (mustApply gGodAcc ⟨0⟩ (.choosePermanents #[purphHand.id])) 40
+  let purphBf := namedPermanent gGodPut "Purphoros, God of the Forge"
+  let godNotBlockingOk :=
+    purphBf.isOnBattlefield &&
+    !gGodPut.isCreature purphBf &&
+    purphBf.status.blocking.isEmpty
+  -- (b) 3-player CR 506.3 defending-player check: ⟨0⟩ attacks ⟨1⟩; ⟨2⟩ putting a creature onto the
+  -- battlefield with `blocking? := some attackerId` must NOT make it block ⟨0⟩'s attacker, while
+  -- defending player ⟨1⟩ putting a "can't block" creature onto the battlefield DOES make it block!
+  let g3Base := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  let g30 := readyBfRvr (addPermanent (addPermanent (addPermanent g3Base hillGiant ⟨0⟩ ⟨0⟩)
+    grizzlyBears ⟨2⟩ ⟨2⟩) testCantBlockCreature ⟨1⟩ ⟨1⟩)
+  let g3Atk := skipToPending g30 .declareAttackers 40
+  let giant3 := namedPermanent g3Atk "Hill Giant"
+  let g3Blk := mustApply (mustApply (mustApply
+    (mustApply g3Atk ⟨0⟩ (.declareAttackers #[giant3.id] (defender := some ⟨1⟩)))
+    ⟨0⟩ .pass) ⟨1⟩ .pass) ⟨2⟩ .pass
+  let bearsP2 := namedPermanent g3Blk "Grizzly Bears"
+  let cantBlkP1 := namedPermanent g3Blk "Cant Blocker RVR"
+  let env3 : EvalEnv := { controller := ⟨2⟩, targetSlots := #[#[.permanent giant3.id]] }
+  let ctx3 : InterpCtx := { controller := ⟨2⟩ }
+  let blkMods : MoveMods := { blocking? := some (.target 0) }
+  let g3AfterP2 := g3Blk.applyEnterModsToMoved env3 ctx3 bearsP2.id blkMods (.turnBased .declareBlockers)
+  let env1 : EvalEnv := { controller := ⟨1⟩, targetSlots := #[#[.permanent giant3.id]] }
+  let ctx1 : InterpCtx := { controller := ⟨1⟩ }
+  let g3AfterP1 := g3AfterP2.applyEnterModsToMoved env1 ctx1 cantBlkP1.id blkMods (.turnBased .declareBlockers)
+  let p2Bears := namedPermanent g3AfterP1 "Grizzly Bears"
+  let p1CantBlk := namedPermanent g3AfterP1 "Cant Blocker RVR"
+  let cr506_3Ok :=
+    p2Bears.status.blocking.isEmpty &&
+    p1CantBlk.status.blocking.contains giant3.id
+  godNotBlockingOk && cr506_3Ok
+
+/-! #### 37. Nicol Bolas, Dragon-God live Layer 6 loyalty copying: Dress Down + Gideon (both timestamps) & two Bolases -/
+
+private def testDressDownRvr : CardDef :=
+  fromOracle [
+    "Dress Down Test RVR",
+    "{1}{U}",
+    "Enchantment",
+    "Creatures lose all abilities."
+  ]
+
+#guard
+  -- (a) Gideon (own turn -> creature) + Dress Down entered BEFORE Bolas:
+  -- Gideon loses all abilities in Layer 6, so Bolas has ONLY his own 3 loyalty abilities!
+  let gDD1 := addPermanent (addPermanent (addPermanent rvrMain
+    gideonBlackblade ⟨0⟩ ⟨0⟩) testDressDownRvr ⟨0⟩ ⟨0⟩) nicolBolasDragonGod ⟨0⟩ ⟨0⟩
+  let gid1 := namedPermanent gDD1 "Gideon Blackblade"
+  let bol1 := namedPermanent gDD1 "Nicol Bolas, Dragon-God"
+  let gDD1 := (gDD1.addCounters gid1 .loyalty 4).addCounters bol1 .loyalty 4
+  let gid1 := namedPermanent gDD1 "Gideon Blackblade"
+  let bol1 := namedPermanent gDD1 "Nicol Bolas, Dragon-God"
+  let orderAOk :=
+    gDD1.isCreature gid1 && gDD1.isPlaneswalker gid1 &&
+    (gDD1.activatedAbilitiesOf gid1).isEmpty &&
+    (gDD1.activatedAbilitiesOf bol1).size == 3
+  -- (b) Reversed timestamp order (Gideon -> Bolas -> Dress Down): CR 613.8 dependency still applies
+  -- Dress Down before Bolas's loyalty copy, so Bolas STILL has only his own 3 loyalty abilities!
+  let gDD2 := addPermanent (addPermanent (addPermanent rvrMain
+    gideonBlackblade ⟨0⟩ ⟨0⟩) nicolBolasDragonGod ⟨0⟩ ⟨0⟩) testDressDownRvr ⟨0⟩ ⟨0⟩
+  let gid2 := namedPermanent gDD2 "Gideon Blackblade"
+  let bol2 := namedPermanent gDD2 "Nicol Bolas, Dragon-God"
+  let orderBOk :=
+    (gDD2.activatedAbilitiesOf gid2).isEmpty &&
+    (gDD2.activatedAbilitiesOf bol2).size == 3
+  -- (c) On opponent's turn, Gideon is NOT a creature, so Dress Down does NOT strip Gideon -> Bolas has 5 (3 + 2)!
+  let gOppTurn := skipTo (skipTo gDD1 .end 40) .precombatMain 60
+  let gidOpp := namedPermanent gOppTurn "Gideon Blackblade"
+  let bolOpp := namedPermanent gOppTurn "Nicol Bolas, Dragon-God"
+  let oppTurnOk :=
+    !gOppTurn.isCreature gidOpp &&
+    (gOppTurn.activatedAbilitiesOf gidOpp).size == 2 &&
+    (gOppTurn.activatedAbilitiesOf bolOpp).size == 5 &&
+    gDD1.power gid1 == 4 && gDD1.toughness gid1 == 4
+  -- (d) Two Nicol Bolases (under different controllers) + Ral Zarek: zero recursion, 9 loyalty abilities;
+  -- animating the second Bolas into a creature with Dress Down strips it so first Bolas sees only 6!
+  let gTwo0 := addPermanent (addPermanent (addPermanent rvrMain
+    nicolBolasDragonGod ⟨0⟩ ⟨0⟩) nicolBolasDragonGod ⟨1⟩ ⟨1⟩) ralZarek ⟨1⟩ ⟨1⟩
+  let b1 := ((gTwo0.permanentsOf ⟨0⟩).find? fun o => gTwo0.name o == "Nicol Bolas, Dragon-God").get!
+  let b2 := ((gTwo0.permanentsOf ⟨1⟩).find? fun o => gTwo0.name o == "Nicol Bolas, Dragon-God").get!
+  let twoBolasOk :=
+    (gTwo0.activatedAbilitiesOf b1).size == 9 &&
+    (gTwo0.activatedAbilitiesOf b2).size == 9
+  let gTwoStrip := (addPermanent gTwo0 testDressDownRvr ⟨0⟩ ⟨0⟩).createEffect
+    (.layered (.objects #[b2.id]) (.types .add #[.creature] #[] #[]) .untilEndOfTurn)
+  let b1S := ((gTwoStrip.permanentsOf ⟨0⟩).find? fun o => gTwoStrip.name o == "Nicol Bolas, Dragon-God").get!
+  let b2S := ((gTwoStrip.permanentsOf ⟨1⟩).find? fun o => gTwoStrip.name o == "Nicol Bolas, Dragon-God").get!
+  let twoBolasStrippedOk :=
+    (gTwoStrip.activatedAbilitiesOf b2S).isEmpty &&
+    (gTwoStrip.activatedAbilitiesOf b1S).size == 6
+  orderAOk && orderBOk && oppTurnOk && twoBolasOk && twoBolasStrippedOk
+
+/-! #### 38. Lifelink accounting preserved across Carom -> Phytohydra -> Carom redirect choice (3 life vs. 2 life) -/
+
+#guard
+  let g0 :=
+    withWhiteMana (withRedMana (addToHand (addToHand (addToHand
+      (addPermanent (addPermanent (addPermanent rvrMain
+        hillGiant ⟨1⟩ ⟨1⟩) phytohydra ⟨1⟩ ⟨1⟩) canyonMinotaur ⟨1⟩ ⟨1⟩)
+      carom ⟨0⟩) carom ⟨0⟩) testLifelinkThreeSpell ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 4
+  let giant := namedPermanent g0 "Hill Giant"
+  let hydra := namedPermanent g0 "Phytohydra"
+  let mino := namedPermanent g0 "Canyon Minotaur"
+  let car1 := handCardNamed g0 ⟨0⟩ "Carom"
+  let gCar1 := Idle.settle (mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast car1.id))
+    ⟨0⟩ (.target (.permanent giant.id))) ⟨0⟩ (.target (.permanent hydra.id))) ⟨0⟩ .pay) 40
+  let car2 := handCardNamed gCar1 ⟨0⟩ "Carom"
+  let gCar2 := Idle.settle (mustApply (mustApply (mustApply (mustApply gCar1 ⟨0⟩ (.cast car2.id))
+    ⟨0⟩ (.target (.permanent hydra.id))) ⟨0⟩ (.target (.permanent mino.id))) ⟨0⟩ .pay) 40
+  let sp := handCardNamed gCar2 ⟨0⟩ "Lifelink Bolt RVR"
+  -- Pass priority so Lifelink Bolt resolves and pauses at ⟨1⟩'s replacement choice on Phytohydra
+  let gChoice := passBoth (mustApply (proposeTargeted gCar2 ⟨0⟩ sp.id (.permanent giant.id)) ⟨0⟩ .pay)
+  let (redirRid?, ctrRid?) :=
+    match gChoice.pending with
+    | .chooseReplacement ⟨1⟩ cs =>
+      (cs.find? (fun c => c.kind == .redirectDamage),
+       cs.find? (fun c => match c.kind with | .replaceDamageWithCounters _ => true | _ => false))
+    | _ => (none, none)
+  match redirRid?, ctrRid? with
+  | some rRid, some cRid =>
+    -- Outcome 1: choose Carom #2 redirect to Canyon Minotaur -> A takes 2, C takes 1, 0 counters, +3 life!
+    let gRedir := Idle.settle (mustApply gChoice ⟨1⟩ (.chooseReplacement rRid)) 40
+    let redirOk :=
+      (namedPermanent gRedir "Hill Giant").status.damage == 2 &&
+      (namedPermanent gRedir "Canyon Minotaur").status.damage == 1 &&
+      (namedPermanent gRedir "Phytohydra").status.plusOnePlusOne == 0 &&
+      (gRedir.player ⟨0⟩).life == 23
+    -- Outcome 2: choose Phytohydra +1/+1 counter -> A takes 2, C takes 0, 1 counter, +2 life!
+    let gCtr := Idle.settle (mustApply gChoice ⟨1⟩ (.chooseReplacement cRid)) 40
+    let ctrOk :=
+      (namedPermanent gCtr "Hill Giant").status.damage == 2 &&
+      (namedPermanent gCtr "Canyon Minotaur").status.damage == 0 &&
+      (namedPermanent gCtr "Phytohydra").status.plusOnePlusOne == 1 &&
+      (gCtr.player ⟨0⟩).life == 22
+    redirOk && ctrOk
+  | _, _ => false
+
+/-! #### 39. Nicol Bolas (+1) recomputes current chooser's candidates when another player concedes -/
+
+#guard
+  let g3Base := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  -- ⟨0⟩ controls Bolas; ⟨1⟩ (B) has empty hand and controls only Hill Giant owned by ⟨2⟩ (C);
+  -- ⟨2⟩ (C) controls a source enchantment + Canyon Minotaur owned by ⟨1⟩ (B) via a control effect
+  -- lasting `.untilSourceLeaves` C's enchantment.
+  let g0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent g3Base nicolBolasDragonGod ⟨0⟩ ⟨0⟩)
+          hillGiant ⟨2⟩ ⟨1⟩)
+        canyonMinotaur ⟨1⟩ ⟨1⟩)
+      testDressDownRvr ⟨2⟩ ⟨2⟩
+  let bolas := namedPermanent g0 "Nicol Bolas, Dragon-God"
+  let pC := namedPermanent g0 "Hill Giant"
+  let pB := namedPermanent g0 "Canyon Minotaur"
+  let cSrc := namedPermanent g0 "Dress Down Test RVR"
+  let gCtrl := g0.createEffect (.layered (.objects #[pB.id]) (.control ⟨2⟩) (.untilSourceLeaves cSrc.id))
+  let gAct := mustApply gCtrl ⟨0⟩ (.activate bolas.id 0)
+  let gPromptB := mustApply (mustApply (mustApply gAct ⟨0⟩ .pass) ⟨1⟩ .pass) ⟨2⟩ .pass
+  let beforeOk :=
+    match gPromptB.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseObjects spec) => spec.candidates == #[pC.id]
+    | _ => false
+  -- C (⟨2⟩) concedes: Hill Giant (owned by C) & C's source leave the game, so Canyon Minotaur
+  -- returns to B's control! B must STILL be prompted with #[pB.id] (NOT skipped)!
+  let gAfterConcede := mustApply gPromptB ⟨2⟩ .concede
+  let afterConcedeOk :=
+    match gAfterConcede.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseObjects spec) => spec.candidates == #[pB.id]
+    | _ => false
+  let gDone := Idle.settle (mustApply gAfterConcede ⟨1⟩ (.choosePermanents #[pB.id])) 40
+  let exiledOk :=
+    !gDone.over &&
+    !hasPermanentRvr gDone ⟨1⟩ "Canyon Minotaur" &&
+    gDone.objects.any (fun o => gDone.name o == "Canyon Minotaur" && o.zone == .exile)
+  beforeOk && afterConcedeOk && exiledOk
 
 end Mtg.Engine.RvrRulingTests.Part2
 

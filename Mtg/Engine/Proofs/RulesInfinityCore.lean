@@ -610,9 +610,11 @@ theorem extractContinuousL6_infinity_other_none (g : Game) (src : GameObject) (s
     (hne : target.id ≠ src.id)
     (mode : Layer6Mode := .full) (trackKw : Bool := mode != .statics)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 src srcCtrl target (infinityStatic mod) mode trackKw
-      peerKwOf? peerHasKwExtra? = none := by
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy = none := by
   unfold extractContinuousL6
   have his : StaticAbility.isScopeSelf StaticAbility.scopeSelf = true := rfl
   have hsc := matchesStaticScopeL5_scopeSelf_other g src srcCtrl target hne none peerKwOf? peerHasKwExtra?
@@ -626,9 +628,11 @@ theorem extractContinuousL6_infinity_notOnBattlefield_none (g : Game) (src : Gam
     (hnonBf : target.isOnBattlefield = false)
     (mode : Layer6Mode := .full) (trackKw : Bool := mode != .statics)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 src srcCtrl target (infinityStatic mod) mode trackKw
-      peerKwOf? peerHasKwExtra? = none := by
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy = none := by
   unfold extractContinuousL6
   have his : StaticAbility.isScopeSelf StaticAbility.scopeSelf = true := rfl
   have hsc := matchesStaticScopeL5_scopeSelf_notOnBattlefield g src srcCtrl target hnonBf
@@ -643,9 +647,11 @@ theorem extractContinuousL6_infinity_unharnessed_none (g : Game) (src : GameObje
     (hunhar : src.status.harnessed = false)
     (mode : Layer6Mode := .full) (trackKw : Bool := mode != .statics)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 src srcCtrl target (infinityStatic mod) mode trackKw
-      peerKwOf? peerHasKwExtra? = none := by
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy = none := by
   unfold extractContinuousL6
   have his : StaticAbility.isScopeSelf StaticAbility.scopeSelf = true := rfl
   simp only [his, Bool.true_or, ↓reduceIte]
@@ -753,8 +759,11 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
     (hbf : o.isOnBattlefield = true) (hhar : o.status.harnessed = true)
     (mode : Layer6Mode) (trackKw : Bool)
     (peerKwOf? : Option (GameObject → Array KeywordAbility))
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool)) :
-    g.extractContinuousL6 o oCtrl o (infinityStatic mod) mode trackKw peerKwOf? peerHasKwExtra? =
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool))
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
+    g.extractContinuousL6 o oCtrl o (infinityStatic mod) mode trackKw peerKwOf? peerHasKwExtra?
+      peerLoyaltyActsOf? skipLoyaltyCopy =
       let isFull := mode == .full
       let d := mod.flatten.foldl (fun (acc : Layer6Delta) m =>
         match m with
@@ -839,46 +848,52 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
               addMana := acc.addMana ++ mAdd
               addLantern := acc.addLantern || lAdd }
         | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
-          if !o.isOnBattlefield || (!isFull && !trackKw) then acc
+          if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
+              !o.isOnBattlefield || (!isFull && !trackKw) then acc
           else
             let objs := g.evalStaticObjsL5 o oCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
             let (copiedAct, copiedMana, copiedTrig, copiedTrigKw) := objs.foldl
               (fun (aAct, aMana, aTrig, aKw) card =>
-                let bc := g.baseCard card
-                let baseActs := bc.allActivatedAbilities
-                let intrinsicLandMana : Array ActivatedAbility :=
-                  bc.subtypes.filterMap fun sub =>
-                    sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
-                let acts :=
-                  if loyaltyOnly then baseActs.filter (·.isLoyaltyAbility)
-                  else baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
-                let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
-                let aMana' :=
-                  if !isFull || loyaltyOnly then aMana
-                  else
-                    acts.foldl (fun ms act =>
-                      if act.cost.items != #[.tapSelf] then ms
-                      else
-                        match act.manaProduction? with
-                        | some mp =>
-                          match mp.spec with
-                          | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
-                          | .oneOf (.explicit ts) (.const 1) => ms ++ ts
-                          | .sequence items =>
-                            let fixedTs := items.filterMap fun (t, v) =>
-                              match v with | .const 1 => some t | _ => none
-                            ms ++ fixedTs
-                          | _ => ms
-                        | none => ms) aMana
-                let aTrig' :=
-                  if isFull && includeTriggered && !loyaltyOnly then
-                    aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
-                  else aTrig
-                let aKw' :=
-                  if includeTriggered && !loyaltyOnly then
-                    aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
-                  else aKw
-                (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
+                if loyaltyOnly then
+                  let acts :=
+                    match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
+                    | some peerFn => (peerFn card).filter (·.isLoyaltyAbility)
+                    | none => (g.baseCard card).allActivatedAbilities.filter (·.isLoyaltyAbility)
+                  (aAct ++ acts, aMana, aTrig, aKw)
+                else
+                  let bc := g.baseCard card
+                  let baseActs := bc.allActivatedAbilities
+                  let intrinsicLandMana : Array ActivatedAbility :=
+                    bc.subtypes.filterMap fun sub =>
+                      sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                  let acts := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
+                  let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
+                  let aMana' :=
+                    if !isFull then aMana
+                    else
+                      acts.foldl (fun ms act =>
+                        if act.cost.items != #[.tapSelf] then ms
+                        else
+                          match act.manaProduction? with
+                          | some mp =>
+                            match mp.spec with
+                            | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                            | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                            | .sequence items =>
+                              let fixedTs := items.filterMap fun (t, v) =>
+                                match v with | .const 1 => some t | _ => none
+                              ms ++ fixedTs
+                            | _ => ms
+                          | none => ms) aMana
+                  let aTrig' :=
+                    if isFull && includeTriggered then
+                      aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
+                    else aTrig
+                  let aKw' :=
+                    if includeTriggered then
+                      aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
+                    else aKw
+                  (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
             let acc1 :=
               if copiedAct.isEmpty && copiedMana.isEmpty then acc
               else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }
@@ -915,18 +930,20 @@ theorem extractContinuousL6_infinity_harnessed_grantKeywords (g : Game) (o : Gam
     (mode : Layer6Mode := .full)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
     (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false)
     (hnonEmpty : (KeywordAbility.merge #[]
       (resolveProtectionKeywords o ks (dropUnchosen := true)
         (cmdId? := (g.findPlayer? oCtrl).bind fun pl =>
           if pl.hasCommander then some pl.commanderColorIdentity else none))).isEmpty = false) :
     g.extractContinuousL6 o oCtrl o (infinityStatic (.grantKeywords ks false)) mode true
-      peerKwOf? peerHasKwExtra? =
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy =
       some ({ addKw := (KeywordAbility.merge #[]
         (resolveProtectionKeywords o ks (dropUnchosen := true)
           (cmdId? := (g.findPlayer? oCtrl).bind fun pl =>
             if pl.hasCommander then some pl.commanderColorIdentity else none))) } : Layer6Delta) := by
   rw [extractContinuousL6_infinity_harnessed_self_core g o oCtrl (.grantKeywords ks false)
-    hbf hhar mode true peerKwOf? peerHasKwExtra?, flatten_grantKeywords]
+    hbf hhar mode true peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy, flatten_grantKeywords]
   dsimp only
   rw [← Array.foldl_toList]
   dsimp only [List.foldl_cons, List.foldl_nil]
@@ -951,9 +968,11 @@ theorem extractContinuousL6_infinity_harnessed_grantSimpleKeyword (g : Game) (o 
     (hbf : o.isOnBattlefield = true) (hhar : o.status.harnessed = true)
     (mode : Layer6Mode := .full)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 o oCtrl o (infinityStatic (.grantKeywords #[.simple sk] false)) mode true
-      peerKwOf? peerHasKwExtra? =
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy =
       some ({ addKw := #[.simple sk] } : Layer6Delta) := by
   have hres : resolveProtectionKeywords o #[.simple sk] (dropUnchosen := true)
       (cmdId? := (g.findPlayer? oCtrl).bind fun pl =>
@@ -969,7 +988,7 @@ theorem extractContinuousL6_infinity_harnessed_grantSimpleKeyword (g : Game) (o 
           if pl.hasCommander then some pl.commanderColorIdentity else none))).isEmpty = false := by
     rw [hres, hmerge]; rfl
   have h := extractContinuousL6_infinity_harnessed_grantKeywords g o oCtrl #[.simple sk]
-    hbf hhar mode peerKwOf? peerHasKwExtra? hne
+    hbf hhar mode peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy hne
   rw [hres, hmerge] at h
   exact h
 
@@ -982,12 +1001,14 @@ theorem extractContinuousL6_infinity_harnessed_grantTriggered (g : Game) (o : Ga
     (hbf : o.isOnBattlefield = true) (hhar : o.status.harnessed = true)
     (trackKw : Bool := true)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 o oCtrl o (infinityStatic (.grantTriggered trs)) .full trackKw
-      peerKwOf? peerHasKwExtra? =
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy =
       some ({ addTriggers := trs } : Layer6Delta) := by
   rw [extractContinuousL6_infinity_harnessed_self_core g o oCtrl (.grantTriggered trs)
-    hbf hhar .full trackKw peerKwOf? peerHasKwExtra?, flatten_grantTriggered]
+    hbf hhar .full trackKw peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy, flatten_grantTriggered]
   dsimp only
   rw [← Array.foldl_toList]
   have hne' := array_ne_empty_of_isEmpty_false hne
@@ -1001,12 +1022,14 @@ theorem extractContinuousL6_infinity_harnessed_grantStatic (g : Game) (o : GameO
     (hbf : o.isOnBattlefield = true) (hhar : o.status.harnessed = true)
     (mode : Layer6Mode := .full) (trackKw : Bool := mode != .statics)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 o oCtrl o (infinityStatic (.grantStatic sas)) mode trackKw
-      peerKwOf? peerHasKwExtra? =
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy =
       some ({ addStatics := sas } : Layer6Delta) := by
   rw [extractContinuousL6_infinity_harnessed_self_core g o oCtrl (.grantStatic sas)
-    hbf hhar mode trackKw peerKwOf? peerHasKwExtra?, flatten_grantStatic]
+    hbf hhar mode trackKw peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy, flatten_grantStatic]
   dsimp only
   rw [← Array.foldl_toList]
   have hne' := array_ne_empty_of_isEmpty_false hne
@@ -1059,12 +1082,14 @@ theorem extractContinuousL6_infinity_harnessed_grantActivated_nonMana (g : Game)
     (hbf : o.isOnBattlefield = true) (hhar : o.status.harnessed = true)
     (trackKw : Bool := true)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     g.extractContinuousL6 o oCtrl o (infinityStatic (.grantActivated #[ab])) .full trackKw
-      peerKwOf? peerHasKwExtra? =
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy =
       some ({ addActivated := #[ab] } : Layer6Delta) := by
   rw [extractContinuousL6_infinity_harnessed_self_core g o oCtrl (.grantActivated #[ab])
-    hbf hhar .full trackKw peerKwOf? peerHasKwExtra?, flatten_grantActivated]
+    hbf hhar .full trackKw peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy, flatten_grantActivated]
   dsimp only
   rw [← Array.foldl_toList]
   simp [hnoMana, Layer6Delta.isEmpty]
@@ -1077,14 +1102,16 @@ theorem extractContinuousL6_infinity_harnessed_grantActivated_fixedMana (g : Gam
     (hbf : o.isOnBattlefield = true) (hhar : o.status.harnessed = true)
     (trackKw : Bool := true)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) :
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     let ab := ActivatedAbility.manaAbility (.fixed #[mt])
     g.extractContinuousL6 o oCtrl o (infinityStatic (.grantActivated #[ab])) .full trackKw
-      peerKwOf? peerHasKwExtra? =
+      peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy =
       some ({ addActivated := #[ab], addMana := #[mt] } : Layer6Delta) := by
   intro ab
   rw [extractContinuousL6_infinity_harnessed_self_core g o oCtrl (.grantActivated #[ab])
-    hbf hhar .full trackKw peerKwOf? peerHasKwExtra?, flatten_grantActivated]
+    hbf hhar .full trackKw peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy, flatten_grantActivated]
   dsimp only
   rw [← Array.foldl_toList]
   have hmp : ab.manaProduction? = some { spec := .sequence #[(mt, .const 1)] } := by
@@ -1521,7 +1548,7 @@ theorem evalLayer6Aux_infinity_notOnBattlefield (g : Game) (needStaticsTs : Bool
       unfold evalLayer6SelfPending
       simp [hnonBf, hcnts]
     have hprepPending : (evalLayer6Prepare g mode evalPeer? o o.printed).pending = #[] := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       simp only [hbf, hcmd, hls, hnonBf, hbas, hstGr, hstripGr, hkwDep, hanyL6, hkwL6,
         Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or, Bool.not_false,
@@ -1535,18 +1562,18 @@ theorem evalLayer6Aux_infinity_notOnBattlefield (g : Game) (needStaticsTs : Bool
           array_foldl_singleton, extractNonBattlefieldSelfL6_infinity_none,
           ite_self, array_foldl_nil, hselfEmpty]
     have hprepMasked : (evalLayer6Prepare g mode evalPeer? o o.printed).isMaskedOrStripped = false := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       simp [hbf, hcmd, hls, hnonBf, hbas, hfdm]
     have hprepTcs : (evalLayer6Prepare g mode evalPeer? o o.printed).oTcs = #[] := by
-      unfold evalLayer6Prepare evalLayer3
+      unfold evalLayer6Prepare evalLayer6PrepareCore evalLayer3
       simp [hls]
     have hprepMapped : (evalLayer6Prepare g mode evalPeer? o o.printed).mappedOwnStatics =
         #[infinityStatic mod] := by
-      unfold evalLayer6Prepare evalLayer3
+      unfold evalLayer6Prepare evalLayer6PrepareCore evalLayer3
       simp [hbf, hcmd, hls, hnonBf, hbas, hfdm, hostat]
     have hprepTrack : (evalLayer6Prepare g mode evalPeer? o o.printed).trackKw = (mode != .statics) := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       simp [hbf, hcmd, hls, hkwDep]
     unfold runLayer6Entries
@@ -1660,13 +1687,13 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
         · exact hdash
       simp [hnoWard, hblFast, hdaFast, hcnts, hsus]
     have hprepPending : (evalLayer6Prepare g mode evalPeer? o (g.copiableValues o)).pending = #[] := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       simp only [hbf, hcmd, hls, hbas, hstGr, hstripGr, hkwDep, hanyL6, hkwL6,
         Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
         ite_self, hfdm, Bool.true_or, array_nil_isEmpty, array_foldl_nil, hselfEmpty]
     have hprepMasked : (evalLayer6Prepare g mode evalPeer? o (g.copiableValues o)).isMaskedOrStripped = true := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       simp [hbf, hcmd, hls, hbas, hfdm]
     unfold runLayer6Entries
@@ -1727,10 +1754,12 @@ private theorem appendLayer6BoardPending_singleton_self (g : Game) (hasCopy : Bo
     (peerStaticsOf : GameObject → Array StaticAbility)
     (pushDeltaObj : Array (L6TsSource × Layer6UnifiedEntry) → L6TsSource → Layer6Delta →
       Array (L6TsSource × Layer6UnifiedEntry))
-    (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
+    (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     appendLayer6BoardPending g hasCopy #[o] mode o trackKw scan srcRelPred
       hasStaticEff hasAnyStaticGrant peerKwOf peerHasKwExtra peerStaticsWithTs peerStaticsOf
-      pushDeltaObj pending0 = pending0 := by
+      pushDeltaObj pending0 peerLoyaltyActsOf? skipLoyaltyCopy = pending0 := by
   have hne : (o.id != o.id) = false := by simp [bne, objectId_beq_self_inf]
   unfold appendLayer6BoardPending
   simp only [hbfOn, hoAtt, hemb, hgy, hne, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
@@ -1813,18 +1842,19 @@ private theorem evalLayer6Prepare_singleton_infinity_unharnessed (g : Game) (mod
     simp [hfdm, hblFast, hdaFast, hcnts, hsus]
   have hunharExt : ∀ (oCtrl : PlayerId) (m : Layer6Mode) (tk : Bool)
       (pk : Option (GameObject → Array KeywordAbility))
-      (pe : Option (GameObject → KeywordTag → Bool)),
-      g.extractContinuousL6 o oCtrl o (infinityStatic mod) m tk pk pe = none :=
-    fun oCtrl m tk pk pe =>
-      extractContinuousL6_infinity_unharnessed_none g o oCtrl o mod hhar m tk pk pe
-  unfold evalLayer6Prepare
+      (pe : Option (GameObject → KeywordTag → Bool))
+      (pl : Option (GameObject → Array ActivatedAbility)) (sk : Bool),
+      g.extractContinuousL6 o oCtrl o (infinityStatic mod) m tk pk pe pl sk = none :=
+    fun oCtrl m tk pk pe pl sk =>
+      extractContinuousL6_infinity_unharnessed_none g o oCtrl o mod hhar m tk pk pe pl sk
+  unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hbf, hcmd, hls, hnotStack, hbfOn, hbas, hfdm, hostat, evalLayer3,
     array_nil_isEmpty, array_singleton_isEmpty, Bool.not_false, Bool.or_true,
     Bool.false_eq_true, Bool.and_false, Bool.false_and, Bool.false_or, Bool.or_false,
     ↓reduceIte, array_foldl_singleton, hunharExt, ite_self, array_foldl_nil, hselfEmpty]
   refine ⟨?_, trivial, trivial, trivial⟩
-  rw [appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ #[]]
+  rw [appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ #[] _ _]
   simp
 
 /-- CR 702.186b / CR 701.64b / CR 613.1f: End-to-end unharnessed battlefield characterization.
@@ -1936,7 +1966,7 @@ theorem evalLayer6_singleton_infinity_unharnessed (g : Game) (o : GameObject)
     rcases hprep .full (some (fun need m x => evalLayer6Aux g need m 1 x)) with ⟨hp, hm, ht, hmap⟩
     have hlandEmpty : (evalLayer6Prepare g .full
         (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).intrinsicLandMana = #[] := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       have hsc := scanLayer6Board_singleton_infinity g .full o mod hbfOn hfd hnotRoom hostat hnoBasic hgy
       rcases hsc with ⟨hbas, _, _, _⟩
@@ -1974,12 +2004,15 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
                staticAffectsKeywordsL6
              else staticGrantsOrStripsStatic) (infinityStatic mod) = true)
     (hext : ∀ (peerKwOf : GameObject → Array KeywordAbility)
-              (peerHasKwExtra : GameObject → KeywordTag → Bool),
+              (peerHasKwExtra : GameObject → KeywordTag → Bool)
+              (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility)),
       g.extractContinuousL6 o ((g.controllerOf o).getD o.owner) o (infinityStatic mod) mode
         (mode != .statics || (scanLayer6Board g {} #[o] #[] mode o false).hasBoardKwDepL6)
-        (some peerKwOf) (some peerHasKwExtra) = some d)
+        (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? false = some d)
     (hnoSelf : ∀ (peerKwOf : GameObject → Array KeywordAbility)
-                 (peerHasKwExtra : GameObject → KeywordTag → Bool),
+                 (peerHasKwExtra : GameObject → KeywordTag → Bool)
+                 (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility)),
+      (mode = .statics → peerLoyaltyActsOf? = none) →
       (d.addStatics.filterMap fun ab =>
         if (if mode == .full then staticAffectsAnyL6
             else if (mode != .statics || (scanLayer6Board g {} #[o] #[] mode o false).hasBoardKwDepL6) then
@@ -1987,7 +2020,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
             else staticGrantsOrStripsStatic) ab then
           g.extractContinuousL6 o ((g.controllerOf o).getD o.owner) o ab mode
             (mode != .statics || (scanLayer6Board g {} #[o] #[] mode o false).hasBoardKwDepL6)
-            (some peerKwOf) (some peerHasKwExtra)
+            (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? false
         else none) = #[])
     (hdirect : (d.rem != .none || !d.addKw.isEmpty || (!(mode == .keywords) && !d.addStatics.isEmpty) ||
       !d.addTriggers.isEmpty || !d.addActivated.isEmpty || !d.addMana.isEmpty ||
@@ -2027,7 +2060,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
       · rfl
       · exact hdash
     simp [hfdm, hblFast, hdaFast, hcnts, hsus]
-  unfold evalLayer6Prepare
+  unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hbf, hcmd, hls, hnotStack, hbfOn, hbas, hfdm, hostat, evalLayer3,
     array_nil_isEmpty, array_singleton_isEmpty, Bool.not_false, Bool.or_true,
@@ -2035,8 +2068,10 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
     ↓reduceIte, array_foldl_singleton, array_push_nil, hrel, hext, hnoPreL6]
   refine ⟨?_, trivial, trivial, trivial⟩
   have hpush : ∀ (peerKwOf : GameObject → Array KeywordAbility)
-                 (peerHasKwExtra : GameObject → KeywordTag → Bool),
-      evalLayer6Prepare.pushDeltaAux g mode o false
+                 (peerHasKwExtra : GameObject → KeywordTag → Bool)
+                 (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility)),
+      (mode = .statics → peerLoyaltyActsOf? = none) →
+      evalLayer6PrepareCore.pushDeltaAux g mode o peerLoyaltyActsOf? false false
         (mode == Layer6Mode.keywords)
         (mode != Layer6Mode.statics || (scanLayer6Board g {} #[o] #[] mode o false).hasBoardKwDepL6)
         (if (mode == Layer6Mode.full) = true then staticAffectsAnyL6
@@ -2046,8 +2081,8 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
         peerKwOf peerHasKwExtra ((g.controllerOf o).getD o.owner)
         3 #[] .base { d with staticAbIdx := 0 } (.objects #[o.id]) true none =
         #[(.base, infinityL6Entry 0 o.id (mode == .keywords) d)] := by
-    intro peerKwOf peerHasKwExtra
-    unfold evalLayer6Prepare.pushDeltaAux
+    intro peerKwOf peerHasKwExtra peerLoyaltyActsOf? hplStat
+    unfold evalLayer6PrepareCore.pushDeltaAux
     have hgd : (if (false || d.addStatics.isEmpty) = true then (#[] : Array Layer6Delta)
         else if o.isOnBattlefield = true then
           d.addStatics.filterMap fun ab =>
@@ -2057,7 +2092,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
                 else staticGrantsOrStripsStatic) ab then
               g.extractContinuousL6 o ((g.controllerOf o).getD o.owner) o ab mode
                 (mode != Layer6Mode.statics || (scanLayer6Board g {} #[o] #[] mode o false).hasBoardKwDepL6)
-                (some peerKwOf) (some peerHasKwExtra)
+                (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? false
             else none
         else
           d.addStatics.filterMap fun ab =>
@@ -2073,7 +2108,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
       | true => simp
       | false =>
         simp only [Bool.false_or, Bool.false_eq_true, ↓reduceIte, hbfOn]
-        exact hnoSelf peerKwOf peerHasKwExtra
+        exact hnoSelf peerKwOf peerHasKwExtra peerLoyaltyActsOf? hplStat
     dsimp only
     rw [hgd, hdirect]
     simp only [array_nil_isEmpty, Bool.not_true, Bool.not_false,
@@ -2081,8 +2116,8 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
       hkwDepNone, hgrantorNone, hremNone, henchNone, hkeepNone,
       Option.isNone_none, Bool.true_or, hnoOff]
     rfl
-  rw [hpush, hselfPres,
-    appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ _]
+  rw [hpush _ _ _ (by intro hm; subst hm; rfl), hselfPres,
+    appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ _ _ _]
   simp
 
 /-- CR 702.186a–b / CR 701.64b / CR 613.1f: End-to-end harnessed battlefield keyword grant.
@@ -2145,15 +2180,15 @@ theorem evalLayer6_singleton_infinity_harnessed_keyword (g : Game) (o : GameObje
       (some (fun need m x => evalLayer6Aux g need m 1 x)) o (.grantKeywords #[.simple sk] false)
       { addKw := #[.simple sk] } hbfOn hfd hnotRoom hostat hnoBasic hcnts hsus hblitz hdash hbf hcmd hgy heff
       hrel
-      (fun pk pe => by
+      (fun pk pe pl => by
         rw [htr]
-        exact extractContinuousL6_infinity_harnessed_grantSimpleKeyword g o _ sk hbfOn hhar mode (some pk) (some pe))
-      (fun _ _ => rfl) (by simp) rfl rfl rfl rfl rfl
+        exact extractContinuousL6_infinity_harnessed_grantSimpleKeyword g o _ sk hbfOn hhar mode (some pk) (some pe) pl false)
+      (fun _ _ _ _ => rfl) (by simp) rfl rfl rfl rfl rfl
       (fun tk => by cases tk <;> simp [extractOffspringInstances])
     rcases hprep with ⟨hp, hm, ht, hmap⟩
     have htrPrep : (evalLayer6Prepare g mode
         (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).trackKw = true := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       dsimp only
       simp only [hbf, hcmd, hls]
       have hnotStack : isStackAbilityObj o = false := by
@@ -2260,13 +2295,13 @@ theorem evalLayer6_singleton_infinity_harnessed_triggered (g : Game) (o : GameOb
     (some (fun need m x => evalLayer6Aux g need m 1 x)) o (.grantTriggered #[tr])
     { addTriggers := #[tr] } hbfOn hfd hnotRoom hostat hnoBasic hcnts hsus hblitz hdash hbf hcmd hgy heff
     hrelTr
-    (fun pk pe => extractContinuousL6_infinity_harnessed_grantTriggered g o _ #[tr] rfl
-      hbfOn hhar _ (some pk) (some pe))
-    (fun _ _ => rfl) (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
+    (fun pk pe pl => extractContinuousL6_infinity_harnessed_grantTriggered g o _ #[tr] rfl
+      hbfOn hhar _ (some pk) (some pe) pl false)
+    (fun _ _ _ _ => rfl) (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
   rcases hprep with ⟨hp, hm, ht, hmap⟩
   have htrPrep : (evalLayer6Prepare g .full
       (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).trackKw = true := by
-    unfold evalLayer6Prepare; rfl
+    unfold evalLayer6Prepare evalLayer6PrepareCore; rfl
   have hfastEq : ∃ prefixTrigs, g.triggeredAbilities o = prefixTrigs ++ #[tr] ∧
       (o.printed.keywords = #[] → GameEvent.castForEvoke g.events o.id = false →
         prefixTrigs = o.printed.triggeredAbilities) := by
@@ -2381,17 +2416,17 @@ theorem evalLayer6_singleton_infinity_harnessed_activated_nonMana (g : Game) (o 
     (some (fun need m x => evalLayer6Aux g need m 1 x)) o (.grantActivated #[ab])
     { addActivated := #[ab] } hbfOn hfd hnotRoom hostat hnoBasic hcnts hsus hblitz hdash hbf hcmd hgy heff
     hrelAct
-    (fun pk pe => extractContinuousL6_infinity_harnessed_grantActivated_nonMana g o _ ab hnoMana
-      hbfOn hhar _ (some pk) (some pe))
-    (fun _ _ => rfl) (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
+    (fun pk pe pl => extractContinuousL6_infinity_harnessed_grantActivated_nonMana g o _ ab hnoMana
+      hbfOn hhar _ (some pk) (some pe) pl false)
+    (fun _ _ _ _ => rfl) (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
   rcases hprep with ⟨hp, hm, ht, hmap⟩
   have htrPrep : (evalLayer6Prepare g .full
       (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).trackKw = true := by
-    unfold evalLayer6Prepare; rfl
+    unfold evalLayer6Prepare evalLayer6PrepareCore; rfl
   have hlandIf : (g.evalLayer4Full o (some {})).types.contains .land = false → (evalLayer6Prepare g .full
       (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).intrinsicLandMana = #[] := by
     intro hnotL
-    unfold evalLayer6Prepare
+    unfold evalLayer6Prepare evalLayer6PrepareCore
     dsimp only
     have hsc := scanLayer6Board_singleton_infinity g .full o (.grantActivated #[ab]) hbfOn hfd hnotRoom hostat hnoBasic hgy
     rcases hsc with ⟨hbas, _, _, _⟩
@@ -2500,13 +2535,13 @@ theorem evalLayer6_singleton_infinity_harnessed_fixedMana (g : Game) (o : GameOb
     (some (fun need m x => evalLayer6Aux g need m 1 x)) o (.grantActivated #[ab])
     { addActivated := #[ab], addMana := #[mt] } hbfOn hfd hnotRoom hostat hnoBasic hcnts hsus hblitz hdash
     hbf hcmd hgy heff hrelMana
-    (fun pk pe => extractContinuousL6_infinity_harnessed_grantActivated_fixedMana g o _ mt
-      hbfOn hhar _ (some pk) (some pe))
-    (fun _ _ => rfl) (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
+    (fun pk pe pl => extractContinuousL6_infinity_harnessed_grantActivated_fixedMana g o _ mt
+      hbfOn hhar _ (some pk) (some pe) pl false)
+    (fun _ _ _ _ => rfl) (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
   rcases hprep with ⟨hp, hm, ht, hmap⟩
   have htrPrep : (evalLayer6Prepare g .full
       (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).trackKw = true := by
-    unfold evalLayer6Prepare; rfl
+    unfold evalLayer6Prepare evalLayer6PrepareCore; rfl
   have hfast : ab ∈ (g.evalLayer6Fast o).activated ∧ (g.evalLayer6Fast o).manaGrants = #[mt] := by
     unfold evalLayer6Fast evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
     simp only [hlki, Bool.false_eq_true, ↓reduceIte, hbc]
@@ -2602,9 +2637,10 @@ theorem evalLayer6_singleton_infinity_harnessed_static (g : Game) (o : GameObjec
     (some (fun need m x => evalLayer6Aux g need m 1 x)) o (.grantStatic #[sa])
     { addStatics := #[sa] } hbfOn hfd hnotRoom hostat hnoBasic hcnts hsus hblitz hdash hbf hcmd hgy heff
     hrel
-    (fun pk pe => extractContinuousL6_infinity_harnessed_grantStatic g o _ #[sa] rfl
-      hbfOn hhar .statics _ (some pk) (some pe))
-    (fun pk pe => by
+    (fun pk pe pl => extractContinuousL6_infinity_harnessed_grantStatic g o _ #[sa] rfl
+      hbfOn hhar .statics _ (some pk) (some pe) pl false)
+    (fun pk pe pl hpl => by
+      rw [hpl rfl]
       simp [Array.filterMap, hnoSelf])
     (by simp) rfl rfl rfl rfl rfl (fun _ => by simp)
   rcases hprep with ⟨hp, hm, ht, hmap⟩

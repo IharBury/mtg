@@ -228,13 +228,66 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
     match g.maxAttackersEachCombat? with
     | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
     | none => false
+  -- CR 508.1d: Compare maximum satisfiable cost-free requirements across legal solo
+  -- (`canOnlyAttackAlone`) vs. non-solo declarations before excusing or enforcing omitted attackers.
+  let maxReqsFor (c : GameObject) : Nat :=
+    let baseMust : Nat :=
+      if (g.hasAttacksIfAble c || !(g.effectiveGoadersOf c).isEmpty ||
+          !(g.mustAttackOtherThanExclusionsOf c).isEmpty) &&
+          g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then 1
+      else 0
+    let playerReqs := (g.requiredAttackPlayers c).filter fun allowed =>
+      allowed.any fun q => g.canAttackPlayerCostFree c p q
+    let maxPlayerReqs : Nat :=
+      (g.livingOpponents p).foldl (fun best pl =>
+        if g.canAttackPlayerCostFree c p pl.id then
+          max best (playerReqs.filter (·.contains pl.id)).size
+        else best) 0
+    baseMust + maxPlayerReqs
+  let computeSoloVsGroup : Unit → Nat × Nat × Bool := fun () =>
+    let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
+    let soloElig := eligible.filter g.hasCanOnlyAttackAlone
+    if soloElig.isEmpty then (0, 0, false)
+    else
+      let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
+      let bestSolo : Nat :=
+        if g.maxAttackersEachCombat? == some 0 then 0
+        else soloElig.foldl (fun b c => max b (maxReqsFor c)) 0
+      let maxNonSoloSlots : Nat :=
+        let opps := g.livingOpponents p
+        if opps.any (fun pl => (g.maxAttackersAtPlayer pl.id).isNone) then nonSoloElig.size
+        else
+          opps.foldl (fun acc pl =>
+            let plCap := (g.maxAttackersAtPlayer pl.id).getD 0
+            let pwSlots := (g.permanentsOf pl.id).foldl (fun pwAcc pw =>
+              if g.isPlaneswalker pw then
+                pwAcc + (if g.planeswalkerAttackedByOneAtMost pw then 1 else nonSoloElig.size)
+              else pwAcc) 0
+            acc + plCap + pwSlots) 0
+      let maxGroupSize : Nat :=
+        min (min nonSoloElig.size maxNonSoloSlots) (g.maxAttackersEachCombat?.getD nonSoloElig.size)
+      let nonSoloScores := (nonSoloElig.map maxReqsFor).qsort (· > ·)
+      let bestNonSolo : Nat :=
+        (nonSoloScores.extract 0 maxGroupSize).foldl (· + ·) 0
+      let declaredSoloMeetsMax : Bool :=
+        ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
+          g.hasCanOnlyAttackAlone a && maxReqsFor a ≥ max bestSolo bestNonSolo && maxReqsFor a > 0
+      (bestSolo, bestNonSolo, declaredSoloMeetsMax)
+  if ids.size == 1 then
+    if let some a := ids[0]?.bind g.findObject? then
+      if g.hasCanOnlyAttackAlone a then
+        let (bestSolo, bestNonSolo, _) := computeSoloVsGroup ()
+        let overallMax := max bestSolo bestNonSolo
+        if overallMax > 0 && maxReqsFor a < overallMax then
+          throw s!"Attacking alone with {g.name a} does not satisfy the maximum number of attack requirements (CR 508.1d)"
   for o in g.permanentsOf p do
     if g.mustAttackIfAble o && !ids.contains o.id then
-      let loneOnlyAloneWithReq :=
-        ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
-          g.hasCanOnlyAttackAlone a && (g.mustAttackIfAble a || !(g.requiredAttackPlayers a).isEmpty)
+      let (bestSolo, bestNonSolo, declaredSoloMeetsMax) := computeSoloVsGroup ()
+      let excusedBySoloRule : Bool :=
+        declaredSoloMeetsMax ||
+          (g.hasCanOnlyAttackAlone o && !ids.isEmpty && bestNonSolo ≥ bestSolo)
       let onlyBlockedByTomik :=
-        globalCapReached || loneOnlyAloneWithReq ||
+        globalCapReached || excusedBySoloRule ||
         !(g.livingOpponents p).any fun pl =>
           (g.attackTaxForCreature o pl.id false == 0 &&
             !g.playerCantAttackTarget p pl.id &&
@@ -266,7 +319,12 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
            | none => true)
       if !legalCostFree.isEmpty && !globalCapReached && (ids.contains o.id || g.canAttack o) then
         if !ids.contains o.id then
-          throw s!"{g.name o} must attack if able"
+          let (bestSolo, bestNonSolo, declaredSoloMeetsMax) := computeSoloVsGroup ()
+          let excusedBySoloRule : Bool :=
+            declaredSoloMeetsMax ||
+              (g.hasCanOnlyAttackAlone o && !ids.isEmpty && bestNonSolo ≥ bestSolo)
+          if !excusedBySoloRule then
+            throw s!"{g.name o} must attack if able"
         else
           let curObj := (g.findObject? o.id).getD o
           let okTarget :=

@@ -2854,11 +2854,11 @@ def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
     if firstCoinFlipForcedHeads g flipper then
       let g := (List.range (effCount - 1)).foldl (fun g _ =>
         let g := g.record (GameEvent.coinFlipped g.turnNumber flipper true cause
-          (won? := if uncalled then none else some true))
+          (won? := some true))
         g.logMsg s!"{g.playerName flipper} flips a coin: heads") g
       let conts : Array InterpCont :=
         (if rem.isEmpty then #[] else #[.afterFlipCoinLoop rem onWin onLose cause effCount uncalled]) ++
-        #[.afterRandomIndex (.flipCoin flipper onWin onLose cause 0 (effCount - 1) uncalled) (some 0)]
+        #[.afterRandomIndex (.flipCoin flipper onWin onLose cause 0 (effCount - 1) false) (some 0)]
       (g, conts)
     else
       let g1 := g.changes #[

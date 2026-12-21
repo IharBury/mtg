@@ -1909,7 +1909,7 @@ private theorem evalLayer6Prepare_vanilla_pending (g : Game) (mode : Layer6Mode)
     (by simp [hls]) (by simp [hls]) (by simp [hls]) (by simp [hls])
   rcases hsc with ⟨hbasic, hgrant, hstrip, hkwdep, hany, hkw⟩
   rw [hls] at hbasic hgrant hstrip hkwdep hany hkw
-  unfold evalLayer6Prepare
+  unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hls, hbasic, hgrant, hstrip, hkwdep, hany, hkw, hbcStat,
     Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or, Bool.false_eq_true,
@@ -2259,7 +2259,7 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
     rcases hprep with ⟨_, hmask, _, _⟩
     have hoTcs : (evalLayer6Prepare g .keywords
       (some (fun need m x => evalLayer6Aux g need m 1 x)) o (g.baseCard o)).oTcs = #[] := by
-      unfold evalLayer6Prepare evalLayer3; rw [hls]; simp
+      unfold evalLayer6Prepare evalLayer6PrepareCore evalLayer3; rw [hls]; simp
     rw [hmask, hoTcs]
     unfold mkLayer6InitState
     cases hfd : isFaceDownMasked o with
@@ -2372,10 +2372,13 @@ private theorem appendLayer6EffectsPending_single_loseAll (g : Game) (o : GameOb
     (heff : g.activeEffects = #[(eid, .layered (.objects #[o.id]) (.abilities {} .all) dur)])
     (hdur : g.durationActive dur = true)
     (hph : g.effectPhasingAllows o eid (.objects #[o.id]) dur = true)
-    (p0 : L6TsSource × Layer6UnifiedEntry) :
+    (p0 : L6TsSource × Layer6UnifiedEntry)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     appendLayer6EffectsPending g o oCtrl ctrl? mode (mode == .full) (mode == .keywords)
       (mode != .statics) (isStackAbilityObj o) srcRelPred peerKwOf peerHasKwExtra
-      peerStaticsOf grantedColorlessTwoAct pushDeltaGranted #[p0] =
+      peerStaticsOf grantedColorlessTwoAct pushDeltaGranted #[p0]
+      peerLoyaltyActsOf? skipLoyaltyCopy =
     #[p0, (.eff eid 0, { idx := 1, scope := .objects #[o.id], rem := .all })] := by
   have hsz : g.activeEffects.size = 1 := by rw [heff]; rfl
   have h0 : ∀ (h : 0 < g.activeEffects.size),
@@ -2430,7 +2433,7 @@ private theorem evalLayer6Prepare_vanilla_suspected_loseAll (g : Game) (mode : L
         (isStackAbilityObj o) (isFaceDownMasked o) #[] =
       #[(.suspected, suspectedL6Entry 0 o.id (mode != .statics) (mode == .keywords))] :=
     evalLayer6SelfPending_suspected_true g o _ _ _ _ _ hbfOn hsus hnoWard hcnts hblitz hdash
-  unfold evalLayer6Prepare
+  unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hlsGrant, hlsAb, hlsCol,
     hbasic, hgrant, hstrip, hkwdep, hany, hkw, hbcStat,
@@ -2439,7 +2442,7 @@ private theorem evalLayer6Prepare_vanilla_suspected_loseAll (g : Game) (mode : L
   constructor
   · trivial
   · rw [hpend1]
-    exact appendLayer6EffectsPending_single_loseAll g o _ _ mode _ _ _ _ _ _ eid dur heff hdur hph _
+    exact appendLayer6EffectsPending_single_loseAll g o _ _ mode _ _ _ _ _ _ eid dur heff hdur hph _ _ _
 
 private theorem l6EntryLt_of_tsLt (a b : Layer6UnifiedEntry) (h : l6TsLt a.ts b.ts = true) :
     (if a.ts.1 != b.ts.1 then decide (a.ts.1 < b.ts.1)

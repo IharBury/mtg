@@ -62,7 +62,7 @@ private theorem evalLayer6Prepare_nonBattlefield_clean_pending_empty (g : Game) 
     hnonBf heff
   rcases hsc with ⟨h1, h2, h3, h4⟩
   rw [hls] at h1 h2 h3 h4
-  unfold evalLayer6Prepare
+  unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hbf, hcmd, hnonBf, hls, h1, h2, h3, h4,
     Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
@@ -108,7 +108,7 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceDown_kw (g : Game) (needStaticsTs
     have htrack : (evalLayer6Prepare g mode evalPeer? o
         (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o)).trackKw =
         (mode != .statics) := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       simp [hbf, hcmd, hnonBf, heff, layerSummary, scanLayer6Board]
     have hbcEq : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
         (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o) := by
@@ -174,7 +174,7 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceUp_keywords (g : Game) (fuel : Na
     rcases hprep with ⟨hpending, hmasked⟩
     have hoTcs : (evalLayer6Prepare g .keywords evalPeer? o (g.baseCard o)).oTcs = g.evalLayer3 o := rfl
     have htrack : (evalLayer6Prepare g .keywords evalPeer? o (g.baseCard o)).trackKw = true := by
-      unfold evalLayer6Prepare
+      unfold evalLayer6Prepare evalLayer6PrepareCore
       have hne : (Layer6Mode.keywords != Layer6Mode.statics) = true := rfl
       simp [hne]
     unfold runLayer6Entries
@@ -348,7 +348,7 @@ private theorem evalLayer6Prepare_clean (g : Game) (mode : Layer6Mode)
   rcases hsc with ⟨hbasic, hgrant, hstrip, hkwdep, hany, hkw⟩
   rw [hls] at hbasic hgrant hstrip hkwdep hany hkw
   have hoTcs : g.evalLayer3 o = #[] := by unfold evalLayer3; rw [hls]; simp
-  unfold evalLayer6Prepare evalLayer6PrepareClean
+  unfold evalLayer6Prepare evalLayer6PrepareCore evalLayer6PrepareClean
   dsimp only
   rw [hbf, hcmd]
   simp only [hbcStat, Array.isEmpty_empty, Bool.or_true, ↓reduceIte,

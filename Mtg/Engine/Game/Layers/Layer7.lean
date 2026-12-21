@@ -298,10 +298,15 @@ private def evalLayer7bAux (g : Game)
                             }
                         | _ => pure ()
                   | _ => pure ()
-        -- 2. Non-base Layer 6 granted P/T CDAs and self/global base-P/T continuous abilities on `o` (e.g. CR 722.2 Station).
+        -- 2. Non-base Layer 6 granted P/T CDAs and self/global base-P/T continuous abilities on `o`
+        -- (e.g. CR 722.2 Station, and CR 613.6 self-animating permanents like Gideon Blackblade whose
+        -- Layer 4 + 7b ability continues into Layer 7b even after losing abilities in Layer 6).
         let mut skippedPrintedCda : Nat := 0
         let printedCdaCount := if hasPrintedPtCda then (bc.staticAbilities.filter StaticAbility.isPTDefiningCDA).size else 0
-        for (ab, abTs) in l6.staticsWithTs do
+        let selfStaticsWithTs :=
+          if l6.retainsBase then l6.staticsWithTs
+          else l6.staticsWithTs ++ g.cr613_6ContinuationStaticsWithTs ls.hasBasicLandSet ls o
+        for (ab, abTs) in selfStaticsWithTs do
           match ab with
           | .characteristicDefining (.setPT p? t?) =>
             if hasPrintedPtCda && skippedPrintedCda < printedCdaCount && abTs == baseTs then

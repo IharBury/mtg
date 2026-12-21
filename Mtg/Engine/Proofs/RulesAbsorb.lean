@@ -2950,7 +2950,7 @@ theorem dealDamageToPermanentCore_lifelink_post_absorb (g : Game) (o : GameObjec
       g.dealDamageToPermanentCore o n (some sourceName) deathtouch srcObj? srcEvent? cause true mkWorkStep := by
   unfold dealDamageToPermanentCore
   simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, hrep, hchoice, hfull.1, hfull.2,
-    hnoSplitRedir, Array.isEmpty_empty, Bool.and_false, Bool.or_true, BEq.rfl]
+    hnoSplitRedir, Array.isEmpty_empty, Bool.and_false, Bool.false_and, Bool.or_true, BEq.rfl]
 
 /-- CR 702.64a–b / CR 510.2: Combat damage from a battlefield attacker/blocker `src` to a
 battlefield creature `t` (`dealCombatStepToCreature`) routes directly through `Game.replaceDamage`

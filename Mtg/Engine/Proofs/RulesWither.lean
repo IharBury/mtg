@@ -1226,7 +1226,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
   dsimp only at hinf hcantCh hcantLose hnoClamp ⊢
   simp only [Option.getD_some, Option.bind_some, hpos, ↓reduceIte, hinf, Bool.false_and,
     Bool.false_eq_true, hcantCh, hcantLose, hnoClamp, Bool.and_false, clampDamageLifeLossWithBase,
-    Bool.not_false, Bool.true_and]
+    Bool.not_false]
   let g0 : Game := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
   let srcEvent := g0.refreshOrKeepDamageSnapshot srcSnap
   let dmgCause :=

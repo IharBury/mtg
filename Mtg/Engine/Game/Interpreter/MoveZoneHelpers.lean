@@ -62,13 +62,22 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let g :=
         match mods.blocking? with
         | some atkExpr =>
-          match (resolveLiveObjects g env atkExpr).find? (fun a => a.isOnBattlefield && a.status.attacking) with
-          | some atk =>
-            let g := g.changeObject atk.id (.blocked true)
-            let curBlk := (g.findObject? enteredId).map (·.status.blocking) |>.getD #[]
-            let nextBlk := if curBlk.contains atk.id then curBlk else curBlk.push atk.id
-            (g.changeObject enteredId (.blocking nextBlk)).logMsg
-              s!"{g.name entered} enters the battlefield blocking {g.name atk}"
+          match (g.findObject? enteredId).filter (·.isOnBattlefield) with
+          | some curEnt =>
+            if !g.isCreature curEnt then g
+            else
+              let entCtrl := (g.controllerOf curEnt).getD curEnt.owner
+              match (resolveLiveObjects g env atkExpr).find? (fun a =>
+                a.isOnBattlefield && a.status.attacking &&
+                  let defP := g.defendingPlayerOf a
+                  defP == entCtrl || g.areTeammates defP entCtrl) with
+              | some atk =>
+                let g := g.changeObject atk.id (.blocked true)
+                let curBlk := (g.findObject? enteredId).map (·.status.blocking) |>.getD #[]
+                let nextBlk := if curBlk.contains atk.id then curBlk else curBlk.push atk.id
+                (g.changeObject enteredId (.blocking nextBlk)).logMsg
+                  s!"{g.name curEnt} enters the battlefield blocking {g.name atk}"
+              | none => g
           | none => g
         | none => g
       let g :=
