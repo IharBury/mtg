@@ -2495,7 +2495,7 @@ private def hasFlippedCoinThisTurn (g : Game) (flipper : PlayerId) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
   GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
     match e.change with
-    | .rules (.player (.coinFlipped q _)) => q == flipper
+    | .rules (.player (.coinFlipped q _ _)) => q == flipper
     | _ => false) lo hi
 
 /-- True when a static `firstCoinFlipsComeUpHeads` rule currently applies to `flipper`
@@ -2554,7 +2554,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       #[.afterRandomIndex (.rollDie roller effSides cause (count - 1) 0 0 0)]
     (g1, conts)
 
-@[noinline] private def execPlayerDrawCardsFor (g : Game) (env : EvalEnv)
+@[noinline] private def execPlayerDrawCardsFor (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (whoExpr : PlayerExpr) (rawPids : Array PlayerId) (amtExpr : ValueExpr) (upTo : Bool)
     (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2593,7 +2593,8 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           s!"{g.playerName first} may draw up to {n} card(s)", none, #[])
     else
       let startIdx := g.events.size
-      let g1 := pids.foldl (fun g p => g.draw p n (cause := some cause)) g
+      let effCause := if ctx.drawReplApplied.isEmpty then cause else ctx.drawReplCause?.getD cause
+      let g1 := pids.foldl (fun g p => g.draw p n (cause := some effCause) (applied := ctx.drawReplApplied)) g
       let drewPlayers := pids.filter fun p =>
         (g1.events.extract startIdx g1.events.size).any fun e =>
           match e.change with
@@ -2612,7 +2613,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     if legal.isEmpty then
       (g, some { players := #[], succeeded := false }, #[])
     else if h1 : legal.size = 1 then
-      execPlayerDrawCardsFor g env whoExpr #[legal[0]'(by omega)] amtExpr upTo cause
+      execPlayerDrawCardsFor g ctx env whoExpr #[legal[0]'(by omega)] amtExpr upTo cause
     else
       let selector := ((EvalExpr.evalPlayer g env whoSel).find? g.stillInGame).getD ctx.controller
       let freshVar : VarId := ⟨9000 + env.stepEnv.size⟩
@@ -2622,7 +2623,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       (g1, none, #[.bindClose freshVar g.events.size ctx.oneShotEffectId
         (.player (.drawCards (.stepPlayers freshVar) amtExpr upTo))])
   | _ =>
-    execPlayerDrawCardsFor g env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo cause
+    execPlayerDrawCardsFor g ctx env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo cause
 
 @[noinline] private def execPlayerExplore (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objsExpr : ObjectExpr) (cause : EventCause) :
@@ -2955,9 +2956,14 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     | some firstId =>
       let rest := ids.extract 1 ids.size
       if firstCoinFlipForcedHeads g ctx.controller then
-        let conts : Array InterpCont :=
-          #[.afterRandomIndex (.flipCoinForEach ctx.controller keepHeads firstId rest #[] cause) (some 0)]
-        (g, none, conts)
+        -- Edgar, King of Figaro (ruling 5547 / 5647): "The first time you flip one or more
+        -- coins each turn, those coins come up heads and you win those flips."
+        let g1 := ids.foldl (fun g oid =>
+          let objName := (g.findObject? oid).map g.name |>.getD "a creature"
+          let g := g.record (GameEvent.coinFlipped g.turnNumber ctx.controller true cause (won? := some true))
+          g.logMsg s!"{g.playerName ctx.controller} flips a coin for {objName}: heads") g
+        let matched := if keepHeads then ids else #[]
+        (g1, some { objects := matched, players := #[ctx.controller], succeeded := !matched.isEmpty }, #[])
       else
         let g1 := g.changes #[
           .pending (.resolveRandom (.chooseIndex 2)),

@@ -253,7 +253,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
     let srcNorm := replaceCardNameOutsideQuotes srcStr cardName "this spell"
     if isSelfObjectPhrase srcNorm then
       if let some (br1, br2) := splitFirstUnquotedCI? dealsTail " and " then
-        let parseDmgIfBranch (cIn : DiscourseCtx) (b : String) : Option (Instruction × DiscourseCtx) := do
+        let parseDmgIfBranch (cIn : DiscourseCtx) (b : String) : Option ((Condition × RecipientExpr × ValueExpr) × DiscourseCtx) := do
           let (amtStr, rest1) ← splitFirstUnquotedCI? b " damage to "
           let (objsStr, condStr) ← splitFirstUnquotedCI? rest1 " if "
           let amt ← parseCountVal? amtStr
@@ -262,12 +262,16 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             | some eachCore => (parseNounPhrase eachCore).map fun np => (.inZones np.filter.zones np.filter.pred, cIn)
             | none => parseObjWithCtx cIn objsStr
           let cond ← parseInstrCondition? condStr cardName (some cOut)
-          return (.ifCond cond (.damage (.deal .this (.objects objs) amt {})) .noop, cOut)
+          return ((cond, .objects objs, amt), cOut)
         match parseDmgIfBranch ctx br1 with
-        | some (i1, ctx1) =>
+        | some (b1, ctx1) =>
           match parseDmgIfBranch ctx1 br2 with
-          | some (i2, ctx2) =>
-            return some { ctx := ctx2, steps := steps.push (none, i1) |>.push (none, i2), idx := idx + 1 }
+          | some (b2, ctx2) =>
+            return some {
+              ctx := ctx2
+              steps := steps.push (none, .damage (.dealConditional .this #[b1, b2] {}))
+              idx := idx + 1
+            }
           | none => pure ()
         | none => pure ()
 

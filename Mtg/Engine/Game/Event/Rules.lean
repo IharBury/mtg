@@ -211,8 +211,10 @@ inductive PlayerEvent where
   | speedSet (player : PlayerId) (speed : Nat)
   /-- `player` performed a random action (coin flip, die roll, random discard/target/mode; Chira). -/
   | randomAction (player : PlayerId)
-  /-- `player` flipped a coin with result `heads` (CR 705, e.g. Edgar, King of Figaro). -/
-  | coinFlipped (player : PlayerId) (heads : Bool)
+  /-- `player` flipped a coin with result `heads` (CR 705). `won?` is `some true`/`some false`
+  for win/lose flips (CR 705.1) and `none` for heads/tails flips with no winner (CR 705.2,
+  e.g. Rakdos, the Showstopper). -/
+  | coinFlipped (player : PlayerId) (heads : Bool) (won? : Option Bool := some heads)
   /-- `player` rolled a `sides`-sided die with result `result` (CR 706, e.g. Mr. House). -/
   | dieRolled (player : PlayerId) (sides : Nat) (result : Nat)
   /-- `player` performed a bending action (CR 701.65–67 / 702.189). -/

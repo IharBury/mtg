@@ -577,6 +577,67 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         execDamageStandard g env ctx recExpr recipients amt srcName srcObj? srcSnap? cause
       else
         execDamageDividedOrTrackExcess g ctx op recipients amt flags srcName srcSnap? cause
+  | .dealConditional srcExpr branches _flags =>
+    if g.sbaPaused then
+      (g.chainTask (.interp { ctx, queue := #[.damage op], stack := #[] }), none)
+    else
+      let srcView? : Option ObjectView :=
+        match (EvalExpr.evalObjects g env srcExpr)[0]? with
+        | some v => some v
+        | none =>
+          if srcExpr == .attachedHost then
+            (EvalExpr.evalObjects g env .triggerSubject)[0]?
+          else none
+      let srcObj? : Option GameObject :=
+        match srcView? with
+        | some (.live o) => some o
+        | some (.lki eo) => eo.id.bind g.damageSourceById?
+        | none => ctx.sourceId.bind g.damageSourceById?
+      let srcSnap? : Option EventObject :=
+        match srcView? with
+        | some (.live o) => some (g.snapshotDamageSource o)
+        | some (.lki eo) => some eo
+        | none => srcObj?.map g.snapshotDamageSource
+      let srcName := (srcObj?.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "The source"
+      -- Evaluate every branch's condition, recipients, and damage amount up front before
+      -- dealing any damage so characteristics (e.g. flying on Firespout) are snapshotted once
+      -- and all applicable damage runs inside a single simultaneous batch (CR 120.4).
+      let merged : Array (Target × Nat) := Id.run do
+        let mut acc : Array (Target × Nat) := #[]
+        for (cond, recExpr, amtExpr) in branches do
+          if EvalExpr.evalCondition g env cond then
+            let amt := (EvalExpr.evalValue g env amtExpr).toNat
+            if amt > 0 then
+              let recs : Array Target :=
+                match recExpr with
+                | .objects .allTargets => env.targetSlots.foldl (· ++ ·) #[]
+                | .objects oe => (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
+                | .players pe | .playerOrControlledPlaneswalker pe => (EvalExpr.evalPlayer g env pe).map Target.player
+                | .targetSlot slot => env.targetSlots[slot]?.getD #[]
+                | .allTargets => env.targetSlots.foldl (· ++ ·) #[]
+                | .both oe pe =>
+                  let objs := (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
+                  objs ++ ((EvalExpr.evalPlayer g env pe).map Target.player)
+                | .defendingTargetOf _ | .chosenCreatureOrPlayer => #[]
+              for r in recs do
+                match acc.findIdx? (fun (t, _) => t == r) with
+                | some idx =>
+                  if hIdx : idx < acc.size then
+                    let (t, prev) := acc[idx]'hIdx
+                    acc := acc.set idx (t, prev + amt) hIdx
+                | none =>
+                  acc := acc.push (r, amt)
+        return acc
+      if merged.isEmpty then (g, none)
+      else
+        let (g, batchCause) :=
+          if ctx.oneShotEffectId.raw != 0 then (g, cause)
+          else g.allocDelayedCause (some ctx.controller) ctx.sourceId
+        let startIdx := g.events.size
+        let items := merged.map fun (t, n) => (none, t, n)
+        let g := g.withBatch (some batchCause) fun g =>
+          (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
+        (g, damagedPermOutcome g startIdx)
   | .fight aExpr bExpr oneWay =>
     execDamageFight g env aExpr bExpr oneWay cause
   | .pairFights aExpr bExpr =>

@@ -727,9 +727,11 @@ def speedSet (turn : Nat) (player : PlayerId) (speed : Nat)
 def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEvent :=
   rules turn (.player (.randomAction player)) cause
 
-/-- `player` flipped a coin with outcome `heads` (CR 705). -/
-def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause) : GameEvent :=
-  rules turn (.player (.coinFlipped player heads)) cause
+/-- `player` flipped a coin with outcome `heads` (CR 705). Pass `won? := none`
+for heads/tails-only flips with no winner (CR 705.2). -/
+def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause)
+    (won? : Option Bool := some heads) : GameEvent :=
+  rules turn (.player (.coinFlipped player heads won?)) cause
 
 /-- `player` rolled a `sides`-sided die with outcome `result` (CR 706). -/
 def dieRolled (turn : Nat) (player : PlayerId) (sides : Nat) (result : Nat) (cause : EventCause) : GameEvent :=

@@ -402,7 +402,7 @@ theorem id_mapRecipientExpr (r : RecipientExpr) :
 
 theorem id_mapDamageOp (op : DamageOp) : ({} : AstTransform).mapDamageOp op = op := by
   cases op <;> simp [mapDamageOp, ExprTransform.id_mapObjectExpr, id_mapRecipientExpr,
-    ExprTransform.id_mapValueExpr]
+    ExprTransform.id_mapValueExpr, ExprTransform.id_mapCondition]
 
 theorem id_mapLifeOp (op : LifeOp) : ({} : AstTransform).mapLifeOp op = op := by
   cases op <;> simp [mapLifeOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,

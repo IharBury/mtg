@@ -329,6 +329,13 @@ structure InterpCtx where
   costPaidObjects : Array ObjectId := #[]
   /-- Specific attachment object ID carried from a `becomesAttached` trigger (`ObjectExpr.triggerAttachment`). -/
   triggerAttachmentId? : Option ObjectId := none
+  /-- CR 614.5: Draw replacements already applied to the draw event being replaced by a
+  `WorkStep.runDrawReplacement` instruction (e.g. Chains of Mephistopheles). Carried into
+  follow-up draws executed directly by the replacement instruction and not inherited by
+  later independent draws. -/
+  drawReplApplied : Array ReplacementId := #[]
+  /-- Replaced cause chain carried into follow-up draws inside `WorkStep.runDrawReplacement`. -/
+  drawReplCause? : Option EventCause := none
 deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,

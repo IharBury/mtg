@@ -842,6 +842,10 @@ def mapRecipientExpr (tr : AstTransform) (r : RecipientExpr) : RecipientExpr :=
 def mapDamageOp (tr : AstTransform) : DamageOp → DamageOp
   | .deal src to amt fl =>
     .deal (tr.expr.mapObjectExpr src) (tr.mapRecipientExpr to) (tr.expr.mapValueExpr amt) fl
+  | .dealConditional src branches fl =>
+    .dealConditional (tr.expr.mapObjectExpr src)
+      (branches.map fun (c, to, amt) =>
+        (tr.expr.mapCondition c, tr.mapRecipientExpr to, tr.expr.mapValueExpr amt)) fl
   | .fight a b ow => .fight (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b) ow
   | .pairFights a b => .pairFights (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b)
 

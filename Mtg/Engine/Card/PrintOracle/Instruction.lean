@@ -1465,6 +1465,33 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
     let cantPrev := if flags.cantBePrevented then ". Damage can't be prevented" else ""
     let base := s!"{printObjRef ctx targets src anaphor0} deals {amtS}{divS}{excessS}{cantPrev}"
     applyCap ctx base
+  | .dealConditional src branches flags =>
+    let seenAfterSrc := mergeSlots anaphor0 (objMentionedSlots src)
+    let renderBranch (c : Condition) (to : RecipientExpr) (amt : ValueExpr) : String :=
+      let amtS := s!"{printVal ctx amt} damage"
+      let toS :=
+        match to with
+        | .targetSlot i =>
+          if src == ObjectExpr.target i then "itself"
+          else if seenAfterSrc.contains i then "it"
+          else printSlotRef targets i (if i == 0 then "any target" else "that target")
+        | .objects o =>
+          if o == src then "itself"
+          else printEachObj ctx targets o seenAfterSrc
+        | .players p => printPlayerRef ctx targets p seenAfterSrc
+        | .both o p => s!"{printEachObj ctx targets o seenAfterSrc} and {printPlayerRef ctx targets p seenAfterSrc}"
+        | .playerOrControlledPlaneswalker p =>
+          s!"{printPlayerRef ctx targets p seenAfterSrc} or a planeswalker that player controls"
+        | .defendingTargetOf o =>
+          s!"the player or planeswalker {printObjRef ctx targets o seenAfterSrc} is attacking"
+        | .allTargets => if !targets.isEmpty then targets.noun else "those targets"
+        | .chosenCreatureOrPlayer => "a creature or player of your choice"
+      let condS := toOracleStr c { ctx with capitalize := false }
+      s!"{amtS} to {toS} if {condS}"
+    let parts := branches.toList.map fun (c, to, amt) => renderBranch c to amt
+    let cantPrev := if flags.cantBePrevented then ". Damage can't be prevented" else ""
+    let base := s!"{printObjRef ctx targets src anaphor0} deals {String.intercalate " and " parts}{cantPrev}"
+    applyCap ctx base
   | .fight a b oneWay =>
     let aS := printObjRef ctx targets a anaphor0
     let bS := printObjRef ctx targets b anaphor0

@@ -2396,14 +2396,14 @@ private def readyCreaturesFin3 (g : Game) : Game :=
   let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate ral0.id 3)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
   let firstFlipAllFiveHeads := (g1.player ⟨1⟩).skippedTurns == 5
   let flipEventCount := (g1.events.filter fun ev =>
-    match ev.change with | .rules (.player (.coinFlipped p _)) => p == ⟨0⟩ | _ => false).size
+    match ev.change with | .rules (.player (.coinFlipped p _ _)) => p == ⟨0⟩ | _ => false).size
   let recordedFive := flipEventCount == 5
   -- Pre-flipped earlier this turn: record a coin flip before activating Ral −7 -> total 6 flips
   let gPre := g0.record (GameEvent.coinFlipped g0.turnNumber ⟨0⟩ true (.gameRule .spellCast))
   let gPre1 := Idle.settle (mustApply (mustApply gPre ⟨0⟩ (.activate ral0.id 3)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
   let preFlipOk := (gPre1.player ⟨1⟩).skippedTurns ≤ 5 &&
     (gPre1.events.filter fun ev =>
-      match ev.change with | .rules (.player (.coinFlipped p _)) => p == ⟨0⟩ | _ => false).size == 6
+      match ev.change with | .rules (.player (.coinFlipped p _ _)) => p == ⟨0⟩ | _ => false).size == 6
   -- Verify Edgar's ETB also draws for each artifact you control
   let testArt : CardDef := fromOracle ["Test Artifact", "{1}", "Artifact"]
   let gEtb0 := addPermanent (addPermanent finMain3 testArt ⟨0⟩ ⟨0⟩) testArt ⟨0⟩ ⟨0⟩

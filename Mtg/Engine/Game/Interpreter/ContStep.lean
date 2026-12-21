@@ -1673,7 +1673,9 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       let matched := (isHeads == keepHeads)
       let matched' := if matched then matchedAcc.push curId else matchedAcc
       let objName := (g.findObject? curId).map g.name |>.getD "a creature"
-      let g := g.record (GameEvent.coinFlipped g.turnNumber flipper isHeads cause)
+      -- CR 705.2: heads/tails flips without a call have no winner or loser (`won? := none`),
+      -- so they count as coin flips for first-flip rules without triggering `winCoinFlip`.
+      let g := g.record (GameEvent.coinFlipped g.turnNumber flipper isHeads cause (won? := none))
       let g := g.logMsg s!"{g.playerName flipper} flips a coin for {objName}: {if isHeads then "heads" else "tails"}"
       match rest[0]? with
       | some nextId =>

@@ -151,32 +151,22 @@ def finishTrain (g : Game) (targetId : ObjectId) (fallbackCtrl : PlayerId)
           |>.logMsg s!"{g.name cur} trains"
 
 /-- Finish resolving a mentor triggered ability on `targetId` once counter placement
-completes: emits `GameEvent.mentored` when a `+1/+1` counter was placed on `targetId`
-(CR 702.134a / Aegis of the Legion ruling). -/
+completes: under CR 702.134c and Ruling 11678, the mentor ability resolving with a legal
+target causes the creature to have mentored `targetId` even if the `+1/+1` counter was
+prevented, modified, or replaced (e.g. Solemnity). -/
 def finishMentor (g : Game) (mentorId? : Option ObjectId) (mentorSnap? : Option EventObject)
-    (targetId : ObjectId) (fallbackCtrl : PlayerId)
-    (evIdxBefore : Nat) (cause : EventCause) : Game :=
-  let putAny : Bool := Id.run do
-    for h : i in [evIdxBefore : g.events.size] do
-      match (g.events[i]'h.upper).change with
-      | .rules (.permanent (.counters (.object eo) .plusOnePlusOne (.put n) _)) =>
-        if eo.id == some targetId && n > 0 then
-          return true
-      | _ => pure ()
-    return false
-  if !putAny then g
-  else
-    match g.findObject? targetId with
+    (targetId : ObjectId) (fallbackCtrl : PlayerId) (cause : EventCause) : Game :=
+  match g.findObject? targetId with
+  | none => g
+  | some mentoredCur =>
+    let mentorEo? : Option EventObject :=
+      (mentorId?.bind g.findObject?).map g.snapshot |>.orElse fun _ => mentorSnap?
+    match mentorEo? with
     | none => g
-    | some mentoredCur =>
-      let mentorEo? : Option EventObject :=
-        (mentorId?.bind g.findObject?).map g.snapshot |>.orElse fun _ => mentorSnap?
-      match mentorEo? with
-      | none => g
-      | some mentorEo =>
-        let ctrl := mentorEo.controller.getD fallbackCtrl
-        (g.record (GameEvent.mentored g.turnNumber mentorEo (g.snapshot mentoredCur) ctrl (cause := cause)))
-          |>.logMsg s!"{mentorEo.name} mentors {g.name mentoredCur}"
+    | some mentorEo =>
+      let ctrl := mentorEo.controller.getD fallbackCtrl
+      (g.record (GameEvent.mentored g.turnNumber mentorEo (g.snapshot mentoredCur) ctrl (cause := cause)))
+        |>.logMsg s!"{mentorEo.name} mentors {g.name mentoredCur}"
 
 /-- Finish marking `targetId` monstrous after CR 701.37a counter placement completes
 (including across a CR 616.1 counter-replacement pause or when `N = 0` or counters were

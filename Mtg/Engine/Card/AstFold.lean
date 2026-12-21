@@ -704,6 +704,13 @@ def foldDamageOp {α : Type} (f : AstFold α) (acc : α) : DamageOp → α
     let acc := f.expr.foldObjectExpr acc src
     let acc := if f.sc acc then acc else f.foldRecipientExpr acc to
     if f.sc acc then acc else f.expr.foldValueExpr acc amt
+  | .dealConditional src branches _ =>
+    let acc := f.expr.foldObjectExpr acc src
+    if f.sc acc then acc
+    else f.expr.foldArray (fun a (c, to, amt) =>
+      let a := f.expr.foldCondition a c
+      let a := if f.sc a then a else f.foldRecipientExpr a to
+      if f.sc a then a else f.expr.foldValueExpr a amt) acc branches
   | .fight a b _ | .pairFights a b =>
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldObjectExpr acc b

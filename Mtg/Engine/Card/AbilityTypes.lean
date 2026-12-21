@@ -1151,6 +1151,12 @@ deriving DecidableEq, Inhabited, BEq
 inductive DamageOp where
   | deal (source : ObjectExpr) (to : RecipientExpr) (amount : ValueExpr)
       (flags : DamageFlags := {})
+  /-- Simultaneous multi-branch conditional damage (CR 120.4 / Firespout): evaluate every
+  branch's condition, recipients, and damage amount up front, then deal all applicable damage
+  in a single simultaneous batch. -/
+  | dealConditional (source : ObjectExpr)
+      (branches : Array (Condition × RecipientExpr × ValueExpr))
+      (flags : DamageFlags := {})
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
   /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
   (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/

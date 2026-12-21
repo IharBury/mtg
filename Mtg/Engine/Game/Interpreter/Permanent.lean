@@ -1957,15 +1957,14 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     match live[0]? with
     | none => (g, #[])
     | some o =>
-      let evIdxBefore := g.events.size
       let mentorSnap? : Option EventObject :=
         (ctx.sourceId.bind g.findObject?).map g.snapshot |>.orElse fun _ => ctx.sourceSnapshot
       let g := g.withBatch (some cause) fun g =>
         let g := g.addPlusOnePlusOneTo o 1 (byPlayer := some ctx.controller) (cause := some cause)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
-          g.chainWork (.finishMentor ctx.sourceId mentorSnap? o.id ctx.controller evIdxBefore cause)
+          g.chainWork (.finishMentor ctx.sourceId mentorSnap? o.id ctx.controller cause)
         else
-          g.finishMentor ctx.sourceId mentorSnap? o.id ctx.controller evIdxBefore cause
+          g.finishMentor ctx.sourceId mentorSnap? o.id ctx.controller cause
       (g, #[])
   | .earthbend landExpr countersExpr =>
     -- CR 701.66a–b: Target land you control becomes a 0/0 land creature with haste

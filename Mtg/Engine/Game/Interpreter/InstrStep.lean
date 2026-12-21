@@ -336,6 +336,7 @@ private inductive ForEachPlayerBatchKind where
   | collectDiscard (n : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction))
   | loseLifeEach (amtExpr : ValueExpr)
   | returnExtremePerm (pred : ObjectPred) (isMax : Bool) (metric : ObjectMetric)
+  | revealLoseMvToHand
 
 @[noinline] private def matchForEachPlayerPutOrSac? (g : Game) (env : EvalEnv)
     (pf : PlayerFilter) (ps : Array PlayerId) (simultaneous : Bool) (v : VarId) (body : Instruction) :
@@ -474,6 +475,12 @@ private inductive ForEachPlayerBatchKind where
     if v == v1 && vDisc == vDisc' && n > 0 && m ≥ 0 then
       some (.collectDiscard n.toNat (some (m.toNat, matchPred, follow)))
     else none
+  | .any, .bind vTop (.player (.reveal (.stepPlayers vP1) (.topOfLibrary (.stepPlayers vP2) (.const 1)) none false false))
+      (.seq #[.life (.lose (.stepPlayers vP3) (.objectStat .manaValue (.stepObjects vTop1))),
+              .moveZone (.stepObjects vTop2) (.hand .owner) .put mPut]) =>
+    if v == vP1 && v == vP2 && v == vP3 && vTop == vTop1 && vTop == vTop2 && mPut == {} then
+      some .revealLoseMvToHand
+    else none
   | _, _ => none
 
 @[noinline] private def stepInterpForEachPlayer (g : Game) (ctx : InterpCtx) (env : EvalEnv)
@@ -585,6 +592,74 @@ private inductive ForEachPlayerBatchKind where
                 s!"{pName} loses {lossAmt} life ({preLife - (lossAmt : Int)} life)"
           return g
         (g, { ctx, queue := #[], pc := 0, stack }, false)
+  | some .revealLoseMvToHand =>
+    let order :=
+      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+      if apnap.isEmpty then ps.filter g.stillInGame else apnap
+    if order.isEmpty then
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else
+      let cause := interpCause g ctx
+      -- Phase 1 (Ruling 11804 / Duskmantle Seer): all players reveal their top card
+      -- before any player loses life or puts cards into hand.
+      let revealed : Array (PlayerId × Option ObjectId × Nat) := order.map fun p =>
+        match (g.findPlayer? p).bind (·.library.back?) with
+        | some cid =>
+          let mv := (g.findObject? cid).map (g.objectManaValue ·) |>.getD 0
+          (p, some cid, mv)
+        | none => (p, none, 0)
+      let g := g.withBatch (some cause) fun g =>
+        revealed.foldl (fun g (p, cid?, _) =>
+          match cid? with
+          | some cid =>
+            let nm := (g.findObject? cid).map g.name |>.getD "a card"
+            (g.record (GameEvent.revealed g.turnNumber p #[cid] (cause := some cause))).logMsg
+              s!"{g.playerName p} reveals {nm} from the top of their library"
+          | none => g) g
+      -- Phase 2 (CR 608.2e / 119.8 / Ruling 11804): evaluate life-loss replacements against
+      -- the pre-batch state and apply all life losses simultaneously in a single batch.
+      let g := g.withBatch (some cause) fun g => Id.run do
+        let planned : Array (PlayerId × String × Int × Nat × EventCause × Option String) :=
+          revealed.filterMap fun (p, _, mv) =>
+            if mv == 0 then none
+            else
+              match g.findPlayer? p with
+              | none => none
+              | some pl =>
+                if g.playerLifeTotalCantChange p then
+                  some (p, pl.name, pl.life, 0, cause, some s!"{pl.name}'s life total can't change")
+                else if g.playerCantLoseLife p then
+                  some (p, pl.name, pl.life, 0, cause, some s!"{pl.name} can't lose life (CR 119.8)")
+                else
+                  let effCause := g.resolveOptionalCause (some cause) (fallbackCtrl := some p)
+                  let (lossAmt, lossCause) := g.replaceLifeLossAmount p mv effCause
+                  some (p, pl.name, pl.life, lossAmt, lossCause, none)
+        let mut g := g
+        for (p, pName, preLife, lossAmt, lossCause, blockedMsg?) in planned do
+          match blockedMsg? with
+          | some blockedMsg =>
+            g := g.logMsg blockedMsg
+          | none =>
+            if lossAmt > 0 then
+              g := (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg
+                s!"{pName} loses {lossAmt} life ({preLife - (lossAmt : Int)} life)"
+        return g
+      -- Phase 3: put all revealed cards into their owners' hands.
+      let g := g.withBatch (some cause) fun g =>
+        revealed.foldl (fun g (p, cid?, _) =>
+          match cid? with
+          | some cid =>
+            match g.findObject? cid with
+            | some cur =>
+              if cur.zone == .library p then
+                let nm := g.name cur
+                let (g', _) := g.move cid (.hand cur.owner) none
+                  (verb := some .put) (actor := some p) (cause := some cause)
+                g'.logMsg s!"{g'.playerName p} puts {nm} into their hand"
+              else g
+            | none => g
+          | none => g) g
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
   | none =>
     match ps[0]? with
     | none => (g, { ctx, queue := #[], pc := 0, stack }, false)

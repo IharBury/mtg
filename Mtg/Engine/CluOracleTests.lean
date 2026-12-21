@@ -299,6 +299,15 @@ private def isErrClu {α β : Type} : Except α β → Bool
   | .error _ => true
   | .ok _ => false
 
+private def applyRawClu (g : Game) (p : PlayerId) (a : Action) : Game :=
+  match g.apply p a with
+  | .ok g' => g'
+  | .error e => panic! e
+
+private def passBothRawClu (g : Game) : Game :=
+  let g1 := applyRawClu g (g.rawActor.getD ⟨0⟩) .pass
+  applyRawClu g1 (g1.rawActor.getD ⟨0⟩) .pass
+
 private def clearLibClu (g : Game) (p : PlayerId) : Game :=
   let objs := g.objects.filter (fun o => o.zone != Zone.library p)
   { g with
@@ -445,6 +454,106 @@ private def testMentorCreatureClu : CardDef :=
     "Mentor"
   ]
 
+private def testSolemnityClu : CardDef :=
+  fromOracle [
+    "Solemnity CLU Test",
+    "{2}{W}",
+    "Enchantment",
+    "Creatures can't have counters put on them."
+  ]
+
+private def testChainsClu : CardDef :=
+  fromOracle [
+    "Chains CLU Test",
+    "{1}{B}",
+    "Enchantment",
+    "If a player would draw a card except the first one they draw in each of their draw steps, that player discards a card instead. If the player discards a card this way, they draw a card. If the player doesn't discard a card this way, they mill a card."
+  ]
+
+private def testDrawOneClu : CardDef :=
+  fromOracle [
+    "Cantrip CLU Test",
+    "{U}",
+    "Sorcery",
+    "Draw a card."
+  ]
+
+private def testCreateSoldierClu : CardDef :=
+  fromOracle [
+    "Raise Soldier CLU Test",
+    "{W}",
+    "Sorcery",
+    "Create a 1/1 white Soldier creature token."
+  ]
+
+private def testCreateCopyClu : CardDef :=
+  fromOracle [
+    "Cackling Copy CLU Test",
+    "{1}{U}",
+    "Sorcery",
+    "Create a token that's a copy of target creature you control."
+  ]
+
+private def testWinFlipWatcherClu : CardDef :=
+  fromOracle [
+    "Chance Watcher CLU Test",
+    "{2}{R}",
+    "Enchantment",
+    "Whenever you win a coin flip, create two tapped Treasure tokens."
+  ]
+
+private def testSimpleFlipSpellClu : CardDef :=
+  fromOracle [
+    "Coin Flip CLU Test",
+    "{R}",
+    "Sorcery",
+    "Flip a coin. If you win the flip, you gain 2 life."
+  ]
+
+private def testMillTwoClu : CardDef :=
+  fromOracle [
+    "Mill Two CLU Test",
+    "{U}",
+    "Sorcery",
+    "Target player mills two cards."
+  ]
+
+private def testCopySpellArtifactClu : CardDef :=
+  fromOracle [
+    "Spell Copier CLU Test",
+    "{2}",
+    "Artifact",
+    "{T}: Copy target instant or sorcery spell. You may choose new targets for the copy."
+  ]
+
+private def testSoulfireClu : CardDef :=
+  fromOracle [
+    "Soulfire CLU Test",
+    "{1}{W}",
+    "Enchantment",
+    "Instant and sorcery spells you control have lifelink."
+  ]
+
+private def testLifeGainWatcherClu : CardDef :=
+  fromOracle [
+    "Life Gain Watcher CLU Test",
+    "{1}{W}",
+    "Enchantment",
+    "Whenever you gain life, create a 1/1 white Cat creature token."
+  ]
+
+#guard testSolemnityClu.modellingError?.isNone
+#guard testChainsClu.modellingError?.isNone
+#guard testDrawOneClu.modellingError?.isNone
+#guard testCreateSoldierClu.modellingError?.isNone
+#guard testCreateCopyClu.modellingError?.isNone
+#guard testWinFlipWatcherClu.modellingError?.isNone
+#guard testSimpleFlipSpellClu.modellingError?.isNone
+#guard testMillTwoClu.modellingError?.isNone
+#guard testCopySpellArtifactClu.modellingError?.isNone
+#guard testSoulfireClu.modellingError?.isNone
+#guard testLifeGainWatcherClu.modellingError?.isNone
+
 /-! ### 1. Mentor & Aegis of the Legion (Rulings 11678, 6485, 6486, 10237) -/
 
 #guard
@@ -512,7 +621,29 @@ private def testMentorCreatureClu : CardDef :=
   let lkiOk :=
     !hasPermanentClu gLDone ⟨0⟩ "Legion Mentor CLU Test" &&
     (gLDone.object! lbBear.id).status.counterCount .plusOnePlusOne == 1
-  equippedOk && unattachedOk && attachOnStackOk && pumpedOk && lkiOk
+  -- PR Review #1 (CR 702.134c / Ruling 11678): With Solemnity preventing counters, mentor
+  -- still resolves with a legal target, emits `PermanentEvent.mentored`, and puts Aegis of the
+  -- Legion's trigger onto the stack (even though Solemnity also prevents the shield counter).
+  let gSol0 := addPermanent gEq testSolemnityClu ⟨1⟩ ⟨1⟩
+  let gSolAtk := skipToPending gSol0 .declareAttackers 40
+  let gSol1 := mustApply (mustApply gSolAtk ⟨0⟩ (.declareAttackers #[cent.id, bear.id])) ⟨0⟩ (.target (.permanent bear.id))
+  -- Resolve the mentor trigger once -> Aegis trigger must now be on the stack!
+  let gAfterMentor := passBoth gSol1
+  let mentoredEvExists := gAfterMentor.events.any fun e =>
+    match e.change with
+    | .rules (.permanent (.mentored _ mEo _)) => mEo.id == some bear.id
+    | _ => false
+  let aegisOnStack :=
+    gAfterMentor.stack.size == 1 &&
+    (gAfterMentor.findObject? gAfterMentor.stack[0]!.objectId).any fun ab =>
+      ab.triggeredAbility.isSome && ab.printed.name == "Aegis of the Legion's ability"
+  let gSolDone := Idle.settle gAfterMentor 40
+  let bearSol := gSolDone.object! bear.id
+  let solemnityOk :=
+    mentoredEvExists && aegisOnStack &&
+    bearSol.status.counterCount .plusOnePlusOne == 0 &&
+    bearSol.status.counterCount .shield == 0
+  equippedOk && unattachedOk && attachOnStackOk && pumpedOk && lkiOk && solemnityOk
 
 /-! ### 2. Amzu, Swarm's Hunger (Ruling 11731) -/
 
@@ -664,7 +795,51 @@ private def testMentorCreatureClu : CardDef :=
   let tappedActOk :=
     (gTapDone.player ⟨0⟩).life == l0 - 4 &&
     gTapDone.hasSimpleKeyword (gTapDone.object! lich.id) .indestructible
-  multiDrawOk && emptyNoLossOk && tappedActOk
+  -- PR Review #2 (CR 614.5): `WorkStep.runDrawReplacement` carries `applied'` into any draw
+  -- performed by the replacement itself (Chains of Mephistopheles) and resets it on the next
+  -- independent draw.
+  -- (a) 1 card in hand outside draw step + draw 1 -> discard it, then DRAW (do not re-apply Chains & mill).
+  let gCh0 := clearLibClu (withBlueMana (addToHand (addToHand (addPermanent cluMain testChainsClu ⟨1⟩ ⟨1⟩)
+    shock ⟨0⟩) testDrawOneClu ⟨0⟩) ⟨0⟩ 1) ⟨0⟩
+  let gCh0 := addToLibraryTop (addToLibraryTop (addToLibraryTop gCh0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩
+  let cantrip := handCardNamed gCh0 ⟨0⟩ "Cantrip CLU Test"
+  let gChPrompt := passBoth (mustApply (mustApply gCh0 ⟨0⟩ (.cast cantrip.id)) ⟨0⟩ .pay)
+  let shCh := handCardNamed gChPrompt ⟨0⟩ "Shock"
+  let gChDone := Idle.settle (mustApply gChPrompt ⟨0⟩ (.discard shCh.id)) 40
+  let chainsSingleOk :=
+    (gChDone.handObjects ⟨0⟩).size == 1 &&
+    (gChDone.handObjects ⟨0⟩).any (·.printed.name == "Swamp") &&
+    (gyObjsClu gChDone ⟨0⟩).any (·.printed.name == "Shock") &&
+    !(gyObjsClu gChDone ⟨0⟩).any (·.printed.name == "Swamp") &&
+    (gChDone.player ⟨0⟩).library.size == 2
+  -- (b) 1 card in hand outside draw step + draw 2 -> Draw #1 discards Shock and draws Forest;
+  --     Draw #2 starts with a fresh replacement history so Chains applies again -> discards Forest and draws Swamp!
+  let gCh20 := clearLibClu (withBlueMana (addToHand (addToHand (addPermanent (cluMain.addMana ⟨0⟩ .colorless 2)
+    testChainsClu ⟨1⟩ ⟨1⟩) shock ⟨0⟩) testDrawTwoClu ⟨0⟩) ⟨0⟩ 1) ⟨0⟩
+  let gCh20 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop gCh20 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩) forest ⟨0⟩
+  let divCh := handCardNamed gCh20 ⟨0⟩ "Divination CLU Test"
+  let gCh2P1 := passBoth (mustApply (mustApply gCh20 ⟨0⟩ (.cast divCh.id)) ⟨0⟩ .pay)
+  let shCh2 := handCardNamed gCh2P1 ⟨0⟩ "Shock"
+  let gCh2P2 := mustApply gCh2P1 ⟨0⟩ (.discard shCh2.id)
+  let forCh2 := handCardNamed gCh2P2 ⟨0⟩ "Forest"
+  let gCh2Done := Idle.settle (mustApply gCh2P2 ⟨0⟩ (.discard forCh2.id)) 40
+  let chainsMultiOk :=
+    (gCh2Done.handObjects ⟨0⟩).size == 1 &&
+    (gCh2Done.handObjects ⟨0⟩).any (·.printed.name == "Swamp") &&
+    (gyObjsClu gCh2Done ⟨0⟩).any (·.printed.name == "Shock") &&
+    (gyObjsClu gCh2Done ⟨0⟩).any (·.printed.name == "Forest") &&
+    (gCh2Done.player ⟨0⟩).library.size == 2
+  -- (c) 0 cards in hand outside draw step + draw 1 -> cannot discard, so mills top card instead of drawing.
+  let gChE0 := clearLibClu (withBlueMana (addToHand (addPermanent cluMain testChainsClu ⟨1⟩ ⟨1⟩)
+    testDrawOneClu ⟨0⟩) ⟨0⟩ 1) ⟨0⟩
+  let gChE0 := addToLibraryTop (addToLibraryTop gChE0 plains ⟨0⟩) swamp ⟨0⟩
+  let cantripE := handCardNamed gChE0 ⟨0⟩ "Cantrip CLU Test"
+  let gChEDone := Idle.settle (mustApply (mustApply gChE0 ⟨0⟩ (.cast cantripE.id)) ⟨0⟩ .pay) 40
+  let chainsEmptyOk :=
+    (gChEDone.handObjects ⟨0⟩).isEmpty &&
+    (gyObjsClu gChEDone ⟨0⟩).any (·.printed.name == "Swamp") &&
+    (gChEDone.player ⟨0⟩).library.size == 1
+  multiDrawOk && emptyNoLossOk && tappedActOk && chainsSingleOk && chainsMultiOk && chainsEmptyOk
 
 /-! ### 6. Rescuer Sphinx (Rulings 11709, 11742, 11844) -/
 
@@ -724,7 +899,53 @@ private def testMentorCreatureClu : CardDef :=
   let persistsOk :=
     !hasPermanentClu gKill ⟨0⟩ "Master Biomancer" &&
     (gKill.subtypes (gKill.object! bearObj.id)).contains .mutant
-  enterOk && persistsOk
+  -- PR Review #3: Master Biomancer's `entersSubtypes` (Mutant) must apply to both ordinary
+  -- tokens and copy tokens — in both the `GameEvent.created` snapshot and persistent effects!
+  let gTok0 := withWhiteMana (withBlueMana (withBlackMana (addToHand (addToHand (addToHand
+    (addPermanent (addPermanent (cluMain.addMana ⟨0⟩ .colorless 2) masterBiomancer ⟨0⟩ ⟨0⟩)
+      grizzlyBears ⟨0⟩ ⟨0⟩) testCreateSoldierClu ⟨0⟩) testCreateCopyClu ⟨0⟩) murder ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 1) ⟨0⟩ 1
+  let tokBio := namedPermanent gTok0 "Master Biomancer"
+  let origBear := namedPermanent gTok0 "Grizzly Bears"
+  let raiseSol := handCardNamed gTok0 ⟨0⟩ "Raise Soldier CLU Test"
+  let evBeforeSol := gTok0.events.size
+  let gTok1 := Idle.settle (mustApply (mustApply gTok0 ⟨0⟩ (.cast raiseSol.id)) ⟨0⟩ .pay) 40
+  let solTok := namedPermanent gTok1 "Soldier"
+  let solSnapMutant := (gTok1.events.extract evBeforeSol gTok1.events.size).any fun e =>
+    match e.change with
+    | .rules (.zone (.created eo _)) => eo.id == some solTok.id && eo.subtypes.contains .mutant
+    | _ => false
+  let ordTokOk :=
+    solTok.status.counterCount .plusOnePlusOne == 2 &&
+    (gTok1.subtypes solTok).contains .mutant &&
+    (gTok1.subtypes solTok).contains .soldier &&
+    solSnapMutant
+  -- Now create a copy token of Grizzly Bears while Master Biomancer is on the battlefield:
+  let cack := handCardNamed gTok1 ⟨0⟩ "Cackling Copy CLU Test"
+  let evBeforeCopy := gTok1.events.size
+  let gTok2 := Idle.settle (mustApply (mustApply (mustApply gTok1 ⟨0⟩ (.cast cack.id)) ⟨0⟩
+    (.target (.permanent origBear.id))) ⟨0⟩ .pay) 40
+  let bearCopyTok? := (gTok2.permanentsOf ⟨0⟩).find? fun o =>
+    o.printed.isToken && gTok2.name o == "Grizzly Bears"
+  let copyTokOk :=
+    match bearCopyTok? with
+    | none => false
+    | some cTok =>
+      let copySnapMutant := (gTok2.events.extract evBeforeCopy gTok2.events.size).any fun e =>
+        match e.change with
+        | .rules (.zone (.created eo _)) => eo.id == some cTok.id && eo.subtypes.contains .mutant
+        | _ => false
+      -- Kill Master Biomancer -> both tokens STILL retain Mutant subtype!
+      let murT := handCardNamed gTok2 ⟨0⟩ "Murder"
+      let gTokKill := Idle.settle (mustApply (mustApply (mustApply gTok2 ⟨0⟩ (.cast murT.id)) ⟨0⟩
+        (.target (.permanent tokBio.id))) ⟨0⟩ .pay) 40
+      cTok.status.counterCount .plusOnePlusOne == 2 &&
+      (gTok2.subtypes cTok).contains .mutant &&
+      (gTok2.subtypes cTok).contains .bear &&
+      copySnapMutant &&
+      !hasPermanentClu gTokKill ⟨0⟩ "Master Biomancer" &&
+      (gTokKill.subtypes (gTokKill.object! solTok.id)).contains .mutant &&
+      (gTokKill.subtypes (gTokKill.object! cTok.id)).contains .mutant
+  enterOk && persistsOk && ordTokOk && copyTokOk
 
 /-! ### 8. Scuttling Sentinel (Rulings 11810, 11811, 11812) -/
 
@@ -793,10 +1014,38 @@ private def testMentorCreatureClu : CardDef :=
   let gDone := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast rak.id)) ⟨0⟩ .pay) 60
   -- Rakdos (Demon) and Carnage Interpreter (Devil) ALWAYS survive; two non-D/D/I creatures had coins flipped!
   let flips := gDone.events.filter fun e =>
-    match e.change with | .rules (.player (.coinFlipped ⟨0⟩ _)) => true | _ => false
-  hasPermanentClu gDone ⟨0⟩ "Rakdos, the Showstopper" &&
+    match e.change with | .rules (.player (.coinFlipped ⟨0⟩ _ _)) => true | _ => false
+  let baseOk :=
+    hasPermanentClu gDone ⟨0⟩ "Rakdos, the Showstopper" &&
     hasPermanentClu gDone ⟨1⟩ "Carnage Interpreter" &&
     flips.size == 2
+  -- PR Review #4 (CR 705.2): Heads on Rakdos's heads/tails flip has no winner (`won? = none`),
+  -- so a forced heads does NOT trigger `winCoinFlip` payoffs (Chance Encounter / Setzer), yet
+  -- still counts as having flipped a coin this turn for first-flip rules (Edgar, King of Figaro).
+  let gF0 := withBlackMana (withRedMana (addToHand (addToHand (addPermanent (addPermanent
+    (cluMain.addMana ⟨0⟩ .colorless 4) testWinFlipWatcherClu ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+    rakdosTheShowstopper ⟨0⟩) testSimpleFlipSpellClu ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 1
+  let rakF := handCardNamed gF0 ⟨0⟩ "Rakdos, the Showstopper"
+  -- Pass priority twice (without auto-resolving random) so Rakdos enters and its ETB pauses at chooseIndex 2
+  let gF1 := passBothRawClu (passBoth (mustApply (mustApply gF0 ⟨0⟩ (.cast rakF.id)) ⟨0⟩ .pay))
+  let waitingRandom := match gF1.pending with | .resolveRandom (.chooseIndex 2) => true | _ => false
+  -- Force heads (index 0)
+  let gFHeads := Idle.settle (mustApply gF1 ⟨0⟩ (.supplyIndex 0)) 60
+  let headsNoWinEv := gFHeads.events.any fun e =>
+    match e.change with
+    | .rules (.player (.coinFlipped ⟨0⟩ true none)) => true
+    | _ => false
+  let noWinTriggerOk :=
+    waitingRandom && headsNoWinEv &&
+    hasPermanentClu gFHeads ⟨1⟩ "Grizzly Bears" && -- heads -> survives
+    countPermanentsClu gFHeads ⟨0⟩ "Treasure" == 0 -- winCoinFlip did NOT trigger!
+  -- Now put Edgar, King of Figaro on battlefield on the SAME turn and cast a win-flip spell:
+  -- because Rakdos already recorded a coin flip this turn, Edgar must NOT force heads (prompts random)!
+  let gEdgar0 := addPermanent gFHeads edgarKingOfFigaro ⟨0⟩ ⟨0⟩
+  let flipSpell := handCardNamed gEdgar0 ⟨0⟩ "Coin Flip CLU Test"
+  let gEdgar1 := passBothRawClu (mustApply (mustApply gEdgar0 ⟨0⟩ (.cast flipSpell.id)) ⟨0⟩ .pay)
+  let countsAsFirstFlipOk := match gEdgar1.pending with | .resolveRandom (.chooseIndex 2) => true | _ => false
+  baseOk && noWinTriggerOk && countsAsFirstFlipOk
 
 /-! ### 11. Discovery // Dispersal & Split Cards (Rulings 11673, 11683, 11692, 11726) -/
 
@@ -851,17 +1100,37 @@ private def testMentorCreatureClu : CardDef :=
   let gU0 := addToLibraryTop (addToLibraryTop gU0 crawWurm ⟨0⟩) hillGiant ⟨1⟩
   let l0 := (gU0.player ⟨0⟩).life
   let l1 := (gU0.player ⟨1⟩).life
+  let evBeforeU := gU0.events.size
   let gUDone := Idle.settle (skipTo gU0 .upkeep 20) 40
   let nonDrawOk :=
     (gUDone.player ⟨0⟩).life == l0 - 6 && -- NO +3 from Draw Watcher!
     (gUDone.player ⟨1⟩).life == l1 - 4 &&
     (gUDone.handObjects ⟨0⟩).any (·.printed.name == "Craw Wurm") &&
     (gUDone.handObjects ⟨1⟩).any (·.printed.name == "Hill Giant")
+  -- PR Review #5 (Ruling 11804): Verify event order (all reveals < all life losses < all
+  -- moves to hand) and that both players' life losses share a single simultaneous batch ID!
+  let uEvs := gUDone.events.extract evBeforeU gUDone.events.size
+  let indexedUEvs := uEvs.zipIdx.map fun (e, i) => (i, e)
+  let revIdxs := indexedUEvs.filterMap fun (i, e) =>
+    match e.change with | .rules (.player (.revealed _ _)) => some i | _ => none
+  let lossEvs := indexedUEvs.filterMap fun (i, e) =>
+    match e.change with | .rules (.life (.lost _ _ false false)) => some (i, e.batch) | _ => none
+  let handMoveIdxs := indexedUEvs.filterMap fun (i, e) =>
+    match e.change with
+    | .rules (.zone (.moved _ _ (.library _) (.hand _) .put _ _ _)) => some i
+    | _ => none
+  let orderAndBatchOk :=
+    revIdxs.size == 2 && lossEvs.size == 2 && handMoveIdxs.size == 2 &&
+    (revIdxs.all fun ri => lossEvs.all fun (li, _) => ri < li) &&
+    (lossEvs.all fun (li, _) => handMoveIdxs.all fun mi => li < mi) &&
+    (match lossEvs[0]?, lossEvs[1]? with
+     | some (_, some b0), some (_, some b1) => b0 == b1
+     | _, _ => false)
   -- 11804: Simultaneous lethal life loss ends the game in a draw (`result == some .draw`)!
   let gDraw0 := { gU0 with players := gU0.players.map fun pl => { pl with life := 4 } }
   let gDrawDone := Idle.settle (skipTo gDraw0 .upkeep 20) 40
   let drawGameOk := gDrawDone.over && gDrawDone.result == some .draw
-  nonDrawOk && drawGameOk
+  nonDrawOk && orderAndBatchOk && drawGameOk
 
 /-! ### 13. Emissary Green (Rulings 11769, 2104) -/
 
@@ -893,11 +1162,35 @@ private def testMentorCreatureClu : CardDef :=
   let fsG := handCardNamed gG0 ⟨0⟩ "Firespout"
   let gGDone := Idle.settle (mustApply (mustApply gG0 ⟨0⟩ (.cast fsG.id)) ⟨0⟩ .pay) 40
   let greenOnlyOk := hasPermanentClu gGDone ⟨1⟩ "Grizzly Bears" && !hasPermanentClu gGDone ⟨1⟩ "Wind Drake CLU Test"
-  -- {1}{R}{G}: damages BOTH!
-  let gRG0 := mkFsGame (withRedMana (withGreenMana (cluMain.addMana ⟨0⟩ .colorless 1) ⟨0⟩ 1) ⟨0⟩ 1)
+  -- {1}{R}{G}: damages BOTH simultaneously in a SINGLE damage batch!
+  -- PR Review #7: With lifelink granted to instant/sorcery spells (Soulfire Grand Master) and
+  -- a life-gain trigger watcher, casting Firespout with {R} and {G} runs ONE damage batch
+  -- (shared `batchId`) and produces ONE lifelink life-gain event of 6 (only 1 trigger, not 2!).
+  let gRG0 := addPermanent (addPermanent (mkFsGame (withRedMana (withGreenMana
+    (cluMain.addMana ⟨0⟩ .colorless 1) ⟨0⟩ 1) ⟨0⟩ 1)) testSoulfireClu ⟨0⟩ ⟨0⟩) testLifeGainWatcherClu ⟨0⟩ ⟨0⟩
   let fsRG := handCardNamed gRG0 ⟨0⟩ "Firespout"
+  let lifeBeforeRG := (gRG0.player ⟨0⟩).life
+  let evBeforeRG := gRG0.events.size
   let gRGDone := Idle.settle (mustApply (mustApply gRG0 ⟨0⟩ (.cast fsRG.id)) ⟨0⟩ .pay) 40
-  let bothOk := !hasPermanentClu gRGDone ⟨1⟩ "Grizzly Bears" && !hasPermanentClu gRGDone ⟨1⟩ "Wind Drake CLU Test"
+  let rgEvs := gRGDone.events.extract evBeforeRG gRGDone.events.size
+  let dmgEvs := rgEvs.filter fun e =>
+    match e.change with | .rules (.damage (.dealt _)) => true | _ => false
+  let dmgBatches : Array (Option BatchId) := dmgEvs.foldl (fun acc e =>
+    if acc.contains e.batch then acc else acc.push e.batch) #[]
+  let totalDmgDealt : Nat := dmgEvs.foldl (fun acc e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) => acc + pkts.foldl (fun s p => s + p.amount) 0
+    | _ => acc) 0
+  let lifeGainEvs := rgEvs.filter fun e =>
+    match e.change with | .rules (.life (.gained ⟨0⟩ _)) => true | _ => false
+  let bothOk :=
+    !hasPermanentClu gRGDone ⟨1⟩ "Grizzly Bears" &&
+    !hasPermanentClu gRGDone ⟨1⟩ "Wind Drake CLU Test" &&
+    totalDmgDealt == 6 &&
+    dmgBatches.size == 1 && (dmgBatches[0]?.join).isSome &&
+    lifeGainEvs.size == 1 &&
+    (gRGDone.player ⟨0⟩).life == lifeBeforeRG + 6 &&
+    countPermanentsClu gRGDone ⟨0⟩ "Cat" == 1
   redOnlyOk && greenOnlyOk && bothOk
 
 /-! ### 15. Headliner Scarlett (Rulings 11706, 11780) -/
@@ -1065,6 +1358,47 @@ private def testMentorCreatureClu : CardDef :=
   let gM1 := Idle.settle (mustApply (mustApply (mustApply gM0 ⟨0⟩ (.cast mill.id)) ⟨0⟩ (.target (.player ⟨0⟩))) ⟨0⟩ .pay) 40
   let gMEnd := Idle.settle (skipTo gM1 .end 40) 40
   let millDrawOk := (gMEnd.handObjects ⟨0⟩).any (·.printed.name == "Shock")
+  -- PR Review #6 (CR 108.2b / 707.10a): 2 real cards milled + 1 countered spell copy moving
+  -- to P0's graveyard must NOT satisfy Dimir Strandcatcher's 3-card threshold!
+  -- Have P1 cast Mill Two targeting P0 so ONLY 2 real cards enter P0's graveyard this turn.
+  let gCp0 := clearLibClu (readyBfClu (withBlueMana (withRedMana
+    (addToHand (addToHand (addToHand (addPermanent (addPermanent cluMain
+      dimirStrandcatcher ⟨0⟩ ⟨0⟩) testCopySpellArtifactClu ⟨0⟩ ⟨0⟩)
+      testMillTwoClu ⟨1⟩) shock ⟨1⟩) counterspell ⟨1⟩) ⟨1⟩ 1) ⟨1⟩ 3)) ⟨0⟩
+  let gCp0 := addToLibraryTop (addToLibraryTop (addToLibraryTop gCp0 crawWurm ⟨0⟩) plains ⟨0⟩) island ⟨0⟩
+  let gCpP1Turn := skipTo (Idle.settle (skipTo gCp0 .end 40) 40) .precombatMain 40
+  let gCpP1Turn := withBlueMana (withRedMana gCpP1Turn ⟨1⟩ 1) ⟨1⟩ 3
+  let mill2P1 := handCardNamed gCpP1Turn ⟨1⟩ "Mill Two CLU Test"
+  let gCpAfterMill := Idle.settle (mustApply (mustApply (mustApply gCpP1Turn ⟨1⟩ (.cast mill2P1.id)) ⟨1⟩
+    (.target (.player ⟨0⟩))) ⟨1⟩ .pay) 40
+  -- Now P1 casts Shock targeting P0; P1 passes priority -> P0 activates Spell Copier to copy Shock;
+  -- P0 declines new target (keeps P0), then P1 counters P0's spell copy with Counterspell!
+  let shP1 := handCardNamed gCpAfterMill ⟨1⟩ "Shock"
+  let copier := namedPermanent gCpAfterMill "Spell Copier CLU Test"
+  let gCpShock := mustApply (mustApply (mustApply (mustApply gCpAfterMill ⟨1⟩ (.cast shP1.id)) ⟨1⟩
+    (.target (.player ⟨0⟩))) ⟨1⟩ .pay) ⟨1⟩ .pass
+  let shOnStackId := gCpShock.stack.back!.objectId
+  let gCpCopy := passBoth (mustApply (mustApply gCpShock ⟨0⟩ (.activate copier.id 0)) ⟨0⟩
+    (.target (.card shOnStackId)))
+  let gCpCopyStack := match gCpCopy.pending with
+    | .resolutionChoice ⟨0⟩ (.retargetStackObjects ..) => mustApply gCpCopy ⟨0⟩ .decline
+    | _ => gCpCopy
+  -- Pass priority from P1? Active player is P1 so P1 has priority to counter P0's spell copy on top of stack!
+  let copyOnStackId := gCpCopyStack.stack.back!.objectId
+  let csP1 := handCardNamed gCpCopyStack ⟨1⟩ "Counterspell"
+  let evBeforeCounter := gCpCopyStack.events.size
+  let gCpCountered := Idle.settle (mustApply (mustApply (mustApply gCpCopyStack ⟨1⟩ (.cast csP1.id)) ⟨1⟩
+    (.target (.card copyOnStackId))) ⟨1⟩ .pay) 40
+  let copyMovedToP0Gy := (gCpCountered.events.extract evBeforeCounter gCpCountered.events.size).any fun e =>
+    match e.change with
+    | .rules (.zone (.moved before after .stack (.graveyard ⟨0⟩) _ _ _ _ _)) =>
+      before.isCopy && !before.token && after.isCopy && !after.token
+    | _ => false
+  let gCpEnd := Idle.settle (skipTo gCpCountered .end 40) 40
+  let spellCopyExcludedOk :=
+    copyMovedToP0Gy &&
+    (gyObjsClu gCpCountered ⟨0⟩).size == 2 &&
+    !(gCpEnd.handObjects ⟨0⟩).any (·.printed.name == "Craw Wurm")
   -- Unruly Krasis (11818, 11832): adapt 3 -> 7/7; attack trigger sets target other creature's base P/T to 7/7!
   let gK0 := readyBfClu (withGreenMana (withBlueMana (addPermanent (addPermanent
     (cluMain.addMana ⟨0⟩ .colorless 5) unrulyKrasis ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1)
@@ -1079,7 +1413,7 @@ private def testMentorCreatureClu : CardDef :=
   let krasisOk :=
     (gAdapt.object! krasis.id).status.counterCount .plusOnePlusOne == 3 &&
     gK2.power kBearAfter == 7 && gK2.toughness kBearAfter == 7
-  surveil2Ok && millDrawOk && krasisOk
+  surveil2Ok && millDrawOk && spellCopyExcludedOk && krasisOk
 
 /-! ### 21. Signature CLU Cards: Commander Mustard (11675), Senator Peacock (11710), Syndicate Heavy (11760, 11796), Frenzied Gorespawn (11691) -/
 

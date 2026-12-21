@@ -2026,7 +2026,7 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         | .becomesMonarch, .rules (.player (.becameMonarch p _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
-        | .winCoinFlip, .rules (.player (.coinFlipped p true)) =>
+        | .winCoinFlip, .rules (.player (.coinFlipped p _ (some true))) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .manifestDread, .rules (.player (.manifestedDread p _ gyId?)) =>

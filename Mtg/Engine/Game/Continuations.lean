@@ -840,14 +840,14 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
   | .addExtraCombatDamageStep =>
     g.record (GameEvent.extraStepAdded g.turnNumber .combatDamage .afterCurrent
       (cause := .gameRule .stepAdvance))
-  | .draw p n cause =>
-    g.draw p n (cause := cause)
+  | .draw p n cause applied =>
+    g.draw p n (cause := cause) (applied := applied)
   | .drawOne p applied drawStepFirst cause =>
     g.drawOneWithReplacements p (applied := applied)
       (firstOfYourDrawStep? := some drawStepFirst) (cause := cause)
   | .drawSubDraws p remaining applied cause =>
     g.drawSubDraws p remaining applied (cause := cause)
-  | .runDrawReplacement srcId ctrl affectedPlayer repl cause =>
+  | .runDrawReplacement srcId ctrl affectedPlayer repl applied cause =>
     let srcSnap := (g.findObject? srcId).map g.snapshot
     let st : InterpState := {
       ctx := {
@@ -856,6 +856,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
         sourceSnapshot := srcSnap
         triggerPlayers := #[(.actor, affectedPlayer)]
         oneShotEffectId := (cause.bind EventCause.oneShotEffectId?).getD ⟨0⟩
+        drawReplApplied := applied
+        drawReplCause? := cause
       }
       queue := #[repl]
       pc := 0
@@ -1049,8 +1051,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishEvolve targetId fallbackCtrl evIdxBefore cause
   | .finishTrain targetId fallbackCtrl evIdxBefore cause =>
     g.finishTrain targetId fallbackCtrl evIdxBefore cause
-  | .finishMentor mentorId? mentorSnap? targetId fallbackCtrl evIdxBefore cause =>
-    g.finishMentor mentorId? mentorSnap? targetId fallbackCtrl evIdxBefore cause
+  | .finishMentor mentorId? mentorSnap? targetId fallbackCtrl cause =>
+    g.finishMentor mentorId? mentorSnap? targetId fallbackCtrl cause
   | .finishMonstrosity targetId remainingIds n monX? controller cause =>
     let g := g.finishMonstrosityOne targetId monX? cause
     if remainingIds.isEmpty then g

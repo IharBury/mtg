@@ -66,12 +66,54 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
     owner := owner
     zone := .command }
 
+/-- Apply non-copy indefinite ETB replacement continuous effects (`riotHaste`,
+`entersKeywords`, `entersSubtypes`) onto a throwaway probe/snapshot `Game` so
+entering-attack checks and `GameEvent.created` snapshots reflect added subtypes
+and keywords (e.g. Master Biomancer, Riot). -/
+private def applyTokenEtbSnapEffects (g : Game) (newId : ObjectId) (etb : EtbReplacementResult) : Game := Id.run do
+  let mut g' := g
+  if etb.riotHaste then
+    g' := { g' with
+      activeEffects := g'.activeEffects.push
+        (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+      nextEffectId := g'.nextEffectId + 1 }
+  if !etb.entersKeywords.isEmpty then
+    g' := { g' with
+      activeEffects := g'.activeEffects.push
+        (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := etb.entersKeywords } .none) .indefinite)
+      nextEffectId := g'.nextEffectId + 1 }
+  if !etb.entersSubtypes.isEmpty then
+    g' := { g' with
+      activeEffects := g'.activeEffects.push
+        (⟨g'.nextEffectId⟩, .layered (.objects #[newId]) (.types .add #[] etb.entersSubtypes #[]) .indefinite)
+      nextEffectId := g'.nextEffectId + 1 }
+  return g'
+
+/-- Install persistent indefinite ETB replacement continuous effects (`riotHaste`,
+`entersKeywords`, `entersSubtypes`) on `newId` after its creation event is recorded. -/
+private def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
+    (etb : EtbReplacementResult) (baseCause : EventCause) : Game := Id.run do
+  let mut g' := g
+  if etb.riotHaste then
+    g' := g'.createEffect
+      (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+      (cause := some baseCause)
+  if !etb.entersKeywords.isEmpty then
+    g' := g'.createEffect
+      (.layered (.objects #[newId]) (.abilities { keywords := etb.entersKeywords } .none) .indefinite)
+      (cause := some baseCause)
+  if !etb.entersSubtypes.isEmpty then
+    g' := g'.createEffect
+      (.layered (.objects #[newId]) (.types .add #[] etb.entersSubtypes #[]) .indefinite)
+      (cause := some baseCause)
+  return g'
+
 @[noinline] private def createOneTokenProbeAndSnap (g : Game) (controller : PlayerId)
     (newId : ObjectId) (obj : GameObject) (etb : EtbReplacementResult) :
     GameObject × Option AttackTarget × EventObject :=
   -- CR 508.4a,c: a token that enters the battlefield as a noncreature (or whose
   -- entering controller cannot legally attack `resolvedAttackTarget`) enters not attacking.
-  let gProbe : Game :=
+  let gProbe0 : Game :=
     match etb.tempCopyUntilEot with
     | some (_, copyCard) =>
       let copyTok := { copyCard with
@@ -83,6 +125,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
         activeEffects := g'.activeEffects.push (⟨g'.nextEffectId⟩, .copy newId copyTok (untilEot := true))
         nextEffectId := g'.nextEffectId + 1 }
     | none => g.putObject obj
+  let gProbe : Game := applyTokenEtbSnapEffects gProbe0 newId etb
   let probeObj := (gProbe.findObject? newId).getD obj
   let finalCtrl := obj.controller.getD controller
   let postAttackTarget := obj.status.attackingTarget
@@ -96,13 +139,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
       obj
     else
       { obj with status := { obj.status with attackingTarget := effectiveAttackTarget } }
-  let gSnapBase : Game :=
-    if etb.riotHaste then
-      { g with
-        activeEffects := g.activeEffects.push
-          (⟨g.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-        nextEffectId := g.nextEffectId + 1 }
-    else g
+  let gSnapBase : Game := applyTokenEtbSnapEffects g newId etb
   let snapObj : EventObject :=
     match etb.tempCopyUntilEot with
     | some (origPrinted, copyCard) =>
@@ -151,11 +188,7 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
           otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
         g.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
       | none => g
-    let g : Game :=
-      if etb.riotHaste then
-        g.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-          (cause := some baseHappenedCause)
-      else g
+    let g : Game := createTokenEtbPersistentEffects g newId etb baseHappenedCause
     let g : Game :=
       match effectiveAttackTarget, g.findObject? newId with
       | some tgt, some curObj =>
@@ -1617,13 +1650,7 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                   g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
                 else
                   let resolvedCause := g1.resolveOptionalCause etb.cause (fallbackCtrl := some owner)
-                  let g1SnapBase : Game :=
-                    if etb.riotHaste then
-                      { g1 with
-                        activeEffects := g1.activeEffects.push
-                          (⟨g1.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-                        nextEffectId := g1.nextEffectId + 1 }
-                    else g1
+                  let g1SnapBase : Game := applyTokenEtbSnapEffects g1 newId etb
                   let snapObj : EventObject :=
                     match etb.tempCopyUntilEot with
                     | some (origPrinted, copyCard) =>
@@ -1653,11 +1680,7 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                       g2.createEffect (.copy newId copyNonTok (untilEot := true))
                         (cause := some baseHappenedCause)
                     | none => g2
-                  let g2 :=
-                    if etb.riotHaste then
-                      g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
-                        (cause := some baseHappenedCause)
-                    else g2
+                  let g2 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
                   let g3 := g2.logMsg s!"{g2.playerName owner} conjures {printed.name} onto the battlefield"
                   let g3 :=
                     if etb.weaverBonus > 0 then
