@@ -1306,7 +1306,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.fatesealOpponent actor opps' amount)))
     else (g, pending)
-  | .clashPlacement remaining chosenBottom actor actorWon cause =>
+  | .clashPlacement remaining chosenBottom actor actorWon cause winner? =>
     let rest := remaining.filter fun (pl, cid) =>
       pl != p && g.stillInGame pl && (g.findObject? cid).any (·.zone == .library pl)
     let chosenBottom' := chosenBottom.filter fun (pl, cid) =>
@@ -1314,7 +1314,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     if q == p then
       match rest[0]? with
       | some (nextP, _) =>
-        (g, .resolutionChoice nextP (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
+        (g, .resolutionChoice nextP (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause winner?)))
       | none =>
         let gMoved :=
           if chosenBottom'.isEmpty then g
@@ -1324,10 +1324,17 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
                 if (acc.findObject? cid).any (·.zone == .library ownerP) then
                   (acc.move cid (.library ownerP) none (libraryPosition := some .bottom) (cause := some cause)).1
                 else acc) gB
+        let gMoved :=
+          match winner?.orElse (fun _ => if actorWon then some actor else none) with
+          | some w =>
+            if w != p && gMoved.stillInGame w then
+              gMoved.record (GameEvent.wonClash gMoved.turnNumber w (cause := some cause))
+            else gMoved
+          | none => gMoved
         let g1 := (gMoved.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD gMoved
         (clearPendingAndLocal g1 clearProp, .none)
     else if rest != remaining || chosenBottom' != chosenBottom then
-      (g, .resolutionChoice q (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
+      (g, .resolutionChoice q (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause winner?)))
     else (g, pending)
   | .muldrothaType .. | .auguryType .. | .emergeCost .. | .spliceCards .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost .. =>
     if q == p || abortedProp then
@@ -1364,6 +1371,36 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         !(g.findObject? targetId).any (·.isOnBattlefield) then
       (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
+  | .secretChooseOpponent sourceId chooser opponents cause =>
+    let opps' := opponents.filter fun o => o != p && g.stillInGame o
+    if q == p || chooser == p || opps'.isEmpty then
+      (clearPendingAndLocal g clearProp, .none)
+    else if opps' != opponents then
+      (g, .resolutionChoice q (.chooseOption (.secretChooseOpponent sourceId chooser opps' cause)))
+    else (g, pending)
+  | .secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem votes cause =>
+    let rem' := rem.filter fun o => o != p && g.stillInGame o
+    if q == p then
+      match rem'[0]? with
+      | some nextP =>
+        (g, .resolutionChoice nextP (.chooseOption (.secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou (rem'.extract 1 rem'.size) votes cause)))
+      | none => (clearPendingAndLocal g clearProp, .none)
+    else if rem' != rem then
+      (g, .resolutionChoice q (.chooseOption (.secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem' votes cause)))
+    else (g, pending)
+  | .secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem choices cause =>
+    let rem' := rem.filter fun o => o != p && g.stillInGame o
+    if q == p then
+      match rem'[0]? with
+      | some nextP =>
+        (g, .resolutionChoice nextP (.chooseOption (.secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM (rem'.extract 1 rem'.size) choices cause)))
+      | none => (clearPendingAndLocal g clearProp, .none)
+    else if rem' != rem then
+      (g, .resolutionChoice q (.chooseOption (.secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices cause)))
+    else (g, pending)
+  | .extraSurveil player _ _ _ =>
+    if q == p || player == p then (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
@@ -1386,7 +1423,9 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .removeCountersAmong .. | .clashOpponent .. | .fatesealOpponent .. | .clashPlacement ..
   | .muldrothaType .. | .auguryType .. | .redistributeLife .. | .endure ..
   | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector ..
-  | .mutateCost .. | .mutateOverOrUnder .. =>
+  | .mutateCost .. | .mutateOverOrUnder ..
+  | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer ..
+  | .secretBinaryChoiceDamage .. | .extraSurveil .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

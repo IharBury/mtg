@@ -182,16 +182,16 @@ open Mtg.Engine.OracleNorm
     | some (o1, vStr) => (ctrPart0, some (o1, vStr))
     | none => (ctrPart0, none)
   if let some (o1, vStr) := eqVal? then
-    if let some kindPart := dropPrefixCI? ctrPart "a number of " then
-      let kCore := ((dropSuffixCI? kindPart " counters").orElse fun _ => dropSuffixCI? kindPart " counter") |>.getD kindPart
-      if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
-        if let some (obj, ctx1) := parseObjWithCtx ctx o1 then
-          let amt? : Option ValueExpr :=
-            if lower (cleanClause vStr) == "the difference" then
-              ctx1.lastCmpDiff?.map fun (a, b) => .binary .sub a b
-            else parseValueWithCtx ctx1 vStr
-          if let some amt := amt? then
-            return some (.permanent (.modifyCounters (.put kind amt) obj), true, { ctx1 with lastCounterKind? := some kind })
+    let kindPart := (dropPrefixCI? ctrPart "a number of ").getD ctrPart
+    let kCore := ((dropSuffixCI? kindPart " counters").orElse fun _ => dropSuffixCI? kindPart " counter") |>.getD kindPart
+    if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
+      if let some (obj, ctx1) := parseObjWithCtx ctx o1 then
+        let amt? : Option ValueExpr :=
+          if lower (cleanClause vStr) == "the difference" then
+            ctx1.lastCmpDiff?.map fun (a, b) => .binary .sub a b
+          else parseValueWithCtx ctx1 vStr
+        if let some amt := amt? then
+          return some (.permanent (.modifyCounters (.put kind amt) obj), true, { ctx1 with lastCounterKind? := some kind })
   -- Multi-clause counter placement (`"put a -1/-1 counter on target creature, two -1/-1 counters on another target creature, and three -1/-1 counters on a third target creature"`, `Incremental Blight`)
   if (lower onRest0).contains ", " && ((lower onRest0).contains " counter on " || (lower onRest0).contains " counters on ") then
     let fullPut := "put " ++ ctrPart0 ++ " on " ++ onRest0
@@ -930,6 +930,9 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             fromChoice?.orElse fun _ =>
               if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
           return some (.permanent (.turnFaceUp obj ch?), false, ctx1)
+      if let some objStr := dropSuffixCI? rest " face down" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.permanent (.turnFaceDown obj), false, ctx1)
     return none
   | "goad" =>
     if let some rest := sl.dropPrefixLow? "goad " then
@@ -1154,6 +1157,11 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
     let objStr := (dropPrefixCI? objStr0 "have ").getD objStr0
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .suspected false), false, ctx1)
+  if let some objStr0 := (sl.dropSuffixLow? " is no longer goaded").orElse
+      (fun _ => sl.dropSuffixLow? " are no longer goaded") then
+    let objStr := (dropPrefixCI? objStr0 "have ").getD objStr0
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .goaded false), false, ctx1)
   if let some objStr := sl.dropSuffixLow? " becomes renowned" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .renowned true), false, ctx1)

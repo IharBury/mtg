@@ -103,7 +103,7 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
     (h : f.Preserves R) (acc : α) (item : CostItem) :
     R acc (f.foldCostItemLeaf acc item) := by
   cases item with
-  | mana _ | loyalty _ | tapSelf | tapGrantor | untapSelf | exertSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | revealSecretChoice | or _ =>
+  | mana _ | loyalty _ | tapSelf | tapGrantor | untapSelf | exertSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | revealSecretChoice | revealSecretPlayer | or _ =>
     exact h.expr.refl acc
   | tapObjects cnt flt | untapObjects cnt flt | reveal cnt flt =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (ExprFold.foldObjectPred_rel h.expr _ flt)
@@ -372,6 +372,11 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | controlLost subj fc nc? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ nc?)
+  | counterRemoved rem? _ subj =>
+    exact step_if h.expr.trans
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) acc rem?)
+      (ExprFold.foldObjectPred_rel h.expr _ subj)
+  | damagePrevented rec => exact ExprFold.foldRecipientFilter_rel h.expr acc rec
   | putCounters putter? _ subj _ =>
     have h1 := f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) acc putter?
     exact step_if h.expr.trans h1 (ExprFold.foldObjectPred_rel h.expr _ subj)
@@ -491,7 +496,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ zo?)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ ec?)
     exact h.expr.trans _ _ _ h3 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ ac?)
-  | castAsThoughFlash w p _ _ _ ec? =>
+  | castAsThoughFlash w p _ _ _ ec? _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ ec?)
   | nextSpellCantBeCountered w p | activateLoyaltyAsInstant w p
@@ -859,7 +864,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | meld p _ => exact ExprFold.foldObjectPred_rel h.expr acc p
   | attachToPlayer a w =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldPlayerExpr_rel h.expr _ w)
-  | transform o | setDesignation o _ _ | reselectAttackTarget o _
+  | transform o | turnFaceDown o | setDesignation o _ _ | reselectAttackTarget o _
   | removeFromCombat o | noteActivationManaType o | regenerate o | detain o | evolve o | train o | mentor o | tapOrUntap o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
   | setAttackTarget a p =>
@@ -1102,7 +1107,10 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | eachMayShuffleHandGraveyardDraw _ => exact h.expr.refl acc
   | eachDiscardThenDrawIfNot w p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
-  | planeswalk | chooseRandomDigits _ | passTheBall | schemeAction _ | selectiveObliteration | secretChooseSubtype _ => exact h.expr.refl acc
+  | planeswalk | chooseRandomDigits _ | passTheBall | schemeAction _ | selectiveObliteration
+  | secretChooseSubtype _ | secretChooseOpponent | secretCouncilVoteOtherPlayer _ _
+  | secretBinaryChoiceDamage _ _ _ => exact h.expr.refl acc
+  | eachPlayerMayPutCounters _ cnt _ _ => exact ExprFold.foldValueExpr_rel h.expr acc cnt
   | collectEvidence who amt? _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerExpr_rel h.expr acc who)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
@@ -1147,6 +1155,9 @@ theorem foldStackOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (foldGrantPlayPermSpec_rel h _ p)
   | createNamedCopyAndMayCast _ _ _ _ | copyAllSpellsThenOtherAbilities => exact h.expr.refl acc
   | copySagaChapter o _ | temptingOfferCopySpell o => exact ExprFold.foldObjectExpr_rel h.expr acc o
+  | copyForEachChosenTarget sp pred cost =>
+    have h1 := step_sc h (ExprFold.foldObjectExpr_rel h.expr acc sp) (ExprFold.foldObjectPred_rel h.expr _ pred)
+    exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cost)
 
 theorem foldForEachSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (fe : ForEachSpec) :
@@ -1195,8 +1206,10 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyMill w _ _ | discardToLibraryTop w _ _
   | winOnEmptyLibraryDraw w | skipEmptyLibraryDraw w | exileFoundWhileSearching w _ _ | skipExtraTurn w
   | modifyProliferate w _ | replaceLearnReturnSelf w _
-  | replaceLifeLossWithLinkedShield w | replaceCoinFlipWithD20 w | replaceD20WithCoinFlip w =>
+  | replaceLifeLossWithLinkedShield w | replaceCoinFlipWithD20 w | replaceD20WithCoinFlip w
+  | replaceTokensWithChosenCreatureCopy w _ _ _ | extraSurveil w _ _ =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | preventHalfDamage rec _ => exact ExprFold.foldRecipientFilter_rel h.expr acc rec
   | exileInsteadOfGraveyard w _ _ pred =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ pred)
   | redirectDraw fromW toW _ =>

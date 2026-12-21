@@ -71,8 +71,10 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
                 else (ctx.resolveObjectAnaphor? toObjStr).map (·, ctx)
               if let some (toObj, ctx1) := toObjAndCtx? then
                 return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj (some amt))), false, ctx1)
-  if let some restRedir := (sl0.dropPrefixLow? "until end of turn, all damage that would be dealt to ").orElse
-      (fun _ => sl0.dropPrefixLow? "all damage that would be dealt to ") then
+  if let some restRedir := (sl0.dropPrefixLow? "until end of turn, all damage that would be dealt this turn to ").orElse
+      (fun _ => (sl0.dropPrefixLow? "until end of turn, all damage that would be dealt to ").orElse
+      (fun _ => (sl0.dropPrefixLow? "all damage that would be dealt this turn to ").orElse
+      (fun _ => sl0.dropPrefixLow? "all damage that would be dealt to "))) then
     if let some (fromStr, toPart0) := splitFirstUnquotedCI? restRedir " is dealt to " then
       let toPart := (dropSuffixCI? toPart0 " (if it's still on the battlefield)").getD toPart0
       if let some toObjStr := dropSuffixCI? toPart " instead" then
@@ -87,8 +89,9 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
         if let some fromRec := fromRec? then
           let toObj? : Option ObjectExpr :=
             if lower toObjStr == "the chosen creature" || lower toObjStr == "the chosen permanent" ||
-                lower toObjStr == "it" then
-              ctx.lastSubject?.orElse fun _ => some (.target (ctx.lastTargetSlot?.getD 0))
+                lower toObjStr == "it" || lower toObjStr == "those objects" then
+              ctx.lastActionVar?.map .stepObjects |>.orElse fun _ =>
+                ctx.lastSubject?.orElse fun _ => some (.target (ctx.lastTargetSlot?.getD 0))
             else ctx.resolveObjectAnaphor? toObjStr
           if let some toObj := toObj? then
             return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj)), false, ctx)

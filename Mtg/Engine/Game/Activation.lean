@@ -58,8 +58,10 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (exileGraveyardSource := exileGySrc)
           (untapSource := ab.cost.untap)
   let secretOk :=
-    !ab.cost.items.contains .revealSecretChoice ||
-      (o.status.secretChooser == some p && o.status.chosenCreatureType.isSome)
+    (!ab.cost.items.contains .revealSecretChoice ||
+      (o.status.secretChooser == some p && o.status.chosenCreatureType.isSome)) &&
+    (!ab.cost.items.contains .revealSecretPlayer ||
+      (o.status.secretChooser == some p && o.status.chosenPlayer.isSome))
   handOk && gyOk && bfOk && zemoOk && crewOrPicksOk && secretOk
 
 /-- CR 118.3: A card in hand cannot be discarded twice, both discarded and exiled from hand,
@@ -235,6 +237,9 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
   if ab.cost.items.contains .revealSecretChoice then
     if o.status.secretChooser != some p || o.status.chosenCreatureType.isNone then
       throw s!"{g.playerName p} did not secretly choose a creature type for {g.name o}"
+  if ab.cost.items.contains .revealSecretPlayer then
+    if o.status.secretChooser != some p || o.status.chosenPlayer.isNone then
+      throw s!"{g.playerName p} did not secretly choose an opponent for {g.name o}"
   if !g.abilityCanChooseTarget p ab (sourceId := some o.id) then
     throw s!"{g.name o}'s ability requires a target"
 

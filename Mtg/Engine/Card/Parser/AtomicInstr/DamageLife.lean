@@ -378,6 +378,13 @@ open Mtg.Engine.OracleNorm
         | none => (parseNounPhrase subPart).map (·.filter.pred) |>.getD (.hasType .planeswalker)
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.activateLoyaltyAsInstant .you pred))), false, ctx)
   if let some rest := sl.dropPrefixLow? "you may choose new targets for " then
+    if let some anyRest := dropPrefixCI? rest "any number of " then
+      let aLow := lower (cleanClause anyRest)
+      if aLow == "other spells and/or abilities" || aLow == "other spells or abilities" then
+        return some (.stack (.chooseNewTargets
+          (.inZones .stack (.all #[.otherThan .this, .any #[.isKind .spell, .isKind .stackAbility]])) true none), false, ctx)
+      if let some (obj, ctx1) := parseObjWithCtx ctx anyRest then
+        return some (.stack (.chooseNewTargets obj true), false, ctx1)
     if let some (obj, ctx1) := parseObjWithCtx ctx rest then
       return some (.stack (.chooseNewTargets obj true), false, ctx1)
   if sl.low == "you may cast spells from your graveyard this turn" ||

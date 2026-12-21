@@ -140,7 +140,7 @@ private structure GyCastPermCheck where
   let hadHarmonizePerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.harmonizeUntilEot card
   let checkGyObj := if asAdventure || asOmen then { card with printed := rawFace } else card
   let hasExplicitGyPerm :=
-    let perms := (g.playPermissionsFor p card).filter (·.fromGraveyard)
+    let perms := (g.allPlayPermissionsFor p card).filter (·.fromGraveyard)
     if asAdventure then perms.any (!·.fromAdventure) else perms.any (!·.asAdventureOnly)
   let hasStaticGy := fromGraveyard &&
     (hasExplicitGyPerm || g.controlsStaticPlayFromZone p checkGyObj .graveyard ||
@@ -493,6 +493,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure asOmen sneakAttacker sneakCost chosenBeamMeUpCost
   let flashExtraCost? := g.spellFlashExtraCost? p evalCard rawFace
   let flashAltOnly? := g.spellFlashAltCostOnly? p evalCard rawFace
+  let flashSacrificeAtCleanup := g.spellFlashSacrificeAtNextCleanup p evalCard rawFace
   let fromTop :=
     card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
   let libGrant? :=
@@ -592,6 +593,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     harmonizeCostAnnounced := res.harmAnnounced
     harmonizeCostSpec? := res.harmSpec?
     flashExtraCost?
+    flashSacrificeAtCleanup
     chosenAltCast
     altCostAnnounced
     altCostSpec?

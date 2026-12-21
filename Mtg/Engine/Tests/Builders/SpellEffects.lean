@@ -469,7 +469,7 @@ def destroyCreatureSurveil : Effect :=
 def investigatePumpFlyingUntap : Effect :=
   mkSpell .playerThenCreature
     (.seq #[
-      Instruction.createTokensFixed .clue 1 (.target 0),
+      Instruction.createTokens .clue (.const 1) (.target 0) { isInvestigate := true },
       Instruction.grantKeywords (.target 1) #[Keyword.flying],
       Instruction.untap (.target 1),
       Instruction.pumpFixed (.target 1) 1 0

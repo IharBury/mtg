@@ -467,6 +467,17 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
     if let some tgtStr := dropSuffixCI? atkRest " each combat if able" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx tgtStr then
         return some (.applyRule (.combat (.attacksEachCombatIfAble .self (some who) none)), ctx1)
+  if l == "can't attack you or planeswalkers you control" ||
+      l == "can't attack you or a planeswalker you control" then
+    return some (.applyRule (.combat (.cantAttackPlayer (.sameAs .this) .you
+      (some (.all #[.hasType .planeswalker, .controlledBy .you])) true)), ctx)
+  if l == "can't attack you or a permanent you control" ||
+      l == "can't attack you or permanents you control" then
+    return some (.applyRule (.combat (.cantAttackPlayer (.sameAs .this) .you
+      (some (.controlledBy .you)) true)), ctx)
+  if let some blkStr := sl.dropPrefixLow? "can't block " then
+    if let some np := parseNounPhrase blkStr then
+      return some (.applyRule (.combat (.cantBlockMatching (.sameAs .this) np.filter.pred)), ctx)
   -- `"gets +P/+T"` / `"get +P/+T"` (including `"+<V>/+<V>"` and `"+P/+T for each ..."`)
   if let some ptRest0 := (sl.dropPrefixLow? "gets ").orElse (fun _ => sl.dropPrefixLow? "get ") then
     if let some res := parseContinuousModGets? ctx ptRest0 then

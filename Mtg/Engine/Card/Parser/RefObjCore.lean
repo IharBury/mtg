@@ -164,7 +164,9 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     return some (.controllerOf (.target (ctx.lastTargetSlot?.getD 0)), ctx)
   if l == "target's owner" then
     return some (.ownerOf (.target (ctx.lastTargetSlot?.getD 0)), ctx)
-  if l == "that attacking player" || l == "the attacking player" then
+  if l == "that attacking player" || l == "the attacking player" ||
+      l == "the controller of those creatures" || l == "the controller of that creature" ||
+      l == "the controller of those permanents" || l == "the controller of that permanent" then
     return some (.controllerOf .triggerSubject, ctx)
   if l == "the exiled card's owner" || l == "a card exiled with this permanent's owner" ||
       l == "cards exiled with this permanent's owner" then

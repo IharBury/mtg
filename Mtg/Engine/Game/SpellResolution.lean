@@ -136,6 +136,17 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed" (cause := some cause)
       else g
     | none => g
+  | .cleanupSacrifice id =>
+    -- Necromancy: "the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step."
+    match g.findObject? id with
+    | some o =>
+      if o.isOnBattlefield then
+        let curCtrl := (g.controllerOf o).getD controller
+        if !g.cantSacrificeObject curCtrl o then
+          g.sacrificeToGraveyard o s!"{g.name o} is sacrificed (cleanup)" (cause := some cause)
+        else g
+      else g
+    | none => g
   | .endStepSacrificeUnless id cond =>
     match g.findObject? id with
     | some o =>
@@ -475,7 +486,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             g.applyUnifiedAbility controller eff #[] sourceId
         if g.currentBatch.isSome then run g
         else g.withBatch (some cause) run
-  | .endStepExile .. | .warpExile .. | .dashReturnToHand .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
+  | .endStepExile .. | .warpExile .. | .dashReturnToHand .. | .endStepDestroy .. | .endStepSacrifice .. | .cleanupSacrifice .. | .endStepSacrificeUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause
   | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast ..

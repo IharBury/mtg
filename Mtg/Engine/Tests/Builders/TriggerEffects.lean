@@ -137,7 +137,7 @@ def triggerMillPlayer (n : Nat) : Effect :=
 
 /-- Investigate (create a Clue token; CR 701.16). -/
 def triggerInvestigate : Effect :=
-  { body := Instruction.createTokensFixed .clue 1 }
+  { body := Instruction.createTokens .clue (.const 1) .you { isInvestigate := true } }
 
 /-- Search your library for a Forest card, put it onto the battlefield, then shuffle. -/
 def triggerSearchForest : Effect :=

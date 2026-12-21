@@ -878,6 +878,40 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                           affectedPlayer := ctrl
                           kind := .multiplyTokenCreation ctrl factor
                         }
+                    | .replaceTokensWithChosenCreatureCopy who excludeSelf firstTimeEachTurn duringYourTurnOnly =>
+                      if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl &&
+                          (!duringYourTurnOnly || g.isOnActiveTeam oCtrl) then
+                        let (lo, hi) := g.turnEventRange g.turnNumber
+                        let firstTimeOk :=
+                          !firstTimeEachTurn ||
+                            (!GameEvent.hasCreatedTokenThisTurn g.events g.turnNumber ctrl lo hi &&
+                              !GameEvent.hasUsedTokenReplacementThisTurn g.events g.turnNumber ctrl o.id lo hi)
+                        let alreadyAppliedHere :=
+                          curApplied.any fun rid =>
+                            rid.object == some o.id && rid.abilityIdx == replAbIdx &&
+                              (rid.kind == .declineReplaceTokens ||
+                                match rid.kind with
+                                | .replaceTokensWithChosenCreatureCopy _ => true
+                                | _ => false)
+                        if firstTimeOk && !alreadyAppliedHere then
+                          let cands := g.battlefield.filter fun c =>
+                            g.isCreature c && (!excludeSelf || c.id != o.id)
+                          if !cands.isEmpty then
+                            specs := specs.push {
+                              id := { kind := .declineReplaceTokens, object := some o.id, abilityIdx := replAbIdx }
+                              source := some o.id
+                              controller := some oCtrl
+                              affectedPlayer := ctrl
+                              kind := .declineReplaceTokens ctrl
+                            }
+                            for c in cands do
+                              specs := specs.push {
+                                id := { kind := .replaceTokensWithChosenCreatureCopy c.id, object := some o.id, abilityIdx := replAbIdx }
+                                source := some o.id
+                                controller := some oCtrl
+                                affectedPlayer := ctrl
+                                kind := .replaceTokensWithChosenCreatureCopy ctrl c.id
+                              }
                     | _ => pure ()
                     spIdx := spIdx + 1
               | _ => pure ()
@@ -1036,6 +1070,32 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                 { kind := .artifactTokensBecomeDragons, object := some oid, abilityIdx := chosen.id.abilityIdx }]
             | none => #[]
           (batches, extraApplied, false)
+        | .replaceTokensWithChosenCreatureCopy specPlayer targetId =>
+          let copyCard? : Option CardDef :=
+            (g.findObject? targetId).map fun tgt =>
+              let cv := g.copiableValues tgt
+              { cv with isToken := true, otherFace := cv.otherFace.map (fun f => { f with isToken := true }) }
+          let nextBatches :=
+            match copyCard? with
+            | none => batches
+            | some newCard =>
+              batches.filterMap fun b =>
+                if b.controller == specPlayer then
+                  if g.tokenProhibited b.controller newCard then none
+                  else
+                    let keepAttachPlayer := if newCard.subtypes.contains .aura then b.attachToPlayer else none
+                    let keepAttachHost := if newCard.subtypes.contains .aura then b.attachToHost else none
+                    some { b with
+                      printed := newCard
+                      attachToPlayer := keepAttachPlayer
+                      attachToHost := keepAttachHost
+                      cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
+                else some b
+          let extraApplied : Array ReplacementId :=
+            match chosen.id.object with
+            | some oid => #[{ kind := .declineReplaceTokens, object := some oid, abilityIdx := chosen.id.abilityIdx }]
+            | none => #[]
+          (nextBatches, extraApplied, false)
         | .multiplyTokenCreation _ factor =>
           (batches.map (fun b =>
             { b with
@@ -1103,6 +1163,17 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
     (g, (g.findObject? tok.id).getD tok)
   else
     (g, tok)
+
+/-- Record `GameEvent.tokenReplacementUsed` for any once-per-turn token-copy replacement
+effect (CR 614.1a / *Esix, Fractal Bloom* rulings 97, 99, 105) accepted or declined in `applied`. -/
+def recordTokenReplacementUses (g : Game) (controller : PlayerId)
+    (applied : Array ReplacementId) (cause : Option EventCause := none) : Game :=
+  applied.foldl (fun acc rid =>
+    match rid.object, rid.kind with
+    | some oid, .declineReplaceTokens
+    | some oid, .replaceTokensWithChosenCreatureCopy _ =>
+      acc.record (GameEvent.tokenReplacementUsed acc.turnNumber controller oid (cause := cause))
+    | _, _ => acc) g
 
 /-- Create `count` tokens under `controller` in a single CR 616.1 token-creation
 event (Food/Treasure, Draconic Visitor, Flitwing, token-doubling). -/
@@ -1174,7 +1245,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
         (.createToken controller printed tapped attacking attackingTarget true extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed),
        noTokenCreated controller printed)
     | none =>
-    let g := g.consumeReplacementOrder applied
+    let g := (g.consumeReplacementOrder applied).recordTokenReplacementUses controller applied cause
     let expanded := expandTokenBatches batches
     g.createTokenBatches expanded (attacking := attacking)
       (attackingTarget := attackingTarget) (extraCounters := extraCounters)

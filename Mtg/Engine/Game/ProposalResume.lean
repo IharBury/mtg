@@ -2804,6 +2804,7 @@ structure SpellProposalSpec where
   harmonizeCostAnnounced : Bool := true
   harmonizeCostSpec? : Option CostSpec := none
   flashExtraCost? : Option CostSpec := none
+  flashSacrificeAtCleanup : Bool := false
   chosenAltCast : Option AlternativeCastChoice := none
   altCostAnnounced : Bool := false
   altCostSpec? : Option CostSpec := none
@@ -2914,6 +2915,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     let g :=
       if spec.isJumpStartCast then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.jumpStart]))
+      else g
+    let g :=
+      if spec.flashSacrificeAtCleanup then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.flashSacrificeAtCleanup]))
       else g
     let g :=
       if original.zone == .exile && original.status.foretoldTurn.isSome &&

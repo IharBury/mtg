@@ -653,6 +653,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
       fromPred == .any #[.hasSubtype (.literal .clue), .hasSubtype (.literal .food), .hasSubtype (.literal .treasure)] &&
         reps.map (·.name) == #["Clue", "Food", "Treasure"]
     .replaceTokensWithSet isCft
+  | .replaceTokensWithChosenCreatureCopy .. => .other
   | .unleashPlusOneCounter .. | .unleashDecline .. => .unleashChoice
   | .amplifyReveal .. | .amplifyDone .. => .amplifyChoice
   | .entersBackFaceUp _ => .entersBackFaceUp

@@ -243,6 +243,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" attacks alone", fun p n => TriggerPattern.attacks p .any (alone := true) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attack you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks one of your opponents or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack one of your opponents or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks an opponent or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack an opponent or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks enchanted player or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attack enchanted player or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks enchanted opponent or a planeswalker they control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker (.ofExpr .enchantedPlayer)) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
@@ -1089,6 +1093,15 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         | other => other
       setHasX p3
     else p3
+  let peelWhile (ev : String) : String × Option Condition :=
+    match splitFirstCI? ev " while " with
+    | some (evPart, condStr) =>
+      match parseStaticCondition? condStr cardName with
+      | some c => (evPart, some c)
+      | none => (ev, none)
+    | none => (ev, none)
+
+  let (eventCore, whileCond?) := peelWhile eventRaw
   let inferZones (baseZones : Array ZoneKind) : Array ZoneKind :=
     let zs :=
       if baseZones == #[.battlefield] &&
@@ -1097,21 +1110,14 @@ private def canPrintManaSpent : ManaSpentPred → Bool
               (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}"))) then
         #[.graveyard]
       else if baseZones == #[.battlefield] &&
-          interveningIf? == some (.exists (.inZones .exile (.sameAs .this))) then
+          (interveningIf? == some (.exists (.inZones .exile (.sameAs .this))) ||
+            whileCond? == some (.exists (.inZones .exile (.sameAs .this)))) then
         #[.exile]
       else if baseZones == #[.battlefield] &&
           interveningIf? == some (.exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))) then
         #[.battlefield, .command]
       else baseZones
     if eminenceZoneSuffix && !zs.contains .command then zs.push .command else zs
-
-  let peelWhile (ev : String) : String × Option Condition :=
-    match splitFirstCI? ev " while " with
-    | some (evPart, condStr) =>
-      match parseStaticCondition? condStr cardName with
-      | some c => (evPart, some c)
-      | none => (ev, none)
-    | none => (ev, none)
 
   let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
     match pat, cond? with
@@ -1134,7 +1140,6 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       else (pat, cond?)
     | _, _ => (pat, cond?)
 
-  let (eventCore, whileCond?) := peelWhile eventRaw
   if let some (basePat0, grouping0, patLimit, baseZones) := parseAtomicTriggerEvent? eventCore cardName then
     let grouping := if packTacticsMinPow?.isSome then .oncePerBatch else grouping0
     let (basePat, interv?) := foldManaSpent (refinePat basePat0) (refineInterv basePat0 interveningIf?)

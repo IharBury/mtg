@@ -388,6 +388,7 @@ private def maskAddRuleSpecDt (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
+  | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
   | .damage _ => m
   | .life (.gained _ _) => { m with hasLifeGain := true }
   | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
@@ -402,7 +403,8 @@ private def maskAddRuleSpecDt (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
-  | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..) =>
+  | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
+  | .player (.investigated ..) | .player (.wonClash ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }

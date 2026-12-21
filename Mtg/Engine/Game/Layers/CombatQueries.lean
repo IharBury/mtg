@@ -1147,7 +1147,7 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
           g.evalCombatStatPred src srcCtrl blocker pred
       | _ => false
   let blockedByCantBlockMatching :=
-    g.battlefieldAndEmblems.any fun src =>
+    g.battlefieldAndEmblems.any (fun src =>
       let srcCtrl := g.you src
       (g.staticAbilities src).any fun
         | .ruleModifying cond? rule =>
@@ -1157,7 +1157,13 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
                 g.evalCombatStatPred src srcCtrl blocker bp &&
                   g.evalCombatStatPred src srcCtrl attacker ap
               | _ => false
-        | _ => false
+        | _ => false) ||
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .gameRule (.cantBlockMatching bId ctrl ap) d =>
+        bId == blocker.id && g.durationActive d &&
+          g.evalStaticPredFull blocker ctrl attacker ap
+      | _ => false
   blocker.isOnBattlefield && g.isCreature blocker && !g.isBattle blocker &&
   controlledByDefendingTeam && !blocker.status.tapped &&
   blocker.status.blocking.isEmpty && !g.cantBlockUntilEot blocker &&

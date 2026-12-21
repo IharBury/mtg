@@ -350,6 +350,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))
+  if l == "it's face down" || l == "it is face down" ||
+      l == "that creature is face down" || l == "that permanent is face down" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.exists (.filter subj (.isFaceDown true)))
+  if l == "it isn't face down" || l == "it is not face down" || l == "it's face up" || l == "it is face up" ||
+      l == "that creature isn't face down" || l == "that permanent isn't face down" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.exists (.filter subj (.isFaceDown false)))
   if l == "it's renowned" || l == "it is renowned" ||
       l == "that creature is renowned" || l == "that permanent is renowned" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)

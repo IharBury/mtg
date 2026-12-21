@@ -26,7 +26,7 @@ def cosmicAwarenessFlash (g : Game) (p : PlayerId) : Bool :=
     (g.staticAbilities o).any fun ab =>
       ab.anyRule fun cond? r =>
         match r with
-        | .play (.castAsThoughFlash who .anyObject false none false none) =>
+        | .play (.castAsThoughFlash who .anyObject false none false none _) =>
           EvalExpr.matchesPlayerFilter g env who p && cond?.all (EvalExpr.evalCondition g env)
         | _ => false
 
@@ -858,7 +858,7 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   let mut out : Array GyCastOption := #[]
   let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
   let hasExplicitGyPerm :=
-    let perms := (g.playPermissionsFor p o).filter (·.fromGraveyard)
+    let perms := (g.allPlayPermissionsFor p o).filter (·.fromGraveyard)
     if g.isAdventureFace o (some rawFace) then perms.any (!·.fromAdventure)
     else perms.any (!·.asAdventureOnly)
   if hasExplicitGyPerm || g.controlsStaticPlayFromZone p checkObj .graveyard ||

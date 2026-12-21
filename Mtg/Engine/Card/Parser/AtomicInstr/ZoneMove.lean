@@ -334,7 +334,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             | .linkedExile .this | .filter (.linkedExile .this) _ => true
             | _ => false
           let mods :=
-            if isLinkedObj && mods0.choice?.isNone && dest != .graveyard &&
+            if isLinkedObj && mods0.choice?.isNone &&
                 (ol.startsWith "a " || ol.startsWith "an " || ol.startsWith "one ") then
               { mods0 with choice? := some { chooser := .controller, count := .exact (.const 1) } }
             else mods0

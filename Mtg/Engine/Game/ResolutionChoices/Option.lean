@@ -2533,7 +2533,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       if opponents.isEmpty then .ok g.finishResolutionChoice
       else .error "Choose an opponent to fateseal"
     | _ => .error "Choose an opponent to fateseal (mode <n>)"
-  | .clashPlacement remaining chosenBottom actor actorWon cause =>
+  | .clashPlacement remaining chosenBottom actor actorWon cause winner? =>
     let putOnBottom? : Option Bool :=
       match answer with
       | .mode 0 | .decline => some false
@@ -2560,7 +2560,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       | some (nextP, nextCid) =>
         let nm := ((g1.findObject? nextCid).map g.name).getD "revealed card"
         .ok (g1.beginResolutionChoice nextP
-          (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause))
+          (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause winner?))
           s!"{g1.playerName nextP} may put {nm} on the bottom of their library (CR 701.30a)")
       | none =>
         let toMove := chosenBottom'.filter fun (ownerP, cid) =>
@@ -2576,6 +2576,13 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
                     (libraryPosition := some .bottom) (cause := some cause)
                   acc'.logMsg s!"{acc'.playerName ownerP} puts {nm} on the bottom of their library (CR 701.30c)"
                 else acc) gB
+        let g2 :=
+          match winner?.orElse (fun _ => if actorWon then some actor else none) with
+          | some w =>
+            if g2.stillInGame w then
+              g2.record (GameEvent.wonClash g2.turnNumber w (cause := some cause))
+            else g2
+          | none => g2
         let g3 := g2.logMsg (if actorWon then
           s!"{g2.playerName actor} wins the clash (CR 701.30d)"
         else
@@ -3017,6 +3024,63 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           | _, _ => g
         .ok g.finishResolutionChoice
     | _ => .error "Choose 0 (put on top) or 1 (put under) (CR 702.140c)"
+  | .secretChooseOpponent sourceId chooser opponents _ =>
+    match answer with
+    | .mode idx =>
+      match opponents[idx]? with
+      | none => .error "Choose an opponent secretly (mode <n>)"
+      | some opp =>
+        let g1 :=
+          if (g.findObject? sourceId).isSome then
+            (g.changeObject sourceId (.chosenPlayer (some opp))
+              |>.changeObject sourceId (.secretChooser (some chooser))).logMsg
+              s!"{g.playerName chooser} secretly chooses an opponent"
+          else g
+        let g2 := (g1.deliverStepOutcomeToInterp? { players := #[opp], succeeded := true }).getD g1
+        .ok g2.finishResolutionChoice
+    | _ => .error "Choose an opponent secretly (mode <n>)"
+  | .secretCouncilVoteOtherPlayer ctrl srcId? dmgPerOpp drawPerYour rem votes cause =>
+    let others := (g.apnapOrder.filter g.stillInGame).filter (· != p)
+    match answer with
+    | .mode idx =>
+      match others[idx]? with
+      | none => .error "Vote for another player (mode <n>); you cannot abstain"
+      | some nominee =>
+        .ok (g.stepSecretCouncilVoteOtherPlayer ctrl srcId? dmgPerOpp drawPerYour rem
+          (votes.push (p, nominee)) cause).finishResolutionChoice
+    | _ => .error "Vote for another player (mode <n>); you cannot abstain"
+  | .secretBinaryChoiceDamage ctrl srcId? optA optB dmgAllA dmgAllB dmgMixedA rem choices cause =>
+    let choseA? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match choseA? with
+    | none => .error s!"Choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
+    | some choseA =>
+      .ok (g.stepSecretBinaryChoiceDamage ctrl srcId? optA optB dmgAllA dmgAllB dmgMixedA rem
+        (choices.push (p, choseA)) cause).finishResolutionChoice
+  | .extraSurveil player baseN remainingBonuses chosenExtra =>
+    let take? : Option Bool :=
+      match answer with
+      | .mode 1 | .accept => some true
+      | .mode 0 | .decline => some false
+      | _ => none
+    match take? with
+    | none => .error "Choose whether to look at additional cards while surveilling (accept/mode 1 or decline/mode 0)"
+    | some take =>
+      let b0 := remainingBonuses[0]?.getD 0
+      let extra' := if take then chosenExtra + b0 else chosenExtra
+      let rest := remainingBonuses.extract 1 remainingBonuses.size
+      let libSz := ((g.findPlayer? player).map (·.library.size)).getD 0
+      if rest.isEmpty || libSz <= baseN + extra' then
+        let g1 := g.finishResolutionChoice
+        .ok (g1.beginSurveilCore player (baseN + extra'))
+      else
+        let nextB := rest[0]?.getD 0
+        .ok (g.beginResolutionChoice player
+          (.chooseOption (.extraSurveil player baseN rest extra'))
+          s!"{g.playerName player} may look at an additional {nextB} card(s) while surveilling {baseN + extra'}")
 
 end Game
 end Mtg.Engine

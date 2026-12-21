@@ -163,7 +163,7 @@ def instructionManaColors : AstFold ColorSet := {
   onInstruction := fun instr acc =>
     match instr with
     | .player (.addMana _ mp) => acc.union (manaSpecColors mp.spec)
-    | .player (.parley c _ _) => acc.union (ColorSet.singleton c)
+    | .player (.parley c _ _ false) => acc.union (ColorSet.singleton c)
     | .unlessPays _ cs _ => acc.union (costSpecColors cs)
     | .optional _ (some opt) _ _ => acc.union (costSpecColors opt)
     | _ => acc

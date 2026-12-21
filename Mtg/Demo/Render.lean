@@ -964,6 +964,16 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let sName := ((g.findObject? spellId).map g.name).getD "the mutating spell"
     let tName := ((g.findObject? targetId).map g.name).getD "the target creature"
     s!"put {sName} on top of (mode 0) or under (mode 1) {tName} (CR 702.140c)"
+  | .secretChooseOpponent _ _ opponents _ =>
+    let names := opponents.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
+    s!"secretly choose an opponent (mode <n>): {String.intercalate ", " names}"
+  | .secretCouncilVoteOtherPlayer .. =>
+    "secretly vote for another player (mode <n>)"
+  | .secretBinaryChoiceDamage _ _ optA optB .. =>
+    s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
+  | .extraSurveil _ baseN rem chosenExtra =>
+    let b0 := rem[0]?.getD 0
+    s!"look at an additional {b0} card(s) while surveilling {baseN + chosenExtra} (accept/mode 1 or decline/mode 0)"
   | .plotCost cardId options =>
     let cName := ((g.findObject? cardId).map g.name).getD "the card"
     let opts := renderIndexed options fun (mc, life) =>

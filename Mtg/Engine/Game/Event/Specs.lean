@@ -428,6 +428,8 @@ inductive ReplacementKind where
   | declineAsEntersBounceForCounters (object : ObjectId)
   /-- CR 121.6 / 614.1a (Underrealm Lich, Hullbreacher): replace a draw by `player` with executing `repl`. -/
   | replaceDrawInstr (player : PlayerId) (sourceId : ObjectId) (controller : PlayerId) (repl : Instruction)
+  /-- CR 614.1a / 111: replace tokens created under `player`'s control with copies of creature `targetId`. -/
+  | replaceTokensWithChosenCreatureCopy (player : PlayerId) (targetId : ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -505,6 +507,8 @@ inductive PreventionKind where
   | preventDamageMillEachOpponent (player : PlayerId) (controller : PlayerId)
   /-- CR 615 / 615.12: Prevent combat damage from `sourceId` to `damagedPlayer`; `sourceController` and `damagedPlayer` each draw half that many cards, rounded down (Sokrates, Athenian Teacher). -/
   | preventCombatDamageToPlayerDrawHalf (sourceId : ObjectId) (sourceController : PlayerId) (damagedPlayer : PlayerId)
+  /-- CR 615: Prevent half the damage (rounded up when `roundUp`, down otherwise) that would be dealt. -/
+  | preventHalfDamage (source : ObjectId) (roundUp : Bool := true)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -790,6 +794,8 @@ inductive GameRule where
       (includePlayer : Bool := true)
       (planeswalkerPred? : Option ObjectPred := none)
       (attackerController? : Option PlayerId := none)
+  /-- CR 509.1b / 611.2c: `blocker` can't block creatures matching `attackerPred` (evaluated under `controller`). -/
+  | cantBlockMatching (blocker : ObjectId) (controller : PlayerId) (attackerPred : ObjectPred)
   | cantActivateLoyaltyAbilities
   | uncounterable (object : ObjectId)
   | commandEmblem (object : ObjectId)
@@ -1204,6 +1210,7 @@ inductive AdditionalCostChoice where
   | disguise
   | buyback
   | mutate
+  | flashSacrificeAtCleanup
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

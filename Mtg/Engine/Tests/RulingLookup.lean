@@ -558,6 +558,16 @@ def cluRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.CluRulingTests
 
+namespace Mtg.Engine.MkcRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def mkcRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.MkcRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

@@ -586,6 +586,9 @@ private structure GrantPlayPeelState where
     let mvLow := lower mvStr
     let mvVal? : Option ValueExpr :=
       if mvLow == "that much" || mvLow == "that damage" then some .eventAmount
+      else if mvLow == "that spell's mana value" || mvLow == "that permanent's mana value" ||
+          mvLow == "that card's mana value" || mvLow == "its mana value" then
+        some (.objectStat .manaValue (ctxWork.lastSubject?.getD .triggerSubject))
       else parseValueExpr mvStr
     if let some mv := mvVal? then
       st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }
@@ -594,10 +597,24 @@ private structure GrantPlayPeelState where
     let mvLow := lower mvPart
     let mvVal? : Option ValueExpr :=
       if mvLow == "that damage" || mvLow == "that much" then some .eventAmount
+      else if mvLow == "that spell's mana value" || mvLow == "that permanent's mana value" ||
+          mvLow == "that card's mana value" || mvLow == "its mana value" then
+        some (.objectStat .manaValue (ctxWork.lastSubject?.getD .triggerSubject))
       else parseValueExpr mvPart
     if let some mv := mvVal? then
-      st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }
+      let bLow := lower b
+      let maxC? :=
+        if (bLow.startsWith "a " || bLow.startsWith "an ") && st.spec.maxCasts?.isNone then some 1
+        else st.spec.maxCasts?
+      st := { st with spec := { st.spec with maxTotalManaValue? := some mv, maxCasts? := maxC? } }
       objRaw := b
+  else if let some (b, mvPart) := splitFirstUnquotedCI? objRaw " with mana value " then
+    if let some mvStr := dropSuffixCI? mvPart " or less" then
+      let bLow := lower b
+      if bLow == "a spell from your hand" || bLow == "a spell from their hand" then
+        if let some mv := parseValueExpr mvStr then
+          st := { st with spec := { st.spec with maxTotalManaValue? := some mv, maxCasts? := st.spec.maxCasts?.orElse (fun _ => some 1) } }
+          objRaw := b
 
   return some (objRaw, st, ctxWork)
 

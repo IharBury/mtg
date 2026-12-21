@@ -282,6 +282,18 @@ def castForDash (events : Array GameEvent) (spell : ObjectId) : Bool :=
         (obj == sid || obj == spell) && costs.contains .dash
       | _ => false
 
+/-- `spell` (or the stack spell it resolved from, CR 400.7d) was cast at non-sorcery time using
+its own flash-with-cleanup-sacrifice ability (e.g. Necromancy ruling 166). -/
+def castWithFlashSacrificeAtCleanup (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  if isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == sid || obj == spell) && costs.contains .flashSacrificeAtCleanup
+      | _ => false
+
 /-- Number of Phyrexian mana symbols paid with 2 life while casting `spell`
 (CR 107.4f / 702.150a Compleated; ignores non-Phyrexian life payments and non-cast entries). -/
 def phyrexianLifePaidCount (events : Array GameEvent) (spell : ObjectId) : Nat :=

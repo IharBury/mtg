@@ -79,6 +79,8 @@ inductive PlayerPred where
   (CR 508.5, e.g. Apothecary White, Dimir Strandcatcher, Suppressor Skyguard; excludes
   creatures attacking planeswalkers or battles that player controls/protects). -/
   | beingAttacked
+  /-- Player is the opponent secretly chosen on the source permanent (Stalking Leonin). -/
+  | isSecretChosenPlayer
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -178,6 +180,11 @@ inductive ObjectHistoryPred where
   | milledThisTurn
   /-- This creature enlisted a creature this combat (CR 702.154, e.g. Aradesh, the Founder). -/
   | enlistedThisCombat
+  /-- This permanent was turned face up this turn (CR 708.8, e.g. Kaust, Eyes of the Glade). -/
+  | turnedFaceUpThisTurn
+  /-- This card in your graveyard was put there by you while surveilling this turn
+  (CR 701.25 / Eye of Duskmantle ruling 1: excludes cards left on top and moved later). -/
+  | surveilledIntoGraveyardThisTurn
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/

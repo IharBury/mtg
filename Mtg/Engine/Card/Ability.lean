@@ -134,6 +134,15 @@ inductive StaticReplacementSpec where
   create one of each token in `replacements` for each such token (e.g. Academy Manufactor). -/
   | replaceTokensWithSet (who : PlayerFilter := .you) (fromPred : ObjectPred)
       (replacements : Array TokenSpec)
+  /-- CR 614.1a / 707.2 (Esix, Fractal Bloom): The first time `who` would create one or more
+  tokens (optionally only during their own turns), they may instead choose a creature (other than
+  this permanent when `excludeSelf`) and create that many tokens that are copies of that creature. -/
+  | replaceTokensWithChosenCreatureCopy (who : PlayerFilter := .you)
+      (excludeSelf : Bool := true) (firstTimeEachTurn : Bool := true)
+      (duringYourTurnOnly : Bool := true)
+  /-- CR 701.25 / 614.1a (Enhanced Surveillance): `who` may look at `extra` additional card(s)
+  each time they surveil. -/
+  | extraSurveil (who : PlayerFilter := .you) (extra : Nat := 2) (optional : Bool := true)
   | extraDraw (who : PlayerFilter := .you) (drawCount : Nat := 2)
       (exceptFirstDrawStep : Bool := false)
       (onceEachTurn : Bool := false)
@@ -292,6 +301,9 @@ inductive StaticReplacementSpec where
   player, prevent that damage; `subject`'s controller and that player each draw half that many
   cards, rounded down (draws still occur even if damage can't be prevented). -/
   | preventCombatDamageToPlayerDrawHalf (subject : StaticSubject := .self)
+  /-- CR 615 (Gisela, Blade of Goldnight): if a source would deal damage to `recipient`,
+  prevent half that damage (rounded up when `roundUp := true`, down otherwise). -/
+  | preventHalfDamage (recipient : RecipientFilter) (roundUp : Bool := true)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/

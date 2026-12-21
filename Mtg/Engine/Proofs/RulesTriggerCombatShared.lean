@@ -107,7 +107,8 @@ private def maskAddPlayerSpec (m : BatchEventMask) : PlayerEvent → BatchEventM
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
-  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift .. =>
+  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
+  | .investigated .. | .wonClash .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -123,6 +124,7 @@ private def maskAddRuleSpec (m : BatchEventMask) : RulesEvent → BatchEventMask
   | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
+  | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
   | .damage _ => m
   | .life (.gained _ _) => { m with hasLifeGain := true }
   | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
@@ -211,6 +213,7 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
       | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
       | .combat _ => m
       | .damage (.dealt _) => { m with hasDamage := true }
+      | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
       | .damage _ => m
       | .life (.gained _ _) => { m with hasLifeGain := true }
       | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
@@ -225,7 +228,8 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
       | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
       | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
       | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
-      | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..) =>
+      | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
+      | .player (.investigated ..) | .player (.wonClash ..) =>
         { m with hasPlayerAction := true }
       | .player (.manaSpent ..) => { m with hasManaSpent := true }
       | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -748,6 +752,13 @@ def extraTriggerEvOk (g : Game) (o : GameObject) (controller : PlayerId)
         pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
           (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
           srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
+    | .turnedFaceUp pred, .rules (.permanent (.turnedFaceUp eo _)) =>
+      let patOk :=
+        match matchedPat? with
+        | none | some (.turnedFaceUp ..) => true
+        | _ => false
+      patOk && !eo.phasedOut &&
+        g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
     | _, _ => false
 
 private theorem foldl_singleton_array {α β : Type} (f : β → α → β) (init : β) (a : α) :

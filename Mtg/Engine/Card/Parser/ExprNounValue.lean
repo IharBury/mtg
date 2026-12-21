@@ -112,6 +112,12 @@ open Mtg.Engine.OracleNorm
     some (.not (.history .activatedThisTurn))
   else if low == "was milled this turn" || low == "were milled this turn" then
     some (.history .milledThisTurn)
+  else if low == "'s attacking you or a planeswalker you control" ||
+      low == "is attacking you or a planeswalker you control" ||
+      low == "are attacking you or a planeswalker you control" then
+    some (.combatRole (.attackingPlayerOrPlaneswalker .you))
+  else if low == "was turned face up this turn" || low == "were turned face up this turn" then
+    some (.history .turnedFaceUpThisTurn)
   else if low == "enlisted a creature this combat" then
     some (.history .enlistedThisCombat)
   else if low == "'s enchanted or equipped" || low == "is enchanted or equipped" ||
@@ -293,7 +299,8 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" enchanted player controls", .controlledBy (.ofExpr .enchantedPlayer)),
   (" enchanted opponent controls", .controlledBy (.ofExpr .enchantedPlayer)),
   (" another opponent controls that spell could target", .couldBeTargetedByTriggerSpell true),
-  (" that spell could target", .couldBeTargetedByTriggerSpell false)
+  (" that spell could target", .couldBeTargetedByTriggerSpell false),
+  (" you've surveilled this turn", .history .surveilledIntoGraveyardThisTurn)
 ]
 
 @[noinline] private def peelNounTrailingStepA?
@@ -642,12 +649,22 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "power greater than this permanent's power" then
     some (.stat .power .gt (.objectStat .power .this))
   else if low == "power less than this creature's power" ||
-      low == "power less than this permanent's power" then
+      low == "power less than this permanent's power" ||
+      low == "power less than this creature's" ||
+      low == "power less than this permanent's" then
     some (.stat .power .lt (.objectStat .power .this))
   else if low == "power greater than its base power" then
     some (.stat .power .gt (.objectBaseStat .power .candidate))
   else if low == "toughness greater than its power" then
     some (.stat .toughness .gt (.objectStat .power .candidate))
+  else if let some rest := sl.dropPrefixLow? "base power and toughness " then
+    match rest.splitOn "/" with
+    | [pStr, tStr] =>
+      match parseValueExpr pStr, parseValueExpr tStr with
+      | some pv, some tv =>
+        some (.all #[.stat .power .eq pv (baseOnly := true), .stat .toughness .eq tv (baseOnly := true)])
+      | _, _ => none
+    | _ => none
   else if let some rest := (sl.dropPrefixLow? "base power or toughness ").orElse
       (fun _ => sl.dropPrefixLow? "base power or base toughness ") then
     (parseCmpBound? rest).map fun (op, v) =>

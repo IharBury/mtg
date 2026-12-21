@@ -855,8 +855,12 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1
     return g2.finishResolutionChoice
-  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead =>
-    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead).finishResolutionChoice
+  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? =>
+    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?).finishResolutionChoice
+  | .eachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause =>
+    return (g.stepEachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause).finishResolutionChoice
+  | .copyForEachChosenTarget _ _ _ _ =>
+    return g.finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1349,8 +1353,41 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1
     return g2.finishResolutionChoice
-  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead =>
-    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause destroyInstead).finishResolutionChoice
+  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? =>
+    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?).finishResolutionChoice
+  | .eachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause =>
+    let chosen' := match ids[0]? with | some cid => chosen.push (p, cid) | none => chosen
+    return (g.stepEachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen' cause).finishResolutionChoice
+  | .copyForEachChosenTarget ctrl spellId costPerTarget cause =>
+    if ids.isEmpty then
+      return g.finishResolutionChoice
+    let mut g := g
+    let totalMana := repeatManaCost costPerTarget.mana ids.size
+    if totalMana.includesManaPayment then
+      if !g.canPayCostNow ctrl totalMana (allowLifeSub := true) then
+        throw s!"{g.playerName ctrl} cannot pay {totalMana} for {ids.size} copy/copies; add mana first"
+      g ← g.payCost ctrl totalMana (forObject := some spellId) (allowLifeSub := true)
+      g := g.logMsg s!"{g.playerName ctrl} pays {totalMana}"
+    let spell? : Option GameObject :=
+      (g.findObject? spellId).orElse fun _ =>
+        (g.lastKnownBefore? spellId).map Game.damageSourceObjectFromLki
+    if let some spell := spell? then
+      let origEntry? := g.lastKnownStackEntryOf? spell.id ctrl
+      let origTargets := (origEntry?.map (·.targets)).getD #[]
+      let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
+      for cid in ids do
+        if let some cand := (g.findObject? cid).filter (·.isOnBattlefield) then
+          let (g', copyId?) := g.copyStackSpellWithId spell ctrl (cause := some cause)
+          g :=
+            match copyId? with
+            | some copyId =>
+              let copyTgts :=
+                if origTargets.isEmpty then #[.permanent cand.id]
+                else Array.replicate origTargets.size (.permanent cand.id)
+              (g'.setStackEntryTargets copyId copyTgts origDiv).logMsg
+                s!"Copy of {g'.name spell} targets {g'.name cand}"
+            | none => g'
+    return g.finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem (chosen ++ ids) cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>

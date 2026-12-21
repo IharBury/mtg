@@ -197,12 +197,28 @@ def registerDashDelayedTriggerIfNeeded (g : Game) (o : GameObject) : Game :=
     }
   else g
 
+/-- CR 514.3a / 603.7 (Necromancy ruling 166): When a permanent cast at non-sorcery time via its
+own flash-with-cleanup-sacrifice ability enters the battlefield, register a one-shot delayed
+trigger for the beginning of the next cleanup step where its controller sacrifices it. -/
+def registerCleanupSacrificeDelayedTriggerIfNeeded (g : Game) (o : GameObject) : Game :=
+  if o.isOnBattlefield && GameEvent.castWithFlashSacrificeAtCleanup g.events o.id &&
+      !g.delayedTriggers.any (fun dt => dt.kind == .cleanupSacrifice o.id) then
+    let ctrl := (g.controllerOf o).getD o.owner
+    g.registerDelayedTrigger {
+      controller := ctrl
+      source := some o
+      kind := .cleanupSacrifice o.id
+      cause := .gameRule .permanentSpellResolved
+    }
+  else g
+
 /-- After a permanent enters, put its enters triggers and “another … enters”
 triggers (CR 603.6a). -/
 def afterPermanentEnters (g : Game) (o : GameObject) : Game :=
   let g := g.registerWarpDelayedTriggerIfNeeded o
   let g := g.registerBlitzDelayedTriggerIfNeeded o
   let g := g.registerDashDelayedTriggerIfNeeded o
+  let g := g.registerCleanupSacrificeDelayedTriggerIfNeeded o
   let g := g.afterPermanentEntersInBatch o
   match g.findObject? o.id with
   | some cur =>

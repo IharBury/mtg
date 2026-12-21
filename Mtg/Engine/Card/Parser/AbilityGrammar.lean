@@ -470,7 +470,11 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
       | none => parseCompositionalEffect qp effBodyText { cardName, isCreatureSource, initLastSubject? := actInitSubj? }
     else
       parseCompositionalEffect qp effBodyText { cardName, isCreatureSource, initLastSubject? := actInitSubj? }
-  let some eff := eff? | return none
+  let some eff0 := eff? | return none
+  let eff : Effect :=
+    if cost0.items.contains .revealSecretPlayer then
+      ({ expr := { onPlayerPred := fun | .isChosenPlayer => .isSecretChosenPlayer | p => p } } : AstTransform).mapEffect eff0
+    else eff0
 
   let cost : CostSpec :=
     if cost0.bindVar?.isNone && Effect.usesCostPaidObjects eff.body then

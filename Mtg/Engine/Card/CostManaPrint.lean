@@ -320,6 +320,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
       | .count e => s!"choose {ToOracle.toOracle { ctx with capitalize := false } e} of {joined}"
       | _ => s!"choose {joined}"
     | .revealSecretChoice => "reveal the creature type you chose"
+    | .revealSecretPlayer => "reveal the player you chose"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with

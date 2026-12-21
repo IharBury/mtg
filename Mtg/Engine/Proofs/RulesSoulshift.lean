@@ -318,7 +318,8 @@ private def maskAddPlayerSpecSs (m : BatchEventMask) : PlayerEvent → BatchEven
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
-  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift .. =>
+  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
+  | .investigated .. | .wonClash .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -334,6 +335,7 @@ private def maskAddRuleSpecSs (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
+  | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
   | .damage _ => m
   | .life (.gained _ _) => { m with hasLifeGain := true }
   | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }

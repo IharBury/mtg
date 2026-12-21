@@ -102,13 +102,25 @@ private structure InspectSourceParse where
 /-- Parse `"Look at / Reveal the top <N> card(s) of <player>'s library ..."`. -/
 @[noinline] private def parseInspectTopCardsSource? (ctx : DiscourseCtx) (s0 : String) :
     Option InspectSourceParse := Id.run do
-  let topRest? : Option (Bool × String) :=
+  let (ctx0, topRest?) : DiscourseCtx × Option (Bool × String) :=
     match pDropPrefixCI? s0 "look at the top " with
-    | some r => some (false, r)
+    | some r => (ctx, some (false, r))
     | none =>
       match pDropPrefixCI? s0 "reveal the top " with
-      | some r => some (true, r)
-      | none => none
+      | some r => (ctx, some (true, r))
+      | none =>
+        match pSplitFirstCI? s0 " reveals the top " with
+        | some (wStr, r) =>
+          match parsePlayerWithCtx ctx wStr with
+          | some (p, c) => ({ c with lastPlayer? := some p }, some (true, r))
+          | none => (ctx, none)
+        | none =>
+          match pSplitFirstCI? s0 " looks at the top " with
+          | some (wStr, r) =>
+            match parsePlayerWithCtx ctx wStr with
+            | some (p, c) => ({ c with lastPlayer? := some p }, some (false, r))
+            | none => (ctx, none)
+          | none => (ctx, none)
   if topRest?.isNone then
     if let some rLook := pDropPrefixCI? s0 "look at " then
       if let some (cntPart, libPart) := (pSplitFirstCI? rLook " cards from the top of ").orElse
@@ -116,8 +128,9 @@ private structure InspectSourceParse where
         if let some cnt := (parseCountVal? cntPart).orElse (fun _ => parseValueExpr cntPart) then
           let whoRaw := (pDropSuffixCI? libPart " library").getD libPart
           if let some (who, c1) := parsePossessivePlayerWithCtx ctx whoRaw then
-            return some { source := .topCards who cnt false, ctx := c1 }
+            return some { source := .topCards who cnt false, ctx := { c1 with lastPlayer? := some who } }
   let some (rev, r00) := topRest? | return none
+  let ctx := ctx0
   let mut inlineRest? : Option RestPlacement := none
   let mut inlineMoveAll? : Option (DestZoneSpec × MoveMods) := none
   let (r01, exFaceDown) :=

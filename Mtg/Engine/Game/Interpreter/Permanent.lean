@@ -141,7 +141,36 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                       EnteringAttackItem.token b.controller b.printed b.tapped opts
                     g := g.promptEnteringAttackItems items (cause := some cause)
         | false =>
-          if mods.tapped then
+          if mods.isInvestigate then
+            -- CR 701.16a–b / rulings 9517, 10288: investigate N times sequentially, one Clue at
+            -- a time, recording `PlayerEvent.investigated` for each action even if a replacement
+            -- effect modifies or replaces the Clue token.
+            let mut k := 0
+            while k < n do
+              if !g.stillInGame p then break
+              g := g.record (GameEvent.investigated g.turnNumber p (cause := some cause))
+              g := g.logMsg s!"{g.playerName p} investigates"
+              if mods.tapped then
+                g := g.createKindTokens p spec 1 (tapped := true) (attacking := false)
+                  (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
+                  (extraCounters := extraCounters) (attachToPlayer := attachPl?)
+                  (attachToHost := if isAuraToken then attachHost? else none)
+                  (isEmbalmed := mods.isEmbalmed)
+              else
+                g := g.makeTokenSpecBatched p spec 1 ctx.chosenX extraCounters (some cause) copyEnv attachPl?
+                  (if isAuraToken then attachHost? else none) (isEmbalmed := mods.isEmbalmed)
+              k := k + 1
+              if (g.sbaPaused || g.pending != .none) && k < n then
+                let remThis := n - k
+                let remAfter := pids.extract (i + 1) pids.size
+                let mut cs : Array InterpCont := #[]
+                if !remAfter.isEmpty then
+                  cs := cs.push (.afterCreateTokensLoop remAfter n spec mods extraCounters copyEnv cause)
+                if hasPostMods then
+                  cs := cs.push (.afterTokensEnter startIdx p mods cause)
+                cs := cs.push (.afterCreateTokensLoop #[p] remThis spec mods extraCounters copyEnv cause)
+                return (g, cs)
+          else if mods.tapped then
             g := g.createKindTokens p spec n (tapped := true) (attacking := false)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
               (extraCounters := extraCounters) (attachToPlayer := attachPl?)
@@ -150,7 +179,6 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           else
             g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv attachPl?
               (if isAuraToken then attachHost? else none) (isEmbalmed := mods.isEmbalmed)
-            if spec == .clue && n == 1 then g := g.logMsg s!"{g.playerName p} investigates"
         if requeued then
           let remThis := pids.extract i pids.size
           return (g, #[.afterCreateTokensLoop remThis n spec mods extraCounters copyEnv cause])
@@ -473,6 +501,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .payAnyLife => Array.replicate n .payAnyLife
   | .payAnyMana c => Array.replicate n (.payAnyMana c)
   | .revealSecretChoice => Array.replicate n .revealSecretChoice
+  | .revealSecretPlayer => Array.replicate n .revealSecretPlayer
 
 /-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
 (e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the
@@ -1616,7 +1645,13 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
           let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
           if value then g.logMsg s!"{g.name o} is harnessed" else g
       | .goaded =>
-        g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) value (cause := cause))
+        if value then
+          g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.goaded ctx.controller true) true (cause := cause))
+        else if o.status.goadedBy.isEmpty then g
+        else
+          let g' := o.status.goadedBy.foldl (fun acc goader =>
+            acc.record (GameEvent.designation acc.turnNumber (acc.snapshot o) (.goaded goader false) false (cause := cause))) g
+          g'.logMsg s!"{g'.name o} is no longer goaded"
       | .saddled =>
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .saddled value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes saddled" else g
@@ -1685,6 +1720,14 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (live.foldl (fun g o =>
       (g.record (GameEvent.removedFromCombat g.turnNumber (g.snapshot o) (cause := cause)))
         |>.logMsg s!"{g.name o} is removed from combat (CR 506.4)") g, #[])
+  | .turnFaceDown objs =>
+    -- CR 708.2 / 712.16 / Obscuring Aether ruling 124: double-faced permanents can't be turned face down.
+    let live := (resolveLiveObjects g env objs).filter fun o =>
+      o.isOnBattlefield && !o.status.faceDown && o.printed.otherFace.isNone
+    (live.foldl (fun g o =>
+      let nm := g.name o
+      (g.record (GameEvent.turnedFaceDown g.turnNumber (g.snapshot o) (cause := cause)))
+        |>.logMsg s!"{nm} is turned face down (CR 708.2)") g, #[])
   | .tapOrUntap objs =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     if live.isEmpty || !g.stillInGame ctx.controller then (g, #[])
