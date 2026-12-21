@@ -229,10 +229,10 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
     | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
     | none => false
   for o in g.permanentsOf p do
-    let loneOnlyAloneWithReq :=
-      ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
-        g.hasCanOnlyAttackAlone a && (g.mustAttackIfAble a || !(g.requiredAttackPlayers a).isEmpty)
     if g.mustAttackIfAble o && !ids.contains o.id then
+      let loneOnlyAloneWithReq :=
+        ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
+          g.hasCanOnlyAttackAlone a && (g.mustAttackIfAble a || !(g.requiredAttackPlayers a).isEmpty)
       let onlyBlockedByTomik :=
         globalCapReached || loneOnlyAloneWithReq ||
         !(g.livingOpponents p).any fun pl =>
@@ -1068,9 +1068,31 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
             else g) g
           let (g, dealtBySrc) :=
             if rep.prevented then
-              (dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep, dealtBySrc)
+              let g := dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep
+              if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
+              else
+                let g :=
+                  g.applySplitRedirects rep.splitRedirectSpecs
+                    (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
+                let dealtBySrc :=
+                  match g.currentBatch with
+                  | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+                  | none => dealtBySrc
+                (g, dealtBySrc)
             else
-              dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
+              let (g, dealtBySrc) :=
+                dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
+              if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
+              else
+                let splitEvBefore := g.events.size
+                let g :=
+                  g.applySplitRedirects rep.splitRedirectSpecs
+                    (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
+                let dealtBySrc :=
+                  match g.currentBatch with
+                  | some (bid, _) => recordBatchCombatDamageSlice g.events bid splitEvBefore g.events.size dealtBySrc
+                  | none => dealtBySrc
+                (g, dealtBySrc)
           let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
           if g.sbaPaused then
             (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)

@@ -1027,5 +1027,293 @@ private def testSuspendSorcery : CardDef :=
   -- After Quicken resolves, player ⟨0⟩ can suspend a sorcery on opponent's turn!
   (gQ0.apply ⟨0⟩ (.suspend ss.id)).isOk
 
+/-! #### 23. Partial player damage redirects (`splitRedirectSpecs`) for noncombat & combat + lifelink -/
+
+private def testLifelinkThreeAttacker : CardDef :=
+  fromOracle [
+    "Lifelink Brute RVR",
+    "{2}{W}",
+    "Creature — Vampire",
+    "3/3",
+    "Lifelink"
+  ]
+
+private def testLifelinkThreeSpell : CardDef :=
+  fromOracle [
+    "Lifelink Bolt RVR",
+    "{R}",
+    "Instant",
+    "Lifelink",
+    "This spell deals 3 damage to any target."
+  ]
+
+#guard
+  -- (a) Noncombat 3-damage lifelink spell to player ⟨1⟩ with 1-damage redirect to Hill Giant:
+  -- ⟨1⟩ loses 2 life (20 -> 18), Hill Giant takes 1 damage, and ⟨0⟩ gains full 3 lifelink life (20 -> 23)!
+  let g0 := withRedMana (addToHand (addPermanent rvrMain hillGiant ⟨1⟩ ⟨1⟩) testLifelinkThreeSpell ⟨0⟩) ⟨0⟩ 2
+  let giant := namedPermanent g0 "Hill Giant"
+  let spell := handCardNamed g0 ⟨0⟩ "Lifelink Bolt RVR"
+  let gRedir := g0.createEffect
+    (.replacement {
+      id := { kind := .redirectDamage, object := none }
+      kind := .redirectDamageToPermanent (.player .you) giant.id ⟨1⟩ none (some 1)
+    } .untilEndOfTurn)
+  let gDone := Idle.settle (mustApply (proposeTargeted gRedir ⟨0⟩ spell.id (.player ⟨1⟩)) ⟨0⟩ .pay) 40
+  let noncombatOk :=
+    (gDone.player ⟨1⟩).life == 18 &&
+    (gDone.player ⟨0⟩).life == 23 &&
+    (namedPermanent gDone "Hill Giant").status.damage == 1
+  -- (b) Combat 3/3 lifelink attacker unblocked into player ⟨1⟩ with 1-damage redirect to Hill Giant:
+  -- ⟨1⟩ loses 2 life (20 -> 18), Hill Giant takes 1 combat damage, and ⟨0⟩ gains full 3 lifelink life (20 -> 23)!
+  let gC0 := readyBfRvr (addPermanent (addPermanent rvrMain testLifelinkThreeAttacker ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩)
+  let cGiant := namedPermanent gC0 "Hill Giant"
+  let gCRedir := gC0.createEffect
+    (.replacement {
+      id := { kind := .redirectDamage, object := none }
+      kind := .redirectDamageToPermanent (.player .you) cGiant.id ⟨1⟩ none (some 1)
+    } .untilEndOfTurn)
+  let gCAtk := skipToPending gCRedir .declareAttackers 40
+  let brute := namedPermanent gCAtk "Lifelink Brute RVR"
+  let gCBlk := passBoth (mustApply gCAtk ⟨0⟩ (.declareAttackers #[brute.id]))
+  let gCPost := skipTo (mustApply gCBlk ⟨1⟩ (.declareBlockers #[])) .postcombatMain 60
+  let combatOk :=
+    (gCPost.player ⟨1⟩).life == 18 &&
+    (gCPost.player ⟨0⟩).life == 23 &&
+    (namedPermanent gCPost "Hill Giant").status.damage == 1
+  noncombatOk && combatOk
+
+/-! #### 24. Carom partial permanent redirect: synchronous lifelink & combat-damage batch accounting -/
+
+#guard
+  -- (a) Noncombat 3-damage lifelink spell to Hill Giant with Carom redirecting 1 to Canyon Minotaur:
+  -- Hill Giant takes 2, Canyon Minotaur takes 1, caster gains full 3 lifelink life (20 -> 23)!
+  let g0 :=
+    withWhiteMana (withRedMana
+      (addToHand (addToHand (addPermanent (addPermanent rvrMain
+        hillGiant ⟨1⟩ ⟨1⟩) canyonMinotaur ⟨1⟩ ⟨1⟩) carom ⟨0⟩) testLifelinkThreeSpell ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 3
+  let giant := namedPermanent g0 "Hill Giant"
+  let mino := namedPermanent g0 "Canyon Minotaur"
+  let car := handCardNamed g0 ⟨0⟩ "Carom"
+  let gCar := Idle.settle (mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast car.id))
+    ⟨0⟩ (.target (.permanent giant.id))) ⟨0⟩ (.target (.permanent mino.id))) ⟨0⟩ .pay) 40
+  let sp := handCardNamed gCar ⟨0⟩ "Lifelink Bolt RVR"
+  let gBolt := Idle.settle (mustApply (proposeTargeted gCar ⟨0⟩ sp.id (.permanent giant.id)) ⟨0⟩ .pay) 40
+  let noncombatOk :=
+    (namedPermanent gBolt "Hill Giant").status.damage == 2 &&
+    (namedPermanent gBolt "Canyon Minotaur").status.damage == 1 &&
+    (gBolt.player ⟨0⟩).life == 23
+  -- (b) Combat 3/3 lifelink attacker blocked by Hill Giant with Carom redirecting 1 to Canyon Minotaur:
+  -- Hill Giant takes 2, Canyon Minotaur takes 1 in the same combat batch, attacker controller gains full 3 life!
+  let gC0 :=
+    withWhiteMana (readyBfRvr (addToHand
+      (addPermanent (addPermanent (addPermanent rvrMain
+        testLifelinkThreeAttacker ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩) canyonMinotaur ⟨1⟩ ⟨1⟩)
+      carom ⟨0⟩)) ⟨0⟩ 3
+  let cGiant := namedPermanent gC0 "Hill Giant"
+  let cMino := namedPermanent gC0 "Canyon Minotaur"
+  let cCar := handCardNamed gC0 ⟨0⟩ "Carom"
+  let gCCar := Idle.settle (mustApply (mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast cCar.id))
+    ⟨0⟩ (.target (.permanent cGiant.id))) ⟨0⟩ (.target (.permanent cMino.id))) ⟨0⟩ .pay) 40
+  let gCAtk := skipToPending gCCar .declareAttackers 40
+  let brute := namedPermanent gCAtk "Lifelink Brute RVR"
+  let gCBlk := passBoth (mustApply gCAtk ⟨0⟩ (.declareAttackers #[brute.id]))
+  let gCPost := skipTo (mustApply gCBlk ⟨1⟩ (.declareBlockers #[(cGiant.id, brute.id)])) .postcombatMain 60
+  let combatOk :=
+    (namedPermanent gCPost "Hill Giant").status.damage == 2 &&
+    (namedPermanent gCPost "Canyon Minotaur").status.damage == 1 &&
+    (gCPost.player ⟨0⟩).life == 23
+  noncombatOk && combatOk
+
+/-! #### 25. Resolved `PlayerRule.cantPlayFromZone` respects arbitrary `cardPred` -/
+
+#guard
+  let g0 :=
+    withRedMana (withGreenMana
+      (addToHand (addToHand
+        (addToGraveyard (addToGraveyard (addPermanent rvrMain testPlayLandFromGyStatic ⟨0⟩ ⟨0⟩)
+          mountain ⟨0⟩) forest ⟨0⟩)
+        grizzlyBears ⟨0⟩) lightningBolt ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 3
+  let gRule :=
+    (g0.createEffect (.playerRule ⟨0⟩ (.cantPlayFromZone .hand (.hasType .creature)) .untilEndOfTurn)).createEffect
+      (.playerRule ⟨0⟩ (.cantPlayFromZone .graveyard (.all #[.hasType .land, .hasSubtype (.literal .mountain)])) .untilEndOfTurn)
+  let bears := handCardNamed gRule ⟨0⟩ "Grizzly Bears"
+  let bolt := handCardNamed gRule ⟨0⟩ "Lightning Bolt"
+  let gyMtn := namedGraveyardCard gRule ⟨0⟩ "Mountain"
+  let gyFor := namedGraveyardCard gRule ⟨0⟩ "Forest"
+  -- Creature card in hand blocked, instant in hand still castable; Mountain in gy blocked, Forest in gy still playable!
+  !gRule.canCastFrontFace ⟨0⟩ bears &&
+    isErrRvr (gRule.apply ⟨0⟩ (.cast bears.id)) &&
+    gRule.canCastFrontFace ⟨0⟩ bolt &&
+    (gRule.apply ⟨0⟩ (.cast bolt.id)).isOk &&
+    !gRule.mayPlayLand ⟨0⟩ gyMtn &&
+    isErrRvr (gRule.apply ⟨0⟩ (.playLand gyMtn.id)) &&
+    gRule.mayPlayLand ⟨0⟩ gyFor &&
+    (gRule.apply ⟨0⟩ (.playLand gyFor.id)).isOk
+
+/-! #### 26. Static `cantPlayFromZone` enforced across suspend, looked-at library, and resolution land/cast -/
+
+private def testCantPlayFromHandStatic : CardDef :=
+  { name := "Hand Lock Test RVR"
+    types := #[.enchantment]
+    staticAbilities := #[.ruleModifying none (.player (.cantPlayFromZone .opponent .hand .anyObject))] }
+
+private def testCantPlayFromLibStatic : CardDef :=
+  { name := "Library Lock Test RVR"
+    types := #[.enchantment]
+    staticAbilities := #[.ruleModifying none (.player (.cantPlayFromZone .opponent .library .anyObject))] }
+
+#guard
+  -- (a) Suspend from hand blocked by opponent's static `cantPlayFromZone .hand`
+  let gH0 := withBlueMana (addToHand (addPermanent rvrMain testCantPlayFromHandStatic ⟨0⟩ ⟨0⟩) testSuspendSorcery ⟨1⟩) ⟨1⟩ 3
+  let gH1 := skipTo (skipTo gH0 .end 40) .precombatMain 60
+  let gH1 := withBlueMana gH1 ⟨1⟩ 3
+  let ss := handCardNamed gH1 ⟨1⟩ "Suspend Sorcery RVR"
+  let suspendBlocked := isErrRvr (gH1.suspendCard ⟨1⟩ ss.id)
+  -- (b) Looked-at library cast (`mayCastFromLookedError`) blocked by opponent's static `cantPlayFromZone .library`
+  let gL0 := addToLibraryTop (addPermanent rvrMain testCantPlayFromLibStatic ⟨0⟩ ⟨0⟩) lightningBolt ⟨1⟩
+  let topId := (gL0.player ⟨1⟩).library.back!
+  let lookedBlocked := (gL0.mayCastFromLookedError ⟨1⟩ #[topId] none topId).isSome
+  -- (c) Resolution land play (`canDefaultCastCard`) from graveyard blocked by Tomik static
+  let gT0 := addToGraveyard (addPermanent rvrMain tomikDistinguishedAdvokist ⟨0⟩ ⟨0⟩) mountain ⟨1⟩
+  let gT1 := skipTo (skipTo gT0 .end 40) .precombatMain 60
+  let gyMtn := namedGraveyardCard gT1 ⟨1⟩ "Mountain"
+  let resSpec : ResolutionCastSpec := {
+    eligible := #[gyMtn.id], filter := .any, landsAllowed := true
+  }
+  let resLandBlocked := !gT1.canDefaultCastCard ⟨1⟩ resSpec gyMtn.id
+  suspendBlocked && lookedBlocked && resLandBlocked
+
+/-! #### 27. Scoped `damageCantBePrevented` stays scoped (not widened to global) -/
+
+#guard
+  let g0 := addPermanent (addPermanent rvrMain grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩
+  let myBears := namedPermanent g0 "Grizzly Bears"
+  let oppGiant := namedPermanent g0 "Hill Giant"
+  -- (a) Resolved `applyRule` with `sourcePred? := some (.all #[.hasType .creature, .controlledBy .you])`
+  let pred : ObjectPred := .all #[.hasType .creature, .controlledBy .you]
+  let gScoped := g0.createEffect
+    (.gameRule (.damageCantBePrevented false none (some (⟨0⟩, pred))) .untilEndOfTurn)
+  let ruleScopedOk :=
+    gScoped.damageCantBePrevented false (some myBears) none &&
+    !gScoped.damageCantBePrevented false (some oppGiant) none
+  -- (b) Granted static ability via `applyContinuousMod` on `myBears` for combat-only scoped predicate
+  let gStatic := g0.createEffect
+    (.layered (.objects #[myBears.id])
+      (.abilities { staticAbilities := #[.ruleModifying none (.game (.damageCantBePrevented true (some pred)))] } .none)
+      .untilEndOfTurn)
+  let staticScopedOk :=
+    gStatic.damageCantBePrevented true (some myBears) none &&
+    !gStatic.damageCantBePrevented true (some oppGiant) none &&
+    !gStatic.damageCantBePrevented false (some myBears) none
+  ruleScopedOk && staticScopedOk
+
+/-! #### 28. Upkeep "return another creature you control" keeps `.otherThan .this` (not `.triggerSubject`) -/
+
+private def testUpkeepBounceCreature : CardDef :=
+  fromOracle [
+    "Upkeep Bouncer RVR",
+    "{2}{U}",
+    "Creature — Spirit",
+    "2/2",
+    "At the beginning of your upkeep, return another creature you control to its owner's hand."
+  ]
+
+#guard
+  let hasOtherThis : AstFold Bool := {
+    expr := { shortCircuit := id, onObjectPred := fun p acc => acc || p == .otherThan .this }
+  }
+  let hasOtherTrig : AstFold Bool := {
+    expr := { shortCircuit := id, onObjectPred := fun p acc => acc || p == .otherThan .triggerSubject }
+  }
+  let upkeepEff := testUpkeepBounceCreature.triggeredAbilities[0]!.effect
+  let curioEff := cloudstoneCurio.triggeredAbilities[0]!.effect
+  -- Upkeep bounce preserves `ObjectPred.otherThan .this`, while Cloudstone Curio rebinds to `.triggerSubject`!
+  hasOtherThis.foldEffect false upkeepEff &&
+    !hasOtherTrig.foldEffect false upkeepEff &&
+    hasOtherTrig.foldEffect false curioEff
+
+/-! #### 29. Non-`you` `attackersUnblocked` keeps `causeController = atkCtrl?` while `"that player"` is defending player -/
+
+private def testUnblockedControllerDraws : CardDef :=
+  fromOracle [
+    "Unblocked Draw RVR",
+    "{2}{U}",
+    "Enchantment",
+    "Whenever a creature attacks an opponent and isn't blocked, its controller draws a card."
+  ]
+
+#guard
+  let g0 := readyBfRvr (addPermanent (addPermanent rvrMain testUnblockedControllerDraws ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+  let h0Before := (g0.player ⟨0⟩).hand.size
+  let h1Before := (g0.player ⟨1⟩).hand.size
+  let gAtk := skipToPending g0 .declareAttackers 40
+  let bears := namedPermanent gAtk "Grizzly Bears"
+  let gBlk := passBoth (mustApply gAtk ⟨0⟩ (.declareAttackers #[bears.id]))
+  let gPost := skipTo (mustApply gBlk ⟨1⟩ (.declareBlockers #[])) .postcombatMain 60
+  -- Attacker's controller ⟨0⟩ drew the card (NOT defending player ⟨1⟩)!
+  (gPost.player ⟨0⟩).hand.size == h0Before + 1 &&
+    (gPost.player ⟨1⟩).hand.size == h1Before
+
+/-! #### 30. `.nonMana` activation trigger referring to activating creature puts counter on permanent, not stack ability -/
+
+private def testNonManaActivateCounterEnch : CardDef :=
+  { name := "Activation Counter RVR"
+    types := #[.enchantment]
+    triggeredAbilities := #[TriggeredAbility.ofPattern
+      (.activateAbility .you (.hasType .creature) .nonMana)
+      (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .triggerSubject))] }
+
+#guard
+  let g0 := readyBfRvr (addPermanent (addPermanent rvrMain
+    testNonManaActivateCounterEnch ⟨0⟩ ⟨0⟩) testNonManaPingCreature ⟨0⟩ ⟨0⟩)
+  let pinger := namedPermanent g0 "Prodigal Test RVR"
+  let gDone := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate pinger.id 0))
+    ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  (namedPermanent gDone "Prodigal Test RVR").status.plusOnePlusOne == 1 &&
+    (gDone.player ⟨1⟩).life == 19
+
+/-! #### 31. Departed source's `allLinkedExilesOf` records post-departure linked exiles without collecting unrelated `exiledBy` cards -/
+
+#guard
+  let g0 := addPermanent rvrMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let src := namedPermanent g0 "Grizzly Bears"
+  -- Depart `src` from the battlefield before recording a linked exile and an unrelated `exiledBy` exile
+  let g1 := g0.destroyPermanent src
+  let (g2, linkedCard) := g1.allocObject hillGiant ⟨1⟩ .exile none
+  let (g3, unrelatedCard) := g2.allocObject canyonMinotaur ⟨1⟩ .exile none
+  let g4 := (g3.changeObject linkedCard.id (.exiledBy (some src.id))).changeObject src.id (.pushLeaveTriggerExile linkedCard.id)
+  let g5 := g4.changeObject unrelatedCard.id (.exiledBy (some src.id))
+  let exiles := g5.allLinkedExilesOf src.id
+  exiles.contains linkedCard.id && !exiles.contains unrelatedCard.id
+
+/-! #### 32. `objectHasTapActivatedAbility` rejects non-`{T}` granted mana abilities while accepting Chromatic Lantern -/
+
+private def testGrantSacManaEnch : CardDef :=
+  { name := "Sac Mana Grant RVR"
+    types := #[.enchantment]
+    staticAbilities := #[.continuous none
+      (.onBattlefield (.hasType .creature))
+      (.grantActivated #[{
+        cost := { items := #[.sacrifice (.count (.const 1)) .self] }
+        effect := { body := .player (.addMana .you { spec := .sequence #[(.colorless, .const 1)] }) }
+      }])] }
+
+private def testGrantTapAnyManaEnch : CardDef :=
+  fromOracle [
+    "Lantern Grant RVR",
+    "{2}{G}",
+    "Enchantment",
+    "Creatures you control have \"{T}: Add one mana of any color.\""
+  ]
+
+#guard
+  let gSac := addPermanent (addPermanent rvrMain testGrantSacManaEnch ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gTap := addPermanent (addPermanent rvrMain testGrantTapAnyManaEnch ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let sacBears := namedPermanent gSac "Grizzly Bears"
+  let tapBears := namedPermanent gTap "Grizzly Bears"
+  -- Granted "Sacrifice this creature: Add {C}" does NOT have `{T}` -> rejected by Magewright's Stone!
+  -- Granted "{T}: Add one mana of any color" DOES have `{T}` -> accepted by Magewright's Stone!
+  !gSac.objectHasTapActivatedAbility sacBears && gTap.objectHasTapActivatedAbility tapBears
+
 end Mtg.Engine.RvrRulingTests.Part2
 

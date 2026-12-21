@@ -774,7 +774,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
         let sneakOk :=
           if unblockedAttackers.isEmpty || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
               g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p ||
-              g.cantCastFromZoneByRule p o.zone.kind then
+              g.cantCastCardFromZone p o then
             false
           else
             let sneakCosts := g.effectiveSneakCosts p o kwFace
@@ -824,7 +824,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               !(rawFace.types.contains .instant || rawFace.types.contains .sorcery) ||
               g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
               g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p ||
-              g.cantCastFromZoneByRule p o.zone.kind ||
+              g.cantCastCardFromZone p o ||
               !g.mayPlay p o || !g.graveyardCastThresholdMet p o.id rawFace then
             false
           else
@@ -1450,6 +1450,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               !g.opponentsCantCastOnActiveTurn p &&
               handObjs.any (fun o =>
                 isDiscardableCard o &&
+                  !g.cantCastCardFromZone p o &&
                   let bc := g.baseCard o
                   match (g.currentKeywords o).findSome? (fun | .suspend _ cs => some cs | _ => none) with
                   | none => false

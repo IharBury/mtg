@@ -1013,14 +1013,43 @@ def dontLoseForZeroLife (g : Game) (p : PlayerId) : Bool :=
 Distinguished Advokist: `"Your opponents can't play land cards from graveyards."`) prevents
 player `p` from playing or casting `card` from its current zone (CR 101.2 / 305.1 / 601.2). -/
 def cantPlayCardFromZoneStatic (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  let evalCard := unmaskExiledForPlay card
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     outerScope?.isNone &&
       match r with
       | .player (.cantPlayFromZone who blockedZ cardPred) =>
-        card.zone.kind == blockedZ &&
+        evalCard.zone.kind == blockedZ &&
           g.matchStaticPlayerFilterFull src srcCtrl who p &&
-          (cardPred == .anyObject || g.evalStaticPredFull src srcCtrl card cardPred)
+          (cardPred == .anyObject || g.evalStaticPredFull src srcCtrl evalCard cardPred)
       | _ => false
+
+/-- Whether an active `PlayerRule.cantPlayFromZone` continuous effect prevents `p` from
+playing or casting `card` from its current zone, evaluating arbitrary `cardPred`
+(CR 101.2 / 305.1 / 601.2). -/
+def cantPlayCardFromZoneByRule (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  let evalCard := unmaskExiledForPlay card
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q (.cantPlayFromZone blockedZ cardPred) d =>
+      q == p && evalCard.zone.kind == blockedZ && g.durationActive d &&
+        (cardPred == .anyObject || g.evalStaticPredFull evalCard p evalCard cardPred)
+    | _ => false
+
+/-- Whether `p` is prevented by a continuous `PlayerRule` (`cantCastOutsideZone` or
+`cantPlayFromZone`) or battlefield static `StaticPlayerRule.cantPlayFromZone` from casting
+`card` from its current zone (CR 101.2 / 601.2). -/
+def cantCastCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  g.cantCastFromZoneByRule p card.zone.kind ||
+    g.cantPlayCardFromZoneByRule p card ||
+    g.cantPlayCardFromZoneStatic p card
+
+/-- Whether `p` is prevented by a continuous `PlayerRule.cantPlayFromZone` or battlefield
+static `StaticPlayerRule.cantPlayFromZone` from playing land `card` from its current zone
+(CR 101.2 / 305.1). -/
+def cantPlayLandCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  g.cantPlayLandFromZoneByRule p card.zone.kind ||
+    g.cantPlayCardFromZoneByRule p card ||
+    g.cantPlayCardFromZoneStatic p card
 
 /-- Whether `target` can't be targeted by `source` (controlled by `sourceCtrl`, `isAbility` indicating an ability vs spell, CR 115). -/
 def cantBeTargetedBySource (g : Game) (target source : GameObject) (sourceCtrl : PlayerId)

@@ -813,6 +813,7 @@ inductive GameRule where
   | mustAttackPlayer (object : ObjectId) (target : PlayerId)
   | cantActivateAbilitiesOf (object : ObjectId) (unlessMana : Bool := false)
   | damageCantBePrevented (combatOnly : Bool := false) (sourceId? : Option ObjectId := none)
+      (sourcePred? : Option (PlayerId × ObjectPred) := none)
   /-- CR 510.1a: `object` assigns no combat damage (Master of Cruelties). -/
   | assignsNoCombatDamage (object : ObjectId)
   /-- Permanents matching `(controller, scope)` can't have any of `keywords` (CR 101.2 / 613.1f, Arcane Lighthouse). -/

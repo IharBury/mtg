@@ -219,7 +219,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .mustBlockIfAble o => .mustBlockIfAble (ro o)
   | .mustBlockObject b a => .mustBlockObject (ro b) (ro a)
   | .cantActivateAbilitiesOf o um => .cantActivateAbilitiesOf (ro o) um
-  | .damageCantBePrevented co sid? => .damageCantBePrevented co (sid?.map ro)
+  | .damageCantBePrevented co sid? sp? => .damageCantBePrevented co (sid?.map ro) sp?
   | .assignsNoCombatDamage o => .assignsNoCombatDamage (ro o)
   | .cantTransform o => .cantTransform (ro o)
   | .cantAttack o => .cantAttack (ro o)

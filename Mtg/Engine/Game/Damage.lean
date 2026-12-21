@@ -209,9 +209,14 @@ def damageCantBePrevented (g : Game) (isCombat : Bool := false)
     (src? : Option GameObject := none) (srcEvent? : Option EventObject := none) : Bool :=
   g.activeEffects.any (fun (_, e) =>
     match e with
-    | .gameRule (.damageCantBePrevented combatOnly sourceId?) d =>
+    | .gameRule (.damageCantBePrevented combatOnly sourceId? sourcePred?) d =>
       g.durationActive d && (!combatOnly || isCombat) &&
-        sourceId?.all (fun sid => src?.any (·.id == sid) || srcEvent?.any (·.id == some sid))
+        sourceId?.all (fun sid => src?.any (·.id == sid) || srcEvent?.any (·.id == some sid)) &&
+        sourcePred?.all (fun (ctrl, pred) =>
+          match src?, srcEvent? with
+          | some dmgSrc, _ => EvalExpr.evalObjectPred g { controller := ctrl } (.live dmgSrc) pred
+          | none, some dmgEv => EvalExpr.evalObjectPred g { controller := ctrl } (.lki dmgEv) pred
+          | none, none => false)
     | _ => false) ||
   g.battlefieldAndEmblems.any (fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
@@ -1508,6 +1513,199 @@ def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
     else g
   if amt > 0 && !msg.isEmpty then g.logMsg msg else g
 
+/-- Total damage dealt in `g.events[startIdx : g.events.size]` matching `combat` (and optionally
+source `srcId?`), used to aggregate lifelink across synchronous partial redirects (CR 702.15b). -/
+def dealtDamageAmountSince (g : Game) (startIdx : Nat) (combat : Bool)
+    (srcId? : Option ObjectId := none) : Nat := Id.run do
+  let mut total : Nat := 0
+  for i in [startIdx : g.events.size] do
+    if let some ev := g.events[i]? then
+      if let .rules (.damage (.dealt pkts)) := ev.change then
+        for pkt in pkts do
+          if pkt.combat == combat && pkt.amount > 0 &&
+              srcId?.all (fun sid => pkt.source.id == some sid) then
+            total := total + pkt.amount
+  return total
+
+/-- Synchronously apply partial damage redirects (`splitRedirectSpecs`, e.g. Carom)
+within the active damage batch so redirected damage shares the same batch, triggers
+combat-damage accounting, and contributes to lifelink (CR 614.5 / 614.9 / 702.15). -/
+private def applySplitRedirectsAux : Nat → Game → Array (ObjectId × Nat) →
+    Bool → Bool → Bool → Option EventObject → Option GameObject →
+    Option EventCause → Array ReplacementId → Game
+  | 0, g, _, _, _, _, _, _, _, _ => g
+  | fuel + 1, g, specs, deathtouch, combat, unpreventable, srcSnap, src?, cause, parentApplied =>
+    specs.foldl (fun g (toId, redirAmt) =>
+      if redirAmt == 0 then g
+      else if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+        g.chainWork (.markDamageOn toId redirAmt "" deathtouch srcSnap combat unpreventable cause false)
+      else
+        match (g.findObject? toId).filter (·.isOnBattlefield) with
+        | none => g
+        | some toObj =>
+          let unprev := unpreventable || g.damageCantBePrevented combat src? srcSnap
+          let amtInt : Int := Int.ofNat redirAmt
+          let rep2 :=
+            g.replaceDamage amtInt (src? := src?) (srcEvent? := srcSnap)
+              (recipientPerm? := some toObj) (combat := combat)
+              (unpreventable := unprev) (applied := parentApplied) (cause := cause)
+          match rep2.choice? with
+          | some (chooser, choices) =>
+            g.promptChooseReplacement chooser choices
+              (.markDamageOn toId redirAmt "" deathtouch srcSnap combat unprev cause false)
+          | none =>
+            let g := g.consumeReplacementOrder rep2.applied
+            let g := g.consumeFinitePreventions rep2.consumedPreventions (cause := rep2.cause)
+            let g := g.consumeFiniteRedirects rep2.consumedRedirects (cause := rep2.cause)
+            let finalObj :=
+              match rep2.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) with
+              | some rObj => rObj
+              | none => toObj
+            let srcEvent : EventObject :=
+              let base := srcSnap.getD default
+              { base with keywords := if deathtouch then KeywordAbility.add base.keywords Keyword.deathtouch else base.keywords }
+            let srcHasInfect := g.damageSourceHasInfect src? srcEvent || g.damageSourceHasWither src? srcEvent
+            let g :=
+              if !unprev && rep2.prevented && !rep2.shieldRemoved then
+                let fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => g.controllerOf finalObj)
+                let g := g.recordDamagePrevented srcEvent (.permanent (g.snapshot finalObj)) rep2.preventedAmount rep2.cause fallbackCtrl
+                let g := rep2.putCounters.foldl (fun g (k, cnt) =>
+                  if cnt > 0 then g.recordPutCounters finalObj.id k cnt (byPlayer := g.controllerOf finalObj) (cause := rep2.cause)
+                  else g) g
+                let g := rep2.removeCounters.foldl (fun g k =>
+                  if (g.findObject? finalObj.id).any (fun cur => cur.isOnBattlefield && cur.status.counters.count k > 0) then
+                    let ctrl := g.controllerOf finalObj
+                    g.recordRemoveCounters finalObj.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
+                  else g) g
+                let g := rep2.removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
+                  match g.findObject? finalObj.id with
+                  | some cur =>
+                    if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
+                      let actualRem := min cnt (cur.status.counters.count k)
+                      let ctrl := g.controllerOf cur
+                      let g := g.recordRemoveCounters finalObj.id k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
+                      match giveEachKind? with
+                      | some pk =>
+                        let effCause := g.resolveOptionalCause rep2.cause (fallbackSrc := some finalObj.id) (fallbackCtrl := ctrl)
+                        g.livingPlayers.foldl (fun g pl =>
+                          let effN := g.modifyPlayerCountersToPut pl.id pk actualRem ctrl effCause
+                          if effN == 0 then g
+                          else
+                            (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
+                              (byPlayer := ctrl) (cause := effCause)))
+                              |>.logMsg s!"{g.playerName pl.id} gets {pk.countersPhrase effN}") g
+                      | none => g
+                    else g
+                  | none => g) g
+                let g := rep2.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
+                  if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
+                    g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep2.cause)
+                  else g) g
+                let g := rep2.dealBackSpecs.foldl (fun g (backSrcId?, backCtrl?, backAmt, controllerOnly) =>
+                  if backAmt == 0 then g
+                  else
+                    let backObj? := backSrcId?.bind g.damageSourceById?
+                    let backSnap? := backSrcId?.bind g.damageSourceEventById?
+                    let backName := (backObj?.map g.name).orElse (fun _ => backSnap?.map (·.name)) |>.getD "The source"
+                    let backCause := EventCause.oneShotEffect none backSrcId? backCtrl?
+                    let srcIsCreature := !controllerOnly && (src?.any g.isCreature || srcEvent.types.contains .creature)
+                    if srcIsCreature then
+                      match src?.bind (fun s => (g.findObject? s.id).filter (·.isOnBattlefield)) with
+                      | some liveCreature =>
+                        g.chainWork (.dealDamageFrom backName backSnap? liveCreature.id backAmt false (some backCause) false)
+                      | none => g
+                    else
+                      match (src?.bind g.controllerOf).orElse (fun _ => srcEvent.controller) with
+                      | some sc =>
+                        if g.stillInGame sc then
+                          g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
+                        else g
+                      | none => g) g
+                g.logMsg s!"Damage that would be dealt to {g.name finalObj} is prevented"
+              else
+                let g := rep2.putCounters.foldl (fun g (k, cnt) =>
+                  if cnt > 0 && (g.findObject? finalObj.id).any (·.isOnBattlefield) then
+                    g.recordPutCounters finalObj.id k cnt (byPlayer := g.controllerOf finalObj) (cause := rep2.cause)
+                  else g) g
+                let g := rep2.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
+                  if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
+                    g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep2.cause)
+                  else g) g
+                let dmgCause :=
+                  g.resolveOptionalCause rep2.cause (fallbackSrc := srcEvent.id) (fallbackCtrl := src?.bind g.controllerOf)
+                let finalObj := (g.findObject? finalObj.id).getD finalObj
+                let g := rep2.removeCounters.foldl (fun g k =>
+                  if (g.findObject? finalObj.id).any (fun cur => cur.isOnBattlefield && cur.status.counters.count k > 0) then
+                    let ctrl := g.controllerOf finalObj
+                    g.recordRemoveCounters finalObj.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
+                  else g) g
+                let g := rep2.removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
+                  match g.findObject? finalObj.id with
+                  | some cur =>
+                    if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
+                      let actualRem := min cnt (cur.status.counters.count k)
+                      let ctrl := g.controllerOf cur
+                      let g := g.recordRemoveCounters finalObj.id k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
+                      match giveEachKind? with
+                      | some pk =>
+                        let effCause := g.resolveOptionalCause rep2.cause (fallbackSrc := some finalObj.id) (fallbackCtrl := ctrl)
+                        g.livingPlayers.foldl (fun g pl =>
+                          let effN := g.modifyPlayerCountersToPut pl.id pk actualRem ctrl effCause
+                          if effN == 0 then g
+                          else
+                            (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
+                              (byPlayer := ctrl) (cause := effCause)))
+                              |>.logMsg s!"{g.playerName pl.id} gets {pk.countersPhrase effN}") g
+                      | none => g
+                    else g
+                  | none => g) g
+                let finalObj := (g.findObject? finalObj.id).getD finalObj
+                let ctrl := g.controllerOf finalObj
+                let shieldCause := g.resolveOptionalCause rep2.shieldRemoveCause (fallbackCtrl := ctrl)
+                if rep2.shieldRemoved && !unprev then
+                  let g := g.recordDamagePrevented srcEvent (.permanent (g.snapshot finalObj)) rep2.preventedAmount (some shieldCause) ctrl
+                  let g := g.recordRemoveCounters finalObj.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
+                    (cause := some shieldCause)
+                  g.logMsg s!"A shield counter is removed from {g.name finalObj} instead of damage"
+                else if rep2.shieldRemoved && unprev then
+                  let g := g.recordRemoveCounters finalObj.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
+                    (cause := some shieldCause)
+                  let g := g.logMsg s!"A shield counter is removed from {g.name finalObj} (unpreventable damage)"
+                  let amt := rep2.amount.toNat
+                  if g.sbaPaused then
+                    if amt > 0 then
+                      g.chainWork (.markDamageOn finalObj.id amt "" deathtouch srcSnap combat unprev (some dmgCause) true)
+                    else g
+                  else
+                    match (g.findObject? finalObj.id).filter (·.isOnBattlefield) with
+                    | some marked =>
+                      g.applyMarkedDamage marked srcEvent amt combat dmgCause
+                        (if amt > 0 then s!"{g.name marked} is dealt {amt} damage (redirected)" else "")
+                        (infect := srcHasInfect) (deathtouch := deathtouch)
+                    | none => g
+                else
+                  let g :=
+                    if !unprev && rep2.preventedAmount > 0 then
+                      let fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => g.controllerOf finalObj)
+                      g.recordDamagePrevented srcEvent (.permanent (g.snapshot finalObj)) rep2.preventedAmount rep2.cause fallbackCtrl
+                    else g
+                  let amt := if rep2.amount > 0 then rep2.amount.toNat else 0
+                  g.applyMarkedDamage finalObj srcEvent amt combat dmgCause
+                    (if amt > 0 then s!"{g.name finalObj} is dealt {amt} damage (redirected)" else "")
+                    (infect := srcHasInfect) (deathtouch := deathtouch)
+            if rep2.splitRedirectSpecs.isEmpty then g
+            else
+              applySplitRedirectsAux fuel g rep2.splitRedirectSpecs
+                deathtouch combat unprev srcSnap src? rep2.cause rep2.applied) g
+
+/-- Synchronously apply partial damage redirects (`splitRedirectSpecs`) inside the active
+damage batch (CR 614.5 / 614.9 / 702.15). -/
+def applySplitRedirects (g : Game) (specs : Array (ObjectId × Nat))
+    (deathtouch combat unpreventable : Bool)
+    (srcSnap : Option EventObject) (src? : Option GameObject)
+    (cause : Option EventCause) (parentApplied : Array ReplacementId := #[]) : Game :=
+  applySplitRedirectsAux 8 g specs deathtouch combat unpreventable srcSnap src? cause parentApplied
+
 def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     (deathtouch := false) (combat := false) (unpreventable := false)
     (source : Option EventObject := none)
@@ -1546,10 +1744,6 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
   let g := if consumeOrder then g.consumeReplacementOrder rep.applied else g
   let g := if consumeOrder then g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause) else g
   let g := if consumeOrder then g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause) else g
-  let g := rep.splitRedirectSpecs.foldl (fun g (toId, redirAmt) =>
-    if redirAmt > 0 && (g.findObject? toId).any (·.isOnBattlefield) then
-      g.chainWork (.markDamageOn toId redirAmt "" deathtouch srcSnap combat unpreventable rep.cause false)
-    else g) g
   let (o, msg) :=
     match rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) with
     | some redirObj =>
@@ -1614,7 +1808,15 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
               g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
             else g
           | none => g) g
-    g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
+    let g := g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
+    if rep.splitRedirectSpecs.isEmpty then g
+    else
+      let defaultCause :=
+        rep.cause.orElse (fun _ =>
+          g.currentResolvingContext?.map fun (src, ctrl) => .oneShotEffect none src ctrl)
+      g.withBatch defaultCause fun g =>
+        g.applySplitRedirects rep.splitRedirectSpecs deathtouch combat unpreventable
+          srcSnap src? rep.cause rep.applied
   else
   let g := rep.putCounters.foldl (fun g (k, cnt) =>
     if cnt > 0 && (g.findObject? o.id).any (·.isOnBattlefield) then
@@ -1663,36 +1865,41 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
   let o := (g.findObject? o.id).getD o
   let oName := g.name o
   let ctrl := g.controllerOf o
-  if n > 0 && rep.shieldRemoved && !unpreventable then
-    let g := g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount (some shieldCause) ctrl
-    let g := g.recordRemoveCounters o.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
-      (cause := some shieldCause)
-    g.logMsg s!"A shield counter is removed from {oName} instead of damage"
-  else if n > 0 && rep.shieldRemoved && unpreventable then
-    let g := g.recordRemoveCounters o.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
-      (cause := some shieldCause)
-    let g := g.logMsg s!"A shield counter is removed from {oName} (unpreventable damage)"
-    let amt := rep.amount.toNat
-    if g.sbaPaused then
-      if amt > 0 then
-        g.chainWork
-          (.markDamageOn o.id amt msg deathtouch srcSnap combat unpreventable (some dmgCause) true)
-      else g
-    else
-      match g.findObject? o.id with
-      | some marked =>
-        if marked.isOnBattlefield then
-          g.applyMarkedDamage marked srcEvent amt combat dmgCause msg (infect := srcHasInfect) (deathtouch := deathtouch)
+  let g :=
+    if n > 0 && rep.shieldRemoved && !unpreventable then
+      let g := g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount (some shieldCause) ctrl
+      let g := g.recordRemoveCounters o.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
+        (cause := some shieldCause)
+      g.logMsg s!"A shield counter is removed from {oName} instead of damage"
+    else if n > 0 && rep.shieldRemoved && unpreventable then
+      let g := g.recordRemoveCounters o.id .shield 1 (byPlayer := ctrl) (noActor := ctrl.isNone)
+        (cause := some shieldCause)
+      let g := g.logMsg s!"A shield counter is removed from {oName} (unpreventable damage)"
+      let amt := rep.amount.toNat
+      if g.sbaPaused then
+        if amt > 0 then
+          g.chainWork
+            (.markDamageOn o.id amt msg deathtouch srcSnap combat unpreventable (some dmgCause) true)
         else g
-      | none => g
+      else
+        match g.findObject? o.id with
+        | some marked =>
+          if marked.isOnBattlefield then
+            g.applyMarkedDamage marked srcEvent amt combat dmgCause msg (infect := srcHasInfect) (deathtouch := deathtouch)
+          else g
+        | none => g
+    else
+      let g :=
+        if n > 0 && !unpreventable && rep.preventedAmount > 0 then
+          let fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => g.controllerOf o)
+          g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount rep.cause fallbackCtrl
+        else g
+      let amt := if rep.amount > 0 then rep.amount.toNat else 0
+      g.applyMarkedDamage o srcEvent amt combat dmgCause msg (infect := srcHasInfect) (deathtouch := deathtouch)
+  if rep.splitRedirectSpecs.isEmpty then g
   else
-    let g :=
-      if n > 0 && !unpreventable && rep.preventedAmount > 0 then
-        let fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => g.controllerOf o)
-        g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount rep.cause fallbackCtrl
-      else g
-    let amt := if rep.amount > 0 then rep.amount.toNat else 0
-    g.applyMarkedDamage o srcEvent amt combat dmgCause msg (infect := srcHasInfect) (deathtouch := deathtouch)
+    g.applySplitRedirects rep.splitRedirectSpecs deathtouch combat unpreventable
+      srcSnap src? rep.cause rep.applied
 
 /-- Increase `p`'s life total (CR 119.3), running the CR 616.1 replacement loop
 for any active `.modifyLifeGain` replacement effects. Gaining 0 life does
@@ -1865,7 +2072,7 @@ def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
     let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
     match namedSource? with
     | some sourceName =>
-      if rep.prevented && !rep.shieldRemoved && !rep.preventedByPermanentAll then
+      if rep.prevented && !rep.shieldRemoved && !rep.preventedByPermanentAll && rep.splitRedirectSpecs.isEmpty then
         let (prevSrc, fallbackCtrl, preventedLabel) :=
           match srcObj? with
           | some src =>
@@ -1894,7 +2101,7 @@ def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
             | none => (none, none)
           let defaultCause :=
             cause.orElse (fun _ =>
-              if dealtAmt <= 0 && !rep.shieldRemoved && rep.removeCounters.isEmpty then none
+              if dealtAmt <= 0 && !rep.shieldRemoved && rep.removeCounters.isEmpty && rep.splitRedirectSpecs.isEmpty then none
               else g.currentResolvingContext?.map fun (ctxSrc, ctrl) =>
                 .oneShotEffect none (ctxSrc.orElse (fun _ => fbSrcId)) (ctrl.orElse (fun _ => fbSrcCtrl)))
           g.withBatch defaultCause fun g =>
@@ -1908,6 +2115,7 @@ def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
             match liveSrc? with
             | some liveSrc => g.hasDeathtouch liveSrc
             | none => markSrcEvent?.any (·.hasDeathtouch)
+          let evBefore := g.events.size
           let g :=
             g.markDamageOn o n msg (deathtouch || srcHasDt)
               (source := markSrcEvent?)
@@ -1915,39 +2123,54 @@ def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
               (replaced := some rep)
               (consumeOrder := false)
               (cause := rep.cause)
-          if suppressLifelink || dealtAmt <= 0 || rep.prevented then g
+          if suppressLifelink then g
           else
-            let dmgCause :=
-              g.resolveOptionalCause rep.cause
-                (fallbackSrc := markSrcEvent?.bind (·.id))
-                (fallbackCtrl := (liveSrc?.bind g.controllerOf).orElse (fun _ => markSrcEvent?.bind (·.controller)))
-            match g.lifelinkControllerOf (srcObj?.map (·.id)) markSrcEvent? with
-            | some c => g.gainLife c dealtAmt.toNat (cause := some dmgCause)
-            | none => g
+            let lifelinkAmt : Nat :=
+              if rep.splitRedirectSpecs.isEmpty then
+                if dealtAmt <= 0 || rep.prevented then 0 else dealtAmt.toNat
+              else
+                g.dealtDamageAmountSince evBefore (combat := false) (srcId? := markSrcEvent?.bind (·.id))
+            if lifelinkAmt == 0 then g
+            else
+              let dmgCause :=
+                g.resolveOptionalCause rep.cause
+                  (fallbackSrc := markSrcEvent?.bind (·.id))
+                  (fallbackCtrl := (liveSrc?.bind g.controllerOf).orElse (fun _ => markSrcEvent?.bind (·.controller)))
+              match g.lifelinkControllerOf (srcObj?.map (·.id)) markSrcEvent? with
+              | some c => g.gainLife c lifelinkAmt (cause := some dmgCause)
+              | none => g
     | none =>
       let dealtAmt := rep.amount
       let msg := s!"{g.name o} is dealt {dealtAmt} damage"
       let defaultCause :=
         cause.orElse (fun _ =>
-          if dealtAmt <= 0 && !rep.shieldRemoved && rep.removeCounters.isEmpty then none
+          if dealtAmt <= 0 && !rep.shieldRemoved && rep.removeCounters.isEmpty && rep.splitRedirectSpecs.isEmpty then none
           else g.currentResolvingContext?.map fun (ctxSrc, ctrl) =>
             .oneShotEffect none
               (ctxSrc.orElse (fun _ => srcEvent?.bind (·.id)))
               (ctrl.orElse (fun _ => srcEvent?.bind (·.controller))))
       g.withBatch defaultCause fun g =>
+      let evBefore := g.events.size
       let g :=
         g.markDamageOn o n msg deathtouch
           (source := srcEvent?) (sourceObj := srcObj?) (replaced := some rep)
           (consumeOrder := false) (cause := cause)
-      if suppressLifelink || dealtAmt <= 0 || rep.prevented then g
+      if suppressLifelink then g
       else
-        let dmgCause :=
-          g.resolveOptionalCause rep.cause
-            (fallbackSrc := srcEvent?.bind (·.id))
-            (fallbackCtrl := (srcObj?.bind g.controllerOf).orElse (fun _ => srcEvent?.bind (·.controller)))
-        match g.lifelinkControllerOf (srcEvent?.bind (·.id)) srcEvent? with
-        | some c => g.gainLife c dealtAmt.toNat (cause := some dmgCause)
-        | none => g
+        let lifelinkAmt : Nat :=
+          if rep.splitRedirectSpecs.isEmpty then
+            if dealtAmt <= 0 || rep.prevented then 0 else dealtAmt.toNat
+          else
+            g.dealtDamageAmountSince evBefore (combat := false) (srcId? := srcEvent?.bind (·.id))
+        if lifelinkAmt == 0 then g
+        else
+          let dmgCause :=
+            g.resolveOptionalCause rep.cause
+              (fallbackSrc := srcEvent?.bind (·.id))
+              (fallbackCtrl := (srcObj?.bind g.controllerOf).orElse (fun _ => srcEvent?.bind (·.controller)))
+          match g.lifelinkControllerOf (srcEvent?.bind (·.id)) srcEvent? with
+          | some c => g.gainLife c lifelinkAmt (cause := some dmgCause)
+          | none => g
 
 /-- Deal `n` damage to a creature and log the generic “is dealt” message. -/
 def dealDamageToPermanent (g : Game) (o : GameObject) (n : Int)
@@ -2129,20 +2352,28 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         |>.orElse (fun _ => source.map g.snapshotDamageSource)
         |>.orElse (fun _ => g.resolvingDamageSourceEvent?)).getD default
     let srcHasDt := source.any g.hasDeathtouch || srcEvent.hasDeathtouch
+    let evBefore := g.events.size
     let g := g.markDamageOn redirObj n
       s!"{g.name redirObj} is dealt {rep.amount} damage (redirected from {pl.name})"
       (deathtouch := srcHasDt) (combat := false) (unpreventable := !preventable)
       (source := some srcEvent) (sourceObj := source)
       (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
     let g :=
-      if suppressLifelink || rep.amount <= 0 || rep.prevented then g
+      if suppressLifelink then g
       else
-        let dmgCause :=
-          g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
-            (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
-        match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
-        | some c => g.gainLife c rep.amount.toNat (cause := some dmgCause)
-        | none => g
+        let lifelinkAmt : Nat :=
+          if rep.splitRedirectSpecs.isEmpty then
+            if rep.amount <= 0 || rep.prevented then 0 else rep.amount.toNat
+          else
+            g.dealtDamageAmountSince evBefore (combat := false) (srcId? := srcEvent.id)
+        if lifelinkAmt == 0 then g
+        else
+          let dmgCause :=
+            g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+              (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
+          match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
+          | some c => g.gainLife c lifelinkAmt (cause := some dmgCause)
+          | none => g
     g.applyDrawHalfSpecs rep.drawHalfSpecs
   else
   let resolveSrcEvent (g : Game) : EventObject :=
@@ -2217,7 +2448,40 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
         g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
       else g) g
-    g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
+    let g := g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
+    if rep.splitRedirectSpecs.isEmpty then g
+    else
+      let defaultCause :=
+        cause.orElse (fun _ =>
+          let fbId := source.map (·.id) |>.orElse (fun _ => srcSnap.bind (·.id))
+          let fbCtrl :=
+            (source.bind (fun src =>
+              match (g.findObject? src.id).filter (·.isOnBattlefield) with
+              | some liveSrc => g.controllerOf liveSrc
+              | none => srcSnap.bind (·.controller))).orElse (fun _ => srcSnap.bind (·.controller))
+          g.currentResolvingContext?.map fun (ctxSrc, ctrl) =>
+            .oneShotEffect none
+              (ctxSrc.orElse (fun _ => fbId))
+              (ctrl.orElse (fun _ => fbCtrl)))
+      g.withBatch defaultCause fun g =>
+      let evBefore := g.events.size
+      let srcEvent := resolveSrcEvent g
+      let srcHasDt := source.any g.hasDeathtouch || srcEvent.hasDeathtouch
+      let g := g.applySplitRedirects rep.splitRedirectSpecs srcHasDt false (!preventable)
+        (some srcEvent) source rep.cause rep.applied
+      if suppressLifelink then g
+      else
+        let redirDealt := g.dealtDamageAmountSince evBefore (combat := false) (srcId? := srcEvent.id)
+        if redirDealt == 0 then g
+        else
+          let dmgCause :=
+            g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+              (fallbackCtrl := (source.bind (fun src =>
+                if (g.findLiveSourceObject? src.id).isSome then g.controllerOf src else srcEvent.controller)).orElse
+                (fun _ => srcEvent.controller))
+          match g.lifelinkControllerOf (source.map (·.id)) (some srcEvent) with
+          | some c => g.gainLife c redirDealt (cause := some dmgCause)
+          | none => g
   if rep.prevented && preventable && g.protectionFromEverything pid &&
       !(source.any (fun src => (g.preventDamageGrantedBy src).any g.grantorStillInPlay)) then
     applyPostPrevent ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection from everything)")
@@ -2234,7 +2498,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     let n := rep.amount
     let defaultCause :=
       cause.orElse (fun _ =>
-        if n <= 0 then none
+        if n <= 0 && rep.splitRedirectSpecs.isEmpty then none
         else
           let fbId := source.map (·.id) |>.orElse (fun _ => srcSnap.bind (·.id))
           let fbCtrl :=
@@ -2247,6 +2511,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
               (ctxSrc.orElse (fun _ => fbId))
               (ctrl.orElse (fun _ => fbCtrl)))
     g.withBatch defaultCause fun g =>
+    let evBefore := g.events.size
     let srcEvent := resolveSrcEvent g
     let dmgCause :=
       g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
@@ -2255,16 +2520,27 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
           (fun _ => srcEvent.controller))
     let happened := GameEvent.damagedPlayer g.turnNumber srcEvent pid n.toNat false (cause := dmgCause)
     let g := if n > 0 then g.record happened else g
+    let g :=
+      if rep.splitRedirectSpecs.isEmpty then g
+      else
+        let srcHasDt := source.any g.hasDeathtouch || srcEvent.hasDeathtouch
+        g.applySplitRedirects rep.splitRedirectSpecs srcHasDt false (!preventable)
+          (some srcEvent) source rep.cause rep.applied
     let hasInf := g.damageSourceHasInfect effSrc? srcEvent
     let deferClampedLoss :=
       suppressLifelink && !hasInf && n > 0 &&
         !g.playerCantLoseLife pid &&
         g.damageReducesLifeToAtLeastOne pid
+    let lifelinkAmt : Nat :=
+      if rep.splitRedirectSpecs.isEmpty then
+        if n <= 0 then 0 else n.toNat
+      else
+        g.dealtDamageAmountSince evBefore (combat := false) (srcId? := srcEvent.id)
     let lifelinkCtrl? : Option PlayerId :=
-      if suppressLifelink || n <= 0 then none
+      if suppressLifelink || lifelinkAmt == 0 then none
       else g.lifelinkControllerOf (source.map (·.id)) (some srcEvent)
     let applyLifelinkFirst :=
-      !suppressLifelink && !hasInf && n > 0 &&
+      !suppressLifelink && !hasInf && n > 0 && lifelinkAmt > 0 &&
         !g.playerCantLoseLife pid &&
         g.damageReducesLifeToAtLeastOne pid &&
         lifelinkCtrl?.any (fun c => c == pid || g.areTeammates c pid)
@@ -2272,7 +2548,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     let g :=
       if applyLifelinkFirst then
         match lifelinkCtrl? with
-        | some c => g.gainLife c n.toNat (cause := some dmgCause)
+        | some c => g.gainLife c lifelinkAmt (cause := some dmgCause)
         | none => g
       else g
     let g :=
@@ -2304,10 +2580,10 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         g.logMsg s!"{pl.name} is dealt {n} damage ({curLife} life)"
       else
         g.logMsg s!"{pl.name} is dealt {n} damage ({pl.life - n} life)"
-    if suppressLifelink || applyLifelinkFirst || n <= 0 then g
+    if suppressLifelink || applyLifelinkFirst || lifelinkAmt == 0 then g
     else
       match lifelinkCtrl? with
-      | some c => g.gainLife c n.toNat (cause := some dmgCause)
+      | some c => g.gainLife c lifelinkAmt (cause := some dmgCause)
       | none => g
 
 /-- Aggregate noncombat lifelink life gain across all simultaneous damage events

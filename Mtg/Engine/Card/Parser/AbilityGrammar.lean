@@ -321,6 +321,11 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     | .player { relation := .anyPlayer, pred := .matchesExpr p } => some p
     | .player _ => some (.triggerPlayer .defendingPlayer)
     | _ => if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
+  | .attackersUnblocked _ atkTgt =>
+    match atkTgt with
+    | .player { relation := .you, pred := .any } => some (.triggerPlayer .actor)
+    | .player _ => some (.triggerPlayer .damagedPlayer)
+    | _ => none
   | .blocks pred | .becomesBlocked pred _ | .attacksWithGreaterPower pred
   | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred | .trains pred
   | .becomesDesignation pred _ =>

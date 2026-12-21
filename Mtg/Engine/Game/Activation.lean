@@ -471,6 +471,8 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
   let some o := g.findObject? id | throw "no such object"
   if o.zone != .hand p || !isDiscardableCard o then
     throw "You can only suspend a card from your hand (CR 702.62a)"
+  if g.cantCastCardFromZone p o then
+    throw "You can't cast spells from that zone (CR 702.62a)"
   let bc := g.baseCard o
   let some (n, costSpec) := (g.currentKeywords o).findSome? (fun | .suspend n cs => some (n, cs) | _ => none)
     | throw s!"{bc.name} doesn't have suspend"

@@ -607,8 +607,6 @@ abilities, and Layer-6 grants; CR 602.2 / Magewright's Stone rulings 12137 & 122
 def objectHasTapActivatedAbility (g : Game) (o : GameObject) : Bool :=
   let l6 := g.evalLayer6Fast o
   l6.activated.any (fun ab => ab.cost.items.contains .tapSelf) ||
-  !l6.manaGrants.isEmpty ||
-  l6.lanternGrant ||
   l6.colorlessGrant
 
 /-- Effective CR 303.4a Aura enchant restriction on `auraObj` after Layer 6, preferring

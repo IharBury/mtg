@@ -1723,7 +1723,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             allExiled.foldl (fun g oid =>
               if (g.findObject? oid).any (·.zone == .exile) then
                 let g := g.changeObject oid (.exiledBy (some sid))
-                if (g.findObject? sid).isSome then g.changeObject sid (.pushLeaveTriggerExile oid) else g
+                g.changeObject sid (.pushLeaveTriggerExile oid)
               else g) g
           | none => g
         else g

@@ -2856,8 +2856,8 @@ private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
     match g.followMovedToZone? fromId (· == .exile) with
     | some moved =>
       let g :=
-        match source.bind g.findObject? with
-        | some src => g.changeObject src.id (.pushLeaveTriggerExile moved.id)
+        match source with
+        | some sid => g.changeObject sid (.pushLeaveTriggerExile moved.id)
         | none => g
       (g.logMsg s!"{g.playerName actor} exiles {if name.isEmpty then g.name moved else name}", true)
     | none => (g, false)

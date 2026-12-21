@@ -912,7 +912,8 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             | other => other
         }
         let obj :=
-          if ctx.isTrigger && !ctx.isSelfTrigger && (opLowAll.contains "another " || opLowAll.contains "shares a ") then
+          if ctx.isTrigger && !ctx.isSelfTrigger && opLowAll.contains "shares a " &&
+              (opLowAll.contains " with it" || opLowAll.contains " with that ") then
             rebindTr.mapObjectExpr obj0
           else obj0
         let destCtx :=

@@ -187,9 +187,7 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           match ctx.sourceId with
           | some sid =>
             let g := g.changeObject moved.id (.exiledBy (some sid))
-            if (g.findObject? sid).isSome then
-              g.changeObject sid (.pushLeaveTriggerExile moved.id)
-            else g
+            g.changeObject sid (.pushLeaveTriggerExile moved.id)
           | none => g
         else g
       let g :=

@@ -419,7 +419,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   if modeFlags > 1 then
     throw "Cannot combine multiple face/split cast modes"
   let some card := g.findObject? id | throw "no such object"
-  if g.cantCastFromZoneByRule p card.zone.kind || g.cantPlayCardFromZoneStatic p card then
+  if g.cantCastCardFromZone p card then
     throw "You can't cast spells from that zone (CR 101.2)"
   if !g.mayPlay p card then
     throw (g.playZoneError p card)

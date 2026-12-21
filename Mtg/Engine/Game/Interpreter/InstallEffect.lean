@@ -515,12 +515,11 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .combat (.assignsNoCombatDamage _) =>
     (g.createEffect (.gameRule (.assignsNoCombatDamage o.id) dur) (cause := some cause)).logMsg
       s!"{g.name o} assigns no combat damage"
-  | .game (.damageCantBePrevented combatOnly sourcePred?) =>
-    let srcId? : Option ObjectId :=
-      match sourcePred? with
-      | some (.sameAs .this) => ctx.sourceId
-      | _ => none
-    (g.createEffect (.gameRule (.damageCantBePrevented combatOnly srcId?) dur) (cause := some cause)).logMsg
+  | .game (.damageCantBePrevented combatOnly none) =>
+    (g.createEffect (.gameRule (.damageCantBePrevented combatOnly none none) dur) (cause := some cause)).logMsg
+      (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
+  | .game (.damageCantBePrevented combatOnly (some (.sameAs .this))) =>
+    (g.createEffect (.gameRule (.damageCantBePrevented combatOnly (some o.id) none) dur) (cause := some cause)).logMsg
       (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
   | _ =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
@@ -969,11 +968,16 @@ termination_by p => sizeOf p
         (g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)).logMsg
           s!"{g.name o}'s activated abilities can't be activated{suffix}") g
     | .damageCantBePrevented combatOnly sourcePred? =>
-      let srcId? : Option ObjectId :=
+      let (srcId?, sp?) : Option ObjectId × Option (PlayerId × ObjectPred) :=
         match sourcePred? with
-        | some (.sameAs .this) => ctx.sourceId
-        | _ => none
-      (g.createEffect (.gameRule (.damageCantBePrevented combatOnly srcId?) dur) (cause := some cause)).logMsg
+        | none => (none, none)
+        | some (.sameAs .this) => (ctx.sourceId, none)
+        | some (.sameAs (.target idx)) =>
+          match ctx.targets[idx]? with
+          | some (.permanent tid) | some (.card tid) => (some tid, none)
+          | _ => (none, some (ctx.controller, .sameAs (.target idx)))
+        | some pred => (none, some (ctx.controller, pred))
+      (g.createEffect (.gameRule (.damageCantBePrevented combatOnly srcId? sp?) dur) (cause := some cause)).logMsg
         (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
     | .cantHaveKeywords sc kws =>
       (g.createEffect (.gameRule (.cantHaveKeywords ctx.controller sc kws) dur) (cause := some cause)).logMsg

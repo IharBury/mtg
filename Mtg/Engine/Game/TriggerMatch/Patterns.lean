@@ -1402,16 +1402,14 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
         | none => tgtFilter == AttackTargetFilter.any
       if tgtOk && post.evalTriggerPred src srcCtrl aObj attPred (matchCtx? := matchCtx?) then
         let atkCtrl? := (post.controllerOf aObj).orElse (fun _ => eo.controller)
-        let defP? := match aObj.status.attackingTarget with | some (.player d) => some d | _ => none
-        let triggerPlayer? :=
-          match tgtFilter with
-          | .player pf =>
-            if pf.relation == .you then atkCtrl? else defP?.orElse (fun _ => atkCtrl?)
-          | _ => atkCtrl?
+        let defPs : Array PlayerId :=
+          match aObj.status.attackingTarget with
+          | some (.player d) => #[d]
+          | _ => #[]
         hits := hits.push {
           eventIdx := eIdx, cause := some aObj, causeIds := #[aObj.id],
-          causeController := triggerPlayer?, groupPlayer? := triggerPlayer?,
-          groupSourceId? := some aObj.id }
+          causeController := atkCtrl?, causePlayers := defPs,
+          groupPlayer? := atkCtrl?, groupSourceId? := some aObj.id }
     | .blocks blockerPred, .rules (.combat (.blockersDeclared _ decls)) =>
       let mut seenBlockers : Array ObjectId := #[]
       for (blockerSnap, _) in decls do
@@ -1903,7 +1901,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               abTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
           if kindOk && hasXOk && tgtOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
             let causeObj :=
-              if hasXInManaCost || kind == .exhaustNonMana || kind == .nonMana || targets?.isSome then
+              if hasXInManaCost || kind == .exhaustNonMana || (kind == .nonMana && preferSpellCause) || targets?.isSome then
                 (post.findObject? abilityId).getD actSrc
               else actSrc
             hits := hits.push {
