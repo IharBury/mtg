@@ -220,6 +220,23 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
   | "an opponent who has the most life or is tied for most life among your opponents" =>
     some { relation := .opponent, pred := .mostLifeAmongOpponents }
   | _ =>
+    match splitFirstCI? low " whose " with
+    | some (head, predStr) =>
+      let rel? : Option PlayerRelation :=
+        match head.trimAscii.copy with
+        | "a player" | "the player" | "player" | "players" | "any player" | "each player" => some .anyPlayer
+        | "an opponent" | "opponent" | "opponents" | "your opponents" | "any opponent" | "each opponent" => some .opponent
+        | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
+        | _ => none
+      match rel? with
+      | some rel =>
+        if predStr == "life total is less than half their starting life total" then
+          some { relation := rel, pred := .lifeLeHalfStarting true }
+        else if predStr == "life total is less than or equal to half their starting life total" then
+          some { relation := rel, pred := .lifeLeHalfStarting false }
+        else none
+      | none => none
+    | none =>
     match splitFirstCI? low " who " with
     | some (head, predStr) =>
       let rel? : Option PlayerRelation :=
@@ -232,6 +249,27 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
       | some rel =>
         if predStr == "is the monarch" then
           some { relation := rel, pred := .isMonarch }
+        else if predStr == "has life total less than half their starting life total" then
+          some { relation := rel, pred := .lifeLeHalfStarting true }
+        else if predStr == "has life total less than or equal to half their starting life total" then
+          some { relation := rel, pred := .lifeLeHalfStarting false }
+        else if let some drawnTail := dropPrefixCI? predStr "drew " then
+          if let some nStr := dropSuffixCI? drawnTail " or more cards this turn" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .cardsDrawnThisTurn .ge (.const (Int.ofNat n)) }
+          else none
+        else if let some drawnTail := dropPrefixCI? predStr "has number of cards drawn this turn " then
+          if let some nStr := dropSuffixCI? drawnTail " or greater" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .cardsDrawnThisTurn .ge (.const (Int.ofNat n)) }
+          else none
+        else if let some landTail := dropPrefixCI? predStr "had " then
+          if let some nStr := (dropSuffixCI? landTail " or more lands enter the battlefield under their control this turn").orElse
+              (fun _ => dropSuffixCI? landTail " or more lands enter under their control this turn") then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .landsEnteredThisTurn .ge (.const (Int.ofNat n)) }
+          else none
+        else if let some landTail := dropPrefixCI? predStr "has number of lands that entered the battlefield under their control this turn " then
+          if let some nStr := dropSuffixCI? landTail " or greater" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .landsEnteredThisTurn .ge (.const (Int.ofNat n)) }
+          else none
         else if predStr == "has a full party" || predStr == "have a full party" then
           some { relation := rel, pred := .hasFullParty }
         else if predStr == "doesn't have a full party" || predStr == "don't have a full party" then
@@ -537,6 +575,8 @@ private def predRank (p : ObjectPred) : Nat :=
     | .not (.isKind .outlaw)
     | .isKind .warpedInExile => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
+    | .any #[.hasDesignation .goaded, .hasDesignation .suspected]
+    | .any #[.hasDesignation .suspected, .hasDesignation .goaded] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
     | .not (.hasType _) => 4
     | .isToken false => 5
@@ -806,6 +846,16 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       (preds, colorChoices) := flushColors preds colorChoices
       (preds, headChoices) := flushHeads preds headChoices
       preds := preds.push (.any #[.combatRole .attacking, .combatRole .blocking])
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
+    else if (tok == "goaded" &&
+        toks[idx + 1]?.map lower == some "or" &&
+        toks[idx + 2]?.map (fun t => lower (stripTrailingComma t)) == some "suspected") ||
+        (tok == "suspected" &&
+        toks[idx + 1]?.map lower == some "or" &&
+        toks[idx + 2]?.map (fun t => lower (stripTrailingComma t)) == some "goaded") then
+      (preds, colorChoices) := flushColors preds colorChoices
+      (preds, headChoices) := flushHeads preds headChoices
+      preds := preds.push (.any #[.hasDesignation .goaded, .hasDesignation .suspected])
       inOrChain := false; sawAnyNounOrMod := true; idx := idx + 3
     else if let some (sub, ty, nextClean) :=
         (if inOrChain || !headChoices.isEmpty then

@@ -87,6 +87,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .entersRemovingAllCounters chosen => .entersRemovingAllCounters (chosen.map ro)
   | .entersExilingCardsForCounters chosen => .entersExilingCardsForCounters (chosen.map ro)
   | .asEntersBounceForCounters bid => .asEntersBounceForCounters (ro bid)
+  | .replaceTokensWithChosenCreatureCopy tid => .replaceTokensWithChosenCreatureCopy (ro tid)
   | k => k
 
 def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
@@ -165,6 +166,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .asEntersBounceForCounters oid bid k n => .asEntersBounceForCounters (ro oid) (ro bid) k n
   | .declineAsEntersBounceForCounters oid => .declineAsEntersBounceForCounters (ro oid)
   | .replaceDrawInstr p sid ctrl repl => .replaceDrawInstr p (ro sid) ctrl repl
+  | .replaceTokensWithChosenCreatureCopy p tid => .replaceTokensWithChosenCreatureCopy p (ro tid)
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
@@ -177,6 +179,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .preventDamagePutCounters tid k => .preventDamagePutCounters (ro tid) k
   | .preventDamageRemoveCounter tid k pd gk => .preventDamageRemoveCounter (ro tid) k pd gk
   | .preventStaticDamageToPermanent tid n => .preventStaticDamageToPermanent (ro tid) n
+  | .preventHalfDamage sid rec ru => .preventHalfDamage (ro sid) rec ru
   | k => k
 
 def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration
@@ -203,6 +206,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .cantBlock o => .cantBlock (ro o)
   | .goaded o g => .goaded (ro o) g
   | .cantAttackPlayer o p pw incl pwPred? => .cantAttackPlayer (ro o) p pw incl pwPred?
+  | .cantBlockMatching b ctrl ap => .cantBlockMatching (ro b) ctrl ap
   | .uncounterable o => .uncounterable (ro o)
   | .commandEmblem o => .commandEmblem (ro o)
   | .extraTrigger o n => .extraTrigger (ro o) n
@@ -284,6 +288,7 @@ def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endStepExile oid => .endStepExile (ro oid)
   | .endStepDestroy oid => .endStepDestroy (ro oid)
   | .endStepSacrifice oid => .endStepSacrifice (ro oid)
+  | .cleanupSacrifice oid => .cleanupSacrifice (ro oid)
   | .endStepSacrificeUnless oid cond => .endStepSacrificeUnless (ro oid) cond
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)
   | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)

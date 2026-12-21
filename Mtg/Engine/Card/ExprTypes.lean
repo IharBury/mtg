@@ -156,6 +156,9 @@ inductive PlayerMetric where
   /-- Number of creatures in this player's party: maximum distinct-creature assignment across
   Cleric, Rogue, Warrior, and Wizard creatures they control (0–4, CR 700.8a–b). -/
   | partySize
+  /-- Number of lands that entered the battlefield under this player's control this turn
+  (Smuggler's Share; counts both played lands and lands put onto the battlefield). -/
+  | landsEnteredThisTurn
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/

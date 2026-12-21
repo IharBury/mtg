@@ -608,6 +608,8 @@ inductive ReplacementEffectKind where
   | asEntersBounceForCounters (bounceId : ObjectId) -- 614.1c (Rescuer Sphinx accept)
   | declineAsEntersBounceForCounters             -- 614.1c (Rescuer Sphinx decline)
   | replaceDrawInstr                             -- 121.6 / 614.1a (Underrealm Lich, Hullbreacher, Magus of the Chains)
+  | preventHalfDamage                            -- 615 (prevent half damage, rounded up or down)
+  | replaceTokensWithChosenCreatureCopy (targetId : ObjectId) -- 614.1a / 111 (replace tokens with copies of a chosen creature)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -707,6 +709,9 @@ inductive DelayedTriggerKind where
   | endStepDestroy (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step. -/
   | endStepSacrifice (objectId : ObjectId)
+  /-- CR 514.3a / 603.7: The controller of permanent `objectId` sacrifices it at the beginning
+  of the next cleanup step (e.g. Necromancy cast at instant speed via its own flash ability). -/
+  | cleanupSacrifice (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step unless `cond` holds. -/
   | endStepSacrificeUnless (objectId : ObjectId) (cond : Condition)
   /-- Exile `objectId` from the battlefield at the beginning of the end of combat step (CR 702.116a). -/

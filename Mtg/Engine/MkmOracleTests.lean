@@ -52,7 +52,7 @@ Live `Game` checks in `Part2` exercise official Gatherer MKM rulings and mechani
 namespace Mtg.Engine.MkmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11852
+#guard uniqueOracleRulingCount == 12063
 #guard uniqueMkmOracleRulingCount == 304
 #guard uniqueMkmOracleRulings.all (fun r => (mkmRuling r.id).id == r.id)
 #guard uniqueMkmOracleRulings.all (fun r => r.sets.any (· == "mkm"))

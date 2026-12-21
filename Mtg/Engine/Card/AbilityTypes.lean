@@ -287,10 +287,13 @@ inductive StaticPlayRule where
       (asBestow : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
-  this way (e.g. Molten Exhale: behold a Dragon as an additional cost). -/
+  this way (e.g. Molten Exhale: behold a Dragon as an additional cost), or scheduling sacrifice
+  of the resulting permanent at the next cleanup step when cast using this flash ability at
+  non-sorcery timing (`sacrificeAtNextCleanupIfNonSorcery := true`, e.g. Necromancy). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (thisSpell : Bool := false) (nthEachTurn? : Option Nat := none)
       (nextOnly : Bool := false) (extraCost? : Option CostSpec := none)
+      (sacrificeAtNextCleanupIfNonSorcery : Bool := false)
   /-- This spell (`spellPred := none`) or matching spells (and abilities when `includeAbilities`)
   can't be countered (CR 101.2 / 701.6, e.g. Spider-Punk). -/
   | spellCantBeCountered (spellPred : Option ObjectPred := none) (includeAbilities : Bool := false)
@@ -1112,6 +1115,9 @@ structure EnterMods where
   blocking? : Option ObjectExpr := none
   /-- Controller chooses a custom name for the created token (MB2 A Girl and Her Dogs). -/
   chooseName : Bool := false
+  /-- True when created via the CR 701.16 `investigate` keyword action (distinguishes
+  investigating from direct Clue creation for `Erdwal Illuminator` and CR 701.16 rulings). -/
+  isInvestigate : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Damage recipient expression for `DamageOp.deal` (CR 120). -/
@@ -1224,6 +1230,9 @@ inductive PermanentOp where
   | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr) (atRandom : Bool := false)
   | transform (objs : ObjectExpr)
   | turnFaceUp (objs : ObjectExpr) (choice? : Option MoveChoiceSpec := none)
+  /-- CR 708.2: Turn matching permanent(s) face down (each becomes a 2/2 colorless nameless
+  typeless creature with no abilities; e.g. Obscuring Aether). -/
+  | turnFaceDown (objs : ObjectExpr)
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
   | setDesignation (objs : ObjectExpr) (tag : PermanentDesignationTag) (value : Bool := true)
   /-- CR 506.4: Remove matching permanents from combat. -/
@@ -1565,12 +1574,16 @@ inductive PlayerOp where
   creatures they control (up to one each of Cleric, Rogue, Warrior, and Wizard, each creature filling
   at most one role), then all those players simultaneously sacrifice all other creatures they control. -/
   | choosePartyThenSacrificeRest (who : PlayerExpr := .eachPlayer)
-  /-- Starting with controller (or next opponent when `startingWithNextOpponent := true`, e.g. Sadistic Shell Game)
-  in turn order, each player chooses up to `maxPerPlayer` permanent(s)
-  matching `filter` (evaluated relative to controller), then exile (or destroy when `destroyInstead`)
-  all chosen permanents simultaneously (The Legend of Yangchen Chapter I, Druid of Purification). -/
+  /-- Starting with controller (or next opponent when `startingWithNextOpponent := true`, e.g. Sadistic Shell Game;
+  or active player when `ownControlOnly := true`, e.g. Foreboding Steamboat)
+  in turn order, each player chooses up to `maxPerPlayer` permanent(s) (or exactly `maxPerPlayer` / all if fewer
+  when `exactCount := true`) matching `filter` (restricted to permanents that player controls when `ownControlOnly`),
+  then exile (or destroy when `destroyInstead`; until source leaves battlefield when `untilSourceLeaves`)
+  all chosen permanents simultaneously (The Legend of Yangchen Chapter I, Druid of Purification, Foreboding Steamboat). -/
   | eachPlayerChoosesThenExile (filter : ObjectPred) (maxPerPlayer : Nat := 1)
       (destroyInstead : Bool := false) (startingWithNextOpponent : Bool := false)
+      (ownControlOnly : Bool := false) (exactCount : Bool := false)
+      (untilSourceLeaves : Bool := false)
   /-- Choose a card matching `filter` from `source`'s linked exile and store it as `source`'s
   `linkedObjects` (replacing any prior choice, e.g. Koh, the Face Stealer). -/
   | chooseLinkedObject (source : ObjectExpr) (filter : ObjectPred)
@@ -1647,10 +1660,12 @@ inductive PlayerOp where
   /-- For each card type among objects evaluated from `cardTypeSource`, controller may put a
   permanent card of that type from their hand onto the battlefield (Only I Know What Awaits). -/
   | putOnePerCardTypeFromHand (cardTypeSource : ObjectExpr)
-  /-- Parley (e.g. Selvala, Explorer Returned): each player reveals the top card of their library;
-  for each nonland card revealed this way, controller adds one `manaColor` mana and gains
-  `lifePerNonland` life; then when `eachDraws := true`, each player draws a card. -/
+  /-- Parley (e.g. Selvala, Explorer Returned, Innocuous Researcher): each player reveals the top
+  card of their library; for each nonland card revealed this way, controller either investigates
+  (when `investigateInstead := true`) or adds one `manaColor` mana and gains `lifePerNonland` life;
+  then when `eachDraws := true`, each player draws a card. -/
   | parley (manaColor : Color) (lifePerNonland : Nat := 1) (eachDraws : Bool := true)
+      (investigateInstead : Bool := false)
   /-- Tempting offer library search (`Tempt with Discovery`): controller searches their library
   for a card matching `filter` and puts it into `dest` with `mods`; each opponent in turn order
   may do the same; for each opponent who searched, controller searches again; then each player
@@ -1701,6 +1716,25 @@ inductive PlayerOp where
   | collectEvidence (who : PlayerExpr := .you) (amount? : Option ValueExpr := none) (optional : Bool := false)
   /-- Secretly choose one creature subtype from `options` and record both the subtype and the choosing player on the source (A Killer Among Us). -/
   | secretChooseSubtype (options : Array CardSubtype)
+  /-- Secretly choose an opponent and record both the opponent and the choosing player on the source (Stalking Leonin). -/
+  | secretChooseOpponent
+  /-- Starting with controller in turn order, each player may choose a creature they control that
+  can have `counterKind` counters put on it (knowing prior choices), then all chosen creatures
+  simultaneously receive `count` `counterKind` counters. When `goadPut := true` (Agitator Ant),
+  goads each creature that actually received counters this way; when `cantAttackYouUntilNextTurn := true`
+  (Orzhov Advokist), creatures each opting player controls can't attack you or planeswalkers you
+  control until your next turn. -/
+  | eachPlayerMayPutCounters (counterKind : CounterKind) (count : ValueExpr)
+      (goadPut : Bool := false) (cantAttackYouUntilNextTurn : Bool := false)
+  /-- Secret council (CR 701.38, e.g. Mob Verdict): each player secretly votes for another player
+  (no abstaining), then votes are revealed. For each vote an opponent received, source deals
+  `damagePerOppVote` damage to that player and each creature they control; for each vote you
+  received, draw `drawPerYouVote` card(s). -/
+  | secretCouncilVoteOtherPlayer (damagePerOppVote : Nat := 2) (drawPerYouVote : Nat := 1)
+  /-- Each opponent secretly chooses `optA` or `optB`, then choices are revealed (Prisoner's Dilemma):
+  if all opponents chose `optA`, source deals `allADmg` to each; if all chose `optB`, source deals
+  `allBDmg` to each; otherwise source deals `mixedADmg` to each opponent who chose `optA`. -/
+  | secretBinaryChoiceDamage (optA optB : String) (allADmg allBDmg mixedADmg : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1787,6 +1821,11 @@ inductive StackOp where
   if an opponent) may copy `targetSpell` and may choose new targets; then controller copies it once
   plus once for each opponent who copied it this way and may choose new targets (CR 707.10). -/
   | temptingOfferCopySpell (targetSpell : ObjectExpr)
+  /-- Controller may choose any number of other permanents matching `targetPred` that `spell`
+  could legally target and pay `costPerTarget` for each of them; if they do, creates one copy of
+  `spell` for each chosen permanent with all targets of that copy redirected to that permanent
+  (CR 707.10, e.g. Feather, Radiant Arbiter). -/
+  | copyForEachChosenTarget (spell : ObjectExpr) (targetPred : ObjectPred) (costPerTarget : CostSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (5 constructors). -/

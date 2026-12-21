@@ -150,7 +150,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting _ | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
+  | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
@@ -269,7 +269,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | .drawnThisTurn | .discardedThisTurn | .milledThisTurn | .enlistedThisCombat
-  | .firstCounterPutThisTurn | .playedFromHand
+  | .firstCounterPutThisTurn | .playedFromHand | .turnedFaceUpThisTurn | .surveilledIntoGraveyardThisTurn
   | .enteredByThisAbility | .activatedThisTurn =>
     unfold foldObjectHistoryPred; exact h.refl acc
   | .dealtDamageThisTurn _ rec? _ =>

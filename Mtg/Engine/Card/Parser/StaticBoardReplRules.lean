@@ -480,6 +480,18 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
           | some diedNp, some scF =>
             return some #[.ruleModifying none (.trigger (.extraTrigger scF 1 (some (.permanentDied diedNp.filter.pred 1)) incEmb))]
           | _, _ => pure ()
+  if sl.startsWithLow "if turning " && selfLow.contains " face up causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if turning " then
+      if let some (turnedStr, afterTurn) := splitFirstCI? rest " face up causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterTurn " to trigger, that ability triggers an additional time" then
+          let scFilter? : Option ObjectFilter :=
+            if isSelfObjectPhrase scStr then some StaticAbility.scopeSelf
+            else (parseNounPhrase scStr).map (·.filter)
+          match parseNounPhrase turnedStr, scFilter? with
+          | some turnedNp, some scF =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scF 1 (some (.turnedFaceUp turnedNp.filter.pred))))]
+          | _, _ => pure ()
   if sl.startsWithLow "if " && selfLow.contains " dealing combat damage to a player causes a triggered ability of " &&
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if " then
@@ -664,8 +676,21 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           ])]
         | _, _ => pure ()
   -- CR 615.10 / 702.64a: "If a source would deal damage to this creature/permanent, prevent N of that damage."
+  -- and CR 615.6 / Gisela: "If a source would deal damage to <rec>, prevent half that damage, rounded up/down."
   if let some rest := sl.dropPrefixLow? "if a source would deal damage to " then
     if let some (subjStr, tail) := splitFirstCI? rest ", prevent " then
+      let tLow := lower (cleanClause tail)
+      if tLow == "half that damage, rounded up" || tLow == "half that damage, rounded down" then
+        let roundUp := tLow.endsWith "rounded up"
+        let rec? : Option RecipientFilter :=
+          if let some (pPart, oPart) := (splitFirstCI? subjStr " or ").orElse (fun _ => splitFirstCI? subjStr " and ") then
+            match parsePlayerFilter? pPart, parseNounPhrase oPart with
+            | some pf, some np => some (.playerOrObject pf np.filter)
+            | _, _ => none
+          else if let some pf := parsePlayerFilter? subjStr then some (.player pf)
+          else (parseNounPhrase subjStr).map fun np => .object np.filter
+        if let some rec := rec? then
+          return some #[.replacement none (.preventHalfDamage rec roundUp)]
       if let some amtStr := dropSuffixCI? tail " of that damage" then
         if isSelfObjectPhrase subjStr && !(lower amtStr).startsWith "all but " then
           if let some amt := parseValueExpr amtStr then
@@ -1367,6 +1392,18 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         else (parseNounPhrase rest).map fun np => .matching np.filter
       if let some subj := subj? then
         return some #[.replacement none (.preventDamage subj none none true)]
+  if let some rest := sl.dropPrefixLow? "you may look at an additional " then
+    if let some nStr := (dropSuffixCI? rest " cards each time you surveil").orElse
+        (fun _ => dropSuffixCI? rest " card each time you surveil") then
+      if let some n := parseNatWord? nStr then
+        return some #[.replacement none (.extraSurveil .you n)]
+  if sl.startsWithLow "the first time you would create one or more tokens during each of your turns, you may instead choose " &&
+      selfLow.contains " and create that many tokens that are copies of that creature" then
+    if let some rest := sl.dropPrefixLow? "the first time you would create one or more tokens during each of your turns, you may instead choose " then
+      if let some (chStr, _) := splitFirstCI? rest " and create that many tokens that are copies of that creature" then
+        if (parseNounPhrase chStr).isSome then
+          let exclSelf := (lower chStr).contains "other than"
+          return some #[.replacement none (.replaceTokensWithChosenCreatureCopy .you exclSelf true true)]
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
     if let some (subjStr, byStr) := splitFirstCI? rest " by " then
       let subj? : Option StaticSubject :=

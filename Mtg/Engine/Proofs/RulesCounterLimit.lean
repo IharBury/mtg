@@ -88,7 +88,7 @@ private def counterKindOfIdxCL : Nat → CounterKind
   | 94 => .coin | 95 => .flood | 96 => .supply | 97 => .ingredient | 98 => .memory
   | 99 => .bounty | 100 => .fate | 101 => .everything | 102 => .oil | 103 => .collection
   | 104 => .loot | 105 => .hit | 106 => .rad | 107 => .brain | 108 => .muster
-  | 109 => .impostor | 110 => .bloodstain | _ => .unlock
+  | 109 => .impostor | 110 => .bloodstain | 111 => .unlock | _ => .duty
 
 private theorem counterKindOfIdxCL_ctorIdx (k : CounterKind) :
     counterKindOfIdxCL k.ctorIdx = k := by

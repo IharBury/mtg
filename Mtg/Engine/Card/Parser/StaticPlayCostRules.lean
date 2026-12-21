@@ -196,6 +196,13 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
           return some (some #[.costModifier none
             (.abilities .you none { zones := .battlefield, pred := .anyObject } (some np.filter.pred) (some 1) true)
             (.reduceGeneric (.const (Int.ofNat k)))])
+  if let some restAct := sl.dropPrefixLow? "the first activated ability of " then
+    if let some (srcPart, costPart) := splitFirstCI? restAct " you activate each turn costs " then
+      if (lower costPart).endsWith " less to activate" then
+        if let (some np, some k) := (parseNounPhrase srcPart, firstGenericBraceNat? costPart) then
+          return some (some #[.costModifier none
+            (.abilities .you none np.filter none (some 1) false)
+            (.reduceGeneric (.const (Int.ofNat k)))])
   if let some restX := sl.dropPrefixLow? "the first spell you cast with {x} in its mana cost each turn costs " then
     if let some (_, afterWhere) := splitFirstCI? restX " less to cast, where x is " then
       if let some v := parseValueExpr afterWhere then
@@ -434,6 +441,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
                 | other => other
               | none => .anyObject
           return some #[.ruleModifying none (.play (.grantEscape .you pred extraCost))]
+  if sl.startsWithLow "you may cast this spell as though it had flash. if you cast it any time a sorcery couldn't have been cast, " &&
+      selfLow.contains "sacrifices it at the beginning of the next cleanup step" then
+    return some #[.ruleModifying none (.play (.castAsThoughFlash .you .anyObject true none false none true))]
   if let some (_, condStr) := splitFirstCI? cleaned "you may cast this spell as though it had flash if " then
     if let some costClause := (dropSuffixCI? condStr " as an additional cost to cast it").orElse
         (fun _ => dropSuffixCI? condStr " more to cast it") then
@@ -531,6 +541,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     if let some cond := parseStaticCondition? onlyRest cardName then
       return some #[.ruleModifying none (.play (.castRestriction cond))]
   if let some flashRest := sl.dropPrefixLow? "you may cast " then
+    if lower (cleanClause flashRest) == "spells as though they had flash" then
+      return some #[.ruleModifying none (.play (.castAsThoughFlash .you .anyObject false none false))]
     if let some spStr := dropSuffixCI? flashRest " spells as though they had flash" then
       let parseFlashOne (w : String) : Option ObjectPred :=
         let wc := cleanClause ((dropSuffixCI? w " spells").getD ((dropSuffixCI? w " spell").getD w))

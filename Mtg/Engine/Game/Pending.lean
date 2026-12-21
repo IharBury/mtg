@@ -654,6 +654,8 @@ inductive ObjectChoiceAction where
   | eachPlayerChooseExile (controller : PlayerId) (filter : ObjectPred) (maxPerPlayer : Nat)
       (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
       (destroyInstead : Bool := false)
+      (ownControlOnly : Bool := false) (exactCount : Bool := false)
+      (untilSourceLeaves : Bool := false) (sourceId? : Option ObjectId := none)
   /-- Rejoin the Fight: starting with the next opponent in turn order, each opponent chooses a distinct
   matching card in `zones`, then all chosen cards return to the battlefield under `controller`'s control. -/
   | eachOpponentChooseDistinctToBattlefield (controller : PlayerId) (zones : ZoneSetSpec)
@@ -710,6 +712,17 @@ inductive ObjectChoiceAction where
       (declarer : PlayerId) (allIds : Array ObjectId)
       (defender : Option PlayerId) (each : Array (Option PlayerId))
       (planeswalkers : Array (Option ObjectId)) (exertAttackers : Array ObjectId)
+  /-- APNAP sequential choice where each player may choose a creature they control to receive
+  `amount` `kind` counters, then all chosen creatures receive their counters simultaneously,
+  optionally goading creatures that received counters or preventing choosing players from
+  attacking `controller` and planeswalkers they control until `controller`'s next turn. -/
+  | eachPlayerMayPutCounters (controller : PlayerId) (kind : CounterKind) (amount : Nat)
+      (goadChosen : Bool) (cantAttackControllerUntilNextTurn : Bool)
+      (remaining : Array PlayerId) (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Choose any number of legal other creatures `spellId` could target, pay `costPerTarget`
+  for each chosen creature, and copy `spellId` targeting each chosen creature. -/
+  | copyForEachChosenTarget (controller : PlayerId) (spellId : ObjectId)
+      (costPerTarget : CostSpec) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -980,6 +993,7 @@ inductive OptionChoiceKind where
   | clashPlacement (remaining : Array (PlayerId × ObjectId))
       (chosenBottom : Array (PlayerId × ObjectId))
       (actor : PlayerId) (actorWon : Bool) (cause : EventCause)
+      (winner? : Option PlayerId := none)
   /-- `Muldrotha, the Gravetide`: choose which permanent card type (and Muldrotha instance)
   a multi-type permanent spell cast from graveyard counts as this turn. -/
   | muldrothaType (options : Array (ObjectId × CardType))
@@ -1021,6 +1035,24 @@ inductive OptionChoiceKind where
   /-- CR 702.140c / 731.1 Mutate: choose whether resolving mutating spell `spellId` merges
   over (0) or under (1) target non-Human creature `targetId`. -/
   | mutateOverOrUnder (spellId targetId : ObjectId)
+  /-- Secretly choose an opponent from `opponents` and record `(chosenPlayer, secretChooser)` on `sourceId`. -/
+  | secretChooseOpponent (sourceId : ObjectId) (chooser : PlayerId)
+      (opponents : Array PlayerId) (cause : EventCause)
+  /-- Secret council: each player in `remaining` secretly votes for another living player, then
+  all votes are revealed simultaneously; each opponent takes `damagePerOppVote` per vote received
+  (and each creature they control), and `controller` draws `drawPerYourVote` per vote received. -/
+  | secretCouncilVoteOtherPlayer (controller : PlayerId) (sourceId? : Option ObjectId)
+      (damagePerOppVote drawPerYourVote : Nat)
+      (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
+  /-- Secret binary choice by each opponent (e.g. silence vs. snitch): reveal all choices simultaneously
+  and deal `dmgAllA` (all A), `dmgAllB` (all B), or `dmgMixedA` (to A choosers in mixed case). -/
+  | secretBinaryChoiceDamage (controller : PlayerId) (sourceId? : Option ObjectId)
+      (optA optB : String) (dmgAllA dmgAllB dmgMixedA : Nat)
+      (remaining : Array PlayerId) (choices : Array (PlayerId × Bool)) (cause : EventCause)
+  /-- Optional extra-surveil replacement (e.g. Enhanced Surveillance): accept (+bonus) or decline (+0)
+  for each remaining bonus before surveilling `baseN + chosenExtra`. -/
+  | extraSurveil (player : PlayerId) (baseN : Nat)
+      (remainingBonuses : Array Nat) (chosenExtra : Nat)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

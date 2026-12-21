@@ -17,7 +17,7 @@ all 3 EB2 cards live in `Mtg.Engine.Tests.MysteryBooster2Eternal`.
 namespace Mtg.Engine.Eb2RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11852
+#guard uniqueOracleRulingCount == 12063
 #guard uniqueEb2OracleRulingCount == 0
 #guard uniqueEb2OracleRulings.isEmpty
 #guard uniqueEb2OracleRulings.all (fun r => (eb2Ruling r.id).id == r.id)

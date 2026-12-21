@@ -25,6 +25,13 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     if !entered.isOnBattlefield then g
     else
       let g :=
+        if mods.linkToSource then
+          match ctx.sourceId with
+          | some sid =>
+            if (g.findObject? sid).isSome then g.changeObject sid (.pushLinkedObject enteredId) else g
+          | none => g
+        else g
+      let g :=
         if mods.goaded then
           g.record (GameEvent.designation g.turnNumber (g.snapshot entered)
             (.goaded ctx.controller false) true (cause := cause))

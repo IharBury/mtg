@@ -124,7 +124,12 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
         else o.mergedUnder
       g.setObjectAt i { o with
         mergedUnder := mergedUnder'
-        status := { o.status with faceDown := true } } hi rfl rfl
+        status := { o.status with
+          faceDown := true
+          manifested := false
+          faceDownForest := false
+          faceDownWard := false
+          transformed := false } } hi rfl rfl
     | none => g
   | .notedManaType object mana =>
     match h : findEventObjectIdx? g object.id with

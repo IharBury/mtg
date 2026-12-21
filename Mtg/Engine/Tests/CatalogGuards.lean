@@ -56,6 +56,7 @@ import Mtg.Engine.Catalog.OutlawsOfThunderJunctionTheBigScore
 import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.RavnicaClueEdition
+import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1737,5 +1738,74 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := portalManipulator; c.hasSimpleKeyword .flash && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := rakdosTheShowstopper; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := emissaryGreen; c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### Murders at Karlov Manor Commander (`MurdersAtKarlovManorCommander.lean`) -/
+
+#guard [
+  (agitatorAnt, "Agitator Ant"),
+  (armedWithProof, "Armed with Proof"),
+  (boltbender, "Boltbender"),
+  (caseOfTheShiftingVisage, "Case of the Shifting Visage"),
+  (charnelSerenade, "Charnel Serenade"),
+  (conniveConcoct, "Connive"),
+  (copyCatchers, "Copy Catchers"),
+  (counterpoint, "Counterpoint"),
+  (detectiveOfTheMonth, "Detective of the Month"),
+  (duskanaTheRageMother, "Duskana, the Rage Mother"),
+  (enhancedSurveillance, "Enhanced Surveillance"),
+  (esixFractalBloom, "Esix, Fractal Bloom"),
+  (eyeOfDuskmantle, "Eye of Duskmantle"),
+  (featherRadiantArbiter, "Feather, Radiant Arbiter"),
+  (finalWordPhantom, "Final-Word Phantom"),
+  (followTheBodies, "Follow the Bodies"),
+  (forebodingSteamboat, "Foreboding Steamboat"),
+  (frontierWarmonger, "Frontier Warmonger"),
+  (giselaBladeOfGoldnight, "Gisela, Blade of Goldnight"),
+  (havocEater, "Havoc Eater"),
+  (hotPursuit, "Hot Pursuit"),
+  (immortalObligation, "Immortal Obligation"),
+  (innocuousResearcher, "Innocuous Researcher"),
+  (kaustEyesOfTheGlade, "Kaust, Eyes of the Glade"),
+  (marvoDeepOperative, "Marvo, Deep Operative"),
+  (mirkoObsessiveTheorist, "Mirko, Obsessive Theorist"),
+  (mobVerdict, "Mob Verdict"),
+  (morskaUnderseaSleuth, "Morska, Undersea Sleuth"),
+  (necromancy, "Necromancy"),
+  (nehebTheEternal, "Neheb, the Eternal"),
+  (nellyBorcaImpulsiveAccuser, "Nelly Borca, Impulsive Accuser"),
+  (obscuringAether, "Obscuring Aether"),
+  (orzhovAdvokist, "Orzhov Advokist"),
+  (panopticProjektor, "Panoptic Projektor"),
+  (printlifterOoze, "Printlifter Ooze"),
+  (prisonersDilemma, "Prisoner's Dilemma"),
+  (riverOfTears, "River of Tears"),
+  (selflessSquire, "Selfless Squire"),
+  (sereneSleuth, "Serene Sleuth"),
+  (showstoppingSurprise, "Showstopping Surprise"),
+  (smugglersShare, "Smuggler's Share"),
+  (stalkingLeonin, "Stalking Leonin"),
+  (tangletroveKelp, "Tangletrove Kelp"),
+  (tesakJudithsHellhound, "Tesak, Judith's Hellhound"),
+  (tezzeretBetrayerOfFlesh, "Tezzeret, Betrayer of Flesh"),
+  (unshakableTail, "Unshakable Tail"),
+  (watcherOfHours, "Watcher of Hours"),
+  (whisperingSnitch, "Whispering Snitch")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := conniveConcoct; c.isSplitCard && c.combinedName == "Connive // Concoct" && c.modellingError?.isNone) &&
+  (let c := caseOfTheShiftingVisage; c.hasSubtype .case && c.modellingError?.isNone) &&
+  (let c := duskanaTheRageMother; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := kaustEyesOfTheGlade; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := mirkoObsessiveTheorist; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := morskaUnderseaSleuth; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := nellyBorcaImpulsiveAccuser; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := marvoDeepOperative; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := eyeOfDuskmantle; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := forebodingSteamboat; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := esixFractalBloom; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := panopticProjektor; !c.staticAbilities.isEmpty && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := featherRadiantArbiter; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := watcherOfHours; c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -89,6 +89,13 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                       pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
                         (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
                         srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
+                  | .turnedFaceUp pred, .rules (.permanent (.turnedFaceUp eo _)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.turnedFaceUp ..) => true
+                      | _ => false
+                    patOk && !eo.phasedOut &&
+                      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
                   | _, _ => false
               let scopeOk :=
                 if srcIsEmblem then includeEmblemsOwnedByYou && source.owner == controller
@@ -208,6 +215,7 @@ structure BatchEventMask where
   hasManaSpent : Bool := false
   hasMutate : Bool := false
   hasDieRoll : Bool := false
+  hasDamagePrevented : Bool := false
 
 @[noinline] def BatchEventMask.addZoneChange (m : BatchEventMask) :
     ZoneEvent → BatchEventMask
@@ -274,6 +282,7 @@ structure BatchEventMask where
   | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
+  | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
   | .damage _ => m
   | .life (.gained _ _) => { m with hasLifeGain := true }
   | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
@@ -288,7 +297,8 @@ structure BatchEventMask where
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
-  | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..) =>
+  | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
+  | .player (.investigated ..) | .player (.wonClash ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -349,7 +359,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .becomesPlotted .. => m.hasPlotted
   | .becomesDesignation .. => m.hasDesignation
   | .controlLost .. => m.hasControlLost
-  | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. => m.hasCounters
+  | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. | .counterRemoved .. => m.hasCounters
   | .attacks .. | .attacksWithGreaterPower .. => m.hasAttack
   | .attackersUnblocked .. => m.hasRemainedUnblocked
   | .blocks .. | .blocksCreature .. => m.hasBlock
@@ -357,6 +367,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
     if minBlockers ≥ 2 then m.hasBecameBlocked || m.hasAddedBlockers else m.hasBecameBlocked
   | .becomesBlockedBy .. => m.hasBecameBlocked || m.hasAddedBlockers
   | .damageDealt .. => m.hasDamage
+  | .damagePrevented .. => m.hasDamagePrevented
   | .gainLife .. => m.hasLifeGain
   | .loseLife .. => m.hasLifeLoss
   | .castSpell .. => m.hasCast
@@ -364,7 +375,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .activateAbility .. => m.hasActivate
   | .becomesTarget .. => m.hasTarget
   | .spellCountered .. => m.hasCountered
-  | .playerAction _ .losesGame _ => m.hasPlayerLost
+  | .playerAction _ .losesGame _ _ => m.hasPlayerLost
   | .playerAction .. => m.hasPlayerAction
   | .bend .. => m.hasPlayerAction
   | .rollDie .. => m.hasDieRoll
@@ -1981,70 +1992,107 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
     match pat, e.change with
-    | .playerAction who act duringYourTurn, ch =>
+    | .playerAction who act duringYourTurn firstTimeEachTurn, ch =>
+      let matchesAct (eCh : GameChange) (p : PlayerId) : Bool :=
+        match act, eCh with
+        | .scry, .rules (.player (.scried q _ _ _ asked)) => q == p && asked > 0
+        | .surveil, .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
+        | .investigate, .rules (.player (.investigated q)) => q == p
+        | .winClash, .rules (.player (.wonClash q)) => q == p
+        | .proliferate, .rules (.player (.proliferated q _ _)) => q == p
+        | .timeTravel, .rules (.player (.timeTraveled q _ _)) => q == p
+        | .ringTempts, .rules (.player (.ringTempted q _ _)) => q == p
+        | .chooseRingBearer, .rules (.player (.ringTempted q (some _) _)) => q == p
+        | .manaAdded, .rules (.player (.manaAdded q units)) => q == p && !units.isEmpty
+        | .faceDilemma, .rules (.player (.facedDilemma q)) => q == p
+        | .randomAction, .rules (.player (.randomAction q)) => q == p
+        | .searchOwnLibrary, .rules (.player (.searched q libOwner _)) => q == p && q == libOwner
+        | .commitCrime, .rules (.player (.committedCrime q)) => q == p
+        | .losesGame, .rules (.player (.lost q _)) => q == p
+        | .becomesMonarch, .rules (.player (.becameMonarch q _)) => q == p
+        | .winCoinFlip, .rules (.player (.coinFlipped q _ (some true))) => q == p
+        | .manifestDread, .rules (.player (.manifestedDread q _ _)) => q == p
+        | .expend n, .rules (.player (.expended q prev new)) => q == p && prev < n && n <= new
+        | .forage, .rules (.player (.foraged q)) => q == p
+        | .collectEvidence, .rules (.player (.collectedEvidence q)) => q == p
+        | .giveGift, .rules (.player (.gaveGift q _)) => q == p
+        | _, _ => false
+      let firstTimeOk (p : PlayerId) : Bool :=
+        if !firstTimeEachTurn then true
+        else
+          let (lo, hi) := pre.turnEventRange pre.turnNumber
+          let hadPre := GameEvent.anyTurnRange pre.events pre.turnNumber (fun ev => matchesAct ev.change p) lo hi
+          let hadEarlierInBatch := (batch.extract 0 eIdx).any fun ev => matchesAct ev.change p
+          !hadPre && !hadEarlierInBatch
       if !duringYourTurn || post.isOnActiveTeam srcCtrl then
         match act, ch with
         | .scry, .rules (.player (.scried p _ _ lookedAt _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push {
               eventIdx := eIdx, causeController := some p,
               lastKnownPower := some (Int.ofNat lookedAt), groupPlayer? := some p }
         | .surveil, .rules (.player (.surveilled p _ _ _ _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
+            hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+        | .investigate, .rules (.player (.investigated p)) =>
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
+            hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+        | .winClash, .rules (.player (.wonClash p)) =>
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .proliferate, .rules (.player (.proliferated p _ _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .timeTravel, .rules (.player (.timeTraveled p _ _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .ringTempts, .rules (.player (.ringTempted p _ _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .chooseRingBearer, .rules (.player (.ringTempted p (some _) _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .manaAdded, .rules (.player (.manaAdded p units)) =>
-          if !units.isEmpty && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if !units.isEmpty && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .faceDilemma, .rules (.player (.facedDilemma p)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .randomAction, .rules (.player (.randomAction p)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .searchOwnLibrary, .rules (.player (.searched p libOwner _)) =>
-          if p == libOwner && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if p == libOwner && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .commitCrime, .rules (.player (.committedCrime p)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .losesGame, .rules (.player (.lost p _)) =>
           -- CR 603.10f: look-back on `pre` where the losing player is still in the game.
-          if pre.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if pre.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .becomesMonarch, .rules (.player (.becameMonarch p _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .winCoinFlip, .rules (.player (.coinFlipped p _ (some true))) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .manifestDread, .rules (.player (.manifestedDread p _ gyId?)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             let gyObj? := gyId?.bind post.findObject?
             let gyIds := match gyId? with | some gid => #[gid] | none => #[]
             hits := hits.push { eventIdx := eIdx, cause := gyObj?, causeIds := gyIds, causeController := some p, groupPlayer? := some p }
         | .expend n, .rules (.player (.expended p prev new)) =>
-          if prev < n && n <= new && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if prev < n && n <= new && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .forage, .rules (.player (.foraged p)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .collectEvidence, .rules (.player (.collectedEvidence p)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | .giveGift, .rules (.player (.gaveGift p _)) =>
-          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
         | _, _ => pure ()
     | .bend who kinds, .rules (.player (.bent p k)) =>
@@ -2178,6 +2226,69 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .playerAction .. | .bend .. | .rollDie .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)
+  | .counterRemoved remover? kind? subj =>
+    let rawHits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.permanent (.counters (.object eo) kind (.removed n) actor?)) := e.change then
+          if n > 0 && kind?.all (· == kind) then
+            let effActor? := actor?.orElse (fun _ => e.cause?.bind EventCause.actor?) |>.orElse (fun _ => eo.controller.orElse (fun _ => some eo.owner))
+            let removerOk := remover?.all fun pf =>
+              effActor?.any (post.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?))
+            if removerOk then
+              let obj := findTriggerEventObj post eo
+              let subjOk :=
+                if subj == .sameAs .this then eo.id == some src.id
+                else post.evalTriggerPred src srcCtrl obj subj (matchCtx? := matchCtx?)
+              if subjOk then
+                let hitCount := if ab.grouping == .perOccurrence then n else 1
+                let perHitAmt := if ab.grouping == .perOccurrence then 1 else n
+                for _ in [0:hitCount] do
+                  out := out.push {
+                    eventIdx := ei
+                    cause := some obj
+                    causeController := effActor?
+                    lastKnownPower := some (Int.ofNat perHitAmt)
+                    groupSourceId? := eo.id
+                  }
+      return out
+    applyBatchGrouping ab.grouping rawHits
+  | .damagePrevented recFilter =>
+    let rawHits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.damage (.prevented _ rec amt)) := e.change then
+          if amt > 0 then
+            let recOk : Bool :=
+              match recFilter, rec with
+              | .any, _ => true
+              | .player pf, .player pid =>
+                post.matchTriggerPlayerFilter src srcCtrl pf pid (matchCtx? := matchCtx?)
+              | .object f, .permanent eo | .object f, .battle eo =>
+                post.evalTriggerPred src srcCtrl (findTriggerEventObj post eo) f.pred (matchCtx? := matchCtx?)
+              | .playerOrObject pf _, .player pid =>
+                post.matchTriggerPlayerFilter src srcCtrl pf pid (matchCtx? := matchCtx?)
+              | .playerOrObject _ f, .permanent eo | .playerOrObject _ f, .battle eo =>
+                post.evalTriggerPred src srcCtrl (findTriggerEventObj post eo) f.pred (matchCtx? := matchCtx?)
+              | _, _ => false
+            if recOk then
+              let causeObj? := match rec with
+                | .permanent eo | .battle eo => some (findTriggerEventObj post eo)
+                | .player _ => none
+              let causeCtrl? := match rec with
+                | .player pid => some pid
+                | .permanent eo | .battle eo => eo.controller
+              out := out.push {
+                eventIdx := ei
+                cause := causeObj?
+                causeController := causeCtrl?
+                lastKnownPower := some (Int.ofNat amt)
+                groupPlayer? := match rec with | .player pid => some pid | _ => none
+              }
+      return out
+    applyBatchGrouping ab.grouping rawHits
   | .turnedFaceUp subjPred actor? =>
     let hits : Array TriggerMatchPayload := Id.run do
       let mut out : Array TriggerMatchPayload := #[]

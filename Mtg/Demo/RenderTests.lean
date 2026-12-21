@@ -3,6 +3,7 @@ import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Demo.Render
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
+import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.RealityFractureFixtures
@@ -2419,6 +2420,30 @@ def freeCloudAfterDeath : Game :=
       redactLogLine g3Left p1 "Grizzly Bears is exiled face down" == "A card is exiled face down" &&
       redactLogLine g3Left p2 "Grizzly Bears is exiled face down" == "A card is exiled face down"
   twoPlayerOk && afterLeaveOk
+
+-- Mob Verdict (MKC): prompt lists numbered living nominees excluding the current voter in APNAP order,
+-- without leaking prior secret votes.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let g0 := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) p0) p1) p2
+  let g0 := (addToHand g0 mobVerdict p0)
+    |>.addMana p0 (.colored .red) 2
+    |>.addMana p0 .colorless 2
+  let mv := handCardNamed g0 p0 "Mob Verdict"
+  let gCast := mustApply (mustApply g0 p0 (.cast mv.id)) p0 .pay
+  let gV0 := mustApply (mustApply (mustApply gCast p0 .pass) p1 .pass) p2 .pass
+  let h0 := header gV0
+  -- Alice votes for Bob (mode 0); Bob's prompt must show 0=Alice, 1=Charlie and not reveal Alice's vote.
+  let gV1 := mustApply gV0 p0 (.chooseMode 0)
+  let h1 := header gV1
+  mentions h0 "0=Bob, 1=Charlie" &&
+    !mentions h0 "0=Alice" &&
+    mentions h1 "0=Alice, 1=Charlie" &&
+    !mentions h1 "0=Bob" &&
+    !mentions h1 "1=Bob" &&
+    !mentions h1 "voted for"
 
 end Mtg.Demo.RenderTestsB
 end

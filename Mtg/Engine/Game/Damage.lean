@@ -513,6 +513,24 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                       affectedPlayer := pid
                       kind := .preventCombatDamageToPlayerDrawHalf bObj.id bCtrl pid
                     })
+              | .preventHalfDamage recipient roundUp =>
+                if !unpreventable then
+                  let recMatches : Bool :=
+                    match recipient with
+                    | .any => true
+                    | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf)
+                    | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                    | .playerOrObject pf of =>
+                      curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
+                        curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                  if recMatches then
+                    items := items.push (.prevention {
+                      id := { kind := .preventHalfDamage, object := some bObj.id }
+                      source := some bObj.id
+                      controller := some bCtrl
+                      affectedPlayer := curAffected
+                      kind := .preventHalfDamage bObj.id recipient roundUp
+                    })
               | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
                 if checkDmgMods && (!noncombatOnly || !combat) then
                   if let (some src, some srcView) := (effSrc?, srcView?) then
@@ -694,6 +712,17 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             curPlayer? == some pid
           | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
             combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
+          | .preventHalfDamage _ recipient _ =>
+            if unpreventable then false
+            else
+              let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
+              match recipient with
+              | .any => true
+              | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g pEnv pf)
+              | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g pEnv (.live perm) of.pred)
+              | .playerOrObject pf of =>
+                curPlayer?.any (EvalExpr.matchesPlayerFilter g pEnv pf) ||
+                  curPerm?.any (fun perm => EvalExpr.evalObjectPred g pEnv (.live perm) of.pred)
         if matchesTarget then
           let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
           let specId :=
@@ -802,6 +831,15 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
     | .preventAllButDamageToPlayer _ keep =>
       let preventAmt := if st.amount > Int.ofNat keep then (st.amount - Int.ofNat keep).toNat else 0
       let leftAmt := st.amount - Int.ofNat preventAmt
+      { st with
+        amount := leftAmt
+        prevented := st.prevented || leftAmt ≤ 0
+        preventedAmount := st.preventedAmount + preventAmt
+        cause := curCause }
+    | .preventHalfDamage _ _ roundUp =>
+      let incoming := if st.amount > 0 then st.amount.toNat else 0
+      let preventAmt := if roundUp then (incoming + 1) / 2 else incoming / 2
+      let leftAmt : Int := st.amount - Int.ofNat preventAmt
       { st with
         amount := leftAmt
         prevented := st.prevented || leftAmt ≤ 0

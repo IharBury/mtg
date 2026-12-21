@@ -239,6 +239,12 @@ inductive PlayerEvent where
   | collectedEvidence (player : PlayerId)
   /-- `player` gave a promised gift to `recipient` (CR 702.174c). -/
   | gaveGift (player : PlayerId) (recipient : PlayerId)
+  /-- `player` investigated (CR 701.16a), even if a replacement effect modified or replaced the Clue token. -/
+  | investigated (player : PlayerId)
+  /-- `player` won a clash (CR 701.30d). -/
+  | wonClash (player : PlayerId)
+  /-- `player` used or declined a once-each-turn token-creation replacement window of `source` (CR 614.5). -/
+  | tokenReplacementUsed (player : PlayerId) (source : ObjectId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/

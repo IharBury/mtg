@@ -197,6 +197,9 @@ inductive CostItem where
   /-- Reveal the secret creature type chosen on this permanent (A Killer Among Us; payable only
   by the player who secretly chose the creature type per Gatherer ruling 11586). -/
   | revealSecretChoice
+  /-- Reveal the secret opponent chosen on this permanent (Stalking Leonin; payable only by the
+  player who secretly chose that opponent). -/
+  | revealSecretPlayer
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -251,7 +254,7 @@ def costKind? : CostItem → Option CostKind
   | .unattach _ _ _ => some .unattach
   | .mill _ => some .mill
   | .chooseObject _ _ => none
-  | .revealSecretChoice => some .reveal
+  | .revealSecretChoice | .revealSecretPlayer => some .reveal
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/

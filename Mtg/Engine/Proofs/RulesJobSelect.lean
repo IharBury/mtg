@@ -269,7 +269,8 @@ private def maskAddPlayerSpecJs (m : BatchEventMask) : PlayerEvent → BatchEven
   | .randomAction .. | .searched .. | .bent ..
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
-  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift .. =>
+  | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
+  | .investigated .. | .wonClash .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -285,6 +286,7 @@ private def maskAddRuleSpecJs (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
+  | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
   | .damage _ => m
   | .life (.gained _ _) => { m with hasLifeGain := true }
   | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
@@ -1573,12 +1575,10 @@ private theorem execCreateTokensLoop_jobSelect_singleton (g : Game) (env : EvalE
     execCreateTokensLoop g env ctx #[p] 1 TokenSpec.jobSelectHero {} #[] copyEnv cause =
       let g1 := g.makeTokenSpecBatched p TokenSpec.jobSelectHero 1 ctx.chosenX #[] (some cause)
         copyEnv none none (isEmbalmed := false)
-      let g2 := if TokenSpec.jobSelectHero == .clue && (1 : Nat) == 1
-        then g1.logMsg s!"{g1.playerName p} investigates" else g1
-      if g2.sbaPaused || g2.pending != .none then
-        (g2, #[])
+      if g1.sbaPaused || g1.pending != .none then
+        (g1, #[])
       else
-        (applyAfterTokensEnter g2 env ctx g.events.size p {} cause, #[]) := by
+        (applyAfterTokensEnter g1 env ctx g.events.size p {} cause, #[]) := by
   unfold execCreateTokensLoop
   dsimp only [Id.run]
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
@@ -1594,21 +1594,12 @@ private theorem execCreateTokensLoop_jobSelect_singleton (g : Game) (env : EvalE
     Bool.or_self, Bool.false_eq_true, ↓reduceIte, pure, bind]
   generalize g.makeTokenSpecBatched p TokenSpec.jobSelectHero 1 ctx.chosenX #[] (some cause)
     copyEnv none none false = g1
-  cases hclue : (TokenSpec.jobSelectHero == TokenSpec.clue && (1 : Nat) == 1) with
-  | true =>
-    simp only [↓reduceIte]
-    by_cases hp : ((g1.logMsg s!"{g1.playerName p} investigates").sbaPaused ||
-        (g1.logMsg s!"{g1.playerName p} investigates").pending != .none) = true <;> simp [hp]
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    by_cases hp : (g1.sbaPaused || g1.pending != .none) = true <;> simp [hp]
+  by_cases hp : (g1.sbaPaused || g1.pending != .none) = true <;> simp [hp]
 
 /-- CR 702.182a / CR 113.7a / CR 603.3a: For a live controller `ctx.controller`, `execCreate` on
 Job select's token-creation step delegates directly to `makeTokenSpecBatched` with
 `TokenSpec.jobSelectHero`, `count = 1`, empty `EnterMods`, and empty `extraCounters`, followed
-(when not paused) by `applyAfterTokensEnter` with empty `EnterMods`.
-(The `== .clue` guard only emits a log message; `TokenSpec`'s mutually-derived `BEq` is opaque to
-the kernel and evaluates to `false` for `.custom _` vs. `.predefined .clue`.) -/
+(when not paused) by `applyAfterTokensEnter` with empty `EnterMods`. -/
 theorem execCreate_jobSelect_live (g : Game) (ctx : InterpCtx)
     (hlive : g.stillInGame ctx.controller = true) :
     execCreate g ctx (.tokens .you (.const 1) TokenSpec.jobSelectHero {}) =
@@ -1616,12 +1607,10 @@ theorem execCreate_jobSelect_live (g : Game) (ctx : InterpCtx)
       let cause := interpCause g ctx
       let g1 := g.makeTokenSpecBatched ctx.controller TokenSpec.jobSelectHero 1 ctx.chosenX #[]
         (some cause) env.toStored none none (isEmbalmed := false)
-      let g2 := if TokenSpec.jobSelectHero == .clue && (1 : Nat) == 1
-        then g1.logMsg s!"{g1.playerName ctx.controller} investigates" else g1
-      if g2.sbaPaused || g2.pending != .none then
-        (g2, #[])
+      if g1.sbaPaused || g1.pending != .none then
+        (g1, #[])
       else
-        (applyAfterTokensEnter g2 env ctx g.events.size ctx.controller {} cause, #[]) := by
+        (applyAfterTokensEnter g1 env ctx g.events.size ctx.controller {} cause, #[]) := by
   unfold execCreate
   dsimp only
   have hval : (EvalExpr.evalValue g (interpEnv g ctx) (.const 1)).toNat = 1 := by
@@ -1778,7 +1767,7 @@ theorem createToken_jobSelect_replacement_applied (g : Game) (p : PlayerId)
       (attackingTarget := none) (extraCounters := #[]) (recordRecent := true)
       (cause := cause) (count := 1) (attachToPlayer := none) (attachToHost := none)
       (isEmbalmed := false)) =
-      (g.consumeReplacementOrder applied).createTokenBatches (expandTokenBatches batches)
+      ((g.consumeReplacementOrder applied).recordTokenReplacementUses p applied cause).createTokenBatches (expandTokenBatches batches)
         (attacking := false) (attackingTarget := none) (extraCounters := #[])
         (recordRecent := true) (cause := cause) := by
   unfold createToken

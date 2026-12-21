@@ -541,6 +541,24 @@ def gaveGift (turn : Nat) (player : PlayerId) (recipient : PlayerId)
   rules turn (.player (.gaveGift player recipient))
     (cause.getD (.oneShotEffect none none (some player)))
 
+/-- `player` investigated (CR 701.16a). -/
+def investigated (turn : Nat) (player : PlayerId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.investigated player))
+    (cause.getD (.oneShotEffect none none (some player)))
+
+/-- `player` won a clash (CR 701.30d). -/
+def wonClash (turn : Nat) (player : PlayerId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.wonClash player))
+    (cause.getD (.oneShotEffect none none (some player)))
+
+/-- `player` consumed or declined a once-each-turn token-creation replacement window of `source` (CR 614.5). -/
+def tokenReplacementUsed (turn : Nat) (player : PlayerId) (source : ObjectId)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.tokenReplacementUsed player source))
+    (cause.getD (.oneShotEffect none (some source) (some player)))
+
 /-- `player` looked at `cards`. -/
 def lookedAt (turn : Nat) (player : PlayerId) (cards : Array ObjectId)
     (cause : Option EventCause := none) : GameEvent :=

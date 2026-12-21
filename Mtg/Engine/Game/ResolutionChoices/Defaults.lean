@@ -505,6 +505,10 @@ namespace Game
   | .siegeProtector _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .mutateCost opts => if opts.isEmpty then .decline else .chooseMode 0
   | .mutateOverOrUnder .. => .chooseMode 0
+  | .secretChooseOpponent _ _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+  | .secretCouncilVoteOtherPlayer .. => .chooseMode 0
+  | .secretBinaryChoiceDamage .. => .chooseMode 0
+  | .extraSurveil .. => .chooseMode 1
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=

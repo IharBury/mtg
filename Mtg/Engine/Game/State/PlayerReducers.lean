@@ -227,6 +227,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .randomAction .. | .coinFlipped .. | .bent .. | .committedCrime ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .gaveGift .. | .dieRolled .. | .collectedEvidence ..
+  | .investigated .. | .wonClash .. | .tokenReplacementUsed ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/

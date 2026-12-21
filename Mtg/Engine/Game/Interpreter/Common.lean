@@ -143,8 +143,9 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         | some oid => pushUniq out.objects oid
         | none => out.objects
       ({ out with movedCount := out.movedCount + 1, objects := objs, succeeded := true }, movedByPlayer)
-    | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo _)
-    | .permanent (.phasedOut eo _) | .permanent (.phasedIn eo _) =>
+    | .permanent (.transformed eo _) | .permanent (.turnedFaceUp eo _) | .permanent (.turnedFaceDown eo)
+    | .permanent (.phasedOut eo _) | .permanent (.phasedIn eo _)
+    | .permanent (.designation eo _ true) =>
       let objs :=
         match eo.id with
         | some oid => pushUniq out.objects oid

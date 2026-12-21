@@ -729,6 +729,18 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .combat (.cantAttackAlone .self) => (["can't attack alone"], [])
   | .combat (.cantBlockAlone .self) => (["can't block alone"], [])
   | .combat (.cantBlock .self none) => (["can't block"], [])
+  | .combat (.cantAttackPlayer (.sameAs .this) df pp? incl) =>
+    let dfS := match df with
+      | .you => "you"
+      | _ => toOracleStr df { ctx with capitalize := false }
+    let tgtS := match incl, pp? with
+      | true, some pp => s!"{dfS} or {toOracleStr pp { ctx with plural := true, capitalize := false }}"
+      | true, none => dfS
+      | false, some pp => toOracleStr pp { ctx with plural := true, capitalize := false }
+      | false, none => dfS
+    ([s!"can't attack {tgtS}"], [])
+  | .combat (.cantBlockMatching (.sameAs .this) ap) =>
+    ([s!"can't block {toOracleStr ap { ctx with plural := true, capitalize := false }}"], [])
   | .combat (.maxBlockers .self n) =>
     let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
     ([s!"can't be blocked by more than {w}"], [])

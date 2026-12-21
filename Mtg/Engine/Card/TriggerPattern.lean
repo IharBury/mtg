@@ -194,6 +194,10 @@ inductive PlayerActionTrigger where
   | giveGift
   /-- CR 701.59: Player collects evidence (as a cost or effect, even for X = 0; Evidence Examiner, Surveillance Monitor). -/
   | collectEvidence
+  /-- CR 701.16: Player investigates (Erdwal Illuminator). -/
+  | investigate
+  /-- CR 701.30: Player wins a clash (Marvo, Deep Operative). -/
+  | winClash
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -279,6 +283,13 @@ inductive TriggerPattern where
   | rollDie (who : PlayerFilter) (minResult : Nat := 1)
   /-- The last counter of `kind` is removed from a matching permanent (CR 702.63a Vanishing). -/
   | lastCounterRemoved (kind : CounterKind) (subject : ObjectPred := .sameAs .this)
+  /-- A counter (of `counterKind?`, or any kind when `none`) is removed from a matching object
+  (in any zone, e.g. Watcher of Hours while exiled), optionally by `remover?` (CR 122.1 / 702.62). -/
+  | counterRemoved (remover? : Option PlayerFilter := none) (counterKind? : Option CounterKind := none)
+      (subject : ObjectPred := .sameAs .this)
+  /-- Damage that would be dealt to `recipient` is prevented (CR 615, e.g. Selfless Squire).
+  Binds `eventAmount` to the amount of damage prevented. -/
+  | damagePrevented (recipient : RecipientFilter := .any)
   /-- A matching permanent is championed with `byObj` (CR 702.72c, e.g. Mistbind Clique). -/
   | championed (subject : ObjectPred) (byObj : ObjectPred := .sameAs .this)
   /-- One or more matching creatures are declared as attackers (CR 508.3). -/
@@ -385,10 +396,12 @@ inductive TriggerPattern where
       (firstTimeEachTurn : Bool := false)
   /-- A spell is countered (CR 603.10e). -/
   | spellCountered (spell : ObjectPred := .anyObject)
-  /-- A player performs a keyword/resource action (scry, surveil, proliferate, Ring,
-  mana added, loses the game per CR 603.10f, faces a dilemma, random action, or searches their library). -/
+  /-- A player performs a keyword/resource action (scry, surveil, investigate, win a clash,
+  proliferate, Ring, mana added, loses the game per CR 603.10f, faces a dilemma, random action, or
+  searches their library). When `firstTimeEachTurn := true`, triggers only the first time that
+  player performs that action during the turn (e.g. Whispering Snitch, Erdwal Illuminator). -/
   | playerAction (who : PlayerFilter) (action : PlayerActionTrigger)
-      (duringYourTurn : Bool := false)
+      (duringYourTurn : Bool := false) (firstTimeEachTurn : Bool := false)
   /-- A player performs one of the specified bending actions (CR 701.65–67 / 702.189). -/
   | bend (who : PlayerFilter) (kinds : Array BendingKind)
   /-- Beginning of a step on a matching player's turn (CR 500 / 603.1).
@@ -464,7 +477,7 @@ def usesLookBack : TriggerPattern → Bool
   | .becomesUnattached _ _ => true
   | .controlLost _ _ _ => true
   | .spellCountered _ => true
-  | .playerAction _ .losesGame _ => true
+  | .playerAction _ .losesGame _ _ => true
   | .whenCond inner _ => inner.usesLookBack
   | .or a b => a.usesLookBack || b.usesLookBack
   | _ => false
@@ -475,7 +488,7 @@ being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
   | .activateAbility _ _ .manaAbility false _ none none => true
   | .activateAbility _ _ (.tappedForMana _) false _ none none => true
-  | .playerAction _ .manaAdded _ => true
+  | .playerAction _ .manaAdded _ _ => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
     a.triggersOnActivatedManaAbilityOrManaAdded &&
@@ -608,6 +621,8 @@ def label : TriggerPattern → String
   | .getPlayerCounters _ _ => "get-counters trigger"
   | .rollDie _ _ => "roll-die trigger"
   | .lastCounterRemoved _ _ => "last-counter-removed trigger"
+  | .counterRemoved _ _ _ => "counter-removed trigger"
+  | .damagePrevented _ => "damage-prevented trigger"
   | .championed _ _ => "champion trigger"
   | .attacks _ _ true _ _ _ _ _ => "attacks-alone trigger"
   | .attacks _ _ _ _ (some _) _ _ _ => "total-power-attack trigger"
@@ -632,25 +647,27 @@ def label : TriggerPattern → String
   | .becomesTarget .playerOrPermanent _ _ _ => "you-target trigger"
   | .becomesTarget _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"
-  | .playerAction _ .scry _ => "scry trigger"
-  | .playerAction _ .surveil _ => "surveil trigger"
-  | .playerAction _ .proliferate _ => "proliferate trigger"
-  | .playerAction _ .timeTravel _ => "time-travel trigger"
-  | .playerAction _ .ringTempts _ => "Ring-tempts trigger"
-  | .playerAction _ .chooseRingBearer _ => "Ring-bearer trigger"
-  | .playerAction _ .manaAdded _ => "mana trigger"
-  | .playerAction _ .losesGame _ => "player-loses trigger"
-  | .playerAction _ .faceDilemma _ => "face-dilemma trigger"
-  | .playerAction _ .randomAction _ => "random-action trigger"
-  | .playerAction _ .searchOwnLibrary _ => "search-library trigger"
-  | .playerAction _ .commitCrime _ => "commit-crime trigger"
-  | .playerAction _ .becomesMonarch _ => "becomes-monarch trigger"
-  | .playerAction _ .winCoinFlip _ => "win-coin-flip trigger"
-  | .playerAction _ .manifestDread _ => "manifest-dread trigger"
-  | .playerAction _ (.expend n) _ => s!"expend-{n} trigger"
-  | .playerAction _ .forage _ => "forage trigger"
-  | .playerAction _ .giveGift _ => "give-gift trigger"
-  | .playerAction _ .collectEvidence _ => "collect-evidence trigger"
+  | .playerAction _ .scry _ _ => "scry trigger"
+  | .playerAction _ .surveil _ _ => "surveil trigger"
+  | .playerAction _ .investigate _ _ => "investigate trigger"
+  | .playerAction _ .winClash _ _ => "clash-win trigger"
+  | .playerAction _ .proliferate _ _ => "proliferate trigger"
+  | .playerAction _ .timeTravel _ _ => "time-travel trigger"
+  | .playerAction _ .ringTempts _ _ => "Ring-tempts trigger"
+  | .playerAction _ .chooseRingBearer _ _ => "Ring-bearer trigger"
+  | .playerAction _ .manaAdded _ _ => "mana trigger"
+  | .playerAction _ .losesGame _ _ => "player-loses trigger"
+  | .playerAction _ .faceDilemma _ _ => "face-dilemma trigger"
+  | .playerAction _ .randomAction _ _ => "random-action trigger"
+  | .playerAction _ .searchOwnLibrary _ _ => "search-library trigger"
+  | .playerAction _ .commitCrime _ _ => "commit-crime trigger"
+  | .playerAction _ .becomesMonarch _ _ => "becomes-monarch trigger"
+  | .playerAction _ .winCoinFlip _ _ => "win-coin-flip trigger"
+  | .playerAction _ .manifestDread _ _ => "manifest-dread trigger"
+  | .playerAction _ (.expend n) _ _ => s!"expend-{n} trigger"
+  | .playerAction _ .forage _ _ => "forage trigger"
+  | .playerAction _ .giveGift _ _ => "give-gift trigger"
+  | .playerAction _ .collectEvidence _ _ => "collect-evidence trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

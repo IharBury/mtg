@@ -770,6 +770,7 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | some pl => Int.ofNat (pl.graveyard.filter (fun id => (st.findObject? id).any Game.isDiscardableCard)).size
     | none => 0
   | .landsPlayedThisTurn => Int.ofNat (GameEvent.landsPlayed st.events st.turnNumber p lo hi)
+  | .landsEnteredThisTurn => Int.ofNat (GameEvent.landsEnteredUnderControl st.events st.turnNumber p lo hi)
   | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast st.events st.turnNumber p lo hi)
   | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
   | .timesDescendedThisTurn => Int.ofNat (GameEvent.timesDescended st.events st.turnNumber p lo hi)

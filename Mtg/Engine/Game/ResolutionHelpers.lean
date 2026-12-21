@@ -74,10 +74,8 @@ def setBasePTUntilEotLogged (g : Game) (o : GameObject) (pw tw : Int) : Game :=
   let g := g.createEffect (.setBasePTUntilEot o.id (pw, tw))
   g.logMsg s!"{g.name o} has base power and toughness {pw}/{tw} until end of turn"
 
-/-- Start surveilling `n` during resolution (CR 701.25): look at the top
-`n` cards, put any number into the graveyard and the rest back on top in any
-order. -/
-def beginSurveil (g : Game) (p : PlayerId) (n : Nat) : Game :=
+/-- Core surveil start after optional `extraSurveil` bonuses have been resolved (CR 701.25). -/
+def beginSurveilCore (g : Game) (p : PlayerId) (n : Nat) : Game :=
   g.withContinuationFrame fun g =>
     if !g.stillInGame p then g
     else
@@ -95,6 +93,36 @@ def beginSurveil (g : Game) (p : PlayerId) (n : Nat) : Game :=
         else
           (g.change (.pending (.surveil p count n))).logMsg
             s!"{pl.name} surveils {n}"
+
+/-- Collect active `StaticReplacementSpec.extraSurveil` modifiers (`(extra, optional)`) applying to `p`
+(e.g. Enhanced Surveillance rulings 100, 152). -/
+def extraSurveilModifiers (g : Game) (p : PlayerId) : Nat × Array Nat :=
+  g.battlefieldAndEmblems.foldl (fun (mand, opts) o =>
+    let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+    (g.staticAbilities o).foldl (fun (mand, opts) ab =>
+      match ab with
+      | .replacement cond? (.extraSurveil who extra optional) =>
+        if extra > 0 && EvalExpr.matchesPlayerFilter g env who p && cond?.all (EvalExpr.evalCondition g env) then
+          if optional then (mand, opts.push extra) else (mand + extra, opts)
+        else (mand, opts)
+      | _ => (mand, opts)) (mand, opts)) (0, #[])
+
+/-- Start surveilling `n` during resolution (CR 701.25): look at the top
+`n` cards, put any number into the graveyard and the rest back on top in any
+order, applying any active `StaticReplacementSpec.extraSurveil` modifiers. -/
+def beginSurveil (g : Game) (p : PlayerId) (n : Nat) : Game :=
+  if !g.stillInGame p || n == 0 then g.beginSurveilCore p n
+  else
+    let (mandBonus, optBonuses) := g.extraSurveilModifiers p
+    let baseN := n + mandBonus
+    let libSz := ((g.findPlayer? p).map (·.library.size)).getD 0
+    if optBonuses.isEmpty || libSz <= baseN then
+      g.beginSurveilCore p baseN
+    else
+      let b0 := optBonuses[0]?.getD 0
+      g.beginResolutionChoice p
+        (.chooseOption (.extraSurveil p baseN optBonuses 0))
+        s!"{g.playerName p} may look at an additional {b0} card(s) while surveilling {baseN}"
 
 /-- Start fatesealing `n` on a chosen opponent `opp`'s library during resolution
 (CR 701.29a). Requires `p` and `opp` still in game, `opp` an opponent of `p`
@@ -1256,11 +1284,17 @@ def startClashWithOpponent (g : Game) (actor opp : PlayerId) (cause : EventCause
     | none =>
       g0.logMsg s!"{g0.playerName pid}'s library is empty for clash (CR 701.30)"
   let g := revealOne (revealOne g actor actorTop?) opp oppTop?
-  let actorWon : Bool :=
+  let (actorWon, winner?) : Bool × Option PlayerId :=
     match actorTop?, oppTop? with
-    | some a, some b => g.objectManaValue a > g.objectManaValue b
-    | some _, none => true
-    | none, _ => false
+    | some a, some b =>
+      let ma := g.objectManaValue a
+      let mb := g.objectManaValue b
+      if ma > mb then (true, some actor)
+      else if mb > ma then (false, some opp)
+      else (false, none)
+    | some _, none => (true, some actor)
+    | none, some _ => (false, some opp)
+    | none, none => (false, none)
   let placementQueue : Array (PlayerId × ObjectId) :=
     (g.apnapOrder.filter fun q => q == actor || q == opp).filterMap fun q =>
       let top? := if q == actor then actorTop? else oppTop?
@@ -1272,7 +1306,7 @@ def startClashWithOpponent (g : Game) (actor opp : PlayerId) (cause : EventCause
   | some (firstP, firstCid) =>
     let nm := ((g.findObject? firstCid).map g.name).getD "revealed card"
     let g := g.beginResolutionChoice firstP
-      (.chooseOption (.clashPlacement placementQueue #[] actor actorWon cause))
+      (.chooseOption (.clashPlacement placementQueue #[] actor actorWon cause winner?))
       s!"{g.playerName firstP} may put {nm} on the bottom of their library (CR 701.30a)"
     (g, none)
 

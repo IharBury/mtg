@@ -487,6 +487,8 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
     (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
       g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
+  | .combat (.cantBlockMatching _ attackerPred) =>
+    g.createEffect (.gameRule (.cantBlockMatching o.id ctx.controller attackerPred) dur) (cause := some cause)
   | .combat (.attacksEachCombatIfAble _ (some tgtP) none _) =>
     (EvalExpr.evalPlayer g env tgtP).foldl (fun g p =>
       g.createEffect (.gameRule (.mustAttackPlayer o.id p) dur) (cause := some cause)) g
@@ -745,7 +747,7 @@ termination_by p => sizeOf p
     | .grantKeywordToSpells who spellPred kw true _ _ _ _ =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
-    | .castAsThoughFlash who spellPred false _ true _ =>
+    | .castAsThoughFlash who spellPred false _ true _ _ =>
       let chosenSub? : Option CardSubtype :=
         ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
       match resolveSubPred chosenSub? spellPred with

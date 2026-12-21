@@ -646,7 +646,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           g2.beginResolutionChoice ctx.controller (.retargetStackObjects allTargeted 0 #[] true)
             s!"{g2.playerName ctx.controller} may choose new targets for the copies"
       (g3, none)
-  | .temptingOfferCopySpell _ => (g, none)
+  | .temptingOfferCopySpell _ | .copyForEachChosenTarget .. => (g, none)
 
 def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -757,6 +757,56 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
     | some spell =>
       let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
       (g, none, #[.ext (.temptingOfferCopySpellStep spell.id opps 0 0 cause none)])
+  | .copyForEachChosenTarget spellExpr targetPred costPerTarget =>
+    -- Feather, Radiant Arbiter (rulings 40, 68, 86, 93, 154, 171, 196, 201):
+    -- choose any number of other legal creatures that spell could target and pay `costPerTarget`
+    -- for each; copy that spell for each chosen creature, targeting that creature.
+    if !g.stillInGame ctx.controller then (g, none, #[])
+    else
+      let rawSpells := resolveLiveObjects g env spellExpr
+      let spell? : Option GameObject :=
+        rawSpells[0]?.orElse fun _ =>
+          if spellExpr == .triggerSubject then
+            ctx.triggerSubjectId.bind g.lastKnownBefore? |>.bind fun eo =>
+              if eo.zone == .stack then some (Game.damageSourceObjectFromLki eo) else none
+          else none
+      match spell? with
+      | none => (g, none, #[])
+      | some spell =>
+        let origEntry? := g.lastKnownStackEntryOf? spell.id ctx.controller
+        let origTargets := (origEntry?.map (·.targets)).getD #[]
+        let spec := g.targetSpecOf spell
+        let legalCand (c : GameObject) : Bool :=
+          match origEntry? with
+          | some oe =>
+            if oe.targets.isEmpty then
+              match spec.slots[0]? with
+              | some slot0 => (g.legalTargetsForSlot ctx.controller slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
+              | none => false
+            else
+              g.canRetargetSpellToPermanent { oe with controller := ctx.controller } spell c
+          | none =>
+            match spec.slots[0]? with
+            | some slot0 => (g.legalTargetsForSlot ctx.controller slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
+            | none => false
+        let cands : Array ObjectId :=
+          (g.battlefield.filter fun c =>
+            EvalExpr.evalObjectPred g env (.live c) targetPred &&
+              !origTargets.contains (.permanent c.id) &&
+              legalCand c).map (·.id)
+        if cands.isEmpty then (g, none, #[])
+        else
+          let g1 := g.beginResolutionChoice ctx.controller
+            (.chooseObjects {
+              candidates := cands
+              prompt := s!"may choose any number of other creatures {g.name spell} could target (pay {costPerTarget.toInlinePhrase} for each), or decline"
+              policy := .range 0 cands.size true
+              defaultPick := .decline
+              action := .copyForEachChosenTarget ctx.controller spell.id costPerTarget cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName ctx.controller} may choose creatures to copy {g.name spell} onto"
+          (g1, none, #[])
   | _ =>
     let (g1, ov?) := execStackNoPause g ctx env cause op
     (g1, ov?, #[])

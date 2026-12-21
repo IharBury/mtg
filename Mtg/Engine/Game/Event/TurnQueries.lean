@@ -1020,5 +1020,80 @@ def permanentWasActivatedThisTurn (events : Array GameEvent) (turn : Nat) (id : 
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
   anyTurnRange events turn (isPermanentAbilityActivated id) lo hi
 
+/-- Count of lands that entered the battlefield under `p`'s control on `turn` (CR 110.1 / 305.1,
+including played lands, lands put onto the battlefield, and land tokens created under `p`'s control). -/
+def landsEnteredUnderControl (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun n e =>
+    match e.change with
+    | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _ false)) =>
+      if fromZ != .battlefield && !after.phasedOut && after.types.contains .land &&
+          after.controller == some p then n + 1 else n
+    | .rules (.zone (.created obj ctrl)) =>
+      if obj.zone == .battlefield && !obj.phasedOut && obj.types.contains .land &&
+          ctrl == p then n + 1 else n
+    | _ => n) lo hi
+
+/-- Whether `p` created any token on the battlefield on `turn` (CR 111.1 / 614.5). -/
+def hasCreatedTokenThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.zone (.created obj ctrl)) =>
+      obj.zone == .battlefield && !obj.phasedOut && obj.token && ctrl == p
+    | _ => false) lo hi
+
+/-- Whether `p` already used or declined `source`'s once-each-turn token-creation replacement on `turn`. -/
+def hasUsedTokenReplacementThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (source : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.tokenReplacementUsed q src)) => q == p && src == source
+    | _ => false) lo hi
+
+/-- Whether `id` was turned face up on `turn` (CR 708.8). -/
+def wasTurnedFaceUpThisTurn (events : Array GameEvent) (turn : Nat) (id : ObjectId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.permanent (.turnedFaceUp eo _)) => eo.id == some id
+    | _ => false) lo hi
+
+/-- Whether card `id` was put into `p`'s graveyard while `p` surveilled on `turn` (CR 701.25a / 400.7;
+Eye of Duskmantle ruling 1: excludes cards kept on top while surveilling and later milled/discarded).
+`PlayerEvent.surveilled` records the pre-move library `ObjectId`s (`gyIds`), and `surveilMoveLoop`
+then moves each of those objects from `.library p` to `.graveyard p`, assigning a new CR 400.7
+`ObjectId` (`after.id`). -/
+def wasSurveilledIntoGraveyardThisTurn (events : Array GameEvent) (turn : Nat)
+    (p : PlayerId) (id : ObjectId) (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  let hi' := min hi events.size
+  Id.run do
+    let mut surveilledPreIds : Array ObjectId := #[]
+    for idx in [lo:hi'] do
+      if let some e := events[idx]? then
+        if e.turn == turn then
+          match e.change with
+          | .rules (.player (.surveilled q _ gyIds _ _)) =>
+            if q == p then
+              if gyIds.contains id then return true
+              surveilledPreIds := surveilledPreIds ++ gyIds
+          | .rules (.zone (.moved before after (.library libOwner) (.graveyard gyOwner) ..)) =>
+            if libOwner == p && gyOwner == p && after.id == some id &&
+                before.id.any surveilledPreIds.contains then
+              return true
+          | _ => pure ()
+    return false
+
+/-- Whether `p` has already begun activating any ability (including mana abilities) of a
+battlefield artifact on `turn` (CR 602.2 / 605.3; Tezzeret, Betrayer of Flesh rulings 92, 149). -/
+def activatedAbilityOfMatchingSourceThisTurn (events : Array GameEvent) (turn : Nat)
+    (p : PlayerId) (matchesSnap : EventObject → Bool)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.cast (.abilityActivated _ src q _)) =>
+      q == p && matchesSnap src
+    | _ => false) lo hi
+
 end GameEvent
 end Mtg.Engine

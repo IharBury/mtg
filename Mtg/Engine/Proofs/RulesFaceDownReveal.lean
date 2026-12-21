@@ -376,7 +376,12 @@ theorem applyPermanentFaceEvent_turnedFaceDown_mergedUnder_all_faceDown
         else o.mergedUnder
       { o with
         mergedUnder := mergedUnder'
-        status := { o.status with faceDown := true } } := by
+        status := { o.status with
+          faceDown := true
+          manifested := false
+          faceDownForest := false
+          faceDownWard := false
+          transformed := false } } := by
     have hsplit : g' =
         let o := g.objects[i]'hi
         let mergedUnder' :=
@@ -385,7 +390,12 @@ theorem applyPermanentFaceEvent_turnedFaceDown_mergedUnder_all_faceDown
           else o.mergedUnder
         g.setObjectAt i { o with
           mergedUnder := mergedUnder'
-          status := { o.status with faceDown := true } } hi rfl rfl := by
+          status := { o.status with
+            faceDown := true
+            manifested := false
+            faceDownForest := false
+            faceDownWard := false
+            transformed := false } } hi rfl rfl := by
       dsimp only [g', applyPermanentFaceEvent]
       split
       · rename_i j hj

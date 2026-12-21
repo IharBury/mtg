@@ -173,6 +173,9 @@ private structure PredPartAcc where
   | .landsPlayedThisTurn =>
     if isYou then "the number of lands you've played this turn"
     else s!"the number of lands {subj} played this turn"
+  | .landsEnteredThisTurn =>
+    if isYou then "the number of lands that entered the battlefield under your control this turn"
+    else s!"the number of lands that entered the battlefield under {poss} control this turn"
   | .spellsCastThisTurn =>
     if isYou then "the number of spells you've cast this turn"
     else s!"the number of spells {subj} cast this turn"
@@ -303,6 +306,7 @@ private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : Str
   | _, .any => base
   | .anyPlayer, .isDefendingPlayer => "defending player"
   | .anyPlayer, .isChosenPlayer => "the chosen player"
+  | .anyPlayer, .isSecretChosenPlayer => "the chosen player"
   | .anyPlayer, .mostLife => "the player with the most life or tied for most life"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
   | .opponent, .notAttackedByThisLastCombat =>
@@ -331,6 +335,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .lifeLeHalfStarting false => "has life total less than or equal to half their starting life total"
   | .lifeLeHalfStarting true => "has life total less than half their starting life total"
   | .isChosenPlayer => "is the chosen player"
+  | .isSecretChosenPlayer => "is the chosen player"
   | .highestSpeedStrict => "has speed greater than each other player's speed"
   | .hasFullParty => "has a full party"
   | .wasDealtDamageThisTurn combatOnly sourcePred? =>
@@ -352,6 +357,8 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .metric .timesDescendedThisTurn .ge (.const 1) => "descended this turn"
   | .metric .handSize .gt (.playerMetric .handSize .you) => "has more cards in hand than you"
   | .metric .handSize .le (.const 1) => "has one or fewer cards in hand"
+  | .metric .landsEnteredThisTurn .ge (.const n) =>
+    s!"had {englishNumber n.toNat} or more lands enter the battlefield under their control this turn"
   | .metric m op rhs =>
     let rhsS := printValueExpr { ctx with capitalize := false } rhs
     let mS :=
@@ -362,6 +369,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .librarySize => "number of cards in library"
       | .graveyardSize => "number of cards in graveyard"
       | .landsPlayedThisTurn => "number of lands played this turn"
+      | .landsEnteredThisTurn => "number of lands that entered the battlefield under their control this turn"
       | .spellsCastThisTurn => "number of spells cast this turn"
       | .cardsDrawnThisTurn => "number of cards drawn this turn"
       | .cardsDiscardedThisTurn => "number of cards discarded this turn"
@@ -505,6 +513,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with preMods := acc.preMods ++ ["attacking or tapped"] }
   else if ps == #[.combatRole .attacking, .combatRole .blocking, .tapped true] then
     { acc with preMods := acc.preMods ++ ["attacking, blocking, or tapped"] }
+  else if ps == #[.hasDesignation .goaded, .hasDesignation .suspected] ||
+          ps == #[.hasDesignation .suspected, .hasDesignation .goaded] then
+    { acc with preMods := acc.preMods ++ ["goaded and/or suspected"] }
   else if ps == #[.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) },
                   .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }] ||
           ps == #[.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) },
@@ -675,6 +686,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       if ctx.plural then "that were activated this turn" else "that was activated this turn"
     | .milledThisTurn => "that was milled this turn"
     | .enlistedThisCombat => "that enlisted a creature this combat"
+    | .turnedFaceUpThisTurn => "that was turned face up this turn"
+    | .surveilledIntoGraveyardThisTurn => "you've surveilled this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1808,6 +1821,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "a player's life total is less than or equal to half their starting life total"
   | .playerPred (.matching .anyPlayer (.lifeLeHalfStarting true)) .any =>
     "a player's life total is less than half their starting life total"
+  | .playerPred (.matching .opponent (.lifeLeHalfStarting false)) .any =>
+    "an opponent's life total is less than or equal to half their starting life total"
+  | .playerPred (.matching .opponent (.lifeLeHalfStarting true)) .any =>
+    "an opponent's life total is less than half their starting life total"
   | .playerPred who .highestSpeedStrict =>
     s!"{printPlayerExpr { ctx with capitalize := false } who}'s speed is greater than each other player's speed"
   | .playerPred who pred =>

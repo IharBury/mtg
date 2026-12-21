@@ -78,10 +78,10 @@ private def isEmptyEnterMods (mods : EnterMods) : Bool :=
       mods.attachTo?, mods.attachToPlayer?, mods.counters.toList,
       mods.grantKeywordsUntilEot.toList, mods.grantKeywordsIndefinite.toList,
       mods.delayedAction?, mods.chooseOneCopySource, mods.isEmbalmed, mods.blocking?,
-      mods.chooseName with
+      mods.chooseName, mods.isInvestigate with
   | false, false, none, false, none, false, none, false, false, none, none, [], [], [],
-    none, false, false, none, false => true
-  | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => false
+    none, false, false, none, false, false => true
+  | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => false
 
 /-- Extract `n` when `tr` is the exact CR 702.135a Afterlife trigger `afterlifeTrigger n`. -/
 def afterlifeTriggerVal? (tr : TriggeredAbility) : Option Nat :=
@@ -253,7 +253,7 @@ private theorem isEmptyEnterMods_eq_true_iff (mods : EnterMods) :
   constructor
   · intro h
     rcases mods with ⟨tap, atk, atkP, atkPOnly, mustAtk, atkIf, lnk, gd, gdInf, att, attP, cnts,
-      gkEot, gkInf, del, chooseOne, emb, blk, chName⟩
+      gkEot, gkInf, del, chooseOne, emb, blk, chName, isInv⟩
     unfold isEmptyEnterMods at h
     dsimp only at h
     split at h

@@ -167,6 +167,9 @@ def peelStaticCond (raw cardName : String) : Option Condition × String :=
     (some (.not .isYourTurn), r)
   else if let some r := sl.dropPrefixLow? "during your end step, " then
     (some (.all #[.isYourTurn, .duringStep .end]), r)
+  else if let some r := (sl.dropPrefixLow? "during each opponent's end step, ").orElse
+      (fun _ => sl.dropPrefixLow? "during an opponent's end step, ") then
+    (some (.all #[.not .isYourTurn, .duringStep .end]), r)
   else if let some r := sl.dropPrefixLow? "as long as " then
     match splitFirstUnquotedCI? r ", " with
     | some (cStr, rest) =>

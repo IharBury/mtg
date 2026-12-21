@@ -650,7 +650,7 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .isDefendingPlayer => (evalDefendingPlayer ops g env).contains p
   | .beingAttacked =>
     st.battlefield.any fun a => a.status.attacking && a.status.attackingTarget == some (.player p)
-  | .isChosenPlayer =>
+  | .isChosenPlayer | .isSecretChosenPlayer =>
     ((sourceViewWith? ops g env).bind viewChosenPlayer?) == some p
   | .isSeat idx => p.idx == idx
   | .thatPlayer =>
@@ -1066,7 +1066,7 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
             dt.stepEnv.any (fun (_, out) => out.objects.any refersTo) ||
             match dt.kind with
             | .endStepReturn id .. | .endStepReturnUnlessPays id ..
-            | .endStepExile id | .endStepDestroy id | .endStepSacrifice id
+            | .endStepExile id | .endStepDestroy id | .endStepSacrifice id | .cleanupSacrifice id
             | .endStepSacrificeUnless id _ | .endOfCombatExile id | .endOfCombatSacrifice id
             | .endStepGraveReturn id _ | .atOwnersNextDeclareAttackers id .. | .reboundCast id | .suspendCast id | .miracleCast id _
             | .madnessCast id _ | .siegeDefeated id =>
@@ -1473,6 +1473,18 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .rules (.zone (.moved _ after (.library _) (.graveyard _) ..)) =>
           after.id == some oid
         | _ => false) lo hi
+  | .turnedFaceUpThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.wasTurnedFaceUpThisTurn st.events st.turnNumber oid lo hi
+  | .surveilledIntoGraveyardThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.wasSurveilledIntoGraveyardThisTurn st.events st.turnNumber env.controller oid lo hi
   | .putIntoGraveyardFromOtherThanBattlefieldThisTurn =>
     match v.id? with
     | none => false
@@ -2771,7 +2783,15 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | none =>
       match expr with
       | .playerMetric m whoExpr =>
-        (evalPlayerFuel ops g env whoExpr fuel).foldl
+        let pids : Array PlayerId :=
+          match m, whoExpr with
+          | .lifeLostThisTurn, .matching .opponent .any =>
+            -- Neheb, the Eternal ruling 73: include opponents who lost life this turn even if they
+            -- subsequently lost or left the game before postcombat main phase.
+            st.players.filterMap fun (pl : Player) =>
+              if pl.id != env.controller && !st.areTeammates env.controller pl.id then some pl.id else none
+          | _, _ => evalPlayerFuel ops g env whoExpr fuel
+        pids.foldl
           (fun acc p => acc + evalPlayerMetricSingleWith ops g env m p) 0
       | .maxControlled who pred =>
         let ps := evalPlayerFilterFuel ops g env who fuel

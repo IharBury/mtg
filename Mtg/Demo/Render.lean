@@ -839,7 +839,7 @@ def chooseTargetsPending (g : Game) (p : PlayerId) : String :=
 private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List String :=
   (List.finRange xs.size).map fun i => s!"{i.val} {f xs[i.val]}"
 
-@[noinline] private def chooseOptionHeaderText (g : Game) (kind : OptionChoiceKind) : String :=
+@[noinline] private def chooseOptionHeaderText (g : Game) (p : PlayerId) (kind : OptionChoiceKind) : String :=
   match kind with
   | .mode target available prompt =>
     match target with
@@ -964,6 +964,18 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let sName := ((g.findObject? spellId).map g.name).getD "the mutating spell"
     let tName := ((g.findObject? targetId).map g.name).getD "the target creature"
     s!"put {sName} on top of (mode 0) or under (mode 1) {tName} (CR 702.140c)"
+  | .secretChooseOpponent _ _ opponents _ =>
+    let names := opponents.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
+    s!"secretly choose an opponent (mode <n>): {String.intercalate ", " names}"
+  | .secretCouncilVoteOtherPlayer .. =>
+    let nominees := (g.apnapOrder.filter g.stillInGame).filter (· != p)
+    let names := nominees.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
+    s!"secretly vote for another player (mode <n>): {String.intercalate ", " names}"
+  | .secretBinaryChoiceDamage _ _ optA optB .. =>
+    s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
+  | .extraSurveil _ baseN rem chosenExtra =>
+    let b0 := rem[0]?.getD 0
+    s!"look at an additional {b0} card(s) while surveilling {baseN + chosenExtra} (accept/mode 1 or decline/mode 0)"
   | .plotCost cardId options =>
     let cName := ((g.findObject? cardId).map g.name).getD "the card"
     let opts := renderIndexed options fun (mc, life) =>
@@ -1134,7 +1146,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
   -- 4. chooseOption
   | .chooseOption kind =>
-    chooseOptionHeaderText g kind
+    chooseOptionHeaderText g p kind
   -- 5. castDuringResolution
   | .castDuringResolution spec =>
     if spec.isLookedLibrary then

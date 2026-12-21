@@ -111,7 +111,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
       { selfRef := "this", capitalize := false }
     | .becomesTarget (.object (.sameAs .this)) .. =>
       { selfRef := "this creature", capitalize := false }
-    | .becomesPlotted (.sameAs .this) =>
+    | .becomesPlotted (.sameAs .this) | .counterRemoved _ _ (.sameAs .this) =>
       { selfRef := "this card", capitalize := false }
     | _ => { selfRef := "this permanent", capitalize := false }
   let w := word.toOracleStr
@@ -228,7 +228,11 @@ private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
 /-- Leading `"When / Whenever / At …"` prefix rendered from `ab.word`,
 `ab.pattern`, `ab.grouping`, and `ab.limit`. -/
 def eventPrefix (ab : TriggeredAbility) : String :=
-  eventPrefixPattern ab.word ab.grouping ab.limit ab.pattern
+  let base := eventPrefixPattern ab.word ab.grouping ab.limit ab.pattern
+  match ab.pattern with
+  | .counterRemoved _ _ (.sameAs .this) =>
+    if ab.activeZones == #[.exile] then s!"{base} while it's exiled" else base
+  | _ => base
 
 /-- Intervening `"if …"` clause rendered from `ab.interveningIf?`, or empty. -/
 def interveningClause (ab : TriggeredAbility) : String :=
@@ -971,6 +975,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin "during each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard"
   else if payLifeInsteadOfMana && z == .library && lands && p == .anyObject && !linked && !once && z2?.isNone && zo?.isNone then
     fin "you may play cards from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost"
+  else if payLifeInsteadOfMana && z == .graveyard && lands && p == .history .surveilledIntoGraveyardThisTurn && !linked && !once && z2?.isNone && zo?.isNone then
+    fin "you may play lands and cast spells from among cards in your graveyard you've surveilled this turn. If you cast a spell this way, you pay life equal to its mana value rather than paying its mana cost"
   else
   let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !asBestow && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
@@ -1243,8 +1249,10 @@ def activationTagWord : ActivationMechanicTag → String
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
   | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow =>
     printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow
-  | .castAsThoughFlash _ p ts nth nextOnly extraCost? =>
-    if ts then
+  | .castAsThoughFlash _ p ts nth nextOnly extraCost? sacAtCleanup =>
+    if ts && sacAtCleanup then
+      fin "you may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step"
+    else if ts then
       match extraCost? with
       | some ec => fin s!"you may cast this spell as though it had flash if you {ec.toInlinePhrase} as an additional cost to cast it"
       | none => fin "you may cast this spell as though it had flash"
@@ -1792,6 +1800,15 @@ def activationTagWord : ActivationMechanicTag → String
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let srcS := toOracleStr srcPred { ctx with plural := false, capitalize := false }
         fin s!"if {indefinite srcS} {srcS} dealing combat damage to a player causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
+      | some (.turnedFaceUp pred) =>
+        let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+        let tfuS :=
+          if pred == .isFaceDown true then "a face-down permanent"
+          else if pred == .anyObject then "a permanent"
+          else
+            let s := toOracleStr pred { ctx with plural := false, capitalize := false }
+            s!"{indefinite s} {s}"
+        fin s!"if turning {tfuS} face up causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some ev =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
@@ -2258,13 +2275,15 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       s!"During your main phase, {lowerFirstAscii body}"
     | some (.all #[.isYourTurn, .duringStep .end]) =>
       s!"During your end step, {lowerFirstAscii body}"
+    | some (.all #[.not .isYourTurn, .duringStep .end]) =>
+      s!"During each opponent's end step, {lowerFirstAscii body}"
     | some (.all #[.isYourTurn, c]) =>
       s!"During your turn, as long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
     | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>
       s!"{anchor} — {body}"
     | some c =>
       match rule with
-      | .play (.castAsThoughFlash _ _ true _ _ _) =>
+      | .play (.castAsThoughFlash _ _ true _ _ _ _) =>
         s!"You may cast this spell as though it had flash if {renderConditionClause ctx c}."
       | .combat (.cantBeBlocked .self) =>
         match c with
@@ -2590,6 +2609,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       let (scS, _) := renderScopeSubject ctx sc
       let tS := toOracleStr tgtP { ctx with capitalize := false }
       wrapCostModCond ctx cond? s!"The first activated ability of {scS} that target {tS} during each of your turns costs \{{n.toNat}} less to activate."
+  | none, none, some 1, false, .reduceGeneric (.const n) =>
+    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+    wrapCostModCond ctx cond? s!"The first activated ability of {indefinite noun} {noun} you activate each turn costs \{{n.toNat}} less to activate."
   | _, _, _, _, _ =>
     let (scS, _) := renderScopeSubject ctx sc
     let kindPlural := match tag? with
@@ -2680,6 +2702,8 @@ def renderEnchant (ctx : PrintCtx) (slot : TargetSlot) : String :=
     else s!"Enchant {toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }}"
   | .object _ (.all #[.hasType .creature, .controlledBy { relation := .you, pred := .any }]) =>
     "Enchant creature you control"
+  | .object _ (.all #[.hasType .creature, .sameAs .chosenObject]) =>
+    "Enchant creature put onto the battlefield with this permanent"
   | .object zs pred =>
     s!"Enchant {toOracleStr ({ zones := zs, pred } : ObjectFilter) { ctx with plural := false, capitalize := false }}"
   | .player { relation := .anyPlayer, pred := .any } =>

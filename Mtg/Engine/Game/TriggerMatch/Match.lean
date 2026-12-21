@@ -424,6 +424,38 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   delayedStepEnv := dt.stepEnv, checked := true,
                   sourceTransformCount? := dt.source.map (·.transformCount) }
             | _ => pure ()
+      | .cleanup =>
+        for dt in post.delayedTriggers do
+          if post.stillInGame dt.controller then
+            match dt.kind with
+            | .cleanupSacrifice oid =>
+              let obj? := post.findObject? oid
+              let src := (dt.source.orElse (fun _ => obj?)).getD
+                { printed := { name := "Delayed Trigger", types := #[] }
+                  id := noSourceSentinelId, owner := dt.controller,
+                  controller := some dt.controller, zone := .exile }
+              let pat : TriggerPattern := .stepBegins .cleanup (.player .any)
+              let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat { body := .noop }
+              let trigCtrl := (obj?.bind post.controllerOf).getD dt.controller
+              waiting := waiting.push
+                { controller := trigCtrl, source := src, ability := ab,
+                  pattern := pat, eventCause := some dt.cause,
+                  delayedTrigger := some (dt.kind, dt.cause), checked := true,
+                  sourceTransformCount? := dt.source.map (·.transformCount) }
+            | .atNextStep .cleanup eff =>
+              let src := dt.source.getD
+                { printed := { name := "Delayed Trigger", types := #[] }
+                  id := noSourceSentinelId, owner := dt.controller,
+                  controller := some dt.controller, zone := .command }
+              let pat : TriggerPattern := .stepBegins .cleanup (.player .any)
+              let ab : TriggeredAbility := TriggeredAbility.mkTrigger pat eff
+              waiting := waiting.push
+                { controller := dt.controller, source := src, ability := ab,
+                  pattern := pat, eventCause := some dt.cause,
+                  delayedTrigger := some (dt.kind, dt.cause),
+                  delayedStepEnv := dt.stepEnv, checked := true,
+                  sourceTransformCount? := dt.source.map (·.transformCount) }
+            | _ => pure ()
       | .precombatMain =>
         -- Inherent Radiation triggered ability (CR 729.1 / 805.4):
         -- "At the beginning of your precombat main phase, if you have any rad counters,
@@ -694,7 +726,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                   if whenOk && intIfOk then
                     let lkiSnaps : Array (ObjectId × EventObject) :=
                       match atomicPat, h.causeController with
-                      | .playerAction _ .losesGame _, some lostP =>
+                      | .playerAction _ .losesGame _ _, some lostP =>
                         (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
                       | _, _ => #[]
                     waiting := waiting.push
@@ -972,7 +1004,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                         let prevLen := w.size
                         let lkiSnaps : Array (ObjectId × EventObject) :=
                           match atomicPat, h.causeController with
-                          | .playerAction _ .losesGame _, some lostP =>
+                          | .playerAction _ .losesGame _ _, some lostP =>
                             (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
                           | _, _ => #[]
                         let isAttackTrigger : Bool :=

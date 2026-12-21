@@ -386,8 +386,16 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .randomAction, .perOccurrence, .unlimited, #[.battlefield])
   | "scry" | "scries" =>
     some (.playerAction who .scry, .perOccurrence, .unlimited, #[.battlefield])
+  | "surveil for the first time each turn" | "surveils for the first time each turn" =>
+    some (.playerAction who .surveil false true, .perOccurrence, .unlimited, #[.battlefield])
   | "surveil" | "surveils" =>
     some (.playerAction who .surveil, .perOccurrence, .unlimited, #[.battlefield])
+  | "investigate for the first time each turn" | "investigates for the first time each turn" =>
+    some (.playerAction who .investigate false true, .perOccurrence, .unlimited, #[.battlefield])
+  | "investigate" | "investigates" =>
+    some (.playerAction who .investigate, .perOccurrence, .unlimited, #[.battlefield])
+  | "win a clash" | "wins a clash" =>
+    some (.playerAction who .winClash, .perOccurrence, .unlimited, #[.battlefield])
   | "scry or surveil" | "scries or surveils" =>
     some (.or (.playerAction who .scry) (.playerAction who .surveil),
       .perOccurrence, .unlimited, #[.battlefield])
@@ -713,6 +721,25 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
         let grp := if subjBatch then BatchGrouping.oncePerBatch else if isBatch then .perSourceInBatch else .perOccurrence
         return some (.putCounters (some who) kind? pred false, grp, .unlimited, #[.battlefield])
+  if let some remRest := (rSl.dropPrefixLow? "remove ").orElse (fun _ => rSl.dropPrefixLow? "removes ") then
+    if let some (ctrPart, subjPart0) := splitFirstCI? remRest " from " then
+      let (subjPart, whileExiled) : String × Bool :=
+        match (dropSuffixCI? subjPart0 " while it's exiled").orElse (fun _ => dropSuffixCI? subjPart0 " while it is exiled") with
+        | some pre => (pre, true)
+        | none => (subjPart0, false)
+      let ctrLow := lower ctrPart
+      let isBatch := ctrLow.startsWith "one or more "
+      let ctrWords := (splitWords ctrLow).toList
+      let strippedWords :=
+        match ctrWords with
+        | "one" :: "or" :: "more" :: ws => ws
+        | "a" :: ws | "an" :: ws => ws
+        | ws => ws
+      let kind? : Option CounterKind := (CounterKind.ofPrefix strippedWords).map (·.1)
+      if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
+        let grp := if subjBatch then BatchGrouping.oncePerBatch else if isBatch then .perSourceInBatch else .perOccurrence
+        let zs : Array ZoneKind := if whileExiled then #[.exile] else #[.battlefield]
+        return some (.counterRemoved (some who) kind? pred, grp, .unlimited, zs)
   return none
 
 @[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
@@ -863,13 +890,23 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         let grp := if isBatch || pred == .sameAs .this then BatchGrouping.oncePerBatch else .perOccurrence
         return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn,
           grp, dmgLim, #[.battlefield])
+  -- Damage prevention trigger (`Selfless Squire`: `"damage that would be dealt to <rec> is prevented"`)
+  if let some restPrev := sNoTurnSl.dropPrefixLow? "damage that would be dealt to " then
+    if let some recStr := dropSuffixCI? restPrev " is prevented" then
+      if let some pf := parsePlayerFilter? recStr then
+        return some (.damagePrevented (.player pf), .perOccurrence, dmgLim, #[.battlefield])
+      if let some (pred, _) := parseTriggerSubjectPred? recStr cardName then
+        return some (.damagePrevented (.object { zones := .battlefield, pred }), .perOccurrence, dmgLim, #[.battlefield])
   for (dmgSfx, combatOnly, noncombatOnly) in [
       (" is dealt combat damage", true, false),
       (" are dealt combat damage", true, false),
+      ("'re dealt combat damage", true, false),
       (" is dealt noncombat damage", false, true),
       (" are dealt noncombat damage", false, true),
+      ("'re dealt noncombat damage", false, true),
       (" is dealt damage", false, false),
-      (" are dealt damage", false, false)
+      (" are dealt damage", false, false),
+      ("'re dealt damage", false, false)
     ] do
     if let some whoStr := sNoTurnSl.dropSuffixLow? dmgSfx then
       let wLow := lower whoStr
@@ -940,6 +977,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (" deal noncombat damage to a player", RecipientFilter.player .any, false, true, false),
       (" deals noncombat damage to you", RecipientFilter.player .you, false, true, false),
       (" deal noncombat damage to you", RecipientFilter.player .you, false, true, false),
+      (" deals combat damage to one or more of your opponents", RecipientFilter.player .opponent, true, false, true),
+      (" deal combat damage to one or more of your opponents", RecipientFilter.player .opponent, true, false, true),
       (" deals combat damage to one of your opponents", RecipientFilter.player .opponent, true, false, false),
       (" deal combat damage to one of your opponents", RecipientFilter.player .opponent, true, false, false),
       (" deals combat damage to your opponents", RecipientFilter.player .opponent, true, false, true),

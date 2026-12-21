@@ -931,33 +931,78 @@ each player chooses up to `maxPerPlayer` permanent(s) matching `filter` from amo
 permanents simultaneously. -/
 def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : ObjectPred)
     (maxPerPlayer : Nat) (remainingPlayers : Array PlayerId) (chosen : Array ObjectId)
-    (cause : EventCause) (destroyInstead : Bool := false) : Game := Id.run do
-  let env : EvalEnv := { controller := controller }
+    (cause : EventCause) (destroyInstead : Bool := false)
+    (ownControlOnly : Bool := false) (exactCount : Bool := false)
+    (untilSourceLeaves : Bool := false) (sourceId? : Option ObjectId := none) : Game := Id.run do
   let verbStr := if destroyInstead then "destroy" else "exile"
-  let cands : Array ObjectId :=
-    (g.battlefield.filter fun o =>
-      (if destroyInstead then !g.controlledBy o controller
-       else (g.controllerOf o).any (g.isLivingOpponentOf controller ·)) &&
-        EvalExpr.evalObjectPred g env (.live o) filter).map (·.id)
-  if !cands.isEmpty then
+  let mut chosenAcc := chosen
+  if ownControlOnly then
     for i in [0:remainingPlayers.size] do
       if let some p := remainingPlayers[i]? then
         if g.stillInGame p then
-          let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
-          return g.beginResolutionChoice p
-            (.chooseObjects {
-              candidates := cands
-              prompt := s!"choose up to {maxPerPlayer} matching permanent(s) to {verbStr}, or decline"
-              policy := .range 0 maxPerPlayer true
-              defaultPick := .first (min 1 maxPerPlayer)
-              action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause destroyInstead
-              liveZone? := some .battlefield
-            })
-            s!"{g.playerName p} chooses up to {maxPerPlayer} permanent(s) to {verbStr}"
-  let uniq : Array ObjectId := chosen.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
+          let pEnv : EvalEnv := { controller := p, sourceId := sourceId? }
+          let pCands : Array ObjectId :=
+            ((g.permanentsOf p).filter fun o =>
+              EvalExpr.evalObjectPred g pEnv (.live o) filter).map (·.id)
+          if exactCount && pCands.size ≤ maxPerPlayer then
+            chosenAcc := chosenAcc ++ pCands
+          else if !pCands.isEmpty then
+            let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+            let need := min maxPerPlayer pCands.size
+            let policy : ObjectChoicePolicy :=
+              if exactCount then .range need need false else .range 0 need true
+            let prompt :=
+              if exactCount then s!"choose {need} matching permanent(s) you control to {verbStr}"
+              else s!"choose up to {need} matching permanent(s) you control to {verbStr}, or decline"
+            return g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := pCands
+                prompt
+                policy
+                defaultPick := .first (if exactCount then need else min 1 need)
+                action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosenAcc cause
+                  destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName p} chooses {if exactCount then s!"{need}" else s!"up to {need}"} permanent(s) to {verbStr}"
+  else
+    let env : EvalEnv := { controller := controller, sourceId := sourceId? }
+    let cands : Array ObjectId :=
+      (g.battlefield.filter fun o =>
+        (if destroyInstead then !g.controlledBy o controller
+         else (g.controllerOf o).any (g.isLivingOpponentOf controller ·)) &&
+          EvalExpr.evalObjectPred g env (.live o) filter).map (·.id)
+    if !cands.isEmpty then
+      for i in [0:remainingPlayers.size] do
+        if let some p := remainingPlayers[i]? then
+          if g.stillInGame p then
+            let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+            return g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := cands
+                prompt := s!"choose up to {maxPerPlayer} matching permanent(s) to {verbStr}, or decline"
+                policy := .range 0 maxPerPlayer true
+                defaultPick := .first (min 1 maxPerPlayer)
+                action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosenAcc cause
+                  destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName p} chooses up to {maxPerPlayer} permanent(s) to {verbStr}"
+  let uniq : Array ObjectId := chosenAcc.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
   if uniq.isEmpty then return g
   if destroyInstead then
     return g.destroyPermanentsLoop uniq (cause := some cause)
+  if untilSourceLeaves then
+    -- CR 610.3 / Foreboding Steamboat ruling 53: if the source already left the battlefield, nothing is exiled.
+    if !(sourceId?.bind g.findObject? |>.any (·.isOnBattlefield)) then
+      return g.logMsg "Source left the battlefield; chosen permanents are not exiled (CR 610.3)"
+    return g.withBatch (some cause) fun g => Id.run do
+      let mut g := g
+      for oid in uniq do
+        if let some cur := g.findObject? oid then
+          if cur.isOnBattlefield then
+            g := g.exileUntilSourceLeaves sourceId? cur (cause := some cause)
+      return g
   return g.withBatch (some cause) fun g => Id.run do
     let mut g := g
     for oid in uniq do
@@ -967,6 +1012,168 @@ def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : Objec
           let (g', _) := g.move oid .exile none (verb := some .exile) (actor := some controller) (cause := some cause)
           g := g'.logMsg s!"{nm} is exiled"
     return g
+
+/-- Agitator Ant / Orzhov Advokist (rulings 15, 63, 69, 130, 131, 191): in turn order each player
+may choose a creature they control that can receive `kind` counters, then simultaneously put
+`amount` `kind` counters on each chosen creature; optionally goad creatures that actually received
+counters and/or bar choosing players' creatures from attacking `controller` and planeswalkers they
+control until `controller`'s next turn. -/
+def stepEachPlayerMayPutCounters (g : Game) (controller : PlayerId) (kind : CounterKind)
+    (amount : Nat) (goadChosen : Bool) (cantAttackControllerUntilNextTurn : Bool)
+    (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let pCands : Array ObjectId :=
+          ((g.permanentsOf p).filter fun o =>
+            g.isCreature o && !g.cantHaveCountersPutOn o kind).map (·.id)
+        if !pCands.isEmpty then
+          let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := pCands
+              prompt := s!"may choose a creature you control to put {kind.countersPhrase amount} on, or decline"
+              policy := .range 0 1 true
+              defaultPick := .first 1
+              action := .eachPlayerMayPutCounters controller kind amount goadChosen
+                cantAttackControllerUntilNextTurn tail chosen cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} may choose a creature to put {kind.countersPhrase amount} on"
+  if chosen.isEmpty || amount == 0 then return g
+  let startIdx := g.events.size
+  let g1 := g.withBatch (some cause) fun g =>
+    chosen.foldl (fun acc (chooserP, cid) =>
+      match acc.findObject? cid with
+      | some cur =>
+        if cur.isOnBattlefield && !acc.cantHaveCountersPutOn cur kind then
+          acc.addCounters cur kind amount (byPlayer := some chooserP) (cause := some cause)
+        else acc
+      | none => acc) g
+  -- Ruling 63 (Agitator Ant): only creatures that actually received counters become goaded.
+  let actuallyPutIds : Array ObjectId := Id.run do
+    let mut out : Array ObjectId := #[]
+    for h : idx in [startIdx:g1.events.size] do
+      let ev := g1.events[idx]
+      match ev.change with
+      | .rules (.permanent (.counters (.object eo) k (.put n) _)) =>
+        if k == kind && n > 0 then
+          if let some oid := eo.id then
+            if !out.contains oid then out := out.push oid
+      | _ => pure ()
+    return out
+  let g2 :=
+    if !goadChosen || actuallyPutIds.isEmpty then g1
+    else
+      g1.withBatch (some cause) fun g =>
+        actuallyPutIds.foldl (fun acc oid =>
+          match acc.findObject? oid with
+          | some cur =>
+            if cur.isOnBattlefield then
+              (acc.record (GameEvent.designation acc.turnNumber (acc.snapshot cur)
+                (.goaded controller true) true (cause := cause))).logMsg
+                s!"{acc.name cur} is goaded"
+            else acc
+          | none => acc) g
+  if !cantAttackControllerUntilNextTurn then return g2
+  let mut g3 := g2
+  let mut restrictedPlayers : Array PlayerId := #[]
+  for (chooserP, cid) in chosen do
+    if actuallyPutIds.contains cid && chooserP != controller && !restrictedPlayers.contains chooserP then
+      restrictedPlayers := restrictedPlayers.push chooserP
+      g3 := (g3.createEffect
+        (.gameRule (.cantAttackPlayerMatching controller (.hasType .creature) controller true true none (some chooserP))
+          (.untilNextTurnOf controller))
+        (cause := some cause)).logMsg
+        s!"Creatures controlled by {g3.playerName chooserP} can't attack {g3.playerName controller} or planeswalkers they control until {g3.playerName controller}'s next turn"
+  return g3
+
+/-- Secret council vote (`Mob Verdict`, rulings 35, 186): each player in `remaining` secretly votes
+for another living player (no abstaining); once all votes are collected, reveal them simultaneously,
+deal `damagePerOppVote` per vote to each voted opponent and each creature they control, and draw
+`drawPerYourVote` cards per vote received by `controller`. -/
+def stepSecretCouncilVoteOtherPlayer (g : Game) (controller : PlayerId)
+    (sourceId? : Option ObjectId) (damagePerOppVote drawPerYourVote : Nat)
+    (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId))
+    (cause : EventCause) : Game := Id.run do
+  let living := g.apnapOrder.filter g.stillInGame
+  let mut votesAcc := votes
+  for i in [0:remaining.size] do
+    if let some p := remaining[i]? then
+      if g.stillInGame p then
+        let others := living.filter (· != p)
+        if h1 : others.size = 1 then
+          votesAcc := votesAcc.push (p, others[0]'(by omega))
+        else if others.size > 1 then
+          let tail := remaining.extract (i + 1) remaining.size
+          return g.beginResolutionChoice p
+            (.chooseOption (.secretCouncilVoteOtherPlayer controller sourceId?
+              damagePerOppVote drawPerYourVote tail votesAcc cause))
+            s!"{g.playerName p} secretly votes for another player (secret council)"
+  if votesAcc.isEmpty then return g
+  let mut g := g.logMsg "Secret council votes are revealed"
+  for (voter, nominee) in votesAcc do
+    g := g.logMsg s!"{g.playerName voter} voted for {g.playerName nominee}"
+  let srcObj? := sourceId?.bind g.findObject?
+  let srcSnap? := srcObj?.map g.snapshotDamageSource |>.orElse (fun _ => sourceId?.bind g.lastKnownBefore?)
+  let srcName := srcObj?.map g.name |>.orElse (fun _ => srcSnap?.map (·.name)) |>.getD "Spell"
+  let dmgTargets : Array (PlayerId × Nat) := living.filterMap fun pl =>
+    if g.isLivingOpponentOf controller pl then
+      let cnt := (votesAcc.filter (·.2 == pl)).size
+      if cnt > 0 && damagePerOppVote > 0 then some (pl, cnt * damagePerOppVote) else none
+    else none
+  if !dmgTargets.isEmpty then
+    g := g.withBatch (some cause) fun gB => Id.run do
+      let mut gCur := gB
+      for (opp, amt) in dmgTargets do
+        gCur := gCur.dealDamageToPlayer opp (Int.ofNat amt) (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+        let oppCreatures := (gCur.permanentsOf opp).filter gCur.isCreature
+        for cr in oppCreatures do
+          gCur := gCur.dealDamageFrom srcName cr (Int.ofNat amt)
+            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+      return gCur
+  let yourVotes := (votesAcc.filter (·.2 == controller)).size
+  if yourVotes > 0 && drawPerYourVote > 0 && g.stillInGame controller then
+    g := g.draw controller (yourVotes * drawPerYourVote) (cause := some cause)
+  return g
+
+/-- Secret binary choice by each opponent (`Prisoner's Dilemma`, ruling 22): each opponent in
+`remaining` secretly chooses `optA` (`true`) or `optB` (`false`); once all choices are collected,
+reveal them simultaneously and deal `dmgAllA` (all A), `dmgAllB` (all B), or `dmgMixedA` (to each
+opponent who chose A when choices differ). -/
+def stepSecretBinaryChoiceDamage (g : Game) (controller : PlayerId)
+    (sourceId? : Option ObjectId) (optA optB : String)
+    (dmgAllA dmgAllB dmgMixedA : Nat) (remaining : Array PlayerId)
+    (choices : Array (PlayerId × Bool)) (cause : EventCause) : Game := Id.run do
+  for i in [0:remaining.size] do
+    if let some p := remaining[i]? then
+      if g.stillInGame p then
+        let tail := remaining.extract (i + 1) remaining.size
+        return g.beginResolutionChoice p
+          (.chooseOption (.secretBinaryChoiceDamage controller sourceId? optA optB
+            dmgAllA dmgAllB dmgMixedA tail choices cause))
+          s!"{g.playerName p} secretly chooses {optA} (0) or {optB} (1)"
+  let liveChoices := choices.filter fun (opp, _) => g.isLivingOpponentOf controller opp
+  if liveChoices.isEmpty then return g
+  let mut g := g.logMsg "Secret choices are revealed"
+  for (opp, choseA) in liveChoices do
+    g := g.logMsg s!"{g.playerName opp} chose {if choseA then optA else optB}"
+  let allA := liveChoices.all (·.2)
+  let allB := liveChoices.all (!·.2)
+  let dmgList : Array (PlayerId × Nat) :=
+    if allA then liveChoices.map (fun (p, _) => (p, dmgAllA))
+    else if allB then liveChoices.map (fun (p, _) => (p, dmgAllB))
+    else liveChoices.filterMap (fun (p, choseA) => if choseA then some (p, dmgMixedA) else none)
+  let srcObj? := sourceId?.bind g.findObject?
+  let srcSnap? := srcObj?.map g.snapshotDamageSource |>.orElse (fun _ => sourceId?.bind g.lastKnownBefore?)
+  if !dmgList.isEmpty then
+    g := g.withBatch (some cause) fun gB =>
+      dmgList.foldl (fun acc (opp, amt) =>
+        if amt > 0 then
+          acc.dealDamageToPlayer opp (Int.ofNat amt) (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+        else acc) gB
+  return g
 
 /-- Rejoin the Fight: starting with the next opponent in turn order, each opponent chooses a
 distinct matching card in `zones`, then all chosen cards return to the battlefield under
@@ -3426,23 +3633,29 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if a.contains q || !g.stillInGame q then a else a.push q) acc) #[]
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred pids #[] cause
     (g1, out?, #[])
-  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp =>
-    let nPl := g.players.size
-    let startOffset : Nat :=
-      if !startWithNextOpp || nPl == 0 then 0
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp ownControlOnly exactCount untilSourceLeaves =>
+    let order : Array PlayerId :=
+      if ownControlOnly && !startWithNextOpp then
+        -- CR 101.4 / Foreboding Steamboat ruling 147: starting with active player, in turn order.
+        g.apnapOrder.filter g.stillInGame
       else
+        let nPl := g.players.size
+        let startOffset : Nat :=
+          if !startWithNextOpp || nPl == 0 then 0
+          else
+            Id.run do
+              for k in [1:nPl] do
+                let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
+                if g.isLivingOpponentOf ctx.controller pid then return k
+              return 0
         Id.run do
-          for k in [1:nPl] do
-            let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
-            if g.isLivingOpponentOf ctx.controller pid then return k
-          return 0
-    let order : Array PlayerId := Id.run do
-      let mut out : Array PlayerId := #[]
-      for k in [0:nPl] do
-        let pid : PlayerId := ⟨(ctx.controller.idx + startOffset + k) % nPl⟩
-        if g.stillInGame pid then out := out.push pid
-      return out
-    (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause destroyInstead, none, #[])
+          let mut out : Array PlayerId := #[]
+          for k in [0:nPl] do
+            let pid : PlayerId := ⟨(ctx.controller.idx + startOffset + k) % nPl⟩
+            if g.stillInGame pid then out := out.push pid
+          return out
+    (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause destroyInstead
+      ownControlOnly exactCount untilSourceLeaves ctx.sourceId, none, #[])
   | .eachOpponentChoosesDistinctToBattlefield zones filter =>
     let nPl := g.players.size
     let order : Array PlayerId := Id.run do
@@ -3730,7 +3943,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             })
             s!"{g.playerName ctx.controller} may put a {ty0.oracleWord} card from hand onto the battlefield"
           (g1, none, #[.onObjectsChoice (.onePerTypeMove ctx.controller (handPermCards.map (·.id)) restTys.toArray #[] (.battlefield .controller) .put {} cause)])
-  | .parley manaColor lifePerNonland eachDraws =>
+  | .parley manaColor lifePerNonland eachDraws investigateInstead =>
     let players := g.apnapOrder.filter g.stillInGame
     let (g1, revealedIds, nonlandCount) : Game × Array ObjectId × Nat :=
       players.foldl (fun (acc, revIds, nlCnt) p =>
@@ -3744,19 +3957,27 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
               (acc.logMsg s!"{acc.playerName p} reveals {acc.name card}", !acc.isLand card)
             | none => (acc, false)
           (acc, revIds.push cid, if isNl then nlCnt + 1 else nlCnt)) (g, #[], 0)
-    let g2 :=
-      if nonlandCount > 0 && g1.stillInGame ctx.controller then
-        let gMana := g1.addMana ctx.controller (ManaType.colored manaColor) nonlandCount
-          (source := ctx.sourceId) (cause := some cause)
-        if lifePerNonland > 0 then
-          gMana.gainLife ctx.controller (nonlandCount * lifePerNonland) (cause := some cause)
-        else gMana
-      else g1
     let drawConts : Array InterpCont :=
       if eachDraws && !players.isEmpty then
         #[.ext (.temptingOfferDrawLoop (players.map (·, 1)) cause)]
       else #[]
-    (g2, some { objects := revealedIds, players, succeeded := !revealedIds.isEmpty }, drawConts)
+    if investigateInstead then
+      let invConts : Array InterpCont :=
+        if nonlandCount > 0 && g1.stillInGame ctx.controller then
+          #[.afterCreateTokensLoop #[ctx.controller] nonlandCount (.predefined .clue)
+            { isInvestigate := true } #[] env.toStored cause]
+        else #[]
+      (g1, some { objects := revealedIds, players, succeeded := !revealedIds.isEmpty }, drawConts ++ invConts)
+    else
+      let g2 :=
+        if nonlandCount > 0 && g1.stillInGame ctx.controller then
+          let gMana := g1.addMana ctx.controller (ManaType.colored manaColor) nonlandCount
+            (source := ctx.sourceId) (cause := some cause)
+          if lifePerNonland > 0 then
+            gMana.gainLife ctx.controller (nonlandCount * lifePerNonland) (cause := some cause)
+          else gMana
+        else g1
+      (g2, some { objects := revealedIds, players, succeeded := !revealedIds.isEmpty }, drawConts)
   | .temptingOfferSearch filter dest mods =>
     let opps : Array PlayerId :=
       (g.playersInOrderFrom ctx.controller (fun pl => g.stillInGame pl.id)).filter fun pid =>
@@ -3893,6 +4114,36 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         (.chooseOption (.subtype opts true prompt false (sid?.map (·, ctx.controller))))
         s!"{g.playerName ctx.controller} secretly chooses a creature type",
        none, #[])
+  | .secretChooseOpponent =>
+    if !g.stillInGame ctx.controller then
+      (g, some { succeeded := false }, #[])
+    else
+      let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+      match ctx.sourceId.filter (fun id => (g.findObject? id).isSome), opps.toList with
+      | some sid, [opp] =>
+        let g1 := (g.changeObject sid (.chosenPlayer (some opp))
+          |>.changeObject sid (.secretChooser (some ctx.controller))).logMsg
+          s!"{g.playerName ctx.controller} secretly chooses an opponent"
+        (g1, some { players := #[opp], succeeded := true }, #[])
+      | some sid, _ :: _ :: _ =>
+        (g.beginResolutionChoice ctx.controller
+          (.chooseOption (.secretChooseOpponent sid ctx.controller opps cause))
+          s!"{g.playerName ctx.controller} secretly chooses an opponent",
+         none, #[])
+      | _, _ => (g, some { succeeded := false }, #[])
+  | .eachPlayerMayPutCounters kind amountExpr goadChosen cantAttackControllerUntilNextTurn =>
+    let amount := (EvalExpr.evalValue g env amountExpr).toNat
+    let order := g.apnapOrder.filter g.stillInGame
+    (g.stepEachPlayerMayPutCounters ctx.controller kind amount goadChosen
+      cantAttackControllerUntilNextTurn order #[] cause, none, #[])
+  | .secretCouncilVoteOtherPlayer damagePerOppVote drawPerYourVote =>
+    let order := g.apnapOrder.filter g.stillInGame
+    (g.stepSecretCouncilVoteOtherPlayer ctx.controller ctx.sourceId
+      damagePerOppVote drawPerYourVote order #[] cause, none, #[])
+  | .secretBinaryChoiceDamage optA optB dmgAllA dmgAllB dmgMixedA =>
+    let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+    (g.stepSecretBinaryChoiceDamage ctx.controller ctx.sourceId
+      optA optB dmgAllA dmgAllB dmgMixedA opps #[] cause, none, #[])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .flipCoinForEach .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

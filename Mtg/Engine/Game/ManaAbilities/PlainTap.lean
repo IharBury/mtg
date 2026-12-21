@@ -173,8 +173,26 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
             if matchesAbility cond? act tag? sc yourTurnOnly then
               (incAcc + (EvalExpr.evalValue g env amt).toNat, redAcc, minAcc)
             else (incAcc, redAcc, minAcc)
-          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGeneric amt) =>
-            if matchesAbility cond? act tag? sc yourTurnOnly then
+          | .costModifier cond? (.abilities act tag? sc none nth? yourTurnOnly) (.reduceGeneric amt) =>
+            let nthOk : Bool :=
+              match nth? with
+              | none => true
+              | some 1 =>
+                let (lo, hi) := g.turnEventRange g.turnNumber
+                let alreadyActivated :=
+                  GameEvent.activatedAbilityOfMatchingSourceThisTurn g.events g.turnNumber p
+                    (fun snap =>
+                      sc.zones.zones.contains snap.zone.kind &&
+                        EvalExpr.evalObjectPred g env (.lki snap) sc.pred) lo hi
+                let otherProposalInProgress :=
+                  g.pending == .activateManaAbilities p &&
+                    g.proposedSpell.any fun pr =>
+                      pr.caster == p && pr.activation.isSome &&
+                        sc.zones.zones.contains pr.original.zone.kind &&
+                        EvalExpr.evalObjectPred g env (.live pr.original) sc.pred
+                !alreadyActivated && !otherProposalInProgress
+              | some _ => false
+            if nthOk && matchesAbility cond? act tag? sc yourTurnOnly then
               (incAcc, redAcc + (EvalExpr.evalValue g env amt).toNat, minAcc)
             else (incAcc, redAcc, minAcc)
           | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGenericMin amt floor) =>

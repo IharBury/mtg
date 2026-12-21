@@ -341,6 +341,7 @@ open Mtg.Engine.OracleNorm
       sLowNoThen.startsWith "return them to the battlefield" || sLowNoThen.startsWith "return them onto the battlefield" ||
       sLowNoThen.startsWith "return that card to the battlefield" || sLowNoThen.startsWith "return that card onto the battlefield" ||
       sLowNoThen.startsWith "return those cards to the battlefield" || sLowNoThen.startsWith "return those cards onto the battlefield" ||
+      sLowNoThen.startsWith "return the exiled cards to the battlefield" || sLowNoThen.startsWith "return the exiled cards onto the battlefield" ||
       sLowNoThen.startsWith "return those lands to the battlefield" || sLowNoThen.startsWith "return those lands onto the battlefield") then
     match prev with
     | .moveZone obj .exile .exile mods =>
@@ -406,8 +407,9 @@ open Mtg.Engine.OracleNorm
         else if !sLowNoThen.contains "with " then
           let dr : DelayedReturnSpec := .immediately tap retOwner atk
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
-    | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ _)) =>
-      -- `Niko, Light of Hope`: `"Exile <obj>. Shards you control become copies of it until the next end step. Return it to the battlefield under its owner's control at the beginning of the next end step."`
+    | .installEffect (.applyContinuous _ _ (.becomeCopyOf _ _))
+    | .create (.tokens ..) =>
+      -- `Niko, Light of Hope` / `Disorder in the Court`: `"Exile <obj>. <intermediate step>. Return it/the exiled cards to the battlefield [tapped] under its/their owners' control at the beginning of the next end step."`
       if hge2 : steps.size >= 2 then
         let (vPrev?, prevEx) := steps[steps.size - 2]'(by omega)
         match prevEx with
@@ -1457,6 +1459,33 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     if let some fbStr := cantRest? then
       if let some st' := tryFoldCantFallback? qp ctx steps hsteps v? prev fbStr st then
         return some st'
+
+    -- `"The token enters with X <k> counters on it, where X is <val>."` (`Printlifter Ooze`)
+    if let some tokEntRest := (sl.dropPrefixLow? "the token enters with ").orElse
+        (fun _ => (sl.dropPrefixLow? "that token enters with ").orElse
+          (fun _ => sl.dropPrefixLow? "those tokens enter with ")) then
+      match prev with
+      | .create (.tokens w c sp m) =>
+        let (ctrPart0, xVal?) : String × Option ValueExpr :=
+          match splitLastUnquotedCI? tokEntRest ", where x is " with
+          | some (a, b) =>
+            let xv? := (parseValueWithCtx ctx b).map fun xv =>
+              -- "other creatures you control" on a token's enter-with-counters clause means
+              -- creatures other than the entering token (which isn't on the battlefield yet),
+              -- not other than the source permanent (CR 614.1c, e.g. Printlifter Ooze).
+              let dropOtherThis : ExprTransform := {
+                onObjectPred := fun
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .otherThan .this))
+                  | p => p
+              }
+              dropOtherThis.mapValueExpr xv
+            (a, xv?)
+          | none => (tokEntRest, none)
+        let ctrPart := ((dropSuffixCI? ctrPart0 " on it").orElse fun _ => dropSuffixCI? ctrPart0 " on them") |>.getD ctrPart0
+        if let some (k, v0) := parseCounterSpec? ctrPart then
+          let v := match xVal? with | some xv => substValueX xv v0 | none => v0
+          return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with counters := m.counters.push (k, v) })) (by omega), idx := idx + 1 }
+      | _ => pure ()
 
     -- Delayed token sacrifice/exile folding
     if let some st' := tryFoldDelayedTokenAction? ctx cardName steps sl st then

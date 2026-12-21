@@ -99,6 +99,13 @@ open Mtg.Engine.OracleNorm
       if let some pred := pred? then
         return some #[.ruleModifying cond? (.play (.grantWarp .you pred cost))]
 
+  -- `Eye of Duskmantle`: play lands and cast spells from among cards in your graveyard you've surveilled this turn, paying life equal to mana value
+  if bSl.startsWithLow "you may play lands and cast spells from among cards in your graveyard you've surveilled this turn" &&
+      (bSl.low.contains "pay life equal to its mana value rather than paying its mana cost" ||
+       bSl.low.contains "pay life equal to its mana value rather than pay its mana cost") then
+    return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .graveyard (.history .surveilledIntoGraveyardThisTurn)
+      (landsAllowed := true) (payLifeInsteadOfMana := true)))]
+
   -- `Bolas's Citadel`: play lands and cast spells (or play cards) from the top of your library, paying life equal to mana value instead of mana cost
   if (bSl.startsWithLow "you may play lands and cast spells from the top of your library" ||
       bSl.startsWithLow "you may play cards from the top of your library") &&
@@ -188,9 +195,11 @@ open Mtg.Engine.OracleNorm
       if let some sub := CardSubtype.ofOracle? subStr then
         return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .graveyard (.hasSubtype (.literal sub)) true))]
 
-  -- Conditional flash grant (`Kianne, Corrupted Memory`: `"As long as <cond>, you may cast [non]creature spells as though they had flash."`)
+  -- Conditional flash grant (`Kianne, Corrupted Memory`, `Final-Word Phantom`: `"<cond>, you may cast [non]creature spells as though they had flash."`)
   if cond?.isSome then
     if let some flashRest := bSl.dropPrefixLow? "you may cast " then
+      if lower (cleanClause flashRest) == "spells as though they had flash" then
+        return some #[.ruleModifying cond? (.play (.castAsThoughFlash .you .anyObject false none false))]
       if let some spStr := dropSuffixCI? flashRest " spells as though they had flash" then
         let wc := cleanClause spStr
         let pred? : Option ObjectPred :=
