@@ -1,37 +1,33 @@
 import Mtg.Engine.Proofs.RulesNoAttackersSkip
 
 /-!
-# Concrete End-to-End CR 508.8 Witnesses & Clean-Board SBA/Trigger Lemmas (Mtg.Engine.Proofs.RulesNoAttackersSkipConcrete)
+# Concrete End-to-End CR 508.8 Witnesses & Clean-Board SBA/Trigger Lemmas (`Mtg.Engine.Proofs.RulesNoAttackersSkipConcrete`)
 
-Companion non-precompiled Tier-B proof module for Mtg.Engine.Proofs.RulesNoAttackersSkip.
+Companion non-precompiled Tier-B proof module for `Mtg.Engine.Proofs.RulesNoAttackersSkip`.
 Demonstrates non-vacuity of the tightened reachable-step end-to-end CR 508.8 compositions
-on ordinary game states without extra axioms, sorry, dmit, or 
-ative_decide:
+on ordinary game states without extra axioms, `sorry`, `admit`, or `native_decide`:
 
 1. **Reusable Clean-Board State-Trigger & SBA No-Op Lemmas**:
-   - Game.queueStateTriggers_of_no_bf_triggers: proves queueStateTriggers is a no-op
-     when no battlefield permanent has state-triggered abilities and 
-extObjectId is sane.
-   - Game.runSingleSbaPass_eq_sbaCheckedNoopState_of_clean: proves 
-unSingleSbaPass
-     equals (g.sbaCheckedNoopState, false) on clean boards with no active SBAs, accounting
-     for the .sbaChecked event recorded and batch-closed by 
-unSingleSbaPass.
+   - `Game.queueStateTriggers_of_no_bf_triggers`: proves `queueStateTriggers` is a no-op
+     when no battlefield permanent has state-triggered abilities and `nextObjectId` is sane.
+   - `Game.runSingleSbaPass_eq_sbaCheckedNoopState_of_clean`: proves `runSingleSbaPass`
+     equals `(g.sbaCheckedNoopState, false)` on clean boards with no active SBAs, accounting
+     for the `.sbaChecked` event recorded and batch-closed by `runSingleSbaPass`.
 
 2. **Concrete End-to-End CR 508.8 Instantiations**:
-   - Game.concrete_empty_declareAttackers_skips: instantiates
-     declareAttackers_empty_ok_advanceStep_skips on concreteEmptyDeclGame, showing
-     declareAttackers with an empty declaration succeeds and stepTurnMachineWith .advanceStep
-     skips directly to .beginStepCont .endOfCombat.
-   - Game.concrete_nonempty_declareAttackers_noSkip: instantiates
-     declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip on concreteNonemptyDeclGame,
-     showing a non-empty non-Enlist attack succeeds and advances to .beginStepCont .declareBlockers.
-   - Game.concrete_soleEnlist_declareAttackers_noSkip: instantiates
-     nswerChooseObjects_enlistCreature_final_pick_soleEnlist_advanceStep_noSkip on
-     concreteSoleEnlistStartGame, showing declareAttackers opens the CR 702.154a Enlist
+   - `Game.concrete_empty_declareAttackers_skips`: instantiates
+     `declareAttackers_empty_ok_advanceStep_skips` on `concreteEmptyDeclGame`, showing
+     `declareAttackers` with an empty declaration succeeds and `stepTurnMachineWith .advanceStep`
+     skips directly to `.beginStepCont .endOfCombat`.
+   - `Game.concrete_nonempty_declareAttackers_noSkip`: instantiates
+     `declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip` on `concreteNonemptyDeclGame`,
+     showing a non-empty non-Enlist attack succeeds and advances to `.beginStepCont .declareBlockers`.
+   - `Game.concrete_soleEnlist_declareAttackers_noSkip`: instantiates
+     `answerChooseObjects_enlistCreature_final_pick_soleEnlist_advanceStep_noSkip` on
+     `concreteSoleEnlistStartGame`, showing `declareAttackers` opens the CR 702.154a Enlist
      prompt, picking the helper creature resolves the prompt and drains the sole Enlist
-     reflexive trigger without hterm, and stepTurnMachineWith .advanceStep advances to
-     .beginStepCont .declareBlockers.
+     reflexive trigger without `hterm`, and `stepTurnMachineWith .advanceStep` advances to
+     `.beginStepCont .declareBlockers`.
 -/
 
 namespace Mtg.Engine
