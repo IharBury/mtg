@@ -1412,6 +1412,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
   match effectiveId.kind with
   | .asEntersChooseColor col =>
     g.logMsg s!"{g.playerName chooser} chooses {col.englishName}"
+  | .asEntersChooseTwoColors c1 c2 =>
+    g.logMsg s!"{g.playerName chooser} chooses {c1.englishName} and {c2.englishName}"
   | .asEntersBuddyList sub =>
     g.logMsg s!"{g.playerName chooser} chooses {sub.englishName} for their buddy list"
   | .asEntersChooseCreatureType sub =>

@@ -378,10 +378,26 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
 def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "move " | return none
-  if let some (whatPart, ontoPart) := splitFirstUnquotedCI? rest " onto " then
+  if let some (whatPart, ontoPart0) := splitFirstUnquotedCI? rest " onto " then
     if let some (ctrPart, fromPart) := splitFirstUnquotedCI? whatPart " from " then
       if let some (srcObj, c1) := parseObjWithCtx ctx fromPart then
-        if let some (dstObj, c2) := parseObjWithCtx c1 ontoPart then
+        let (ontoPart1, sameCtrl) :=
+          match (dropSuffixCI? ontoPart0 " with the same controller").orElse
+              (fun _ => dropSuffixCI? ontoPart0 " controlled by the same player") with
+          | some b => (b, true)
+          | none => (ontoPart0, false)
+        let dstRes? : Option (ObjectExpr × DiscourseCtx) :=
+          match srcObj, (dropPrefixCI? ontoPart1 "another ").orElse (fun _ => dropPrefixCI? ontoPart1 "a second ") with
+          | .target i0, some tgtPart =>
+            if (lower tgtPart).contains "target " then
+              (parseTargetSlot tgtPart).map fun slot =>
+                let (i1, c2a) := c1.pushTargetSlot slot
+                let c2b := { c2a with crossConstraints := c2a.crossConstraints.push { slots := #[i0, i1], relation := .distinct } }
+                let c2c := if sameCtrl then { c2b with crossConstraints := c2b.crossConstraints.push { slots := #[i0, i1], relation := .group .sameController } } else c2b
+                (.target i1, c2c)
+            else parseObjWithCtx c1 ontoPart1
+          | _, _ => parseObjWithCtx c1 ontoPart1
+        if let some (dstObj, c2) := dstRes? then
           let cl := lower ctrPart
           if cl.startsWith "any number of " then
             let rem := (dropPrefixCI? ctrPart "any number of ").getD "" |>.trimAscii.copy
@@ -800,6 +816,12 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         return some (Instruction.untap obj, false, { ctx1 with lastSubject? := some obj })
     return none
   | "attach" =>
+    if sl.low == "attach target aura attached to a permanent to another permanent with the same controller" ||
+        sl.low == "attach target aura attached to permanent to another permanent with the same controller" then
+      let (idx, ctx1) := ctx.pushTargetSlot {
+        domain := .object .battlefield (.all #[.hasSubtype (.literal .aura), .attachedTo (.inZones .battlefield .anyObject)])
+      }
+      return some (.permanent (.moveAuraToAnotherSameController (.target idx)), true, ctx1)
     if let some rest := sl.dropPrefixLow? "attach " then
       let attachSplit? : Option (String × String) :=
         match splitFirstUnquotedCI? rest " to up to " with

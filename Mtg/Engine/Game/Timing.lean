@@ -2235,6 +2235,7 @@ exile permissions allow playing Adventure lands under CR 716.3d). -/
 def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let isLandCard := if isFaceDownExiled o then (g.unmaskedCopiableValues o).isLand else g.isLand o
   isDiscardableCard o && isLandCard && !g.cantPlayLandFromZoneByRule p o.zone.kind &&
+    !g.cantPlayCardFromZoneStatic p o &&
     ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayLandFromExile p o ||
       g.mayPlayLandFromGraveyard p o || g.mayPlayLandFromLibraryTop p o ||
       g.mayPlayLandFromOtherHand p o)
@@ -2260,7 +2261,7 @@ def playZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
     "That card is not in your hand"
 
 def playLandZoneError (g : Game) (p : PlayerId) (o : GameObject) : String :=
-  if g.cantPlayLandFromZoneByRule p o.zone.kind then
+  if g.cantPlayLandFromZoneByRule p o.zone.kind || g.cantPlayCardFromZoneStatic p o then
     "You can't play cards from that zone (CR 101.2)"
   else if o.zone == .exile && !g.mayPlayLandFromExile p o then
     "You may not play that card from exile"

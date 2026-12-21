@@ -140,6 +140,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .provoke)
     | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
     | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
+    | .simple (.mechanic .haunt)
     | .demonstrate | .livingWeapon
     | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _ | .recover _
@@ -353,7 +354,7 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addActivated := acc.addActivated ++ abs
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
-          | .copyActivatedFrom filter includeTriggered =>
+          | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
             if !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
               let objs := g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
@@ -365,10 +366,11 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     bc.subtypes.filterMap fun sub =>
                       sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
                   let acts :=
-                    baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
+                    if loyaltyOnly then baseActs.filter (·.isLoyaltyAbility)
+                    else baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
                   let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
                   let aMana' :=
-                    if !isFull then aMana
+                    if !isFull || loyaltyOnly then aMana
                     else
                       acts.foldl (fun ms act =>
                         if act.cost.items != #[.tapSelf] then ms
@@ -385,11 +387,11 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                             | _ => ms
                           | none => ms) aMana
                   let aTrig' :=
-                    if isFull && includeTriggered then
+                    if isFull && includeTriggered && !loyaltyOnly then
                       aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
                     else aTrig
                   let aKw' :=
-                    if includeTriggered then
+                    if includeTriggered && !loyaltyOnly then
                       aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
                     else aKw
                   (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
@@ -437,7 +439,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
-      | .copyActivatedFrom _ _ => true
+      | .copyActivatedFrom _ _ _ => true
       | _ => false) mod
   | .ruleModifying _ rule =>
     rule.flatten.any fun
@@ -457,7 +459,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
-      | .copyActivatedFrom _ _ => true
+      | .copyActivatedFrom _ _ _ => true
       | .setEnchantRestriction _ => true
       | _ => false) mod
   | .ruleModifying _ rule =>

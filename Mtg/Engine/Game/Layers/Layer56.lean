@@ -601,6 +601,16 @@ def objectHasManaAbility (g : Game) (o : GameObject) : Bool :=
   l6.lanternGrant ||
   l6.colorlessGrant
 
+/-- Whether `o` currently has any activated ability with `{T}` in its activation cost
+after Layer 6 evaluation (including mana abilities with `{T}`, intrinsic basic-land mana
+abilities, and Layer-6 grants; CR 602.2 / Magewright's Stone rulings 12137 & 12249). -/
+def objectHasTapActivatedAbility (g : Game) (o : GameObject) : Bool :=
+  let l6 := g.evalLayer6Fast o
+  l6.activated.any (fun ab => ab.cost.items.contains .tapSelf) ||
+  !l6.manaGrants.isEmpty ||
+  l6.lanternGrant ||
+  l6.colorlessGrant
+
 /-- Effective CR 303.4a Aura enchant restriction on `auraObj` after Layer 6, preferring
 any active `enchantRestrictionOverride?` (e.g. Animate Dead's Layer-6 override) over
 printed `StaticAbility.enchantRestriction`. -/

@@ -90,7 +90,7 @@ theorem remapProposalScope_id (s : ObjectScope) :
 
 theorem remapProposalGameRule_id (r : GameRule) :
     remapProposalGameRule id r = r := by
-  cases r <;> rfl
+  cases r <;> simp [remapProposalGameRule]
 
 theorem remapProposalPlayPermSpec_id (p : PlayPermissionSpec) :
     remapProposalPlayPermSpec id p = p := by

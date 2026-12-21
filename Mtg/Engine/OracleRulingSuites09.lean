@@ -27,7 +27,7 @@ Runtime gameplay checks for TDM rulings and mechanics live in
 namespace Mtg.Engine.TdmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12063
+#guard uniqueOracleRulingCount == 12278
 #guard uniqueTdmOracleRulingCount == 215
 #guard uniqueTdmOracleRulings.all (fun r => (tdmRuling r.id).id == r.id)
 #guard uniqueTdmOracleRulings.all (fun r => r.sets.any (· == "tdm"))
@@ -1073,7 +1073,7 @@ Runtime gameplay checks for TMT rulings live in `Mtg.Engine.TmtOracleTests2`,
 namespace Mtg.Engine.TmtRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12063
+#guard uniqueOracleRulingCount == 12278
 #guard uniqueTmtOracleRulingCount == 167
 #guard uniqueTmtOracleRulings.all (fun r => (tmtRuling r.id).id == r.id)
 #guard uniqueTmtOracleRulings.all (fun r => r.sets.any (· == "tmt"))
@@ -2403,7 +2403,7 @@ Runtime gameplay checks for SDS rulings live in `Mtg.Engine.SdsOracleTests2`,
 namespace Mtg.Engine.SdsRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12063
+#guard uniqueOracleRulingCount == 12278
 #guard uniqueSdsOracleRulingCount == 99
 #guard uniqueSdsOracleRulings.all (fun r => (sdsRuling r.id).id == r.id)
 #guard uniqueSdsOracleRulings.all (fun r => r.sets.any (· == "sds"))

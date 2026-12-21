@@ -57,18 +57,31 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
         if let some toObjStr := dropSuffixCI? toPart " instead" then
           if let some amt := parseValueExpr amtStr then
             let fromStr := (dropSuffixCI? fromStr0 " this turn").getD fromStr0
-            let fromRec? : Option RecipientFilter :=
+            let fromRecAndCtx? : Option (RecipientFilter × Option Nat × DiscourseCtx) :=
               if DiscourseCtx.isSelfPhrase fromStr then
-                some (.object { zones := .battlefield, pred := .sameAs .this })
-              else if let some pf := parsePlayerFilter? fromStr then some (.player pf)
-              else (parseNounPhrase fromStr).map fun np => .object np.filter
-            if let some fromRec := fromRec? then
+                some (.object { zones := .battlefield, pred := .sameAs .this }, none, ctx)
+              else if (lower fromStr).contains "target " then
+                (parseTargetSlot fromStr).map fun slot =>
+                  let (idx0, c0) := ctx.pushTargetSlot slot
+                  (.object { zones := .battlefield, pred := .sameAs (.target idx0) }, some idx0, c0)
+              else if let some pf := parsePlayerFilter? fromStr then some (.player pf, none, ctx)
+              else (parseNounPhrase fromStr).map fun np => (.object np.filter, none, ctx)
+            if let some (fromRec, fromIdx?, ctx0) := fromRecAndCtx? then
               let toObjAndCtx? : Option (ObjectExpr × DiscourseCtx) :=
                 if (lower toObjStr).contains "target " then
-                  (parseTargetSlot toObjStr).map fun slot =>
-                    let (idx, c1) := ctx.pushTargetSlot slot
-                    (.target idx, c1)
-                else (ctx.resolveObjectAnaphor? toObjStr).map (·, ctx)
+                  let (isAnother, toSlotStr) :=
+                    match (dropPrefixCI? toObjStr "another ").orElse (fun _ => dropPrefixCI? toObjStr "a second ") with
+                    | some r => (true, r)
+                    | none => (false, toObjStr)
+                  (parseTargetSlot toSlotStr).map fun slot =>
+                    let (idx1, c1) := ctx0.pushTargetSlot slot
+                    let c2 :=
+                      match isAnother, fromIdx? with
+                      | true, some idx0 =>
+                        { c1 with crossConstraints := c1.crossConstraints.push { slots := #[idx0, idx1], relation := .distinct } }
+                      | _, _ => c1
+                    (.target idx1, c2)
+                else (ctx0.resolveObjectAnaphor? toObjStr).map (·, ctx0)
               if let some (toObj, ctx1) := toObjAndCtx? then
                 return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj (some amt))), false, ctx1)
   if let some restRedir := (sl0.dropPrefixLow? "until end of turn, all damage that would be dealt this turn to ").orElse

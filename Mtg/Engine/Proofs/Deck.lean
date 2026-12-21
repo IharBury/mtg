@@ -468,6 +468,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.blight ..) | .player (.bolster ..) | .player (.chooseObjects ..)
       | .player (.manifestDread ..) | .player (.opponentPicksOneOfTwoTargets ..)
       | .player (.eachMayDiscardOrSacrifice ..)
+      | .player (.eachExilesCardOrPermanent ..)
       | .player (.chooseOnePerPlayerThenSacrificeUnshared ..)
       | .player (.discardHandThenDrawDelta ..)
       | .player (.mutualTopCardRevealLifeLoss ..)

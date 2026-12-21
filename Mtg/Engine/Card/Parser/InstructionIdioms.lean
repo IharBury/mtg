@@ -868,6 +868,25 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             idx := idx + 2
           }
 
+  -- 2a0a1g3c2. `Aurelia, Exemplar of Justice`: `"choose up to one target creature you control. Until end of turn, that creature gets +2/+0, gains trample if it's red, and gains vigilance if it's white."`
+  if sLow == "choose up to one target creature you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "until end of turn, that creature gets +2/+0, gains trample if it's red, and gains vigilance if it's white" then
+        if let some slot := parseTargetSlot "up to one target creature you control" then
+          let (tIdx, ctx1) := ctx.pushTargetSlot slot
+          let tgt : ObjectExpr := .target tIdx
+          let ptI := Instruction.installEffect (.applyContinuous .untilEndOfTurn tgt (.modifyPT (.const 2) (.const 0)))
+          let redI := Instruction.ifCond (.exists (.filter tgt (.hasColor (.literal .red))))
+            (.installEffect (.applyContinuous .untilEndOfTurn tgt (.grantKeywords #[Keyword.trample]))) .noop
+          let whtI := Instruction.ifCond (.exists (.filter tgt (.hasColor (.literal .white))))
+            (.installEffect (.applyContinuous .untilEndOfTurn tgt (.grantKeywords #[Keyword.vigilance]))) .noop
+          return some {
+            ctx := { ctx1 with lastSubject? := some tgt }
+            steps := steps.push (none, ptI) |>.push (none, redI) |>.push (none, whtI)
+            idx := idx + 2
+          }
+
   -- 2a0a1g3d. `Oviya, Automech Artisan`: `"You may put a <pred> from your hand onto the battlefield. If you put an artifact onto the battlefield this way, put two +1/+1 counters on it."`
   if let some putRest := sl.dropPrefixLow? "you may put " then
     if (lower putRest).endsWith " from your hand onto the battlefield" then
@@ -5837,6 +5856,111 @@ cards and their canonical `PrintOracle` round-trip forms. -/
             if s3 == "put the rest into your graveyard" then 4 else 3
           else 3
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + extra }
+
+  -- 14b. `Ral Zarek` (-7): `"Flip N coins. Take an extra turn after this one for each coin that comes up heads."`
+  if let some flipRest := sl.dropPrefixLow? "flip " then
+    if let some cntStr := (dropSuffixCI? flipRest " coins").orElse (fun _ => dropSuffixCI? flipRest " coin") then
+      if let some cntV := parseValueWithCtx ctx cntStr then
+        if h1 : idx + 1 < sents.size then
+          let s1 := lower (cleanClause sents[idx + 1])
+          if s1 == "take an extra turn after this one for each coin that comes up heads" then
+            let (vFlip, ctx1) := ctx.allocVar
+            let body : Instruction := .bind vFlip
+              (.player (.flipCoin .you cntV true))
+              (.turn (.extraTurn .you none false (.stepMetric .headsCount vFlip)))
+            return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 14c. `Niv-Mizzet Reborn`: reveal top 10, take one per exact color pair to hand, rest bottom random
+  if sLow == "reveal the top ten cards of your library" || sLow == "reveal the top 10 cards of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "for each color pair, choose a card that's exactly those colors from among them" then
+        let mkNiv (consumed : Nat) : EffectLoopState :=
+          let body : Instruction := .player (.inspectLibrary {
+            source := .topCards .you (.const 10) true
+            action := .takeOnePerExactColorPair (.hand .controller)
+            rest := .bottomRandom
+            chooser := .you
+          })
+          { ctx, steps := steps.push (none, body), idx := idx + consumed }
+        if s2 == "put the chosen cards into your hand and the rest on the bottom of your library in a random order" then
+          return some (mkNiv 3)
+        if s2 == "put the chosen cards into your hand" then
+          if h3 : idx + 3 < sents.size then
+            let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+            if s3 == "put the rest on the bottom of your library in a random order" then
+              return some (mkNiv 4)
+
+  -- 14d. `Infernal Tutor`: Reveal + same-name search, or Hellbent unconditional search
+  let mkInfernalTutor (c0 : DiscourseCtx) (consumed : Nat) : EffectLoopState :=
+    let noHand : Condition := .cmp .eq (.playerMetric .handSize .you) (.const 0)
+    let hellbentSearch : Instruction := .player (.searchLibrary {
+      zones := .yourLibrary, filter := .anyObject, count := .upTo (.const 1),
+      dest := .hand .controller, reveal := false, shuffle := true
+    })
+    let (vRev, c1) := c0.allocVar
+    let normalBranch : Instruction := .bind vRev
+      (.player (.reveal .you (.inZones .yourHand .anyObject) (some (.exact (.const 1)))))
+      (.player (.searchLibrary {
+        zones := .yourLibrary, filter := .shares .name (.stepObjects vRev), count := .upTo (.const 1),
+        dest := .hand .controller, reveal := true, shuffle := true
+      }))
+    { ctx := c1, steps := steps.push (none, .ifCond noHand hellbentSearch normalBranch), idx := idx + consumed }
+  if sLow == "reveal a card from your hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "search your library for a card with the same name as that card, reveal it, put it into your hand, then shuffle" &&
+          s2 == "if you have no cards in hand, instead search your library for a card, put it into your hand, then shuffle" then
+        return some (mkInfernalTutor ctx 3)
+  if (sLow.startsWith "if you have no cards in hand, search your library for " ||
+      sLow.startsWith "if the number of cards in your hand is 0, search your library for ") &&
+      sLow.contains "into your hand, then shuffle" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.startsWith "otherwise, reveal " && s1.contains "same name" && s1.contains "search your library" then
+        return some (mkInfernalTutor ctx 2)
+
+  -- 14e. `Turnabout`: Choose artifact, creature, or land; tap all untapped or untap all tapped of chosen type target player controls
+  if sLow == "choose artifact, creature, or land" || sLow == "choose artifact or creature or land" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.startsWith "tap " && s1.contains " or untap " &&
+          (s1.contains "of the chosen type" || s1.contains "of that type") then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .player .any }
+        let (vTy, ctx2) := ctx1.allocVar
+        let tapBody : Instruction := Instruction.tap (.inZones .battlefield
+          (.all #[.tapped false, .hasCardTypeFromStep vTy, .controlledBy (.ofExpr (.target slotIdx))]))
+        let untapBody : Instruction := Instruction.untap (.inZones .battlefield
+          (.all #[.tapped true, .hasCardTypeFromStep vTy, .controlledBy (.ofExpr (.target slotIdx))]))
+        let body : Instruction := .bind vTy
+          (.player (.choose .you (.cardType #[.artifact, .creature, .land])))
+          (.chooseModes {
+            minModes := .const 1
+            maxModes := .const 1
+            chooseAtResolution := true
+            modes := #[{ body := tapBody }, { body := untapBody }]
+          })
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 14f. `Woebringer Demon`: `"that player sacrifices a creature of their choice. If the player can't, sacrifice this creature."`
+  if sLow == "that player sacrifices a creature of their choice" ||
+      sLow == "that player sacrifices a creature that player controls" ||
+      (sLow.startsWith "that player chooses one among " && sLow.contains "creature" && sLow.contains "sacrifices") ||
+      (sLow.startsWith "sacrifice " && sLow.contains "that player" && sLow.contains "creature") then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] ctx.cardName "this permanent"))
+      if s1 == "if the player can't, sacrifice this creature" ||
+          s1 == "if the player can't, sacrifice this permanent" ||
+          s1 == "if that player can't, sacrifice this creature" ||
+          s1 == "if that player can't, sacrifice this permanent" then
+        let (vSac, ctx1) := ctx.allocVar
+        let pool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.triggerPlayer .actor))])
+        let sacI : Instruction := .moveZone pool .graveyard .sacrifice
+          { choice? := some { chooser := .player (.triggerPlayer .actor), count := .exact (.const 1) } }
+        let body : Instruction := .bind vSac sacI (.ifCond (.not (.stepSucceeded vSac)) (Instruction.sacrifice .this) .noop)
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 15. `Misfortune Teller`: independent creature/land checks + `Otherwise` only when NEITHER (ruling 10936)
   if sLow == "if it was a creature card, create a 2/2 black rogue creature token" then

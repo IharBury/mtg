@@ -322,6 +322,9 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .not (.metric .speed .ge (.const 4)) => "doesn't have max speed"
   | .not (.metric .timesDescendedThisTurn .ge (.const 1)) => "didn't descend this turn"
   | .not .hasFullParty => "doesn't have a full party"
+  | .not (.controls f (.const 1)) =>
+    let noun := printObjectFilter { ctx with plural := false, capitalize := false } f
+    s!"doesn't control {indefinite noun} {noun}"
   | .not p => s!"does not ({printPlayerPred { ctx with capitalize := false } p})"
   | .hasDesignation .citysBlessing => "has the city's blessing"
   | .hasDesignation .enduringStory => "has an enduring story"
@@ -854,6 +857,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         match ch with
         | .color => "a color"
         | .cardType => "a card type"
+        | .permanentType => "a permanent type"
         | .creatureType => "a creature type"
         | .landType => "a land type"
         | .subtype => "a subtype"
@@ -978,6 +982,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .outlaw => { acc with subtypeMods := acc.subtypeMods ++ ["outlaw"] }
   | .isKind .nameless =>
     { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that don't have a name" else "that doesn't have a name"] }
+  | .isKind .hasTapActivatedAbility =>
+    { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that have an activated ability with {T} in its cost" else "that has an activated ability with {T} in its cost"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1333,6 +1339,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .distinctExactTwoColorPairs objs =>
     let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
     s!"the number of different color pairs among {objsS} that are exactly two colors"
+  | .chosenColorsMatchingCount obj =>
+    let objS := printObjectExpr { ctx with plural := false, capitalize := false } obj
+    s!"the number of the chosen colors {objS} is"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1769,6 +1778,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       match ch with
       | .color => "a color"
       | .cardType => "a card type"
+      | .permanentType => "a permanent type"
       | .creatureType => "a creature type"
       | .landType => "a land type"
       | .subtype => "a subtype"

@@ -513,7 +513,8 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
        effLow.contains "this card from the command zone" ||
        effLow.contains "this permanent from the command zone")
   let activeZones :=
-    restr.extraZones?.getD
+    if lbl? == some .forecast then #[.hand]
+    else restr.extraZones?.getD
       (if effGyOrExile then #[.graveyard, .exile]
        else if effGyZone then #[.graveyard]
        else if effHandZone then #[.hand]
@@ -531,6 +532,10 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
     tag? := some .boast
     if turnLimit?.isNone then turnLimit? := some 1
     condition? := conjoinCond? condition? ActivatedAbility.condSourceAttackedThisTurn
+  | some .forecast =>
+    tag? := some .forecast
+    if turnLimit?.isNone then turnLimit? := some 1
+    condition? := conjoinCond? condition? (.all #[.isYourTurn, .duringStep .upkeep])
   | some .solved =>
     -- CR 702.169d / 720.3c: "Solved — [Activated]" means "[Activated]. Activate only if this Case is solved."
     condition? := conjoinCond? condition? (Condition.thisMatches (.hasDesignation .solved))

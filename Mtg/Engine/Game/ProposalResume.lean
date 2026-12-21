@@ -3164,7 +3164,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     throw "You can't cast spells this turn (CR 101.2)"
   if g.castSpellsOnlyAsSorcery p then
     throw s!"{g.playerName p} can cast spells only any time they could cast a sorcery"
-  if g.cantCastFromZoneByRule p o.zone.kind then
+  if g.cantCastFromZoneByRule p o.zone.kind || g.cantPlayCardFromZoneStatic p evalO then
     throw "You can't cast spells from that zone (CR 101.2)"
   if g.splitSecondOnStack then
     throw s!"{g.name o} can't be cast while a spell with split second is on the stack (ruling 839)"

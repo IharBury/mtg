@@ -768,6 +768,31 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           action := .eachPlayerChooseExile controller filter maxPerPlayer
             liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? }))
       else (g, pending)
+  | .eachExilesCardOrPermanent tail cardPred permPred chosenIds cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveChosen := chosenIds.filter fun cid =>
+      (g.findObject? cid).any fun o =>
+        o.isOnBattlefield || (match o.zone with | .hand q => g.stillInGame q | _ => false)
+    if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepEachExilesCardOrPermanent liveTail cardPred permPred liveChosen cause
+      (g, g.pending)
+    else
+      let liveCands := spec.candidates.filter fun cid =>
+        (g.findObject? cid).any fun o =>
+          o.isOnBattlefield || o.zone == .hand q
+      if liveCands.isEmpty then
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).stepEachExilesCardOrPermanent liveTail cardPred permPred liveChosen cause
+        (g, g.pending)
+      else if liveCands != spec.candidates || liveTail != tail || liveChosen != chosenIds then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveCands
+          action := .eachExilesCardOrPermanent liveTail cardPred permPred liveChosen cause }))
+      else (g, pending)
   | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
     let searcher := searcher?.getD q
     let libOwner := libraryOwner?.getD searcher
@@ -940,7 +965,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
   | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty ..
-  | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .finishSearch .. =>
+  | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .eachExilesCardOrPermanent .. | .finishSearch .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec

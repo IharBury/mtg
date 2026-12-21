@@ -892,7 +892,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           upToNonTarget?.orElse fun _ =>
           (parseObjWithCtx ctx objPart).map fun (o, c1) =>
             let opLow := lower objPart
-            let isIndefPool := !opLow.contains "target " && (opLow.startsWith "a " || opLow.startsWith "an ") &&
+            let isIndefPool := !opLow.contains "target " && (opLow.startsWith "a " || opLow.startsWith "an " || (opLow.startsWith "another " && opLow.contains "shares a ")) &&
               (match o with
                | .inZones _ _ => true
                | .filter (.linkedExile _) _ => !opLow.startsWith "a card exiled with "
@@ -903,7 +903,18 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                 some { chooser := .controller, count := .exact (.const 1), atRandom := retAtRandom }
               else none
             (o, ch?, c1)
-      if let some (obj, ch?, ctx1) := parsedObj? then
+      if let some (obj0, ch?, ctx1) := parsedObj? then
+        let opLowAll := lower objPart
+        let rebindTr : ExprTransform := {
+          onObjectPred := fun
+            | .otherThan .this => .otherThan .triggerSubject
+            | .shares ch .this => .shares ch .triggerSubject
+            | other => other
+        }
+        let obj :=
+          if ctx.isTrigger && !ctx.isSelfTrigger && (opLowAll.contains "another " || opLowAll.contains "shares a ") then
+            rebindTr.mapObjectExpr obj0
+          else obj0
         let destCtx :=
           if ctx1.slots.size > ctx.slots.size && ctx.lastSubject?.isSome && (lower destFull).contains "attached to " then
             { ctx1 with lastSubject? := ctx.lastSubject? }

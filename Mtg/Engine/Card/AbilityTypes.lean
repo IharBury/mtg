@@ -83,6 +83,8 @@ inductive ActivationMechanicTag where
   | reconfigureAttach
   /-- Reconfigure unattach ability (CR 702.151a; NOT an equip ability). -/
   | reconfigureUnattach
+  /-- Forecast (CR 702.57a; hand-zone ability activatable once per turn during your upkeep). -/
+  | forecast
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
@@ -186,8 +188,9 @@ inductive StaticPlayerRule where
   | skipStep (who : PlayerFilter := .you) (step : Step)
   /-- Matching players can't play lands (CR 305.3 / 101.2, e.g. Ward of Bones). -/
   | cantPlayLands (who : PlayerFilter)
-  /-- Matching players can't play cards (cast spells or play lands) from `zone` (CR 101.2 / 305.3 / 601.2, e.g. Memory Vessel). -/
-  | cantPlayFromZone (who : PlayerFilter) (zone : ZoneKind)
+  /-- Matching players can't play cards matching `cardPred` (cast spells or play lands) from `zone`
+  (CR 101.2 / 305.3 / 601.2, e.g. Memory Vessel, Tomik, Distinguished Advokist). -/
+  | cantPlayFromZone (who : PlayerFilter) (zone : ZoneKind) (cardPred : ObjectPred := .anyObject)
   /-- Matching players may spend mana (optionally of color `fromColor?`) as though it were
   mana of any color (or any type when `anyType := true`, CR 609.4b), optionally restricted to
   activation costs of this permanent's abilities or spells matching `spellPred?`
@@ -392,6 +395,8 @@ inductive StaticCombatRule where
   | cantAttack (subject : StaticSubject := .self)
   /-- Matching creatures can't attack alone (CR 508.1c). -/
   | cantAttackAlone (subject : StaticSubject := .self)
+  /-- Matching creatures can only attack alone (CR 508.1c, e.g. Master of Cruelties). -/
+  | canOnlyAttackAlone (subject : StaticSubject := .self)
   /-- Matching creatures can't block alone (CR 509.1b, e.g. Mogg Flunkies). -/
   | cantBlockAlone (subject : StaticSubject := .self)
   /-- Matching creatures can't attack unless `unlessCond` holds (CR 508.1c). -/
@@ -487,6 +492,8 @@ inductive StaticCombatRule where
   | canBlockAnyNumber (subject : StaticSubject := .self)
   /-- Matching creatures assign combat damage equal to their mana value rather than power (MB2 Narod). -/
   | assignCombatDamageByManaValue (scope : ObjectFilter)
+  /-- Matching creatures assign no combat damage (CR 510.1a; NOT damage prevention, e.g. Master of Cruelties). -/
+  | assignsNoCombatDamage (subject : StaticSubject := .self)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
@@ -718,6 +725,8 @@ end RuleModification
 inductive AsEntersChoiceKind where
   | color
   | colorExcept (excluded : Color)
+  /-- Choose two distinct colors (CR 614.12 / Seal of the Guildpact). -/
+  | twoColors
   | creatureType
   | creatureTypeOf (allowed : Array CardSubtype)
   | cardType (allowed : Array CardType := #[])
@@ -1068,6 +1077,11 @@ structure MoveMods where
   /-- Returning/entering permanent enters as an Aura with `enchant <slot>` (CR 303.4f, e.g. Harold and Bob, First Numens).
   If no legal permanent matches `slot`, the card remains in its current zone instead of entering. -/
   enterAsEnchant? : Option TargetSlot := none
+  /-- Entering creature enters the battlefield blocking the attacking creature evaluated from `blocking?`
+  (CR 509.4, e.g. Aetherplasm). -/
+  blocking? : Option ObjectExpr := none
+  /-- CR 702.55a Haunt: exile this card haunting the creature evaluated from `hauntTarget?`. -/
+  hauntTarget? : Option ObjectExpr := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -1320,6 +1334,9 @@ inductive PermanentOp where
   targeted at `slot` (e.g. Etched Slith: `"remove a counter from another target permanent or opponent"`). -/
   | removeCountersFromTarget (slot : Nat := 0) (kind? : Option CounterKind := none)
       (count : ExprCountRange := .exact (.const 1))
+  /-- CR 303.4 / 701.3: Attach `aura` (which must be attached to a permanent) to another legal
+  permanent controlled by the current enchanted permanent's controller (Simic Guildmage). -/
+  | moveAuraToAnotherSameController (aura : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary`. -/
@@ -1395,6 +1412,10 @@ inductive InspectAction where
   /-- For each card type, you may put a card of that type from among the revealed cards into
   `dest` (Atraxa, Grand Unifier; multi-type cards may be chosen for any one of their types). -/
   | takeOnePerCardType (dest : DestZoneSpec := .hand .controller)
+  /-- For each two-color pair (WU, UB, BR, RG, GW, WB, UR, BG, RW, GU), choose up to one card
+  that's exactly those two colors from among the revealed cards and put them into `dest`
+  (Niv-Mizzet Reborn). -/
+  | takeOnePerExactColorPair (dest : DestZoneSpec := .hand .controller)
   /-- Just look/reveal (subsequent `.bind` inspects `stepObjects`). -/
   | none
 deriving Inhabited, BEq, HasTextChange
@@ -1534,8 +1555,9 @@ inductive PlayerOp where
   lowest number, and `stepMetric .chosenNumber` = highest bid. -/
   | secretNumberBid (bidders : PlayerFilter) (trackAllExtremes : Bool := false)
   /-- CR 705.2: `who` flips `count` coin(s) (binds `stepSucceeded := won` for 1 coin, and
-  `stepMetric .headsCount` for the number of heads/wins across all flips). -/
-  | flipCoin (who : PlayerExpr) (count : ValueExpr := .const 1)
+  `stepMetric .headsCount` for the number of heads/wins across all flips). When `uncalled := true`
+  (CR 705.2 / Ral Zarek), no player calls the flips so nobody wins or loses them. -/
+  | flipCoin (who : PlayerExpr) (count : ValueExpr := .const 1) (uncalled : Bool := false)
   /-- CR 705.2: Controller flips a coin for each live object in `objs` without priority between flips,
   binding `stepObjects` to those whose coin came up heads (when `keepHeads := true`) or tails
   (when `keepHeads := false`, e.g. Rakdos, the Showstopper). -/
@@ -1735,6 +1757,11 @@ inductive PlayerOp where
   if all opponents chose `optA`, source deals `allADmg` to each; if all chose `optB`, source deals
   `allBDmg` to each; otherwise source deals `mixedADmg` to each opponent who chose `optA`. -/
   | secretBinaryChoiceDamage (optA optB : String) (allADmg allBDmg mixedADmg : Nat)
+  /-- In APNAP order, each player matching `who` chooses a card matching `cardPred` in their hand
+  or a permanent matching `permPred` they control, then all chosen objects are exiled simultaneously
+  (Nicol Bolas, Dragon-God `+1`). -/
+  | eachExilesCardOrPermanent (who : PlayerFilter := .opponent)
+      (cardPred : ObjectPred := .anyObject) (permPred : ObjectPred := .anyObject)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1752,7 +1779,8 @@ end PlayerOp
 
 /-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725). -/
 inductive TurnOp where
-  | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none) (loseAtEndStep : Bool := false)
+  | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none)
+      (loseAtEndStep : Bool := false) (count : ValueExpr := .const 1)
   | extraPhase (phase : Phase) (afterCurrent : Bool := true)
       (afterPhase? : Option Phase := none) (followedByMain : Bool := false)
       (untapAttackedAtStart : Bool := false)

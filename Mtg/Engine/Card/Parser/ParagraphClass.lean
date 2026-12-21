@@ -357,11 +357,18 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   -- `"You can't cast this spell unless..."`, `"If you control a commander, you may cast this spell without paying its mana cost"`,
   -- `"<This> can be your commander."`, `"If ~ would be put into a graveyard from anywhere, ..."`)
   if isSpell then
+    let bNoDot := if bLow.endsWith "." then (bLow.dropEnd 1).copy else bLow
+    if bNoDot == "if you have no cards in hand, this spell can't be countered and the damage can't be prevented" then
+      let noHand : Condition := .cmp .eq (.playerMetric .handSize .you) (.const 0)
+      let sa : StaticAbility := .ruleModifying (some noHand) (.play (.spellCantBeCountered none false))
+      let prevLine := "If you have no cards in hand, damage that would be dealt by this spell can't be prevented."
+      return .ok ({ c with staticAbilities := c.staticAbilities.push sa }, #[prevLine] ++ spellParas)
     let normSpellLow := pLower (replaceCardNameOutsideQuotes body c.name "this spell")
     let looksLikeSpellStatic :=
       bLow.startsWith "this spell costs " ||
       bLow.startsWith "x can't be greater than " ||
       bLow.startsWith "this spell can't be countered" ||
+      bLow.contains "this spell can't be countered" ||
       bLow.startsWith "this spell can't be copied" ||
       bLow.startsWith "you can't cast this spell" ||
       bLow.startsWith "cast this spell only " ||

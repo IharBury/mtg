@@ -78,6 +78,10 @@ structure Status where
   secretChooser : Option PlayerId := none
   /-- Color chosen as this permanent entered (Room of Refuge). -/
   chosenColor : Option Color := none
+  /-- Two distinct colors chosen as this permanent entered (Seal of the Guildpact). -/
+  chosenColors : ColorSet := ColorSet.empty
+  /-- Creature on the battlefield haunted by this exiled card (CR 702.55a Haunt). -/
+  hauntingId : Option ObjectId := none
   /-- Card name chosen as this permanent entered (Meddling Mage). -/
   chosenName : Option String := none
   /-- Face down (morph/manifest, CR 702.37 / 701.40). A 2/2 creature with no abilities. -/

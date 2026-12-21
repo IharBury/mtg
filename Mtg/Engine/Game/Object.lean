@@ -469,6 +469,7 @@ inductive ReplacementEffectKind where
   | entersUntappedRevealHand (revealId : ObjectId) -- 616.1e / 614.1c / 614.12
   | entersTappedDeclineRevealHand        -- 616.1e / 614.1c / 614.12
   | asEntersChooseColor (color : Color)  -- 616.1e / 614.1c / 614.12
+  | asEntersChooseTwoColors (color1 color2 : Color) -- 616.1e / 614.1c / 614.12 (Seal of the Guildpact)
   | asEntersBuddyList (subtype : CardSubtype) -- 616.1e / 614.1c (MB2 playtest Buddy list)
   | asEntersChooseCreatureTypePrompt     -- 616.1e / 614.1c / 614.12
   | asEntersChooseCreatureType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
@@ -571,7 +572,8 @@ inductive ReplacementEffectKind where
   | preventAllButDamage                  -- 615 (Hyperion, Supreme Hero)
   | preventDamagePutCounters             -- 615 (Panther Habit)
   | preventDamageRemoveCounter           -- 615 (Undergrowth Champion)
-  | redirectDamage                       -- 614.9 (Heroic Sacrifice)
+  | redirectDamage                       -- 614.9 (Heroic Sacrifice, Carom)
+  | replaceDamageWithCounters (kind : CounterKind) -- 614.1a (Phytohydra)
   | exileIfLeavesBattlefield             -- 702.84a (Unearth)
   | regenerateDestroy                    -- 701.19a (Regenerate)
   | umbraArmorDestroy                    -- 702.89a (Umbra armor)
@@ -852,6 +854,8 @@ structure EventObject where
   chosenOdd          : Option Bool                 := none
   chosenCreatureType : Option CardSubtype          := none
   chosenColor        : Option Color                := none
+  chosenColors       : ColorSet                    := ColorSet.empty
+  hauntingId         : Option ObjectId             := none
   chosenName         : Option String               := none
   chosenCardType     : Option CardType             := none
   chosenBasicLandType : Option CardSubtype         := none

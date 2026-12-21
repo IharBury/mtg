@@ -230,18 +230,20 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn caster env spellPred + 1 == n) &&
               cond?.all (EvalExpr.evalCondition g env) &&
               EvalExpr.evalObjectPred g env spellView spellPred then
+            let spellValOps : EvalExpr.CharacteristicOps :=
+              { EvalExpr.fullOps with candidateView? := some spellView, sourceObj? := some o }
             match mod with
             | .increaseGeneric amt =>
-              if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds, cmreds, omni)
+              if !amt.mentionsTarget then (inc + (EvalExpr.evalValueWith spellValOps g env amt).toNat, red, mreds, cmreds, omni)
               else (inc, red, mreds, cmreds, omni)
             | .reduceGeneric amt | .reduceGenericMin amt _ =>
-              if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds, cmreds, omni)
+              if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValueWith spellValOps g env amt).toNat, mreds, cmreds, omni)
               else (inc, red, mreds, cmreds, omni)
             | .reduceMana mc false => (inc, red, mreds.push mc, cmreds, omni)
             | .reduceMana mc true => (inc, red, mreds, cmreds.push mc, omni)
             | .reduceColorOrGeneric col amt =>
               if !amt.mentionsTarget then
-                let n := (EvalExpr.evalValue g env amt).toNat
+                let n := (EvalExpr.evalValueWith spellValOps g env amt).toNat
                 if n > 0 then (inc, red, mreds.push { symbols := Array.replicate n (.colored col) }, cmreds, omni)
                 else (inc, red, mreds, cmreds, omni)
               else (inc, red, mreds, cmreds, omni)

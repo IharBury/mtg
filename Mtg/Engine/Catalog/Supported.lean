@@ -59,6 +59,7 @@ import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
+import Mtg.Engine.Catalog.RavnicaRemastered
 
 /-!
 # Supported catalog
@@ -136,5 +137,6 @@ open Catalog
     ++ Catalog.murdersAtKarlovManorCards
     ++ Catalog.ravnicaClueEditionCards
     ++ Catalog.murdersAtKarlovManorCommanderCards
+    ++ Catalog.ravnicaRemasteredCards
 
 end Mtg.Engine

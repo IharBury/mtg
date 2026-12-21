@@ -554,7 +554,8 @@ def splitResolutionNonManaCost (cost : CostSpec) :
     | .mana _ => pure ()
     | .tapSelf | .untapSelf | .payLife _ | .payPlayerCounters (.count _) _
       | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
-      | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
+      | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _
+      | .returnToHand (.count (.const 1)) .self =>
       direct := direct.push item
     | .exile (.count (.const 1)) zones .self _ =>
       if zones.zones.contains .graveyard then direct := direct.push item
@@ -593,6 +594,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
         let mut lifeNeed : Nat := 0
         let mut tapSelfCount : Nat := 0
         let mut untapSelfCount : Nat := 0
+        let mut returnSelfCount : Nat := 0
         let mut exileGySelfCount : Nat := 0
         let mut gySelfObj? : Option GameObject := none
         let mut millNeed : Nat := 0
@@ -660,6 +662,12 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             gySelfObj? := sourceId.bind fun sid =>
               g.followMovedToZone? sid (· == .graveyard p)
             if gySelfObj?.isNone then return false
+          | .returnToHand (.count (.const 1)) .self =>
+            returnSelfCount := returnSelfCount + times
+            if returnSelfCount > 1 then return false
+            let ok := (sourceId.bind g.findObject?).any fun o =>
+              o.isOnBattlefield && g.controllerOf o == some p
+            if !ok then return false
           | _ => return false
         for (ck, need) in remNeeds do
           let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
@@ -681,6 +689,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
         let effSrcId := (gySelfObj?.map (·.id)) <|> sourceId
         return g.costPicksPayable p effSrcId allPicks
           (tapSource := tapSelfCount > 0)
+          (sacrificeOrExileSource := returnSelfCount > 0)
           (exileGraveyardSource := exileGySelfCount > 0)
           (untapSource := untapSelfCount > 0)
 

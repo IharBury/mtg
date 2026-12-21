@@ -647,7 +647,7 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
     (libraryOwner? : Option PlayerId := none) (exileRest : Bool := false)
     (exileForController? : Option (PlayerId × Bool) := none)
     (searcher? : Option PlayerId := none) (shareLandType : Bool := false)
-    (mustFind : Bool := false) : ObjectChoiceSpec :=
+    (mustFind : Bool := false) (maxTotalManaValue? : Option Nat := none) : ObjectChoiceSpec :=
   let tappedThenHand := match dest with | .battlefieldTappedThenHand _ => true | _ => false
   let defaultPick : ObjectChoiceDefault :=
     if shareLandType then .shareLandType count
@@ -657,7 +657,7 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
   let canDecline := !(exileRest || (mustFind && !eligible.isEmpty))
   { candidates := eligible
     prompt := s!"search for {kind}"
-    policy := .range minCount count canDecline distinctNames
+    policy := .range minCount count canDecline distinctNames maxTotalManaValue?
     defaultPick
     action := .finishSearch dest after kind eligible.isEmpty shufflesLibrary libraryOwner?
       exileRest zones exileForController? searcher?
@@ -676,7 +676,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
     (distinctNames : Bool := false) (libraryOwner? : Option PlayerId := none)
     (shufflesLibrary? : Option Bool := none) (exileRest : Bool := false)
     (alsoOutside : Bool := false) (shareLandType : Bool := false)
-    (mustFind : Bool := false) : Game :=
+    (mustFind : Bool := false) (maxTotalManaValue? : Option Nat := none) : Game :=
   let libOwner := libraryOwner?.getD p
   let shuffles := shufflesLibrary?.getD includeLibrary
   if !g.stillInGame p || !g.stillInGame libOwner then g
@@ -712,6 +712,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         (libraryOwner? := effLibOwner?) (exileRest := exileRest)
         (exileForController? := exileOverride?) (searcher? := effSearcher?)
         (shareLandType := shareLandType) (mustFind := mustFind)
+        (maxTotalManaValue? := maxTotalManaValue?)
       if optional then
         g.beginResolutionChoice p
           (.chooseBool s!"may search for {kind}: accept, or decline"
@@ -737,6 +738,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
       else if includeLibrary && alsoHand then
         let handSpec := mkSearchObjectSpec handElig count dest after kind #[.hand]
           (shufflesLibrary := false) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
+          (maxTotalManaValue? := maxTotalManaValue?)
         g.beginResolutionChoice p
           (.chooseBool s!"may search library as well as hand for {kind}: accept, or decline for hand only"
             (defaultAns := if !handElig.isEmpty || eligible.isEmpty then .decline else .accept)
@@ -745,6 +747,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
       else if includeLibrary && alsoGraveyard then
         let gySpec := mkSearchObjectSpec gyElig count dest after kind #[.graveyard]
           (shufflesLibrary := false) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
+          (maxTotalManaValue? := maxTotalManaValue?)
         g.beginResolutionChoice p
           (.chooseBool s!"may search library as well as graveyard for {kind}: accept, or decline for graveyard only"
             (defaultAns := if !gyElig.isEmpty || eligible.isEmpty then .decline else .accept)

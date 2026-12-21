@@ -57,6 +57,7 @@ import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
+import Mtg.Engine.Catalog.RavnicaRemastered
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1807,5 +1808,68 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := panopticProjektor; !c.staticAbilities.isEmpty && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := featherRadiantArbiter; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := watcherOfHours; c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### Ravnica Remastered (`RavnicaRemastered.lean`) -/
+
+#guard [
+  (aetherplasm, "Aetherplasm"),
+  (assureAssemble, "Assure"),
+  (aureliaExemplarOfJustice, "Aurelia, Exemplar of Justice"),
+  (bedeckBedazzle, "Bedeck"),
+  (blindHunter, "Blind Hunter"),
+  (bottledCloister, "Bottled Cloister"),
+  (carom, "Carom"),
+  (civicSaber, "Civic Saber"),
+  (cloudstoneCurio, "Cloudstone Curio"),
+  (copyEnchantment, "Copy Enchantment"),
+  (demonfire, "Demonfire"),
+  (expansionExplosion, "Expansion"),
+  (findFinality, "Find"),
+  (gideonBlackblade, "Gideon Blackblade"),
+  (gigantoplasm, "Gigantoplasm"),
+  (illusionistsBracers, "Illusionist's Bracers"),
+  (infernalTutor, "Infernal Tutor"),
+  (kayaOrzhovUsurper, "Kaya, Orzhov Usurper"),
+  (magewrightsStone, "Magewright's Stone"),
+  (masterOfCruelties, "Master of Cruelties"),
+  (nicolBolasDragonGod, "Nicol Bolas, Dragon-God"),
+  (nivMizzetReborn, "Niv-Mizzet Reborn"),
+  (orzhovEuthanist, "Orzhov Euthanist"),
+  (pariahsShield, "Pariah's Shield"),
+  (persistentPetitioners, "Persistent Petitioners"),
+  (phytohydra, "Phytohydra"),
+  (pithingNeedle, "Pithing Needle"),
+  (proteanHulk, "Protean Hulk"),
+  (quicken, "Quicken"),
+  (ralZarek, "Ral Zarek"),
+  (repudiateReplicate, "Repudiate"),
+  (responseResurgence, "Response"),
+  (revivalRevenge, "Revival"),
+  (sealOfTheGuildpact, "Seal of the Guildpact"),
+  (simicGuildmage, "Simic Guildmage"),
+  (skyHussar, "Sky Hussar"),
+  (thrashThreat, "Thrash"),
+  (tomikDistinguishedAdvokist, "Tomik, Distinguished Advokist"),
+  (turnabout, "Turnabout"),
+  (utopiaSprawl, "Utopia Sprawl"),
+  (voyagerStaff, "Voyager Staff"),
+  (warrantWarden, "Warrant"),
+  (woebringerDemon, "Woebringer Demon")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := responseResurgence; c.isSplitCard && c.combinedName == "Response // Resurgence" && c.modellingError?.isNone) &&
+  (let c := expansionExplosion; c.isSplitCard && c.combinedName == "Expansion // Explosion" && c.modellingError?.isNone) &&
+  (let c := blindHunter; c.keywords.contains (.simple (.mechanic .haunt)) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := orzhovEuthanist; c.keywords.contains (.simple (.mechanic .haunt)) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := skyHussar; c.activatedAbilities.any (·.tag? == some .forecast) && c.modellingError?.isNone) &&
+  (let c := nicolBolasDragonGod; !c.staticAbilities.isEmpty && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := nivMizzetReborn; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := masterOfCruelties; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := phytohydra; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := sealOfTheGuildpact; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := simicGuildmage; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := tomikDistinguishedAdvokist; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := persistentPetitioners; c.deckLimitOverride == some .unlimited && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

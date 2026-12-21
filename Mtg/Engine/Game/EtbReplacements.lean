@@ -616,6 +616,25 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
   for sp in flatSelfReps do
     if !pushedInteractive616e then
       match sp with
+      | .asEntersChoose .twoColors =>
+        if cur.status.chosenColors.isColorless &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseTwoColors _ _ => true | _ => false) then
+          pushedInteractive616e := true
+          let pairs : Array (Color × Color) := #[
+            (.white, .blue), (.white, .black), (.white, .red), (.white, .green),
+            (.blue, .black), (.blue, .red), (.blue, .green),
+            (.black, .red), (.black, .green), (.red, .green)
+          ]
+          for (c1, c2) in pairs do
+            specs := specs.push {
+              id := { kind := .asEntersChooseTwoColors c1 c2, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseTwoColors cur.id c1 c2
+            }
       | .asEntersChoose .color =>
         if cur.status.chosenColor.isNone &&
             !curApplied.any (fun rid =>
@@ -1696,6 +1715,8 @@ selection (CR 303.4f–g). -/
   match kind with
   | .asEntersChooseColor _ col =>
     ({ st with cur := { cur with status := { cur.status with chosenColor := some col } } }, #[], false)
+  | .asEntersChooseTwoColors _ c1 c2 =>
+    ({ st with cur := { cur with status := { cur.status with chosenColors := ColorSet.ofList [c1, c2] } } }, #[], false)
   | .asEntersBuddyList _ sub =>
     ({ st with buddyListSub? := some sub }, #[], false)
   | .asEntersChooseCreatureType _ sub =>
@@ -1990,7 +2011,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     | _ => g.wrapReplacedCause chosen.id st.curCause (some ctrl)
   let st := { st with curCause := nextCause }
   match spec.kind with
-  | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
+  | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. =>

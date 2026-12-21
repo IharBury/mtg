@@ -86,7 +86,8 @@ Gathering—Fallout (PIP) live in `Mtg.Engine.Catalog.Fallout`. Cards from Murde
 at Karlov Manor (MKM) live in `Mtg.Engine.Catalog.MurdersAtKarlovManor`. Cards
 from Ravnica: Clue Edition (CLU) live in `Mtg.Engine.Catalog.RavnicaClueEdition`.
 Cards from Murders at Karlov Manor Commander (MKC) live in
-`Mtg.Engine.Catalog.MurdersAtKarlovManorCommander`.
+`Mtg.Engine.Catalog.MurdersAtKarlovManorCommander`. Cards from Ravnica
+Remastered (RVR) live in `Mtg.Engine.Catalog.RavnicaRemastered`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

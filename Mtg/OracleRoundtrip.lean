@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, and MKC against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, and RVR against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 13617),
+    ("supportedCatalogCards", supportedCatalogCards.size, 13930),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -183,7 +183,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("falloutCards", falloutCards.size, 336),
     ("murdersAtKarlovManorCards", murdersAtKarlovManorCards.size, 279),
     ("ravnicaClueEditionCards", ravnicaClueEditionCards.size, 268),
-    ("murdersAtKarlovManorCommanderCards", murdersAtKarlovManorCommanderCards.size, 304)
+    ("murdersAtKarlovManorCommanderCards", murdersAtKarlovManorCommanderCards.size, 304),
+    ("ravnicaRemasteredCards", ravnicaRemasteredCards.size, 313)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -736,6 +737,26 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Nelly Borca, Impulsive Accuser").isSome &&
       (supportedCard? "Panoptic Projektor").isSome &&
       (supportedCard? "Prisoner's Dilemma").isSome &&
+      (supportedCard? "Aetherplasm").isSome &&
+      (supportedCard? "Aurelia, Exemplar of Justice").isSome &&
+      (supportedCard? "Blind Hunter").isSome &&
+      (supportedCard? "Carom").isSome &&
+      (supportedCard? "Cloudstone Curio").isSome &&
+      (supportedCard? "Demonfire").isSome &&
+      (supportedCard? "Gideon Blackblade").isSome &&
+      (supportedCard? "Illusionist's Bracers").isSome &&
+      (supportedCard? "Kaya, Orzhov Usurper").isSome &&
+      (supportedCard? "Master of Cruelties").isSome &&
+      (supportedCard? "Nicol Bolas, Dragon-God").isSome &&
+      (supportedCard? "Niv-Mizzet Reborn").isSome &&
+      (supportedCard? "Phytohydra").isSome &&
+      (supportedCard? "Protean Hulk").isSome &&
+      (supportedCard? "Ral Zarek").isSome &&
+      (supportedCard? "Response // Resurgence").isSome &&
+      (supportedCard? "Seal of the Guildpact").isSome &&
+      (supportedCard? "Simic Guildmage").isSome &&
+      (supportedCard? "Sky Hussar").isSome &&
+      (supportedCard? "Tomik, Distinguished Advokist").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -805,7 +826,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("PIP", falloutCards),
     ("MKM", murdersAtKarlovManorCards),
     ("CLU", ravnicaClueEditionCards),
-    ("MKC", murdersAtKarlovManorCommanderCards)
+    ("MKC", murdersAtKarlovManorCommanderCards),
+    ("RVR", ravnicaRemasteredCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -879,7 +901,7 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "fic", setLabel := "FIC", catalogLabel := "finalFantasyCommanderCards", rulings := uniqueFicOracleRulings, cards := finalFantasyCommanderCards, expCards := 240, expAssocs := 922, splitSlash := true },
     { setCode := "fca", setLabel := "FCA", catalogLabel := "finalFantasyThroughTheAgesCards", rulings := uniqueFcaOracleRulings, cards := finalFantasyThroughTheAgesCards, expCards := 56, expAssocs := 270 },
     { setCode := "tdm", setLabel := "TDM", catalogLabel := "tarkirDragonstormCards", rulings := uniqueTdmOracleRulings, cards := tarkirDragonstormCards, expCards := 155, expAssocs := 506, splitSlash := true },
-    { setCode := "tdc", setLabel := "TDC", catalogLabel := "tarkirDragonstormCommanderCards", rulings := uniqueTdcOracleRulings, cards := tarkirDragonstormCommanderCards, expCards := 244, expAssocs := 837, splitSlash := true },
+    { setCode := "tdc", setLabel := "TDC", catalogLabel := "tarkirDragonstormCommanderCards", rulings := uniqueTdcOracleRulings, cards := tarkirDragonstormCommanderCards, expCards := 245, expAssocs := 842, splitSlash := true },
     { setCode := "dft", setLabel := "DFT", catalogLabel := "aetherdriftCards", rulings := uniqueDftOracleRulings, cards := aetherdriftCards, expCards := 125, expAssocs := 506 },
     { setCode := "drc", setLabel := "DRC", catalogLabel := "aetherdriftCommanderCards", rulings := uniqueDrcOracleRulings, cards := aetherdriftCommanderCards, expCards := 107, expAssocs := 556, splitSlash := true },
     { setCode := "inr", setLabel := "INR", catalogLabel := "innistradRemasteredCards", rulings := uniqueInrOracleRulings, cards := innistradRemasteredCards, expCards := 206, expAssocs := 823, splitSlash := true },
@@ -902,7 +924,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "pip", setLabel := "PIP", catalogLabel := "falloutCards", rulings := uniquePipOracleRulings, cards := falloutCards, expCards := 234, expAssocs := 1002, splitSlash := true },
     { setCode := "mkm", setLabel := "MKM", catalogLabel := "murdersAtKarlovManorCards", rulings := uniqueMkmOracleRulings, cards := murdersAtKarlovManorCards, expCards := 206, expAssocs := 1241, splitSlash := true },
     { setCode := "clu", setLabel := "CLU", catalogLabel := "ravnicaClueEditionCards", rulings := uniqueCluOracleRulings, cards := ravnicaClueEditionCards, expCards := 185, expAssocs := 654, splitSlash := true },
-    { setCode := "mkc", setLabel := "MKC", catalogLabel := "murdersAtKarlovManorCommanderCards", rulings := uniqueMkcOracleRulings, cards := murdersAtKarlovManorCommanderCards, expCards := 217, expAssocs := 1005, splitSlash := true }
+    { setCode := "mkc", setLabel := "MKC", catalogLabel := "murdersAtKarlovManorCommanderCards", rulings := uniqueMkcOracleRulings, cards := murdersAtKarlovManorCommanderCards, expCards := 217, expAssocs := 1005, splitSlash := true },
+    { setCode := "rvr", setLabel := "RVR", catalogLabel := "ravnicaRemasteredCards", rulings := uniqueRvrOracleRulings, cards := ravnicaRemasteredCards, expCards := 227, expAssocs := 821, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

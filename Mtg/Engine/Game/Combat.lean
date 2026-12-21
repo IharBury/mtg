@@ -120,6 +120,8 @@ def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
     throw s!"{g.name o} cannot attack"
   if ids.size == 1 && g.hasCantAttackAlone o then
     throw s!"{g.name o} can't attack alone"
+  if ids.size > 1 && g.hasCanOnlyAttackAlone o then
+    throw s!"{g.name o} can only attack alone"
   let want :=
     match each[i]? with
     | some (some d) => some d
@@ -227,9 +229,12 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
     | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
     | none => false
   for o in g.permanentsOf p do
+    let loneOnlyAloneWithReq :=
+      ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
+        g.hasCanOnlyAttackAlone a && (g.mustAttackIfAble a || !(g.requiredAttackPlayers a).isEmpty)
     if g.mustAttackIfAble o && !ids.contains o.id then
       let onlyBlockedByTomik :=
-        globalCapReached ||
+        globalCapReached || loneOnlyAloneWithReq ||
         !(g.livingOpponents p).any fun pl =>
           (g.attackTaxForCreature o pl.id false == 0 &&
             !g.playerCantAttackTarget p pl.id &&
@@ -1030,6 +1035,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       else
         let g := g.consumeReplacementOrder rep.applied
         let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
+        let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
         if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
           let g := g.markDamageOn redirObj amt
             s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"

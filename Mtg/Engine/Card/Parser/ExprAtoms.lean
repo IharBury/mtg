@@ -324,6 +324,13 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
             | none => (CardSubtype.ofOracle? ml).map fun sub => { relation := rel, pred := .controlsMost (.hasSubtype (.literal sub)) }
         else if let some oppOfStr := dropPrefixCI? predStr "is an opponent of " then
           (parsePlayerExpr? oppOfStr).map fun pe => { relation := rel, pred := .isOpponentOf pe }
+        else if let some ctrlRest := (dropPrefixCI? predStr "doesn't control ").orElse
+            (fun _ => dropPrefixCI? predStr "don't control ") then
+          let cl := lower (cleanClause ctrlRest)
+          if cl == "a legendary creature or planeswalker" || cl == "a legendary creature or a planeswalker" ||
+              cl == "a legendary creature or planeswalker permanent" then
+            some { relation := rel, pred := .not (.controls { zones := .battlefield, pred := .any #[.all #[.hasSupertype .legendary, .hasType .creature], .hasType .planeswalker] } (.const 1)) }
+          else none
         else if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
           let ws := (splitWords rest).toList.map lower
           match CounterKind.matchPhrase ws with
@@ -360,6 +367,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
     some (.target 0)
   | "enchanted creature" | "equipped creature" | "enchanted permanent"
   | "enchanted artifact" | "enchanted land"
+  | "enchanted forest" | "enchanted island" | "enchanted swamp" | "enchanted mountain" | "enchanted plains"
   | "enchanted or equipped permanent" | "fortified land" => some .attachedHost
   | "that object" | "that creature" | "that permanent" | "that spell" | "that card" =>
     some .triggerSubject

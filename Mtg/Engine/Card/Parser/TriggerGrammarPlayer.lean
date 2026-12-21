@@ -63,7 +63,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   let rLow := lower rest
   if isSelfObjectPhrase rLow then
     return some (.sameAs .this, isBatch)
-  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" || rLow == "fortified land" then
+  if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" ||
+      rLow == "enchanted forest" || rLow == "enchanted island" || rLow == "enchanted swamp" ||
+      rLow == "enchanted mountain" || rLow == "enchanted plains" ||
+      rLow == "equipped creature" || rLow == "fortified land" then
     return some (.sameAs .attachedHost, isBatch)
   if rLow == "fortified land" then
     return some (.all #[.hasType .land, .sameAs .attachedHost], isBatch)

@@ -105,7 +105,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
       mods.exileUntilOpponentBecomesMonarch, mods.exileIfWouldLeaveBattlefield,
       mods.enterTransformed, mods.enterTappedAndAttackingIf?, mods.sameDefenderAsCostPaid,
       mods.shuffleTransformed, mods.mayEnterFaceDown, mods.enterFaceDownAsForestLand,
-      mods.controllerMayLookAt, mods.becomesPlotted, mods.enterAsEnchant? with
+      mods.controllerMayLookAt, mods.becomesPlotted, mods.enterAsEnchant?, mods.blocking?, mods.hauntTarget? with
   | false, false, none, false, none,
     [], [], false,
     false, false, false, false,
@@ -116,7 +116,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     false, false,
     false, none, false,
     false, false, false,
-    false, false, none => true
+    false, false, none, none, none => true
   | _, _, _, _, _,
     _, _, _,
     _, _, _, _,
@@ -127,7 +127,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     _, _,
     _, _, _,
     _, _, _,
-    _, _, _ => false
+    _, _, _, _, _ => false
 
 /-- Extract `maxMv` when `slot` is literally the sole CR 702.46a Soulshift `TargetSlot`. -/
 private def soulshiftTargetSlotVal? (slot : TargetSlot) : Option Nat :=
@@ -292,7 +292,7 @@ private theorem isEmptyMoveMods_eq_true_iff (mods : MoveMods) :
       exileUntilOpponentBecomesMonarch, exileIfWouldLeaveBattlefield,
       enterTransformed, enterTappedAndAttackingIf?, sameDefenderAsCostPaid,
       shuffleTransformed, mayEnterFaceDown, enterFaceDownAsForestLand,
-      controllerMayLookAt, becomesPlotted, enterAsEnchant?⟩
+      controllerMayLookAt, becomesPlotted, enterAsEnchant?, blocking?, hauntTarget?⟩
     unfold isEmptyMoveMods at h
     dsimp only at h
     split at h

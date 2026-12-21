@@ -1223,6 +1223,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose who/what the entering creature is attacking (mode <n>, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then
     s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChooseTwoColors _ _ => true | _ => false) then
+    s!" [choose two colors as it enters (mode 0–{choices.size - 1}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersBuddyList _ => true | _ => false) then
     let opts := (List.finRange choices.size).filterMap fun i =>
       match (choices[i.val]).kind with

@@ -24,7 +24,8 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
   let allPicks := costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
   let handOk :=
     (!ab.cost.exileSourceFromHand || (o.zone == .hand o.owner && isDiscardableCard o)) &&
-      (!ab.cost.discardSource || (o.zone == .hand o.owner && isDiscardableCard o))
+      (!ab.cost.discardSource || (o.zone == .hand o.owner && isDiscardableCard o)) &&
+      (!ab.cost.items.contains .revealSelf || o.zone == .hand o.owner)
   let gyOk :=
     !exileGySrc || (o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o)
   let bfOk := (!ab.cost.exileSourceFromBattlefield || o.isOnBattlefield) &&
@@ -82,6 +83,8 @@ private def validateActivationHandCostConflicts (g : Game) (o : GameObject)
       | .returnToHand _ .self | .putOnLibrary _ _ .self _ => true
       | _ => false) then
     throw s!"{g.name o} can't be both discarded and moved to another zone to pay a single cost (CR 118.3)"
+  if ab.cost.items.contains .revealSelf && o.zone != .hand o.owner then
+    throw s!"{g.name o} must be in your hand to reveal it (CR 702.57a)"
 
 /-- CR 118.3: A permanent on the battlefield cannot be sacrificed more than once or both
 sacrificed and exiled/returned/put on a library to pay a single activation cost (for example,

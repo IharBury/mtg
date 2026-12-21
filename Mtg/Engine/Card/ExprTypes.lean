@@ -391,6 +391,8 @@ inductive MechanicKeyword where
   | cipher
   /-- CR 702.154a: Enlist — as this creature attacks, you may tap a nonattacking creature you control without summoning sickness; when you do, add its power to this creature's until end of turn. -/
   | enlist
+  /-- CR 702.55a: Haunt — when this creature dies, exile it haunting target creature. -/
+  | haunt
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -442,13 +444,14 @@ def oracleName : MechanicKeyword → String
   | .provoke => "provoke"
   | .cipher => "cipher"
   | .enlist => "enlist"
+  | .haunt => "haunt"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -498,6 +501,7 @@ def ofName? : String → Option MechanicKeyword
   | "provoke" => some .provoke
   | "cipher" => some .cipher
   | "enlist" => some .enlist
+  | "haunt" => some .haunt
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -551,6 +555,7 @@ def displayOffset : MechanicKeyword → Nat
   | .provoke => 43
   | .cipher => 44
   | .enlist => 45
+  | .haunt => 46
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1348,6 +1353,7 @@ deriving DecidableEq, Inhabited, BEq
 inductive SharedCharacteristic where
   | color
   | cardType
+  | permanentType
   | creatureType
   | landType
   | subtype
@@ -1534,6 +1540,8 @@ inductive ObjectCategory where
   | outlaw
   /-- CR 708.2a / 201.2: An object with no name (such as a face-down creature; Pompous Gadabout). -/
   | nameless
+  /-- A permanent with at least one activated ability with `{T}` in its cost (e.g. Magewright's Stone). -/
+  | hasTapActivatedAbility
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

@@ -42,6 +42,19 @@ def legalPermanentTargets (g : Game) (caster : PlayerId) (pred : GameObject → 
   g.battlefield.filter (fun o => pred o && g.canBeTargetedBy caster o sourceId)
     |>.map (fun o => Target.permanent o.id)
 
+/-- Whether `caster` may target off-battlefield card `o` (CR 115.1 / Tomik, Distinguished Advokist).
+Hexproof and shroud do not apply off the battlefield (CR 702.11b), but explicit targeting
+prohibitions (`StaticGameRule.cantBeTargetedBy`) do. -/
+def cardCanBeTargetedBy (g : Game) (caster : PlayerId) (o : GameObject)
+    (sourceId : Option ObjectId := none) : Bool :=
+  match g.targetingSourceObject? sourceId with
+  | some src =>
+    let isAb :=
+      src.abilityEffect.isSome || src.triggeredAbility.isSome || src.isReflexive ||
+        src.zone != .stack
+    !g.cantBeTargetedBySource o src caster isAb
+  | none => true
+
 /-- Cards in `p`'s graveyard matching `pred` (CR 404 / 115.1). Hexproof does
 not apply off the battlefield (CR 702.11b). -/
 def legalGraveyardCardTargets (g : Game) (p : PlayerId) (pred : GameObject → Bool) :
@@ -227,7 +240,8 @@ def targetingTriggerEnv (g : Game) (caster : PlayerId)
       | .graveyard =>
         matchingOwners.foldl (fun acc pid =>
           acc ++ g.legalGraveyardCardTargets pid (fun o =>
-            EvalExpr.evalObjectPred g env (.live o) pred)) #[]
+            EvalExpr.evalObjectPred g env (.live o) pred &&
+              g.cardCanBeTargetedBy caster o sourceId)) #[]
       | .hand =>
         matchingOwners.foldl (fun acc pid =>
           acc ++ ((g.findPlayer? pid).map (·.hand) |>.getD #[]).filterMap fun id =>
@@ -455,7 +469,7 @@ private def buildTargetAttrCache (g : Game)
     | .totalPowerAtMost _ | .distinctPowers => needPower := true
     | .sameToughness => needToughness := true
     | .shareCharacteristic .color => needColors := true
-    | .shareCharacteristic .cardType | .distinctCardTypes | .minCardTypes _ => needTypes := true
+    | .shareCharacteristic .cardType | .shareCharacteristic .permanentType | .distinctCardTypes | .minCardTypes _ => needTypes := true
     | .shareCharacteristic .subtype | .shareCharacteristic .landType => needSubtypes := true
     | .shareCharacteristic .creatureType => needCreatureSubtypes := true
     | .shareCharacteristic .name | .distinctNames => needName := true
@@ -514,6 +528,11 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
           | none => true
           | some t0 =>
             (attrOf t0).types.any fun ty => targets.all fun t => (attrOf t).types.contains ty
+        | .permanentType =>
+          match targets[0]? with
+          | none => true
+          | some t0 =>
+            (attrOf t0).types.any fun ty => ty.isPermanentType && targets.all fun t => (attrOf t).types.contains ty
         | .creatureType =>
           match targets[0]? with
           | none => true

@@ -175,6 +175,8 @@ inductive CostItem where
   | blight (count : ValueExpr)
   /-- Reveal card(s) matching `filter` from your hand (CR 701.20, e.g. Snarl reveal lands). -/
   | reveal (count : CostCountSpec) (filter : ObjectPred)
+  /-- Reveal this card from your hand (CR 702.57a Forecast, e.g. Sky Hussar). -/
+  | revealSelf
   /-- Waterbend `{amount}` (CR 701.67). -/
   | waterbend (amount : ValueExpr)
   /-- Resolution-time action inside an `unless` clause: have `who` draw `count` cards
@@ -246,7 +248,7 @@ def costKind? : CostItem → Option CostKind
   | .putIntoGraveyard _ _ _ => some .putIntoGraveyard
   | .behold _ _ _ | .chooseTypeAndBehold _ _ => some .behold
   | .blight _ => some .blight
-  | .reveal _ _ => some .reveal
+  | .reveal _ _ | .revealSelf => some .reveal
   | .waterbend _ => some .waterbend
   | .havePlayerDraw _ _ | .haveSourceDealDamage _ => none
   | .havePlayerGainLife _ _ => some .life

@@ -240,7 +240,11 @@ def allLinkedExilesOf (g : Game) (sid : ObjectId) : Array ObjectId :=
   | some src => src.leaveTriggerExile ++ src.linkedExile
   | none =>
     let (lte, le) := g.departedLinkedExiles sid
-    lte ++ le
+    let base := lte ++ le
+    g.objects.foldl (fun acc o =>
+      if o.zone == .exile && o.exiledBy == some sid && !acc.contains o.id then
+        acc.push o.id
+      else acc) base
 
 /-- Reconstruct `linkedObjects` recorded on departed source `sid` from `g.events` (CR 607). -/
 def departedLinkedObjects (g : Game) (sid : ObjectId) : Array ObjectId :=

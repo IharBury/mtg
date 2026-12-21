@@ -752,16 +752,22 @@ namespace PrintOracle
     let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
     fin s!"prevent all {dmgW} that would be dealt to {wS}. For each 1 damage prevented this way, {h.printTokenCreatePhrase tok 1 false}"
   | .redirectDamage fromRec toObj amt? =>
-    let fromS := match fromRec with
-      | .player pf => if pf == PlayerFilter.you then "you" else toOracleStr pf { ctx with capitalize := false }
-      | .object f => toOracleStr f { ctx with capitalize := false }
-      | .playerOrObject pf f => s!"{toOracleStr pf { ctx with capitalize := false }} or {toOracleStr f { ctx with capitalize := false }}"
-      | .any => "a permanent or player"
+    let (fromS, seen1, isTgtFrom) := match fromRec with
+      | .object { zones := .battlefield, pred := .sameAs (.target i) } =>
+        (printObjRef ctx targets (.target i) anaphor0, mergeSlots anaphor0 #[i], true)
+      | .player pf =>
+        (if pf == PlayerFilter.you then "you" else toOracleStr pf { ctx with capitalize := false }, anaphor0, false)
+      | .object f => (toOracleStr f { ctx with capitalize := false }, anaphor0, false)
+      | .playerOrObject pf f =>
+        (s!"{toOracleStr pf { ctx with capitalize := false }} or {toOracleStr f { ctx with capitalize := false }}", anaphor0, false)
+      | .any => ("a permanent or player", anaphor0, false)
+    let toS := printObjRef ctx targets toObj seen1
     match amt? with
     | some v =>
-      fin s!"the next {printVal ctx v} damage that would be dealt to {fromS} is dealt to {printObjRef ctx targets toObj anaphor0} instead"
+      let turnS := if isTgtFrom && !isStatic then " this turn" else ""
+      fin s!"the next {printVal ctx v} damage that would be dealt to {fromS}{turnS} is dealt to {toS} instead"
     | none =>
-      fin s!"if damage would be dealt to {fromS}, it's dealt to {printObjRef ctx targets toObj anaphor0} instead"
+      fin s!"if damage would be dealt to {fromS}, it's dealt to {toS} instead"
   | .modifyDamage sc noncombat rec mult add =>
     printReplModifyDamage ctx isStatic sc noncombat rec mult add
   | .healOtherDamageWhenDealt _ =>
@@ -783,6 +789,9 @@ namespace PrintOracle
       | .any => "a permanent or player"
     let dir := if roundUp then "up" else "down"
     fin s!"if a source would deal damage to {recS}, prevent half that damage, rounded {dir}"
+  | .replaceDamageWithCounters subj kind =>
+    let (sName, _) := renderSubjectPhrase ctx subj
+    fin s!"if damage would be dealt to {lowerFirstAscii sName}, put that many {kind.oracleName} counters on it instead"
   | _ => ""
 
 @[noinline] private def printReplCountersLifeMill (ctx : PrintCtx)
@@ -931,7 +940,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageToPlayerReflexive ..
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
   | .healOtherDamageWhenDealt .. | .preventCombatDamageToPlayerDrawHalf ..
-  | .preventHalfDamage .. =>
+  | .preventHalfDamage .. | .replaceDamageWithCounters .. =>
     printReplDamage h ctx targets spec anaphor0 isStatic
   | .modifyCountersPut .. | .modifyPlayerCounters .. | .skipExtraTurn .. | .modifyProliferate ..
   | .replaceLearnReturnSelf ..
@@ -1252,7 +1261,14 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         let kindS := match k? with | some k => s!"{k.oracleName} " | none => ""
         s!"move all {kindS}counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .moveOne fromObj k =>
-        s!"move a {k.oracleName} counter from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
+        let sameCtrlS :=
+          match fromObj, objs with
+          | .target i, .target j =>
+            if targets.crossSlotConstraints.any (fun c => c.relation == CrossSlotRelation.group .sameController && c.slots.contains i && c.slots.contains j) then
+              " with the same controller"
+            else ""
+          | _, _ => ""
+        s!"move a {k.oracleName} counter from {printObjRef ctx targets fromObj anaphor0} onto {subj}{sameCtrlS}"
       | .moveAnyOne fromObj =>
         s!"move a counter from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .moveCount fromObj k cnt =>
@@ -1453,6 +1469,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
   | .removeAllCountersFromTarget slot =>
     let tgtS := printSlotRef targets slot "target permanent or opponent"
     applyCap ctx s!"remove all counters from {tgtS}"
+  | .moveAuraToAnotherSameController aura =>
+    applyCap ctx s!"attach {printObjRef ctx targets aura anaphor0} to another permanent with the same controller"
   | .removeCountersFromTarget slot kind? cnt =>
     let tgtS := printSlotRef targets slot "target permanent or opponent"
     let whatS := match kind?, cnt with
@@ -1900,7 +1918,7 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"{whoS} secretly chooses a number 0 or greater, then all players reveal those numbers simultaneously and determine the highest and lowest numbers revealed this way"
     else
       applyCap ctx s!"{whoS} secretly chooses a number 0 or greater. Then those numbers are revealed. Choose an opponent with the highest number"
-  | .flipCoin who count =>
+  | .flipCoin who count _ =>
     let coinS := match printCountInt count with
       | some 1 => "a coin"
       | some n => s!"{englishNumber n} coins"
@@ -2252,12 +2270,28 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"each player secretly votes for another player, then those votes are revealed. For each vote an opponent received, {ctx.selfRef} deals {damagePerOppVote} damage to that player and each creature that player controls. For each vote you received, draw {drawS}"
   | .secretBinaryChoiceDamage optA optB allADmg allBDmg mixedADmg =>
     applyCap ctx s!"each opponent secretly chooses {optA} or {optB}, then the choices are revealed. If each opponent chose {optA}, {ctx.selfRef} deals {allADmg} damage to each of them. If each opponent chose {optB}, {ctx.selfRef} deals {allBDmg} damage to each of them. Otherwise, {ctx.selfRef} deals {mixedADmg} damage to each opponent who chose {optA}"
+  | .eachExilesCardOrPermanent who cardPred permPred =>
+    let whoS :=
+      if who == .opponent then "each opponent"
+      else if who == .any then "each player"
+      else s!"each {toOracleStr who { ctx with capitalize := false }}"
+    let cardS :=
+      if cardPred == .anyObject then "a card"
+      else
+        let p := toOracleStr cardPred { ctx with plural := false, capitalize := false }
+        s!"{indefinite p} {p} card"
+    let permS :=
+      if permPred == .anyObject then "a permanent"
+      else
+        let p := toOracleStr permPred { ctx with plural := false, capitalize := false }
+        s!"{indefinite p} {p}"
+    applyCap ctx s!"{whoS} exiles {cardS} from their hand or {permS} they control"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .extraTurn who rule? loseAtEndStep =>
-    if who == .you && !loseAtEndStep && rule? == some (.player (.skipStep .you .untap)) then
+  | .extraTurn who rule? loseAtEndStep count =>
+    if who == .you && !loseAtEndStep && count == .const 1 && rule? == some (.player (.skipStep .you .untap)) then
       applyCap ctx "take an extra turn after this one. Skip the untap step of that turn"
     else
     let whoS := match who with | .you => "take" | p => s!"{printPlayerRef ctx targets p anaphor0} takes"
@@ -2265,7 +2299,13 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
       | some r => s!" ({printRuleMod ctx targets none r})"
       | none => ""
     let loseS := if loseAtEndStep then ". At the beginning of that turn's end step, you lose the game" else ""
-    applyCap ctx s!"{whoS} an extra turn after this one{rS}{loseS}"
+    let turnPhrase :=
+      match count with
+      | .const 1 => "an extra turn after this one"
+      | .stepMetric .headsCount _ => "an extra turn after this one for each coin that comes up heads"
+      | .const n => s!"{englishNumber n.toNat} extra turns after this one"
+      | v => s!"{printVal ctx v} extra turns after this one"
+    applyCap ctx s!"{whoS} {turnPhrase}{rS}{loseS}"
   | .extraPhase .combat afterCur afterPhase? followedByMain untapAtStart attackerPred? untapAllControlled mainOnly count =>
     let anchorS :=
       match afterPhase? with
@@ -2499,8 +2539,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"\"{sDot.replace "\"" "'"}\""
     let parts := sas.toList.map renderGrantedStatic
     s!"{if isPlural then "gain" else "gains"} {String.intercalate " and " parts}"
-  | .copyActivatedFrom src includeTriggered =>
-    let kindS := if includeTriggered then "all activated and triggered abilities" else "all activated abilities"
+  | .copyActivatedFrom src includeTriggered loyaltyOnly =>
+    let kindS :=
+      if loyaltyOnly then "all loyalty abilities"
+      else if includeTriggered then "all activated and triggered abilities"
+      else "all activated abilities"
     match src.pred with
     | .sameAs (.target i) =>
       s!"{if isPlural then "gain" else "gains"} {kindS} of {printObjRef ctx targets (.target i) anaphor0}"

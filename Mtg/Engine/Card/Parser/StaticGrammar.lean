@@ -366,9 +366,13 @@ open Mtg.Engine.OracleNorm
         let dirWord := if isLess then " less to cast" else " more to cast"
         if let some (amtPart, eachPart) := splitFirstCI? costPart (dirWord ++ " for each ") then
           let k := (firstGenericBraceNat? amtPart).getD 1
-          let val? := (parseValueExpr ("for each " ++ eachPart)).orElse
-            (fun _ => (parseValueExpr ("the number of " ++ eachPart)).orElse
-              (fun _ => (parseNounPhrase eachPart).map fun np => .aggregate .count .one np.filter.toExpr))
+          let val? :=
+            if lower (cleanClause eachPart) == "of the chosen colors it is" then
+              some (.chosenColorsMatchingCount .candidate)
+            else
+              (parseValueExpr ("for each " ++ eachPart)).orElse
+                (fun _ => (parseValueExpr ("the number of " ++ eachPart)).orElse
+                  (fun _ => (parseNounPhrase eachPart).map fun np => .aggregate .count .one np.filter.toExpr))
           if let some v := val? then
             let total := if k == 1 then v else .binary .mul (.const (Int.ofNat k)) v
             return some (if isLess then .reduceGeneric total else .increaseGeneric total)
@@ -419,7 +423,7 @@ open Mtg.Engine.OracleNorm
                 | none => (subjMain0, none, none)
         let sSl := LowerSlice.of subjMain
         let (caster?, predStr?, trailingPred?) : Option PlayerFilter × Option String × Option ObjectPred :=
-          if sSl.low == "spells you cast" then (some .you, some "", none)
+          if sSl.low == "spells you cast" || sSl.low == "each spell you cast" then (some .you, some "", none)
           else if sSl.low == "spells of the chosen type you cast" then
             (some .you, some "", some (.hasSubtype .chosenOnSource))
           else if sSl.low == "spells your opponents cast" then (some .opponent, some "", none)
@@ -1703,6 +1707,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " can't attack or block alone" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.all #[.combat (.cantAttackAlone subj), .combat (.cantBlockAlone subj)])]
+  if let some subjStr := b1Sl.dropSuffixLow? " can only attack alone" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.canOnlyAttackAlone subj))]
   if let some subjStr := b1Sl.dropSuffixLow? " can't attack alone" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantAttackAlone subj))]
@@ -2080,7 +2087,13 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           .continuous cond? scope (.grantKeywords #[Keyword.hexproof])
         ]
 
-  -- 3h. `"<This>/<Scope> has/have all activated [and triggered ]abilities of all <filter>."` (`Thranduil`, `Koh`, `Steward of the Harvest`)
+  -- 3h. `"<This>/<Scope> has/have all activated [and triggered ]abilities of all <filter>."` (`Thranduil`, `Koh`, `Steward of the Harvest`, `Nicol Bolas, Dragon-God`)
+  if let some (subjStr, srcStr) := (normSl.splitFirstLow? " has all loyalty abilities of ").orElse
+      (fun _ => normSl.splitFirstLow? " have all loyalty abilities of ") then
+    if let some scope := parseStaticScope? subjStr cardName then
+      let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
+      if let some np := parseNounPhrase srcClean then
+        return some #[.continuous cond? scope (.copyActivatedFrom np.filter false true)]
   if let some (subjStr, srcStr) := (normSl.splitFirstLow? " has all activated and triggered abilities of ").orElse
       (fun _ => normSl.splitFirstLow? " have all activated and triggered abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then

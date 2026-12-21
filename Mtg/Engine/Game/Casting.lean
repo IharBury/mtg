@@ -734,6 +734,7 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden "" &&
     !g.cantCastSpellsThisTurn p &&
     !g.cantCastFromZoneByRule p o.zone.kind &&
+    !g.cantPlayCardFromZoneStatic p evalO &&
     (g.spellCastRuleForbiddenError? p o fdFace).isNone &&
     g.mayPlay p o &&
     (if perms.isEmpty then
@@ -1154,6 +1155,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name evalO) &&
   !g.cantCastSpellsThisTurn p &&
   !g.cantCastFromZoneByRule p o.zone.kind &&
+  !g.cantPlayCardFromZoneStatic p evalO &&
   (!Game.isNoManaCostSuspendCard rawFace || g.hasNoManaCostAltCast p o rawFace perms) &&
   (g.spellCastRuleForbiddenError? p evalO rawFace).isNone &&
   (!fromGraveyard || !gyOpts.isEmpty) &&
@@ -2327,6 +2329,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.spellNameForbidden face.name &&
     !g.cantCastSpellsThisTurn p &&
     !g.cantCastFromZoneByRule p o.zone.kind &&
+    !g.cantPlayCardFromZoneStatic p o &&
     (g.spellCastRuleForbiddenError? p o face).isNone &&
     !g.adventureExileForbidsRecast o (some p) &&
     (!fromGraveyard || !gyOpts.isEmpty) &&
@@ -2385,6 +2388,7 @@ def canCastOmen (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.spellNameForbidden face.name &&
     !g.cantCastSpellsThisTurn p &&
     !g.cantCastFromZoneByRule p o.zone.kind &&
+    !g.cantPlayCardFromZoneStatic p o &&
     (g.spellCastRuleForbiddenError? p o face).isNone &&
     !g.adventureExileForbidsRecast o (some p) &&
     (!fromGraveyard || !gyOpts.isEmpty) &&

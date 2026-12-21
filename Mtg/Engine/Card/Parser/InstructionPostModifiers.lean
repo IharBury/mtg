@@ -573,8 +573,8 @@ open Mtg.Engine.OracleNorm
   -- `"During that turn, power-up abilities can't be activated."`
   if sLow == "during that turn, power-up abilities can't be activated" then
     match prev with
-    | .turn (.extraTurn who _) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))))) (by omega), idx := idx + 1 }
+    | .turn (.extraTurn who _ lae cnt) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))) lae cnt)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"It's still a land."` / `"They're still lands."`
@@ -980,8 +980,8 @@ open Mtg.Engine.OracleNorm
   -- `"Skip the untap step of that turn."` (`Time Bends to My Will`)
   if sLow == "skip the untap step of that turn" then
     match prev with
-    | .turn (.extraTurn who none lae) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.skipStep .you .untap))) lae)) (by omega), idx := idx + 1 }
+    | .turn (.extraTurn who none lae cnt) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.skipStep .you .untap))) lae cnt)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"The copy targets <obj>."` (`Frontline Heroism`)

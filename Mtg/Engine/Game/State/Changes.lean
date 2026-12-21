@@ -75,6 +75,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .printed v => { o with printed := v }
   | .unprototypedCard v => { o with unprototypedCard := v }
   | .encodedOn v => { o with encodedOn? := v }
+  | .hauntingId v => { o with status := { o.status with hauntingId := v } }
   | .mergedUnder v => { o with mergedUnder := v }
   | .enlistedThisCombat v => { o with status := { o.status with enlistedThisCombat := v } }
 

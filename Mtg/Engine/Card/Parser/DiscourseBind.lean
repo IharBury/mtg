@@ -166,6 +166,8 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
     some .this
   else if l == "enchanted creature" || l == "enchanted permanent" || l == "equipped creature" ||
       l == "enchanted artifact" || l == "enchanted land" || l == "fortified land" ||
+      l == "enchanted forest" || l == "enchanted island" || l == "enchanted swamp" ||
+      l == "enchanted mountain" || l == "enchanted plains" ||
       l == "enchanted or equipped permanent" || l == "equipped or enchanted permanent" then
     some .attachedHost
   else if l.startsWith "the objects from step " then

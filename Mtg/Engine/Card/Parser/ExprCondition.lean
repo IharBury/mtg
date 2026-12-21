@@ -483,6 +483,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if let some restAll := slI.dropPrefixLow? "all " then
     for (sfx, ch) in [
         (" share a card type", SharedCharacteristic.cardType),
+        (" share a permanent type", SharedCharacteristic.permanentType),
         (" share a color", SharedCharacteristic.color),
         (" share a creature type", SharedCharacteristic.creatureType),
         (" share a subtype", SharedCharacteristic.subtype),

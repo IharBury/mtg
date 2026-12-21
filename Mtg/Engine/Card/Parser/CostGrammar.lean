@@ -517,6 +517,9 @@ private def parseRevealCostItem? (rest0 : String) : Option CostItem := do
     return .revealSecretChoice
   if rLow == "the player you chose" || rLow == "the chosen player" then
     return .revealSecretPlayer
+  if rLow == "this card from your hand" || rLow == "this card" ||
+      rLow == "this permanent from your hand" || rLow == "this permanent" then
+    return .revealSelf
   let rest := (dropSuffixCI? rest0 " from your hand").getD rest0
   let np ← parseNounPhrase rest
   guard (!np.isTarget)

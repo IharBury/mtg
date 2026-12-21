@@ -94,6 +94,10 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
       return some (.matching rel (.metric .speed .ge (.const 4)), ctx)
     if rwLow == "has a full party" || rwLow == "have a full party" then
       return some (.matching rel .hasFullParty, ctx)
+    if rwLow == "doesn't control a legendary creature or planeswalker" ||
+        rwLow == "doesn't control a legendary creature or a planeswalker" ||
+        rwLow == "doesn't control a legendary creature or planeswalker permanent" then
+      return some (.matching rel (.not (.controls { zones := .battlefield, pred := .any #[.all #[.hasSupertype .legendary, .hasType .creature], .hasType .planeswalker] } (.const 1))), ctx)
     if rwLow == "doesn't have a full party" || rwLow == "don't have a full party" then
       return some (.matching rel (.not .hasFullParty), ctx)
     if rwLow == "discarded their hand this way" || rwLow == "discarded a card this way" ||

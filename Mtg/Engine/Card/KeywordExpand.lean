@@ -1551,6 +1551,15 @@ def expand : KeywordAbility → ExpandedKeyword
   -- exile this card." Functions only while the card is in a player's graveyard.)
   | .recover cost =>
     { triggeredAbilities := #[recoverTrigger cost] }
+  -- CR 702.55a: Haunt ("When this creature dies, exile it haunting target creature.")
+  | .simple (.mechanic .haunt) =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisDies
+        effect := {
+          targets := TargetSpec.creature
+          body := .moveZone .this .exile .exile
+            { hauntTarget? := some (.target 0) } } }] }
   -- MB2 playtest keyword expansions
   | .simple (.playtest pk) => expandSimplePlaytest pk
   | .playtest pk => expandPlaytestKeyword pk

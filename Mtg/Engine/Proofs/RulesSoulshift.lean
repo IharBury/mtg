@@ -1469,6 +1469,7 @@ theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (ma
         isDiscardableCard o = true ∧
         g.hasSubtype o .spirit = true ∧
         g.objectManaValue o ≤ maxMv ∧
+        g.cardCanBeTargetedBy ctrl o sourceId = true ∧
         t = Target.card o.id := by
   unfold legalTargetsForDomain
   dsimp only [KeywordAbility.soulshiftTargetDomain]
@@ -1481,7 +1482,8 @@ theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (ma
                   EvalExpr.matchesPlayerFilter g env .you pl.id).map (fun (pl : Player) => pl.id)).foldl
                 (fun a pid =>
                   a ++ g.legalGraveyardCardTargets pid (fun o =>
-                    EvalExpr.evalObjectPred g env (.live o) (KeywordAbility.soulshiftTargetPred maxMv)))
+                    EvalExpr.evalObjectPred g env (.live o) (KeywordAbility.soulshiftTargetPred maxMv) &&
+                      g.cardCanBeTargetedBy ctrl o sourceId))
                 #[]
             | _ => #[]).foldl (fun a x => if a.contains x then a else a.push x) acc) #[])) ↔
           (g.stillInGame ctrl = true ∧
@@ -1493,6 +1495,7 @@ theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (ma
              isDiscardableCard o = true ∧
              g.hasSubtype o .spirit = true ∧
              g.objectManaValue o ≤ maxMv ∧
+             g.cardCanBeTargetedBy ctrl o sourceId = true ∧
              t = Target.card o.id)) := by
     intro env hctrl hlb
     rw [← Array.foldl_toList]
@@ -1514,10 +1517,10 @@ theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (ma
         ⟨plLiv, Array.mem_toList_iff.mp hplFilt.1, hpidEq⟩
       rw [hpidEq, mem_legalGraveyardCardTargets_iff_ss] at hmem
       rcases hmem with ⟨pl, id, o, hpl, hid, hobj, hd, hpred, ht⟩
-      rw [evalObjectPred_soulshiftTargetPred g env o maxMv hlb, Bool.and_eq_true,
+      rw [Bool.and_eq_true, evalObjectPred_soulshiftTargetPred g env o maxMv hlb, Bool.and_eq_true,
         decide_eq_true_iff] at hpred
-      exact ⟨hstill, hliv, pl, id, o, hpl, hid, hobj, hd, hpred.1, hpred.2, ht⟩
-    · rintro ⟨hstill, ⟨plLiv, hliv, hpidEq⟩, pl, id, o, hpl, hid, hobj, hd, hsp, hmv, ht⟩
+      exact ⟨hstill, hliv, pl, id, o, hpl, hid, hobj, hd, hpred.1.1, hpred.1.2, hpred.2, ht⟩
+    · rintro ⟨hstill, ⟨plLiv, hliv, hpidEq⟩, pl, id, o, hpl, hid, hobj, hd, hsp, hmv, hcan, ht⟩
       refine ⟨ctrl, ?_, ?_⟩
       · rw [Array.toList_map, List.mem_map]
         refine ⟨plLiv, ?_, hpidEq⟩
@@ -1527,9 +1530,9 @@ theorem mem_legalTargetsForDomain_soulshift_iff (g : Game) (ctrl : PlayerId) (ma
         simp
       · rw [mem_legalGraveyardCardTargets_iff_ss]
         refine ⟨pl, id, o, hpl, hid, hobj, hd, ?_, ht⟩
-        rw [evalObjectPred_soulshiftTargetPred g env o maxMv hlb, Bool.and_eq_true,
+        rw [Bool.and_eq_true, evalObjectPred_soulshiftTargetPred g env o maxMv hlb, Bool.and_eq_true,
           decide_eq_true_iff]
-        exact ⟨hsp, hmv⟩
+        exact ⟨⟨hsp, hmv⟩, hcan⟩
   exact hfoldEq _ rfl rfl
 
 /-- `expandForEachSpec` is the identity on `soulshiftTargetSpec maxMv`. -/
@@ -1599,6 +1602,7 @@ theorem mem_legalTriggerTargets_soulshift_iff (g : Game) (ctrl : PlayerId) (maxM
         isDiscardableCard o = true ∧
         g.hasSubtype o .spirit = true ∧
         g.objectManaValue o ≤ maxMv ∧
+        g.cardCanBeTargetedBy ctrl o sourceId = true ∧
         t = Target.card o.id := by
   rw [legalTriggerTargets_soulshift_eq_domain]
   exact mem_legalTargetsForDomain_soulshift_iff g ctrl maxMv sourceId stackSelfId #[] none t
@@ -1638,11 +1642,11 @@ theorem not_mem_legalTriggerTargets_soulshift_nonCard (g : Game) (ctrl : PlayerI
   constructor
   · intro h
     rw [mem_legalTriggerTargets_soulshift_iff] at h
-    rcases h.2.2 with ⟨_, _, _, _, _, _, _, _, _, ht⟩
+    rcases h.2.2 with ⟨_, _, _, _, _, _, _, _, _, _, ht⟩
     cases ht
   · intro h
     rw [mem_legalTriggerTargets_soulshift_iff] at h
-    rcases h.2.2 with ⟨_, _, _, _, _, _, _, _, _, ht⟩
+    rcases h.2.2 with ⟨_, _, _, _, _, _, _, _, _, _, ht⟩
     cases ht
 
 /-- CR 108.2b / CR 111.6 / CR 702.46a: A token (`o.printed.isToken = true`) in a graveyard is not a
@@ -1654,7 +1658,7 @@ theorem not_mem_legalTriggerTargets_soulshift_token (g : Game) (ctrl : PlayerId)
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   intro h
   rw [mem_legalTriggerTargets_soulshift_iff] at h
-  rcases h.2.2 with ⟨_, id, o, _, _, hobj, hdisc, _, _, ht⟩
+  rcases h.2.2 with ⟨_, id, o, _, _, hobj, hdisc, _, _, _, ht⟩
   injection ht with hid
   have ht1 : o.printed.isToken = true := htok id o hobj hid.symm
   simp [isDiscardableCard, ht1] at hdisc
@@ -1668,7 +1672,7 @@ theorem not_mem_legalTriggerTargets_soulshift_copy (g : Game) (ctrl : PlayerId) 
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   intro h
   rw [mem_legalTriggerTargets_soulshift_iff] at h
-  rcases h.2.2 with ⟨_, id, o, _, _, hobj, hdisc, _, _, ht⟩
+  rcases h.2.2 with ⟨_, id, o, _, _, hobj, hdisc, _, _, _, ht⟩
   injection ht with hid
   have hc1 : o.isCopy = true := hcopy id o hobj hid.symm
   simp [isDiscardableCard, hc1] at hdisc
@@ -1682,7 +1686,7 @@ theorem not_mem_legalTriggerTargets_soulshift_nonSpirit (g : Game) (ctrl : Playe
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   intro h
   rw [mem_legalTriggerTargets_soulshift_iff] at h
-  rcases h.2.2 with ⟨_, id, o, _, _, hobj, _, hsp, _, ht⟩
+  rcases h.2.2 with ⟨_, id, o, _, _, hobj, _, hsp, _, _, ht⟩
   injection ht with hid
   rw [hnonSp id o hobj hid.symm] at hsp
   exact Bool.noConfusion hsp
@@ -1697,7 +1701,7 @@ theorem not_mem_legalTriggerTargets_soulshift_mv_gt (g : Game) (ctrl : PlayerId)
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   intro h
   rw [mem_legalTriggerTargets_soulshift_iff] at h
-  rcases h.2.2 with ⟨_, id, o, _, _, hobj, _, _, hle, ht⟩
+  rcases h.2.2 with ⟨_, id, o, _, _, hobj, _, _, hle, _, ht⟩
   injection ht with hid
   have hstrict := hgt id o hobj hid.symm
   omega
@@ -1710,8 +1714,8 @@ theorem legalTriggerTargets_soulshift_mono (g : Game) (ctrl : PlayerId) {m₁ m�
     (hmem : t ∈ g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger m₁) sourceId stackSelfId) :
     t ∈ g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger m₂) sourceId stackSelfId := by
   rw [mem_legalTriggerTargets_soulshift_iff] at hmem ⊢
-  rcases hmem with ⟨hstill, hliv, pl, id, o, hpl, hid, hobj, hd, hsp, hmv, ht⟩
-  exact ⟨hstill, hliv, pl, id, o, hpl, hid, hobj, hd, hsp, Nat.le_trans hmv hle, ht⟩
+  rcases hmem with ⟨hstill, hliv, pl, id, o, hpl, hid, hobj, hd, hsp, hmv, hcan, ht⟩
+  exact ⟨hstill, hliv, pl, id, o, hpl, hid, hobj, hd, hsp, Nat.le_trans hmv hle, hcan, ht⟩
 
 /-- CR 702.46a / CR 702.11b / CR 702.16b / CR 702.18a: Shroud, Hexproof, and Protection do not
 prevent targeting a Spirit card in your graveyard (`legalGraveyardCardTargets` never invokes
@@ -1727,11 +1731,12 @@ theorem mem_legalTriggerTargets_soulshift_of_graveyard_spirit (g : Game) (ctrl :
     (hobj : g.findObject? id = some o)
     (hdisc : isDiscardableCard o = true)
     (hsp : g.hasSubtype o .spirit = true)
-    (hmv : g.objectManaValue o ≤ maxMv) :
+    (hmv : g.objectManaValue o ≤ maxMv)
+    (hcan : g.cardCanBeTargetedBy ctrl o sourceId = true) :
     Target.card o.id ∈
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   rw [mem_legalTriggerTargets_soulshift_iff]
-  exact ⟨hstill, ⟨plLiv, hliv, hlivId⟩, pl, id, o, hpl, hgy, hobj, hdisc, hsp, hmv, rfl⟩
+  exact ⟨hstill, ⟨plLiv, hliv, hlivId⟩, pl, id, o, hpl, hgy, hobj, hdisc, hsp, hmv, hcan, rfl⟩
 
 /-- CR 205.3m / CR 702.46a: `CardSubtype.spirit` is a valid `CardSubtype`. -/
 theorem spirit_valid : CardSubtype.spirit.Valid :=
@@ -1759,7 +1764,8 @@ theorem mem_legalTriggerTargets_soulshift_of_graveyard_changeling (g : Game) (ct
       (g.evalLayer4NonBattlefield o).types.contains .kindred = true)
     (hnoSet : (g.nonBfPeerCreatureSubtypeEntries o).any (fun e => e.2.2.1) = false)
     (hspCr : CardSubtype.spirit.isCreatureType = true)
-    (hmv : g.objectManaValue o ≤ maxMv) :
+    (hmv : g.objectManaValue o ≤ maxMv)
+    (hcan : g.cardCanBeTargetedBy ctrl o sourceId = true) :
     Target.card o.id ∈
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   have hnb : o.isOnBattlefield = false := by
@@ -1773,7 +1779,7 @@ theorem mem_legalTriggerTargets_soulshift_of_graveyard_changeling (g : Game) (ct
     hasSubtype_nonBattlefield_of_printed_changeling g o .spirit hlki hnb hfd hnoCopy
       (Or.inl hnotBf) hch htype hnoSet spirit_valid hspCr
   exact mem_legalTriggerTargets_soulshift_of_graveyard_spirit g ctrl maxMv sourceId stackSelfId
-    plLiv pl id o hstill hliv hlivId hpl hgy hobj hdisc hsp hmv
+    plLiv pl id o hstill hliv hlivId hpl hgy hobj hdisc hsp hmv hcan
 
 private theorem mem_foldl_pushDedup_of_mem_acc_ss {α : Type} [BEq α] (x : α) (acc xs : Array α)
     (hx : x ∈ acc) :
@@ -1879,14 +1885,15 @@ theorem mem_legalTriggerTargets_soulshift_of_graveyard_noncreature_kindred_spiri
     (hkindred : o.printed.types.contains .kindred = true)
     (hnonCr : o.printed.types.contains .creature = false)
     (hspirit : o.printed.subtypes.contains .spirit = true)
-    (hmv : g.objectManaValue o ≤ maxMv) :
+    (hmv : g.objectManaValue o ≤ maxMv)
+    (hcan : g.cardCanBeTargetedBy ctrl o sourceId = true) :
     Target.card o.id ∈
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId :=
   mem_legalTriggerTargets_soulshift_of_graveyard_spirit g ctrl maxMv sourceId stackSelfId
     plLiv pl id o hstill hliv hlivId hpl hgy hobj hdisc
     (hasSubtype_graveyard_noncreature_kindred_spirit g o gyOwner hzone hlki hfd hnoCopy
       hnoStat hnoTc hkindred hnonCr hspirit)
-    hmv
+    hmv hcan
 
 /-- CR 404.1 / CR 810.5 / CR 702.46a: Soulshift checks ONLY `ctrl`'s own graveyard (`findPlayer? ctrl`);
 a card not present in `ctrl`'s graveyard (for example, in an opponent's or Two-Headed Giant
@@ -1900,7 +1907,7 @@ theorem not_mem_legalTriggerTargets_soulshift_not_in_ctrl_graveyard (g : Game) (
       g.legalTriggerTargets ctrl (KeywordAbility.soulshiftTrigger maxMv) sourceId stackSelfId := by
   intro h
   rw [mem_legalTriggerTargets_soulshift_iff] at h
-  rcases h.2.2 with ⟨pl, id, o, hpl, hgy, hobj, _, _, _, ht⟩
+  rcases h.2.2 with ⟨pl, id, o, hpl, hgy, hobj, _, _, _, _, ht⟩
   injection ht with hid
   exact hnotGy pl hpl id hgy o hobj hid.symm
 

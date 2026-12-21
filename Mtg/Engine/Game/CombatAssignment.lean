@@ -102,6 +102,8 @@ effect) applies and toughness is greater, or the absolute value of a
 negative power for Loot, the Anomaly. Neither changes the creature's power
 (rulings 825 / 850 / 851). -/
 def combatDamageAmount (g : Game) (source : GameObject) : Int :=
+  if g.hasAssignsNoCombatDamage source then 0
+  else
   let pw := g.power source
   let tg := g.toughness source
   let byToughnessStatic :=

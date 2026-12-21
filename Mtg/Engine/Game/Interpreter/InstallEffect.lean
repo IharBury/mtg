@@ -512,8 +512,15 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       s!"{g.name o} can't be regenerated"
   | .game (.cantActivateAbilitiesOf _ unlessMana _) =>
     g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
-  | .game (.damageCantBePrevented combatOnly none) =>
-    (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
+  | .combat (.assignsNoCombatDamage _) =>
+    (g.createEffect (.gameRule (.assignsNoCombatDamage o.id) dur) (cause := some cause)).logMsg
+      s!"{g.name o} assigns no combat damage"
+  | .game (.damageCantBePrevented combatOnly sourcePred?) =>
+    let srcId? : Option ObjectId :=
+      match sourcePred? with
+      | some (.sameAs .this) => ctx.sourceId
+      | _ => none
+    (g.createEffect (.gameRule (.damageCantBePrevented combatOnly srcId?) dur) (cause := some cause)).logMsg
       (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
   | _ =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
@@ -614,10 +621,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantPlayLands dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't play lands") g
-    | .cantPlayFromZone who z =>
+    | .cantPlayFromZone who z cardPred =>
       let zName := match z with | .hand => "their hand" | .graveyard => "their graveyard" | .library => "their library" | .exile => "exile" | _ => "that zone"
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        (g.createEffect (.playerRule p (.cantPlayFromZone z) dur) (cause := some cause)).logMsg
+        (g.createEffect (.playerRule p (.cantPlayFromZone z cardPred) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't play cards from {zName}") g
     | .spendManaAsAnyColor who fromCol? forThis spellPred? anyType =>
       let forSrc? := if forThis then env.sourceId else none
@@ -857,6 +864,18 @@ termination_by p => sizeOf p
       pids.foldl (fun g p =>
         (g.createEffect (.playerRule p (.maxBlockersPerPlayer maxBlockers) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't block with more than {maxBlockers} creature(s)") g
+    | .assignsNoCombatDamage subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.assignsNoCombatDamage o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} assigns no combat damage") g
     | .mustBeBlockedByAll subj =>
       let live : Array GameObject :=
         match subj with
@@ -949,8 +968,12 @@ termination_by p => sizeOf p
         let suffix := if unlessMana then " unless they're mana abilities" else ""
         (g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)).logMsg
           s!"{g.name o}'s activated abilities can't be activated{suffix}") g
-    | .damageCantBePrevented combatOnly _ =>
-      (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
+    | .damageCantBePrevented combatOnly sourcePred? =>
+      let srcId? : Option ObjectId :=
+        match sourcePred? with
+        | some (.sameAs .this) => ctx.sourceId
+        | _ => none
+      (g.createEffect (.gameRule (.damageCantBePrevented combatOnly srcId?) dur) (cause := some cause)).logMsg
         (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
     | .cantHaveKeywords sc kws =>
       (g.createEffect (.gameRule (.cantHaveKeywords ctx.controller sc kws) dur) (cause := some cause)).logMsg
@@ -1326,18 +1349,30 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           }
           (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
             s!"Prevent the next {amt} damage that would be dealt to {g.playerName p}") g
-  | .redirectDamage fromRec toObj =>
-    match (resolveLiveObjects g env toObj).find? (·.isOnBattlefield) with
-    | none => g
-    | some tgt =>
-      let rspec : ReplacementSpec := {
-        id := { kind := .redirectDamage, object := some tgt.id, grantor := ctx.sourceId }
-        source := ctx.sourceId
-        controller := some ctx.controller
-        affectedPlayer := ctx.controller
-        kind := .redirectDamageToPermanent fromRec tgt.id ctx.controller
-      }
-      g.createEffect (.replacement rspec dur) (cause := some cause)
+  | .redirectDamage fromRec toObj amt? =>
+    let rem? : Option Nat := amt?.map fun a => (EvalExpr.evalValue g env a).toNat
+    if rem? == some 0 then g
+    else
+      match (resolveLiveObjects g env toObj).find? (·.isOnBattlefield) with
+      | none => g
+      | some tgt =>
+        let fromId? : Option ObjectId × Bool :=
+          match fromRec with
+          | .object { pred := .sameAs (.target idx), .. } =>
+            match (resolveLiveObjects g env (.target idx)).find? (·.isOnBattlefield) with
+            | some srcPerm => (some srcPerm.id, true)
+            | none => (none, false)
+          | _ => (none, true)
+        if !fromId?.2 then g
+        else
+          let rspec : ReplacementSpec := {
+            id := { kind := .redirectDamage, object := some tgt.id, grantor := ctx.sourceId }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            affectedPlayer := ctx.controller
+            kind := .redirectDamageToPermanent fromRec tgt.id ctx.controller fromId?.1 rem?
+          }
+          g.createEffect (.replacement rspec dur) (cause := some cause)
   | .modifyCountersPut scope kind? byPl? addCnt multFactor effOnly _divFactor incPlayers =>
     if addCnt == 0 && multFactor <= 1 then g
     else

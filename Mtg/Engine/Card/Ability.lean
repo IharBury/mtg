@@ -304,6 +304,9 @@ inductive StaticReplacementSpec where
   /-- CR 615 (Gisela, Blade of Goldnight): if a source would deal damage to `recipient`,
   prevent half that damage (rounded up when `roundUp := true`, down otherwise). -/
   | preventHalfDamage (recipient : RecipientFilter) (roundUp : Bool := true)
+  /-- CR 614.1a (Phytohydra): if damage would be dealt to `subject`, put that many `kind`
+  counters on it instead (replacement effect, NOT prevention — applies to unpreventable damage). -/
+  | replaceDamageWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -511,6 +514,7 @@ inductive ContinuousModification where
   | grantTriggered (abilities : Array TriggeredAbility)
   | grantStatic (abilities : Array StaticAbility)
   | copyActivatedFrom (source : ObjectFilter) (includeTriggered : Bool := false)
+      (loyaltyOnly : Bool := false)
   /-- CR 613.1f: Affected permanent(s) gain all printed abilities of `source` other than the
   resolving ability that created this effect (e.g. Symbiote Spider-Man). -/
   | gainOtherAbilitiesOf (source : ObjectExpr)

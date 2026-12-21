@@ -838,7 +838,7 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
               addActivated := acc.addActivated ++ abs
               addMana := acc.addMana ++ mAdd
               addLantern := acc.addLantern || lAdd }
-        | .copyActivatedFrom filter includeTriggered =>
+        | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
           if !o.isOnBattlefield || (!isFull && !trackKw) then acc
           else
             let objs := g.evalStaticObjsL5 o oCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
@@ -850,10 +850,11 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                   bc.subtypes.filterMap fun sub =>
                     sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
                 let acts :=
-                  baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
+                  if loyaltyOnly then baseActs.filter (·.isLoyaltyAbility)
+                  else baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
                 let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
                 let aMana' :=
-                  if !isFull then aMana
+                  if !isFull || loyaltyOnly then aMana
                   else
                     acts.foldl (fun ms act =>
                       if act.cost.items != #[.tapSelf] then ms
@@ -870,11 +871,11 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                           | _ => ms
                         | none => ms) aMana
                 let aTrig' :=
-                  if isFull && includeTriggered then
+                  if isFull && includeTriggered && !loyaltyOnly then
                     aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
                   else aTrig
                 let aKw' :=
-                  if includeTriggered then
+                  if includeTriggered && !loyaltyOnly then
                     aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
                   else aKw
                 (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
