@@ -927,6 +927,9 @@ structure WaitingTrigger where
   causedByAttack : Bool := false
   /-- Specific attachment object ID when `becomesAttached` triggers (`ObjectExpr.triggerAttachment`, Eriette). -/
   causeAttachmentId? : Option ObjectId := none
+  /-- Monotonic queue identity stamped when a trigger is enqueued (`recordReflexiveTrigger`) so
+  `waitingTriggerSame` can match an enqueued trigger instance without invoking recursive AST `BEq`. -/
+  queueId? : Option (Nat × Nat) := none
 deriving Inhabited, BEq
 
 namespace EventObject

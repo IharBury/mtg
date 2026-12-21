@@ -167,6 +167,7 @@ def recordReflexiveTrigger (g : Game) (wt : WaitingTrigger) : Game :=
         match g.findLiveSourceObject? wt.source.id with
         | some cur => g.snapshot cur
         | none => (g.lastKnownBefore? wt.source.id).getD (g.snapshot wt.source)
+    let wt := if wt.queueId?.isSome then wt else { wt with queueId? := some (g.events.size, 0) }
     let g := g.recordTriggeredWithOrigin srcSnap wt.controller wt.ability origin
     g.enqueueWaitingTriggers #[wt]
 

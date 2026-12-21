@@ -622,18 +622,23 @@ def nextTriggerStackingPlayer? (g : Game) : Option PlayerId :=
 /-- Identity matcher used by `removeWaitingTrigger` to locate a queued
 `WaitingTrigger` entry in `g.waitingTriggers`. -/
 def waitingTriggerSame (w wt : WaitingTrigger) : Bool :=
+  let sameQueueId :=
+    match w.queueId?, wt.queueId? with
+    | some id1, some id2 => id1 == id2
+    | _, _ => false
   w.controller == wt.controller && w.source.id == wt.source.id &&
-    w.ability == wt.ability && w.pattern == wt.pattern &&
     w.causeId == wt.causeId && w.causeIds == wt.causeIds &&
     w.causeAttachmentId? == wt.causeAttachmentId? &&
     w.causeController == wt.causeController &&
     w.causePlayers == wt.causePlayers &&
-    w.delayedTrigger == wt.delayedTrigger &&
-    w.delayedStepEnv == wt.delayedStepEnv &&
-    w.triggerLkiObjects == wt.triggerLkiObjects &&
-    w.abilityEffect == wt.abilityEffect &&
     w.isReflexive == wt.isReflexive &&
-    w.sourceTransformCount? == wt.sourceTransformCount?
+    w.sourceTransformCount? == wt.sourceTransformCount? &&
+    (sameQueueId ||
+      (w.ability == wt.ability && w.pattern == wt.pattern &&
+        w.delayedTrigger == wt.delayedTrigger &&
+        w.delayedStepEnv == wt.delayedStepEnv &&
+        w.triggerLkiObjects == wt.triggerLkiObjects &&
+        w.abilityEffect == wt.abilityEffect))
 
 /-- Remove `wt` from the waiting list. -/
 def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=

@@ -875,7 +875,8 @@ def runSingleSbaPassWith (g : Game)
 batch without chaining `.sbaFixpoint` or running `leavePlayersWhoLostCore`.
 Returns `(g, didAnyAction)`. -/
 def runSingleSbaPass (g : Game) : Game × Bool :=
-  g.runSingleSbaPassWith Game.flushQueuedLinkedExile
+  g.runSingleSbaPassWith
+    (fun g => if g.currentBatch.isSome || g.queuedLinkedExile.isEmpty then g else g.flushQueuedLinkedExile)
     (fun g victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
         illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =>
       g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves
