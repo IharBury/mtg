@@ -559,6 +559,32 @@ private def testControlMagicMkc : CardDef :=
     countPermanentsMkc gDone ⟨0⟩ "Clue" == 1 &&
     gDone.events.any fun e => match e.change with | .rules (.player (.investigated p)) => p == ⟨0⟩ | _ => false
 
+-- Foreboding Steamboat: if C concedes at the exile prompt after A and B's creatures were auto-collected,
+-- A and B's creatures are still exiled until Foreboding Steamboat leaves the battlefield.
+#guard
+  let g0 := withBlackMana (addToHand
+    (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent
+      (mkcThreePlayerMain.addMana ⟨0⟩ .colorless 3)
+      grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩)
+      grayOgre ⟨2⟩ ⟨2⟩) canyonMinotaur ⟨2⟩ ⟨2⟩) ragingGoblin ⟨2⟩ ⟨2⟩)
+    forebodingSteamboat ⟨0⟩) ⟨0⟩ 2
+  let boat := handCardNamed g0 ⟨0⟩ "Foreboding Steamboat"
+  -- First passThree resolves Steamboat onto battlefield (ETB trigger stacks); second resolves ETB and prompts P2
+  let gEtb := passThreeMkc (passThreeMkc (mustApply (mustApply g0 ⟨0⟩ (.cast boat.id)) ⟨0⟩ .pay))
+  let gDone := Idle.settle (gEtb.concede ⟨2⟩) 40
+  let boatPerm := namedPermanent gDone "Foreboding Steamboat"
+  let bearEx? := gDone.objects.find? (fun o => o.zone == .exile && o.printed.name == "Grizzly Bears")
+  let giantEx? := gDone.objects.find? (fun o => o.zone == .exile && o.printed.name == "Hill Giant")
+  let (gRet, _) := gDone.move boatPerm.id (.graveyard ⟨0⟩) none
+  !gDone.stillInGame ⟨2⟩ &&
+    gDone.pending == .none &&
+    !hasPermanentMkc gDone ⟨0⟩ "Grizzly Bears" &&
+    !hasPermanentMkc gDone ⟨1⟩ "Hill Giant" &&
+    bearEx?.any (fun o => boatPerm.linkedExile.contains o.id) &&
+    giantEx?.any (fun o => boatPerm.linkedExile.contains o.id) &&
+    hasPermanentMkc gRet ⟨0⟩ "Grizzly Bears" &&
+    hasPermanentMkc gRet ⟨1⟩ "Hill Giant"
+
 /-! ### 3. Marvo, Deep Operative (clash win trigger, draw, free MV <= 8 cast, MV 9 rejected) -/
 
 #guard
@@ -955,6 +981,26 @@ private def testControlMagicMkc : CardDef :=
   let bear := namedPermanent gDone "Grizzly Bears"
   bear.status.counterCount .plusOnePlusOne == 0 && (gDone.effectiveGoadersOf bear).isEmpty
 
+-- Agitator Ant: if B concedes at the prompt after A chose a creature, C still gets to choose
+-- and both A's and C's creatures get +1/+1 counters and are goaded.
+#guard
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent mkcThreePlayerMain
+    agitatorAnt ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) grayOgre ⟨1⟩ ⟨1⟩) hillGiant ⟨2⟩ ⟨2⟩
+  let gEnd := passThreeMkc (skipTo g0 .end 40)
+  let bear := namedPermanent gEnd "Grizzly Bears"
+  let gAfterA := mustApply gEnd ⟨0⟩ (.choosePermanents #[bear.id])
+  -- B concedes at the Agitator Ant prompt -> C is now prompted!
+  let gAfterBConcede := gAfterA.concede ⟨1⟩
+  let giant := namedPermanent gAfterBConcede "Hill Giant"
+  let gDone := Idle.settle (mustApply gAfterBConcede ⟨2⟩ (.choosePermanents #[giant.id])) 40
+  let bearDone := gDone.object! bear.id
+  let giantDone := gDone.object! giant.id
+  !gDone.stillInGame ⟨1⟩ &&
+    bearDone.status.counterCount .plusOnePlusOne == 2 &&
+    !(gDone.effectiveGoadersOf bearDone).isEmpty &&
+    giantDone.status.counterCount .plusOnePlusOne == 2 &&
+    !(gDone.effectiveGoadersOf giantDone).isEmpty
+
 -- Orzhov Advokist: accepting gift bars opponent from attacking you even after Advokist leaves
 -- and even with creatures that enter later (rulings 11921, 11983).
 #guard
@@ -1100,7 +1146,17 @@ private def testControlMagicMkc : CardDef :=
     (gMvDone.player ⟨1⟩).life == (m0.player ⟨1⟩).life - 2 &&
     !hasPermanentMkc gMvDone ⟨1⟩ "Grizzly Bears" &&
     (gMvDone.handObjects ⟨0⟩).size == 1
-  pdOk && mvOk
+  -- 3. Prisoner's Dilemma: earlier chooser P1 chooses snitch, then P1 concedes while P2 is choosing;
+  -- P2 chooses silence -> only remaining opponent chose silence, so P2 takes 4 (not 12)!
+  let gC2Snitch := mustApply gC1 ⟨1⟩ (.chooseMode 1)
+  let gAfterP1Left := gC2Snitch.concede ⟨1⟩
+  let gPdEarlierDone := Idle.settle (mustApply gAfterP1Left ⟨2⟩ (.chooseMode 0)) 40
+  let pdEarlierOk :=
+    !gPdEarlierDone.stillInGame ⟨1⟩ &&
+    gPdEarlierDone.pending == .none &&
+    gPdEarlierDone.stack.isEmpty &&
+    (gPdEarlierDone.player ⟨2⟩).life == (g0.player ⟨2⟩).life - 4
+  pdOk && mvOk && pdEarlierOk
 
 /-! ### 18. Feather, Radiant Arbiter (`11892`, `11920`, `12006`, `12023`) -/
 

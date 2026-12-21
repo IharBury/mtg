@@ -707,6 +707,67 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveEligible
           action := .chooseParty liveAll liveRem liveChosen cause }))
       else (g, pending)
+  | .eachPlayerMayPutCounters controller kind amount goadChosen cantAtk tail chosen cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveChosen := chosen.filter fun (cp, cid) =>
+      cp != p && g.stillInGame cp && (g.findObject? cid).any (·.isOnBattlefield)
+    if controller == p || !g.stillInGame controller then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepEachPlayerMayPutCounters controller kind amount goadChosen cantAtk
+          liveTail liveChosen cause
+      (g, g.pending)
+    else
+      let liveCands := ((g.permanentsOf q).filter fun o =>
+        g.isCreature o && !g.cantHaveCountersPutOn o kind).map (·.id)
+      if liveCands.isEmpty then
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).stepEachPlayerMayPutCounters controller kind amount goadChosen cantAtk
+            liveTail liveChosen cause
+        (g, g.pending)
+      else if liveCands != spec.candidates || liveTail != tail || liveChosen != chosen then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveCands
+          action := .eachPlayerMayPutCounters controller kind amount goadChosen cantAtk
+            liveTail liveChosen cause }))
+      else (g, pending)
+  | .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause
+      destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveChosen := chosen.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
+    if controller == p || !g.stillInGame controller then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepEachPlayerChooseExile controller filter maxPerPlayer
+          liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+      (g, g.pending)
+    else
+      let liveCands := spec.candidates.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
+      if liveCands.isEmpty || (ownControlOnly && exactCount && liveCands.size ≤ maxPerPlayer) then
+        let nextChosen := if ownControlOnly && exactCount then liveChosen ++ liveCands else liveChosen
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).stepEachPlayerChooseExile controller filter maxPerPlayer
+            liveTail nextChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+        (g, g.pending)
+      else if liveCands != spec.candidates || liveTail != tail || liveChosen != chosen then
+        let need := min maxPerPlayer liveCands.size
+        let policy : ObjectChoicePolicy :=
+          if exactCount then .range need need false else .range 0 need true
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveCands
+          policy
+          defaultPick := .first (if exactCount then need else min 1 need)
+          action := .eachPlayerChooseExile controller filter maxPerPlayer
+            liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? }))
+      else (g, pending)
   | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
     let searcher := searcher?.getD q
     let libOwner := libraryOwner?.getD searcher
@@ -878,7 +939,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
-  | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty .. | .finishSearch .. =>
+  | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty ..
+  | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .finishSearch .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec
@@ -1399,15 +1461,16 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
   | .secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem choices cause =>
     let rem' := rem.filter fun o => o != p && g.stillInGame o
+    let choices' := choices.filter fun (opp, _) => opp != p && g.stillInGame opp
     if ctrl == p || !g.stillInGame ctrl then
       (clearPendingAndLocal g clearProp, .none)
     else if q == p then
       let g := if clearProp.isEmpty then g else g.changes clearProp
       let g := g.withFreshScope fun g =>
-        (clearPendingLocal g).stepSecretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices cause
+        (clearPendingLocal g).stepSecretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices' cause
       (g, g.pending)
-    else if rem' != rem then
-      (g, .resolutionChoice q (.chooseOption (.secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices cause)))
+    else if rem' != rem || choices' != choices then
+      (g, .resolutionChoice q (.chooseOption (.secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem' choices' cause)))
     else (g, pending)
   | .extraSurveil player _ _ _ =>
     if q == p || player == p then (clearPendingAndLocal g clearProp, .none)

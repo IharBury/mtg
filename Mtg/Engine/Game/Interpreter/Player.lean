@@ -1154,16 +1154,17 @@ def stepSecretBinaryChoiceDamage (g : Game) (controller : PlayerId)
           (.chooseOption (.secretBinaryChoiceDamage controller sourceId? optA optB
             dmgAllA dmgAllB dmgMixedA tail choices cause))
           s!"{g.playerName p} secretly chooses {optA} (0) or {optB} (1)"
-  if choices.isEmpty then return g
+  let liveChoices := choices.filter fun (opp, _) => g.isLivingOpponentOf controller opp
+  if liveChoices.isEmpty then return g
   let mut g := g.logMsg "Secret choices are revealed"
-  for (opp, choseA) in choices do
+  for (opp, choseA) in liveChoices do
     g := g.logMsg s!"{g.playerName opp} chose {if choseA then optA else optB}"
-  let allA := choices.all (·.2)
-  let allB := choices.all (!·.2)
+  let allA := liveChoices.all (·.2)
+  let allB := liveChoices.all (!·.2)
   let dmgList : Array (PlayerId × Nat) :=
-    if allA then choices.map (fun (p, _) => (p, dmgAllA))
-    else if allB then choices.map (fun (p, _) => (p, dmgAllB))
-    else choices.filterMap (fun (p, choseA) => if choseA then some (p, dmgMixedA) else none)
+    if allA then liveChoices.map (fun (p, _) => (p, dmgAllA))
+    else if allB then liveChoices.map (fun (p, _) => (p, dmgAllB))
+    else liveChoices.filterMap (fun (p, choseA) => if choseA then some (p, dmgMixedA) else none)
   let srcObj? := sourceId?.bind g.findObject?
   let srcSnap? := srcObj?.map g.snapshotDamageSource |>.orElse (fun _ => sourceId?.bind g.lastKnownBefore?)
   if !dmgList.isEmpty then
