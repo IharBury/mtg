@@ -192,6 +192,9 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
       if let some (b, hostStr) := sl.splitLastLow? " attached to " then
         if let some (hostObj, c2) := parseObjWithCtx ctx' hostStr then
           mods := { mods with attachTo? := some hostObj }; ctx' := c2; s := b; progress := true
+      else if let some (b, atkStr) := sl.splitLastLow? " blocking " then
+        if let some (atkObj, c2) := parseObjWithCtx ctx' atkStr then
+          mods := { mods with blocking? := some atkObj }; ctx' := c2; s := b; progress := true
 
   let sl := LowerSlice.of s
   let low := sl.low

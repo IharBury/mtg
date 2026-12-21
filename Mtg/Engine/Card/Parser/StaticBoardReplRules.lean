@@ -381,6 +381,21 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
           .matching { np.filter with zones := z }
       if let some subj := subj? then
         return some #[.ruleModifying none (.game (.cantActivateAbilitiesOf subj unlessMana))]
+  if let some rest := sl.dropPrefixLow? "lands on the battlefield and land cards in graveyards can't be the targets of " then
+    let rSl := LowerSlice.of rest
+    let (abOnly, ctrlPart?) :=
+      if let some r := rSl.dropPrefixLow? "abilities " then (true, some r)
+      else if let some r := rSl.dropPrefixLow? "spells or abilities " then (false, some r)
+      else (false, none)
+    if let some ctrlPart := ctrlPart? then
+      let cLow := lower (cleanClause ctrlPart)
+      let ctrl? : Option PlayerFilter :=
+        if cLow == "your opponents control" || cLow == "opponents control" then some .opponent
+        else if cLow == "you control" then some .you
+        else none
+      if let some ctrl := ctrl? then
+        let landZones : ZoneSetSpec := { zones := #[.battlefield, .graveyard], owner := .any }
+        return some #[.ruleModifying none (.game (.cantBeTargetedBy (.matching { zones := landZones, pred := .hasType .land }) .anyObject ctrl abOnly))]
   if let some (subjStr, rest) := sl.splitFirstLow? " can't be the target of " false then
     let rSl := LowerSlice.of rest
     let (abOnly, fromPart?) :=
@@ -675,6 +690,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             .preventDamage (.matching np.filter) none none false (some k) none
           ])]
         | _, _ => pure ()
+  -- Phytohydra: `"If damage would be dealt to <subj>, put that many <kind> counters on it instead."`
+  if let some rest := sl.dropPrefixLow? "if damage would be dealt to " then
+    if let some (subjStr, tail) := splitFirstCI? rest ", put that many " then
+      if let some kindStr := (dropSuffixCI? tail " counters on it instead").orElse
+          (fun _ => dropSuffixCI? tail " counters on this creature instead") then
+        let kWords := (splitWordsRaw kindStr).toList.map lower
+        if let some (k, consumed) := CounterKind.ofPrefix kWords then
+          if consumed == kWords.length then
+            let subj? : Option StaticSubject :=
+              if isSelfObjectPhrase subjStr then some .self
+              else (parseNounPhrase subjStr).map fun np => .matching np.filter
+            if let some subj := subj? then
+              return some #[.replacement none (.replaceDamageWithCounters subj k)]
   -- CR 615.10 / 702.64a: "If a source would deal damage to this creature/permanent, prevent N of that damage."
   -- and CR 615.6 / Gisela: "If a source would deal damage to <rec>, prevent half that damage, rounded up/down."
   if let some rest := sl.dropPrefixLow? "if a source would deal damage to " then
@@ -1404,13 +1432,23 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         if (parseNounPhrase chStr).isSome then
           let exclSelf := (lower chStr).contains "other than"
           return some #[.replacement none (.replaceTokensWithChosenCreatureCopy .you exclSelf true true)]
-  if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
+  if let some rest0 := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
+    let (rest, cond?) : String × Option Condition :=
+      match dropSuffixCI? rest0 " during your turn" with
+      | some pre => (pre, some .isYourTurn)
+      | none => (rest0, none)
     if let some (subjStr, byStr) := splitFirstCI? rest " by " then
       let subj? : Option StaticSubject :=
         if isSelfObjectPhrase subjStr then some .self
         else (parseNounPhrase subjStr).map fun np => .matching np.filter
       if let (some subj, some np) := (subj?, parseNounPhrase byStr) then
-        return some #[.replacement none (.preventDamage subj none (some np.filter.pred))]
+        return some #[.replacement cond? (.preventDamage subj none (some np.filter.pred))]
+    else
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase rest then some .self
+        else (parseNounPhrase rest).map fun np => .matching np.filter
+      if let some subj := subj? then
+        return some #[.replacement cond? (.preventDamage subj none none false)]
   return none
 
 @[noinline] private partial def parseEtbCountersAndAsEntersStatic? (sl : LowerSlice) (cardName : String) :
@@ -1779,6 +1817,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       return some #[.replacement none (.asEntersChoose .opponent)]
     if sl.endsWithLow "choose a player" then
       return some #[.replacement none (.asEntersChoose .player)]
+    if sl.endsWithLow "choose two colors" then
+      return some #[.replacement none (.asEntersChoose .twoColors)]
     if sl.endsWithLow "choose a color" then
       return some #[.replacement none (.asEntersChoose .color)]
     if sl.endsWithLow "choose a number" then

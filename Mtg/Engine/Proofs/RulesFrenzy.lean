@@ -243,8 +243,12 @@ private def frenzyCombatHitAt (post : Game) (src : GameObject) (eIdx : Nat) (e :
     let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
     if src.id == aObj.id then
       let atkCtrl? := (post.controllerOf aObj).orElse (fun _ => eo.controller)
+      let defPs : Array PlayerId :=
+        match aObj.status.attackingTarget with
+        | some (.player d) => #[d]
+        | _ => #[]
       some { eventIdx := eIdx, cause := some aObj, causeIds := #[aObj.id],
-             causeController := atkCtrl?, groupPlayer? := atkCtrl?,
+             causeController := atkCtrl?, causePlayers := defPs, groupPlayer? := atkCtrl?,
              groupSourceId? := some aObj.id }
     else none
   | _ => none
@@ -312,11 +316,15 @@ theorem matchCombatPattern_frenzy_singleton_remainedUnblocked (post : Game) (tur
     (matchCtx? : Option TriggerMatchCtx) :
     let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
     let atkCtrl? := (post.controllerOf aObj).orElse (fun _ => eo.controller)
+    let defPs : Array PlayerId :=
+      match aObj.status.attackingTarget with
+      | some (.player d) => #[d]
+      | _ => #[]
     matchCombatPattern post #[GameEvent.remainedUnblocked turn eo cause] src srcCtrl grouping
         (KeywordAbility.frenzyTrigger n).pattern countIntoLk matchCtx? =
       if src.id == aObj.id then
         #[{ eventIdx := 0, cause := some aObj, causeIds := #[aObj.id],
-            causeController := atkCtrl?, groupPlayer? := atkCtrl?,
+            causeController := atkCtrl?, causePlayers := defPs, groupPlayer? := atkCtrl?,
             groupSourceId? := some aObj.id }]
       else #[] := by
   rw [matchCombatPattern_frenzy_eq_foldl]
@@ -338,11 +346,15 @@ theorem matchAtomicPattern_frenzy_singleton_self (pre : GameSnapshot) (post : Ga
     (matchCtx? : Option TriggerMatchCtx := none)
     (heo : eo.id = some src.id) (hlive : post.findLiveSourceObject? src.id = some src) :
     let atkCtrl? := (post.controllerOf src).orElse (fun _ => eo.controller)
+    let defPs : Array PlayerId :=
+      match src.status.attackingTarget with
+      | some (.player d) => #[d]
+      | _ => #[]
     matchAtomicPattern pre post #[GameEvent.remainedUnblocked turn eo cause] board src srcCtrl
         (KeywordAbility.frenzyTrigger n) (KeywordAbility.frenzyTrigger n).pattern
         controlLostList matchCtx? =
       #[{ eventIdx := 0, cause := some src, causeIds := #[src.id],
-          causeController := atkCtrl?, groupPlayer? := atkCtrl?,
+          causeController := atkCtrl?, causePlayers := defPs, groupPlayer? := atkCtrl?,
           groupSourceId? := some src.id }] := by
   rw [matchAtomicPattern_frenzy_eq_matchCombatPattern,
     matchCombatPattern_frenzy_singleton_remainedUnblocked]

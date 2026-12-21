@@ -176,6 +176,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
       let cnt? : Option ValueExpr :=
         if eachLow == "of its creature types" || eachLow == "creature type among it" then
           some (.subtypeCount .creature .candidate)
+        else if eachLow == "of its colors" then
+          some (.colorCountAmong .attachedHost)
         else if let some capStr := dropPrefixCI? eachStr "of its creature types, to a maximum of " then
           (parseNatWord? capStr).map fun cap =>
             ValueExpr.binary .min (.subtypeCount .creature .candidate) (.const (Int.ofNat cap))
@@ -284,6 +286,7 @@ private def rebindSharedTriggerTr : ExprTransform := {
         (dropSuffixCI? core0 " in addition to their other types").orElse fun _ =>
         (dropSuffixCI? core0 " that's still a land").orElse fun _ =>
         (dropSuffixCI? core0 " that's still an artifact").orElse fun _ =>
+        (dropSuffixCI? core0 " that's still a planeswalker").orElse fun _ =>
         dropSuffixCI? core0 " that's still an enchantment" with
     | some c => (true, c)
     | none => (false, core0)

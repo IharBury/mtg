@@ -107,6 +107,20 @@ def validateDeclaredAttackerInputs (g : Game) (ids : Array ObjectId)
     if !g.canExertAsItAttacks eo then
       throw s!"{g.name eo} cannot be exerted as it attacks (CR 701.43)"
 
+/-- Non-deduplicated active `.gameRule (.mustAttackOtherThan ..)` exclusions on `o` (CR 508.1d):
+each separate resolving effect (e.g. two copies of Maximum Carnage from the same player) creates
+its own "attacks each combat if able" and "attacks a player other than that player if able"
+requirements. -/
+private def allMustAttackOtherThanExclusions (g : Game) (o : GameObject) : Array PlayerId := Id.run do
+  let mut excluded : Array PlayerId := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustAttackOtherThan ctrl scope excl) d =>
+      if g.durationActive d && g.evalStaticPredFull o ctrl o scope.pred then
+        excluded := excluded.push excl
+    | _ => pure ()
+  return excluded
+
 /-- Validate one declared attacker at index `i < ids.size` against legality,
 targets, and restrictions (CR 508.1a–d), returning its `attackersDeclared`
 entry and per-attacker tap/exert/log step. Pure read-only check. -/
@@ -120,6 +134,8 @@ def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
     throw s!"{g.name o} cannot attack"
   if ids.size == 1 && g.hasCantAttackAlone o then
     throw s!"{g.name o} can't attack alone"
+  if ids.size > 1 && g.hasCanOnlyAttackAlone o then
+    throw s!"{g.name o} can only attack alone"
   let want :=
     match each[i]? with
     | some (some d) => some d
@@ -165,7 +181,7 @@ def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
   if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
     throw s!"{g.name o} can't attack {g.playerName dest}"
   let goaders := g.effectiveGoadersOf o
-  let avoidPlayers := goaders ++ g.mustAttackOtherThanExclusionsOf o
+  let avoidPlayers := goaders ++ allMustAttackOtherThanExclusions g o
   if !avoidPlayers.isEmpty then
     let satisfied :=
       if pw?.isNone then (avoidPlayers.filter (· != dest)).size else 0
@@ -200,6 +216,219 @@ def collectDeclaredAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     let (d, s) ← g.collectDeclaredAttackerOne p ids defender each planeswalkers i.val
     return (decls.push d, steps.push s)) (#[], #[])
 
+/-- Exact maximum-weight capacity-constrained bipartite assignment (successive longest
+augmenting path via Bellman-Ford): assigns at most `globalCap` left items (`0 .. nL - 1`) to
+right buckets (`0 .. bucketCaps.size - 1`, each with capacity `bucketCaps[j]`), using directed
+weighted edges `(i, j, w)` with `w > 0`. Used by CR 508.1d solo vs. non-solo attack-requirement
+maximization so per-player and per-planeswalker caps never inflate the group maximum. -/
+private def maxWeightAssignCap (nL : Nat) (bucketCaps : Array Nat)
+    (weightedEdges : Array (Nat × Nat × Nat)) (globalCap : Nat) : Nat := Id.run do
+  let nR := bucketCaps.size
+  if globalCap == 0 || nL == 0 || nR == 0 || weightedEdges.isEmpty then
+    return 0
+  let sink := 1 + nL + nR
+  let nNodes := sink + 1
+  let addEdge (es : Array (Nat × Nat × Nat × Int)) (u v cap : Nat) (w : Int) :=
+    (es.push (u, v, cap, w)).push (v, u, 0, -w)
+  let mut edges : Array (Nat × Nat × Nat × Int) := #[]
+  for i in [0 : nL] do
+    edges := addEdge edges 0 (1 + i) 1 0
+  for hR : j in [0 : nR] do
+    let bCap := bucketCaps[j]'hR.upper
+    if bCap > 0 then
+      edges := addEdge edges (1 + nL + j) sink bCap 0
+  for (i, j, w) in weightedEdges do
+    if i < nL && j < nR && w > 0 then
+      edges := addEdge edges (1 + i) (1 + nL + j) 1 (Int.ofNat w)
+  let mut totalWeight : Nat := 0
+  for _ in [0 : globalCap] do
+    let mut dist : Array (Option Int) :=
+      (Array.replicate nNodes none).setIfInBounds 0 (some 0)
+    let mut parentEdge : Array (Option Nat) := Array.replicate nNodes none
+    for _ in [0 : nNodes - 1] do
+      let mut changed := false
+      for hE : ei in [0 : edges.size] do
+        let (u, v, cap, w) := edges[ei]'hE.upper
+        if cap > 0 then
+          if let some du := dist.getD u none then
+            let cand := du + w
+            if (dist.getD v none).all (fun dv => cand > dv) then
+              dist := dist.setIfInBounds v (some cand)
+              parentEdge := parentEdge.setIfInBounds v (some ei)
+              changed := true
+      if !changed then break
+    match dist.getD sink none with
+    | some d =>
+      if d ≤ 0 then break
+      totalWeight := totalWeight + d.toNat
+      let mut cur := sink
+      for _ in [0 : nNodes] do
+        if cur == 0 then break
+        match parentEdge.getD cur none with
+        | none => break
+        | some ei =>
+          let (u, v, cap, w) := edges.getD ei (0, 0, 0, 0)
+          edges := edges.setIfInBounds ei (u, v, cap - 1, w)
+          let rev := if ei % 2 == 0 then ei + 1 else ei - 1
+          let (ru, rv, rcap, rw) := edges.getD rev (0, 0, 0, 0)
+          edges := edges.setIfInBounds rev (ru, rv, rcap + 1, rw)
+          cur := u
+    | none => break
+  return totalWeight
+
+/-- True when `id` was declared as an attacker in an *earlier* combat phase this turn,
+ignoring the current declaration's `attackersDeclared` event (which has already been recorded
+in `g.events` by the time `validatePostDeclarationCombatRules` runs for creatures in `ids`). -/
+private def declaredAsAttackerBeforeThisDecl (g : Game) (ids : Array ObjectId)
+    (id : ObjectId) : Bool :=
+  if !ids.contains id then
+    g.declaredAsAttackerThisTurn id
+  else
+    let (lo, hi) := g.turnEventRange g.turnNumber
+    let count := GameEvent.foldTurnRange g.events g.turnNumber 0 (fun n e =>
+      match e.change with
+      | .rules (.combat (.attackersDeclared _ decls)) =>
+        if decls.any (fun (attacker, _) => attacker.id == some id) then n + 1 else n
+      | _ => n) lo hi
+    count > 1
+
+/-- Count distinct "attacks each combat if able" / "attacks or blocks this turn if able"
+requirements on `o` (CR 508.1d) as of pre-declaration state, mirroring `Game.hasAttacksIfAble`
+while counting each separate active effect and static rule instance rather than collapsing
+them to a Bool. -/
+private def attacksIfAbleReqCount (g : Game) (ids : Array ObjectId) (o : GameObject) : Nat := Id.run do
+  let notYetInCombat := !(declaredAsAttackerBeforeThisDecl g ids o.id || g.declaredAsBlockerThisTurn o.id)
+  let mut count : Nat := 0
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustAttackOrBlockIfAble oid) d =>
+      if oid == o.id && g.durationActive d && notYetInCombat then
+        count := count + 1
+    | _ => pure ()
+  let checkRule (src : GameObject) (srcCtrl : PlayerId)
+      (cond? : Option Condition) (outerScope? : Option ObjectFilter)
+      (r : RuleModification) : Bool :=
+    cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+      match r with
+      | .combat (.attacksEachCombatIfAble rs none unlessCond? _) =>
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+          !(unlessCond?.any (EvalExpr.evalCondition g env))
+      | .combat (.mustAttackOrBlockIfAble rs) =>
+        notYetInCombat && g.ruleScopeMatches src srcCtrl o outerScope? rs
+      | _ => false
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        for r in rule.flatten do
+          if checkRule src srcCtrl cond? none r then
+            count := count + 1
+      | .continuous cond? sc mod =>
+        for m in mod.flatten do
+          match m with
+          | .applyRule r =>
+            for rl in r.flatten do
+              if checkRule src srcCtrl cond? (some sc) rl then
+                count := count + 1
+          | _ => pure ()
+      | _ => pure ()
+  return count
+
+/-- CR 508.1d / 701.15b–c: Exact cost-free attack-requirement maximization comparing legal solo
+(`canOnlyAttackAlone`) vs. non-solo declarations, counting each "attacks if able", goad, and
+"other than" exclusion requirement individually and respecting per-player, per-planeswalker,
+and global attacker caps. Returns `(bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)`. -/
+private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array ObjectId) :
+    Nat × Nat × Nat × Bool :=
+  let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
+  let soloElig := eligible.filter g.hasCanOnlyAttackAlone
+  if soloElig.isEmpty then (0, 0, 0, false)
+  else
+    let baseMustFor (c : GameObject) : Nat :=
+      if g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then
+        attacksIfAbleReqCount g ids c +
+          (g.effectiveGoadersOf c).size +
+          (allMustAttackOtherThanExclusions g c).size
+      else 0
+    let playerReqScore (c : GameObject) (q : PlayerId) : Nat :=
+      let avoid := g.effectiveGoadersOf c ++ allMustAttackOtherThanExclusions g c
+      baseMustFor c +
+        (avoid.filter (· != q)).size +
+        ((g.requiredAttackPlayers c).filter (·.contains q)).size
+    let canAttackPwCostFree (c : GameObject) (plId : PlayerId) (pw : GameObject) : Bool :=
+      g.attackTaxForCreature c plId true (some pw) == 0 &&
+        !(g.cantAttackJace p pw) &&
+        !g.playerCantAttackTarget p plId true &&
+        !g.creatureCantAttackDest c plId true (some pw)
+    let opps := g.livingOpponents p
+    let maxReqsFor (c : GameObject) : Nat :=
+      let bestPl : Nat :=
+        opps.foldl (fun best pl =>
+          if g.maxAttackersAtPlayer pl.id != some 0 && g.canAttackPlayerCostFree c p pl.id then
+            max best (playerReqScore c pl.id)
+          else best) 0
+      let bm := baseMustFor c
+      if bm == 0 || bestPl ≥ bm then bestPl
+      else
+        let hasPw := opps.any fun pl =>
+          (g.permanentsOf pl.id).any fun pw =>
+            g.isPlaneswalker pw && canAttackPwCostFree c pl.id pw
+        if hasPw then bm else bestPl
+    let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
+    let bestSolo : Nat :=
+      if g.maxAttackersEachCombat? == some 0 then 0
+      else soloElig.foldl (fun b c => max b (maxReqsFor c)) 0
+    let reqNonSolo := nonSoloElig.filter fun c => maxReqsFor c > 0
+    let globalCap : Nat :=
+      min reqNonSolo.size (g.maxAttackersEachCombat?.getD reqNonSolo.size)
+    let bestNonSolo : Nat :=
+      if globalCap == 0 || reqNonSolo.isEmpty then 0
+      else
+        let buckets : Array (Option PlayerId × Option (PlayerId × GameObject) × Nat) :=
+          opps.foldl (fun acc pl =>
+            let plCap := min reqNonSolo.size ((g.maxAttackersAtPlayer pl.id).getD reqNonSolo.size)
+            let acc := if plCap > 0 then acc.push (some pl.id, none, plCap) else acc
+            (g.permanentsOf pl.id).foldl (fun acc2 pw =>
+              if g.isPlaneswalker pw then
+                let pwCap := if g.planeswalkerAttackedByOneAtMost pw then 1 else reqNonSolo.size
+                acc2.push (none, some (pl.id, pw), pwCap)
+              else acc2) acc) #[]
+        let bucketCaps := buckets.map fun (_, _, cap) => cap
+        let weightedEdges : Array (Nat × Nat × Nat) := Id.run do
+          let mut out : Array (Nat × Nat × Nat) := #[]
+          let mut i : Nat := 0
+          for c in reqNonSolo do
+            let bm := baseMustFor c
+            let mut j : Nat := 0
+            for (plOpt, pwOpt, _) in buckets do
+              let w : Nat :=
+                match plOpt, pwOpt with
+                | some q, none =>
+                  if g.canAttackPlayerCostFree c p q then playerReqScore c q else 0
+                | none, some (plId, pw) =>
+                  if bm > 0 && canAttackPwCostFree c plId pw then bm else 0
+                | _, _ => 0
+              if w > 0 then
+                out := out.push (i, j, w)
+              j := j + 1
+            i := i + 1
+          return out
+        maxWeightAssignCap reqNonSolo.size bucketCaps weightedEdges globalCap
+    let declaredReqs : Nat :=
+      ids.foldl (fun acc id =>
+        acc + match g.findObject? id with
+          | some a =>
+            match a.status.attackingTarget with
+            | some (.player q) => playerReqScore a q
+            | _ => baseMustFor a
+          | none => 0) 0
+    let declaredSoloMeetsMax : Bool :=
+      ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
+        g.hasCanOnlyAttackAlone a && declaredReqs ≥ max bestSolo bestNonSolo && declaredReqs > 0
+    (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)
+
 /-- Validate whole-declaration combat caps and attack requirements (CR 508.1c–d).
 Pure read-only check. -/
 def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array ObjectId) :
@@ -226,10 +455,24 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
     match g.maxAttackersEachCombat? with
     | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
     | none => false
+  let computeSoloVsGroup : Unit → Nat × Nat × Nat × Bool := fun () =>
+    computeSoloVsGroupCombat g p ids
+  if ids.size == 1 then
+    if let some a := ids[0]?.bind g.findObject? then
+      if g.hasCanOnlyAttackAlone a then
+        let (bestSolo, bestNonSolo, declaredReqs, _) := computeSoloVsGroup ()
+        let overallMax := max bestSolo bestNonSolo
+        if overallMax > 0 && declaredReqs < overallMax then
+          throw s!"Attacking alone with {g.name a} does not satisfy the maximum number of attack requirements (CR 508.1d)"
   for o in g.permanentsOf p do
     if g.mustAttackIfAble o && !ids.contains o.id then
+      let (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax) := computeSoloVsGroup ()
+      let excusedBySoloRule : Bool :=
+        declaredSoloMeetsMax ||
+          (g.hasCanOnlyAttackAlone o && !ids.isEmpty &&
+            bestNonSolo ≥ bestSolo && declaredReqs ≥ bestSolo)
       let onlyBlockedByTomik :=
-        globalCapReached ||
+        globalCapReached || excusedBySoloRule ||
         !(g.livingOpponents p).any fun pl =>
           (g.attackTaxForCreature o pl.id false == 0 &&
             !g.playerCantAttackTarget p pl.id &&
@@ -261,7 +504,13 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
            | none => true)
       if !legalCostFree.isEmpty && !globalCapReached && (ids.contains o.id || g.canAttack o) then
         if !ids.contains o.id then
-          throw s!"{g.name o} must attack if able"
+          let (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax) := computeSoloVsGroup ()
+          let excusedBySoloRule : Bool :=
+            declaredSoloMeetsMax ||
+              (g.hasCanOnlyAttackAlone o && !ids.isEmpty &&
+                bestNonSolo ≥ bestSolo && declaredReqs ≥ bestSolo)
+          if !excusedBySoloRule then
+            throw s!"{g.name o} must attack if able"
         else
           let curObj := (g.findObject? o.id).getD o
           let okTarget :=
@@ -1030,6 +1279,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       else
         let g := g.consumeReplacementOrder rep.applied
         let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
+        let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
         if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
           let g := g.markDamageOn redirObj amt
             s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"
@@ -1062,9 +1312,31 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
             else g) g
           let (g, dealtBySrc) :=
             if rep.prevented then
-              (dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep, dealtBySrc)
+              let g := dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep
+              if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
+              else
+                let g :=
+                  g.applySplitRedirects rep.splitRedirectSpecs
+                    (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
+                let dealtBySrc :=
+                  match g.currentBatch with
+                  | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+                  | none => dealtBySrc
+                (g, dealtBySrc)
             else
-              dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
+              let (g, dealtBySrc) :=
+                dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
+              if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
+              else
+                let splitEvBefore := g.events.size
+                let g :=
+                  g.applySplitRedirects rep.splitRedirectSpecs
+                    (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
+                let dealtBySrc :=
+                  match g.currentBatch with
+                  | some (bid, _) => recordBatchCombatDamageSlice g.events bid splitEvBefore g.events.size dealtBySrc
+                  | none => dealtBySrc
+                (g, dealtBySrc)
           let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
           if g.sbaPaused then
             (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)

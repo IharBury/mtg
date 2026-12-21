@@ -614,6 +614,7 @@ theorem suspendCard_ok_of_spell_flash_nonPhyrexian (g : Game) (p : PlayerId) (id
     (hfind : g.findObject? id = some o)
     (hzone : o.zone = .hand p)
     (hdisc : isDiscardableCard o = true)
+    (hzoneRule : g.cantCastCardFromZone p o = false)
     (hsusp : (g.currentKeywords o).findSome? suspendKeywordSpec? = some (n, costSpec))
     (hname : g.spellNameForbidden (g.baseCard o).name = false)
     (hflash : g.hasFlash (timingProbeSpellObj g p (g.baseCard o) (some o)) = true)
@@ -637,7 +638,7 @@ theorem suspendCard_ok_of_spell_flash_nonPhyrexian (g : Game) (p : PlayerId) (id
     rw [show f = suspendKeywordSpec? from funext hf]
     exact hsusp
   delta suspendCard
-  simp only [hprio, hcant, hss, hlock, hopp, hfind, hzne, hdisc,
+  simp only [hprio, hcant, hss, hlock, hopp, hfind, hzne, hdisc, hzoneRule,
     Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
     bind, Except.bind, pure, Except.pure]
   rw [hcongr _ (fun k => by cases k <;> rfl)]
@@ -664,6 +665,7 @@ theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (i
     (hfind : g.findObject? id = some o)
     (hzone : o.zone = .hand p)
     (hdisc : isDiscardableCard o = true)
+    (hzoneRule : g.cantCastCardFromZone p o = false)
     (hsusp : (g.currentKeywords o).findSome? suspendKeywordSpec? = some (n, costSpec))
     (hname : g.spellNameForbidden (g.baseCard o).name = false)
     (hflash : g.hasFlash (timingProbeOriginObj g (g.baseCard o) o) = true)
@@ -687,7 +689,7 @@ theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (i
     rw [show f = suspendKeywordSpec? from funext hf]
     exact hsusp
   delta suspendCard
-  simp only [hprio, hcant, hss, hlock, hopp, hfind, hzne, hdisc,
+  simp only [hprio, hcant, hss, hlock, hopp, hfind, hzne, hdisc, hzoneRule,
     Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
     bind, Except.bind, pure, Except.pure]
   rw [hcongr _ (fun k => by cases k <;> rfl)]
@@ -716,7 +718,10 @@ theorem canCastFrontFace_false_of_global_cast_lock (g : Game) (p : PlayerId) (o 
   · simp [h]
   · simp [h]
   · simp [h]
-  · cases (g.playBaseCard o).isSplitCard <;> simp [h]
+  · have hz : ∀ x : GameObject, (unmaskExiledForPlay x).zone = x.zone := by
+      intro x; unfold unmaskExiledForPlay; split <;> rfl
+    cases (g.playBaseCard o).isSplitCard <;>
+      simp [cantCastCardFromZone, hz, h]
 
 /-- CR 702.8a / 601.3 / 702.37a / 702.61a: Global casting prohibitions that stop instants also
 reject face-down Morph casting in `Game.canCastMorphFaceDown` regardless of flash. -/
@@ -729,7 +734,13 @@ theorem canCastMorphFaceDown_false_of_global_cast_lock (g : Game) (p : PlayerId)
     g.canCastMorphFaceDown p o = false := by
   unfold canCastMorphFaceDown
   dsimp only
-  rcases hlock with h | h | h | h | h <;> simp [h]
+  rcases hlock with h | h | h | h | h
+  · simp [h]
+  · simp [h]
+  · simp [h]
+  · simp [h]
+  · cases hfd : isFaceDownExiled o <;>
+      simp [cantCastCardFromZone, unmaskExiledForPlay, hfd, h]
 
 /-- CR 702.8a / 601.3 / 702.61a: Global casting prohibitions that stop instants reject
 `Game.canCast` (both front-face and Morph face-down) regardless of flash. -/
@@ -759,7 +770,12 @@ theorem canCastAdventure_false_of_global_cast_lock (g : Game) (p : PlayerId) (o 
   | none => rfl
   | some adv =>
     dsimp only
-    rcases hlock with h | h | h | h | h <;> simp [h]
+    rcases hlock with h | h | h | h | h
+    · simp [h]
+    · simp [h]
+    · simp [h]
+    · simp [h]
+    · simp [cantCastCardFromZone, h]
 
 /-- CR 702.8a / 601.3: The timing guard inside `Game.validateCastSpellBase` (`timingAllowsCast ||
 anyIgnoreTiming || sneakCost.isSome`) is unconditionally satisfied whenever `timingPrioOk`

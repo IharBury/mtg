@@ -58,6 +58,7 @@ def printSignedValExpr (ctx : PrintCtx) : ValueExpr → String
 def printSharedCharacteristic : SharedCharacteristic → String
   | .color => "a color"
   | .cardType => "a card type"
+  | .permanentType => "a permanent type"
   | .creatureType => "a creature type"
   | .landType => "a land type"
   | .subtype => "a subtype"
@@ -84,6 +85,7 @@ def printPermDesignationTag : PermanentDesignationTag → String
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"
   | .colorExcept excl => s!"a color other than {excl.englishName}"
+  | .twoColors => "two colors"
   | .creatureType => "a creature type"
   | .creatureTypeOf allowed => orJoin (allowed.toList.map CardSubtype.englishName)
   | .cardType allowed =>
@@ -561,6 +563,10 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
       | .object _ pred => toOracleStr pred { ctx with plural := false, capitalize := false }
       | _ => "permanent"
     parts := parts ++ [s!"with enchant {dS}"]
+  if let some atk := mods.blocking? then
+    parts := parts ++ [s!"blocking {printObjRef ctx targets atk anaphor0}"]
+  if let some ht := mods.hauntTarget? then
+    parts := parts ++ [s!"haunting {printObjRef ctx targets ht anaphor0}"]
   if !mods.enterKeywords.isEmpty then
     parts := parts ++ [s!"with {KeywordAbility.joinedAnd mods.enterKeywords}"]
   if !mods.enterKeywordsUntilEot.isEmpty then
@@ -1391,6 +1397,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       s!"for each of those colors, you may exile a card of that color from among the revealed cards. {capitalizeAscii (printGrantPlayPerm ctx targets "the exiled cards" castPerm)}"
     | .takeOnePerCardType dest =>
       s!"for each card type, you may put a card of that type from among the revealed cards {printDestZone ctx targets dest}"
+    | .takeOnePerExactColorPair dest =>
+      s!"for each color pair, choose a card that's exactly those colors from among them. Put the chosen cards {printDestZone ctx targets dest}"
     | .distributeEachOpponent dest mods =>
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
     | .moveAll dest mods filter =>

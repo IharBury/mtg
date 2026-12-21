@@ -434,6 +434,8 @@ inductive TriggerPattern where
   /-- CR 701.32 / 904: A player sets this scheme (when `thisScheme`) or any (non-ongoing when
   `nonOngoingOnly`) scheme in motion (DSC Archenemy schemes). -/
   | setSchemeInMotion (thisScheme : Bool := true) (nonOngoingOnly : Bool := false)
+  /-- CR 702.55c: The creature haunted by this exiled card dies. -/
+  | hauntedCreatureDies
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
   occurs, NOT rechecked on resolution — e.g. `"while you control..."`,
   `"while you're the monarch"`, CR 702.186 `∞` harnessed). -/
@@ -478,6 +480,7 @@ def usesLookBack : TriggerPattern → Bool
   | .controlLost _ _ _ => true
   | .spellCountered _ => true
   | .playerAction _ .losesGame _ _ => true
+  | .hauntedCreatureDies => true
   | .whenCond inner _ => inner.usesLookBack
   | .or a b => a.usesLookBack || b.usesLookBack
   | _ => false
@@ -549,6 +552,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .becomesPlotted (.sameAs .this)
   | .unlockThisDoor
   | .setSchemeInMotion true _
+  | .hauntedCreatureDies
   | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
@@ -687,6 +691,7 @@ def label : TriggerPattern → String
   | .unlockThisDoor => "unlock-door trigger"
   | .fullyUnlockRoom _ => "eerie trigger"
   | .setSchemeInMotion _ _ => "scheme trigger"
+  | .hauntedCreatureDies => "haunt trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
 

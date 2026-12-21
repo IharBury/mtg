@@ -359,7 +359,7 @@ deriving Inhabited, BEq
 /-- Continuation action for a random index selected by `RandomRequest.chooseIndex`. -/
 inductive RandomIndexAction where
   | flipCoin (player : PlayerId) (onWin onLose : Instruction) (cause : EventCause)
-      (remaining : Nat := 0) (headsAcc : Nat := 0)
+      (remaining : Nat := 0) (headsAcc : Nat := 0) (uncalled : Bool := false)
   | flipCoinForEach (player : PlayerId) (keepHeads : Bool) (current : ObjectId)
       (rest : Array ObjectId) (matchedAcc : Array ObjectId) (cause : EventCause)
   | rollDie (player : PlayerId) (sides : Nat) (cause : EventCause)
@@ -790,7 +790,7 @@ inductive InterpCont where
   | afterDiscoverPlayersLoop (remainingPids : Array PlayerId) (maxMv : Nat) (cause : EventCause)
   /-- Remaining players in a multi-player APNAP CR 705 coin-flip loop. -/
   | afterFlipCoinLoop (remainingPids : Array PlayerId) (onWin onLose : Instruction)
-      (cause : EventCause) (count : Nat := 1)
+      (cause : EventCause) (count : Nat := 1) (uncalled : Bool := false)
   /-- Pause-safe loop for `InspectSource.exileUntilTotalMv` (e.g. Improvisation Capstone). -/
   | afterExileUntilTotalMv (player : PlayerId) (minTotalMv totalMv : Nat)
       (exiled : Array ObjectId) (action : InspectAction)

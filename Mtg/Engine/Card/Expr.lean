@@ -353,6 +353,8 @@ inductive ValueExpr where
   /-- Number of distinct color pairs among objects in `objs` that are exactly two colors
   (Niv-Mizzet, Guildpact; up to 10 pairs). -/
   | distinctExactTwoColorPairs (objs : ObjectExpr)
+  /-- Number of colors chosen on the source permanent that `obj` has (e.g. Seal of the Guildpact). -/
+  | chosenColorsMatchingCount (obj : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end

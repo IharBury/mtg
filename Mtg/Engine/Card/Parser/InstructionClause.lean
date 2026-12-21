@@ -887,6 +887,13 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
   for sep in #[", and ", " and "] do
     if let some (a, b) := sl0.splitFirstLow? sep then
       if let some (i1, b1, ctx1) := parseAtom ctx a then
+        let bLowTrim := lower (cleanClause b)
+        if bLowTrim == "you gain that much life" || bLowTrim == "gain that much life" then
+          match i1 with
+          | .damage (.deal _ _ amt _) =>
+            if amt != .eventAmount then
+              return some (.seq #[i1, .life (.gain .you amt)], b1, ctx1)
+          | _ => pure ()
         let bCandidate :=
           let bl := lower b
           if bl.startsWith "lose " || (bl.startsWith "gain " && !bl.startsWith "gain control ") then "you " ++ b

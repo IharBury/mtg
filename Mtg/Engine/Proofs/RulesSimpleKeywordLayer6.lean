@@ -612,6 +612,7 @@ def expandKwTrigStep (acc : Array TriggeredAbility) (k : KeywordAbility) :
   | .simple (.mechanic .provoke)
   | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
   | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
+  | .simple (.mechanic .haunt)
   | .demonstrate | .livingWeapon
   | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
   | .evoke _ | .champion _ | .echo _ | .partnerWith _ | .recover _
@@ -636,7 +637,7 @@ theorem expandKwTrigStep_eq_or (acc : Array TriggeredAbility) (k : KeywordAbilit
       cases mk with
       | persist | battleCry | melee | storm | increment | gravestorm | evolve | ingest
       | mentor | jobSelect | forMirrodin | dethrone | flanking | training | ravenous
-      | soulbond | exploit | provoke => exact Or.inr rfl
+      | soulbond | exploit | provoke | haunt => exact Or.inr rfl
       | _ => exact Or.inl rfl
     | _ => exact Or.inl rfl
   | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
@@ -660,7 +661,7 @@ theorem expandKwTrigStep_append (a b : Array TriggeredAbility) (k : KeywordAbili
       cases mk with
       | persist | battleCry | melee | storm | increment | gravestorm | evolve | ingest
       | mentor | jobSelect | forMirrodin | dethrone | flanking | training | ravenous
-      | soulbond | exploit | provoke => exact Array.append_assoc
+      | soulbond | exploit | provoke | haunt => exact Array.append_assoc
       | _ => rfl
     | _ => rfl
   | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _

@@ -83,6 +83,10 @@ open Mtg.Engine.OracleNorm
     gc? := some .distinctCardTypes; specCore := b
   else if let some b := pDropSuffixCI? specCore " that share a land type" then
     gc? := some (.shareCharacteristic .landType); specCore := b
+  else if let some (b, mvTail) := pSplitFirstCI? specCore " with total mana value " then
+    if let some mvStr := pDropSuffixCI? mvTail " or less" then
+      if let some v := parseValueExpr mvStr then
+        gc? := some (.totalManaValueAtMost v); specCore := b
 
   -- Multi-filter single search of 3+ distinct cards (`"a black card, a green card, and a blue card"`, `Lotuslight Dancers`)
   let mut extraFilters : Array ObjectPred := #[]

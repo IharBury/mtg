@@ -60,6 +60,27 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             (cause := some cause)
         | none => g
       let g :=
+        match mods.blocking? with
+        | some atkExpr =>
+          match (g.findObject? enteredId).filter (·.isOnBattlefield) with
+          | some curEnt =>
+            if !g.isCreature curEnt then g
+            else
+              let entCtrl := (g.controllerOf curEnt).getD curEnt.owner
+              match (resolveLiveObjects g env atkExpr).find? (fun a =>
+                a.isOnBattlefield && a.status.attacking &&
+                  let defP := g.defendingPlayerOf a
+                  defP == entCtrl || g.areTeammates defP entCtrl) with
+              | some atk =>
+                let g := g.changeObject atk.id (.blocked true)
+                let curBlk := (g.findObject? enteredId).map (·.status.blocking) |>.getD #[]
+                let nextBlk := if curBlk.contains atk.id then curBlk else curBlk.push atk.id
+                (g.changeObject enteredId (.blocking nextBlk)).logMsg
+                  s!"{g.name curEnt} enters the battlefield blocking {g.name atk}"
+              | none => g
+          | none => g
+        | none => g
+      let g :=
         match mods.attachTo? with
         | some hostExpr =>
           match (resolveLiveObjects g env hostExpr)[0]? with
@@ -175,9 +196,7 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           match ctx.sourceId with
           | some sid =>
             let g := g.changeObject moved.id (.exiledBy (some sid))
-            if (g.findObject? sid).isSome then
-              g.changeObject sid (.pushLeaveTriggerExile moved.id)
-            else g
+            g.changeObject sid (.pushLeaveTriggerExile moved.id)
           | none => g
         else g
       let g :=
@@ -200,6 +219,15 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (g.record (GameEvent.lookedAt g.turnNumber ctx.controller #[moved.id] (cause := some cause))).logMsg
             s!"{g.playerName ctx.controller} looks at the face-down exiled card"
         else g
+      let g :=
+        match mods.hauntTarget? with
+        | some htExpr =>
+          match (resolveLiveObjects g env htExpr).find? (·.isOnBattlefield) with
+          | some haunted =>
+            (g.changeObject moved.id (.hauntingId (some haunted.id))).logMsg
+              s!"{g.name moved} haunts {g.name haunted}"
+          | none => g
+        | none => g
       if mods.exileUntilOpponentBecomesMonarch && !moved.printed.isToken then
         g.createEffect
           (.gameRule (.returnOnOpponentMonarch moved.id ctx.controller) (.whileInZone moved.id .exile))
@@ -284,7 +312,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
     mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
     mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand ||
-    mods.attacking || mods.enterTappedAndAttackingIf?.isSome ||
+    mods.attacking || mods.blocking?.isSome || mods.enterTappedAndAttackingIf?.isSome ||
     mods.mayTransformOnEnter || mods.enterTransformed
 
 def finishReturnTappedEndStepExile (g : Game) (ctx : InterpCtx) (dstP : PlayerId)

@@ -963,6 +963,30 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     let exclSelf := selfLow.contains "can't be beamed up"
     return some #[.ruleModifying (some mainCond)
       (.play (.mayPlayFrom .you .graveyard .anyObject false (asBeamMeUp := true) (cantReturnSource := exclSelf)))]
+  if let some (whoStr, playTail) := sl.splitFirstLow? " can't play " false then
+    if let some (whatPart, zonePart) := splitFirstCI? playTail " from " then
+      let z? : Option ZoneKind :=
+        match lower (cleanClause zonePart) with
+        | "graveyards" | "their graveyards" | "their graveyard" | "your graveyard" | "a graveyard" => some .graveyard
+        | "exile" => some .exile
+        | "hands" | "their hands" | "their hand" | "your hand" => some .hand
+        | "libraries" | "their libraries" | "their library" | "your library" => some .library
+        | _ => none
+      let pred? : Option ObjectPred :=
+        match lower (cleanClause whatPart) with
+        | "cards" => some .anyObject
+        | "land cards" | "lands" => some (.hasType .land)
+        | _ =>
+          match dropSuffixCI? whatPart " cards" with
+          | some stem =>
+            (parseNounPhrase (stem ++ " card")).map fun np =>
+              match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+          | none => none
+      if let (some pf, some z, some cardPred) := (parsePlayerFilter? whoStr, z?, pred?) then
+        return some #[.ruleModifying none (.player (.cantPlayFromZone pf z cardPred))]
   if sl.endsWithLow " can be your commander" then
     return some #[StaticAbility.canBeCommander]
   if selfLow == "this spell can't be copied" then

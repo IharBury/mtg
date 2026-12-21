@@ -158,7 +158,7 @@ def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .manaSymbols _ o | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
   | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o
-  | .distinctExactTwoColorPairs o => some o
+  | .distinctExactTwoColorPairs o | .chosenColorsMatchingCount o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -531,6 +531,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .distinctManaValueCount _ => .distinctManaValueCount o'
   | .excessDamageDealtThisTurn _ => .excessDamageDealtThisTurn o'
   | .distinctExactTwoColorPairs _ => .distinctExactTwoColorPairs o'
+  | .chosenColorsMatchingCount _ => .chosenColorsMatchingCount o'
   | other => other
 
 theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}

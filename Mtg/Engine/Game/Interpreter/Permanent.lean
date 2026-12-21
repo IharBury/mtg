@@ -502,6 +502,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .payAnyMana c => Array.replicate n (.payAnyMana c)
   | .revealSecretChoice => Array.replicate n .revealSecretChoice
   | .revealSecretPlayer => Array.replicate n .revealSecretPlayer
+  | .revealSelf => Array.replicate n .revealSelf
 
 /-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
 (e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the
@@ -2169,6 +2170,40 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
               })
               s!"{g.playerName ctx.controller} may choose a creature to pair with {g.name a} (soulbond)"
             (g1, #[.onObjectsChoice (.soulbondPairChosen a.id cause)])
+  | .moveAuraToAnotherSameController auraExpr =>
+    -- Simic Guildmage ({1}{U}): move target Aura to another permanent with the same controller
+    -- as the permanent it's currently attached to, provided the Aura can legally enchant it
+    -- (Ruling 12108).
+    match (resolveLiveObjects g env auraExpr).find? (fun o => o.isOnBattlefield && g.hasSubtype o .aura) with
+    | none => (g, #[])
+    | some aura =>
+      match aura.attachedTo.bind g.findObject? with
+      | none => (g, #[])
+      | some host =>
+        if !host.isOnBattlefield then (g, #[])
+        else
+          let hostCtrl := (g.controllerOf host).getD host.owner
+          let cands := g.battlefield.filter fun cand =>
+            cand.id != host.id && g.controlledBy cand hostCtrl && g.auraObjCanEnchant cand aura
+          if cands.isEmpty then
+            (g, #[])
+          else if h1 : cands.size = 1 then
+            (g.attachSourceTo aura (cands[0]'(by omega)) (cause := some cause), #[])
+          else if !g.stillInGame ctx.controller then
+            (g, #[])
+          else
+            let g1 := g.beginResolutionChoice ctx.controller
+              (.chooseObjects {
+                candidates := cands.map (·.id)
+                prompt := s!"choose another permanent controlled by {g.playerName hostCtrl} to attach {g.name aura} to"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .moveAuraToAnotherSameController aura.id cause
+                liveZone? := some .battlefield
+                autoResolveOnSingle := true
+              })
+              s!"{g.playerName ctx.controller} chooses another permanent to attach {g.name aura} to"
+            (g1, #[])
   | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. | .removeCountersFromTarget .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :

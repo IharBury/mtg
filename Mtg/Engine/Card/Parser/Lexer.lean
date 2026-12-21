@@ -38,6 +38,7 @@ inductive MechanicLabel where
   | maxSpeed
   | toSolve
   | solved
+  | forecast
   | classLevel (n : Nat)
   | anchor (name : String)
 deriving DecidableEq, Inhabited, BEq
@@ -204,6 +205,7 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "max speed" => some .maxSpeed
   | "to solve" => some .toSolve
   | "solved" => some .solved
+  | "forecast" => some .forecast
   | "abzan" => some (.anchor "Abzan")
   | "jeskai" => some (.anchor "Jeskai")
   | "mardu" => some (.anchor "Mardu")

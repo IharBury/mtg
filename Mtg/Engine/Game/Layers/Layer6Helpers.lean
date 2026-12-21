@@ -140,6 +140,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .provoke)
     | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
     | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
+    | .simple (.mechanic .haunt)
     | .demonstrate | .livingWeapon
     | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _ | .recover _
@@ -191,7 +192,9 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (ab : StaticAbility) (mode : Layer6Mode := .full)
     (trackKw : Bool := mode != .statics)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
-    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none) : Option Layer6Delta :=
+    (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) : Option Layer6Delta :=
   match ab with
   | .continuous cond? sc mod =>
     let isFastScope :=
@@ -353,46 +356,57 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addActivated := acc.addActivated ++ abs
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
-          | .copyActivatedFrom filter includeTriggered =>
-            if !target.isOnBattlefield || (!isFull && !trackKw) then acc
+          | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
+            if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
+                !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
               let objs := g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
               let (copiedAct, copiedMana, copiedTrig, copiedTrigKw) := objs.foldl
                 (fun (aAct, aMana, aTrig, aKw) card =>
-                  let bc := g.baseCard card
-                  let baseActs := bc.allActivatedAbilities
-                  let intrinsicLandMana : Array ActivatedAbility :=
-                    bc.subtypes.filterMap fun sub =>
-                      sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
-                  let acts :=
-                    baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
-                  let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
-                  let aMana' :=
-                    if !isFull then aMana
-                    else
-                      acts.foldl (fun ms act =>
-                        if act.cost.items != #[.tapSelf] then ms
-                        else
-                          match act.manaProduction? with
-                          | some mp =>
-                            match mp.spec with
-                            | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
-                            | .oneOf (.explicit ts) (.const 1) => ms ++ ts
-                            | .sequence items =>
-                              let fixedTs := items.filterMap fun (t, v) =>
-                                match v with | .const 1 => some t | _ => none
-                              ms ++ fixedTs
-                            | _ => ms
-                          | none => ms) aMana
-                  let aTrig' :=
-                    if isFull && includeTriggered then
-                      aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
-                    else aTrig
-                  let aKw' :=
-                    if includeTriggered then
-                      aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
-                    else aKw
-                  (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
+                  if loyaltyOnly then
+                    -- CR 613.1f / 613.8: Copy the loyalty abilities each matching battlefield
+                    -- planeswalker actually has in Layer 6 (respecting ability removal such as
+                    -- Dress Down on an animated planeswalker and granted loyalty abilities),
+                    -- skipping recursive loyalty-copy evaluation between Nicol Bolas copies.
+                    let acts :=
+                      match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
+                      | some peerFn => (peerFn card).filter (·.isLoyaltyAbility)
+                      | none => (g.baseCard card).allActivatedAbilities.filter (·.isLoyaltyAbility)
+                    (aAct ++ acts, aMana, aTrig, aKw)
+                  else
+                    let bc := g.baseCard card
+                    let baseActs := bc.allActivatedAbilities
+                    let intrinsicLandMana : Array ActivatedAbility :=
+                      bc.subtypes.filterMap fun sub =>
+                        sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                    let acts := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
+                    let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
+                    let aMana' :=
+                      if !isFull then aMana
+                      else
+                        acts.foldl (fun ms act =>
+                          if act.cost.items != #[.tapSelf] then ms
+                          else
+                            match act.manaProduction? with
+                            | some mp =>
+                              match mp.spec with
+                              | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                              | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                              | .sequence items =>
+                                let fixedTs := items.filterMap fun (t, v) =>
+                                  match v with | .const 1 => some t | _ => none
+                                ms ++ fixedTs
+                              | _ => ms
+                            | none => ms) aMana
+                    let aTrig' :=
+                      if isFull && includeTriggered then
+                        aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
+                      else aTrig
+                    let aKw' :=
+                      if includeTriggered then
+                        aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
+                      else aKw
+                    (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
               let acc1 :=
                 if copiedAct.isEmpty && copiedMana.isEmpty then acc
                 else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }
@@ -437,7 +451,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
-      | .copyActivatedFrom _ _ => true
+      | .copyActivatedFrom _ _ _ => true
       | _ => false) mod
   | .ruleModifying _ rule =>
     rule.flatten.any fun
@@ -457,7 +471,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
-      | .copyActivatedFrom _ _ => true
+      | .copyActivatedFrom _ _ _ => true
       | .setEnchantRestriction _ => true
       | _ => false) mod
   | .ruleModifying _ rule =>

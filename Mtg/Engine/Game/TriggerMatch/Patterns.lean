@@ -334,7 +334,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .drawCard .. => m.hasDraw
   | .discard .. => m.hasDiscard
   | .playLand .. => m.hasPlayLand
-  | .championed .. => m.hasZoneLeave
+  | .championed .. | .hauntedCreatureDies => m.hasZoneLeave
   | .becomesTapped .. | .saddlesOrCrews .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .transformsInto .. => m.hasTransform
@@ -822,6 +822,19 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
         matchCreateSacDrawOne pre post src srcCtrl pat limit matchCtx? eIdx e
       | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
         matchDiscardCounterPlayChampOne pre post src srcCtrl grouping pat matchCtx? eIdx e
+      | .hauntedCreatureDies =>
+        if src.zone != .exile then none
+        else
+          match src.status.hauntingId, e with
+          | some hid, .rules _ (.zone (.moved before _ .battlefield (.graveyard _) ..)) _ _ =>
+            if !before.phasedOut && before.id == some hid then
+              let beforeObj := findTriggerEventObj pre before
+              some {
+                eventIdx := eIdx, cause := some beforeObj,
+                causeController := (before.controller.orElse (fun _ => pre.controllerOf beforeObj)),
+                groupSourceId? := some beforeObj.id }
+            else none
+          | _, _ => none
       | _ => none
     if let some h := hit? then
       hits := hits.push h
@@ -1389,10 +1402,14 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
         | none => tgtFilter == AttackTargetFilter.any
       if tgtOk && post.evalTriggerPred src srcCtrl aObj attPred (matchCtx? := matchCtx?) then
         let atkCtrl? := (post.controllerOf aObj).orElse (fun _ => eo.controller)
+        let defPs : Array PlayerId :=
+          match aObj.status.attackingTarget with
+          | some (.player d) => #[d]
+          | _ => #[]
         hits := hits.push {
           eventIdx := eIdx, cause := some aObj, causeIds := #[aObj.id],
-          causeController := atkCtrl?, groupPlayer? := atkCtrl?,
-          groupSourceId? := some aObj.id }
+          causeController := atkCtrl?, causePlayers := defPs,
+          groupPlayer? := atkCtrl?, groupSourceId? := some aObj.id }
     | .blocks blockerPred, .rules (.combat (.blockersDeclared _ decls)) =>
       let mut seenBlockers : Array ObjectId := #[]
       for (blockerSnap, _) in decls do
@@ -1884,7 +1901,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               abTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
           if kindOk && hasXOk && tgtOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
             let causeObj :=
-              if hasXInManaCost || kind == .exhaustNonMana || targets?.isSome then
+              if hasXInManaCost || kind == .exhaustNonMana || (kind == .nonMana && preferSpellCause) || targets?.isSome then
                 (post.findObject? abilityId).getD actSrc
               else actSrc
             hits := hits.push {
@@ -2182,7 +2199,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload :=
   match pat with
   | .zoneChange .. | .createTokens .. | .sacrifice ..
-  | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
+  | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. | .hauntedCreatureDies =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
       (countHitsIntoLk := triggerUsesEventAmount ab)

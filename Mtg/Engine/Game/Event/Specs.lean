@@ -56,6 +56,7 @@ inductive ObjectChange where
   | printed (v : CardDef)
   | unprototypedCard (v : Option CardDef)
   | encodedOn (v : Option ObjectId)
+  | hauntingId (v : Option ObjectId)
   | mergedUnder (v : Array MergedComponent)
   | enlistedThisCombat (v : Bool)
 deriving Inhabited, BEq
@@ -255,6 +256,8 @@ inductive ReplacementKind where
   | entersTappedDeclineRevealHand (object : ObjectId)
   /-- CR 616.1e / 614.1c / 614.12: Choose `color` as `object` enters. -/
   | asEntersChooseColor (object : ObjectId) (color : Color)
+  /-- CR 616.1e / 614.1c / 614.12: Choose two distinct colors as `object` enters (Seal of the Guildpact). -/
+  | asEntersChooseTwoColors (object : ObjectId) (color1 color2 : Color)
   | asEntersBuddyList (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose creature `subtype` as `object` enters. -/
   | asEntersChooseCreatureType (object : ObjectId) (subtype : CardSubtype)
@@ -373,8 +376,12 @@ inductive ReplacementKind where
   | dredgeDraw (player : PlayerId) (cardId : ObjectId) (n : Nat)
   /-- CR 616.1e / 702.52a: Declines optional Dredge replacement on this draw. -/
   | declineDredgeDraw (player : PlayerId)
-  /-- CR 614.9: Redirects damage dealt to `fromRec` to `toObject` instead (Heroic Sacrifice). -/
+  /-- CR 614.9: Redirects damage dealt to `fromRec` (or pinned `fromObject?`) to `toObject` instead,
+  optionally bounded by `remaining?` damage shield (Heroic Sacrifice, Carom). -/
   | redirectDamageToPermanent (fromRec : RecipientFilter) (toObject : ObjectId) (controller : PlayerId)
+      (fromObject? : Option ObjectId := none) (remaining? : Option Nat := none)
+  /-- CR 614.1a: Replaces damage that would be dealt to `object` with putting that many `kind` counters on it (Phytohydra). -/
+  | replaceDamageWithCounters (object : ObjectId) (kind : CounterKind)
   /-- CR 702.84a: If `object` would leave the battlefield to a zone other than exile, exile it instead (Unearth). -/
   | exileIfLeavesBattlefield (object : ObjectId)
   /-- CR 701.19a: Regeneration replacement shield saves `object` from destruction. -/
@@ -757,8 +764,8 @@ inductive PlayerRule where
   | cantDrawCards
   /-- This player can't cast spells from zones other than `zone` (Avatar's Wrath, CR 101.2 / 601.2). -/
   | cantCastOutsideZone (zone : ZoneKind)
-  /-- This player can't play cards (lands or spells) from `zone` (Memory Vessel, CR 101.2 / 305.1 / 601.2). -/
-  | cantPlayFromZone (zone : ZoneKind)
+  /-- This player can't play cards matching `cardPred` (lands or spells) from `zone` (Memory Vessel, Tomik, CR 101.2 / 305.1 / 601.2). -/
+  | cantPlayFromZone (zone : ZoneKind) (cardPred : ObjectPred := .anyObject)
   /-- This player doesn't lose unspent mana (or unspent mana of `color?`) as steps and phases end (The Last Agni Kai, CR 500.4). -/
   | dontLoseUnspentMana (color? : Option Color := none)
   /-- This player may look at the top card of their library any time (CR 401.5, e.g. Gwenom, Remorseless). -/
@@ -805,7 +812,10 @@ inductive GameRule where
   | returnOnOpponentMonarch (exiled : ObjectId) (exiler : PlayerId)
   | mustAttackPlayer (object : ObjectId) (target : PlayerId)
   | cantActivateAbilitiesOf (object : ObjectId) (unlessMana : Bool := false)
-  | damageCantBePrevented (combatOnly : Bool := false)
+  | damageCantBePrevented (combatOnly : Bool := false) (sourceId? : Option ObjectId := none)
+      (sourcePred? : Option (PlayerId × ObjectPred) := none)
+  /-- CR 510.1a: `object` assigns no combat damage (Master of Cruelties). -/
+  | assignsNoCombatDamage (object : ObjectId)
   /-- Permanents matching `(controller, scope)` can't have any of `keywords` (CR 101.2 / 613.1f, Arcane Lighthouse). -/
   | cantHaveKeywords (controller : PlayerId) (scope : ObjectFilter) (keywords : Array KeywordAbility)
   /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/

@@ -652,6 +652,7 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (#[Color.white, .blue, .black, .red, .green]).any (fun c =>
           c0.contains c && views.all (fun v => (viewColorsWith ops st v).contains c))
       | .cardType => (viewTypes st v0).any (fun t => views.all (fun v => (viewTypes st v).contains t))
+      | .permanentType => (viewTypes st v0).any (fun t => t.isPermanentType && views.all (fun v => (viewTypes st v).contains t))
       | .creatureType =>
         (viewSubtypes st v0).any (fun s => !s.isNoncreature && views.all (fun v => (viewSubtypes st v).contains s))
       | .landType =>

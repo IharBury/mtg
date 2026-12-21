@@ -26,7 +26,7 @@ namespace Game
       throw s!"{g.name o} can't be played this way"
   | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery =>
     throw "A land can't be cast"
-  if g.cantPlayLandFromZoneByRule p o.zone.kind then
+  if g.cantPlayLandCardFromZone p o then
     throw "You can't play cards from that zone (CR 101.2)"
   if !g.isOnActiveTeam p then
     throw "You can't play a land during an opponent's turn (CR 305.3)"
@@ -43,7 +43,7 @@ namespace Game
     throw "You can't cast spells this turn (CR 101.2)"
   if g.castSpellsOnlyAsSorcery p then
     throw s!"{g.playerName p} can cast spells only any time they could cast a sorcery"
-  if g.cantCastFromZoneByRule p o.zone.kind then
+  if g.cantCastCardFromZone p o then
     throw "You can't cast spells from that zone (CR 101.2)"
   if g.splitSecondOnStack then
     throw "A spell with split second is on the stack (CR 702.61a)"
@@ -606,10 +606,10 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         | .fromLibrary owner => o.zone == .library owner
         | .fromExileNonland => o.zone == .exile
         | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
-      zoneOk && !o.printed.isToken && !o.isCopy &&
+      zoneOk && !o.printed.isToken && !o.isCopy && !g.cantPlayLandCardFromZone p o &&
         g.isOnActiveTeam p && g.loggedLandsPlayed p < g.landPlaysAllowed p
     else if g.cantCastSpellsThisTurn p || g.castSpellsOnlyAsSorcery p ||
-        g.cantCastFromZoneByRule p o.zone.kind ||
+        g.cantCastCardFromZone p o ||
         g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
         g.opponentsCantCastOnActiveTurn p then
       false

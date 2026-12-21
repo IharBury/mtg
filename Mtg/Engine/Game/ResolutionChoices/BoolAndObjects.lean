@@ -314,6 +314,18 @@ namespace Game
               (cause := some (.costPayment .exile p forObj))
             g := g'
           | none => throw "The card is no longer in your graveyard"
+        | .returnToHand (.count (.const 1)) .self =>
+          match sourceId.bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && g.controllerOf o == some p then
+              let forObj :=
+                if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+                else g.resolvingAbility <|> g.resolvingSpell
+              let (g', _) := g.move o.id (.hand o.owner) none (verb := some .returnToHand)
+                (actor := some p) (cause := some (.costPayment .returnToHand p forObj))
+              g := g'.logMsg s!"{g'.playerName p} returns {g.name o} to its owner's hand"
+            else throw s!"{g.name o} can't be returned to its owner's hand"
+          | none => throw "The source is gone"
         | _ => throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let allPicks :=
         if times == 1 then basePicks
@@ -931,6 +943,12 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause).finishResolutionChoice
   | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
     return (g.stepTakeOnePerCardType ctrl tail revealed taken dest rest cause).finishResolutionChoice
+  | .takeOnePerExactColorPair .. =>
+    throw "Must choose a card of that exact color pair"
+  | .eachExilesCardOrPermanent .. =>
+    throw "Must choose a card from your hand or a permanent you control to exile"
+  | .moveAuraToAnotherSameController .. =>
+    throw "Must choose another permanent to attach the Aura to"
   | .finishSearchMulti remPreds foundSoFar dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? =>
     return (stepSearchMulti g (searcher?.getD p) remPreds foundSoFar dest after kind
       shufflesLibrary libOwner? exileRest searchZones exileForCtrl?).finishResolutionChoice
@@ -1495,6 +1513,22 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
     let taken' := match ids[0]? with | some cid => taken.push cid | none => taken
     return (g.stepTakeOnePerCardType ctrl tail revealed taken' dest rest cause).finishResolutionChoice
+  | .takeOnePerExactColorPair ctrl tail revealed taken dest rest cause =>
+    let some cid := ids[0]? | throw "Choose a card of that exact color pair"
+    return (g.stepTakeOnePerExactColorPair ctrl tail revealed (taken.push cid) dest rest cause).finishResolutionChoice
+  | .eachExilesCardOrPermanent tail cardPred permPred chosenIds cause =>
+    let some cid := ids[0]? | throw "Choose a card from your hand or a permanent you control to exile"
+    return (g.stepEachExilesCardOrPermanent tail cardPred permPred (chosenIds.push cid) cause).finishResolutionChoice
+  | .moveAuraToAnotherSameController auraId cause =>
+    let some hostId := ids[0]? | throw "Choose another permanent to attach the Aura to"
+    let g1 :=
+      match g.findObject? auraId, g.findObject? hostId with
+      | some aura, some host =>
+        if aura.isOnBattlefield && host.isOnBattlefield && g.auraObjCanEnchant host aura then
+          g.attachSourceTo aura host (cause := some cause)
+        else g
+      | _, _ => g
+    return g1.finishResolutionChoice
   | .finishSearchMulti remPreds foundSoFar dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? =>
     return (stepSearchMulti g (searcher?.getD p) remPreds (foundSoFar ++ ids) dest after kind
       shufflesLibrary libOwner? exileRest searchZones exileForCtrl?).finishResolutionChoice

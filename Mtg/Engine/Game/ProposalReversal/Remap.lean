@@ -107,6 +107,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .mayEnterTappedGetCounters oid k n => .mayEnterTappedGetCounters (ro oid) k n
   | .declineMayEnterTappedGetCounters oid => .declineMayEnterTappedGetCounters (ro oid)
   | .asEntersChooseColor oid c => .asEntersChooseColor (ro oid) c
+  | .asEntersChooseTwoColors oid c1 c2 => .asEntersChooseTwoColors (ro oid) c1 c2
   | .asEntersBuddyList oid sub => .asEntersBuddyList (ro oid) sub
   | .asEntersChooseCreatureType oid s => .asEntersChooseCreatureType (ro oid) s
   | .asEntersChooseOdd oid o => .asEntersChooseOdd (ro oid) o
@@ -142,7 +143,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
   | .stunCounterUntap oid => .stunCounterUntap (ro oid)
   | .dredgeDraw p cid n => .dredgeDraw p (ro cid) n
-  | .redirectDamageToPermanent fr oid p => .redirectDamageToPermanent fr (ro oid) p
+  | .redirectDamageToPermanent fr oid p fo? rem? => .redirectDamageToPermanent fr (ro oid) p (fo?.map ro) rem?
+  | .replaceDamageWithCounters oid k => .replaceDamageWithCounters (ro oid) k
   | .exileIfLeavesBattlefield oid => .exileIfLeavesBattlefield (ro oid)
   | .regenerateDestroy oid => .regenerateDestroy (ro oid)
   | .umbraArmorDestroy oid aid => .umbraArmorDestroy (ro oid) (ro aid)
@@ -217,6 +219,8 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .mustBlockIfAble o => .mustBlockIfAble (ro o)
   | .mustBlockObject b a => .mustBlockObject (ro b) (ro a)
   | .cantActivateAbilitiesOf o um => .cantActivateAbilitiesOf (ro o) um
+  | .damageCantBePrevented co sid? sp? => .damageCantBePrevented co (sid?.map ro) sp?
+  | .assignsNoCombatDamage o => .assignsNoCombatDamage (ro o)
   | .cantTransform o => .cantTransform (ro o)
   | .cantAttack o => .cantAttack (ro o)
   | .detained o => .detained (ro o)

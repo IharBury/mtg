@@ -197,6 +197,7 @@ private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint
     s!" with total power {toOracleStr cap { ctx with capitalize := false }} or less"
   | .shareCharacteristic .color => " that share a color"
   | .shareCharacteristic .cardType => " that share a card type"
+  | .shareCharacteristic .permanentType => " that share a permanent type"
   | .shareCharacteristic .creatureType => " that share a creature type"
   | .shareCharacteristic .landType => " that share a land type"
   | .shareCharacteristic .subtype => " that share a subtype"
@@ -1346,6 +1347,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     "you set a non-ongoing scheme in motion"
   | .setSchemeInMotion false false =>
     "you set a scheme in motion"
+  | .hauntedCreatureDies =>
+    "the creature it haunts dies"
   | .getPlayerCounters who kind =>
     let w := playerClause ctx who
     let v := pluralVerb who "gets" "get"
@@ -1391,6 +1394,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.attacksInBand ..) | pat@(.paysTax ..) | pat@(.playLandOrCastSpell ..)
   | pat@(.gainCardAdvantage ..) | pat@(.enchantedZoneCardMove)
   | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..)
+  | pat@(.hauntedCreatureDies)
   | pat@(.getPlayerCounters ..) | pat@(.rollDie ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
@@ -1408,6 +1412,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .attacks (.sameAs .this) .any false 1 none false none false =>
       s!"{ctx.selfRef} enters or attacks"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .hauntedCreatureDies =>
+      s!"{ctx.selfRef} enters or the creature it haunts dies"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .attacks (.all #[.sameAs .this, .hasDesignation .saddled]) .any false 1 none false none false =>
       s!"{ctx.selfRef} enters and whenever it attacks while saddled"

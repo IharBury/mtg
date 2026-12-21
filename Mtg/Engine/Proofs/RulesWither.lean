@@ -777,6 +777,7 @@ theorem markDamageOn_wither_calls_applyMarkedDamage (g : Game) (o : GameObject) 
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hnoShield : rep.shieldRemoved = false)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoRem : rep.removeCounters = #[])
@@ -814,8 +815,8 @@ theorem markDamageOn_wither_calls_applyMarkedDamage (g : Game) (o : GameObject) 
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hnoRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
-    hnoRemCnt, hnoPrevAmt, Array.foldl_empty, Nat.lt_irrefl, decide_false]
+    hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
+    hnoRemCnt, hnoPrevAmt, Array.isEmpty_empty, Array.foldl_empty, Nat.lt_irrefl, decide_false]
   dsimp only at hwither ⊢
   rw [hwither, Bool.or_true]
   congr 1
@@ -841,6 +842,7 @@ theorem markDamageOn_prevented_no_wither_counters (g : Game) (o : GameObject) (n
     (hprev : rep.prevented = true)
     (hnoShield : rep.shieldRemoved = false)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoRem : rep.removeCounters = #[])
     (hnoRemCnt : rep.removeCounterCounts = #[])
@@ -863,9 +865,9 @@ theorem markDamageOn_prevented_no_wither_counters (g : Game) (o : GameObject) (n
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
-    Option.getD_some, hchoice, hnoRedir, Option.bind_none, Option.filter, hn, decide_true,
+    Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
-    Array.foldl_empty]
+    Array.isEmpty_empty, Array.foldl_empty]
 
 /-- CR 122.1c / 702.80a: When preventable damage (`n > 0`, `!unpreventable`) is prevented by a
 shield counter (`rep.shieldRemoved = true`), `Game.markDamageOn` removes one shield counter and
@@ -885,6 +887,7 @@ theorem markDamageOn_shieldCounter_prevents_wither (g : Game) (o : GameObject) (
     (hchoice : rep.choice? = none)
     (hshield : rep.shieldRemoved = true)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoRem : rep.removeCounters = #[])
@@ -914,8 +917,8 @@ theorem markDamageOn_shieldCounter_prevents_wither (g : Game) (o : GameObject) (
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
-    Option.getD_some, hchoice, hnoRedir, Option.bind_none, Option.filter, hn, decide_true,
-    Bool.not_false, hshield, Bool.and_self, hnoPut, hnoPutSrc, hnoRem, hnoRemCnt, Array.foldl_empty]
+    Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
+    Bool.not_false, hshield, Bool.and_self, hnoPut, hnoPutSrc, hnoRem, hnoRemCnt, Array.isEmpty_empty, Array.foldl_empty]
   congr 1
   funext g1
   rw [findObject?_getD_idem_wi]
@@ -1004,7 +1007,9 @@ theorem dealDamageToPermanentCore_unnamed_calls_markDamageOn (g : Game) (o : Gam
       (cause := cause) = rep)
     (hchoice : rep.choice? = none)
     (hnoApp : rep.applied = #[])
-    (hnoCons : rep.consumedPreventions = #[]) :
+    (hnoCons : rep.consumedPreventions = #[])
+    (hnoConsRedir : rep.consumedRedirects = #[])
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[]) :
     let dealtAmt := rep.amount
     let msg := s!"{g.name o} is dealt {dealtAmt} damage"
     let defaultCause :=
@@ -1022,8 +1027,8 @@ theorem dealDamageToPermanentCore_unnamed_calls_markDamageOn (g : Game) (o : Gam
           (consumeOrder := false) (cause := cause) := by
   unfold dealDamageToPermanentCore
   rw [hrep]
-  simp only [hchoice, hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions,
-    Array.isEmpty_empty, Array.foldl_empty, Bool.or_true, Bool.true_or, ↓reduceIte]
+  simp only [hchoice, hnoApp, hnoCons, hnoConsRedir, hnoSplitRedir, consumeReplacementOrder, consumeFinitePreventions,
+    consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, Bool.or_true, Bool.and_true, ↓reduceIte]
 
 /-- CR 702.80a / 120.3a: Combat damage dealt to a player (`Game.dealCombatStepToPlayerDealt`) checks
 only `damageSourceHasInfect` (and `srcEvent.toxic`), NEVER `damageSourceHasWither`. When the
@@ -1145,7 +1150,9 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     (hchoice : rep.choice? = none)
     (hnoApp : rep.applied = #[])
     (hnoCons : rep.consumedPreventions = #[])
+    (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
@@ -1207,10 +1214,11 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     simp [beq_false_of_ne, this]
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
-    hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
+    consumeFiniteRedirects, Array.isEmpty_empty,
+    Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
     applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Bool.false_or, Option.isSome_some,
-    Bool.and_false, Bool.false_and]
+    Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_wi
   intro cb ob q
   have hinf := hnoInf cb ob q
@@ -1218,7 +1226,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
   dsimp only at hinf hcantCh hcantLose hnoClamp ⊢
   simp only [Option.getD_some, Option.bind_some, hpos, ↓reduceIte, hinf, Bool.false_and,
     Bool.false_eq_true, hcantCh, hcantLose, hnoClamp, Bool.and_false, clampDamageLifeLossWithBase,
-    Bool.not_false, Bool.true_and]
+    Bool.not_false]
   let g0 : Game := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
   let srcEvent := g0.refreshOrKeepDamageSnapshot srcSnap
   let dmgCause :=

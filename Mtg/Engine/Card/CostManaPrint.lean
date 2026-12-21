@@ -278,6 +278,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .blight .chosenX => "blight X"
     | .blight e => s!"blight {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .reveal cnt pred => s!"reveal {renderCountedNoun cnt pred true ctx} from your hand"
+    | .revealSelf => "reveal this card from your hand"
     | .waterbend (.const n) => s!"waterbend \{{n}}"
     | .waterbend e => s!"waterbend {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .havePlayerDraw who cnt =>

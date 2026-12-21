@@ -717,7 +717,9 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     (peerStaticsOf : GameObject → Array StaticAbility)
     (pushDeltaObj : Array (L6TsSource × Layer6UnifiedEntry) → L6TsSource → Layer6Delta →
       Array (L6TsSource × Layer6UnifiedEntry))
-    (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
+    (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
   let mut pending := pending0
   let attachedHostIds := scan.attachedHostIds
@@ -744,7 +746,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
           for ab0 in attBc.staticAbilities do
             if srcRelPred ab0 then
               let ab := if attTcs.isEmpty then ab0 else TextChange.applyStaticAbility attTcs ab0
-              if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+              if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
                 pending := pushDeltaObj pending (.attachBase att) { d with staticAbIdx := abIdx }
             abIdx := abIdx + 1
         else
@@ -754,7 +756,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
             let mut abIdx : Nat := 0
             for (ab, abTs) in attStatics do
               if srcRelPred ab then
-                if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
                   pending := pushDeltaObj pending (.fixed (maxTs attAttachTs abTs)) { d with staticAbIdx := abIdx }
               abIdx := abIdx + 1
     -- 3. Peer battlefield permanents and command-zone emblems (CR 114.4 / 613.7a / 613.7d).
@@ -775,7 +777,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
             for ab0 in srcBc.staticAbilities do
               if !isAttachedHostStatic ab0 && srcRelPred ab0 then
                 let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
-                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
                   pending := pushDeltaObj pending (.peerBase src) { d with staticAbIdx := abIdx }
               abIdx := abIdx + 1
           else
@@ -783,7 +785,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
             let mut abIdx : Nat := 0
             for (ab, abTs) in srcStatics do
               if srcRelPred ab then
-                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
                   pending := pushDeltaObj pending (.fixed abTs) { d with staticAbIdx := abIdx }
               abIdx := abIdx + 1
     for emb in emblems do
@@ -796,7 +798,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         let mut abIdx : Nat := 0
         for ab in embStatics do
           if srcRelPred ab then
-            if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+            if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
               pending := pushDeltaObj pending (.objEntry emb) { d with staticAbIdx := abIdx }
           abIdx := abIdx + 1
     -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412,
@@ -811,7 +813,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         let mut abIdx : Nat := 0
         for ab in gyStatics do
           if isGraveyardActiveL6Static ab && srcRelPred ab then
-            if let some d := g.extractContinuousL6 gyObj srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+            if let some d := g.extractContinuousL6 gyObj srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
               pending := pushDeltaObj pending (.objEntry gyObj) { d with staticAbIdx := abIdx }
           abIdx := abIdx + 1
   else
@@ -870,7 +872,9 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     (grantedColorlessTwoAct : ActivatedAbility)
     (pushDeltaGranted : Array (L6TsSource × Layer6UnifiedEntry) → L6TsSource → Layer6Delta →
       Nat → Array (L6TsSource × Layer6UnifiedEntry))
-    (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
+    (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) :
     Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
   let mut pending := pending0
   for h : pos in [0:g.activeEffects.size] do
@@ -912,7 +916,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
           else if o.isOnBattlefield then
             grantedStatics.filterMap fun ab =>
               if srcRelPred ab then
-                g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy
               else none
           else
             grantedStatics.filterMap fun ab =>
@@ -1135,9 +1139,41 @@ def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
           sas.filterMap fun ab =>
             if staticAbilityStartsBeforeLayer6 ab then some (ab, xTs) else none
 
-@[noinline] def evalLayer6Prepare (g : Game) (mode : Layer6Mode)
+/-- Timestamp of a battlefield Room's `idx`-th active static ability, incorporating the
+door's unlock timestamp (matching *Porcelain Gallery*'s Gatherer ruling). -/
+def roomStaticTsAt (g : Game) (o : GameObject) (initBaseTs : Nat × Nat) (idx : Nat) : Nat × Nat :=
+  let full := g.copiableValues o
+  match o.status.leftDoorUnlocked, o.status.rightDoorUnlocked with
+  | true, false => maxTs initBaseTs (g.doorUnlockTimestamp o false)
+  | false, true => maxTs initBaseTs (g.doorUnlockTimestamp o true)
+  | true, true => maxTs initBaseTs (g.doorUnlockTimestamp o (idx >= full.staticAbilities.size))
+  | false, false => initBaseTs
+
+def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
+    (o : GameObject) (bc : CardDef) (initBaseTs : Nat × Nat)
+    (baseTsThunk : Unit → Nat × Nat) (prep : Layer6Prepared) : Layer6State :=
+  let initState0 := mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+    prep.mappedOwnStatics prep.isMaskedOrStripped initBaseTs
+  let initState : Layer6State :=
+    if needStaticsTs && !initState0.staticsWithTs.isEmpty &&
+        o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && (g.copiableValues o).isRoomCard then
+      { initState0 with
+        staticsWithTs := initState0.staticsWithTs.mapIdx fun idx (ab, ts) =>
+          (ab, roomStaticTsAt g o ts idx) }
+    else initState0
+  let finalize := finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+    (some prep.peerStaticsOf)
+  let entryApplies := layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes
+  let mkResolveTs (objTs : Nat × Nat) : L6TsSource → Nat × Nat :=
+    resolveL6Ts g o objTs (baseTsThunk ())
+  runLayer6Entries needStaticsTs mode prep.trackKw o.isOnBattlefield
+    (fun () => g.objectEntryTimestamp o) mkResolveTs entryApplies finalize prep.pending initState
+
+@[noinline] def evalLayer6PrepareCore (g : Game) (mode : Layer6Mode)
     (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
-    (o : GameObject) (bc : CardDef) : Layer6Prepared :=
+    (o : GameObject) (bc : CardDef)
+    (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
+    (skipLoyaltyCopy : Bool := false) : Layer6Prepared :=
   let ls := g.layerSummary
   let hasCopy := ls.hasCopy
   let bf := g.battlefield
@@ -1275,7 +1311,7 @@ def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
       (mappedOwnStatics.foldl (fun (acc, abIdx) ab =>
         let acc' :=
           if srcRelPred ab then
-            match g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) with
+            match g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy with
             | some d => acc.push ({ d with staticAbIdx := abIdx }, !staticAbilityStartsBeforeLayer6 ab)
             | none => acc
           else acc
@@ -1303,7 +1339,7 @@ def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
           else if o.isOnBattlefield then
             d.addStatics.filterMap fun ab =>
               if srcRelPred ab then
-                g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+                g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy
               else none
           else
             d.addStatics.filterMap fun ab =>
@@ -1371,7 +1407,7 @@ def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
     if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
       appendLayer6BoardPending g hasCopy bf mode o trackKw scan srcRelPred
         hasStaticEff hasAnyStaticGrant peerKwOf peerHasKwExtra peerStaticsWithTs peerStaticsOf
-        (fun p ts d => pushDelta p ts d) pending1
+        (fun p ts d => pushDelta p ts d) pending1 peerLoyaltyActsOf? skipLoyaltyCopy
     else pending1
   -- 4. Active Layer 6 continuous effects and Emrakul colorless mana grants (CR 613.7b).
   let pending :=
@@ -1379,6 +1415,7 @@ def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
       appendLayer6EffectsPending g o oCtrl ctrl? mode isFull isKwMode trackKw isStackAb
         srcRelPred peerKwOf peerHasKwExtra peerStaticsOf grantedColorlessTwoAct
         (fun p ts d gi => pushDelta p ts d (requiresGrantedIdx? := some gi)) pending2
+        peerLoyaltyActsOf? skipLoyaltyCopy
     else pending2
   { trackKw := trackKw
     oTcs := oTcs
@@ -1390,35 +1427,28 @@ def cr613_6ContinuationStaticsWithTs (g : Game) (hasBoardBasicLandSet : Bool)
     peerStaticsOf := peerStaticsOf
     pending := pending }
 
-/-- Timestamp of a battlefield Room's `idx`-th active static ability, incorporating the
-door's unlock timestamp (matching *Porcelain Gallery*'s Gatherer ruling). -/
-def roomStaticTsAt (g : Game) (o : GameObject) (initBaseTs : Nat × Nat) (idx : Nat) : Nat × Nat :=
-  let full := g.copiableValues o
-  match o.status.leftDoorUnlocked, o.status.rightDoorUnlocked with
-  | true, false => maxTs initBaseTs (g.doorUnlockTimestamp o false)
-  | false, true => maxTs initBaseTs (g.doorUnlockTimestamp o true)
-  | true, true => maxTs initBaseTs (g.doorUnlockTimestamp o (idx >= full.staticAbilities.size))
-  | false, false => initBaseTs
+/-- Evaluate `o`'s full Layer 6 state while skipping loyalty-ability-copy statics
+(`.copyActivatedFrom ... loyaltyOnly := true`) so Nicol Bolas, Dragon-God copies each
+other battlefield planeswalker's live Layer 6 loyalty abilities (respecting Dress Down,
+Humility, Layer 3 text changes, and granted loyalty abilities) without mutual recursion
+between multiple Bolas copies. -/
+private def evalLayer6NoLoyaltyCopy (g : Game)
+    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
+    (o : GameObject) : Layer6State :=
+  if o.isLkiSnapshot then
+    evalLayer6LkiSnapshot g false .full o
+  else
+    let bc := g.baseCard o
+    let prep := evalLayer6PrepareCore g .full evalPeer? o bc none true
+    evalLayer6FromPrepared g false .full o bc (0, 0) (fun () => (g.baseCardWithTs o).2) prep
 
-def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
-    (o : GameObject) (bc : CardDef) (initBaseTs : Nat × Nat)
-    (baseTsThunk : Unit → Nat × Nat) (prep : Layer6Prepared) : Layer6State :=
-  let initState0 := mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
-    prep.mappedOwnStatics prep.isMaskedOrStripped initBaseTs
-  let initState : Layer6State :=
-    if needStaticsTs && !initState0.staticsWithTs.isEmpty &&
-        o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && (g.copiableValues o).isRoomCard then
-      { initState0 with
-        staticsWithTs := initState0.staticsWithTs.mapIdx fun idx (ab, ts) =>
-          (ab, roomStaticTsAt g o ts idx) }
-    else initState0
-  let finalize := finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
-    (some prep.peerStaticsOf)
-  let entryApplies := layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes
-  let mkResolveTs (objTs : Nat × Nat) : L6TsSource → Nat × Nat :=
-    resolveL6Ts g o objTs (baseTsThunk ())
-  runLayer6Entries needStaticsTs mode prep.trackKw o.isOnBattlefield
-    (fun () => g.objectEntryTimestamp o) mkResolveTs entryApplies finalize prep.pending initState
+@[noinline] def evalLayer6Prepare (g : Game) (mode : Layer6Mode)
+    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
+    (o : GameObject) (bc : CardDef) : Layer6Prepared :=
+  let peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) :=
+    if mode == .full then some (fun x => (evalLayer6NoLoyaltyCopy g evalPeer? x).activated)
+    else none
+  evalLayer6PrepareCore g mode evalPeer? o bc peerLoyaltyActsOf? false
 
 def evalLayer6Step (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
     (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))

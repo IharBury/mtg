@@ -24,7 +24,8 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
   let allPicks := costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
   let handOk :=
     (!ab.cost.exileSourceFromHand || (o.zone == .hand o.owner && isDiscardableCard o)) &&
-      (!ab.cost.discardSource || (o.zone == .hand o.owner && isDiscardableCard o))
+      (!ab.cost.discardSource || (o.zone == .hand o.owner && isDiscardableCard o)) &&
+      (!ab.cost.items.contains .revealSelf || o.zone == .hand o.owner)
   let gyOk :=
     !exileGySrc || (o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o)
   let bfOk := (!ab.cost.exileSourceFromBattlefield || o.isOnBattlefield) &&
@@ -82,6 +83,8 @@ private def validateActivationHandCostConflicts (g : Game) (o : GameObject)
       | .returnToHand _ .self | .putOnLibrary _ _ .self _ => true
       | _ => false) then
     throw s!"{g.name o} can't be both discarded and moved to another zone to pay a single cost (CR 118.3)"
+  if ab.cost.items.contains .revealSelf && o.zone != .hand o.owner then
+    throw s!"{g.name o} must be in your hand to reveal it (CR 702.57a)"
 
 /-- CR 118.3: A permanent on the battlefield cannot be sacrificed more than once or both
 sacrificed and exiled/returned/put on a library to pay a single activation cost (for example,
@@ -468,6 +471,8 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
   let some o := g.findObject? id | throw "no such object"
   if o.zone != .hand p || !isDiscardableCard o then
     throw "You can only suspend a card from your hand (CR 702.62a)"
+  if g.cantCastCardFromZone p o then
+    throw "You can't cast spells from that zone (CR 702.62a)"
   let bc := g.baseCard o
   let some (n, costSpec) := (g.currentKeywords o).findSome? (fun | .suspend n cs => some (n, cs) | _ => none)
     | throw s!"{bc.name} doesn't have suspend"

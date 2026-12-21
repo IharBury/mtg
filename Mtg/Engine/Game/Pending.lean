@@ -677,6 +677,20 @@ inductive ObjectChoiceAction where
   | takeOnePerCardType (controller : PlayerId) (remainingTypes : Array CardType)
       (revealedIds takenIds : Array ObjectId) (dest : DestZoneSpec)
       (rest : RestPlacement) (cause : EventCause)
+  /-- Niv-Mizzet Reborn: for each exact two-color pair in `remainingPairs`, choose a card
+  that's exactly those colors from among `revealedIds` (not already in `takenIds`), move chosen
+  cards to `dest`, and place the rest per `rest`. -/
+  | takeOnePerExactColorPair (controller : PlayerId) (remainingPairs : Array (Color × Color))
+      (revealedIds takenIds : Array ObjectId) (dest : DestZoneSpec)
+      (rest : RestPlacement) (cause : EventCause)
+  /-- Nicol Bolas, Dragon-God (+1): APNAP each player in `remainingPids` chooses a card from hand
+  matching `cardPred` or a permanent they control matching `permPred`, accumulating `chosenIds`;
+  once all players have chosen, all chosen objects are exiled simultaneously. -/
+  | eachExilesCardOrPermanent (remainingPids : Array PlayerId)
+      (cardPred permPred : ObjectPred) (chosenIds : Array ObjectId) (cause : EventCause)
+  /-- Simic Guildmage ({1}{U}): choose another legal permanent with the same controller as `auraId`'s
+  current host, then attach `auraId` to it. -/
+  | moveAuraToAnotherSameController (auraId : ObjectId) (cause : EventCause)
   /-- Multi-predicate library search of 3+ distinct card categories (e.g. Lotuslight Dancers):
   sequentially pick up to 1 card matching each predicate in `remainingPreds` without duplicates,
   then move all found cards together and shuffle once (CR 701.19). -/

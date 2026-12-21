@@ -74,7 +74,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("the legend rule doesn't apply to permanents you control this turn", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
     ("the legend rule doesn't apply to permanents you control until end of turn", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
     ("the legend rule doesn't apply to permanents you control", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
-    ("after this main phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
+    ("after this main phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false none false true), false)),
     ("after this phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("there is an additional combat phase after this phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("there is an additional combat phase after this phase, followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
@@ -1668,6 +1668,8 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
 
 @[noinline] private def parseSubjectPlayerMisc? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if sl.low == "each opponent exiles a card from their hand or a permanent they control" then
+    return some (.player (.eachExilesCardOrPermanent .opponent .anyObject .anyObject), true, ctx)
   if let some (whoStr, tail) := (sl.splitFirstLow? " adds ").orElse (fun _ => sl.splitFirstLow? " add ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some mp := parseManaProductionSpec #[("Add " ++ tail)] ctx1.cardName then

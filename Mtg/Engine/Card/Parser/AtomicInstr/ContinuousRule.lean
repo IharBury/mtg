@@ -426,10 +426,24 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     let (coreMaxL, dur?) := peelTrailingDuration restMaxL (some ctx)
     if let some n := parseNatWord? (cleanClause coreMaxL) then
       return some (.installEffect (.applyRule (dur?.getD .indefinite) (.player (.maxLifeTotal .you n))), false, ctx)
+  if let some subjStr := (sl.dropSuffixLow? " assigns no combat damage this combat").orElse
+      (fun _ => sl.dropSuffixLow? " assigns no combat damage") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx subjStr then
+      let subj : StaticSubject :=
+        match obj with
+        | .this => .self
+        | .target i => .matching { zones := .battlefield, pred := .sameAs (.target i) }
+        | .inZones zs p => .matching { zones := zs, pred := p }
+        | _ => .self
+      return some (.installEffect (.applyRule .untilEndOfCombat (.combat (.assignsNoCombatDamage subj))), false, ctx1)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.game .damageCantBePrevented)), false, ctx)
+  if low.startsWith "damage that would be dealt by this " &&
+      (low.endsWith " can't be prevented" || low.endsWith " can't be prevented this turn" ||
+       low.endsWith " can't be prevented until end of turn") then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.game (.damageCantBePrevented false (some (.sameAs .this))))), false, ctx)
   if low == "your opponents can't win the game" || low == "your opponents can't win the game this turn" ||
       low == "your opponents can't win the game until end of turn" ||
       low == "an opponent can't win the game" || low == "an opponent can't win the game this turn" ||

@@ -198,6 +198,7 @@ private def parseStackAbilityDomain? (raw : String) : Option TargetDomain := Id.
 private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) := #[
   (" that share a color", .shareCharacteristic .color),
   (" that share a card type", .shareCharacteristic .cardType),
+  (" that share a permanent type", .shareCharacteristic .permanentType),
   (" that share a creature type", .shareCharacteristic .creatureType),
   (" that share a land type", .shareCharacteristic .landType),
   (" that share a subtype", .shareCharacteristic .subtype),

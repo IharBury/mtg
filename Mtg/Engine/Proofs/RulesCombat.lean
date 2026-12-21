@@ -40,7 +40,9 @@ theorem combatDamageAmount_nonneg (g : Game) (src : GameObject) :
     0 ≤ g.combatDamageAmount src := by
   unfold combatDamageAmount
   dsimp only
-  exact Int.le_max_right _ 0
+  split
+  · exact Int.le_refl 0
+  · exact Int.le_max_right _ 0
 
 theorem lethalRemaining_nonneg (g : Game) (o : GameObject)
     (already : Array CreatureCombatAssignment) (fromDeathtouch : Bool := false) :

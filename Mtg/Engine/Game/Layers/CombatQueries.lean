@@ -294,6 +294,24 @@ def hasCantAttackAlone (g : Game) (o : GameObject) : Bool :=
     | .combat (.cantAttackAlone rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
+/-- Whether `o` can only attack alone (CR 508.1c, e.g. Master of Cruelties). -/
+def hasCanOnlyAttackAlone (g : Game) (o : GameObject) : Bool :=
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.canOnlyAttackAlone rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
+/-- Whether `o` assigns no combat damage (CR 510.1a, e.g. Master of Cruelties). -/
+def hasAssignsNoCombatDamage (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.assignsNoCombatDamage oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.assignsNoCombatDamage rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
 /-- Whether `o` can't block alone (CR 509.1b, e.g. Mogg Flunkies). -/
 def hasCantBlockAlone (g : Game) (o : GameObject) : Bool :=
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
@@ -990,6 +1008,48 @@ def dontLoseForZeroLife (g : Game) (p : PlayerId) : Bool :=
           match r with
           | .player (.dontLoseForZeroLife pf) => g.matchStaticPlayerFilterFull src srcCtrl pf p
           | _ => false
+
+/-- Whether a battlefield static `StaticPlayerRule.cantPlayFromZone` rule (e.g. Tomik,
+Distinguished Advokist: `"Your opponents can't play land cards from graveyards."`) prevents
+player `p` from playing or casting `card` from its current zone (CR 101.2 / 305.1 / 601.2). -/
+def cantPlayCardFromZoneStatic (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  let evalCard := unmaskExiledForPlay card
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    outerScope?.isNone &&
+      match r with
+      | .player (.cantPlayFromZone who blockedZ cardPred) =>
+        evalCard.zone.kind == blockedZ &&
+          g.matchStaticPlayerFilterFull src srcCtrl who p &&
+          (cardPred == .anyObject || g.evalStaticPredFull src srcCtrl evalCard cardPred)
+      | _ => false
+
+/-- Whether an active `PlayerRule.cantPlayFromZone` continuous effect prevents `p` from
+playing or casting `card` from its current zone, evaluating arbitrary `cardPred`
+(CR 101.2 / 305.1 / 601.2). -/
+def cantPlayCardFromZoneByRule (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  let evalCard := unmaskExiledForPlay card
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q (.cantPlayFromZone blockedZ cardPred) d =>
+      q == p && evalCard.zone.kind == blockedZ && g.durationActive d &&
+        (cardPred == .anyObject || g.evalStaticPredFull evalCard p evalCard cardPred)
+    | _ => false
+
+/-- Whether `p` is prevented by a continuous `PlayerRule` (`cantCastOutsideZone` or
+`cantPlayFromZone`) or battlefield static `StaticPlayerRule.cantPlayFromZone` from casting
+`card` from its current zone (CR 101.2 / 601.2). -/
+def cantCastCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  g.cantCastFromZoneByRule p card.zone.kind ||
+    g.cantPlayCardFromZoneByRule p card ||
+    g.cantPlayCardFromZoneStatic p card
+
+/-- Whether `p` is prevented by a continuous `PlayerRule.cantPlayFromZone` or battlefield
+static `StaticPlayerRule.cantPlayFromZone` from playing land `card` from its current zone
+(CR 101.2 / 305.1). -/
+def cantPlayLandCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  g.cantPlayLandFromZoneByRule p card.zone.kind ||
+    g.cantPlayCardFromZoneByRule p card ||
+    g.cantPlayCardFromZoneStatic p card
 
 /-- Whether `target` can't be targeted by `source` (controlled by `sourceCtrl`, `isAbility` indicating an ability vs spell, CR 115). -/
 def cantBeTargetedBySource (g : Game) (target source : GameObject) (sourceCtrl : PlayerId)

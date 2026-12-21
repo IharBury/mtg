@@ -1295,8 +1295,8 @@ namespace Game
       let (g2, st') := deliverStepOutcomeOverride g stack ov (appendObjects := true)
       g := g2; stack := st'
     if !cs.isEmpty then stack := stack ++ cs
-  | .afterFlipCoinLoop remainingPids onWin onLose cause count =>
-    let (g1, cs) := execFlipCoinLoopStep g remainingPids onWin onLose cause count
+  | .afterFlipCoinLoop remainingPids onWin onLose cause count uncalled =>
+    let (g1, cs) := execFlipCoinLoopStep g remainingPids onWin onLose cause count uncalled
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterRollDieLoop remainingPids sides cause count =>
@@ -1645,13 +1645,14 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (action : RandomIndexAction) (chosenIdx? : Option Nat) : Game × InterpState :=
   match action with
-  | .flipCoin flipper onWin onLose cause remaining headsAcc =>
+  | .flipCoin flipper onWin onLose cause remaining headsAcc uncalled =>
     if g.stillInGame flipper then
       let won := chosenIdx?.getD 0 == 0
       let heads' := headsAcc + (if won then 1 else 0)
-      let g := g.record (GameEvent.coinFlipped g.turnNumber flipper won cause)
+      let g := g.record (GameEvent.coinFlipped g.turnNumber flipper won cause
+        (won? := if uncalled then none else some won))
       let g :=
-        if remaining > 0 || headsAcc > 0 then
+        if uncalled || remaining > 0 || headsAcc > 0 then
           g.logMsg s!"{g.playerName flipper} flips a coin: {if won then "heads" else "tails"}"
         else
           g.logMsg s!"{g.playerName flipper} flips a coin and {if won then "wins" else "loses"} the flip"
@@ -1659,7 +1660,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         let g := g.changes #[
           .pending (.resolveRandom (.chooseIndex 2)),
           .afterRandom (.continueInterpreter flipper)]
-        (g, { ctx, queue, pc, stack := stack.push (.afterRandomIndex (.flipCoin flipper onWin onLose cause (remaining - 1) heads')) })
+        (g, { ctx, queue, pc, stack := stack.push (.afterRandomIndex (.flipCoin flipper onWin onLose cause (remaining - 1) heads' uncalled)) })
       else
         let ov : StepOutcome := { players := #[flipper], headsCount := heads', succeeded := heads' > 0 }
         let (g2, st') := deliverStepOutcomeOverride g stack ov

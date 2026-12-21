@@ -737,6 +737,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   if let some rest := sl.dropPrefixLow? "all " then
     for (sfx, ch) in [
         (" share a card type", SharedCharacteristic.cardType),
+        (" share a permanent type", SharedCharacteristic.permanentType),
         (" share a color", SharedCharacteristic.color),
         (" share a creature type", SharedCharacteristic.creatureType),
         (" share a subtype", SharedCharacteristic.subtype),

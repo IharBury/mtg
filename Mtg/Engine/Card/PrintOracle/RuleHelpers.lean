@@ -528,6 +528,8 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
     some s!"each {k.oracleName} counter on this creature"
   | .aggregate .sum .timesAttackedThisTurn .candidate =>
     some "each time it has attacked this turn"
+  | .colorCountAmong .attachedHost =>
+    some "each of its colors"
   | _ => none
 
 @[noinline] private def matchMulDivFloor? : ValueExpr → Option (Int × ValueExpr × Int)
@@ -656,6 +658,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .levelUp => "level up" | .shackle => "shackle" | .host => "host"
   | .equipmentSwap => "equipment swap" | .libraryNinjutsu => "library ninjutsu"
   | .reconfigureAttach | .reconfigureUnattach => "reconfigure"
+  | .forecast => "forecast"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=
@@ -839,15 +842,24 @@ def activationTagWord : ActivationMechanicTag → String
         else s!"each opponent who {toOracleStr pred { ctx with capitalize := false }}"
       | _ => if w == PlayerFilter.any then "players" else pRefPl w
     fin s!"{wS} can't play lands"
-  | .cantPlayFromZone w z =>
+  | .cantPlayFromZone w z cardPred =>
     let wS := if w == PlayerFilter.any then "players" else pRefPl w
+    let cardS :=
+      if cardPred == .anyObject then "cards"
+      else if cardPred == ObjectPred.hasType .land then "land cards"
+      else
+        let p := toOracleStr cardPred { ctx with plural := false, capitalize := false }
+        if p.endsWith " card" then s!"{p}s" else s!"{p} cards"
     let zS := match z with
       | .hand => if w == PlayerFilter.you then "your hand" else "their hand"
-      | .graveyard => if w == PlayerFilter.you then "your graveyard" else "their graveyard"
+      | .graveyard =>
+        if w == PlayerFilter.you then "your graveyard"
+        else if cardPred == ObjectPred.hasType .land then "graveyards"
+        else "their graveyard"
       | .exile => "exile"
       | .library => if w == PlayerFilter.you then "your library" else "their library"
       | other => toString other
-    fin s!"{wS} can't play cards from {zS}"
+    fin s!"{wS} can't play {cardS} from {zS}"
   | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly spellPred? anyType =>
     let whoS := if w == .you then "you" else pRef w
     let manaS := match fromColor? with
@@ -1542,6 +1554,7 @@ def activationTagWord : ActivationMechanicTag → String
   match cr with
   | .cantAttack s => fin s!"{(subjPhrase s).1} can't attack"
   | .cantAttackAlone s => fin s!"{(subjPhrase s).1} can't attack alone"
+  | .canOnlyAttackAlone s => fin s!"{(subjPhrase s).1} can only attack alone"
   | .cantBlockAlone s => fin s!"{(subjPhrase s).1} can't block alone"
   | .cantAttackUnless s c => fin s!"{(subjPhrase s).1} can't attack unless {condStr c}"
   | .attackTax ap df cs inclPw perCtr dyn? =>
@@ -1753,6 +1766,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .assignCombatDamageByManaValue sc =>
     let (subj, _) := renderScopeSubject ctx sc
     fin s!"{subj} assign combat damage equal to their mana value rather than their power"
+  | .assignsNoCombatDamage s =>
+    let durS := if dur? == some .untilEndOfCombat then " this combat" else ""
+    fin s!"{(subjPhrase s).1} assigns no combat damage{durS}"
 
 @[noinline] private def printTriggerRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
@@ -1911,15 +1927,20 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantBeTargetedBy s srcPred ctrl abOnly =>
     let kS := if abOnly then "abilities" else "spells or abilities"
     let srcS := match srcPred with
-      | .hasType t => s!"{t.oracleWord} sources"
-      | .hasColor (.literal c) => s!"{c.englishName} sources"
-      | p => s!"{toOracleStr p { ctx with plural := false, capitalize := false }} sources"
+      | .anyObject => ""
+      | .hasType t => s!" from {t.oracleWord} sources"
+      | .hasColor (.literal c) => s!" from {c.englishName} sources"
+      | p => s!" from {toOracleStr p { ctx with plural := false, capitalize := false }} sources"
     let ctrlS := match ctrl with
       | .opponent => " your opponents control"
       | .you => " you control"
       | .any => ""
       | pf => s!" {toOracleStr pf { ctx with capitalize := false }} control"
-    fin s!"{(subjPhrase s).1} can't be the target of {kS} from {srcS}{ctrlS}"
+    match s with
+    | .matching { zones := { zones := #[.battlefield, .graveyard], owner := .any }, pred := .hasType .land } =>
+      fin s!"lands on the battlefield and land cards in graveyards can't be the targets of {kS}{srcS}{ctrlS}"
+    | _ =>
+      fin s!"{(subjPhrase s).1} can't be the target of {kS}{srcS}{ctrlS}"
   | .lockNonManaDuringPhase ph w =>
     if isStatic then fin s!"during {ph.englishName}, players can't cast spells or activate abilities that aren't mana abilities"
     else s!"during {ph.englishName}, {toOracleStr w { ctx with capitalize := false }} can't cast spells or activate non-mana abilities"
@@ -2474,6 +2495,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | .reduceGeneric (.objectStat .power .this)
     | .reduceGenericMin (.objectStat .power .this) _ =>
       ("{X}", ", where X is this creature's power")
+    | .reduceGeneric (.chosenColorsMatchingCount .candidate) =>
+      ("{1}", " for each of the chosen colors it is")
     | .reduceGeneric v | .reduceGenericMin v _ | .increaseGeneric v =>
       ("{X}", s!", where X is {toOracleStr v { ctx with capitalize := false }}")
     | .alternativeFree => ("{0}", "")

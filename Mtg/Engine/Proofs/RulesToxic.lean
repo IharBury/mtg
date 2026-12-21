@@ -798,7 +798,9 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
     (hchoice : rep.choice? = none)
     (hnoApp : rep.applied = #[])
     (hnoCons : rep.consumedPreventions = #[])
+    (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
@@ -815,8 +817,8 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
   cases ht : src.status.attackingTarget with
   | none =>
     simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, consumeReplacementOrder,
-      consumeFinitePreventions, Array.isEmpty_empty, Bool.or_true, hnoRedir, Option.bind_none,
+      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+      consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none,
       hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, hnoPrev, applyDrawHalfSpecs_empty_tox]
     generalize (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src (g.snapshot src)
       (g.defendingPlayerOf src) (g.playerName (g.defendingPlayerOf src)) rep) = res
@@ -825,8 +827,8 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
     cases t with
     | player _ =>
       simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, consumeReplacementOrder,
-        consumeFinitePreventions, Array.isEmpty_empty, Bool.or_true, hnoRedir, Option.bind_none,
+        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+        consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none,
         hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, hnoPrev, applyDrawHalfSpecs_empty_tox]
       generalize (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src (g.snapshot src)
         (g.defendingPlayerOf src) (g.playerName (g.defendingPlayerOf src)) rep) = res
@@ -853,7 +855,9 @@ theorem dealCombatStepToPlayerOrPw_player_prevented_no_toxic (g : Game)
     (hchoice : rep.choice? = none)
     (hnoApp : rep.applied = #[])
     (hnoCons : rep.consumedPreventions = #[])
+    (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
@@ -866,16 +870,16 @@ theorem dealCombatStepToPlayerOrPw_player_prevented_no_toxic (g : Game)
   cases ht : src.status.attackingTarget with
   | none =>
     simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, consumeReplacementOrder,
-      consumeFinitePreventions, Array.isEmpty_empty, Bool.or_true, hnoRedir, Option.bind_none,
+      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+      consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none,
       hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, hprev, applyDrawHalfSpecs_empty_tox]
     split <;> rfl
   | some t =>
     cases t with
     | player _ =>
       simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, consumeReplacementOrder,
-        consumeFinitePreventions, Array.isEmpty_empty, Bool.or_true, hnoRedir, Option.bind_none,
+        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+        consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none,
         hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, hprev, applyDrawHalfSpecs_empty_tox]
       split <;> rfl
     | planeswalker pid => exact absurd ht (hnotPw pid)
@@ -956,6 +960,7 @@ theorem dealCombatStepToPlayerOrPw_redirected_to_permanent_no_toxic (g : Game)
     (hchoice : rep.choice? = none)
     (hnoApp : rep.applied = #[])
     (hnoCons : rep.consumedPreventions = #[])
+    (hnoConsRedir : rep.consumedRedirects = #[])
     (hredir : rep.redirectedTo? = some redirId)
     (hfindRedir : g.findObject? redirId = some redirObj)
     (hredirBf : redirObj.isOnBattlefield = true)
@@ -972,16 +977,16 @@ theorem dealCombatStepToPlayerOrPw_redirected_to_permanent_no_toxic (g : Game)
   cases ht : src.status.attackingTarget with
   | none =>
     simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, consumeReplacementOrder,
-      consumeFinitePreventions, Array.isEmpty_empty, Bool.or_true, hredir, Option.bind_some,
+      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+      consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hredir, Option.bind_some,
       hfindRedir, hredirBf, hnoDrawHalf, applyDrawHalfSpecs_empty_tox, Array.foldl_empty]
     split <;> rfl
   | some t =>
     cases t with
     | player _ =>
       simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, consumeReplacementOrder,
-        consumeFinitePreventions, Array.isEmpty_empty, Bool.or_true, hredir, Option.bind_some,
+        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+        consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hredir, Option.bind_some,
         hfindRedir, hredirBf, hnoDrawHalf, applyDrawHalfSpecs_empty_tox, Array.foldl_empty]
       split <;> rfl
     | planeswalker pid => exact absurd ht (hnotPw pid)
@@ -1134,7 +1139,9 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
     (hchoice : rep.choice? = none)
     (hnoApp : rep.applied = #[])
     (hnoCons : rep.consumedPreventions = #[])
+    (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
@@ -1214,10 +1221,10 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
     simp [beq_false_of_ne, this]
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
-    hnoApp, hnoCons, consumeReplacementOrder, consumeFinitePreventions, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty,
+    Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
     applyDrawHalfSpecs_empty_tox, Array.foldl_empty,
-    hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false]
+    hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_tox
   intro cb ob q
   have hnoInf' := hnoInf cb ob q

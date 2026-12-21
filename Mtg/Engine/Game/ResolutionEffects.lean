@@ -168,6 +168,8 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
         some s!"{g.name o} is no longer among the cards you looked at"
       else if !isCastableObject o then
         some s!"{g.name o} can't be cast"
+      else if g.cantCastCardFromZone p o then
+        some "You can't cast spells from your library (CR 101.2)"
       else if g.isLand o then
         some "A land cannot be cast"
       else if g.spellNameForbidden bc.name then

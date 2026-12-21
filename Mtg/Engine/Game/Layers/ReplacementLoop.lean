@@ -105,8 +105,8 @@ def cantCastFromZoneByRule (g : Game) (p : PlayerId) (z : ZoneKind) : Bool :=
     match s with
     | .playerRule q (.cantCastOutsideZone allowedZ) d =>
       q == p && z != allowedZ && g.durationActive d
-    | .playerRule q (.cantPlayFromZone blockedZ) d =>
-      q == p && z == blockedZ && g.durationActive d
+    | .playerRule q (.cantPlayFromZone blockedZ cardPred) d =>
+      q == p && z == blockedZ && cardPred == .anyObject && g.durationActive d
     | _ => false
 
 /-- True when `p` is prevented by a continuous `PlayerRule.cantPlayFromZone` effect
@@ -114,8 +114,8 @@ from playing lands from zone `z` (e.g. Memory Vessel: can't play cards from hand
 def cantPlayLandFromZoneByRule (g : Game) (p : PlayerId) (z : ZoneKind) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .playerRule q (.cantPlayFromZone blockedZ) d =>
-      q == p && z == blockedZ && g.durationActive d
+    | .playerRule q (.cantPlayFromZone blockedZ cardPred) d =>
+      q == p && z == blockedZ && (cardPred == .anyObject || cardPred == .hasType .land) && g.durationActive d
     | _ => false
 
 def cantActivateAbilitiesThisTurn (g : Game) (p : PlayerId) : Bool :=
@@ -628,7 +628,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
   | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand ..
   | .mayEnterTappedGetCounters .. | .declineMayEnterTappedGetCounters _ => .entersTappedOther
-  | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
+  | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..

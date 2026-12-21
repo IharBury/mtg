@@ -548,6 +548,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
       | some .exhaust => "Exhaust — "
       | some .boast => "Boast — "
       | some .powerUp => "Power-up — "
+      | some .forecast => "Forecast — "
       | _ => if isSolvedAct then "Solved — " else ""
     let clauses : List String := Id.run do
       let mut clauses : List String := []
@@ -595,7 +596,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
             | .duringStep st =>
               clauses := clauses ++ [s!"Activate only during the {st.englishName}."]
             | .all #[.isYourTurn, .duringStep .upkeep] =>
-              clauses := clauses ++ ["Activate only during your upkeep."]
+              if ab.tag? != some .forecast then
+                clauses := clauses ++ ["Activate only during your upkeep."]
             | .all #[.isYourTurn, c] =>
               clauses := clauses ++ [s!"Activate only during your turn and only if {toOracleStr c { ctx with capitalize := false }}."]
             | .beforeFirstCombatAttackers =>
@@ -603,7 +605,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
             | _ =>
               clauses := clauses ++ [s!"Activate only if {toOracleStr cond { ctx with capitalize := false }}."]
       if let some n := ab.turnLimit? then
-        if !ab.isBoast then
+        if !ab.isBoast && ab.tag? != some .forecast then
           if n == 1 then clauses := clauses ++ ["Activate only once each turn."]
           else clauses := clauses ++ [s!"Activate no more than {englishNumber n} times each turn."]
       if let some n := ab.lifetimeLimit? then
@@ -622,7 +624,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         ab.cost.items.any (fun | .putOnLibrary _ zs .self _ => zs.zones.contains .graveyard | _ => false)
       if ab.activeZones == #[.graveyard] && !costFromGy && !rawBody.contains "graveyard" then
         clauses := clauses ++ ["Activate only from your graveyard."]
-      else if ab.activeZones == #[.hand] && !ab.isCycling && !ab.cost.discardSource && !ab.cost.exileSourceFromHand then
+      else if ab.activeZones == #[.hand] && !ab.isCycling && !ab.cost.discardSource && !ab.cost.exileSourceFromHand && ab.tag? != some .forecast && !ab.cost.items.contains .revealSelf then
         clauses := clauses ++ ["Activate only from your hand."]
       else if ab.activeZones == #[.exile] && !isYourTurnExile then
         clauses := clauses ++ ["Activate only if this card is exiled."]
@@ -692,6 +694,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     let body := h.printReplSpec ctx targets (.entersWithCounters .self k v false) anaphor0 true
     let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
     s!"{bodyNoDot} if {renderConditionClause ctx c}."
+  | some .isYourTurn, .preventDamage .self none none false none none false false none false none =>
+    s!"Prevent all damage that would be dealt to {ctx.selfRef} during your turn."
   | _, _ =>
     let flat := spec.flatten
     let body :=
@@ -716,6 +720,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     let rendered :=
       match restCond? with
       | none => body
+      | some .isYourTurn => s!"During your turn, {lowerFirstAscii body}"
       | some c => s!"As long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
     if isSolved then s!"Solved — {rendered}" else rendered
 
@@ -727,6 +732,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     (["can't attack or block"], [])
   | .combat (.cantAttack .self) => (["can't attack"], [])
   | .combat (.cantAttackAlone .self) => (["can't attack alone"], [])
+  | .combat (.canOnlyAttackAlone .self) => (["can only attack alone"], [])
+  | .combat (.assignsNoCombatDamage .self) => (["assigns no combat damage"], [])
   | .combat (.cantBlockAlone .self) => (["can't block alone"], [])
   | .combat (.cantBlock .self none) => (["can't block"], [])
   | .combat (.cantAttackPlayer (.sameAs .this) df pp? incl) =>
@@ -813,8 +820,11 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         let qDot := if q.endsWith "." then q else q ++ "."
         s!"{haveVerb} \"{qDot.replace "\"" "'"}\""
     (xs, [])
-  | .copyActivatedFrom src includeTriggered =>
-    let kindS := if includeTriggered then "all activated and triggered abilities" else "all activated abilities"
+  | .copyActivatedFrom src includeTriggered loyaltyOnly =>
+    let kindS :=
+      if loyaltyOnly then "all loyalty abilities"
+      else if includeTriggered then "all activated and triggered abilities"
+      else "all activated abilities"
     match src.pred with
     | .all #[.isCard, .hasSubtype (.literal sub)] =>
       ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard"], [])

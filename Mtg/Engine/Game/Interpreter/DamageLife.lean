@@ -985,7 +985,10 @@ def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
 def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
   let env := interpEnv g ctx
   match op with
-  | .extraTurn whoExpr rule? loseAtEndStep =>
+  | .extraTurn whoExpr rule? loseAtEndStep countExpr =>
+    let turnCount := (EvalExpr.evalValue g env countExpr).toNat
+    if turnCount == 0 then g
+    else
     let pids := EvalExpr.evalPlayer g env whoExpr
     let (g, cause) :=
       if ctx.oneShotEffectId.raw != 0 then (g, interpCause g ctx)
@@ -1007,7 +1010,8 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
             | none => some (.player (.loseAtEndOfTurn .you))
             | some (.all rs) => some (.all (rs.push (.player (.loseAtEndOfTurn .you))))
             | some r => some (.all #[r, .player (.loseAtEndOfTurn .you)])
-        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := effRule?) (cause := cause))
+        let g := (List.range turnCount).foldl (fun g _ =>
+          g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := effRule?) (cause := cause))) g
         let suffix :=
           match rule? with
           | some (.player (.forbidAbilityActivation _ .powerUp)) =>
@@ -1015,7 +1019,9 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
           | _ =>
             if loseAtEndStep then ". At the beginning of that turn's end step, you lose the game."
             else ""
-        g.logMsg s!"{whoVerb} an extra turn after this one{suffix}") g
+        let turnPhrase :=
+          if turnCount == 1 then "an extra turn" else s!"{turnCount} extra turns"
+        g.logMsg s!"{whoVerb} {turnPhrase} after this one{suffix}") g
   | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart mainOnly count =>
     let cause := interpCause g ctx
     let isMain := g.step == .precombatMain || g.step == .postcombatMain

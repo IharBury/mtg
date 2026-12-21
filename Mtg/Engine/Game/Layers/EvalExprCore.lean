@@ -971,6 +971,19 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       match eo.copiable.orElse (fun _ => eo.printed) with
       | some bc => bc.allActivatedAbilities.any (!·.isManaAbility)
       | none => false
+  | .hasTapActivatedAbility =>
+    match v with
+    | .live o =>
+      match ops.hasTapActivatedAbility? with
+      | some f => f st o
+      | none =>
+        !Game.isFaceDownMasked o &&
+          ((st.baseCard o).allActivatedAbilities.any (fun ab => ab.cost.items.contains .tapSelf) ||
+            (o.isOnBattlefield && (st.subtypes o).any (fun s => s.basicLandManaColor?.isSome)))
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc => bc.allActivatedAbilities.any (fun ab => ab.cost.items.contains .tapSelf)
+      | none => false
   | .hasNonKeywordAbility =>
     match v with
     | .live o =>
@@ -1351,6 +1364,14 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         myCols.sharesColor (viewColorsWith ops st other)
     | .cardType =>
       let myTypes := viewTypes st v
+      others.any fun other =>
+        let oTypes := viewTypes st other
+        myTypes.any oTypes.contains
+    | .permanentType =>
+      let isPermType : CardType → Bool
+        | .artifact | .battle | .creature | .enchantment | .land | .planeswalker => true
+        | _ => false
+      let myTypes := (viewTypes st v).filter isPermType
       others.any fun other =>
         let oTypes := viewTypes st other
         myTypes.any oTypes.contains
@@ -2129,6 +2150,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
+  | .chosenColorsMatchingCount e
   | .distinctExactTwoColorPairs e
   | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
@@ -2218,6 +2240,18 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
   | .subtypeCount cat _ => evalSubtypeCount st cat views
   | .noncreatureSubtypeCount _ => evalNoncreatureSubtypeCount st views
   | .colorCountAmong _ => evalColorCountAmong ops st views
+  | .chosenColorsMatchingCount _ =>
+    let chosen : ColorSet :=
+      match ops.sourceObj?.orElse (fun _ => env.sourceId.bind st.findObject?) with
+      | some src => src.status.chosenColors
+      | none => ColorSet.empty
+    if chosen.isColorless then 0
+    else
+      match (views[0]? : Option ObjectView) with
+      | some v =>
+        let cols := viewColorsWith ops st v
+        Int.ofNat (Color.all.foldl (fun n c => if chosen.contains c && cols.contains c then n + 1 else n) 0)
+      | none => 0
   | .distinctExactTwoColorPairs _ =>
     let pairs := views.foldl (fun acc v =>
       let cs := viewColorsWith ops st v

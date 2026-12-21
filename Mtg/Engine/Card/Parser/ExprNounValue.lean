@@ -73,6 +73,9 @@ open Mtg.Engine.OracleNorm
   else if low == "has any abilities other than keywords" || low == "have any abilities other than keywords" ||
       low == "has an ability that isn't a keyword ability" || low == "have an ability that isn't a keyword ability" then
     some (.isKind .hasNonKeywordAbility)
+  else if low == "has an activated ability with {t} in its cost" || low == "have an activated ability with {t} in its cost" ||
+      low == "has an activated ability with {t} in its activation cost" || low == "have an activated ability with {t} in its activation cost" then
+    some (.isKind .hasTapActivatedAbility)
   else if low == "entered this turn" || low == "entered the battlefield this turn" then
     some (.history .enteredThisTurn)
   else if low == "attacked this turn" then
@@ -202,6 +205,10 @@ open Mtg.Engine.OracleNorm
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" then some (.shares .cardType .triggerSubject)
     else (parseObj objStr).map (.shares .cardType)
+  else if let some objStr := (sl.dropPrefixLow? "shares a permanent type with ").orElse (fun _ => sl.dropPrefixLow? "share a permanent type with ") then
+    let ol := lower (cleanClause objStr)
+    if ol == "that object" || ol == "that spell" || ol == "that permanent" then some (.shares .permanentType .triggerSubject)
+    else (parseObj objStr).map (.shares .permanentType)
   else if let some objStr := (sl.dropPrefixLow? "shares a creature type with ").orElse (fun _ => sl.dropPrefixLow? "share a creature type with ") then
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" then some (.shares .creatureType .triggerSubject)
@@ -566,6 +573,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .hasNonManaActivatedAbility)
   else if low == "an ability that isn't a keyword ability" || low == "any abilities other than keywords" then
     some (.isKind .hasNonKeywordAbility)
+  else if low == "an activated ability with {t} in its cost" || low == "an activated ability with {t} in its activation cost" then
+    some (.isKind .hasTapActivatedAbility)
   else if low == "\"sacrifice this permanent: add {c}.\"" || low == "\"sacrifice this creature: add {c}.\"" then
     some (.isKind .hasSacrificeAddColorless)
   else if let some mcRest := sl.dropPrefixLow? "mana cost " then

@@ -1084,6 +1084,7 @@ theorem applyZoneCreatedEvent_fresh_harnessed_false (g : Game) (object : EventOb
         chosenOdd := if !faceDown then object.chosenOdd else none
         chosenCreatureType := if !faceDown then object.chosenCreatureType else none
         chosenColor := if !faceDown then object.chosenColor else none
+        chosenColors := if !faceDown then object.chosenColors else ColorSet.empty
         chosenName := if !faceDown then object.chosenName else none
         chosenCardType := if !faceDown then object.chosenCardType else none
         chosenBasicLandType := if !faceDown then object.chosenBasicLandType else none

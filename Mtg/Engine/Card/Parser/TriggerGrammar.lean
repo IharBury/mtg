@@ -612,6 +612,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
       return some (.activateAbility .any pred (.tappedForMana none), .perOccurrence, .unlimited, #[.battlefield])
 
+  -- Passive ability-activation trigger (`"an ability of equipped creature is activated"`, Illusionist's Bracers)
+  if let some restAb := sl.dropPrefixLow? "an ability of " then
+    if let some subjStr := dropSuffixCI? restAb " is activated" then
+      if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.activateAbility .any pred .any, .perOccurrence, .unlimited, #[.battlefield])
+
   -- Champion trigger (`"a <pred> is championed with this creature"`, CR 702.72c)
   if let some (subjStr, withPart) := sl.splitFirstLow? " is championed with " false then
     if isSelfObjectPhrase withPart then
@@ -736,6 +742,13 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         if grpCompat && l1 == l2 && z1 == z2 then
           let combinedGrp := if g1 == .perOccurrence || g2 == .perOccurrence then .perOccurrence else g1
           return some (.or p1 p2, combinedGrp, l1, z1)
+
+  if sl.low == "this creature enters or the creature it haunts dies" ||
+      sl.low == "this permanent enters or the creature it haunts dies" then
+    return some (.or TriggerPattern.thisEnters .hauntedCreatureDies, .perOccurrence, .unlimited, #[.battlefield, .exile])
+  if sl.low == "the creature it haunts dies" || sl.low == "the creature this creature haunts dies" ||
+      sl.low == "the creature this permanent haunts dies" then
+    return some (.hauntedCreatureDies, .perOccurrence, .unlimited, #[.exile])
 
   if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
     return some (.attacks (.hasType .creature) (.playerOrPlaneswalker .opponent), .oncePerBatch, .unlimited, #[.battlefield])
