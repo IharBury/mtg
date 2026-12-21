@@ -1757,5 +1757,86 @@ private def testMaxOneAttackerAtYouEnchRvr : CardDef :=
     (gAtk.apply ⟨0⟩ (.declareAttackers #[bearsId])).isOk &&
     (gAtk.apply ⟨0⟩ (.declareAttackers #[mocId])).isOk
 
+/-! #### 42. CR 508.1d: per-player caps constrain `bestNonSolo` (exact capacity-aware matching) -/
+
+#guard
+  let g3Base := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  -- (a) Opponent ⟨1⟩ has `maxAttackersAtPlayer = 1`, opponent ⟨2⟩ is uncapped.
+  -- Master of Cruelties (1 req via Aura) + X (only `mustAttackPlayer ⟨1⟩`) + Y (only `mustAttackPlayer ⟨1⟩`):
+  -- At most one of X/Y can attack ⟨1⟩, so true `bestNonSolo == 1 == bestSolo`.
+  -- Both `[Master]` alone AND `[X -> ⟨1⟩, Y -> ⟨2⟩]` are legal; `[Y -> ⟨2⟩]` alone (0 reqs) is rejected!
+  let gA0 := readyBfRvr
+    (addPermanent (addPermanent (addPermanent (addPermanent g3Base
+      masterOfCruelties ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩)
+      testMaxOneAttackerAtYouEnchRvr ⟨1⟩ ⟨1⟩)
+  let mocA := namedPermanent gA0 "Master of Cruelties"
+  let xA := namedPermanent gA0 "Grizzly Bears"
+  let yA := namedPermanent gA0 "Hill Giant"
+  let gA1 :=
+    ((addAttachedAura gA0 testMustAttackAuraRvr mocA ⟨0⟩ ⟨0⟩).createEffect
+      (.gameRule (.mustAttackPlayer xA.id ⟨1⟩) .untilEndOfTurn)).createEffect
+      (.gameRule (.mustAttackPlayer yA.id ⟨1⟩) .untilEndOfTurn)
+  let gAtkA := skipToPending gA1 .declareAttackers 40
+  let mocAId := (namedPermanent gAtkA "Master of Cruelties").id
+  let xAId := (namedPermanent gAtkA "Grizzly Bears").id
+  let yAId := (namedPermanent gAtkA "Hill Giant").id
+  let caseAOk :=
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[mocAId] (defender := some ⟨2⟩))).isOk &&
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[xAId, yAId] (each := #[some ⟨1⟩, some ⟨2⟩]))).isOk &&
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[yAId] (defender := some ⟨2⟩)))
+  -- (b) Augmenting-path re-routing: X has `hasAttacksIfAble` (can attack ⟨1⟩ or ⟨2⟩ for 1 req) and
+  -- Y has only `mustAttackPlayer ⟨1⟩` under ⟨1⟩'s 1-attacker cap, vs. Master (1 req).
+  -- True `bestNonSolo == 2` (`X -> ⟨2⟩` + `Y -> ⟨1⟩`) > `bestSolo == 1`, so Master alone is REJECTED!
+  let gB0 := readyBfRvr
+    (addPermanent (addPermanent (addPermanent (addPermanent g3Base
+      masterOfCruelties ⟨0⟩ ⟨0⟩) testMustAttackCreature ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩)
+      testMaxOneAttackerAtYouEnchRvr ⟨1⟩ ⟨1⟩)
+  let mocB := namedPermanent gB0 "Master of Cruelties"
+  let yB := namedPermanent gB0 "Hill Giant"
+  let gB1 :=
+    (addAttachedAura gB0 testMustAttackAuraRvr mocB ⟨0⟩ ⟨0⟩).createEffect
+      (.gameRule (.mustAttackPlayer yB.id ⟨1⟩) .untilEndOfTurn)
+  let gAtkB := skipToPending gB1 .declareAttackers 40
+  let mocBId := (namedPermanent gAtkB "Master of Cruelties").id
+  let xBId := (namedPermanent gAtkB "Must Attacker RVR").id
+  let yBId := (namedPermanent gAtkB "Hill Giant").id
+  let caseBOk :=
+    isErrRvr (gAtkB.apply ⟨0⟩ (.declareAttackers #[mocBId] (defender := some ⟨2⟩))) &&
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[xBId, yBId] (each := #[some ⟨2⟩, some ⟨1⟩]))).isOk
+  caseAOk && caseBOk
+
+/-! #### 43. CR 701.15b / 508.1d: Goad counts as 2 requirements in multiplayer solo vs. group comparison -/
+
+#guard
+  let g3Base := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  -- (a) 3-player game: Master of Cruelties goaded by ⟨1⟩ (2 reqs when attacking ⟨2⟩) vs. one
+  -- `Must Attacker RVR` (1 req): Master MUST attack ⟨2⟩ alone (2 > 1); declaring only Must Attacker is REJECTED!
+  let gA0 := readyBfRvr (addPermanent (addPermanent g3Base
+    masterOfCruelties ⟨0⟩ ⟨0⟩) testMustAttackCreature ⟨0⟩ ⟨0⟩)
+  let mocA := namedPermanent gA0 "Master of Cruelties"
+  let gA1 := gA0.createEffect (.gameRule (.goaded mocA.id ⟨1⟩) .untilEndOfTurn)
+  let gAtkA := skipToPending gA1 .declareAttackers 40
+  let mocAId := (namedPermanent gAtkA "Master of Cruelties").id
+  let mustAId := (namedPermanent gAtkA "Must Attacker RVR").id
+  let caseAOk :=
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[mustAId] (defender := some ⟨1⟩))) &&
+    isErrRvr (gAtkA.apply ⟨0⟩ (.declareAttackers #[mocAId] (defender := some ⟨1⟩))) &&
+    (gAtkA.apply ⟨0⟩ (.declareAttackers #[mocAId] (defender := some ⟨2⟩))).isOk
+  -- (b) Add a second `Must Attacker RVR` (2 non-solo reqs == Master's 2 goad reqs):
+  -- Both `[Master -> ⟨2⟩]` and `[Must1, Must2]` are ACCEPTED; `[Must1]` alone (1 < 2) is REJECTED!
+  let gB0 := readyBfRvr (addPermanent gA0 testMustAttackCreature ⟨0⟩ ⟨0⟩)
+  let mocB := namedPermanent gB0 "Master of Cruelties"
+  let gB1 := gB0.createEffect (.gameRule (.goaded mocB.id ⟨1⟩) .untilEndOfTurn)
+  let gAtkB := skipToPending gB1 .declareAttackers 40
+  let mocBId := (namedPermanent gAtkB "Master of Cruelties").id
+  let mustIdsB := ((gAtkB.permanentsOf ⟨0⟩).filter fun o => gAtkB.name o == "Must Attacker RVR").map (·.id)
+  let m1B := mustIdsB[0]!
+  let m2B := mustIdsB[1]!
+  let caseBOk :=
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[mocBId] (defender := some ⟨2⟩))).isOk &&
+    (gAtkB.apply ⟨0⟩ (.declareAttackers #[m1B, m2B] (defender := some ⟨1⟩))).isOk &&
+    isErrRvr (gAtkB.apply ⟨0⟩ (.declareAttackers #[m1B] (defender := some ⟨1⟩)))
+  caseAOk && caseBOk
+
 end Mtg.Engine.RvrRulingTests.Part2
 

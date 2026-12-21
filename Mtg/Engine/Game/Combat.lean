@@ -202,6 +202,158 @@ def collectDeclaredAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     let (d, s) ← g.collectDeclaredAttackerOne p ids defender each planeswalkers i.val
     return (decls.push d, steps.push s)) (#[], #[])
 
+/-- Exact maximum-weight capacity-constrained bipartite assignment (successive longest
+augmenting path via Bellman-Ford): assigns at most `globalCap` left items (`0 .. nL - 1`) to
+right buckets (`0 .. bucketCaps.size - 1`, each with capacity `bucketCaps[j]`), using directed
+weighted edges `(i, j, w)` with `w > 0`. Used by CR 508.1d solo vs. non-solo attack-requirement
+maximization so per-player and per-planeswalker caps never inflate the group maximum. -/
+private def maxWeightAssignCap (nL : Nat) (bucketCaps : Array Nat)
+    (weightedEdges : Array (Nat × Nat × Nat)) (globalCap : Nat) : Nat := Id.run do
+  let nR := bucketCaps.size
+  if globalCap == 0 || nL == 0 || nR == 0 || weightedEdges.isEmpty then
+    return 0
+  let sink := 1 + nL + nR
+  let nNodes := sink + 1
+  let addEdge (es : Array (Nat × Nat × Nat × Int)) (u v cap : Nat) (w : Int) :=
+    (es.push (u, v, cap, w)).push (v, u, 0, -w)
+  let mut edges : Array (Nat × Nat × Nat × Int) := #[]
+  for i in [0 : nL] do
+    edges := addEdge edges 0 (1 + i) 1 0
+  for hR : j in [0 : nR] do
+    let bCap := bucketCaps[j]'hR.upper
+    if bCap > 0 then
+      edges := addEdge edges (1 + nL + j) sink bCap 0
+  for (i, j, w) in weightedEdges do
+    if i < nL && j < nR && w > 0 then
+      edges := addEdge edges (1 + i) (1 + nL + j) 1 (Int.ofNat w)
+  let mut totalWeight : Nat := 0
+  for _ in [0 : globalCap] do
+    let mut dist : Array (Option Int) :=
+      (Array.replicate nNodes none).setIfInBounds 0 (some 0)
+    let mut parentEdge : Array (Option Nat) := Array.replicate nNodes none
+    for _ in [0 : nNodes - 1] do
+      let mut changed := false
+      for hE : ei in [0 : edges.size] do
+        let (u, v, cap, w) := edges[ei]'hE.upper
+        if cap > 0 then
+          if let some du := dist.getD u none then
+            let cand := du + w
+            if (dist.getD v none).all (fun dv => cand > dv) then
+              dist := dist.setIfInBounds v (some cand)
+              parentEdge := parentEdge.setIfInBounds v (some ei)
+              changed := true
+      if !changed then break
+    match dist.getD sink none with
+    | some d =>
+      if d ≤ 0 then break
+      totalWeight := totalWeight + d.toNat
+      let mut cur := sink
+      for _ in [0 : nNodes] do
+        if cur == 0 then break
+        match parentEdge.getD cur none with
+        | none => break
+        | some ei =>
+          let (u, v, cap, w) := edges.getD ei (0, 0, 0, 0)
+          edges := edges.setIfInBounds ei (u, v, cap - 1, w)
+          let rev := if ei % 2 == 0 then ei + 1 else ei - 1
+          let (ru, rv, rcap, rw) := edges.getD rev (0, 0, 0, 0)
+          edges := edges.setIfInBounds rev (ru, rv, rcap + 1, rw)
+          cur := u
+    | none => break
+  return totalWeight
+
+/-- CR 508.1d / 701.15b: Exact cost-free attack-requirement maximization comparing legal solo
+(`canOnlyAttackAlone`) vs. non-solo declarations, counting each goader / "other than" exclusion
+separately and respecting per-player, per-planeswalker, and global attacker caps. Returns
+`(bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)`. -/
+private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array ObjectId) :
+    Nat × Nat × Nat × Bool :=
+  let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
+  let soloElig := eligible.filter g.hasCanOnlyAttackAlone
+  if soloElig.isEmpty then (0, 0, 0, false)
+  else
+    let baseMustFor (c : GameObject) : Nat :=
+      if (g.hasAttacksIfAble c || !(g.effectiveGoadersOf c).isEmpty ||
+          !(g.mustAttackOtherThanExclusionsOf c).isEmpty) &&
+          g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then 1
+      else 0
+    let playerReqScore (c : GameObject) (q : PlayerId) : Nat :=
+      let avoid := g.effectiveGoadersOf c ++ g.mustAttackOtherThanExclusionsOf c
+      baseMustFor c +
+        (avoid.filter (· != q)).size +
+        ((g.requiredAttackPlayers c).filter (·.contains q)).size
+    let canAttackPwCostFree (c : GameObject) (plId : PlayerId) (pw : GameObject) : Bool :=
+      g.attackTaxForCreature c plId true (some pw) == 0 &&
+        !(g.cantAttackJace p pw) &&
+        !g.playerCantAttackTarget p plId true &&
+        !g.creatureCantAttackDest c plId true (some pw)
+    let opps := g.livingOpponents p
+    let maxReqsFor (c : GameObject) : Nat :=
+      let bestPl : Nat :=
+        opps.foldl (fun best pl =>
+          if g.maxAttackersAtPlayer pl.id != some 0 && g.canAttackPlayerCostFree c p pl.id then
+            max best (playerReqScore c pl.id)
+          else best) 0
+      let bm := baseMustFor c
+      if bm == 0 || bestPl ≥ bm then bestPl
+      else
+        let hasPw := opps.any fun pl =>
+          (g.permanentsOf pl.id).any fun pw =>
+            g.isPlaneswalker pw && canAttackPwCostFree c pl.id pw
+        if hasPw then bm else bestPl
+    let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
+    let bestSolo : Nat :=
+      if g.maxAttackersEachCombat? == some 0 then 0
+      else soloElig.foldl (fun b c => max b (maxReqsFor c)) 0
+    let reqNonSolo := nonSoloElig.filter fun c => maxReqsFor c > 0
+    let globalCap : Nat :=
+      min reqNonSolo.size (g.maxAttackersEachCombat?.getD reqNonSolo.size)
+    let bestNonSolo : Nat :=
+      if globalCap == 0 || reqNonSolo.isEmpty then 0
+      else
+        let buckets : Array (Option PlayerId × Option (PlayerId × GameObject) × Nat) :=
+          opps.foldl (fun acc pl =>
+            let plCap := min reqNonSolo.size ((g.maxAttackersAtPlayer pl.id).getD reqNonSolo.size)
+            let acc := if plCap > 0 then acc.push (some pl.id, none, plCap) else acc
+            (g.permanentsOf pl.id).foldl (fun acc2 pw =>
+              if g.isPlaneswalker pw then
+                let pwCap := if g.planeswalkerAttackedByOneAtMost pw then 1 else reqNonSolo.size
+                acc2.push (none, some (pl.id, pw), pwCap)
+              else acc2) acc) #[]
+        let bucketCaps := buckets.map fun (_, _, cap) => cap
+        let weightedEdges : Array (Nat × Nat × Nat) := Id.run do
+          let mut out : Array (Nat × Nat × Nat) := #[]
+          let mut i : Nat := 0
+          for c in reqNonSolo do
+            let bm := baseMustFor c
+            let mut j : Nat := 0
+            for (plOpt, pwOpt, _) in buckets do
+              let w : Nat :=
+                match plOpt, pwOpt with
+                | some q, none =>
+                  if g.canAttackPlayerCostFree c p q then playerReqScore c q else 0
+                | none, some (plId, pw) =>
+                  if bm > 0 && canAttackPwCostFree c plId pw then bm else 0
+                | _, _ => 0
+              if w > 0 then
+                out := out.push (i, j, w)
+              j := j + 1
+            i := i + 1
+          return out
+        maxWeightAssignCap reqNonSolo.size bucketCaps weightedEdges globalCap
+    let declaredReqs : Nat :=
+      ids.foldl (fun acc id =>
+        acc + match g.findObject? id with
+          | some a =>
+            match a.status.attackingTarget with
+            | some (.player q) => playerReqScore a q
+            | _ => baseMustFor a
+          | none => 0) 0
+    let declaredSoloMeetsMax : Bool :=
+      ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
+        g.hasCanOnlyAttackAlone a && declaredReqs ≥ max bestSolo bestNonSolo && declaredReqs > 0
+    (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)
+
 /-- Validate whole-declaration combat caps and attack requirements (CR 508.1c–d).
 Pure read-only check. -/
 def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array ObjectId) :
@@ -228,68 +380,8 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
     match g.maxAttackersEachCombat? with
     | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
     | none => false
-  -- CR 508.1d: Compare maximum satisfiable cost-free requirements across legal solo
-  -- (`canOnlyAttackAlone`) vs. non-solo declarations before excusing or enforcing omitted attackers.
-  let maxReqsFor (c : GameObject) : Nat :=
-    let baseMust : Nat :=
-      if (g.hasAttacksIfAble c || !(g.effectiveGoadersOf c).isEmpty ||
-          !(g.mustAttackOtherThanExclusionsOf c).isEmpty) &&
-          g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then 1
-      else 0
-    let playerReqs := (g.requiredAttackPlayers c).filter fun allowed =>
-      allowed.any fun q => g.canAttackPlayerCostFree c p q
-    let maxPlayerReqs : Nat :=
-      (g.livingOpponents p).foldl (fun best pl =>
-        if g.canAttackPlayerCostFree c p pl.id then
-          max best (playerReqs.filter (·.contains pl.id)).size
-        else best) 0
-    baseMust + maxPlayerReqs
   let computeSoloVsGroup : Unit → Nat × Nat × Nat × Bool := fun () =>
-    let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
-    let soloElig := eligible.filter g.hasCanOnlyAttackAlone
-    if soloElig.isEmpty then (0, 0, 0, false)
-    else
-      let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
-      let bestSolo : Nat :=
-        if g.maxAttackersEachCombat? == some 0 then 0
-        else soloElig.foldl (fun b c => max b (maxReqsFor c)) 0
-      let maxNonSoloSlots : Nat :=
-        let opps := g.livingOpponents p
-        if opps.any (fun pl => (g.maxAttackersAtPlayer pl.id).isNone) then nonSoloElig.size
-        else
-          opps.foldl (fun acc pl =>
-            let plCap := (g.maxAttackersAtPlayer pl.id).getD 0
-            let pwSlots := (g.permanentsOf pl.id).foldl (fun pwAcc pw =>
-              if g.isPlaneswalker pw then
-                pwAcc + (if g.planeswalkerAttackedByOneAtMost pw then 1 else nonSoloElig.size)
-              else pwAcc) 0
-            acc + plCap + pwSlots) 0
-      let maxGroupSize : Nat :=
-        min (min nonSoloElig.size maxNonSoloSlots) (g.maxAttackersEachCombat?.getD nonSoloElig.size)
-      let nonSoloScores := (nonSoloElig.map maxReqsFor).qsort (· > ·)
-      let bestNonSolo : Nat :=
-        (nonSoloScores.extract 0 maxGroupSize).foldl (· + ·) 0
-      -- CR 508.1d: Actual attack requirements satisfied by the declared attackers `ids`, so a
-      -- solo-only attacker is excused only when the declared group itself meets at least `bestSolo`.
-      let declaredReqs : Nat :=
-        ids.foldl (fun acc id =>
-          acc + match g.findObject? id with
-            | some a =>
-              let baseMust : Nat :=
-                if (g.hasAttacksIfAble a || !(g.effectiveGoadersOf a).isEmpty ||
-                    !(g.mustAttackOtherThanExclusionsOf a).isEmpty) &&
-                    g.hasCostFreeLegalAttackTarget a && !g.everyAttackCosts a then 1
-                else 0
-              let satPlayerReqs : Nat :=
-                match a.status.attackingTarget with
-                | some (.player q) => ((g.requiredAttackPlayers a).filter (·.contains q)).size
-                | _ => 0
-              baseMust + satPlayerReqs
-            | none => 0) 0
-      let declaredSoloMeetsMax : Bool :=
-        ids.size == 1 && (ids[0]?.bind g.findObject?).any fun a =>
-          g.hasCanOnlyAttackAlone a && declaredReqs ≥ max bestSolo bestNonSolo && declaredReqs > 0
-      (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)
+    computeSoloVsGroupCombat g p ids
   if ids.size == 1 then
     if let some a := ids[0]?.bind g.findObject? then
       if g.hasCanOnlyAttackAlone a then
