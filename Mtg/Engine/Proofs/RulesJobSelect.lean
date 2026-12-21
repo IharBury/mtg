@@ -1755,7 +1755,8 @@ theorem createToken_jobSelect_replacement_pause (g : Game) (p : PlayerId)
         (.createToken p jobSelectHeroPrinted false false none true #[] true cause 1 none none false) := by
   unfold createToken
   have hproh : g.tokenProhibited p jobSelectHeroPrinted = false := by
-    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, jobSelectHeroPrinted]
   simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
@@ -1781,7 +1782,8 @@ theorem createToken_jobSelect_replacement_applied (g : Game) (p : PlayerId)
         (recordRecent := true) (cause := cause) := by
   unfold createToken
   have hproh : g.tokenProhibited p jobSelectHeroPrinted = false := by
-    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, jobSelectHeroPrinted]
   simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]

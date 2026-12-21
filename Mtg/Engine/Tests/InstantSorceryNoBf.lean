@@ -356,7 +356,9 @@ private def countCreatedEvents (g : Game) : Nat :=
 #guard
   -- CR 304.4 / 307.4 / 712.11–12: MDFC (*Sink into Stupor // Soporific Springs*) and TDFC
   -- (*Esper Origins // Summon: Esper Maduin* and Creature // Instant TDFC).
-  -- (a) MDFC put front-face-up stays in graveyard; playing its Land back face enters normally.
+  -- (a) MDFC put front-face-up stays in graveyard; playing its Land back face enters normally;
+  --     an active `.entersBackFaceUp none` replacement CANNOT flip an MDFC onto the battlefield,
+  --     while normal `playBackFaceLand` still works and TDFC *Esper Origins* DOES flip.
   let (gM0, mGy) := isMain.allocObject sinkIntoStupor ⟨0⟩ (.graveyard ⟨0⟩) none
   let (gM1, _) := gM0.putOntoBattlefield mGy.id ⟨0⟩
   let mdfcStayOk := (gM1.findObject? mGy.id).any (·.zone == .graveyard ⟨0⟩)
@@ -364,6 +366,25 @@ private def countCreatedEvents (g : Game) : Nat :=
   let mHand := handCardNamed gM2 ⟨0⟩ "Sink into Stupor"
   let gM3 := Idle.settle (mustApply gM2 ⟨0⟩ (.playBackFaceLand mHand.id)) 40
   let mdfcLandOk := onBattlefield gM3 "Soporific Springs"
+  let backFaceRepSpec : ReplacementSpec := {
+    id := { kind := .entersBackFaceUp }
+    affectedPlayer := ⟨0⟩
+    kind := .entersBackFaceUp none
+  }
+  let gMRep0 := gM0.createEffect (.replacement backFaceRepSpec .indefinite)
+  let (gMRep1, _) := gMRep0.putOntoBattlefield mGy.id ⟨0⟩
+  let gMRepHand0 := gM2.createEffect (.replacement backFaceRepSpec .indefinite)
+  let mRepHand := handCardNamed gMRepHand0 ⟨0⟩ "Sink into Stupor"
+  let gMRepHand1 := Idle.settle (mustApply gMRepHand0 ⟨0⟩ (.playBackFaceLand mRepHand.id)) 40
+  let (gERep0, eRepGy) := (isMain.createEffect (.replacement backFaceRepSpec .indefinite)).allocObject
+    esperOrigins ⟨0⟩ (.graveyard ⟨0⟩) none
+  let (gERep1, eRepNew) := gERep0.putOntoBattlefield eRepGy.id ⟨0⟩
+  let mdfcEtbRepBlockedOk :=
+    (gMRep1.findObject? mGy.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gMRep1 "Sink into Stupor" &&
+    !onBattlefield gMRep1 "Soporific Springs" &&
+    onBattlefield gMRepHand1 "Soporific Springs" &&
+    (gERep1.findObject? eRepNew).any (fun o => o.isOnBattlefield && o.printed.name == "Summon: Esper Maduin")
   -- (b) TDFC Sorcery // Creature (*Esper Origins*): front-face-up stays in graveyard,
   --     transformed enters as *Summon: Esper Maduin*.
   let (gE0, eGy) := isMain.allocObject esperOrigins ⟨0⟩ (.graveyard ⟨0⟩) none
@@ -384,7 +405,7 @@ private def countCreatedEvents (g : Game) : Nat :=
     (gDBackEx.findObject? dEx.id).any (·.zone == .exile) &&
     (gDSt1.findObject? dGyId).any (·.zone == .graveyard ⟨0⟩) &&
     !gDSt1.battlefield.any (fun o => o.printed.name == "Shifting Bear" || o.printed.name == "Back Bolt")
-  mdfcStayOk && mdfcLandOk && esperOk && dfcOk
+  mdfcStayOk && mdfcLandOk && mdfcEtbRepBlockedOk && esperOk && dfcOk
 
 /-! ### 3. Face-Down Entry, Blink Return (Ruling 9033), Turning Face Up, & Copy Tokens -/
 
@@ -470,7 +491,13 @@ private def countCreatedEvents (g : Game) : Nat :=
   -- (b) Direct `createOneToken` and `createToken` (even with Chatterfang on the battlefield!)
   --     create ZERO instant/sorcery tokens AND ZERO bonus Squirrel tokens — including for DFC
   --     tokens whose front face is an instant or sorcery (Esper Origins TDFC without an
-  --     `.entersBackFaceUp` replacement, and Sink into Stupor MDFC).
+  --     `.entersBackFaceUp` replacement, and Sink into Stupor MDFC) AND reverse-face
+  --     Creature // Instant tokens with an unconditional `.entersBackFaceUp .self` replacement!
+  let creatureInstantEntersBackToken : CardDef := {
+    testCreatureInstantDfc with
+    name := "Flipping Bear"
+    staticAbilities := #[StaticAbility.entersBackFaceUp]
+  }
   let gChat := addPermanent isMain chatterfangSquirrelGeneral ⟨0⟩ ⟨0⟩
   let createdBefore := countCreatedEvents gChat
   let bfBefore := gChat.battlefield.size
@@ -479,11 +506,20 @@ private def countCreatedEvents (g : Game) : Nat :=
   let (gChat3, tok3) := gChat2.createToken ⟨0⟩ testSplitInstantSorcery (count := 1) (applyFoodBonus := true)
   let (gChat4, tok4) := gChat3.createToken ⟨0⟩ esperOrigins (count := 1) (applyFoodBonus := true)
   let (gChat5, tok5) := gChat4.createToken ⟨0⟩ sinkIntoStupor (count := 1) (applyFoodBonus := true)
+  let (gChat6, tok6) := gChat5.createToken ⟨0⟩ creatureInstantEntersBackToken (count := 1) (applyFoodBonus := true)
+  -- Positive control: Creature // Instant token WITHOUT `.entersBackFaceUp` creates both token + Squirrel.
+  let (gChatPos, _) := gChat.createToken ⟨0⟩ testCreatureInstantDfc (count := 1) (applyFoodBonus := true)
   let directTokensOk :=
     tok1.id == noSourceSentinelId && tok2.id == noSourceSentinelId &&
-    tok3.id == noSourceSentinelId && tok4.id == noSourceSentinelId && tok5.id == noSourceSentinelId &&
-    gChat5.battlefield.size == bfBefore &&
-    countCreatedEvents gChat5 == createdBefore
+    tok3.id == noSourceSentinelId && tok4.id == noSourceSentinelId &&
+    tok5.id == noSourceSentinelId && tok6.id == noSourceSentinelId &&
+    gChat6.battlefield.size == bfBefore &&
+    countCreatedEvents gChat6 == createdBefore &&
+    !onBattlefield gChat6 "Squirrel" &&
+    !onBattlefield gChat6 "Flipping Bear" &&
+    !onBattlefield gChat6 "Back Bolt" &&
+    onBattlefield gChatPos "Shifting Bear" &&
+    onBattlefield gChatPos "Squirrel"
   -- (c) CR 111.5 token replacement effects (`.extraTokenWith`, `.replaceTokens`,
   --     `.replaceTokensWithSet`) whose replacement token is an instant/sorcery (custom or
   --     `.copyOf` an instant) create ZERO prohibited tokens and NEVER substitute a Treasure,
@@ -874,5 +910,218 @@ private def countCreatedEvents (g : Game) : Nat :=
     enterAttackingOk && enterAttackingMdfcOk && flickerAttackBlockedOk &&
     manifestAttackOk && cloakAttackOk && transformBlockedOk &&
     revealSplitOk && replayOk
+
+/-! ### 6. Copy-Replacement Deferral, `enterTransformed` Attack Routing, & Orientation-First `mayEnterFaceDown` -/
+
+private def oppWalkerDef : CardDef :=
+  { name := "Opp Walker", types := #[.planeswalker], loyalty := some 3 }
+
+private def addOppWalker (g : Game) : Game :=
+  insertObject g oppWalkerDef ⟨1⟩ .battlefield (some ⟨1⟩) { counters := #[(.loyalty, 3)] }
+
+#guard
+  -- CR 616.1c: Pending wildcard `.entersAsCopy none grizzlyBears` defers instant/sorcery
+  -- pre-blocking in both `attacking` (2 legal defenders) and `enterAsEnchant?` (2 Forests).
+  let bearCopySpec : ReplacementSpec := {
+    id := { kind := .entersAsCopy }
+    affectedPlayer := ⟨0⟩
+    kind := .entersAsCopy none grizzlyBears
+  }
+  let reanimateAttacking : CardDef := {
+    name := "Reanimate Attacking Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .moveZone (.target 0) (.battlefield .controller) .put { tapped := true, attacking := true }
+      }
+    }
+  }
+  let gCopyAtk0 := (skipTo isMain .declareAttackers 40).createEffect (.replacement bearCopySpec .indefinite)
+  let gCopyAtk0 := addOppWalker (withRedMana (addToHand gCopyAtk0 reanimateAttacking ⟨0⟩) ⟨0⟩ 2)
+  let oppPwCopy := namedPermanent gCopyAtk0 "Opp Walker"
+  let (gCopyAtk0, gyBoltCopy) := gCopyAtk0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let copyAtkCard := handCardNamed gCopyAtk0 ⟨0⟩ "Reanimate Attacking Test"
+  let gCopyAtk1 := passBoth (mustApply (proposeTargeted gCopyAtk0 ⟨0⟩ copyAtkCard.id (.card gyBoltCopy.id)) ⟨0⟩ .pay)
+  let copyAtkPromptOpened :=
+    match gCopyAtk1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseEnteringAttackTarget ..) => true
+    | _ => false
+  let gCopyAtk2 := mustApply gCopyAtk1 ⟨0⟩ (.chooseMode 1)
+  let copyAttackOk :=
+    (gCopyAtk0.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
+    copyAtkPromptOpened &&
+    gCopyAtk2.stack.isEmpty &&
+    gCopyAtk2.pending == .none &&
+    gCopyAtk2.battlefield.any (fun o =>
+      o.printed.name == "Grizzly Bears" && o.status.tapped &&
+        o.status.attackingTarget == some (.planeswalker oppPwCopy.id))
+  let forestSlot : TargetSlot := {
+    domain := .object .battlefield (.all #[.hasSubtype (.literal .forest), .controlledBy .you])
+    count := .exact 1
+  }
+  let reanimateAsEnchant : CardDef := {
+    name := "Reanimate Enchant Test"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .bind ⟨0⟩
+          (.moveZone (.target 0) (.battlefield .controller) .put { enterAsEnchant? := some forestSlot })
+          (.ifCond (.stepSucceeded ⟨0⟩) (.player (.drawCards .you (.const 1))) .noop)
+      }
+    }
+  }
+  let gCopyEnch0 := (addPermanent (addPermanent (withRedMana (addToHand isMain reanimateAsEnchant ⟨0⟩) ⟨0⟩ 2)
+    forest ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩).createEffect (.replacement bearCopySpec .indefinite)
+  let firstForest := namedPermanent gCopyEnch0 "Forest"
+  let (gCopyEnch0, gyBoltCopyEnch) := gCopyEnch0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let copyEnchCard := handCardNamed gCopyEnch0 ⟨0⟩ "Reanimate Enchant Test"
+  let gCopyEnch1 := passBoth (mustApply (proposeTargeted gCopyEnch0 ⟨0⟩ copyEnchCard.id (.card gyBoltCopyEnch.id)) ⟨0⟩ .pay)
+  let copyEnchPromptOpened :=
+    match gCopyEnch1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects ..) => true
+    | _ => false
+  let gCopyEnch2 := Idle.settle (mustApply gCopyEnch1 ⟨0⟩ (.choosePermanents #[firstForest.id])) 40
+  let copyEnchantOk :=
+    copyEnchPromptOpened &&
+    gCopyEnch2.stack.isEmpty &&
+    gCopyEnch2.pending == .none &&
+    onBattlefield gCopyEnch2 "Grizzly Bears" &&
+    (gCopyEnch2.player ⟨0⟩).hand.size == 1
+  copyAttackOk && copyEnchantOk
+
+#guard
+  -- `enterTransformed` carried through `EnteringAttackItem.card` in `finishExileImmediateReturn`
+  -- with 2 legal defenders: Creature // Instant stays in exile without prompting, while
+  -- *Esper Origins* opens the defender choice and enters transformed as *Summon: Esper Maduin*
+  -- tapped and attacking the chosen planeswalker.
+  let flkCtx : InterpCtx := { controller := ⟨0⟩, sourceId := none }
+  let flkTrMods : MoveMods := { tapped := true, attacking := true, enterTransformed := true }
+  let (gFlkTrCi0, flkCiObj) := (skipTo isMain .declareAttackers 40).allocObject testCreatureInstantDfc ⟨0⟩ .battlefield (some ⟨0⟩)
+  let gFlkTrCi0 := addOppWalker gFlkTrCi0
+  let (gFlkTrCi1, exCiId) := gFlkTrCi0.move flkCiObj.id .exile none
+  let gFlkTrCi2 := Game.finishExileImmediateReturn gFlkTrCi1 flkCtx ⟨0⟩ flkCiObj.id true flkTrMods false (.oneShotEffect none none (some ⟨0⟩))
+  let flickerTrCiOk :=
+    (gFlkTrCi1.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
+    gFlkTrCi2.pending == .none &&
+    (gFlkTrCi2.findObject? exCiId).any (·.zone == .exile) &&
+    !onBattlefield gFlkTrCi2 "Shifting Bear" &&
+    !onBattlefield gFlkTrCi2 "Back Bolt"
+  let (gFlkTrEsp0, flkEspLib) := (skipTo isMain .declareAttackers 40).allocObject esperOrigins ⟨0⟩ (.library ⟨0⟩) none
+  let (gFlkTrEsp0, fdEspId) := gFlkTrEsp0.putOntoBattlefield flkEspLib.id ⟨0⟩ (enterMods := #[.manifest])
+  let gFlkTrEsp0 := addOppWalker gFlkTrEsp0
+  let oppPwFlkEsp := namedPermanent gFlkTrEsp0 "Opp Walker"
+  let (gFlkTrEsp1, _) := gFlkTrEsp0.move fdEspId .exile none
+  let gFlkTrEsp2 := Game.finishExileImmediateReturn gFlkTrEsp1 flkCtx ⟨0⟩ fdEspId true flkTrMods false (.oneShotEffect none none (some ⟨0⟩))
+  let flkTrEspPromptOpened :=
+    match gFlkTrEsp2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseEnteringAttackTarget ..) => true
+    | _ => false
+  let gFlkTrEsp3 := mustApply gFlkTrEsp2 ⟨0⟩ (.chooseMode 1)
+  let flickerTrEsperOk :=
+    (gFlkTrEsp1.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
+    flkTrEspPromptOpened &&
+    gFlkTrEsp3.pending == .none &&
+    gFlkTrEsp3.battlefield.any (fun o =>
+      o.printed.name == "Summon: Esper Maduin" && o.status.transformed && o.status.tapped &&
+        o.status.attackingTarget == some (.planeswalker oppPwFlkEsp.id))
+  flickerTrCiOk && flickerTrEsperOk
+
+#guard
+  -- `enterTransformed` carried through `EnteringAttackItem.card` in `moveOneObject` with 2 legal
+  -- defenders: Creature // Instant stays in graveyard without prompting, while *Esper Origins*
+  -- opens the defender choice and enters transformed as *Summon: Esper Maduin* attacking Opp Walker.
+  let reanimateTransformedAttacking : CardDef := {
+    name := "Reanimate Transformed Attacking"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .moveZone (.target 0) (.battlefield .controller) .put
+          { tapped := true, attacking := true, enterTransformed := true }
+      }
+    }
+  }
+  let gMvTrCi0 := skipTo isMain .declareAttackers 40
+  let gMvTrCi0 := addOppWalker (withRedMana (addToHand gMvTrCi0 reanimateTransformedAttacking ⟨0⟩) ⟨0⟩ 2)
+  let (gMvTrCi0, gyCiTr) := gMvTrCi0.allocObject testCreatureInstantDfc ⟨0⟩ (.graveyard ⟨0⟩) none
+  let mvTrCiCard := handCardNamed gMvTrCi0 ⟨0⟩ "Reanimate Transformed Attacking"
+  let gMvTrCi1 := Idle.settle (mustApply (proposeTargeted gMvTrCi0 ⟨0⟩ mvTrCiCard.id (.card gyCiTr.id)) ⟨0⟩ .pay) 40
+  let moveTrCiOk :=
+    (gMvTrCi0.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
+    gMvTrCi1.stack.isEmpty &&
+    gMvTrCi1.pending == .none &&
+    (gMvTrCi1.findObject? gyCiTr.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !onBattlefield gMvTrCi1 "Shifting Bear" &&
+    !onBattlefield gMvTrCi1 "Back Bolt"
+  let gMvTrEsp0 := skipTo isMain .declareAttackers 40
+  let gMvTrEsp0 := addOppWalker (withRedMana (addToHand gMvTrEsp0 reanimateTransformedAttacking ⟨0⟩) ⟨0⟩ 2)
+  let oppPwMvEsp := namedPermanent gMvTrEsp0 "Opp Walker"
+  let (gMvTrEsp0, gyEspTr) := gMvTrEsp0.allocObject esperOrigins ⟨0⟩ (.graveyard ⟨0⟩) none
+  let mvTrEspCard := handCardNamed gMvTrEsp0 ⟨0⟩ "Reanimate Transformed Attacking"
+  let gMvTrEsp1 := passBoth (mustApply (proposeTargeted gMvTrEsp0 ⟨0⟩ mvTrEspCard.id (.card gyEspTr.id)) ⟨0⟩ .pay)
+  let mvTrEspPromptOpened :=
+    match gMvTrEsp1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseEnteringAttackTarget ..) => true
+    | _ => false
+  let gMvTrEsp2 := mustApply gMvTrEsp1 ⟨0⟩ (.chooseMode 1)
+  let moveTrEsperOk :=
+    (gMvTrEsp0.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
+    mvTrEspPromptOpened &&
+    gMvTrEsp2.pending == .none &&
+    gMvTrEsp2.battlefield.any (fun o =>
+      o.printed.name == "Summon: Esper Maduin" && o.status.transformed && o.status.tapped &&
+        o.status.attackingTarget == some (.planeswalker oppPwMvEsp.id))
+  moveTrCiOk && moveTrEsperOk
+
+#guard
+  -- `mayEnterFaceDown` + `attacking` with 2 legal defenders resolves face-down orientation
+  -- (`chooseBool`) BEFORE selecting a defender: accepting opens `chooseEnteringAttackTarget`
+  -- and enters face down attacking Opp Walker; declining skips defender choice and stays in graveyard.
+  let reanimateMayFdAttacking : CardDef := {
+    name := "Reanimate May Face Down Attacking"
+    manaCost := ManaCost.ofGeneric 1
+    types := #[.instant]
+    spellAbility := some {
+      effect := {
+        targets := { slots := #[{ domain := .object { zones := #[.graveyard], owner := .any } .anyObject, count := .exact 1 }] }
+        body := .moveZone (.target 0) (.battlefield .controller) .put
+          { tapped := true, attacking := true, mayEnterFaceDown := true }
+      }
+    }
+  }
+  let gMayFd0 := skipTo isMain .declareAttackers 40
+  let gMayFd0 := addOppWalker (withRedMana (addToHand gMayFd0 reanimateMayFdAttacking ⟨0⟩) ⟨0⟩ 2)
+  let oppPwMayFd := namedPermanent gMayFd0 "Opp Walker"
+  let (gMayFd0, gyBoltMayFd) := gMayFd0.allocObject lightningBolt ⟨0⟩ (.graveyard ⟨0⟩) none
+  let mayFdCard := handCardNamed gMayFd0 ⟨0⟩ "Reanimate May Face Down Attacking"
+  let gMayFd1 := passBoth (mustApply (proposeTargeted gMayFd0 ⟨0⟩ mayFdCard.id (.card gyBoltMayFd.id)) ⟨0⟩ .pay)
+  let mayFdBoolPromptFirst :=
+    match gMayFd1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseBool ..) => true
+    | _ => false
+  let gMayFdAccept1 := mustApply gMayFd1 ⟨0⟩ .accept
+  let mayFdAcceptAtkPrompt :=
+    match gMayFdAccept1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseEnteringAttackTarget ..) => true
+    | _ => false
+  let gMayFdAccept2 := mustApply gMayFdAccept1 ⟨0⟩ (.chooseMode 1)
+  let gMayFdDecline := mustApply gMayFd1 ⟨0⟩ .decline
+  (gMayFd0.legalEnteringAttackTargets ⟨0⟩).size == 2 &&
+    mayFdBoolPromptFirst &&
+    mayFdAcceptAtkPrompt &&
+    gMayFdAccept2.stack.isEmpty &&
+    gMayFdAccept2.pending == .none &&
+    gMayFdAccept2.battlefield.any (fun o =>
+      o.status.faceDown && o.status.tapped &&
+        o.status.attackingTarget == some (.planeswalker oppPwMayFd.id)) &&
+    gMayFdDecline.stack.isEmpty &&
+    gMayFdDecline.pending == .none &&
+    (gMayFdDecline.findObject? gyBoltMayFd.id).any (·.zone == .graveyard ⟨0⟩) &&
+    !gMayFdDecline.battlefield.any (fun o => o.status.faceDown || o.printed.name == "Lightning Bolt")
 
 end Mtg.Engine.Tests.InstantSorceryNoBf

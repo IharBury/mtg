@@ -528,12 +528,13 @@ def commitEnteringAttackItems (g : Game)
               let (item, atkTgt) := chosen[i]'h.upper
               match item with
               | .token .. => pure ()
-              | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ =>
+              | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ nightBack =>
                 if let some o := g.findObject? cardId then
                   let (g', _) := g.putOntoBattlefield o.id enteringController (tapped := tapped)
                     (attacking := atkTgt.isSome) (attackingTarget := atkTgt)
                     (returnedAsArtifact := returnedAsArtifact)
                     (extraEntersWith := extraEntersWith)
+                    (nightBack := nightBack)
                     (enterMods := mods.toArray)
                     (preBattlefield := some preBf)
                     (cause := cause)

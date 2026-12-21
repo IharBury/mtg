@@ -29,59 +29,102 @@ def etbBlockedAsInstantOrSorcery (cur : GameObject)
     !(specs.any (fun s => !curApplied.contains s.id &&
       (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp)))
 
-/-- True when `printed` is a transforming double-faced card with a non-instant/sorcery
-back face and an applicable CR 616.1d `.entersBackFaceUp` replacement exists in `g`
-for an object entering under `controller` (optionally with existing `id?`). Modal
-double-faced cards (CR 712.14a), single-faced cards, and DFCs whose back face is also
-an instant or sorcery always return `false`. -/
-def hasEnteringBackFaceUpReplacement (g : Game) (printed : CardDef) (controller : PlayerId)
-    (id? : Option ObjectId := none) : Bool :=
-  if printed.isModalDfc then false
+/-- True when card face `c` is a nonmodal (transforming) double-faced card eligible to enter
+back-face-up via CR 616.1d `.entersBackFaceUp` replacement effects (self, daybound/night,
+battlefield static replacements, or active continuous effects). Modal double-faced cards and
+single-faced cards cannot be flipped onto the battlefield by `.entersBackFaceUp` replacements;
+their back face only enters when explicitly played or cast as that face (`forceBackFace := true`). -/
+def canEnterTransformedFace (c : CardDef) : Bool :=
+  !c.isModalDfc && c.otherFace.isSome
+
+/-- When `printed` is an eligible nonmodal double-faced card (`canEnterTransformedFace printed`)
+and an applicable CR 616.1d `.entersBackFaceUp` replacement exists in `g` for an object entering
+under `controller` (optionally with existing `id?`), returns `some back` (the back face that
+will be exposed on entry). Returns `none` when no flip occurs (single-faced card, modal DFC, or
+no applicable `.entersBackFaceUp` replacement), cleanly distinguishing "no flip" (`none`) from
+"flips to an instant or sorcery back face" (`some back` with `cardFaceIsInstantOrSorcery back`). -/
+def enteringBackFaceUpTarget? (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : Option CardDef :=
+  if !canEnterTransformedFace printed then none
   else
     match printed.otherFace with
-    | none => false
+    | none => none
     | some back =>
-      if cardFaceIsInstantOrSorcery back then false
-      else
-        let probeId : ObjectId := id?.getD ⟨g.nextObjectId⟩
-        let probe : GameObject := {
-          id := probeId
-          printed := printed
-          owner := controller
-          controller := some controller
-          defaultController := some controller
-          zone := .battlefield
-        }
-        let board := g.putObject probe
-        let selfRep :=
-          printed.staticAbilities.any fun
-            | .replacement cond? spec =>
-              cond?.all (fun c => board.evalStaticCondFull probe controller c (fun _ => true)) &&
-                spec.flatten.any fun | .entersBackFaceUp .self => true | _ => false
-            | _ => false
-        let dayboundNight := printed.daybound && g.isNight
-        let bfRep :=
-          g.battlefield.any fun src =>
-            src.id != probeId &&
-              let srcCtrl := (board.controllerOf src).getD src.owner
-              (board.staticAbilities src).any fun
-                | .replacement cond? spec =>
-                  cond?.all (fun c => board.evalStaticCondFull src srcCtrl c (fun _ => true)) &&
-                    spec.flatten.any fun
-                      | .entersBackFaceUp (.matching sc) =>
-                        board.matchesStaticScopeFull src srcCtrl probe sc
-                      | _ => false
-                | _ => false
-        let effRep :=
-          g.activeEffects.any fun (_, eff) =>
-            match eff with
-            | .replacement spec d =>
-              g.durationActive d &&
-                match spec.kind with
-                | .entersBackFaceUp tid => tid.isNone || (id?.isSome && tid == id?)
-                | _ => false
-            | _ => false
-        selfRep || dayboundNight || bfRep || effRep
+      let probeId : ObjectId := id?.getD ⟨g.nextObjectId⟩
+      let probe : GameObject := {
+        id := probeId
+        printed := printed
+        owner := controller
+        controller := some controller
+        defaultController := some controller
+        zone := .battlefield
+      }
+      let board := g.putObject probe
+      let selfRep :=
+        printed.staticAbilities.any fun
+          | .replacement cond? spec =>
+            cond?.all (fun c => board.evalStaticCondFull probe controller c (fun _ => true)) &&
+              spec.flatten.any fun | .entersBackFaceUp .self => true | _ => false
+          | _ => false
+      let dayboundNight := printed.daybound && g.isNight
+      let bfRep :=
+        g.battlefield.any fun src =>
+          src.id != probeId &&
+            let srcCtrl := (board.controllerOf src).getD src.owner
+            (board.staticAbilities src).any fun
+              | .replacement cond? spec =>
+                cond?.all (fun c => board.evalStaticCondFull src srcCtrl c (fun _ => true)) &&
+                  spec.flatten.any fun
+                    | .entersBackFaceUp (.matching sc) =>
+                      board.matchesStaticScopeFull src srcCtrl probe sc
+                    | _ => false
+              | _ => false
+      let effRep :=
+        g.activeEffects.any fun (_, eff) =>
+          match eff with
+          | .replacement spec d =>
+            g.durationActive d &&
+              match spec.kind with
+              | .entersBackFaceUp tid => tid.isNone || (id?.isSome && tid == id?)
+              | _ => false
+          | _ => false
+      if selfRep || dayboundNight || bfRep || effRep then some back else none
+
+/-- The card face that will be exposed when an object printed as `printed` enters the battlefield
+under `controller` (optionally with existing `id?`) after any applicable CR 616.1d
+`.entersBackFaceUp` replacement: `back` when `enteringBackFaceUpTarget?` returns `some back`,
+otherwise `printed`. -/
+def effectiveEnteringFace (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : CardDef :=
+  (g.enteringBackFaceUpTarget? printed controller id?).getD printed
+
+/-- True when a CR 616.1c copy replacement effect in `g` could change the entering face of an
+object with `printed` under `controller` (optionally with existing `id?`) to a non-instant/non-sorcery
+face before CR 304.4 / 307.4 rejection runs: either a self `.asEntersMayCopy` /
+`.asEntersExileTwoCopyAndCounters` ability on `printed`, or an active `.entersAsCopy` continuous
+effect matching `id?` (or wildcard `none`) whose effective entering face is not an instant or
+sorcery. -/
+def hasEnteringCopyReplacement (g : Game) (printed : CardDef) (controller : PlayerId)
+    (id? : Option ObjectId := none) : Bool :=
+  let selfCopy :=
+    printed.staticAbilities.any fun
+      | .replacement _ spec =>
+        spec.flatten.any fun
+          | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. => true
+          | _ => false
+      | _ => false
+  let effCopy :=
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .replacement spec d =>
+        g.durationActive d &&
+          match spec.kind with
+          | .entersAsCopy tid template =>
+            !cardFaceIsInstantOrSorcery (g.effectiveEnteringFace template controller id?) &&
+              (tid.isNone || (id?.isSome && tid == id?))
+          | _ => false
+      | _ => false
+  selfCopy || effCopy
 
 /-- Result of applying CR 616.1a–g enters-the-battlefield replacement effects
 to a permanent or token about to enter the battlefield. -/
@@ -1121,7 +1164,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             kind := .entersWithCountersSelf cur.id k cnt
           }
       | .entersBackFaceUp .self =>
-        if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome then
+        if !cur.status.transformed && canEnterTransformedFace (board.unmaskedCopiableValues curBf) then
           specs := specs.push {
             id := { kind := .entersBackFaceUp, object := some cur.id }
             source := some cur.id
@@ -1405,8 +1448,10 @@ selection (CR 303.4f–g). -/
     EtbLoopState × Array ReplacementSpec := Id.run do
   let mut specs := specs
   -- 616.1d: intrinsic daybound / back-face-up replacement (CR 702.145b / 712.11)
-  if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
-      (forceBackFace || (!leavingPlay && retains && bc.daybound && board.isNight)) then
+  let unmaskedBack := board.unmaskedCopiableValues curBf
+  if !cur.status.transformed &&
+      ((forceBackFace && unmaskedBack.otherFace.isSome) ||
+        (!leavingPlay && retains && bc.daybound && board.isNight && canEnterTransformedFace unmaskedBack)) then
     specs := specs.push {
       id := { kind := .entersBackFaceUp, object := some cur.id }
       source := some cur.id
@@ -1462,7 +1507,7 @@ selection (CR 303.4f–g). -/
                       kind := .entersUntapped (some cur.id)
                     }
                 | .entersBackFaceUp (.matching sc) =>
-                  if !cur.status.transformed && (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+                  if !cur.status.transformed && canEnterTransformedFace (board.unmaskedCopiableValues curBf) &&
                       board.matchesStaticScopeFull src srcCtrl curBf sc then
                     specs := specs.push {
                       id := { kind := .entersBackFaceUp, object := some cur.id, grantor := some src.id }
@@ -1536,7 +1581,7 @@ selection (CR 303.4f–g). -/
             specs := specs.push { spec with affectedPlayer := ctrl }
         | .entersBackFaceUp tid =>
           if !cur.status.faceDown && !cur.status.transformed &&
-              (board.unmaskedCopiableValues curBf).otherFace.isSome &&
+              canEnterTransformedFace (board.unmaskedCopiableValues curBf) &&
               (tid.isNone || tid == some cur.id || (originStackId?.isSome && tid == originStackId?)) then
             specs := specs.push { spec with affectedPlayer := ctrl }
         | _ => pure ()
@@ -1714,17 +1759,20 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   { cur with printed := newPrinted, status := st' }
 
 @[noinline] private def applyEtbEntersBackFaceUp (st : EtbLoopState)
-    (board : Game) (curBf : GameObject) : EtbLoopState :=
+    (board : Game) (curBf : GameObject) (forceBackFace : Bool := false) : EtbLoopState :=
   let cur := st.cur
   if cur.status.transformed then st
   else
-    match (board.unmaskedCopiableValues curBf).otherFace with
-    | some back => { st with cur := flipCandidateToBackFace cur back }
-    | none => st
+    let unmasked := board.unmaskedCopiableValues curBf
+    if forceBackFace || canEnterTransformedFace unmasked then
+      match unmasked.otherFace with
+      | some back => { st with cur := flipCandidateToBackFace cur back }
+      | none => st
+    else st
 
 @[noinline] private def applyEtbCandidateCopyAndFace (g : Game) (st : EtbLoopState)
     (spec : ReplacementSpec) (board : Game) (curBf : GameObject)
-    (flatSelfReps : Array StaticReplacementSpec) :
+    (flatSelfReps : Array StaticReplacementSpec) (forceBackFace : Bool := false) :
     EtbLoopState × Array ReplacementId × Bool :=
   let cur := st.cur
   match spec.kind with
@@ -1742,7 +1790,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
         exileCardsOnEnter := st1.exileCardsOnEnter ++ #[(copyId, false), (powerId, false)] }
     (st2, #[], false)
   | .entersBackFaceUp _ =>
-    (applyEtbEntersBackFaceUp st board curBf, #[], false)
+    (applyEtbEntersBackFaceUp st board curBf forceBackFace, #[], false)
   | .asEntersAttachAura _ hid =>
     if (g.findObject? hid).any (·.isOnBattlefield) then
       ({ st with cur := { cur with attachedTo := some hid } }, #[], false)
@@ -1871,7 +1919,8 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
 @[noinline] def applyEtbCandidate (g : Game) (st : EtbLoopState)
     (chosen : ReplacementCandidate) (spec : ReplacementSpec) (board : Game)
-    (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec) :
+    (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec)
+    (forceBackFace : Bool := false) :
     EtbLoopState × Array ReplacementId × Bool :=
   let ctrl := st.cur.controller.getD st.cur.owner
   let nextCause :=
@@ -1887,7 +1936,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
   | .mimeoplasmExileCopy .. | .entersBackFaceUp .. | .asEntersAttachAura .. =>
-    applyEtbCandidateCopyAndFace g st spec board curBf flatSelfReps
+    applyEtbCandidateCopyAndFace g st spec board curBf flatSelfReps forceBackFace
   | .declineEntersAsCopy _ => (st, #[], false)
   | _ =>
     applyEtbCandidateTapAndCounters st spec board
@@ -1974,7 +2023,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
         (st', specs.map (fun s =>
           ((ReplacementOrPrevention.replacement s).toCandidate, (s, board, curBf, flatSelfReps)))))
       (applyChosen := fun st chosen (spec, board, curBf, flatSelfReps) =>
-        applyEtbCandidate g st chosen spec board curBf flatSelfReps)
+        applyEtbCandidate g st chosen spec board curBf flatSelfReps forceBackFace)
   let cur := loop.state.cur
   let rawCounters := loop.state.rawCounters
   let rawWeaverBonus := loop.state.rawWeaverBonus

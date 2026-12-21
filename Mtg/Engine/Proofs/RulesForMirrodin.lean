@@ -1767,7 +1767,8 @@ theorem createToken_forMirrodin_replacement_pause (g : Game) (p : PlayerId)
         (.createToken p forMirrodinRebelPrinted false false none true #[] true cause 1 none none false) := by
   unfold createToken
   have hproh : g.tokenProhibited p forMirrodinRebelPrinted = false := by
-    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
   simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
@@ -1793,7 +1794,8 @@ theorem createToken_forMirrodin_replacement_applied (g : Game) (p : PlayerId)
         (recordRecent := true) (cause := cause) := by
   unfold createToken
   have hproh : g.tokenProhibited p forMirrodinRebelPrinted = false := by
-    simp [tokenProhibited, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
       CardDef.splitFaces, CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
   simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]

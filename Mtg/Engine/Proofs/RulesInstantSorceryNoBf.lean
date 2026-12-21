@@ -35,7 +35,7 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `cardFaceIsInstantOrSorcery_false_of_permanent_noSplit`,
      `cardFaceIsInstantOrSorcery_false_of_room`,
      `cardFaceIsInstantOrSorcery_false_of_nonSplit_subFaces`.
-3. **CR 304.4 / 307.4 / 400.4a / 616.1 — `etbBlockedAsInstantOrSorcery`, `hasEnteringBackFaceUpReplacement`, & `enteringMoveBlockedAsInstantOrSorcery`**:
+3. **CR 304.4 / 307.4 / 400.4a / 616.1 — `etbBlockedAsInstantOrSorcery`, `canEnterTransformedFace`, `enteringBackFaceUpTarget?`, `effectiveEnteringFace`, `hasEnteringCopyReplacement`, & `enteringMoveBlockedAsInstantOrSorcery`**:
    - `etbBlockedAsInstantOrSorcery_iff`,
      `etbBlockedAsInstantOrSorcery_false_of_faceDown`,
      `etbBlockedAsInstantOrSorcery_false_of_nonInstantSorcery`,
@@ -44,18 +44,28 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
      `etbBlockedAsInstantOrSorcery_false_of_pending_backFaceUp`,
      `etbBlockedAsInstantOrSorcery_false_of_pending_copy`,
      `etbBlockedAsInstantOrSorcery_false_of_pending_control`,
-     `hasEnteringBackFaceUpReplacement_false_of_modalDfc`,
-     `hasEnteringBackFaceUpReplacement_false_of_singleFaced`,
-     `hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back`,
+     `canEnterTransformedFace_iff`,
+     `canEnterTransformedFace_false_of_modalDfc`,
+     `canEnterTransformedFace_false_of_singleFaced`,
+     `enteringBackFaceUpTarget?_none_of_modalDfc`,
+     `enteringBackFaceUpTarget?_none_of_singleFaced`,
+     `enteringBackFaceUpTarget?_eq_some_imp_otherFace`,
+     `effectiveEnteringFace_of_none`,
+     `effectiveEnteringFace_of_some`,
+     `effectiveEnteringFace_of_modalDfc`,
+     `effectiveEnteringFace_of_singleFaced`,
+     `hasEnteringCopyReplacement_of_active_wildcard_copy`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_faceDown`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_manifest`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_cloak`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_faceDownForest`,
      `enteringMoveBlockedAsInstantOrSorcery_false_of_mayEnterFaceDown`,
+     `enteringMoveBlockedAsInstantOrSorcery_false_of_copyReplacement`,
      `enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_back`,
      `enteringMoveBlockedAsInstantOrSorcery_of_singleFaced_instantOrSorcery`,
-     `enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery`.
+     `enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery`,
+     `enteringMoveBlockedAsInstantOrSorcery_of_backFaceUp_instantOrSorcery`.
 4. **CR 304.4 / 307.4 / 400.4a / 712.11b / 608.2n — `instantOrSorceryStackGoesToGraveyard`**:
    - `instantOrSorceryStackGoesToGraveyard_iff`,
      `instantOrSorceryStackGoesToGraveyard_false_of_nonStack`,
@@ -72,9 +82,11 @@ Non-precompiled Tier-B kernel-checked theorem suite covering:
    - `predefinedTokenPrinted_not_instantOrSorcery`,
      `namedCardTokenPrinted_not_instantOrSorcery`,
      `tokenProhibited_iff`,
-     `tokenProhibited_false_of_nonInstantSorcery`,
+     `tokenProhibited_false_of_effective_nonInstantSorcery`,
+     `tokenProhibited_false_of_copyReplacement`,
      `tokenProhibited_of_singleFaced`,
      `tokenProhibited_of_modalDfc`,
+     `tokenProhibited_of_backFaceUp_instantOrSorcery`,
      `tokenProhibited_of_both_faces`,
      `tokenPrinted?_not_instantOrSorcery`,
      `finalizeCopyTokenPrinted_none_of_source`,
@@ -427,27 +439,96 @@ theorem etbBlockedAsInstantOrSorcery_false_of_pending_control (cur : GameObject)
     · rw [hnotApp] at happ; cases happ
     · rw [htier] at hle; exact absurd hle (by decide)
 
-/-- CR 712.14a: A modal double-faced card can never enter transformed via `.entersBackFaceUp`. -/
-theorem hasEnteringBackFaceUpReplacement_false_of_modalDfc (g : Game) (printed : CardDef)
+/-- Shared eligibility predicate for CR 616.1d `.entersBackFaceUp` replacements: only
+nonmodal double-faced cards (`isModalDfc = false` and `otherFace.isSome = true`) can be
+flipped onto the battlefield by `.entersBackFaceUp` replacement effects. -/
+theorem canEnterTransformedFace_iff (c : CardDef) :
+    canEnterTransformedFace c = true ↔ c.isModalDfc = false ∧ c.otherFace.isSome = true := by
+  unfold canEnterTransformedFace
+  simp only [Bool.and_eq_true, Bool.not_eq_true']
+
+/-- Modal double-faced cards are never eligible for `.entersBackFaceUp` replacement flips. -/
+theorem canEnterTransformedFace_false_of_modalDfc (c : CardDef) (hmdfc : c.isModalDfc = true) :
+    canEnterTransformedFace c = false := by
+  simp [canEnterTransformedFace, hmdfc]
+
+/-- Single-faced cards (`otherFace = none`) are never eligible for `.entersBackFaceUp` flips. -/
+theorem canEnterTransformedFace_false_of_singleFaced (c : CardDef) (hsingle : c.otherFace = none) :
+    canEnterTransformedFace c = false := by
+  simp [canEnterTransformedFace, hsingle]
+
+/-- Modal double-faced cards can never flip via `.entersBackFaceUp` (`enteringBackFaceUpTarget? = none`). -/
+theorem enteringBackFaceUpTarget?_none_of_modalDfc (g : Game) (printed : CardDef)
     (ctrl : PlayerId) (id? : Option ObjectId) (hmdfc : printed.isModalDfc = true) :
-    g.hasEnteringBackFaceUpReplacement printed ctrl id? = false := by
-  simp [hasEnteringBackFaceUpReplacement, hmdfc]
+    g.enteringBackFaceUpTarget? printed ctrl id? = none := by
+  simp [enteringBackFaceUpTarget?, canEnterTransformedFace, hmdfc]
 
-/-- CR 712.11a: A single-faced card (`otherFace = none`) has no `.entersBackFaceUp` replacement. -/
-theorem hasEnteringBackFaceUpReplacement_false_of_singleFaced (g : Game) (printed : CardDef)
+/-- Single-faced cards (`otherFace = none`) never flip via `.entersBackFaceUp`. -/
+theorem enteringBackFaceUpTarget?_none_of_singleFaced (g : Game) (printed : CardDef)
     (ctrl : PlayerId) (id? : Option ObjectId) (hsingle : printed.otherFace = none) :
-    g.hasEnteringBackFaceUpReplacement printed ctrl id? = false := by
-  unfold hasEnteringBackFaceUpReplacement
-  cases printed.isModalDfc <;> simp [hsingle]
+    g.enteringBackFaceUpTarget? printed ctrl id? = none := by
+  simp [enteringBackFaceUpTarget?, canEnterTransformedFace, hsingle]
 
-/-- A DFC whose back face is also an instant or sorcery cannot enter via `.entersBackFaceUp`
-as a permanent. -/
-theorem hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back (g : Game)
-    (printed back : CardDef) (ctrl : PlayerId) (id? : Option ObjectId)
-    (hother : printed.otherFace = some back) (hb : cardFaceIsInstantOrSorcery back = true) :
-    g.hasEnteringBackFaceUpReplacement printed ctrl id? = false := by
-  unfold hasEnteringBackFaceUpReplacement
-  cases printed.isModalDfc <;> simp [hother, hb]
+/-- Whenever `enteringBackFaceUpTarget?` returns `some back`, `back` is `printed.otherFace`. -/
+theorem enteringBackFaceUpTarget?_eq_some_imp_otherFace (g : Game) (printed back : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId)
+    (h : g.enteringBackFaceUpTarget? printed ctrl id? = some back) :
+    printed.otherFace = some back := by
+  unfold enteringBackFaceUpTarget? at h
+  cases hcan : canEnterTransformedFace printed with
+  | false => simp [hcan] at h
+  | true =>
+    simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+    cases hother : printed.otherFace with
+    | none => simp [hother] at h
+    | some b =>
+      simp only [hother] at h
+      split at h
+      · cases h; rfl
+      · cases h
+
+theorem effectiveEnteringFace_of_none (g : Game) (printed : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId)
+    (h : g.enteringBackFaceUpTarget? printed ctrl id? = none) :
+    g.effectiveEnteringFace printed ctrl id? = printed := by
+  simp [effectiveEnteringFace, h]
+
+theorem effectiveEnteringFace_of_some (g : Game) (printed back : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId)
+    (h : g.enteringBackFaceUpTarget? printed ctrl id? = some back) :
+    g.effectiveEnteringFace printed ctrl id? = back := by
+  simp [effectiveEnteringFace, h]
+
+theorem effectiveEnteringFace_of_modalDfc (g : Game) (printed : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId) (hmdfc : printed.isModalDfc = true) :
+    g.effectiveEnteringFace printed ctrl id? = printed :=
+  effectiveEnteringFace_of_none g printed ctrl id?
+    (enteringBackFaceUpTarget?_none_of_modalDfc g printed ctrl id? hmdfc)
+
+theorem effectiveEnteringFace_of_singleFaced (g : Game) (printed : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId) (hsingle : printed.otherFace = none) :
+    g.effectiveEnteringFace printed ctrl id? = printed :=
+  effectiveEnteringFace_of_none g printed ctrl id?
+    (enteringBackFaceUpTarget?_none_of_singleFaced g printed ctrl id? hsingle)
+
+/-- CR 616.1c: An active wildcard `.entersAsCopy none template` replacement effect whose
+effective entering face is not an instant or sorcery satisfies `hasEnteringCopyReplacement`. -/
+theorem hasEnteringCopyReplacement_of_active_wildcard_copy (g : Game) (printed template : CardDef)
+    (ctrl : PlayerId) (id? : Option ObjectId)
+    (eid : EffectId) (spec : ReplacementSpec) (d : EffectDuration)
+    (hmem : (eid, ContinuousEffectSpec.replacement spec d) ∈ g.activeEffects)
+    (hact : g.durationActive d = true)
+    (hkind : spec.kind = .entersAsCopy none template)
+    (hperm : cardFaceIsInstantOrSorcery (g.effectiveEnteringFace template ctrl id?) = false) :
+    g.hasEnteringCopyReplacement printed ctrl id? = true := by
+  unfold hasEnteringCopyReplacement
+  rw [Bool.or_eq_true]
+  right
+  rw [Array.any_eq_true]
+  obtain ⟨i, hi, hget⟩ := Array.mem_iff_getElem.mp hmem
+  refine ⟨i, hi, ?_⟩
+  rw [hget]
+  simp [hact, hkind, hperm]
 
 /-- Any face-down entry modifier (`enterFaceDown`, `enterAsManifest`, `enterAsCloak`,
 `enterFaceDownAsForestLand`, or `mayEnterFaceDown`) is never pre-blocked by
@@ -487,35 +568,67 @@ theorem enteringMoveBlockedAsInstantOrSorcery_false_of_mayEnterFaceDown (g : Gam
   enteringMoveBlockedAsInstantOrSorcery_false_of_allowsFaceDown g o dstP mods
     (by simp [moveModsAllowsFaceDownEntry, hfd])
 
-/-- Entering transformed into an instant or sorcery back face (face up) is blocked by
-`enteringMoveBlockedAsInstantOrSorcery`. -/
+/-- CR 616.1c: An applicable copy replacement (such as an active wildcard `.entersAsCopy none
+bearsTemplate`) defers pre-blocking in `enteringMoveBlockedAsInstantOrSorcery` so attacking
+and `enterAsEnchant?` choices remain available. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_false_of_copyReplacement (g : Game) (o : GameObject)
+    (dstP : PlayerId) (mods : MoveMods)
+    (hcopy : g.hasEnteringCopyReplacement o.printed dstP (some o.id) = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = false := by
+  unfold enteringMoveBlockedAsInstantOrSorcery
+  cases hfd : moveModsAllowsFaceDownEntry mods <;> simp [hcopy]
+
+/-- Entering transformed into an instant or sorcery back face (face up, without a copy
+replacement) is blocked by `enteringMoveBlockedAsInstantOrSorcery`. -/
 theorem enteringMoveBlockedAsInstantOrSorcery_of_transformed_instantOrSorcery_back
     (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods) (back : CardDef)
-    (hfd : moveModsAllowsFaceDownEntry mods = false) (htr : mods.enterTransformed = true)
+    (hfd : moveModsAllowsFaceDownEntry mods = false)
+    (hcopy : g.hasEnteringCopyReplacement o.printed dstP (some o.id) = false)
+    (htr : mods.enterTransformed = true)
     (hother : o.printed.otherFace = some back) (hb : cardFaceIsInstantOrSorcery back = true) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
-  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, hother, hb]
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, hcopy, htr, hother, hb]
 
-/-- Entering face up with a single-faced instant or sorcery is unconditionally blocked by
-`enteringMoveBlockedAsInstantOrSorcery`. -/
+/-- Entering face up with a single-faced instant or sorcery (without a copy replacement) is
+blocked by `enteringMoveBlockedAsInstantOrSorcery`. -/
 theorem enteringMoveBlockedAsInstantOrSorcery_of_singleFaced_instantOrSorcery
     (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods)
-    (hfd : moveModsAllowsFaceDownEntry mods = false) (htr : mods.enterTransformed = false)
+    (hfd : moveModsAllowsFaceDownEntry mods = false)
+    (hcopy : g.hasEnteringCopyReplacement o.printed dstP (some o.id) = false)
+    (htr : mods.enterTransformed = false)
     (his : cardFaceIsInstantOrSorcery o.printed = true) (hsingle : o.printed.otherFace = none) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
-  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, his,
-    hasEnteringBackFaceUpReplacement_false_of_singleFaced g o.printed dstP (some o.id) hsingle]
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, hcopy, htr,
+    effectiveEnteringFace_of_singleFaced g o.printed dstP (some o.id) hsingle, his]
 
-/-- CR 712.14a / 304.4 / 307.4: Entering face up with a modal DFC whose front face is an
-instant or sorcery (e.g. *Sink into Stupor*) is unconditionally blocked by
-`enteringMoveBlockedAsInstantOrSorcery`, skipping `enterAsEnchant?` and attack prompts. -/
+/-- CR 304.4 / 307.4: Entering face up with a modal DFC whose front face is an instant or
+sorcery (e.g. *Sink into Stupor*, without a copy replacement) is blocked by
+`enteringMoveBlockedAsInstantOrSorcery` even if an `.entersBackFaceUp` replacement exists,
+skipping `enterAsEnchant?` and attack prompts. -/
 theorem enteringMoveBlockedAsInstantOrSorcery_of_modalDfc_instantOrSorcery
     (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods)
-    (hfd : moveModsAllowsFaceDownEntry mods = false) (htr : mods.enterTransformed = false)
+    (hfd : moveModsAllowsFaceDownEntry mods = false)
+    (hcopy : g.hasEnteringCopyReplacement o.printed dstP (some o.id) = false)
+    (htr : mods.enterTransformed = false)
     (his : cardFaceIsInstantOrSorcery o.printed = true) (hmdfc : o.printed.isModalDfc = true) :
     g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
-  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, htr, his,
-    hasEnteringBackFaceUpReplacement_false_of_modalDfc g o.printed dstP (some o.id) hmdfc]
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, hcopy, htr,
+    effectiveEnteringFace_of_modalDfc g o.printed dstP (some o.id) hmdfc, his]
+
+/-- CR 304.4 / 307.4 / 712.11b: Even when a TDFC's front face is a permanent (e.g. a
+Creature // Instant), if a mandatory `.entersBackFaceUp` replacement flips it to an instant
+or sorcery back face (and no copy replacement applies), `enteringMoveBlockedAsInstantOrSorcery`
+blocks it before opening attack-target or Aura-host prompts. -/
+theorem enteringMoveBlockedAsInstantOrSorcery_of_backFaceUp_instantOrSorcery
+    (g : Game) (o : GameObject) (dstP : PlayerId) (mods : MoveMods) (back : CardDef)
+    (hfd : moveModsAllowsFaceDownEntry mods = false)
+    (hcopy : g.hasEnteringCopyReplacement o.printed dstP (some o.id) = false)
+    (htr : mods.enterTransformed = false)
+    (hback : g.enteringBackFaceUpTarget? o.printed dstP (some o.id) = some back)
+    (hb : cardFaceIsInstantOrSorcery back = true) :
+    g.enteringMoveBlockedAsInstantOrSorcery o dstP mods = true := by
+  simp [enteringMoveBlockedAsInstantOrSorcery, hfd, hcopy, htr,
+    effectiveEnteringFace_of_some g o.printed back dstP (some o.id) hback, hb]
 
 /-! ### 4. CR 304.4 / 307.4 / 400.4a / 712.11b / 608.2n: `instantOrSorceryStackGoesToGraveyard` -/
 
@@ -668,39 +781,71 @@ theorem namedCardTokenPrinted_not_instantOrSorcery (c : NamedCardToken) :
 
 theorem tokenProhibited_iff (g : Game) (ctrl : PlayerId) (printed : CardDef) :
     g.tokenProhibited ctrl printed = true ↔
-      cardFaceIsInstantOrSorcery printed = true ∧
-        g.hasEnteringBackFaceUpReplacement printed ctrl = false := by
+      cardFaceIsInstantOrSorcery (g.effectiveEnteringFace printed ctrl) = true ∧
+        g.hasEnteringCopyReplacement printed ctrl = false := by
   simp [tokenProhibited]
 
-/-- Any non-instant/non-sorcery token is never prohibited by `tokenProhibited`. -/
-theorem tokenProhibited_false_of_nonInstantSorcery (g : Game) (ctrl : PlayerId) (printed : CardDef)
-    (hno : cardFaceIsInstantOrSorcery printed = false) :
+/-- Any token whose effective entering face is not an instant or sorcery is not prohibited. -/
+theorem tokenProhibited_false_of_effective_nonInstantSorcery (g : Game) (ctrl : PlayerId)
+    (printed : CardDef)
+    (hno : cardFaceIsInstantOrSorcery (g.effectiveEnteringFace printed ctrl) = false) :
     g.tokenProhibited ctrl printed = false := by
   simp [tokenProhibited, hno]
 
-/-- Any single-faced or split instant/sorcery token definition is prohibited unconditionally. -/
+/-- CR 616.1c: An applicable copy replacement defers `tokenProhibited` so the token can enter
+as a permanent copy. -/
+theorem tokenProhibited_false_of_copyReplacement (g : Game) (ctrl : PlayerId) (printed : CardDef)
+    (hcopy : g.hasEnteringCopyReplacement printed ctrl = true) :
+    g.tokenProhibited ctrl printed = false := by
+  simp [tokenProhibited, hcopy]
+
+/-- Any single-faced or split instant/sorcery token definition (without a copy replacement) is
+prohibited unconditionally. -/
 theorem tokenProhibited_of_singleFaced (g : Game) (ctrl : PlayerId) (printed : CardDef)
     (his : cardFaceIsInstantOrSorcery printed = true)
-    (hsingle : printed.otherFace = none) :
+    (hsingle : printed.otherFace = none)
+    (hcopy : g.hasEnteringCopyReplacement printed ctrl = false) :
     g.tokenProhibited ctrl printed = true := by
-  simp [tokenProhibited, his, hasEnteringBackFaceUpReplacement_false_of_singleFaced g printed ctrl none hsingle]
+  simp [tokenProhibited, effectiveEnteringFace_of_singleFaced g printed ctrl none hsingle, his, hcopy]
 
-/-- CR 712.14a / 111.5: Any modal DFC token whose front face is an instant or sorcery is
-prohibited unconditionally. -/
+/-- CR 111.5: Any modal DFC token whose front face is an instant or sorcery (without a copy
+replacement) is prohibited unconditionally, even if an `.entersBackFaceUp` replacement exists. -/
 theorem tokenProhibited_of_modalDfc (g : Game) (ctrl : PlayerId) (printed : CardDef)
     (his : cardFaceIsInstantOrSorcery printed = true)
-    (hmdfc : printed.isModalDfc = true) :
+    (hmdfc : printed.isModalDfc = true)
+    (hcopy : g.hasEnteringCopyReplacement printed ctrl = false) :
     g.tokenProhibited ctrl printed = true := by
-  simp [tokenProhibited, his, hasEnteringBackFaceUpReplacement_false_of_modalDfc g printed ctrl none hmdfc]
+  simp [tokenProhibited, effectiveEnteringFace_of_modalDfc g printed ctrl none hmdfc, his, hcopy]
 
-/-- A DFC token whose front and back faces are both instant or sorcery is prohibited. -/
+/-- CR 111.5 / 304.4 / 307.4: A permanent-front TDFC token (e.g. Creature // Instant) whose
+mandatory `.entersBackFaceUp` replacement exposes an instant or sorcery back face (without
+a copy replacement) is prohibited BEFORE bonus-token replacements like *Chatterfang* run. -/
+theorem tokenProhibited_of_backFaceUp_instantOrSorcery (g : Game) (ctrl : PlayerId)
+    (printed back : CardDef)
+    (hback : g.enteringBackFaceUpTarget? printed ctrl = some back)
+    (hb : cardFaceIsInstantOrSorcery back = true)
+    (hcopy : g.hasEnteringCopyReplacement printed ctrl = false) :
+    g.tokenProhibited ctrl printed = true := by
+  simp [tokenProhibited, effectiveEnteringFace_of_some g printed back ctrl none hback, hb, hcopy]
+
+/-- A DFC token whose front and back faces are both instant or sorcery (without a copy
+replacement) is prohibited whether or not an `.entersBackFaceUp` replacement applies. -/
 theorem tokenProhibited_of_both_faces (g : Game) (ctrl : PlayerId) (printed back : CardDef)
     (hf : cardFaceIsInstantOrSorcery printed = true)
     (hother : printed.otherFace = some back)
-    (hb : cardFaceIsInstantOrSorcery back = true) :
+    (hb : cardFaceIsInstantOrSorcery back = true)
+    (hcopy : g.hasEnteringCopyReplacement printed ctrl = false) :
     g.tokenProhibited ctrl printed = true := by
-  simp [tokenProhibited, hf,
-    hasEnteringBackFaceUpReplacement_false_of_instantOrSorcery_back g printed back ctrl none hother hb]
+  cases h : g.enteringBackFaceUpTarget? printed ctrl with
+  | none =>
+    simp [tokenProhibited, effectiveEnteringFace_of_none g printed ctrl none h, hf, hcopy]
+  | some b =>
+    have hbEq : b = back := by
+      have h1 := enteringBackFaceUpTarget?_eq_some_imp_otherFace g printed b ctrl none h
+      rw [hother] at h1
+      exact (Option.some.inj h1).symm
+    subst hbEq
+    exact tokenProhibited_of_backFaceUp_instantOrSorcery g ctrl printed b h hb hcopy
 
 /-- CR 111.5 / 304.4 / 307.4: `tokenPrinted?` never produces an instant or sorcery token. -/
 theorem tokenPrinted?_not_instantOrSorcery (spec : TokenSpec) (x : Nat) (c : CardDef)

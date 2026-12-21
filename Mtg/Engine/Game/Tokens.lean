@@ -58,13 +58,14 @@ def humanSoldierToken : CardDef :=
   creatureToken "Human Soldier" #[.human, .soldier] 1 1 (some .white)
 
 /-- CR 111.5 / 304.4 / 307.4: True when a token printed as `printed` cannot enter
-the battlefield under `controller` in `g` because its front face is an instant or
-sorcery (including any non-Room split half, CR 709.4 / 709.4c) and no applicable
-CR 616.1d `.entersBackFaceUp` replacement in `g` flips it to a non-instant/sorcery
-back face. -/
+the battlefield under `controller` in `g` because its effective entering face (after any
+applicable CR 616.1d `.entersBackFaceUp` replacement — including a Creature // Instant
+token whose mandatory `.entersBackFaceUp` flips it to an instant back face) is an instant
+or sorcery (including any non-Room split half, CR 709.4 / 709.4c) and no CR 616.1c copy
+replacement in `g` could change it to a non-instant/non-sorcery face. -/
 def tokenProhibited (g : Game) (controller : PlayerId) (printed : CardDef) : Bool :=
-  cardFaceIsInstantOrSorcery printed &&
-    !g.hasEnteringBackFaceUpReplacement printed controller
+  cardFaceIsInstantOrSorcery (g.effectiveEnteringFace printed controller) &&
+    !g.hasEnteringCopyReplacement printed controller
 
 /-- Sentinel prohibited instant `CardDef` carried inside `.artifactTokensBecome` when
 a `.replaceTokens` replacement would create an instant/sorcery or unresolvable copy
