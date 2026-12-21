@@ -1511,9 +1511,10 @@ theorem resolveTokenPrinted?_forMirrodinRebel (g : Game) (x : Nat) (copyEnv : St
   unfold Game.resolveTokenPrinted?
   dsimp only [TokenSpec.forMirrodinRebel, TokenSpec.creature]
   change (let printed := resolveCustomTokenPrinted g _ forMirrodinRebelCustomSpec
-    if printed.isInstantOrSorcery then none else some printed) = some forMirrodinRebelPrinted
+    if cardFaceIsInstantOrSorcery printed then none else some printed) = some forMirrodinRebelPrinted
   rw [resolveCustomTokenPrinted_forMirrodinRebel]
-  simp [forMirrodinRebelPrinted_characteristics.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  simp [cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery, CardDef.splitFaces,
+    CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
 
 /-! ### 8. CR 702.163a / CR 111.1–111.3, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 / CR 704.5d / CR 800.4b — Resolution Step 1: `.bind` Framing, Rebel Token Creation, Replacements & Zone Reducers -/
 
@@ -1765,7 +1766,11 @@ theorem createToken_forMirrodin_replacement_pause (g : Game) (p : PlayerId)
       g.promptChooseReplacement chooser choices
         (.createToken p forMirrodinRebelPrinted false false none true #[] true cause 1 none none false) := by
   unfold createToken
-  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, Bool.not_true,
+  have hproh : g.tokenProhibited p forMirrodinRebelPrinted = false := by
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
+  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
   unfold forMirrodinProposedBatch at hrep
   simp only [hrep]
@@ -1788,7 +1793,11 @@ theorem createToken_forMirrodin_replacement_applied (g : Game) (p : PlayerId)
         (attacking := false) (attackingTarget := none) (extraCounters := #[])
         (recordRecent := true) (cause := cause) := by
   unfold createToken
-  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, Bool.not_true,
+  have hproh : g.tokenProhibited p forMirrodinRebelPrinted = false := by
+    simp [tokenProhibited, effectiveEnteringFace, enteringBackFaceUpTarget?,
+      canEnterTransformedFace, cardFaceIsInstantOrSorcery, CardDef.isInstantOrSorcery,
+      CardDef.splitFaces, CardType.isInstantOrSorcery, forMirrodinRebelPrinted]
+  simp only [show ((1 : Nat) == 0) = false from rfl, hnotPaused, hlive, hproh, Bool.not_true,
     Bool.false_eq_true, ↓reduceIte]
   unfold forMirrodinProposedBatch at hrep
   simp only [hrep]

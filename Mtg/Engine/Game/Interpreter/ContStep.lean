@@ -2479,21 +2479,16 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
         g.turnPermanentFaceUp ctx.controller objId (cause := cause)
       else g
     (g1, { ctx, queue, pc, stack })
-  | .mayEnterFaceDown objId dstP fromGyOrExile mods cause answer? =>
-    let effMods := if answer? == some true then { mods with enterFaceDown := true } else mods
-    let enterMods : Array EnterMod := if effMods.enterFaceDown then #[.faceDown] else #[]
-    let (g1, _) := g.putOntoBattlefield objId dstP
-      (tapped := effMods.tapped)
-      (onlyFoodArtifact := effMods.enterAsPredefined? == some .food)
-      (nightBack := effMods.enterTransformed)
-      (enterMods := enterMods) (cause := some cause)
-    let (g2, cont?) :=
-      if g1.sbaPaused then
-        (g1, some (.afterPutToBattlefield objId fromGyOrExile effMods cause))
-      else
-        finishPutToBattlefield g1 (interpEnv g1 ctx) ctx objId fromGyOrExile effMods cause
-    let stack := match cont? with | some c => stack.push c | none => stack
-    (g2, { ctx, queue, pc, stack })
+  | .mayEnterFaceDown objId dstP _fromGyOrExile mods cause answer? =>
+    let effMods :=
+      if answer? == some true then { mods with enterFaceDown := true, mayEnterFaceDown := false }
+      else { mods with mayEnterFaceDown := false }
+    match g.findObject? objId with
+    | some o =>
+      let (g2, cont?) := moveOneObjectToBattlefield g (interpEnv g ctx) ctx o dstP effMods cause
+      let stack := match cont? with | some c => stack.push c | none => stack
+      (g2, { ctx, queue, pc, stack })
+    | none => (g, { ctx, queue, pc, stack })
   | .temptingOfferDrawLoop remaining cause =>
     let living := remaining.filter fun (p, k) => k > 0 && g.stillInGame p
     match living[0]? with
@@ -3143,6 +3138,7 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
           let (g1, _) := g.putOntoBattlefield cardId dstP
             (tapped := mods.tapped)
             (attachedTo := some hostId)
+            (nightBack := mods.enterTransformed)
             (enterMods := enterMods)
             (cause := some cause)
           if g1.sbaPaused then

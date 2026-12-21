@@ -1284,9 +1284,14 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
   | none => g
   | some o =>
     let unmasked := g.unmaskedCopiableValues o
-    if unmasked.isInstantOrSorcery then
+    if cardFaceIsInstantOrSorcery unmasked then
+      let ctrl := (g.controllerOf o).getD actor
       let crRef := if o.status.faceDownWard then "CR 701.58g" else "CR 701.40g"
-      g.logMsg s!"{g.playerName actor} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, {crRef})"
+      -- Record with `.gameRule .faceDownReveal` so CR 701.40g / 701.58g reveals are journaled
+      -- without falsely marking enclosing `StepOutcome`s (e.g. Etrata's "If you can't, ...")
+      -- as having succeeded in turning the permanent face up.
+      (g.record (GameEvent.revealed g.turnNumber ctrl #[o.id] (cause := some (.gameRule .faceDownReveal)))).logMsg
+        s!"{g.playerName ctrl} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, {crRef})"
     else if g.cantBeTurnedFaceUp o then
       g.logMsg s!"{g.name o} can't be turned face up"
     else

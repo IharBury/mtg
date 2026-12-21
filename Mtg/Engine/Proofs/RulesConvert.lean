@@ -528,7 +528,8 @@ theorem transformPermanent_instantOrSorceryBack_noop (g : Game) (ctrl : PlayerId
     (hother : o.printed.otherFace = some face)
     (his : face.types.any CardType.isInstantOrSorcery = true) :
     (g.transformPermanent ctrl (some oid) cause).objects = g.objects := by
-  simp [transformPermanent, withSourceOnBattlefield, hfind, hbf, hmeld, hcant, hfd,
+  simp [transformPermanent, withSourceOnBattlefield, cardFaceIsInstantOrSorcery,
+    CardDef.isInstantOrSorcery, hfind, hbf, hmeld, hcant, hfd,
     hres, hother, his, logMsg_objects]
 
 /-- CR 701.28g: Any active `.gameRule (.cantTransform o.id)` continuous effect makes
@@ -648,7 +649,7 @@ theorem flipCandidateToBackFace_fields (cur : GameObject) (back : CardDef) :
 with an instant or sorcery back face is flipped by `flipCandidateToBackFace`, the resulting
 candidate has `printed.otherFace.isSome = true` and
 `printed.types.any CardType.isInstantOrSorcery = true`, so the CR 701.28h / 712.11b guard
-(`stayInOriginInstantOrSorceryDfc`) triggers unconditionally (sending stack spells and stack
+(`stayInOriginInstantOrSorcery`) triggers unconditionally (sending stack spells and stack
 spell copies to their owner's graveyard as an exception to CR 712.10, and keeping non-stack
 cards in their current zone). -/
 theorem flipCandidateToBackFace_instantOrSorcery_back (cur : GameObject) (back : CardDef)
