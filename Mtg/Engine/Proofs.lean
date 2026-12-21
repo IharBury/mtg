@@ -1,4 +1,20 @@
+-- Schedule the longest proof critical path (`StateIndex` -> `RulesCoreBase` ->
+-- `RulesCoreActions` -> `RulesNoAttackersSkip` -> `RulesNoAttackersSkipConcrete`)
+-- first so Lake overlaps it with all remaining suites instead of running it serially at the tail.
 import Mtg.Engine.Proofs.Primitives
+import Mtg.Engine.Proofs.StateIndexObjectsBase
+import Mtg.Engine.Proofs.StateIndexObjectsMutate
+import Mtg.Engine.Proofs.StateIndexObjectsRemove
+import Mtg.Engine.Proofs.StateIndexObjectsRebuild
+import Mtg.Engine.Proofs.StateIndexEventsBase
+import Mtg.Engine.Proofs.StateIndexEventsRecord
+import Mtg.Engine.Proofs.StateIndexEventsTruncate
+import Mtg.Engine.Proofs.StateIndex
+import Mtg.Engine.Proofs.RulesCoreBase
+import Mtg.Engine.Proofs.RulesCoreActions
+import Mtg.Engine.Proofs.RulesTriggerCombatShared
+import Mtg.Engine.Proofs.RulesNoAttackersSkip
+import Mtg.Engine.Proofs.RulesNoAttackersSkipConcrete
 import Mtg.Engine.Proofs.TypeLine
 import Mtg.Engine.Proofs.Deck
 import Mtg.Engine.Proofs.ManaCost
@@ -11,14 +27,6 @@ import Mtg.Engine.Proofs.CardAstTextChange
 import Mtg.Engine.Proofs.CardKeywordHelpers
 import Mtg.Engine.Proofs.CardAstContracts
 import Mtg.Engine.Proofs.ParserText
-import Mtg.Engine.Proofs.StateIndexObjectsBase
-import Mtg.Engine.Proofs.StateIndexObjectsMutate
-import Mtg.Engine.Proofs.StateIndexObjectsRemove
-import Mtg.Engine.Proofs.StateIndexObjectsRebuild
-import Mtg.Engine.Proofs.StateIndexEventsBase
-import Mtg.Engine.Proofs.StateIndexEventsRecord
-import Mtg.Engine.Proofs.StateIndexEventsTruncate
-import Mtg.Engine.Proofs.StateIndex
 import Mtg.Engine.Proofs.ReducersReplay
 import Mtg.Engine.Proofs.LayersLayer13
 import Mtg.Engine.Proofs.LayersLayer4
@@ -27,7 +35,6 @@ import Mtg.Engine.Proofs.LayersLayer6Agreement
 import Mtg.Engine.Proofs.LayersLayer6Clean
 import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 import Mtg.Engine.Proofs.RulesCountedKeywordLayer6
-import Mtg.Engine.Proofs.RulesTriggerCombatShared
 import Mtg.Engine.Proofs.LayersLayer6
 import Mtg.Engine.Proofs.LayersReplacement
 import Mtg.Engine.Proofs.LayersSnapshot
@@ -38,7 +45,6 @@ import Mtg.Engine.Proofs.ManaSolverFlowDemands
 import Mtg.Engine.Proofs.ManaSolverFlowSummary
 import Mtg.Engine.Proofs.ManaSolverFlow
 import Mtg.Engine.Proofs.ManaSolver
-import Mtg.Engine.Proofs.RulesCoreBase
 import Mtg.Engine.Proofs.RulesProposalRemap
 import Mtg.Engine.Proofs.RulesStartAlloc
 import Mtg.Engine.Proofs.RulesDecisions
@@ -130,8 +136,6 @@ import Mtg.Engine.Proofs.RulesLivingWeapon
 import Mtg.Engine.Proofs.RulesMeleeLayer6
 import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
-import Mtg.Engine.Proofs.RulesNoAttackersSkip
-import Mtg.Engine.Proofs.RulesNoAttackersSkipConcrete
 import Mtg.Engine.Proofs.RulesParty
 import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous
@@ -179,7 +183,6 @@ import Mtg.Engine.Proofs.RulesWither
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline
-import Mtg.Engine.Proofs.RulesCoreActions
 import Mtg.Engine.Proofs.RulesCore
 import Mtg.Engine.Proofs.RulesFaceDownReveal
 import Mtg.Engine.Proofs.DemoAgent
