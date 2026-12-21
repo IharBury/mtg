@@ -507,8 +507,9 @@ inductive PreventionKind where
   | preventDamageMillEachOpponent (player : PlayerId) (controller : PlayerId)
   /-- CR 615 / 615.12: Prevent combat damage from `sourceId` to `damagedPlayer`; `sourceController` and `damagedPlayer` each draw half that many cards, rounded down (Sokrates, Athenian Teacher). -/
   | preventCombatDamageToPlayerDrawHalf (sourceId : ObjectId) (sourceController : PlayerId) (damagedPlayer : PlayerId)
-  /-- CR 615: Prevent half the damage (rounded up when `roundUp`, down otherwise) that would be dealt. -/
-  | preventHalfDamage (source : ObjectId) (roundUp : Bool := true)
+  /-- CR 615: Prevent half the damage (rounded up when `roundUp`, down otherwise) that would be dealt
+  to matching `recipient`. -/
+  | preventHalfDamage (source : ObjectId) (recipient : RecipientFilter := .any) (roundUp : Bool := true)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/

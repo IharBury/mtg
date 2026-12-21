@@ -1,5 +1,6 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
+import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.AetherdriftCommander
 import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Game
@@ -603,6 +604,27 @@ private def testControlMagicMkc : CardDef :=
     (g2.player ⟨0⟩).life == (g0.player ⟨0⟩).life - 2 &&
     squire.status.counterCount .plusOnePlusOne == 3
 
+-- Active-effect `PreventionKind.preventHalfDamage` respects its `RecipientFilter` (halving damage to P0 only,
+-- leaving damage dealt to P1 un-halved).
+#guard
+  let gBase := withRedMana (withRedMana (addToHand (addToHand mkcMain
+    testDeal5AnyMkc ⟨0⟩) testDeal5AnyMkc ⟨1⟩) ⟨0⟩ 1) ⟨1⟩ 1
+  let g0 := gBase.createEffect (.prevention {
+    id := { kind := .preventHalfDamage }
+    controller := some ⟨0⟩
+    affectedPlayer := ⟨0⟩
+    kind := .preventHalfDamage noSourceSentinelId (.player .you) true
+  } .untilEndOfTurn)
+  -- P0 bolts P1 for 5 -> NOT halved because recipient is `.player .you` (P0)
+  let bolt0 := handCardNamed g0 ⟨0⟩ "Lava Bolt MKC Test"
+  let g1 := Idle.settle (mustApply (proposeTargeted g0 ⟨0⟩ bolt0.id (.player ⟨1⟩)) ⟨0⟩ .pay) 40
+  -- P1 bolts P0 for 5 -> halved rounded up (3 prevented, 2 dealt)
+  let g1b := mustApply g1 ⟨0⟩ .pass
+  let bolt1 := handCardNamed g1b ⟨1⟩ "Lava Bolt MKC Test"
+  let g2 := Idle.settle (mustApply (proposeTargeted g1b ⟨1⟩ bolt1.id (.player ⟨0⟩)) ⟨1⟩ .pay) 40
+  (g1.player ⟨1⟩).life == (g0.player ⟨1⟩).life - 5 &&
+    (g2.player ⟨0⟩).life == (g0.player ⟨0⟩).life - 2
+
 /-! ### 5. Esix, Fractal Bloom (`11949`, `11951`, `11957`, `12034`, `12035`) -/
 
 -- Declining Esix on first token creation burns the once-per-turn window (ruling 11951):
@@ -727,13 +749,38 @@ private def testControlMagicMkc : CardDef :=
 
 /-! ### 10. Necromancy (`11973`, `12005`, `12018`) -/
 
--- Casting Necromancy at sorcery speed during main phase does NOT sacrifice it at cleanup (ruling 12018).
+-- Casting Necromancy at sorcery speed during main phase does NOT sacrifice it at cleanup.
 #guard
   let g0 := withBlackMana (addToHand (addToGraveyard (mkcMain.addMana ⟨0⟩ .colorless 2)
     grizzlyBears ⟨0⟩) necromancy ⟨0⟩) ⟨0⟩ 1
   let bearGy := namedGraveyardCard g0 ⟨0⟩ "Grizzly Bears"
   let necro := handCardNamed g0 ⟨0⟩ "Necromancy"
   let gCast := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast necro.id)) ⟨0⟩ .pay)
+  let gRes := Idle.settle (mustApply gCast ⟨0⟩ (.target (.card bearGy.id))) 40
+  let gNext := skipTo gRes .upkeep 60
+  hasPermanentMkc gNext ⟨0⟩ "Necromancy" && hasPermanentMkc gNext ⟨0⟩ "Grizzly Bears"
+
+-- Casting Necromancy at instant speed using its own flash ability DOES sacrifice it at cleanup.
+#guard
+  let g0 := addToHand (addToGraveyard mkcMain grizzlyBears ⟨0⟩) necromancy ⟨0⟩
+  let gCom := withBlackMana ((skipTo g0 .beginningOfCombat 40).addMana ⟨0⟩ .colorless 2) ⟨0⟩ 1
+  let bearGy := namedGraveyardCard gCom ⟨0⟩ "Grizzly Bears"
+  let necro := handCardNamed gCom ⟨0⟩ "Necromancy"
+  let gCast := passBoth (mustApply (mustApply gCom ⟨0⟩ (.cast necro.id)) ⟨0⟩ .pay)
+  let gRes := Idle.settle (mustApply gCast ⟨0⟩ (.target (.card bearGy.id))) 40
+  let enteredOk := hasPermanentMkc gRes ⟨0⟩ "Necromancy" && hasPermanentMkc gRes ⟨0⟩ "Grizzly Bears"
+  let gNext := skipTo gRes .upkeep 60
+  enteredOk && !hasPermanentMkc gNext ⟨0⟩ "Necromancy" && !hasPermanentMkc gNext ⟨0⟩ "Grizzly Bears"
+
+-- Ruling 12018: Casting Necromancy at instant speed when another effect grants flash
+-- ("You may cast spells as though they had flash.") does NOT sacrifice it at cleanup.
+#guard
+  let g0 := addToHand (addToGraveyard (addPermanent mkcMain highFaeTrickster ⟨0⟩ ⟨0⟩)
+    grizzlyBears ⟨0⟩) necromancy ⟨0⟩
+  let gCom := withBlackMana ((skipTo g0 .beginningOfCombat 40).addMana ⟨0⟩ .colorless 2) ⟨0⟩ 1
+  let bearGy := namedGraveyardCard gCom ⟨0⟩ "Grizzly Bears"
+  let necro := handCardNamed gCom ⟨0⟩ "Necromancy"
+  let gCast := passBoth (mustApply (mustApply gCom ⟨0⟩ (.cast necro.id)) ⟨0⟩ .pay)
   let gRes := Idle.settle (mustApply gCast ⟨0⟩ (.target (.card bearGy.id))) 40
   let gNext := skipTo gRes .upkeep 60
   hasPermanentMkc gNext ⟨0⟩ "Necromancy" && hasPermanentMkc gNext ⟨0⟩ "Grizzly Bears"
@@ -914,6 +961,26 @@ private def testControlMagicMkc : CardDef :=
     (gAllSilence.player ⟨2⟩).life == (g0.player ⟨2⟩).life - 4 &&
     (gAllSnitch.player ⟨1⟩).life == (g0.player ⟨1⟩).life - 8 &&
     (gAllSnitch.player ⟨2⟩).life == (g0.player ⟨2⟩).life - 8
+
+-- Mob Verdict with lifelink and deathtouch (via Judith, Carnage Connoisseur): creature damage uses the
+-- full permanent-damage pipeline, gaining life for both player and creature damage and destroying an 8/8!
+#guard
+  let g0 := withRedMana (addToHand (addPermanent (addPermanent (mkcThreePlayerMain.addMana ⟨0⟩ .colorless 2)
+    judithCarnageConnoisseur ⟨0⟩ ⟨0⟩) testMv8Mkc ⟨1⟩ ⟨1⟩) mobVerdict ⟨0⟩) ⟨0⟩ 2
+  let sp := handCardNamed g0 ⟨0⟩ "Mob Verdict"
+  let gCast := mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay
+  -- Judith's cast trigger prompts mode 0 ("That spell gains deathtouch and lifelink.")
+  let gJudithMode := mustApply gCast ⟨0⟩ (.chooseMode 0)
+  -- Resolve Judith's trigger, then resolve Mob Verdict into secret council voting
+  let gV0 := passThreeMkc (passThreeMkc gJudithMode)
+  -- P0 votes P1 (idx 0 among [P1, P2]), P1 votes P0 (idx 0 among [P0, P2]), P2 votes P1 (idx 1 among [P0, P1])
+  let gV1 := mustApply gV0 ⟨0⟩ (.chooseMode 0)
+  let gV2 := mustApply gV1 ⟨1⟩ (.chooseMode 0)
+  let gDone := Idle.settle (mustApply gV2 ⟨2⟩ (.chooseMode 1)) 40
+  -- P1 took 4 damage + P1's 8/8 took 4 deathtouch damage -> P0 gained 8 life and the 8/8 died!
+  (gDone.player ⟨1⟩).life == (g0.player ⟨1⟩).life - 4 &&
+    (gDone.player ⟨0⟩).life == (g0.player ⟨0⟩).life + 8 &&
+    !hasPermanentMkc gDone ⟨1⟩ "Eight Mana Beast MKC Test"
 
 /-! ### 18. Feather, Radiant Arbiter (`11892`, `11920`, `12006`, `12023`) -/
 

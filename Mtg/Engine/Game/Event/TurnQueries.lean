@@ -1051,22 +1051,6 @@ def hasUsedTokenReplacementThisTurn (events : Array GameEvent) (turn : Nat) (p :
     | .rules (.player (.tokenReplacementUsed q src)) => q == p && src == source
     | _ => false) lo hi
 
-/-- Whether `p` investigated on `turn` (CR 701.16a). -/
-def investigatedThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
-    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
-  anyTurnRange events turn (fun e =>
-    match e.change with
-    | .rules (.player (.investigated q)) => q == p
-    | _ => false) lo hi
-
-/-- Whether `p` won a clash on `turn` (CR 701.30d). -/
-def wonClashThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
-    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
-  anyTurnRange events turn (fun e =>
-    match e.change with
-    | .rules (.player (.wonClash q)) => q == p
-    | _ => false) lo hi
-
 /-- Whether `id` was turned face up on `turn` (CR 708.8). -/
 def wasTurnedFaceUpThisTurn (events : Array GameEvent) (turn : Nat) (id : ObjectId)
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=

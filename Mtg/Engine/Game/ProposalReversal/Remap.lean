@@ -179,7 +179,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .preventDamagePutCounters tid k => .preventDamagePutCounters (ro tid) k
   | .preventDamageRemoveCounter tid k pd gk => .preventDamageRemoveCounter (ro tid) k pd gk
   | .preventStaticDamageToPermanent tid n => .preventStaticDamageToPermanent (ro tid) n
-  | .preventHalfDamage sid ru => .preventHalfDamage (ro sid) ru
+  | .preventHalfDamage sid rec ru => .preventHalfDamage (ro sid) rec ru
   | k => k
 
 def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration

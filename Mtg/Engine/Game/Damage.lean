@@ -529,7 +529,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                       source := some bObj.id
                       controller := some bCtrl
                       affectedPlayer := curAffected
-                      kind := .preventHalfDamage bObj.id roundUp
+                      kind := .preventHalfDamage bObj.id recipient roundUp
                     })
               | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
                 if checkDmgMods && (!noncombatOnly || !combat) then
@@ -712,7 +712,17 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             curPlayer? == some pid
           | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
             combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
-          | .preventHalfDamage _ _ => !unpreventable
+          | .preventHalfDamage _ recipient _ =>
+            if unpreventable then false
+            else
+              let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
+              match recipient with
+              | .any => true
+              | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g pEnv pf)
+              | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g pEnv (.live perm) of.pred)
+              | .playerOrObject pf of =>
+                curPlayer?.any (EvalExpr.matchesPlayerFilter g pEnv pf) ||
+                  curPerm?.any (fun perm => EvalExpr.evalObjectPred g pEnv (.live perm) of.pred)
         if matchesTarget then
           let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
           let specId :=
@@ -826,7 +836,7 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
         prevented := st.prevented || leftAmt ≤ 0
         preventedAmount := st.preventedAmount + preventAmt
         cause := curCause }
-    | .preventHalfDamage _ roundUp =>
+    | .preventHalfDamage _ _ roundUp =>
       let incoming := if st.amount > 0 then st.amount.toNat else 0
       let preventAmt := if roundUp then (incoming + 1) / 2 else incoming / 2
       let leftAmt : Int := st.amount - Int.ofNat preventAmt

@@ -1117,6 +1117,7 @@ def stepSecretCouncilVoteOtherPlayer (g : Game) (controller : PlayerId)
     g := g.logMsg s!"{g.playerName voter} voted for {g.playerName nominee}"
   let srcObj? := sourceId?.bind g.findObject?
   let srcSnap? := srcObj?.map g.snapshotDamageSource |>.orElse (fun _ => sourceId?.bind g.lastKnownBefore?)
+  let srcName := srcObj?.map g.name |>.orElse (fun _ => srcSnap?.map (·.name)) |>.getD "Spell"
   let dmgTargets : Array (PlayerId × Nat) := living.filterMap fun pl =>
     if g.isLivingOpponentOf controller pl then
       let cnt := (votesAcc.filter (·.2 == pl)).size
@@ -1129,9 +1130,8 @@ def stepSecretCouncilVoteOtherPlayer (g : Game) (controller : PlayerId)
         gCur := gCur.dealDamageToPlayer opp (Int.ofNat amt) (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
         let oppCreatures := (gCur.permanentsOf opp).filter gCur.isCreature
         for cr in oppCreatures do
-          let srcHasDt := srcObj?.any gCur.hasDeathtouch || srcSnap?.any (·.hasDeathtouch)
-          gCur := gCur.markDamageOn cr (Int.ofNat amt) s!"{gCur.name cr} is dealt {amt} damage"
-            (deathtouch := srcHasDt) (combat := false) (source := srcSnap?) (sourceObj := srcObj?) (cause := some cause)
+          gCur := gCur.dealDamageFrom srcName cr (Int.ofNat amt)
+            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
       return gCur
   let yourVotes := (votesAcc.filter (·.2 == controller)).size
   if yourVotes > 0 && drawPerYourVote > 0 && g.stillInGame controller then
