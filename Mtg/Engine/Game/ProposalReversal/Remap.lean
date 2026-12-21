@@ -86,6 +86,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .amplifyReveal instIdx cardId => .amplifyReveal instIdx (ro cardId)
   | .entersRemovingAllCounters chosen => .entersRemovingAllCounters (chosen.map ro)
   | .entersExilingCardsForCounters chosen => .entersExilingCardsForCounters (chosen.map ro)
+  | .asEntersBounceForCounters bid => .asEntersBounceForCounters (ro bid)
   | k => k
 
 def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
@@ -160,6 +161,10 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
   | .asEntersChoosePlayer oid p => .asEntersChoosePlayer (ro oid) p
+  | .entersWithAddedSubtypes oid subs ctrs? => .entersWithAddedSubtypes (ro oid) subs ctrs?
+  | .asEntersBounceForCounters oid bid k n => .asEntersBounceForCounters (ro oid) (ro bid) k n
+  | .declineAsEntersBounceForCounters oid => .declineAsEntersBounceForCounters (ro oid)
+  | .replaceDrawInstr p sid ctrl repl => .replaceDrawInstr p (ro sid) ctrl repl
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind

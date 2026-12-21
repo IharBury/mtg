@@ -455,6 +455,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "attack" | "attacks" =>
     some (.attacks (.all #[.hasType .creature, .controlledBy who]),
       .oncePerBatch, .unlimited, #[.battlefield])
+  | "attacks you" =>
+    if who == .any then
+      some (.attacks (.hasType .creature) (.player .you), .oncePerBatch, .unlimited, #[.battlefield])
+    else none
   | "attack for the first time each turn" | "attacks for the first time each turn" =>
     some (.attacks (.all #[.hasType .creature, .controlledBy who]) (firstTimeEachTurn := true),
       .oncePerBatch, .unlimited, #[.battlefield])

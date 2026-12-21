@@ -36,7 +36,7 @@ mechanic checks live in `Mtg.Engine.Tests.ThroughTheOmenpaths`.
 namespace Mtg.Engine.Om1RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniqueOm1OracleRulingCount == 119
 #guard uniqueOm1OracleRulings.all (fun r => (om1Ruling r.id).id == r.id)
 #guard uniqueOm1OracleRulings.all (fun r => r.sets.any (· == "om1"))
@@ -1046,7 +1046,7 @@ Live `Game` checks for OMB Oracle rulings live in `Mtg.Engine.OmbOracleTests2`
 namespace Mtg.Engine.OmbRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniqueOmbOracleRulingCount == 118
 #guard uniqueOmbOracleRulings.all (fun r => (ombRuling r.id).id == r.id)
 #guard uniqueOmbOracleRulings.all (fun r => r.sets.any (· == "omb"))
@@ -1714,7 +1714,7 @@ Runtime gameplay checks for FIN rulings and mechanics live in
 namespace Mtg.Engine.FinRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 11672
+#guard uniqueOracleRulingCount == 11852
 #guard uniqueFinOracleRulingCount == 392
 #guard uniqueFinOracleRulings.all (fun r => (finRuling r.id).id == r.id)
 #guard uniqueFinOracleRulings.all (fun r => r.sets.any (· == "fin"))
@@ -2396,14 +2396,14 @@ private def readyCreaturesFin3 (g : Game) : Game :=
   let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate ral0.id 3)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
   let firstFlipAllFiveHeads := (g1.player ⟨1⟩).skippedTurns == 5
   let flipEventCount := (g1.events.filter fun ev =>
-    match ev.change with | .rules (.player (.coinFlipped p _)) => p == ⟨0⟩ | _ => false).size
+    match ev.change with | .rules (.player (.coinFlipped p _ _)) => p == ⟨0⟩ | _ => false).size
   let recordedFive := flipEventCount == 5
   -- Pre-flipped earlier this turn: record a coin flip before activating Ral −7 -> total 6 flips
   let gPre := g0.record (GameEvent.coinFlipped g0.turnNumber ⟨0⟩ true (.gameRule .spellCast))
   let gPre1 := Idle.settle (mustApply (mustApply gPre ⟨0⟩ (.activate ral0.id 3)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
   let preFlipOk := (gPre1.player ⟨1⟩).skippedTurns ≤ 5 &&
     (gPre1.events.filter fun ev =>
-      match ev.change with | .rules (.player (.coinFlipped p _)) => p == ⟨0⟩ | _ => false).size == 6
+      match ev.change with | .rules (.player (.coinFlipped p _ _)) => p == ⟨0⟩ | _ => false).size == 6
   -- Verify Edgar's ETB also draws for each artifact you control
   let testArt : CardDef := fromOracle ["Test Artifact", "{1}", "Artifact"]
   let gEtb0 := addPermanent (addPermanent finMain3 testArt ⟨0⟩ ⟨0⟩) testArt ⟨0⟩ ⟨0⟩

@@ -99,6 +99,7 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("only your opponents may activate this ability and only as a sorcery",
       fun r => { r with opponentsOnlyCanActivate := true, timing := .sorcery }),
     ("activate only during your turn", fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn }),
+    ("activate only during an opponent's turn", fun r => { r with condition? := conjoinCond? r.condition? (.not .isYourTurn) }),
     ("activate only during your upkeep", fun r => { r with condition? := conjoinCond? r.condition? (.all #[.isYourTurn, .duringStep .upkeep]) }),
     ("activate only during your turn, before attackers are declared", fun r => { r with condition? := conjoinCond? r.condition? .beforeFirstCombatAttackers }),
     ("activate only once each turn", fun r => { r with turnLimit? := some 1 }),

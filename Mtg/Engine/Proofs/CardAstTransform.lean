@@ -402,7 +402,7 @@ theorem id_mapRecipientExpr (r : RecipientExpr) :
 
 theorem id_mapDamageOp (op : DamageOp) : ({} : AstTransform).mapDamageOp op = op := by
   cases op <;> simp [mapDamageOp, ExprTransform.id_mapObjectExpr, id_mapRecipientExpr,
-    ExprTransform.id_mapValueExpr]
+    ExprTransform.id_mapValueExpr, ExprTransform.id_mapCondition]
 
 theorem id_mapLifeOp (op : LifeOp) : ({} : AstTransform).mapLifeOp op = op := by
   cases op <;> simp [mapLifeOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
@@ -510,7 +510,9 @@ private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
     ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr,
     array_map_id_of id_mapKeywordAbility,
     array_map_id_of (f := fun (x : Int × Int × KeywordAbility) => (x.1, x.2.1, ({} : AstTransform).mapKeywordAbility x.2.2))
-      (fun ⟨_, _, _⟩ => by simp [id_mapKeywordAbility])]
+      (fun ⟨_, _, _⟩ => by simp [id_mapKeywordAbility]),
+    option_map_id_of (f := fun (x : CounterKind × ValueExpr × Bool) => (x.1, x.2.1, x.2.2))
+      (fun ⟨_, _, _⟩ => rfl)]
 
 private theorem id_mapInstructionLeaf (instr : Instruction) :
     ({} : AstTransform).mapInstructionLeaf instr = instr := by

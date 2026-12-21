@@ -243,6 +243,11 @@ def trained (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.trained object controller)) cause
 
+/-- `mentor` mentored `mentored` under `controller`'s control (CR 702.134a). -/
+def mentored (turn : Nat) (mentor mentored : EventObject) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.mentored mentor mentored controller)) cause
+
 /-- `a` and `b` became paired via Soulbond under `controller`'s control (CR 702.95a). -/
 def paired (turn : Nat) (a b : ObjectId) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
@@ -722,9 +727,11 @@ def speedSet (turn : Nat) (player : PlayerId) (speed : Nat)
 def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEvent :=
   rules turn (.player (.randomAction player)) cause
 
-/-- `player` flipped a coin with outcome `heads` (CR 705). -/
-def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause) : GameEvent :=
-  rules turn (.player (.coinFlipped player heads)) cause
+/-- `player` flipped a coin with outcome `heads` (CR 705). Pass `won? := none`
+for heads/tails-only flips with no winner (CR 705.2). -/
+def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause)
+    (won? : Option Bool := some heads) : GameEvent :=
+  rules turn (.player (.coinFlipped player heads won?)) cause
 
 /-- `player` rolled a `sides`-sided die with outcome `result` (CR 706). -/
 def dieRolled (turn : Nat) (player : PlayerId) (sides : Nat) (result : Nat) (cause : EventCause) : GameEvent :=

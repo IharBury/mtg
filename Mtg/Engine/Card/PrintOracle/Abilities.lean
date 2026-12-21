@@ -573,6 +573,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         else if !ab.isBoast || cond != ActivatedAbility.condSourceAttackedThisTurn then
           if cond == .isYourTurn then
             clauses := clauses ++ ["Activate only during your turn."]
+          else if cond == .not .isYourTurn then
+            clauses := clauses ++ ["Activate only during an opponent's turn."]
           else if cond == ActivatedAbility.condEnteredThisTurnOrControlBasicLand then
             clauses := clauses ++ ["Activate only if this land entered this turn or if you control a basic land."]
           else if cond == ActivatedAbility.condControlsLegendaryCreature then

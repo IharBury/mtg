@@ -373,6 +373,7 @@ private def maskAddPermanentSpecLw (m : BatchEventMask) : PermanentEvent → Bat
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
   | .trained _ _ => { m with hasTrain := true }
+  | .mentored _ _ _ => { m with hasMentor := true }
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }

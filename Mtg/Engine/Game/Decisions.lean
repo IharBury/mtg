@@ -1236,18 +1236,18 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     | some (.move origId dest controller verb actor faceDown? tapped attacking attackingTarget
         nightBack returnedAsArtifact onlyFoodArtifact extraEntersWith libraryPosition
         fromStackTime applyHope preBattlefield isCopy overridePrinted adventurerCard
-        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds) =>
+        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds etbResume?) =>
       if revId == origId || coEnteringIds.contains revId then false
       else
         match g.enteringMoveAmplifyChoice? origId dest controller verb actor faceDown? tapped
             attacking attackingTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield isCopy
             overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? coEnteringIds with
+            lkiController? coEnteringIds etbResume? with
         | some (cP, cs) => cP == chooser && cs.contains effectiveId
         | none => false
     | some (.createToken ctrl card tapped attacking attackingTarget _ extraCounters _ cause _
-        attachToPlayer attachToHost isEmbalmed) =>
+        attachToPlayer attachToHost isEmbalmed etbResume?) =>
       let printed := { card with isToken := true }
       let newId := effectiveId.object.getD ⟨g.nextObjectId⟩
       let resolvedAtk := g.resolveEnteringAttackTarget? ctrl attacking attackingTarget
@@ -1271,11 +1271,12 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
       }
       let etb := g.applyEtbReplacements baseObj (asOf := g.timestamp)
         (extraCounters := extraCounters) (cause := cause) (nonCastBattlefield := true)
+        (resumeState? := etbResume?)
       match etb.choice? with
       | some (cP, cs) => cP == chooser && cs.contains effectiveId
       | none => false
     | some (.conjureCards owner cards .battlefield enteringCtrl? tapped extraCounters
-        attachToHost? attachToPlayer? cause) =>
+        attachToHost? attachToPlayer? cause etbResume?) =>
       match cards[0]? with
       | none => false
       | some card =>
@@ -1300,6 +1301,7 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
         }
         let etb := g.applyEtbReplacements baseObj (asOf := g.timestamp)
           (extraCounters := extraCounters) (cause := cause) (nonCastBattlefield := true)
+          (resumeState? := etbResume?)
         match etb.choice? with
         | some (cP, cs) => cP == chooser && cs.contains effectiveId
         | none => false
@@ -1382,6 +1384,27 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     else
       let cause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
       pure (g.recordAmplifyRevealBatch chooser batch cause)
+  | .asEntersBounceForCounters bounceId =>
+    match (g.findObject? bounceId).filter (fun o =>
+        o.isOnBattlefield && g.controlledBy o chooser) with
+    | some bounceObj =>
+      let bounceCause := EventCause.replaced effectiveId (g.resolvingOrRuleCause chooser)
+      -- Clear the outer `.chooseReplacement` pending state before invoking `g.move` so
+      -- `g.sbaPaused` does not defer the bounce behind the entering permanent (Ruling 11742),
+      -- and run inside `withFreshTaskScope` so any nested replacement work chained by the bounce
+      -- sits ABOVE the outer entering permanent's `.move` frame on `g.tasks` and resolves first.
+      let gCleared := g.change (.pending .none)
+      let (g', _) := gCleared.withFreshTaskScope fun gCleared =>
+        gCleared.move bounceObj.id (.hand bounceObj.owner) none (verb := some .returnToHand)
+          (actor := some chooser) (cause := some bounceCause)
+      let g' :=
+        if g'.pending != .none then g'
+        else if (g'.followMovedToZone? bounceObj.id (· == .hand bounceObj.owner)).isSome then
+          g'.logMsg s!"{g'.playerName chooser} returns {g.name bounceObj} to its owner's hand"
+        else g'
+      pure g'
+    | none =>
+      throw s!"{g.playerName chooser} cannot return that permanent to its owner's hand"
   | _ => pure g
 
 @[noinline] private def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)
@@ -1442,6 +1465,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (unleash)"
   | .unleashDecline _ =>
     g.logMsg s!"{g.playerName chooser} declines a +1/+1 counter (unleash)"
+  | .declineAsEntersBounceForCounters =>
+    g.logMsg s!"{g.playerName chooser} declines returning a permanent to its owner's hand"
   | .entersRemovingAllCounters chosen =>
     if chosen.isEmpty then
       g.logMsg s!"{g.playerName chooser} finishes removing counters"
@@ -1480,7 +1505,15 @@ def chooseReplacement (g : Game) (p : PlayerId) (id : ReplacementId) : Except St
           let doneId : ReplacementId := { effectiveId with kind := .amplifyDone instIdx }
           (baseOrder.filter (· != doneId)).push doneId
       | _ => baseOrder
-    let g := (g.changes #[.replacementOrder order, .pending .none]).popEmptyTopContinuationFrames
+    let openedNestedPending : Bool :=
+      match effectiveId.kind with
+      | .asEntersBounceForCounters _ => g.pending != .none
+      | _ => false
+    let g :=
+      if openedNestedPending then
+        (g.change (.replacementOrder order)).popEmptyTopContinuationFrames
+      else
+        (g.changes #[.replacementOrder order, .pending .none]).popEmptyTopContinuationFrames
     let g := g.runUntilIdleOrPrompt 0
     let g :=
       if !g.over && g.pending == .none && g.afterRandom == .none &&

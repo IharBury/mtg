@@ -1085,6 +1085,9 @@ structure EnterMods where
   tapped : Bool := false
   attacking : Bool := false
   attackingPlayer? : Option PlayerExpr := none
+  /-- When true and `attackingPlayer?` is `some p`, the token enters attacking only `p` itself
+  (not a planeswalker `p` controls, e.g. Stampede Surfer). -/
+  attackingPlayerOnly : Bool := false
   /-- Token must attack `player` this turn if able (CR 508.1d, e.g. Encore, Furygale Flocking). -/
   mustAttackPlayer? : Option PlayerExpr := none
   /-- Token attacks this combat if able (CR 508.1d, e.g. Legion Warboss). -/
@@ -1145,6 +1148,11 @@ deriving DecidableEq, Inhabited, BEq
 inductive DamageOp where
   | deal (source : ObjectExpr) (to : RecipientExpr) (amount : ValueExpr)
       (flags : DamageFlags := {})
+  /-- Simultaneous multi-branch conditional damage (CR 120.4 / Firespout): evaluate every
+  branch's condition, recipients, and damage amount up front, then deal all applicable damage
+  in a single simultaneous batch. -/
+  | dealConditional (source : ObjectExpr)
+      (branches : Array (Condition × RecipientExpr × ValueExpr))
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
   /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
   (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/
@@ -1230,6 +1238,10 @@ inductive PermanentOp where
   /-- CR 506.3b / 508.1b: Reselect which player or permanent each attacking creature
   in `objs` is attacking (ignoring attack requirements, restrictions, and costs). -/
   | reselectAttackTarget (objs : ObjectExpr) (optional : Bool := true)
+  /-- CR 506.3b: Change the attack target of each attacking creature in `attackers` so it is now
+  attacking `targetPlayer` (ignoring attack requirements, restrictions, and costs; does not
+  re-trigger attack triggers; e.g. Portal Manipulator). -/
+  | setAttackTarget (attackers : ObjectExpr) (targetPlayer : PlayerExpr)
   /-- For each keyword tag in `keywords`, if any permanent in `fromScope` has a matching
   keyword, grant all concrete matching keywords to `toObjs` for `duration`. -/
   | shareKeywords (fromScope : ObjectFilter) (toObjs : ObjectExpr)
@@ -1248,6 +1260,10 @@ inductive PermanentOp where
   /-- CR 702.149a / 702.149c: Put a +1/+1 counter on `obj` as the result of its training ability
   resolving; emits `PermanentEvent.trained` if one or more +1/+1 counters are actually put on it. -/
   | train (obj : ObjectExpr)
+  /-- CR 702.134a: Put a +1/+1 counter on `target` as the result of a mentor ability resolving;
+  emits `PermanentEvent.mentored` for `(source, target)` so `"whenever ... mentors a creature"`
+  triggers fire (e.g. Aegis of the Legion). -/
+  | mentor (target : ObjectExpr)
   /-- CR 701.66a–b: Earthbend `counters` — target land you control becomes a 0/0 land creature with
   haste in addition to its other types, put `counters` +1/+1 counters on it, create a delayed
   trigger returning it tapped when it dies or is exiled, and record an earthbend event. -/
@@ -1511,6 +1527,10 @@ inductive PlayerOp where
   /-- CR 705.2: `who` flips `count` coin(s) (binds `stepSucceeded := won` for 1 coin, and
   `stepMetric .headsCount` for the number of heads/wins across all flips). -/
   | flipCoin (who : PlayerExpr) (count : ValueExpr := .const 1)
+  /-- CR 705.2: Controller flips a coin for each live object in `objs` without priority between flips,
+  binding `stepObjects` to those whose coin came up heads (when `keepHeads := true`) or tails
+  (when `keepHeads := false`, e.g. Rakdos, the Showstopper). -/
+  | flipCoinForEach (objs : ObjectExpr) (keepHeads : Bool := false)
   /-- CR 706.1a: `who` rolls `count` `sides`-sided dice (binds `stepMetric .dieResult`,
   `stepMetric .oddCount`, and `stepMetric .evenCount`). -/
   | rollDie (who : PlayerExpr) (sides : Nat := 6) (count : ValueExpr := .const 1)

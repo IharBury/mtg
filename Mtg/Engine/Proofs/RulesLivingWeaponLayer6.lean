@@ -118,15 +118,15 @@ private def isPhyrexianGermSpec : TokenSpec → Bool
 
 /-- Structural matcher checking whether `mods` is literally the default empty `EnterMods` (`{}`). -/
 private def isEmptyEnterModsLw (mods : EnterMods) : Bool :=
-  match mods.tapped, mods.attacking, mods.attackingPlayer?, mods.mustAttackPlayer?,
+  match mods.tapped, mods.attacking, mods.attackingPlayer?, mods.attackingPlayerOnly, mods.mustAttackPlayer?,
       mods.attacksThisCombatIfAble, mods.linkObjects?, mods.goaded, mods.goadIndefinitely,
       mods.attachTo?, mods.attachToPlayer?, mods.counters.toList,
       mods.grantKeywordsUntilEot.toList, mods.grantKeywordsIndefinite.toList,
       mods.delayedAction?, mods.chooseOneCopySource, mods.isEmbalmed, mods.blocking?,
       mods.chooseName with
-  | false, false, none, none, false, none, false, false, none, none, [], [], [],
+  | false, false, none, false, none, false, none, false, false, none, none, [], [], [],
     none, false, false, none, false => true
-  | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => false
+  | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => false
 
 /-- Recognizer matching exclusively `KeywordAbility.livingWeaponTrigger` (used to establish an exact
 bijection between `Keyword.livingWeapon` instances and expanded Living weapon triggers across

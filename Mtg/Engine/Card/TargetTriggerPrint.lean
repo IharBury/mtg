@@ -767,6 +767,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
             s!"one or more of your opponents are attacked{ftS}"
           | .hasType .creature, .player { relation := .anyPlayer, pred := .matchesExpr .enchantedPlayer }, .oncePerBatch =>
             s!"enchanted player is attacked{ftS}"
+          | .hasType .creature, .player { relation := .you, pred := .any }, .oncePerBatch =>
+            s!"a player attacks you{ftS}"
           | .any #[.sameAs .this, .all #[.isCommander, .controlledBy .you]], .any, .oncePerBatch =>
             s!"you attack with {ctx.selfRef} and/or your commander{ftS}"
           | _, _, _ =>
@@ -833,6 +835,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} train"
     else
       s!"{subjPhrase ctx s} trains"
+  | .mentors m t =>
+    s!"{subjPhrase ctx m} mentors {subjPhrase ctx t}"
   | .mutates s =>
     s!"{subjPhrase ctx s} mutates"
   | .becomesDesignation s tag firstTime =>
@@ -1353,7 +1357,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.blocksCreature ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
-  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.mutates ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.mentors ..) | pat@(.mutates ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)

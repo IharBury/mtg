@@ -400,6 +400,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .connives s => .connives (tr.expr.mapObjectPred s)
   | .evolves s => .evolves (tr.expr.mapObjectPred s)
   | .trains s => .trains (tr.expr.mapObjectPred s)
+  | .mentors m t => .mentors (tr.expr.mapObjectPred m) (tr.expr.mapObjectPred t)
   | .mutates s => .mutates (tr.expr.mapObjectPred s)
   | .damageDealt src rec co nco yt exact? minAmt? eqTough =>
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact? minAmt? eqTough
@@ -841,6 +842,10 @@ def mapRecipientExpr (tr : AstTransform) (r : RecipientExpr) : RecipientExpr :=
 def mapDamageOp (tr : AstTransform) : DamageOp → DamageOp
   | .deal src to amt fl =>
     .deal (tr.expr.mapObjectExpr src) (tr.mapRecipientExpr to) (tr.expr.mapValueExpr amt) fl
+  | .dealConditional src branches =>
+    .dealConditional (tr.expr.mapObjectExpr src)
+      (branches.map fun (c, to, amt) =>
+        (tr.expr.mapCondition c, tr.mapRecipientExpr to, tr.expr.mapValueExpr amt))
   | .fight a b ow => .fight (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b) ow
   | .pairFights a b => .pairFights (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b)
 
@@ -891,6 +896,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .assimilate o ch? link =>
     .assimilate (tr.expr.mapObjectExpr o) (ch?.map tr.mapMoveChoiceSpec) link
   | .reselectAttackTarget o opt => .reselectAttackTarget (tr.expr.mapObjectExpr o) opt
+  | .setAttackTarget a p => .setAttackTarget (tr.expr.mapObjectExpr a) (tr.expr.mapPlayerExpr p)
   | .shareKeywords fromSc toObjs kws dur =>
     .shareKeywords (tr.expr.mapObjectFilter fromSc) (tr.expr.mapObjectExpr toObjs) kws
       (tr.expr.mapDurationExpr dur)
@@ -900,6 +906,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .detain o => .detain (tr.expr.mapObjectExpr o)
   | .evolve o => .evolve (tr.expr.mapObjectExpr o)
   | .train o => .train (tr.expr.mapObjectExpr o)
+  | .mentor o => .mentor (tr.expr.mapObjectExpr o)
   | .earthbend o n => .earthbend (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .endure o n => .endure (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .putCounterPerColor pred k win? => .putCounterPerColor (tr.expr.mapObjectPred pred) k win?
@@ -1036,6 +1043,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .doubleCounters w k? => .doubleCounters (tr.expr.mapPlayerExpr w) k?
   | .secretNumberBid pf tae => .secretNumberBid (tr.expr.mapPlayerFilter pf) tae
   | .flipCoin w c => .flipCoin (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
+  | .flipCoinForEach objs kh => .flipCoinForEach (tr.expr.mapObjectExpr objs) kh
   | .rollDie w s c => .rollDie (tr.expr.mapPlayerExpr w) s (tr.expr.mapValueExpr c)
   | .blight w a => .blight (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .bolster w a => .bolster (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
@@ -1159,6 +1167,11 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .entersTappedAndAttacking sc => .entersTappedAndAttacking (tr.expr.mapObjectFilter sc)
   | .entersWithCounters subj k cnt add =>
     .entersWithCounters (tr.mapStaticSubject subj) k (tr.expr.mapValueExpr cnt) add
+  | .entersWithAddedSubtypes sc subs counters? =>
+    .entersWithAddedSubtypes (tr.expr.mapObjectFilter sc) subs
+      (counters?.map fun (k, cnt, add) => (k, tr.expr.mapValueExpr cnt, add))
+  | .asEntersMayBounceForCounters flt k cnt =>
+    .asEntersMayBounceForCounters (tr.expr.mapObjectFilter flt) k (tr.expr.mapValueExpr cnt)
   | .asTurnedFaceUpWithCounters k cnt alsoEnt =>
     .asTurnedFaceUpWithCounters k (tr.expr.mapValueExpr cnt) alsoEnt
   | .entersWithKeywords kws => .entersWithKeywords (kws.map tr.mapKeywordAbility)

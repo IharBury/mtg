@@ -226,7 +226,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
         match c.kind with
         | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
         | .declineEntersAsCopy | .declineDredgeDraw | .declineMayEnterTappedGetCounters | .devourDone _
-        | .unleashDecline _ | .amplifyDone _ => true
+        | .unleashDecline _ | .amplifyDone _ | .declineAsEntersBounceForCounters => true
         | .entersRemovingAllCounters ids => ids.isEmpty
         | .entersExilingCardsForCounters ids => ids.isEmpty
         | _ => false))

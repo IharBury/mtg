@@ -763,7 +763,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       attacking attackingTarget transformed returnedAsArtifact onlyFoodArtifact
       extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
       isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-      lkiController? skipUnattachIds coEnteringIds =>
+      lkiController? skipUnattachIds coEnteringIds etbResume? =>
     (g.move id dest controller (tapped := tapped) (summoningSick := summoningSick)
       (attachedTo := attachedTo) (applyHope := applyHope)
       (attacking := attacking) (attackingTarget := attackingTarget)
@@ -775,7 +775,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (faceDown? := faceDown?) (fromStackTime? := some fromStackTime)
       (enterMods := enterMods) (cause := cause)
       (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
-      (coEnteringIds := coEnteringIds)).1
+      (coEnteringIds := coEnteringIds) (etbResume? := etbResume?)).1
   | .moveSimultaneousToGraveyard ids preBattlefield cause =>
     g.moveSimultaneousToGraveyard ids (preBattlefield := preBattlefield) (cause := cause)
   | .destroyPermanent targetId cause preBattlefield reason cantBeRegenerated =>
@@ -788,20 +788,21 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
 
 @[noinline] private def stepWorkStepTokensDrawUntap (g : Game) (step : WorkStep) : Game :=
   match step with
-  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed =>
+  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed etbResume? =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (applyFoodBonus := applyFoodBonus)
       (extraCounters := extraCounters) (recordRecent := recordRecent)
       (cause := cause) (count := count) (attachToPlayer := attachToPlayer)
-      (attachToHost := attachToHost) (isEmbalmed := isEmbalmed)).1
+      (attachToHost := attachToHost) (isEmbalmed := isEmbalmed)
+      (etbResume? := etbResume?)).1
   | .createTokenBatches batches attacking attackingTarget extraCounters recordRecent cause =>
     (g.createTokenBatches batches (attacking := attacking) (attackingTarget := attackingTarget)
       (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)).1
-  | .conjureCards owner cards destZone enteringController? tapped extraCounters attachToHost? attachToPlayer? cause =>
+  | .conjureCards owner cards destZone enteringController? tapped extraCounters attachToHost? attachToPlayer? cause etbResume? =>
     (g.conjureCards owner cards destZone (enteringController? := enteringController?)
       (tapped := tapped) (extraCounters := extraCounters)
       (attachToHost? := attachToHost?) (attachToPlayer? := attachToPlayer?)
-      (cause := cause)).1
+      (cause := cause) (etbResume? := etbResume?)).1
   | .createTreasureTokens controller n tapped cause =>
     g.createTreasureTokens controller n (tapped := tapped) (cause := cause)
   | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer attachToHost isEmbalmed =>
@@ -840,13 +841,37 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
   | .addExtraCombatDamageStep =>
     g.record (GameEvent.extraStepAdded g.turnNumber .combatDamage .afterCurrent
       (cause := .gameRule .stepAdvance))
-  | .draw p n cause =>
-    g.draw p n (cause := cause)
+  | .draw p n cause applied =>
+    g.draw p n (cause := cause) (applied := applied)
   | .drawOne p applied drawStepFirst cause =>
     g.drawOneWithReplacements p (applied := applied)
       (firstOfYourDrawStep? := some drawStepFirst) (cause := cause)
   | .drawSubDraws p remaining applied cause =>
     g.drawSubDraws p remaining applied (cause := cause)
+  | .runDrawReplacement srcId ctrl affectedPlayer repl applied cause =>
+    let srcSnap := (g.findObject? srcId).map g.snapshot
+    let st : InterpState := {
+      ctx := {
+        controller := ctrl
+        sourceId := some srcId
+        sourceSnapshot := srcSnap
+        triggerPlayers := #[(.actor, affectedPlayer)]
+        oneShotEffectId := (cause.bind EventCause.oneShotEffectId?).getD ⟨0⟩
+        drawReplApplied := applied
+        drawReplCause? := cause
+      }
+      queue := #[repl]
+      pc := 0
+      stack := #[]
+    }
+    let isoFrame : ContinuationFrame := {
+      isolatedStepEnv := true
+      resolvingContext := g.currentResolvingContext?.map fun (src, c?) => (src, c?.getD ctrl)
+    }
+    let g := g.change (.pushContinuationFrame isoFrame)
+    g.pushTasks #[.interp st, .work .popIsolatedContinuationFrame]
+  | .popIsolatedContinuationFrame =>
+    if g.topFrame.isolatedStepEnv then g.change .popContinuationFrame else g
   | .connive controller sourceId count =>
     g.applyConnive controller sourceId count
   | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups =>
@@ -1034,6 +1059,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishEvolve targetId fallbackCtrl evIdxBefore cause
   | .finishTrain targetId fallbackCtrl evIdxBefore cause =>
     g.finishTrain targetId fallbackCtrl evIdxBefore cause
+  | .finishMentor mentorId? mentorSnap? targetId fallbackCtrl cause =>
+    g.finishMentor mentorId? mentorSnap? targetId fallbackCtrl cause
   | .finishMonstrosity targetId remainingIds n monX? controller cause =>
     let g := g.finishMonstrosityOne targetId monX? cause
     if remainingIds.isEmpty then g
@@ -1128,7 +1155,8 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .createTreasureTokens .. | .createKindTokens .. | .createAndMarkTokensAttacking ..
   | .commitEnteringAttackItems .. | .finishEnteringAttackCards ..
   | .finishEnteringAttackCard .. | .afterLastPermanentEnters ..
-  | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws ..
+  | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws .. | .runDrawReplacement ..
+  | .popIsolatedContinuationFrame
   | .connive .. | .finishSbaSweep .. | .untapPermanent .. | .untapStepPermanents ..
   | .addLoreAfterDrawStep .. | .copyNontokenCreatures .. | .finishManaAbilityMountainTrigger .. =>
     stepWorkStepTokensDrawUntap g step

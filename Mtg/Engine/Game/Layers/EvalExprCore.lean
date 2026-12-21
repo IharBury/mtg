@@ -601,7 +601,13 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
               | none => n := n + 1
         | .cardPutIntoGraveyardFromAnywhere, .rules (.zone (.moved before after fromZ (.graveyard gyOwner) _ _ _ _ _)) =>
           let fromNonGy := match fromZ with | .graveyard _ => false | _ => true
-          if fromNonGy && !before.token && !after.token && pids.contains gyOwner && matchesPred i after then
+          if fromNonGy && !before.token && !after.token && !after.isCopy &&
+              pids.contains gyOwner && matchesPred i after then
+            n := n + 1
+        | .cardPutIntoGraveyardFromOtherThanBattlefield, .rules (.zone (.moved before after fromZ (.graveyard gyOwner) _ _ _ _ _)) =>
+          let fromOther := match fromZ with | .graveyard _ | .battlefield => false | _ => true
+          if fromOther && !before.token && !after.token && !after.isCopy &&
+              pids.contains gyOwner && matchesPred i after then
             n := n + 1
         | _, _ => pure ()
     return n
@@ -642,6 +648,8 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .isMonarch => (st.findPlayer? p).any (·.isMonarch)
   | .isActivePlayer => st.activePlayer == p
   | .isDefendingPlayer => (evalDefendingPlayer ops g env).contains p
+  | .beingAttacked =>
+    st.battlefield.any fun a => a.status.attacking && a.status.attackingTarget == some (.player p)
   | .isChosenPlayer =>
     ((sourceViewWith? ops g env).bind viewChosenPlayer?) == some p
   | .isSeat idx => p.idx == idx

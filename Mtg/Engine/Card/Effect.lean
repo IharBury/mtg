@@ -670,6 +670,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
       else .creatureDamage
     | .players _ | .playerOrControlledPlaneswalker _ | .defendingTargetOf _ => .burn
     | .objects _ | .both _ _ | .allTargets | .chosenCreatureOrPlayer => .creatureDamage
+  | .damage (.dealConditional ..) => .creatureDamage
   | .life (.lose (.matching .opponent _) _) => .burn
   | .moveZone objs dest verb _ =>
     match verb, dest with

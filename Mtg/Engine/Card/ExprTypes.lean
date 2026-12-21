@@ -178,6 +178,9 @@ inductive TurnEventCountKind where
   /-- Non-token cards matching `pred` (by arrival characteristics) put into matching player's
   graveyard from anywhere this turn (Case of the Gorgon's Kiss / Macabre Reconstruction). -/
   | cardPutIntoGraveyardFromAnywhere
+  /-- Non-token cards matching `pred` (by arrival characteristics) put into matching player's
+  graveyard from anywhere other than the battlefield this turn (Dimir Strandcatcher). -/
+  | cardPutIntoGraveyardFromOtherThanBattlefield
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/

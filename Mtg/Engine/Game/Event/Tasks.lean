@@ -229,6 +229,34 @@ structure MillFollowUp where
   isRadTrigger : Bool := false
   deriving BEq
 
+/-- Accumulated CR 616.1a–f enters-the-battlefield replacement state carried across
+pauses on interactive choices (CR 614.1c / 614.12 / 616.1) so already-applied entry
+modifications remain intact even if a subsequent replacement cost removes their source
+from the battlefield (e.g. Master Biomancer applied before Rescuer Sphinx bounces it). -/
+structure EtbLoopState where
+  cur : GameObject
+  rawCounters : CounterBag := #[]
+  rawWeaverBonus : Nat := 0
+  devourCounts : Array (Nat × Nat) := #[]
+  amplifyPicked : Array (Nat × Array ObjectId) := #[]
+  curCause : Option EventCause := none
+  tempCopy : Option (CardDef × CardDef) := none
+  stayInOriginNoAuraHost : Bool := false
+  stayInOriginInstantOrSorcery : Bool := false
+  stayInOriginNotDfc : Bool := false
+  riotHaste : Bool := false
+  exileCopiedTarget : Option ObjectId := none
+  removeAllCountersTargets : Array ObjectId := #[]
+  removeAllCountersCount : Nat := 0
+  exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  exileCardsCount : Nat := 0
+  buddyListSub? : Option CardSubtype := none
+  entersKeywords : Array KeywordAbility := #[]
+  entersSubtypes : Array CardSubtype := #[]
+  entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
+deriving Inhabited, BEq
+
 /-- Atomic rules action, batch close, or loop/completion continuation stored
 inside `TaskFrame.work` when an operation pauses on `Pending.chooseReplacement`
 or `Pending.chooseLegend` (CR 616.1 / 704.5j). Keeps top-level control-flow
@@ -286,6 +314,7 @@ inductive WorkStep where
       (lkiController? : Option PlayerId := none)
       (skipUnattachIds : Array ObjectId := #[])
       (coEnteringIds : Array ObjectId := #[])
+      (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)
@@ -299,6 +328,7 @@ inductive WorkStep where
       (recordRecent : Bool := false) (cause : Option EventCause)
       (count : Nat := 1) (attachToPlayer : Option PlayerId := none)
       (attachToHost : Option ObjectId := none) (isEmbalmed : Bool := false)
+      (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
   | createTokenBatches (batches : Array ProposedTokenBatch)
       (attacking : Bool) (attackingTarget : Option AttackTarget)
       (extraCounters : CounterBag) (recordRecent : Bool)
@@ -310,6 +340,7 @@ inductive WorkStep where
       (attachToHost? : Option ObjectId := none)
       (attachToPlayer? : Option PlayerId := none)
       (cause : Option EventCause := none)
+      (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
   | createTreasureTokens (controller : PlayerId) (n : Nat) (tapped : Bool)
       (cause : Option EventCause)
   | createKindTokens (controller : PlayerId) (kind : TokenSpec) (n : Nat)
@@ -339,10 +370,15 @@ inductive WorkStep where
   | addExtraCombatDamageStep
   | shuffleThen (player : PlayerId) (onDone : AfterRandom)
   | draw (p : PlayerId) (n : Nat) (cause : Option EventCause)
+      (applied : Array ReplacementId := #[])
   | drawOne (p : PlayerId) (applied : Array ReplacementId) (drawStepFirst : Bool)
       (cause : Option EventCause)
   | drawSubDraws (p : PlayerId) (remaining : Nat) (applied : Array ReplacementId)
       (cause : Option EventCause)
+  | runDrawReplacement (sourceId : ObjectId) (controller affectedPlayer : PlayerId)
+      (repl : Instruction) (applied : Array ReplacementId := #[])
+      (cause : Option EventCause := none)
+  | popIsolatedContinuationFrame
   | connive (controller : PlayerId) (sourceId : Option ObjectId) (count : Nat := 1)
   | finishSbaSweep (moves : Array SbaGraveyardMove) (preBattlefield : Array GameObject)
       (stage : SbaSweepStage) (pwMoves : Array SbaGraveyardMove := #[])
@@ -499,6 +535,8 @@ inductive WorkStep where
   | finishShadowCounter (targetId : ObjectId) (before : Nat)
   | finishEvolve (targetId : ObjectId) (fallbackCtrl : PlayerId) (evIdxBefore : Nat) (cause : EventCause)
   | finishTrain (targetId : ObjectId) (fallbackCtrl : PlayerId) (evIdxBefore : Nat) (cause : EventCause)
+  | finishMentor (mentorId? : Option ObjectId) (mentorSnap? : Option EventObject)
+      (targetId : ObjectId) (fallbackCtrl : PlayerId) (cause : EventCause)
   | finishMonstrosity (targetId : ObjectId) (remainingIds : Array ObjectId) (n : Nat)
       (monstrosityX? : Option Nat) (controller : PlayerId) (cause : EventCause)
   | finishLinkedExileMove (remainingIds : Array ObjectId)
@@ -644,6 +682,10 @@ structure ContinuationFrame where
   stepEnv : Array (VarId × StepOutcome) := #[]
   /-- LKI snapshots captured when a trigger fired (e.g. losing player's battlefield permanents). -/
   triggerLkiObjects : Array (ObjectId × EventObject) := #[]
+  /-- True for a dedicated lexical-scope frame pushed around a nested draw replacement
+  (`WorkStep.runDrawReplacement`), preventing its `stepEnv` and scratch fields from clobbering
+  an enclosing resolving spell or ability's `ContinuationFrame`. -/
+  isolatedStepEnv : Bool := false
 deriving Inhabited, BEq
 
 /-- Internal engine state mutations that are not rules-level occurrences. -/
