@@ -981,6 +981,58 @@ def skipsAllCombatThisTurn (g : Game) : Bool :=
   (g.teamMembers g.activePlayer).any fun q =>
     (g.findPlayer? q).any (·.skipAllCombatThisTurn)
 
+/-- Whether `ev` marks the start or end of a combat phase on `turn` (CR 508.8 / 500.8). -/
+def isCombatPhaseBoundaryEvent (turn : Nat) (ev : GameEvent) : Bool :=
+  ev.turn == turn &&
+    match ev.change with
+    | .rules (.turn (.phaseBegan .combat))
+    | .rules (.turn (.phaseEnded .combat)) => true
+    | _ => false
+
+/-- Whether `ev` marks the beginning of a declare attackers step on `turn` (CR 508.8). -/
+def isDeclareAttackersStepBeganEvent (turn : Nat) (ev : GameEvent) : Bool :=
+  ev.turn == turn &&
+    match ev.change with
+    | .rules (.turn (.stepBegan .declareAttackers _)) => true
+    | _ => false
+
+/-- Whether `ev` records a creature being declared as an attacker (non-empty
+`attackersDeclared`) or put onto the battlefield attacking (`becameAttacking`)
+(CR 508.8 / 508.1 / 508.4). -/
+def isAttackerEnteredCombatEvent (ev : GameEvent) : Bool :=
+  match ev.change with
+  | .rules (.combat (.attackersDeclared _ decls)) => !decls.isEmpty
+  | .rules (.combat (.becameAttacking ..)) => true
+  | _ => false
+
+/-- Slice of `g.events` scoped to the current combat phase (CR 508.8): all events
+strictly after the latest combat-phase boundary (`phaseBegan .combat` /
+`phaseEnded .combat`) on `g.turnNumber`, falling back to events strictly after
+the latest `stepBegan .declareAttackers` on `g.turnNumber`, or all events on
+`g.turnNumber`. -/
+def currentCombatEventSlice (g : Game) : Array GameEvent :=
+  let combatBoundIdx? :=
+    (List.range g.events.size).reverse.find? fun idx =>
+      (g.events[idx]?).any (isCombatPhaseBoundaryEvent g.turnNumber)
+  match combatBoundIdx? with
+  | some boundIdx => g.events.extract (boundIdx + 1) g.events.size
+  | none =>
+    let stepStartIdx? :=
+      (List.range g.events.size).reverse.find? fun idx =>
+        (g.events[idx]?).any (isDeclareAttackersStepBeganEvent g.turnNumber)
+    match stepStartIdx? with
+    | some startIdx => g.events.extract (startIdx + 1) g.events.size
+    | none => g.events.filter (·.turn == g.turnNumber)
+
+/-- CR 508.8: Whether any creature was declared as an attacker or put onto the
+battlefield attacking during the current combat phase (returns `true` outside
+`.declareAttackers` so non-declare-attackers steps never take the CR 508.8 skip). -/
+def hadAttackersThisCombat (g : Game) : Bool :=
+  if g.step != .declareAttackers then true
+  else
+    let attackers := g.battlefield.filter (·.status.attacking)
+    !attackers.isEmpty || g.currentCombatEventSlice.any isAttackerEnteredCombatEvent
+
 /-- Single-step executor for the explicit CR 500 / 502 / 514 turn state machine
 (`TaskFrame.driver (.turnStep st)`). Each stage executes synchronously and chains
 its next `TurnMachineState`, `.sbaFixpoint`, or `.receivePriority` onto `g.tasks`
@@ -1224,39 +1276,7 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
       | some st =>
         -- CR 508.8: skip declare blockers and combat damage only if no creature was
         -- declared as an attacker or put onto the battlefield attacking this combat.
-        let attackers := g.battlefield.filter (·.status.attacking)
-        let hadAttackersThisCombat : Bool :=
-          if g.step != .declareAttackers then true
-          else
-            let combatBoundIdx? :=
-              (List.range g.events.size).reverse.find? fun idx =>
-                (g.events[idx]?).any fun e =>
-                  e.turn == g.turnNumber &&
-                    match e.change with
-                    | .rules (.turn (.phaseBegan .combat))
-                    | .rules (.turn (.phaseEnded .combat)) => true
-                    | _ => false
-            let slice : Array GameEvent :=
-              match combatBoundIdx? with
-              | some boundIdx => g.events.extract (boundIdx + 1) g.events.size
-              | none =>
-                let stepStartIdx? :=
-                  (List.range g.events.size).reverse.find? fun idx =>
-                    (g.events[idx]?).any fun e =>
-                      e.turn == g.turnNumber &&
-                        match e.change with
-                        | .rules (.turn (.stepBegan .declareAttackers _)) => true
-                        | _ => false
-                match stepStartIdx? with
-                | some startIdx => g.events.extract (startIdx + 1) g.events.size
-                | none => g.events.filter (·.turn == g.turnNumber)
-            !attackers.isEmpty ||
-              slice.any fun e =>
-                match e.change with
-                | .rules (.combat (.attackersDeclared _ decls)) => !decls.isEmpty
-                | .rules (.combat (.becameAttacking ..)) => true
-                | _ => false
-        if g.step == .declareAttackers && !hadAttackersThisCombat then
+        if g.step == .declareAttackers && !g.hadAttackersThisCombat then
           let g := g.recordStepEnded g.step
           if g.over then g
           else g.chainTask (.driver (.turnStep (.beginStepCont .endOfCombat)))

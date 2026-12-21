@@ -167,6 +167,7 @@ def recordReflexiveTrigger (g : Game) (wt : WaitingTrigger) : Game :=
         match g.findLiveSourceObject? wt.source.id with
         | some cur => g.snapshot cur
         | none => (g.lastKnownBefore? wt.source.id).getD (g.snapshot wt.source)
+    let wt := if wt.queueId?.isSome then wt else { wt with queueId? := some (g.events.size, 0) }
     let g := g.recordTriggeredWithOrigin srcSnap wt.controller wt.ability origin
     g.enqueueWaitingTriggers #[wt]
 
@@ -720,6 +721,24 @@ def markAttacking (g : Game) (id : ObjectId) (target : Option AttackTarget := no
           attackingAlone := !othersAttacking }
       g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
   | none => g
+
+/-- CR 508.4 / 508.8: Record `CombatEvent.becameAttacking` for an entering
+permanent `newId` when `attackTarget? = some tgt` and `newId` is currently on
+the battlefield. -/
+def recordEnteredAttackingIfNeeded (g : Game) (attackTarget? : Option AttackTarget)
+    (newId : ObjectId) (cause : EventCause) : Game :=
+  match attackTarget?, g.findObject? newId with
+  | some tgt, some curObj =>
+    if curObj.isOnBattlefield then
+      let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
+      let atkSnap :=
+        { (g.snapshot curObj) with
+          attacking := true
+          attackingTarget := some tgt
+          attackingAlone := alone }
+      g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt (cause := cause))
+    else g
+  | _, _ => g
 
 /-- Record `CombatEvent.blockersDeclared` for `id` blocking `attackers` (CR 509.1g). -/
 def markBlocking (g : Game) (id : ObjectId) (attackers : Array ObjectId)

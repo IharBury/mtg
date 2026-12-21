@@ -475,7 +475,7 @@ def becomeTapped (g : Game) (o : GameObject)
       (cause := g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
     (g.record happened).logMsg s!"{oName} becomes tapped"
 
-private def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
+def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
   match fuel with
   | 0 => g
   | fuel + 1 =>
@@ -580,6 +580,21 @@ def promptTriggerTargetsIfNeeded (g : Game) : Game :=
       acc + 1 + pos) 0 + 1
   promptTriggerTargetsLoop fuel g
 
+/-- When no stacked triggered ability needs targets (`g.triggerNeedingTargets = none`),
+`promptTriggerTargetsIfNeeded` is a no-op (CR 603.3d). -/
+theorem promptTriggerTargetsIfNeeded_of_triggerNeedingTargets_none (g : Game)
+    (ht : g.triggerNeedingTargets = none) :
+    g.promptTriggerTargetsIfNeeded = g := by
+  unfold promptTriggerTargetsIfNeeded promptTriggerTargetsLoop
+  rw [ht]
+
+/-- When the stack is empty, `promptTriggerTargetsIfNeeded` is a no-op (no
+stacked triggered abilities need targets, CR 603.3d). -/
+theorem promptTriggerTargetsIfNeeded_of_stack_empty (g : Game) (hstk : g.stack = #[]) :
+    g.promptTriggerTargetsIfNeeded = g :=
+  promptTriggerTargetsIfNeeded_of_triggerNeedingTargets_none g (by
+    unfold triggerNeedingTargets; rw [hstk]; rfl)
+
 /-- CR 603.3b: part 1 is every waiting trigger whose condition is not another
 ability triggering; part 2 is the remainder. -/
 def waitingTriggersPart (g : Game) (part2 : Bool) : Array WaitingTrigger :=
@@ -604,21 +619,30 @@ def nextTriggerStackingPlayer? (g : Game) : Option PlayerId :=
   let batch := g.currentTriggerBatch
   g.apnapPlayers.find? (fun p => batch.any (·.controller == p))
 
+/-- Identity matcher used by `removeWaitingTrigger` to locate a queued
+`WaitingTrigger` entry in `g.waitingTriggers`. -/
+def waitingTriggerSame (w wt : WaitingTrigger) : Bool :=
+  let sameQueueId :=
+    match w.queueId?, wt.queueId? with
+    | some id1, some id2 => id1 == id2
+    | _, _ => false
+  w.controller == wt.controller && w.source.id == wt.source.id &&
+    w.causeId == wt.causeId && w.causeIds == wt.causeIds &&
+    w.causeAttachmentId? == wt.causeAttachmentId? &&
+    w.causeController == wt.causeController &&
+    w.causePlayers == wt.causePlayers &&
+    w.isReflexive == wt.isReflexive &&
+    w.sourceTransformCount? == wt.sourceTransformCount? &&
+    (sameQueueId ||
+      (w.ability == wt.ability && w.pattern == wt.pattern &&
+        w.delayedTrigger == wt.delayedTrigger &&
+        w.delayedStepEnv == wt.delayedStepEnv &&
+        w.triggerLkiObjects == wt.triggerLkiObjects &&
+        w.abilityEffect == wt.abilityEffect))
+
 /-- Remove `wt` from the waiting list. -/
 def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
-  match h : g.waitingTriggers.findIdx? (fun w =>
-    w.controller == wt.controller && w.source.id == wt.source.id &&
-      w.ability == wt.ability && w.pattern == wt.pattern &&
-      w.causeId == wt.causeId && w.causeIds == wt.causeIds &&
-      w.causeAttachmentId? == wt.causeAttachmentId? &&
-      w.causeController == wt.causeController &&
-      w.causePlayers == wt.causePlayers &&
-      w.delayedTrigger == wt.delayedTrigger &&
-      w.delayedStepEnv == wt.delayedStepEnv &&
-      w.triggerLkiObjects == wt.triggerLkiObjects &&
-      w.abilityEffect == wt.abilityEffect &&
-      w.isReflexive == wt.isReflexive &&
-      w.sourceTransformCount? == wt.sourceTransformCount?) with
+  match h : g.waitingTriggers.findIdx? (waitingTriggerSame · wt) with
   | none => g
   | some i =>
     let hi : i < g.waitingTriggers.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1

@@ -1904,6 +1904,86 @@ theorem answerChooseBool_interp_putCountersSelf_accept_pos (g : Game) (p : Playe
     bind, Except.bind, pure, Except.pure]
   rfl
 
+/-- CR 702.154a / 508.8: Declining the final CR 702.154a Enlist choice (when no
+further enlist attacker slots remain or no legal enlist candidates remain)
+restores `Pending.declareAttackers` and delegates directly to
+`commitDeclaredAttackersWith trampolineDrain` with the accumulated `enlistedPairs`. -/
+theorem answerChooseObjects_enlistCreature_final_decline (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec)
+    (attackerId : ObjectId) (remainingAttackers : Array ObjectId)
+    (enlistedPairs : Array (ObjectId × ObjectId)) (declarer : PlayerId)
+    (allIds : Array ObjectId) (defender : Option PlayerId)
+    (each : Array (Option PlayerId)) (planeswalkers : Array (Option ObjectId))
+    (exertAttackers : Array ObjectId)
+    (hact : spec.action = .enlistCreature attackerId remainingAttackers enlistedPairs
+      declarer allIds defender each planeswalkers exertAttackers)
+    (hpol : spec.policy = .range 0 1 true)
+    (hfinal : remainingAttackers[0]? = none ∨
+      (g.legalEnlistCandidates declarer allIds (enlistedPairs.map Prod.snd)).isEmpty = true) :
+    answerChooseObjects g p resolvingForObj spec .decline =
+      (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+        declarer allIds defender each planeswalkers exertAttackers enlistedPairs := by
+  unfold answerChooseObjects answerChooseObjectsGeneralDecline
+  rcases hfinal with hnone | hemp
+  · simp [hact, hpol, hnone]
+  · cases hr : remainingAttackers[0]? with
+    | none => simp [hact, hpol, hr]
+    | some _ => simp [hact, hpol, hr, hemp]
+
+/-- CR 702.154a / 508.8: Picking a legal untapped battlefield creature `enlId`
+for the final CR 702.154a Enlist choice (when no further enlist attacker slots
+remain or no legal enlist candidates remain afterward) appends `(attackerId, enlId)`
+to `enlistedPairs`, restores `Pending.declareAttackers`, and delegates directly to
+`commitDeclaredAttackersWith trampolineDrain`. -/
+theorem answerChooseObjects_enlistCreature_final_pick (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (spec : ObjectChoiceSpec)
+    (attackerId : ObjectId) (remainingAttackers : Array ObjectId)
+    (enlistedPairs : Array (ObjectId × ObjectId)) (declarer : PlayerId)
+    (allIds : Array ObjectId) (defender : Option PlayerId)
+    (each : Array (Option PlayerId)) (planeswalkers : Array (Option ObjectId))
+    (exertAttackers : Array ObjectId)
+    (enlId : ObjectId) (enlObj : GameObject)
+    (hact : spec.action = .enlistCreature attackerId remainingAttackers enlistedPairs
+      declarer allIds defender each planeswalkers exertAttackers)
+    (hpol : spec.policy = .range 0 1 true)
+    (hlive : spec.liveZone? = some .battlefield)
+    (huntapped : spec.requireUntapped = true)
+    (hdp : spec.distinctPowers = false)
+    (hdmv : spec.distinctManaValues = false)
+    (hmct : spec.minCardTypes? = none)
+    (hslt : spec.shareLandType = false)
+    (hcand : spec.candidates.contains enlId = true)
+    (hfind : g.findObject? enlId = some enlObj)
+    (hbf : enlObj.isOnBattlefield = true)
+    (htap : enlObj.status.tapped = false)
+    (hfinal : remainingAttackers[0]? = none ∨
+      (g.legalEnlistCandidates declarer allIds
+        ((enlistedPairs.push (attackerId, enlId)).map Prod.snd)).isEmpty = true) :
+    answerChooseObjects g p resolvingForObj spec (.objects #[enlId]) =
+      (g.change (.pending .declareAttackers)).commitDeclaredAttackersWith trampolineDrain
+        declarer allIds defender each planeswalkers exertAttackers
+        (enlistedPairs.push (attackerId, enlId)) := by
+  have hval : validateGeneralObjectPick g p spec (Nat.min 0 (g.liveObjectCandidates p spec).size)
+      1 false none none #[enlId] = Except.ok () := by
+    unfold validateGeneralObjectPick
+    have herase : (#[enlId] : Array ObjectId).toList.eraseDups.length = 1 := rfl
+    have hsz : (#[enlId] : Array ObjectId).size = 1 := rfl
+    simp only [herase, hsz, Nat.zero_min, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+      Nat.lt_irrefl, Nat.not_lt_zero, hlive, hdp, hdmv, hmct, hslt,
+      bind, Except.bind, pure, Except.pure]
+    rw [← Array.forIn_toList]
+    simp [hcand, hfind, hbf, huntapped, htap, hpol]
+    rfl
+  unfold answerChooseObjects answerChooseObjectsGeneralPick
+  simp only [hact, hpol, bind, Except.bind, hval]
+  rcases hfinal with hnone | hemp
+  · simp [hnone]
+  · cases remainingAttackers[0]? with
+    | none => simp
+    | some _ =>
+      simp only [Array.map_push] at hemp
+      simp [hemp]
+
 /-- CR 700.8d: Declining a `.chooseParty` prompt chooses an empty party (`#[]`) for `p`,
 advances `stepChooseParty` with `(p, #[])`, and finishes the resolution choice. -/
 theorem answerChooseObjects_chooseParty_decline_ok (g : Game) (p : PlayerId)

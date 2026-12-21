@@ -117,33 +117,12 @@ def runTrampolineLoopFuelWith (g : Game) (drain : TrampolineDrain) : Nat → Gam
     if stopped then (g', true)
     else runTrampolineLoopFuelWith g' drain fuel
 
-mutual
-
-/-- Execute one popped `TaskFrame` inside a fresh synchronous task-chaining scope. -/
-partial def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
-  g.stepTaskFrameWith (fun st depth => runUntilIdleOrPrompt st depth) frame
-
-/-- Tail-recursive core trampoline loop: steps `Game.tasks` in LIFO order until
-the game ends (after finishing any pending checkpoint replay), a player/random
-prompt opens, a delimited `.proposalScope` boundary is reached, or
-`g.tasks.size ≤ g.activeStopDepth`. Compiles to a constant-space loop with no
-artificial step cap. -/
-private partial def runTrampolineLoop (g : Game) : Game :=
-  let (g', stopped) := g.stepTrampolineOnceWith (fun st depth => runUntilIdleOrPrompt st depth)
-  if stopped then g' else runTrampolineLoop g'
-
-/-- Step `Game.tasks` until the game ends, a player/random prompt opens, a
-delimited `.proposalScope` boundary is reached, or `g.tasks.size ≤ g.activeStopDepth`.
-Tracks `stopDepth` live on `Game.taskStopDepths` (clamped at or above any
-enclosing stop depth), saves and restores `Game.taskInsertBase`, propagates
-newly departed players to lower waiting frames, and flushes `pendingPfeCheck` at
-the top-level exit boundary. -/
-partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
-  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPrompt st depth
-  let prevBase := g.taskInsertBase
-  let preTasks := g.tasks
-  let g := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
-  let g := runTrampolineLoop g
+/-- Total exit bookkeeping for `runUntilIdleOrPrompt`: restore `taskStopDepths`
+and `taskInsertBase`, pop empty continuation frames, reverse any orphaned
+proposed spell whose caster departed or spell left the stack, and flush
+`pendingPfeCheck` at the top-level exit boundary (`finalStop == 0`). -/
+def finishRunUntilIdleOrPromptWith (g : Game) (drain : TrampolineDrain)
+    (prevBase : Option Nat) (preTasks : Array TaskFrame) : Game :=
   let finalStop := g.activeStopDepth
   let g := g.popStopDepth
   let g := { g with taskInsertBase := prevBase.map (Game.remapTaskInsertBase preTasks g.tasks) }
@@ -159,13 +138,66 @@ partial def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
       let g' := g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true)
       if !g'.over && g'.pending == .none && g'.afterRandom == .none &&
           !g'.tasks.isEmpty && !(g'.tasks.back?.any TaskFrame.isProposalScope) then
-        runUntilIdleOrPrompt g' 0
+        drain g' 0
       else
         g'.flushPendingPfeCheck (keepStillPlayable := g'.hasPendingPfeWork)
     else
       g.flushPendingPfeCheck (keepStillPlayable := g.hasPendingPfeWork)
 
+/-- Total fueled counterpart of `runUntilIdleOrPrompt`, running at most `fuel`
+steps of `runTrampolineLoopFuelWith` followed by `finishRunUntilIdleOrPromptWith`.
+Returns `(g', stopped)` where `stopped = true` witnesses termination of the
+inner trampoline loop before exhausting `fuel`. -/
+def runUntilIdleOrPromptFuelWith (g : Game) (drain : TrampolineDrain)
+    (stopDepth fuel : Nat) : Game × Bool :=
+  let prevBase := g.taskInsertBase
+  let preTasks := g.tasks
+  let g0 := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
+  let (g1, stopped) := g0.runTrampolineLoopFuelWith drain fuel
+  (finishRunUntilIdleOrPromptWith g1 drain prevBase preTasks, stopped)
+
+mutual
+
+/-- Execute one popped `TaskFrame` inside a fresh synchronous task-chaining scope. -/
+partial def stepTaskFrame (g : Game) (frame : TaskFrame) : Game :=
+  g.stepTaskFrameWith (fun st depth => runUntilIdleOrPromptCore st depth) frame
+
+/-- Tail-recursive core trampoline loop: steps `Game.tasks` in LIFO order until
+the game ends (after finishing any pending checkpoint replay), a player/random
+prompt opens, a delimited `.proposalScope` boundary is reached, or
+`g.tasks.size ≤ g.activeStopDepth`. Compiles to a constant-space loop with no
+artificial step cap. -/
+private partial def runTrampolineLoop (g : Game) : Game :=
+  let (g', stopped) := g.stepTrampolineOnceWith (fun st depth => runUntilIdleOrPromptCore st depth)
+  if stopped then g' else runTrampolineLoop g'
+
+private partial def runUntilIdleOrPromptCore (g : Game) (stopDepth : Nat := 0) : Game :=
+  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPromptCore st depth
+  let prevBase := g.taskInsertBase
+  let preTasks := g.tasks
+  let g := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
+  let g := runTrampolineLoop g
+  finishRunUntilIdleOrPromptWith g drain prevBase preTasks
+
 end
+
+/-- Step `Game.tasks` until the game ends, a player/random prompt opens, a
+delimited `.proposalScope` boundary is reached, or `g.tasks.size ≤ g.activeStopDepth`.
+Tracks `stopDepth` live on `Game.taskStopDepths` (clamped at or above any
+enclosing stop depth), saves and restores `Game.taskInsertBase`, propagates
+newly departed players to lower waiting frames, and flushes `pendingPfeCheck` at
+the top-level exit boundary. Executes up to 24 bounded steps via total
+`runTrampolineLoopFuelWith` before delegating to `runTrampolineLoop`, preserving
+exact runtime semantics while making idle, priority-granting, and auto-stacking
+trigger drains transparent to the kernel. -/
+def runUntilIdleOrPrompt (g : Game) (stopDepth : Nat := 0) : Game :=
+  let drain : TrampolineDrain := fun st depth => runUntilIdleOrPromptCore st depth
+  let prevBase := g.taskInsertBase
+  let preTasks := g.tasks
+  let g0 := ({ g with taskInsertBase := none }).pushStopDepth stopDepth
+  let (g1, stopped) := g0.runTrampolineLoopFuelWith drain 24
+  let g := if stopped then g1 else runTrampolineLoop g1
+  finishRunUntilIdleOrPromptWith g drain prevBase preTasks
 
 /-- Concrete `TrampolineDrain` callback tying lower-module `*With` helpers to
 `runUntilIdleOrPrompt` without cross-module `@[extern]` / `@[export]` hooks. -/

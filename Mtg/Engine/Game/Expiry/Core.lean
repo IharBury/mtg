@@ -409,63 +409,39 @@ structure ExpireEffectSetOpts where
   /-- Whether to cease and expire matching `.commandEmblem` effects. -/
   expireEmblems : Bool := true
 
-mutual
+/-- True when continuous effect `eff` has a `.whileControlledBy src ctrl`
+duration whose controller no longer controls `src` (CR 702.62a / 611.2b). -/
+def reconcileWhileCtrlLost (acc : Game) (_ : EffectId) (eff : ContinuousEffect) : Bool :=
+  match eff.duration with
+  | .whileControlledBy src ctrl =>
+    let stillControlled :=
+      if (acc.players[ctrl.idx]?).any (·.leftTheGame) then false
+      else
+        match acc.findObject? src with
+        | none => false
+        | some cur =>
+          if cur.zone == .stack then cur.controller == some ctrl
+          else if cur.isOnBattlefield then acc.controllerOf cur == some ctrl
+          else false
+    !stillControlled
+  | _ => false
 
-/-- Reconcile `.whileControlledBy` expiry, `.ringBearer` designation loss,
-CR 506.4 combat removal, and CR 800.4c control-ending exile from a lightweight
-pre-transition `PreControlEntry` snapshot to `post` for battlefield permanents
-(CR 506.4 / 611.2b / 613.1a–b / 701.54a / 702.26b,d,n / 800.4c). -/
-partial def reconcileControlWithSnapshotWith (preCtrls : Array PreControlEntry) (post : Game) (hooks : MovementHooks)
+/-- Core body of `reconcileControlWithSnapshotWith`, parameterized by the
+`.whileControlledBy` expiry callback so non-expiring control transitions
+reduce transparently in the Lean kernel. -/
+def reconcileControlWithSnapshotCore (preCtrls : Array PreControlEntry) (post : Game)
+    (hooks : MovementHooks) (runWhileCtrlLoop : Game → Game)
     (cause : Option EventCause := none)
     (includePhasedOut : Bool := false)
     (extraSkipIds : Array ObjectId := #[])
     (suppressInteractive : Bool := false)
-    (combatCause? : Option EventCause := none)
-    (preState? : Option Game := none) : Game :=
+    (combatCause? : Option EventCause := none) : Game :=
   let alreadyQueuedForExile (g : Game) (oid : ObjectId) : Bool :=
     g.tasks.any (inActiveEndControlExile oid)
   let matchesBf (o : GameObject) : Bool :=
     if includePhasedOut then o.isBattlefieldObject else o.isOnBattlefield
-  -- CR 702.62a / 611.2b: effects lasting "until you lose control" / "for as long as
-  -- you control" end permanently once that player no longer controls the object.
-  -- Expire them simultaneously via `expireEffectSetWith` (in bounded chaining steps
-  -- if an expiring `.whileControlledBy` control effect causes further control loss)
-  -- BEFORE `.ringBearer`, combat removal, and CR 800.4c exile.
-  let whileCtrlLost (acc : Game) (_ : EffectId) (eff : ContinuousEffect) : Bool :=
-    match eff.duration with
-    | .whileControlledBy src ctrl =>
-      let stillControlled :=
-        if (acc.players[ctrl.idx]?).any (·.leftTheGame) then false
-        else
-          match acc.findObject? src with
-          | none => false
-          | some cur =>
-            if cur.zone == .stack then cur.controller == some ctrl
-            else if cur.isOnBattlefield then acc.controllerOf cur == some ctrl
-            else false
-      !stillControlled
-    | _ => false
   let hasWhileCtrlLost (acc : Game) : Bool :=
-    acc.activeEffects.any fun (eid, eff) => whileCtrlLost acc eid eff
-  let runWhileCtrlLoop (g0 : Game) : Game := Id.run do
-    let mut acc := g0
-    for _ in [0:g0.activeEffects.size] do
-      if !hasWhileCtrlLost acc then break
-      let prevSz := acc.activeEffects.size
-      acc := expireEffectSetWith acc hooks whileCtrlLost {
-        cause := cause
-        preState? := preState?
-        extraSkipIds := extraSkipIds
-        computeCoDeparting := true
-        includePhasedOut := includePhasedOut
-        openBatch := false
-        reconcileControl := false
-        flushLinkedExile := false
-        suppressInteractive := suppressInteractive
-        controlLogStyle := .returnsTo
-      }
-      if acc.activeEffects.size >= prevSz then break
-    return acc
+    acc.activeEffects.any fun (eid, eff) => reconcileWhileCtrlLost acc eid eff
   let g :=
     if !hasWhileCtrlLost post then post
     else if post.currentBatch.isNone then
@@ -537,17 +513,51 @@ partial def reconcileControlWithSnapshotWith (preCtrls : Array PreControlEntry) 
     let skipIds := g.coDepartingIds (exileQueue.map (·.1) ++ extraSkipIds)
     hooks.runEndControlExileLoop g exileQueue (some (.gameRule .playerLeftGame)) none skipIds suppressInteractive
 
-/-- Reconcile `.ringBearer` designation loss, CR 506.4 combat removal, and
-CR 800.4c control-ending exile across `pre -> post` for battlefield permanents
-(CR 506.4 / 613.1a–b / 800.4c). -/
-partial def reconcileControlAfterTransitionWith (pre post : Game) (hooks : MovementHooks)
+mutual
+
+/-- Expire any `.whileControlledBy` continuous effects whose controller lost
+control, in bounded chaining iterations (CR 702.62a / 611.2b). -/
+private partial def runWhileCtrlLoopWith (g0 : Game) (hooks : MovementHooks)
     (cause : Option EventCause := none)
     (includePhasedOut : Bool := false)
     (extraSkipIds : Array ObjectId := #[])
-    (suppressInteractive : Bool := false) : Game :=
-  reconcileControlWithSnapshotWith pre.capturePreControlSnapshot post hooks (cause := cause)
-    (includePhasedOut := includePhasedOut) (extraSkipIds := extraSkipIds)
-    (suppressInteractive := suppressInteractive) (preState? := some pre)
+    (suppressInteractive : Bool := false)
+    (preState? : Option Game := none) : Game := Id.run do
+  let mut acc := g0
+  for _ in [0:g0.activeEffects.size] do
+    if !(acc.activeEffects.any fun (eid, eff) => reconcileWhileCtrlLost acc eid eff) then break
+    let prevSz := acc.activeEffects.size
+    acc := expireEffectSetWith acc hooks reconcileWhileCtrlLost {
+      cause := cause
+      preState? := preState?
+      extraSkipIds := extraSkipIds
+      computeCoDeparting := true
+      includePhasedOut := includePhasedOut
+      openBatch := false
+      reconcileControl := false
+      flushLinkedExile := false
+      suppressInteractive := suppressInteractive
+      controlLogStyle := .returnsTo
+    }
+    if acc.activeEffects.size >= prevSz then break
+  return acc
+
+/-- Reconcile `.whileControlledBy` expiry, `.ringBearer` designation loss,
+CR 506.4 combat removal, and CR 800.4c control-ending exile from a lightweight
+pre-transition `PreControlEntry` snapshot to `post` for battlefield permanents
+(CR 506.4 / 611.2b / 613.1a–b / 701.54a / 702.26b,d,n / 800.4c). -/
+partial def reconcileControlWithSnapshotWith (preCtrls : Array PreControlEntry) (post : Game) (hooks : MovementHooks)
+    (cause : Option EventCause := none)
+    (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[])
+    (suppressInteractive : Bool := false)
+    (combatCause? : Option EventCause := none)
+    (preState? : Option Game := none) : Game :=
+  reconcileControlWithSnapshotCore preCtrls post hooks
+    (fun g0 => runWhileCtrlLoopWith g0 hooks (cause := cause) (includePhasedOut := includePhasedOut)
+      (extraSkipIds := extraSkipIds) (suppressInteractive := suppressInteractive) (preState? := preState?))
+    (cause := cause) (includePhasedOut := includePhasedOut) (extraSkipIds := extraSkipIds)
+    (suppressInteractive := suppressInteractive) (combatCause? := combatCause?)
 
 /-- Record and apply the expiration of the active continuous effect recorded
 under `eid` (CR 611), using the payload stored when it was created. An id that
@@ -647,7 +657,8 @@ partial def expireEffectByIdWith (g : Game) (hooks : MovementHooks) (eid : Effec
                         else if (acc.findPlayer? p).any (·.leftTheGame) then acc
                         else acc.logMsg s!"{objName} returns to {acc.playerName p}'s control") g
             if reconcileControl then
-              reconcileControlAfterTransitionWith pre g hooks (cause := some embCause)
+              reconcileControlWithSnapshotWith pre.capturePreControlSnapshot g hooks
+                (cause := some embCause) (preState? := some pre)
             else g
           else
             g.record (GameEvent.effectExpired g.turnNumber eid eff (cause := expCause))
@@ -679,7 +690,8 @@ partial def expireEffectByIdWith (g : Game) (hooks : MovementHooks) (eid : Effec
       match eff with
       | .layered _ (.control _) _ | .layered _ (.copy _) _ =>
         if reconcileControl then
-          reconcileControlAfterTransitionWith pre g hooks (cause := some expCause)
+          reconcileControlWithSnapshotWith pre.capturePreControlSnapshot g hooks
+            (cause := some expCause) (preState? := some pre)
         else g
       | _ => g
 
@@ -772,7 +784,8 @@ partial def restoreCopiesWhereWith (g : Game) (hooks : MovementHooks)
           | none => acc2) acc
     if reconcileControl then
       let expCause := acc.resolveOptionalCause cause (defaultCause := .gameRule .continuousEffect)
-      reconcileControlAfterTransitionWith preRef acc hooks (cause := some expCause)
+      reconcileControlWithSnapshotWith preRef.capturePreControlSnapshot acc hooks
+        (cause := some expCause) (preState? := some preRef)
     else acc
 
 /-- Unified transactional CR 611 / 613 / 800.4c continuous-effect expiry pipeline:
@@ -1029,6 +1042,22 @@ partial def expireEffectSetWith (g : Game) (hooks : MovementHooks)
 
 end
 
+/-- Reconcile `.whileControlledBy` expiry, `.ringBearer` designation loss,
+CR 506.4 combat removal, and CR 800.4c control-ending exile across `pre -> post`
+for battlefield permanents (CR 506.4 / 611.2b / 613.1a–b / 800.4c). Defined
+outside `mutual` over `reconcileControlWithSnapshotCore` so non-expiring
+control transitions reduce transparently in the Lean kernel. -/
+def reconcileControlAfterTransitionWith (pre post : Game) (hooks : MovementHooks)
+    (cause : Option EventCause := none)
+    (includePhasedOut : Bool := false)
+    (extraSkipIds : Array ObjectId := #[])
+    (suppressInteractive : Bool := false) : Game :=
+  reconcileControlWithSnapshotCore pre.capturePreControlSnapshot post hooks
+    (fun g0 => runWhileCtrlLoopWith g0 hooks (cause := cause) (includePhasedOut := includePhasedOut)
+      (extraSkipIds := extraSkipIds) (suppressInteractive := suppressInteractive) (preState? := some pre))
+    (cause := cause) (includePhasedOut := includePhasedOut) (extraSkipIds := extraSkipIds)
+    (suppressInteractive := suppressInteractive)
+
 /-- Record and apply the creation of a continuous effect (CR 611). Assigns a
 fresh unique `EffectId` from `g.nextEffectId`; Layers 1–7d derive characteristics
 purely from `g.activeEffects` without imperative mutations on creation. -/
@@ -1228,6 +1257,10 @@ def expireLeavingObjectEffectsWithLogsWith (g : Game) (hooks : MovementHooks) (o
     matchesWhileSrc ce.duration ||
       baseLeavingIds.any (fun lid =>
         acc.effectExpiresWithLeavingObj lid (zoneOfLeaving lid) baseLeavingIds ce)
+  if !(g.activeEffects.any fun (eid, ce) => pred g eid ce) then
+    if g.currentBatch.isSome then g
+    else g.withBatchCore cause (fun st => st)
+  else
   g.expireEffectSetWith hooks pred {
     cause := cause
     defaultCause := .gameRule .leavingZone

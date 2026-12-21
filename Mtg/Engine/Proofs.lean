@@ -130,6 +130,8 @@ import Mtg.Engine.Proofs.RulesLivingWeapon
 import Mtg.Engine.Proofs.RulesMeleeLayer6
 import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
+import Mtg.Engine.Proofs.RulesNoAttackersSkip
+import Mtg.Engine.Proofs.RulesNoAttackersSkipConcrete
 import Mtg.Engine.Proofs.RulesParty
 import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous

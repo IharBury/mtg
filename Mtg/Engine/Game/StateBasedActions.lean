@@ -875,7 +875,8 @@ def runSingleSbaPassWith (g : Game)
 batch without chaining `.sbaFixpoint` or running `leavePlayersWhoLostCore`.
 Returns `(g, didAnyAction)`. -/
 def runSingleSbaPass (g : Game) : Game × Bool :=
-  g.runSingleSbaPassWith Game.flushQueuedLinkedExile
+  g.runSingleSbaPassWith
+    (fun g => if g.currentBatch.isSome || g.queuedLinkedExile.isEmpty then g else g.flushQueuedLinkedExile)
     (fun g victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
         illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =>
       g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves
@@ -908,13 +909,11 @@ private def popSubsumedBareSbaFixpoint (g : Game) (hadOpenBatch : Bool) : Game :
     | _ => g
   else g
 
-/-- Run the idempotent CR 704.3 / 800.4a SBA + player-departure fixpoint
-synchronously until it ends the game, pauses on a pending choice, or reaches
-fixpoint. Does NOT push `.sbaFixpoint` on pause and does NOT call
-`restoreSavedPostLeave` at fixpoint — callers (`stepSbaFixpoint`,
-`stepConcedeTail`, `checkSBACountedWithLeaves`) decide what frame to chain on
-pause and how to finish at fixpoint. Returns `(g, stOut, reachedFixpoint)`. -/
-partial def runSbaFixpointCoreWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState) :
+/-- Single pass of `runSbaFixpointCoreWith`, parameterized by a `continueLoop`
+callback so the non-looping fixpoint path (zero SBAs, zero player losses, no
+deferred proposal rewind) reduces transparently without unfolding `partial def`. -/
+def runSbaFixpointStepWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState)
+    (continueLoop : Game → SbaFixpointState → Game × SbaFixpointState × Bool) :
     Game × SbaFixpointState × Bool :=
   if g.over then (g, st, true)
   else
@@ -927,7 +926,7 @@ partial def runSbaFixpointCoreWith (g : Game) (drain : TrampolineDrain) (st : Sb
       let prevBatch := g.currentBatch
       let prevEvSize := g.events.size
       let g := g.flushDismissedPausedBatchWith drain flushSaved? (hasDeferredRewind := st.rewindProposal)
-      let g := popSubsumedBareSbaFixpoint g prevBatch.isSome
+      let g := if prevBatch.isSome then popSubsumedBareSbaFixpoint g true else g
       let didFlush := g.currentBatch != prevBatch || g.events.size != prevEvSize
       let st := { st with didSba := st.didSba || didFlush }
       if g.over then (g, st, true)
@@ -938,7 +937,7 @@ partial def runSbaFixpointCoreWith (g : Game) (drain : TrampolineDrain) (st : Sb
         let st' := { st with savedPending := s', rewindProposal := false }
         if g'.over then (g', st', true)
         else if g'.sbaPaused then (g', st', false)
-        else g'.runSbaFixpointCoreWith drain st'
+        else continueLoop g' st'
       else if g.pending != .none then
         let moreWork := st.savedPending.isSome || st.rewindProposal || st.forCleanup ||
           g.players.any (fun r => r.lost && !r.leftTheGame)
@@ -976,9 +975,23 @@ partial def runSbaFixpointCoreWith (g : Game) (drain : TrampolineDrain) (st : Sb
               g.players.any (fun r => r.lost && !r.leftTheGame)
             (g, st, !moreWork)
           else if didSba || anyLeft || hasPendingLosers then
-            g.runSbaFixpointCoreWith drain st
+            continueLoop g st
           else
             (g, st, true)
+
+private partial def runSbaFixpointCoreLoopWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState) :
+    Game × SbaFixpointState × Bool :=
+  g.runSbaFixpointStepWith drain st (fun g' st' => g'.runSbaFixpointCoreLoopWith drain st')
+
+/-- Run the idempotent CR 704.3 / 800.4a SBA + player-departure fixpoint
+synchronously until it ends the game, pauses on a pending choice, or reaches
+fixpoint. Does NOT push `.sbaFixpoint` on pause and does NOT call
+`restoreSavedPostLeave` at fixpoint — callers (`stepSbaFixpoint`,
+`stepConcedeTail`, `checkSBACountedWithLeaves`) decide what frame to chain on
+pause and how to finish at fixpoint. Returns `(g, stOut, reachedFixpoint)`. -/
+def runSbaFixpointCoreWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState) :
+    Game × SbaFixpointState × Bool :=
+  g.runSbaFixpointStepWith drain st (fun g' st' => g'.runSbaFixpointCoreLoopWith drain st')
 
 /-- Trampoline step for `TaskFrame.sbaFixpoint` (CR 704.3 / 800.4a / 514.3a). -/
 def stepSbaFixpointWith (g : Game) (drain : TrampolineDrain) (st : SbaFixpointState) : Game :=

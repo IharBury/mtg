@@ -109,7 +109,7 @@ private def applyTokenEtbSnapEffects (g : Game) (newId : ObjectId) (etb : EtbRep
 
 /-- Install persistent indefinite ETB replacement continuous effects (`riotHaste`,
 `entersKeywords`, `entersSubtypes`) on `newId` after its creation event is recorded. -/
-private def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
+def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
     (etb : EtbReplacementResult) (baseCause : EventCause) : Game := Id.run do
   let mut g' := g
   if etb.riotHaste then
@@ -126,7 +126,7 @@ private def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
       (cause := some baseCause)
   return g'
 
-@[noinline] private def createOneTokenProbeAndSnap (g : Game) (controller : PlayerId)
+@[noinline] def createOneTokenProbeAndSnap (g : Game) (controller : PlayerId)
     (newId : ObjectId) (obj : GameObject) (etb : EtbReplacementResult) :
     GameObject × Option AttackTarget × EventObject :=
   -- CR 508.4a,c: a token that enters the battlefield as a noncreature (or whose
@@ -177,7 +177,7 @@ private def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
     | none => gSnapBase.snapshot obj
   (obj, effectiveAttackTarget, snapObj)
 
-@[noinline] private def createOneTokenCommit (g : Game) (controller : PlayerId)
+@[noinline] def createOneTokenCommit (g : Game) (controller : PlayerId)
     (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult)
     (recordRecent : Bool) : Game × GameObject :=
   let obj := etb.candidate
@@ -207,20 +207,7 @@ private def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
         g.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
       | none => g
     let g : Game := createTokenEtbPersistentEffects g newId etb baseHappenedCause
-    let g : Game :=
-      match effectiveAttackTarget, g.findObject? newId with
-      | some tgt, some curObj =>
-        if curObj.isOnBattlefield then
-          let alone := !g.battlefield.any (fun x => x.id != curObj.id && x.status.attacking)
-          let atkSnap :=
-            { (g.snapshot curObj) with
-              attacking := true
-              attackingTarget := some tgt
-              attackingAlone := alone }
-          g.record (GameEvent.becameAttacking g.turnNumber atkSnap tgt
-            (cause := resolvedEtbCause))
-        else g
-      | _, _ => g
+    let g : Game := g.recordEnteredAttackingIfNeeded effectiveAttackTarget newId resolvedEtbCause
     let curTokName :=
       match g.findObject? newId with
       | some curObj => g.nameWithToken curObj
@@ -334,7 +321,9 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
       | none =>
         let g := g.consumeReplacementOrder etb.applied
         createOneTokenCommit g controller printed newId etb recordRecent
-    if !hadOpenBatch then (g.flushQueuedLinkedExile, tok) else (g, tok)
+    if !hadOpenBatch && g.currentBatch.isNone && !g.queuedLinkedExile.isEmpty then
+      (g.flushQueuedLinkedExile, tok)
+    else (g, tok)
 
 /-- A 0/0 black Army creature token of the given subtype (amass). -/
 def armyToken (subtype : CardSubtype) : CardDef := {
