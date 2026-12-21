@@ -418,8 +418,10 @@ inductive ReplacementKind where
   | mayEnterTappedGetCounters (object : ObjectId) (kind : CounterKind) (count : Nat)
   /-- CR 614.1c (Mariposa Military Base): decline optional enters-tapped. -/
   | declineMayEnterTappedGetCounters (object : ObjectId)
-  /-- CR 614.1c (Master Biomancer): `object` enters with additional `subtypes` in addition to its other types. -/
+  /-- CR 614.1c (Master Biomancer): `object` enters with additional `subtypes` in addition to its
+  other types, optionally bundled with entering counters as a single replacement effect. -/
   | entersWithAddedSubtypes (object : ObjectId) (subtypes : Array CardSubtype)
+      (counters? : Option (CounterKind × Nat) := none)
   /-- CR 614.1c (Rescuer Sphinx): bounce `bounceId` as `object` enters to enter with `count` `kind` counters. -/
   | asEntersBounceForCounters (object : ObjectId) (bounceId : ObjectId) (kind : CounterKind) (count : Nat)
   /-- CR 614.1c (Rescuer Sphinx): decline optional as-enters bounce for counters. -/

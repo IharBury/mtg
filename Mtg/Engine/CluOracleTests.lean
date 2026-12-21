@@ -1113,7 +1113,106 @@ private def testExileDrawReturnSlot0Clu : CardDef :=
     bearM.status.counterCount .plusOnePlusOne == 3 &&
     (gMimBear.subtypes bearM).contains .mutant &&
     (gMimBear.subtypes bearM).contains .bear
-  enterOk && persistsOk && ordTokOk && copyTokOk && mimicChainsOk
+  -- PR Review Round 5 #1 & #2 (CR 616.1): Master Biomancer's counters and Mutant subtype are ONE
+  -- replacement effect, and already-applied ETB modifications survive an intervening Rescuer Sphinx
+  -- bounce that removes Biomancer from the battlefield!
+  let gBs0 := withBlueMana (addToHand (addPermanent (addPermanent (cluMain.addMana ⟨0⟩ .colorless 2)
+    masterBiomancer ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) rescuerSphinx ⟨0⟩) ⟨0⟩ 2
+  let bsBio := namedPermanent gBs0 "Master Biomancer"
+  let bsBear := namedPermanent gBs0 "Grizzly Bears"
+  let bsSph := handCardNamed gBs0 ⟨0⟩ "Rescuer Sphinx"
+  let gBsPrompt := passBoth (mustApply (mustApply gBs0 ⟨0⟩ (.cast bsSph.id)) ⟨0⟩ .pay)
+  let (singleBioChoiceOk, bioRid?) : Bool × Option ReplacementId :=
+    match gBsPrompt.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      let bioCs := cs.filter fun c => c.grantor == some bsBio.id || c.object == some bsBio.id
+      let oneBio :=
+        bioCs.size == 1 &&
+        bioCs.all (fun c => c.kind == .entersWithAddedSubtypes && c.grantor == some bsBio.id)
+      let hasBounceBio := cs.any (fun c => c.kind == .asEntersBounceForCounters bsBio.id)
+      let hasDecline := cs.any (fun c => c.kind == .declineAsEntersBounceForCounters)
+      (oneBio && hasBounceBio && hasDecline, bioCs[0]?)
+    | _ => (false, none)
+  -- Order 1: Apply Biomancer FIRST, then bounce Biomancer for Rescuer Sphinx -> Mutant with 3 +1/+1 counters!
+  let (bioFirstThenBounceBioOk, bioFirstThenBounceBearOk) :=
+    match bioRid? with
+    | none => (false, false)
+    | some bioRid =>
+      let gAfterBio := mustApply gBsPrompt ⟨0⟩ (.chooseReplacement bioRid)
+      -- After selecting Biomancer's single choice, Biomancer is no longer offered; only bounce/decline remain!
+      let promptAfterBioOk :=
+        match gAfterBio.pending with
+        | .chooseReplacement ⟨0⟩ cs =>
+          !cs.any (fun (c : ReplacementId) => c.grantor == some bsBio.id || c.object == some bsBio.id) &&
+          cs.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersBounceForCounters bsBio.id) &&
+          cs.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.declineAsEntersBounceForCounters)
+        | _ => false
+      let gBounceBio := Idle.settle (mustApply gAfterBio ⟨0⟩ (.choosePermanents #[bsBio.id])) 40
+      let sphAfterBio := namedPermanent gBounceBio "Rescuer Sphinx"
+      let order1Ok :=
+        promptAfterBioOk &&
+        !hasPermanentClu gBounceBio ⟨0⟩ "Master Biomancer" &&
+        (gBounceBio.handObjects ⟨0⟩).any (·.printed.name == "Master Biomancer") &&
+        sphAfterBio.status.counterCount .plusOnePlusOne == 3 &&
+        (gBounceBio.subtypes sphAfterBio).contains .mutant &&
+        (gBounceBio.subtypes sphAfterBio).contains .sphinx
+      -- Also verify bouncing Grizzly Bears instead of Biomancer does NOT double-apply Biomancer (3, not 5)!
+      let gBounceBear := Idle.settle (mustApply gAfterBio ⟨0⟩ (.choosePermanents #[bsBear.id])) 40
+      let sphAfterBear := namedPermanent gBounceBear "Rescuer Sphinx"
+      let noDoubleApplyOk :=
+        hasPermanentClu gBounceBear ⟨0⟩ "Master Biomancer" &&
+        !hasPermanentClu gBounceBear ⟨0⟩ "Grizzly Bears" &&
+        sphAfterBear.status.counterCount .plusOnePlusOne == 3 &&
+        (gBounceBear.subtypes sphAfterBear).contains .mutant
+      (order1Ok, noDoubleApplyOk)
+  -- Order 2: Bounce Biomancer FIRST -> Biomancer leaves before applying, so Sphinx is non-Mutant with 1 counter!
+  let gBounceFirst := Idle.settle (mustApply gBsPrompt ⟨0⟩ (.choosePermanents #[bsBio.id])) 40
+  let sphBounceFirst := namedPermanent gBounceFirst "Rescuer Sphinx"
+  let bounceFirstOk :=
+    !hasPermanentClu gBounceFirst ⟨0⟩ "Master Biomancer" &&
+    (gBounceFirst.handObjects ⟨0⟩).any (·.printed.name == "Master Biomancer") &&
+    sphBounceFirst.status.counterCount .plusOnePlusOne == 1 &&
+    !(gBounceFirst.subtypes sphBounceFirst).contains .mutant &&
+    (gBounceFirst.subtypes sphBounceFirst).contains .sphinx
+  -- Combined check: Master Biomancer + Metallic Mimic (Mutant) + Rescuer Sphinx:
+  -- Selecting Biomancer's single choice applies BOTH counters & Mutant before re-collecting candidates,
+  -- so the very next prompt immediately offers Metallic Mimic alongside Sphinx's bounce; bouncing Biomancer
+  -- next still yields a Mutant Sphinx with 4 +1/+1 counters (2 Biomancer + 1 Sphinx + 1 Mimic)!
+  let gBms0 := withBlueMana (addToHand (addToHand (addPermanent
+    (cluMain.addMana ⟨0⟩ .colorless 4) masterBiomancer ⟨0⟩ ⟨0⟩)
+    metallicMimic ⟨0⟩) rescuerSphinx ⟨0⟩) ⟨0⟩ 2
+  let bmsMimCard := handCardNamed gBms0 ⟨0⟩ "Metallic Mimic"
+  let gBmsMimSet := Idle.settle (mustApply (passBoth (mustApply (mustApply gBms0 ⟨0⟩
+    (.cast bmsMimCard.id)) ⟨0⟩ .pay)) ⟨0⟩ (.chooseName "Mutant")) 40
+  let bmsBio := namedPermanent gBmsMimSet "Master Biomancer"
+  let bmsMim := namedPermanent gBmsMimSet "Metallic Mimic"
+  let bmsSph := handCardNamed gBmsMimSet ⟨0⟩ "Rescuer Sphinx"
+  let gBmsP1 := passBoth (mustApply (mustApply gBmsMimSet ⟨0⟩ (.cast bmsSph.id)) ⟨0⟩ .pay)
+  let bmsAtomicOk :=
+    match gBmsP1.pending with
+    | .chooseReplacement ⟨0⟩ cs1 =>
+      let bioCs := cs1.filter fun (c : ReplacementId) => c.grantor == some bmsBio.id || c.object == some bmsBio.id
+      let mimicAbsentInitially := !cs1.any (fun (c : ReplacementId) => c.object == some bmsMim.id)
+      match bioCs[0]? with
+      | some bioRid1 =>
+        let gBmsP2 := mustApply gBmsP1 ⟨0⟩ (.chooseReplacement bioRid1)
+        let mimicVisibleNext :=
+          match gBmsP2.pending with
+          | .chooseReplacement ⟨0⟩ cs2 =>
+            cs2.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.othersEnterWithPlusOneEqualToughness && c.object == some bmsMim.id) &&
+            cs2.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersBounceForCounters bmsBio.id)
+          | _ => false
+        let gBmsDone := Idle.settle (mustApply gBmsP2 ⟨0⟩ (.choosePermanents #[bmsBio.id])) 40
+        let sphBms := namedPermanent gBmsDone "Rescuer Sphinx"
+        bioCs.size == 1 && mimicAbsentInitially && mimicVisibleNext &&
+          !hasPermanentClu gBmsDone ⟨0⟩ "Master Biomancer" &&
+          sphBms.status.counterCount .plusOnePlusOne == 4 &&
+          (gBmsDone.subtypes sphBms).contains .mutant
+      | none => false
+    | _ => false
+  enterOk && persistsOk && ordTokOk && copyTokOk && mimicChainsOk &&
+    singleBioChoiceOk && bioFirstThenBounceBioOk && bioFirstThenBounceBearOk &&
+    bounceFirstOk && bmsAtomicOk
 
 /-! ### 8. Scuttling Sentinel (Rulings 11810, 11811, 11812) -/
 

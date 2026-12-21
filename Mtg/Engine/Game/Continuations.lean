@@ -763,7 +763,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       attacking attackingTarget transformed returnedAsArtifact onlyFoodArtifact
       extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
       isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-      lkiController? skipUnattachIds coEnteringIds =>
+      lkiController? skipUnattachIds coEnteringIds etbResume? =>
     (g.move id dest controller (tapped := tapped) (summoningSick := summoningSick)
       (attachedTo := attachedTo) (applyHope := applyHope)
       (attacking := attacking) (attackingTarget := attackingTarget)
@@ -775,7 +775,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (faceDown? := faceDown?) (fromStackTime? := some fromStackTime)
       (enterMods := enterMods) (cause := cause)
       (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
-      (coEnteringIds := coEnteringIds)).1
+      (coEnteringIds := coEnteringIds) (etbResume? := etbResume?)).1
   | .moveSimultaneousToGraveyard ids preBattlefield cause =>
     g.moveSimultaneousToGraveyard ids (preBattlefield := preBattlefield) (cause := cause)
   | .destroyPermanent targetId cause preBattlefield reason cantBeRegenerated =>
@@ -788,20 +788,21 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
 
 @[noinline] private def stepWorkStepTokensDrawUntap (g : Game) (step : WorkStep) : Game :=
   match step with
-  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed =>
+  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed etbResume? =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (applyFoodBonus := applyFoodBonus)
       (extraCounters := extraCounters) (recordRecent := recordRecent)
       (cause := cause) (count := count) (attachToPlayer := attachToPlayer)
-      (attachToHost := attachToHost) (isEmbalmed := isEmbalmed)).1
+      (attachToHost := attachToHost) (isEmbalmed := isEmbalmed)
+      (etbResume? := etbResume?)).1
   | .createTokenBatches batches attacking attackingTarget extraCounters recordRecent cause =>
     (g.createTokenBatches batches (attacking := attacking) (attackingTarget := attackingTarget)
       (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)).1
-  | .conjureCards owner cards destZone enteringController? tapped extraCounters attachToHost? attachToPlayer? cause =>
+  | .conjureCards owner cards destZone enteringController? tapped extraCounters attachToHost? attachToPlayer? cause etbResume? =>
     (g.conjureCards owner cards destZone (enteringController? := enteringController?)
       (tapped := tapped) (extraCounters := extraCounters)
       (attachToHost? := attachToHost?) (attachToPlayer? := attachToPlayer?)
-      (cause := cause)).1
+      (cause := cause) (etbResume? := etbResume?)).1
   | .createTreasureTokens controller n tapped cause =>
     g.createTreasureTokens controller n (tapped := tapped) (cause := cause)
   | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer attachToHost isEmbalmed =>

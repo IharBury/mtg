@@ -87,8 +87,10 @@ inductive StaticReplacementSpec where
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)
   /-- CR 614.1c / 611.2a: Permanents matching `scope` enter as `subtypes` in addition to their
-  other types indefinitely (e.g. Master Biomancer: enters as a Mutant in addition to its other types). -/
+  other types indefinitely, optionally bundled with entering counters as a single replacement
+  effect (e.g. Master Biomancer: additional +1/+1 counters equal to power and Mutant subtype). -/
   | entersWithAddedSubtypes (scope : ObjectFilter) (subtypes : Array CardSubtype)
+      (counters? : Option (CounterKind × ValueExpr × Bool) := none)
   /-- CR 614.1c: As this permanent enters, you may return a permanent matching `filter` already
   on the battlefield to its owner's hand; if you do, this permanent enters with `count` `kind`
   counters on it (e.g. Rescuer Sphinx). -/

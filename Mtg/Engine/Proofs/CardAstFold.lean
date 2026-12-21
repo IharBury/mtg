@@ -1178,8 +1178,12 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | entersTappedUnlessPay cs cond? =>
     exact h.expr.trans _ _ _ (foldCostSpec_rel h acc cs)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ cond?)
-  | entersUntapped sc | entersTappedAndAttacking sc | entersWithAddedSubtypes sc _ | saveFromDestroyRemoveCounters sc _ =>
+  | entersUntapped sc | entersTappedAndAttacking sc | saveFromDestroyRemoveCounters sc _ =>
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | entersWithAddedSubtypes sc _ counters? =>
+    exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc)
+      (f.expr.foldOption_rel R h.expr.refl _
+        (fun a ⟨_, cnt, _⟩ => ExprFold.foldValueExpr_rel h.expr a cnt) _ counters?)
   | asEntersMayBounceForCounters sc _ cnt =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc) (ExprFold.foldValueExpr_rel h.expr _ cnt)
   | entersBackFaceUp subj =>

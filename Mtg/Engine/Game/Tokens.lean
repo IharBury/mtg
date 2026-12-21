@@ -237,13 +237,14 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (cause : Option EventCause := none)
     (attachToPlayer : Option PlayerId := none)
     (attachToHost : Option ObjectId := none)
-    (isEmbalmed : Bool := false) : Game × GameObject :=
+    (isEmbalmed : Bool := false)
+    (etbResume? : Option (EtbLoopState × Array ReplacementId) := none) : Game × GameObject :=
   if g.sbaPaused then
     let resolvedAttackTarget : Option AttackTarget :=
       g.resolveEnteringAttackTarget? controller attacking attackingTarget
     let isAttacking := resolvedAttackTarget.isSome
     (g.chainWork
-      (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed),
+      (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed etbResume?),
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
@@ -303,11 +304,11 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
       }
       let etb :=
         g.applyEtbReplacements baseObj (asOf := asOf) (extraCounters := extraCounters)
-          (cause := cause) (nonCastBattlefield := true)
+          (cause := cause) (nonCastBattlefield := true) (resumeState? := etbResume?)
       match etb.choice? with
       | some (chooser, choices) =>
         (g.promptChooseReplacement chooser choices
-          (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed),
+          (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed etb.etbResume?),
          noTokenCreated controller printed)
       | none =>
         let g := g.consumeReplacementOrder etb.applied
@@ -1068,12 +1069,13 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
     (count : Nat := 1)
     (attachToPlayer : Option PlayerId := none)
     (attachToHost : Option ObjectId := none)
-    (isEmbalmed : Bool := false) : Game × GameObject :=
+    (isEmbalmed : Bool := false)
+    (etbResume? : Option (EtbLoopState × Array ReplacementId) := none) : Game × GameObject :=
   if count == 0 then
     (g, noTokenCreated controller printed)
   else if g.sbaPaused then
     (g.chainWork
-      (.createToken controller printed tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed),
+      (.createToken controller printed tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed etbResume?),
      noTokenCreated controller printed)
   else if !g.stillInGame controller then
     (g.logMsg "no token is created (CR 800.4b)", noTokenCreated controller printed)
@@ -1084,7 +1086,7 @@ def createToken (g : Game) (controller : PlayerId) (printed : CardDef)
         (attackingTarget := attackingTarget)
         (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)
         (attachToPlayer := attachToPlayer) (attachToHost := attachToHost)
-        (isEmbalmed := isEmbalmed)
+        (isEmbalmed := isEmbalmed) (etbResume? := etbResume?)
     else
       let batches := (List.replicate count {
         controller := controller
@@ -1565,11 +1567,12 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
     (extraCounters : CounterBag := #[])
     (attachToHost? : Option ObjectId := none)
     (attachToPlayer? : Option PlayerId := none)
-    (cause : Option EventCause := none) : Game × Array ObjectId :=
+    (cause : Option EventCause := none)
+    (etbResume? : Option (EtbLoopState × Array ReplacementId) := none) : Game × Array ObjectId :=
   if cards.isEmpty || !g.stillInGame owner then (g, #[])
   else if g.sbaPaused then
     (g.chainWork (.conjureCards owner cards destZone enteringController? tapped
-      extraCounters attachToHost? attachToPlayer? cause), #[])
+      extraCounters attachToHost? attachToPlayer? cause etbResume?), #[])
   else
     let ctrl := enteringController?.getD owner
     let hadOpenBatch := g.currentBatch.isSome
@@ -1632,12 +1635,13 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
               let etb :=
                 g.applyEtbReplacements baseObj (asOf := asOf) (extraCounters := extraCounters)
                   (cause := cause) (nonCastBattlefield := true)
+                  (resumeState? := if i == 0 then etbResume? else none)
               match etb.choice? with
               | some (chooser, choices) =>
                 let rem := cards.extract i cards.size
                 g := g.promptChooseReplacement chooser choices
                   (.conjureCards owner rem destZone enteringController? tapped
-                    extraCounters attachToHost? attachToPlayer? cause)
+                    extraCounters attachToHost? attachToPlayer? cause etb.etbResume?)
                 return (g, createdIds)
               | none =>
                 let g1 := g.consumeReplacementOrder etb.applied

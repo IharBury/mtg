@@ -1167,8 +1167,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .entersTappedAndAttacking sc => .entersTappedAndAttacking (tr.expr.mapObjectFilter sc)
   | .entersWithCounters subj k cnt add =>
     .entersWithCounters (tr.mapStaticSubject subj) k (tr.expr.mapValueExpr cnt) add
-  | .entersWithAddedSubtypes sc subs =>
+  | .entersWithAddedSubtypes sc subs counters? =>
     .entersWithAddedSubtypes (tr.expr.mapObjectFilter sc) subs
+      (counters?.map fun (k, cnt, add) => (k, tr.expr.mapValueExpr cnt, add))
   | .asEntersMayBounceForCounters flt k cnt =>
     .asEntersMayBounceForCounters (tr.expr.mapObjectFilter flt) k (tr.expr.mapValueExpr cnt)
   | .asTurnedFaceUpWithCounters k cnt alsoEnt =>

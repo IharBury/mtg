@@ -1476,10 +1476,9 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
           | none => (afterWith, none)
         | none => (afterWith, none)
       let mkMasterResult (sc : ObjectFilter) (kind : CounterKind) (val : ValueExpr) (isAdd : Bool) : Array StaticAbility :=
-        let base := StaticAbility.replacement none (.entersWithCounters (.matching sc) kind val isAdd)
         match addedSubs? with
-        | some subs => #[base, .replacement none (.entersWithAddedSubtypes sc subs)]
-        | none => #[base]
+        | some subs => #[.replacement none (.entersWithAddedSubtypes sc subs (some (kind, val, isAdd)))]
+        | none => #[.replacement none (.entersWithCounters (.matching sc) kind val isAdd)]
       if let some numRest := dropPrefixCI? afterWithMain "a number of " then
         if let some (ctrHead, valStr) := splitFirstCI? numRest " equal to " then
           let ctrCore0 := ((dropSuffixCI? ctrHead " on it").orElse fun _ => dropSuffixCI? ctrHead " on them") |>.getD ctrHead

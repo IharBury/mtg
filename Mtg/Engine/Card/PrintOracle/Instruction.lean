@@ -265,10 +265,18 @@ namespace PrintOracle
       | v => s!"up to {toOracleStr v { ctx with capitalize := false }}"
     let cntS := counterKind.countersPhrase perCard
     fin s!"as {ctx.selfRef} enters, exile {maxS} {nounPl} {fromS}. It enters with {cntS} on it for each {nounSg} exiled this way"
-  | .entersWithAddedSubtypes sc subs =>
-    let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
+  | .entersWithAddedSubtypes sc subs counters? =>
     let subS := String.intercalate " " (subs.toList.map CardSubtype.englishName)
-    fin s!"each {scS} enters as {indefinite subS} {subS} in addition to its other types"
+    match counters? with
+    | some (k, v, add) =>
+      let ctrS0 := printReplEntersCounters ctx targets anaphor0 isStatic (.matching sc) k v add
+      let ctrS := if ctrS0.endsWith "." then (ctrS0.dropEnd 1).toString else ctrS0
+      let poss := if isStatic then "their" else "its"
+      let out := s!"{ctrS} and as {indefinite subS} {subS} in addition to {poss} other types"
+      if isStatic then s!"{out}." else out
+    | none =>
+      let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
+      fin s!"each {scS} enters as {indefinite subS} {subS} in addition to its other types"
   | .asEntersMayBounceForCounters flt kind cnt =>
     let fltS := toOracleStr flt { ctx with plural := false, capitalize := false }
     let cntS := match printCountInt cnt with

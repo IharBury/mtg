@@ -1236,18 +1236,18 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     | some (.move origId dest controller verb actor faceDown? tapped attacking attackingTarget
         nightBack returnedAsArtifact onlyFoodArtifact extraEntersWith libraryPosition
         fromStackTime applyHope preBattlefield isCopy overridePrinted adventurerCard
-        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds) =>
+        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds etbResume?) =>
       if revId == origId || coEnteringIds.contains revId then false
       else
         match g.enteringMoveAmplifyChoice? origId dest controller verb actor faceDown? tapped
             attacking attackingTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield isCopy
             overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? coEnteringIds with
+            lkiController? coEnteringIds etbResume? with
         | some (cP, cs) => cP == chooser && cs.contains effectiveId
         | none => false
     | some (.createToken ctrl card tapped attacking attackingTarget _ extraCounters _ cause _
-        attachToPlayer attachToHost isEmbalmed) =>
+        attachToPlayer attachToHost isEmbalmed etbResume?) =>
       let printed := { card with isToken := true }
       let newId := effectiveId.object.getD ⟨g.nextObjectId⟩
       let resolvedAtk := g.resolveEnteringAttackTarget? ctrl attacking attackingTarget
@@ -1271,11 +1271,12 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
       }
       let etb := g.applyEtbReplacements baseObj (asOf := g.timestamp)
         (extraCounters := extraCounters) (cause := cause) (nonCastBattlefield := true)
+        (resumeState? := etbResume?)
       match etb.choice? with
       | some (cP, cs) => cP == chooser && cs.contains effectiveId
       | none => false
     | some (.conjureCards owner cards .battlefield enteringCtrl? tapped extraCounters
-        attachToHost? attachToPlayer? cause) =>
+        attachToHost? attachToPlayer? cause etbResume?) =>
       match cards[0]? with
       | none => false
       | some card =>
@@ -1300,6 +1301,7 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
         }
         let etb := g.applyEtbReplacements baseObj (asOf := g.timestamp)
           (extraCounters := extraCounters) (cause := cause) (nonCastBattlefield := true)
+          (resumeState? := etbResume?)
         match etb.choice? with
         | some (cP, cs) => cP == chooser && cs.contains effectiveId
         | none => false

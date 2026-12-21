@@ -161,7 +161,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
   | .asEntersChoosePlayer oid p => .asEntersChoosePlayer (ro oid) p
-  | .entersWithAddedSubtypes oid subs => .entersWithAddedSubtypes (ro oid) subs
+  | .entersWithAddedSubtypes oid subs ctrs? => .entersWithAddedSubtypes (ro oid) subs ctrs?
   | .asEntersBounceForCounters oid bid k n => .asEntersBounceForCounters (ro oid) (ro bid) k n
   | .declineAsEntersBounceForCounters oid => .declineAsEntersBounceForCounters (ro oid)
   | .replaceDrawInstr p sid ctrl repl => .replaceDrawInstr p (ro sid) ctrl repl

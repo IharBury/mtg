@@ -127,20 +127,7 @@ theorem replacementPairCommutes_symm (a b : ReplacementOrPrevention) :
   | replacement sa =>
     cases b with
     | replacement sb =>
-      unfold replacementPairCommutes
-      dsimp only
-      have hcond : ∀ (a1 a2 b1 b2 : Bool),
-          ((a1 && b2) || (a2 && b1)) = ((b1 && a2) || (b2 && a1)) := by
-        intro a1 a2 b1 b2; cases a1 <;> cases a2 <;> cases b1 <;> cases b2 <;> rfl
-      rw [hcond]
-      split
-      · cases sa.source with
-        | none => cases sb.source <;> rfl
-        | some x =>
-          cases sb.source with
-          | none => rfl
-          | some y => exact nat_beq_comm x.raw y.raw
-      · exact replClassCommutes_symm (classifyReplKind sa.kind) (classifyReplKind sb.kind)
+      exact replClassCommutes_symm (classifyReplKind sa.kind) (classifyReplKind sb.kind)
     | prevention pb =>
       rfl
   | prevention pa =>

@@ -56,6 +56,10 @@ structure EtbReplacementResult where
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
   /-- Player counters given on entry (e.g. Mariposa Military Base: may enter tapped to get 2 rad counters). -/
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
+  /-- Saved `(loopState, applied)` snapshot when `choice?.isSome` so resuming the entry
+  preserves already-applied CR 616.1a–f modifications even if a subsequent replacement
+  cost removes their source from the battlefield. -/
+  etbResume? : Option (EtbLoopState × Array ReplacementId) := none
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -74,28 +78,8 @@ battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
 - `616.1g`: unified contained counter-putting replacements via
   `replaceCountersPutChoice` once per `CounterKind` on the combined entering
   counter bag after CR 616.1a–f modifications. -/
-structure EtbLoopState where
-  cur : GameObject
-  rawCounters : CounterBag := #[]
-  rawWeaverBonus : Nat := 0
-  devourCounts : Array (Nat × Nat) := #[]
-  amplifyPicked : Array (Nat × Array ObjectId) := #[]
-  curCause : Option EventCause := none
-  tempCopy : Option (CardDef × CardDef) := none
-  stayInOriginNoAuraHost : Bool := false
-  stayInOriginInstantOrSorceryDfc : Bool := false
-  stayInOriginNotDfc : Bool := false
-  riotHaste : Bool := false
-  exileCopiedTarget : Option ObjectId := none
-  removeAllCountersTargets : Array ObjectId := #[]
-  removeAllCountersCount : Nat := 0
-  exileCardsOnEnter : Array (ObjectId × Bool) := #[]
-  exileCardsCount : Nat := 0
-  buddyListSub? : Option CardSubtype := none
-  entersKeywords : Array KeywordAbility := #[]
-  entersSubtypes : Array CardSubtype := #[]
-  entersBasePt? : Option (Int × Int × KeywordAbility) := none
-  playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
+-- `EtbLoopState` is defined in `Mtg.Engine.Game.Event.Tasks` so `WorkStep` can carry it
+-- across CR 616.1 pause/resume boundaries.
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -1428,14 +1412,20 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                         affectedPlayer := ctrl
                         kind := .entersWithExtraCounters (some cur.id) k bonus
                       }
-                | .entersWithAddedSubtypes sc subs =>
-                  if !subs.isEmpty && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                | .entersWithAddedSubtypes sc subs counters? =>
+                  if (!subs.isEmpty || counters?.isSome) && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    let ctrPair? : Option (CounterKind × Nat) :=
+                      counters?.bind fun (k, amtExpr, _) =>
+                        if !applyHope || srcCtrl != ctrl then none
+                        else
+                          let bonus := (board.evalStaticValFull src srcCtrl amtExpr preBfOk).toNat
+                          if bonus > 0 then some (k, bonus) else none
                     specs := specs.push {
                       id := { kind := .entersWithAddedSubtypes, object := some cur.id, grantor := some src.id }
                       source := some src.id
                       controller := some srcCtrl
                       affectedPlayer := ctrl
-                      kind := .entersWithAddedSubtypes cur.id subs
+                      kind := .entersWithAddedSubtypes cur.id subs ctrPair?
                     }
                 | .entersUntapped sc =>
                   if board.matchesStaticScopeFull src srcCtrl curBf sc then
@@ -1810,9 +1800,13 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
      #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
   | .entersWithKeywords _ kws =>
     ({ st with entersKeywords := KeywordAbility.merge st.entersKeywords kws }, #[], false)
-  | .entersWithAddedSubtypes _ subs =>
+  | .entersWithAddedSubtypes _ subs ctrPair? =>
     let merged := subs.foldl (fun acc s => if acc.contains s then acc else acc.push s) st.entersSubtypes
-    ({ st with entersSubtypes := merged }, #[], false)
+    let nextCounters :=
+      match ctrPair? with
+      | some (k, n) => if n > 0 then st.rawCounters.add k n else st.rawCounters
+      | none => st.rawCounters
+    ({ st with entersSubtypes := merged, rawCounters := nextCounters }, #[], false)
   | .asEntersBounceForCounters _ _ kind cnt =>
     let nextCounters := if cnt > 0 then st.rawCounters.add kind cnt else st.rawCounters
     ({ st with rawCounters := nextCounters },
@@ -1927,31 +1921,46 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     (nonCastBattlefield : Bool := false)
     (preBattlefield : Option (Array GameObject) := none)
     (originStackId? : Option ObjectId := none)
-    (coEnteringIds : Array ObjectId := #[]) : EtbReplacementResult := Id.run do
+    (coEnteringIds : Array ObjectId := #[])
+    (resumeState? : Option (EtbLoopState × Array ReplacementId) := none) : EtbReplacementResult := Id.run do
   let _ := asOf
   let preBfOk (c : GameObject) : Bool :=
     c.isOnBattlefield && c.id != candidate.id &&
+      (g.findObject? c.id).any GameObject.isOnBattlefield &&
       match preBattlefield with
       | some pb => pb.any (fun pre => pre.id == c.id && pre.isOnBattlefield)
       | none =>
         g.currentBatch.isNone ||
           g.openBatch.objects.any (fun pre => pre.id == c.id && pre.isOnBattlefield)
-  let mut initRawCounters : CounterBag := #[]
-  if fromStackTime > 0 then
-    initRawCounters := initRawCounters.add .time fromStackTime
-  for (k, n) in extraCounters do
-    if n > 0 then
-      initRawCounters := initRawCounters.add k n
-  let initSt : EtbLoopState := {
-    cur := candidate
-    rawCounters := initRawCounters
-    curCause := cause
-  }
+  let (initSt, initApplied) : EtbLoopState × Array ReplacementId :=
+    match resumeState? with
+    | some (savedSt, savedApplied) =>
+      let oldId := savedSt.cur.id
+      let remapId (oid : ObjectId) : ObjectId :=
+        if oid == oldId then candidate.id else oid
+      let remapRid (rid : ReplacementId) : ReplacementId :=
+        { rid with
+          object := rid.object.map remapId
+          grantor := rid.grantor.map remapId }
+      let st0 : EtbLoopState :=
+        { savedSt with cur := { savedSt.cur with id := candidate.id, timestamp := candidate.timestamp } }
+      let app0 :=
+        savedApplied.foldl (fun acc rid =>
+          let acc1 := if acc.contains rid then acc else acc.push rid
+          let remapped := remapRid rid
+          if acc1.contains remapped then acc1 else acc1.push remapped) applied
+      (st0, app0)
+    | none =>
+      let initRawCounters0 : CounterBag :=
+        if fromStackTime > 0 then CounterBag.add #[] .time fromStackTime else #[]
+      let initRawCounters : CounterBag :=
+        extraCounters.foldl (fun (bag : CounterBag) (k, n) => if n > 0 then CounterBag.add bag k n else bag) initRawCounters0
+      ({ cur := candidate, rawCounters := initRawCounters, curCause := cause }, applied)
   let loop :=
     g.runReplacementLoop (α := EtbLoopState)
       (β := ReplacementSpec × Game × GameObject × Array StaticReplacementSpec)
       (init := initSt)
-      (applied := applied)
+      (applied := initApplied)
       (order := order)
       (maxSteps := 128)
       (collectCandidates := fun st curApplied curOrder =>
@@ -2101,6 +2110,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     entersSubtypes := loop.state.entersSubtypes
     entersBasePt? := loop.state.entersBasePt?
     playerCountersOnEnter := loop.state.playerCountersOnEnter
+    etbResume? := if choice?.isSome then some (loop.state, loop.applied) else none
   }
 
 end Game

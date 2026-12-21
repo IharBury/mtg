@@ -1070,8 +1070,12 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.foldCostSpec acc cs
     f.foldOption f.expr.foldCondition acc c?
   | .mayEnterTappedGetCounters _ _ => acc
-  | .entersUntapped sc | .entersTappedAndAttacking sc | .entersWithAddedSubtypes sc _
+  | .entersUntapped sc | .entersTappedAndAttacking sc
   | .saveFromDestroyRemoveCounters sc _ | .entersRemovingAllCounters sc _ _ => f.expr.foldObjectFilter acc sc
+  | .entersWithAddedSubtypes sc _ counters? =>
+    let acc := f.expr.foldObjectFilter acc sc
+    if f.sc acc then acc
+    else f.foldOption (fun a (_, cnt, _) => f.expr.foldValueExpr a cnt) acc counters?
   | .asEntersMayBounceForCounters flt _ cnt =>
     let acc := f.expr.foldObjectFilter acc flt
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt
