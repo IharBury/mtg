@@ -229,6 +229,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
         | .unleashDecline _ | .amplifyDone _ | .declineAsEntersBounceForCounters => true
         | .entersRemovingAllCounters ids => ids.isEmpty
         | .entersExilingCardsForCounters ids => ids.isEmpty
+        | .entersDiscardingForKeywordCounters ids => ids.isEmpty
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.bind fun c =>

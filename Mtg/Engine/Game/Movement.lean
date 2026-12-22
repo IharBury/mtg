@@ -862,6 +862,7 @@ private structure MoveArrivalResult where
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  discardCardsOnEnter : Array ObjectId := #[]
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersSubtypes : Array CardSubtype := #[]
@@ -1145,6 +1146,7 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
       exileCopiedTarget := etb.exileCopiedTarget
       removeAllCountersTargets := etb.removeAllCountersTargets
       exileCardsOnEnter := etb.exileCardsOnEnter
+      discardCardsOnEnter := etb.discardCardsOnEnter
       buddyListSub? := etb.buddyListSub?
       entersKeywords := etb.entersKeywords
       entersSubtypes := etb.entersSubtypes
@@ -2143,6 +2145,31 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                 g.logMsg s!"{g.name cObj} is exiled with {g.name arr.fresh}"
               else g
             | none => g) g
+        else g
+      -- CR 614.1c (Indominus Rex, Alpha): discard chosen cards as this permanent enters.
+      let g :=
+        if dest == .battlefield && !quietMove && !arr.discardCardsOnEnter.isEmpty then
+          Id.run do
+            let mut g := g
+            for i in [0:arr.discardCardsOnEnter.size] do
+              let some cid := arr.discardCardsOnEnter[i]? | continue
+              match g.findObject? cid with
+              | some cObj =>
+                let discP := (arr.fresh.controller.orElse fun _ => controller).getD cObj.owner
+                if g.stillInGame discP && cObj.zone == .hand discP && isDiscardableCard cObj then
+                  let msg := s!"{g.playerName discP} discards {g.name cObj}"
+                  let owner := cObj.owner
+                  g := (g.move cid (.graveyard owner) none (verb := some .discard)
+                    (actor := some discP) (cause := some resolvedFinalCause)).1
+                  if g.sbaPaused then
+                    let rem := (arr.discardCardsOnEnter.extract (i + 1) arr.discardCardsOnEnter.size).map (discP, ·)
+                    let pend := some (cid, owner, msg)
+                    g := g.chainWork (.moveBatch #[] (.discard rem true) (some resolvedFinalCause) pend)
+                    return g
+                  if (g.followMovedToZone? cid (· == .graveyard owner)).isSome then
+                    g := g.logMsg msg
+              | none => pure ()
+            return g
         else g
       -- Superior Spider-Man: "When you do, exile that card." (CR 603.12 reflexive trigger)
       let g :=

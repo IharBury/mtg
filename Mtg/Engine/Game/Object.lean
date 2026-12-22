@@ -603,6 +603,7 @@ inductive ReplacementEffectKind where
   | preventStaticDamageAmount (instIdx : Nat) (amount : Nat) -- 615.10 (static "prevent N of that damage")
   | entersRemovingAllCounters (chosen : Array ObjectId) -- 614.1c (Sin, Unending Cataclysm)
   | entersExilingCardsForCounters (chosen : Array ObjectId) -- 614.1c (Mimeoplasm, Revered One)
+  | entersDiscardingForKeywordCounters (chosen : Array ObjectId) -- 614.1c (Indominus Rex, Alpha)
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)

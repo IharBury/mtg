@@ -265,6 +265,27 @@ namespace PrintOracle
       | v => s!"up to {toOracleStr v { ctx with capitalize := false }}"
     let cntS := counterKind.countersPhrase perCard
     fin s!"as {ctx.selfRef} enters, exile {maxS} {nounPl} {fromS}. It enters with {cntS} on it for each {nounSg} exiled this way"
+  | .entersWithEachCounterKindOf sc =>
+    let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
+    fin s!"for each kind of counter on {ctx.selfRef}, each {scS} enters with a counter of that kind on it"
+  | .asEntersDiscardForKeywordCounters pred kws =>
+    let nounPl := toOracleStr (ObjectFilter.mk .battlefield pred) { ctx with plural := true, capitalize := false }
+    match kws.toList with
+    | [] => ""
+    | k0 :: rest =>
+      let base := s!"as {ctx.selfRef} enters, discard any number of {nounPl}. It enters with {k0.countersPhrase 1} on it if a card discarded this way has {k0.oracleName}"
+      let tail :=
+        match rest with
+        | [] => ""
+        | [a] => s!". The same is true for {a.oracleName}"
+        | [a, b] => s!". The same is true for {a.oracleName} and {b.oracleName}"
+        | _ =>
+          match rest.reverse with
+          | last :: revInit =>
+            let initS := String.intercalate ", " (revInit.reverse.map CounterKind.oracleName)
+            s!". The same is true for {initS}, and {last.oracleName}"
+          | [] => ""
+      fin (base ++ tail)
   | .entersWithAddedSubtypes sc subs counters? =>
     let subS := String.intercalate " " (subs.toList.map CardSubtype.englishName)
     match counters? with
@@ -969,7 +990,8 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .entersWithKeywords .. | .asEntersChoosePtAndKeyword ..
   | .asEntersChoose .. | .asTransformsChoose .. | .asTransformsCreateEmblem ..
   | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. | .entersTappedAndAttackingSameDefender
-  | .entersRemovingAllCounters .. | .entersExilingCardsForCounters .. =>
+  | .entersRemovingAllCounters .. | .entersExilingCardsForCounters ..
+  | .entersWithEachCounterKindOf .. | .asEntersDiscardForKeywordCounters .. =>
     printReplEnters h ctx targets spec anaphor0 isStatic
   | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .umbraArmor | .multiplyTokens ..
   | .multiplyTappedMana ..

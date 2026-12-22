@@ -365,7 +365,10 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       if l == "target's mana value" then .target (ctx.lastTargetSlot?.getD 0)
       else statObjFor (l != "its mana value")
     return some (.objectStat .manaValue obj)
-  if l == "the mana value of the exiled card" || l == "cards exiled with this permanent's mana value" ||
+  if l == "the mana value of the exiled card" then
+    let obj := if ctx.lastSubject? == some .costPaidObjects then ObjectExpr.costPaidObjects else .linkedExile .this
+    return some (.objectStat .manaValue obj)
+  if l == "cards exiled with this permanent's mana value" ||
       l == "a card exiled with this permanent's mana value" then
     return some (.objectStat .manaValue (.linkedExile .this))
   if let some objRaw := sl.dropSuffixLow? "'s mana value" then

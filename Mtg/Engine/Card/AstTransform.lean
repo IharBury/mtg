@@ -562,10 +562,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe addSub? =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe addSub? notOwn =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe addSub?
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe addSub? notOwn
   | .castAsThoughFlash w p ts nth no ec? sacClean =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no (ec?.map tr.mapCostSpec) sacClean
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
@@ -1268,6 +1268,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .entersRemovingAllCounters sc k mult => .entersRemovingAllCounters (tr.expr.mapObjectFilter sc) k mult
   | .entersExilingCardsForCounters zs p mc k pc l =>
     .entersExilingCardsForCounters (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred p) (tr.expr.mapValueExpr mc) k pc l
+  | .entersWithEachCounterKindOf sc => .entersWithEachCounterKindOf (tr.expr.mapObjectFilter sc)
+  | .asEntersDiscardForKeywordCounters p ks => .asEntersDiscardForKeywordCounters (tr.expr.mapObjectPred p) ks
   | .multiplyTappedMana w factor => .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor
   | .exileSpellOnResolve sp wc? bp => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc? bp
   | .exileIfNotCast sc => .exileIfNotCast (tr.expr.mapObjectFilter sc)

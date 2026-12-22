@@ -327,7 +327,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let hasAnyMana : Bool :=
     (match effPerm with
      | some perm => perm.anyMana
-     | none => useImplicitPermissions && card.zone == .exile && g.mayCastExiledBySource caster card) ||
+     | none => useImplicitPermissions && card.zone == .exile &&
+         (g.exiledBySourcePlayPermission? caster card).any (·.anyMana)) ||
     (allowAnyTypeStatic && g.playerCanSpendAnyTypeManaForSpell caster cardForCaster face)
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   let kwFlashback? := ({ face with keywords := g.currentKeywords card }).flashback

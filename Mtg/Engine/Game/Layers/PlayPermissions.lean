@@ -59,7 +59,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                   (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
                   (castAnyTypeMana := castAnyTypeMana) (thisCardOnly := false)
                   (payLifeInsteadOfMana := payLifeInsteadOfMana)
-                  (enterCounter? := enterCtr?) ..) =>
+                  (enterCounter? := enterCtr?)
+                  (notOwnedByCaster := notOwnedByCaster) ..) =>
                 if linkedExile != wantLinked then none
                 else
                   let turnOk :=
@@ -76,8 +77,9 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                     !onceEachTurn || !g.optionalOnceUsedThisTurn src.id
                   let ownerOk :=
                     zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src srcCtrl zf o.owner)
+                  let notOwnedOk := !notOwnedByCaster || o.owner != p
                   let evalO := if linkedExile then unmaskExiledForPlay o else o
-                  if turnOk && yourTurnOk && onceOk && ownerOk &&
+                  if turnOk && yourTurnOk && onceOk && ownerOk && notOwnedOk &&
                       g.matchStaticPlayerFilterFull src srcCtrl who p &&
                       g.evalStaticPredFull src srcCtrl evalO pred then
                     some ({ player := p
@@ -95,7 +97,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
     let linked? : Option (PlayPermission × Option CostSpec) :=
       match o.exiledBy.bind g.findObject? with
       | some src =>
-        if src.isOnBattlefield && g.controlledBy src p then matchSource src p true else none
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        if src.isOnBattlefield && g.stillInGame srcCtrl then matchSource src srcCtrl true else none
       | none => none
     linked?.orElse fun _ =>
       g.battlefieldAndEmblems.findSome? fun src =>

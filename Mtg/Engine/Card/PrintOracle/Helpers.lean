@@ -191,6 +191,8 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
   | .target i =>
     if anaphor0.contains i then "it"
     else printSlotRef targets i (if i == 0 then "target permanent" else s!"target {i + 1}")
+  | .outerTarget 0 => "that previously targeted permanent"
+  | .outerTarget i => s!"outer target {i + 1}"
   | .allTargets =>
     if anaphor0.contains 0 then "them"
     else if !targets.isEmpty then targets.noun else "those targets"

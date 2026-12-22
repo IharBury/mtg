@@ -1021,8 +1021,6 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   let (subj0, isPl) :=
     if kwOnlyMod then
       match sc.zones.zones.toList, sc.pred with
-      | [.battlefield], .all #[.otherThan .this, .hasType .creature, .hasSubtype (.literal s), .controlledBy .you] =>
-        (s!"other {s.pluralName} you control", true)
       | [.battlefield], .all #[.otherThan .this, .hasType .creature, .any ps, .controlledBy .you] =>
         let subs := ps.toList.filterMap fun | .hasSubtype (.literal s) => some s | _ => none
         if subs.length == ps.size && !subs.isEmpty then

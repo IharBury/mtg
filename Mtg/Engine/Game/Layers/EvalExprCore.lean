@@ -1733,7 +1733,7 @@ first-time when evaluated right after the triggering counter placement). -/
       | some v => #[v]
       | none => #[]
     | none => #[]
-  | .target slot => resolveRefViewsWith ops g env (.target slot)
+  | .target slot | .outerTarget slot => resolveRefViewsWith ops g env (.target slot)
   | .attachedHost => resolveRefViewsWith ops g env .attachedHost
   | .triggerSubject => resolveRefViewsWith ops g env .triggerSubject
   | .triggerAttachment =>

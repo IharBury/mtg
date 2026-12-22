@@ -2275,7 +2275,7 @@ def assistMaxGeneric (g : Game) (prop : ProposedSpell) (spell : GameObject) : Na
   let hasAnyMana :=
     prop.origPerm.any (·.anyMana) ||
       (prop.origPerm.isNone && prop.original.zone == .exile &&
-        g.mayCastExiledBySource prop.caster prop.original) ||
+        (g.exiledBySourcePlayPermission? prop.caster prop.original).any (·.anyMana)) ||
       g.playerCanSpendAnyTypeManaForSpell prop.caster prop.original (g.baseCard spell)
   if !hasAnyMana then
     prop.cost.genericCount
@@ -2285,7 +2285,7 @@ def assistMaxGeneric (g : Game) (prop : ProposedSpell) (spell : GameObject) : Na
     let (_, nonAnyCost) := nonAnyProp.effectiveFaceAndCost g spell (allowAnyTypeStatic := false)
     let nonGenCount := nonAnyCost.symbols.foldl (fun acc s =>
       match s with
-      | .generic _ | .x => acc
+      | .generic _ | .x | .snow | .legendary => acc
       | _ => acc + 1) 0
     prop.cost.genericCount - nonGenCount
 

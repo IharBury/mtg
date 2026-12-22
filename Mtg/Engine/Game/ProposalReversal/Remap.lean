@@ -86,6 +86,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .amplifyReveal instIdx cardId => .amplifyReveal instIdx (ro cardId)
   | .entersRemovingAllCounters chosen => .entersRemovingAllCounters (chosen.map ro)
   | .entersExilingCardsForCounters chosen => .entersExilingCardsForCounters (chosen.map ro)
+  | .entersDiscardingForKeywordCounters chosen => .entersDiscardingForKeywordCounters (chosen.map ro)
   | .asEntersBounceForCounters bid => .asEntersBounceForCounters (ro bid)
   | .replaceTokensWithChosenCreatureCopy tid => .replaceTokensWithChosenCreatureCopy (ro tid)
   | k => k
@@ -160,6 +161,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
     .entersRemovingAllCounters (ro oid) sc k m (chosen.map ro)
   | .entersExilingCardsForCounters oid k pc l chosen =>
     .entersExilingCardsForCounters (ro oid) k pc l (chosen.map ro)
+  | .entersDiscardingForKeywordCounters oid kws chosen =>
+    .entersDiscardingForKeywordCounters (ro oid) kws (chosen.map ro)
   | .madnessDiscard oid => .madnessDiscard (ro oid)
   | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p

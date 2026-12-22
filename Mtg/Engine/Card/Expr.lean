@@ -282,6 +282,10 @@ inductive ObjectExpr where
   | this
   | grantor
   | target (slot : Nat := 0)
+  /-- Target from an enclosing spell/ability captured into a delayed trigger that defines its
+  own inner target slots (e.g. Swooping Pteranodon: inner `target land` deals 3 damage to the
+  outer targeted creature). -/
+  | outerTarget (slot : Nat := 0)
   | allTargets
   | attachedHost
   | triggerSubject

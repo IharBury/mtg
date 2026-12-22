@@ -293,6 +293,8 @@ inductive StaticPlayRule where
       -- Subtype added to spells cast via this permission on the stack and as the resulting permanent
       -- (The Tomb of Aclazotz: Vampire in addition to its other types).
       (enterAddSubtype? : Option CardSubtype := none)
+      -- Restricts casting to cards the caster doesn't own (Ian Malcolm, Chaotician).
+      (notOwnedByCaster : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost), or scheduling sacrifice

@@ -250,6 +250,8 @@ structure EtbLoopState where
   removeAllCountersCount : Nat := 0
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   exileCardsCount : Nat := 0
+  discardCardsOnEnter : Array ObjectId := #[]
+  discardKeywordCounters : Array CounterKind := #[]
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersSubtypes : Array CardSubtype := #[]

@@ -445,7 +445,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
   | .mayPlotFrom w _ p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
-  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     let acc := f.foldOption f.expr.foldPlayerFilter acc zo?
@@ -1104,8 +1104,9 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.foldCostSpec acc cs
     f.foldOption f.expr.foldCondition acc c?
   | .mayEnterTappedGetCounters _ _ => acc
-  | .entersUntapped sc | .entersTappedAndAttacking sc
+  | .entersUntapped sc | .entersTappedAndAttacking sc | .entersWithEachCounterKindOf sc
   | .saveFromDestroyRemoveCounters sc _ | .entersRemovingAllCounters sc _ _ => f.expr.foldObjectFilter acc sc
+  | .asEntersDiscardForKeywordCounters pred _ => f.expr.foldObjectPred acc pred
   | .entersWithAddedSubtypes sc _ counters? =>
     let acc := f.expr.foldObjectFilter acc sc
     if f.sc acc then acc

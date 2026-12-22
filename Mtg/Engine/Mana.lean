@@ -137,8 +137,9 @@ def manaValue (cost : ManaCost) : Nat :=
     0
 
 /-- Convert colored, colorless, hybrid, twobrid, and Phyrexian mana symbols to `{1}` each
-while preserving `{X}` symbols (CR 107.3 / 107.4e–f / 118.14 / 609.4b: spending
-mana as though it were mana of any type/color). -/
+while preserving `{X}`, `{S}` (snow), and legendary mana symbols (CR 106.1b / 107.3 /
+107.4e–h / 118.14 / 609.4b: snow is not a type of mana, so spending mana as though it were
+mana of any type/color does not remove `{S}` requirements). -/
 def asAnyMana (cost : ManaCost) : ManaCost :=
   if cost.symbols.isEmpty then empty
   else
@@ -147,13 +148,16 @@ def asAnyMana (cost : ManaCost) : ManaCost :=
         match s with
         | .generic n => acc + n
         | .colored _ | .colorless | .hybrid _ _ | .colorlessHybrid _ | .twobrid _ | .phyrexian _
-        | .phyrexianColorless | .snow | .legendary => acc + 1
-        | .landDrop | .x => acc)
+        | .phyrexianColorless => acc + 1
+        | .landDrop | .x | .snow | .legendary => acc)
       0
     let xs := cost.symbols.filter (· == .x)
-    if gen == 0 && xs.isEmpty then zero
-    else if gen == 0 then { symbols := xs }
-    else { symbols := xs ++ #[.generic gen] }
+    let nonType := cost.symbols.filter fun
+      | .snow | .legendary => true
+      | _ => false
+    if gen == 0 && xs.isEmpty && nonType.isEmpty then zero
+    else if gen == 0 then { symbols := xs ++ nonType }
+    else { symbols := xs ++ #[.generic gen] ++ nonType }
 
 /-- Whether paying this cost requires spending mana (CR 601.2g). `{X}` is 0 until chosen. -/
 def includesManaPayment (cost : ManaCost) : Bool :=

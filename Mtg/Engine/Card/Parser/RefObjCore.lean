@@ -460,6 +460,14 @@ private def thisWaySuffixes : Array String := #[
       if let some n := nStr.toNat? then
         if n >= 1 then
           return some (.target (n - 1), ctx)
+  -- Outer-scope target reference inside a targeted delayed trigger (`Swooping Pteranodon`)
+  if l == "that previously targeted permanent" then
+    return some (.outerTarget 0, ctx)
+  if let some nStr := sl.dropPrefixLow? "outer target " then
+    if !nStr.isEmpty && nStr.all Char.isDigit then
+      if let some n := nStr.toNat? then
+        if n >= 1 then
+          return some (.outerTarget (n - 1), ctx)
   -- `"objects targeted by <obj> [matching <pred>]"` (`Storm, Windrider`)
   if let some tgtRest := sl.dropPrefixLow? "objects targeted by " then
     if let some (baseStr, predStr) := splitFirstUnquotedCI? tgtRest " matching " then
@@ -492,6 +500,8 @@ private def thisWaySuffixes : Array String := #[
       if ctx.lastActionWasSacrifice then ctx.lastActionVar?.map .stepObjects |>.getD .costPaidObjects
       else .costPaidObjects
     return some (expr, ctx)
+  if l == "the exploited creature" && ctx.isTrigger then
+    return some (.triggerSubject, ctx)
   if l == "the exiled cards that weren't cast this way" || l == "cards exiled this way" ||
       l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" ||
       l == "creature exiled this way" || l == "creatures exiled this way" ||

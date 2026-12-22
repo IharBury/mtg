@@ -161,6 +161,8 @@ structure EtbReplacementResult where
   /-- Cards exiled as this permanent enters, paired with whether to link them via `exiledBy`
   (CR 614.1c, e.g. Mimeoplasm, Revered One). -/
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  /-- Cards discarded as this permanent enters (CR 614.1c, e.g. Indominus Rex, Alpha). -/
+  discardCardsOnEnter : Array ObjectId := #[]
   /-- Creature type chosen as this permanent enters for MB2 playtest Buddy list (CR 614.1c / 616.1e). -/
   buddyListSub? : Option CardSubtype := none
   /-- Indefinite Layer-6 keywords granted on entry (e.g. Voidpouncer kicked haste, Corrupted Shapeshifter). -/
@@ -1007,6 +1009,44 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
                 affectedPlayer := ctrl
                 kind := .entersExilingCardsForCounters cur.id addKind perCard linkToSource #[]
               }
+      | .asEntersDiscardForKeywordCounters pred keywordCounters =>
+        let idDone : ReplacementId :=
+          { kind := .entersDiscardingForKeywordCounters #[], object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let alreadyPicked : Array ObjectId := curApplied.foldl (fun acc rid =>
+            if rid.object == some cur.id then
+              match rid.kind with
+              | .entersDiscardingForKeywordCounters ids => acc ++ ids
+              | _ => acc
+            else acc) #[]
+          let eligible : Array GameObject :=
+            (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap fun hid =>
+              if hid == cur.id || originStackId? == some hid ||
+                  coEnteringIds.contains hid || alreadyPicked.contains hid then
+                none
+              else
+                match g.findObject? hid with
+                | some ho =>
+                  if isDiscardableCard ho && board.evalStaticPredFull curBf ctrl ho pred then some ho
+                  else none
+                | none => none
+          if !eligible.isEmpty || !alreadyPicked.isEmpty then
+            pushedInteractive616e := true
+            for o in eligible do
+              specs := specs.push {
+                id := { kind := .entersDiscardingForKeywordCounters #[o.id], object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersDiscardingForKeywordCounters cur.id keywordCounters #[o.id]
+              }
+            specs := specs.push {
+              id := idDone
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersDiscardingForKeywordCounters cur.id keywordCounters #[]
+            }
       | _ => pure ()
   -- MB2 playtest Buddy list (CR 614.1c / 616.1e): "As this creature enters, if any of its
   -- creature types isn't on your buddy list, write one of them on your buddy list."
@@ -1568,6 +1608,19 @@ selection (CR 303.4f–g). -/
                         affectedPlayer := ctrl
                         kind := .entersWithExtraCounters (some cur.id) k bonus
                       }
+                | .entersWithEachCounterKindOf sc =>
+                  if applyHope && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    let kinds : Array CounterKind :=
+                      src.status.counters.foldl (fun acc (k, n) =>
+                        if n > 0 && !acc.contains k then acc.push k else acc) #[]
+                    for k in kinds do
+                      specs := specs.push {
+                        id := { kind := .entersWithExtraCounters, object := some cur.id, grantor := some src.id, counterKind := some k }
+                        source := some src.id
+                        controller := some srcCtrl
+                        affectedPlayer := ctrl
+                        kind := .entersWithExtraCounters (some cur.id) k 1
+                      }
                 | .entersWithAddedSubtypes sc subs counters? =>
                   if (!subs.isEmpty || counters?.isSome) && board.matchesStaticScopeFull src srcCtrl curBf sc then
                     let ctrPair? : Option (CounterKind × Nat) :=
@@ -2015,6 +2068,27 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
       ({ st with
           exileCardsOnEnter := st.exileCardsOnEnter ++ chosen.map (·, linkToSource)
           exileCardsCount := st.exileCardsCount + chosen.size }, #[], false)
+  | .entersDiscardingForKeywordCounters _ keywordCounters chosen =>
+    if chosen.isEmpty then
+      let nextCounters := st.discardKeywordCounters.foldl (fun bag k => bag.add k 1) st.rawCounters
+      ({ st with rawCounters := nextCounters }, #[], false)
+    else
+      let cardHasCounterKeyword (o : GameObject) (k : CounterKind) : Bool :=
+        let kws := board.currentKeywords o
+        match k.grantedKeyword? with
+        | some (.simple sk) => kws.any (fun | .simple s => s == sk | _ => false)
+        | some (.hexproof none) => kws.any (fun | .hexproof _ => true | _ => false)
+        | some kw => kws.contains kw
+        | none => false
+      let gained := chosen.foldl (fun acc cid =>
+        match board.findObject? cid with
+        | some o =>
+          keywordCounters.foldl (fun a k =>
+            if !a.contains k && cardHasCounterKeyword o k then a.push k else a) acc
+        | none => acc) st.discardKeywordCounters
+      ({ st with
+          discardCardsOnEnter := st.discardCardsOnEnter ++ chosen
+          discardKeywordCounters := gained }, #[], false)
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
@@ -2263,6 +2337,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     exileCopiedTarget := exileCopiedTarget
     removeAllCountersTargets := loop.state.removeAllCountersTargets
     exileCardsOnEnter := loop.state.exileCardsOnEnter
+    discardCardsOnEnter := loop.state.discardCardsOnEnter
     buddyListSub? := loop.state.buddyListSub?
     entersKeywords := loop.state.entersKeywords
     entersSubtypes := loop.state.entersSubtypes

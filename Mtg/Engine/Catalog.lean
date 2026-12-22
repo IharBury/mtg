@@ -90,7 +90,9 @@ Cards from Murders at Karlov Manor Commander (MKC) live in
 Remastered (RVR) live in `Mtg.Engine.Catalog.RavnicaRemastered`. Cards from
 The Lost Caverns of Ixalan Commander (LCC) live in
 `Mtg.Engine.Catalog.LostCavernsOfIxalanCommander`. Cards from The Lost Caverns
-of Ixalan (LCI) live in `Mtg.Engine.Catalog.LostCavernsOfIxalan`.
+of Ixalan (LCI) live in `Mtg.Engine.Catalog.LostCavernsOfIxalan`. Cards from
+Jurassic World Collection (REX) live in
+`Mtg.Engine.Catalog.JurassicWorldCollection`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

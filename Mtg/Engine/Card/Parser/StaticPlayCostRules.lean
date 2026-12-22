@@ -637,6 +637,16 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         if aLow.isEmpty || enterCtr?.isSome then
           return some #[.ruleModifying (some cond) (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false
             (enterCounter? := enterCtr?) (thisCardOnly := true)))]
+  -- `Ian Malcolm, Chaotician`: `"During each player's turn, that player may cast a spell from among the cards they don't own exiled with <self>, and mana of any type can be spent to cast it."`
+  if let some restEach := sl.dropPrefixLow? "during each player's turn, that player may cast a spell from among the cards they don't own exiled with " then
+    let (srcPart, anyTypeMana) : String × Bool :=
+      match dropSuffixCI? restEach ", and mana of any type can be spent to cast it" with
+      | some pre => (pre, true)
+      | none => (restEach, false)
+    if isSelfObjectPhrase srcPart then
+      return some #[.ruleModifying none (.play (.mayPlayFrom .any .exile .anyObject false
+        (linkedExile := true) (onceEachTurn := true) (duringYourTurnOnly := true)
+        (castAnyTypeMana := anyTypeMana) (notOwnedByCaster := true)))]
   if let some castExRest := sl.dropPrefixLow? "you may cast " then
     if let some (spPart, afterEx) := splitFirstCI? castExRest " from among cards you own exiled with " then
       let afterExClean := (afterEx.splitOn ".").headD afterEx |>.trimAscii.copy
