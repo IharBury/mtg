@@ -7262,7 +7262,8 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
   let idx := st.idx
   let sLow := sl.low
 
-  -- 1. `Bringer of the Last Gift`: each player sacrifices all other creatures they control, then returns all creature cards from their graveyard that weren't put there this way
+  -- 1. `Bringer of the Last Gift`: each player simultaneously sacrifices all other creatures they control,
+  -- then each player simultaneously returns all creature cards from their graveyard that weren't put there this way (CR 101.4)
   if sLow == "each player sacrifices all other creatures they control" ||
       sLow == "for each a player, that player sacrifices all other creatures that player controls" ||
       sLow.startsWith "for each a player, sacrifice another creature" ||
@@ -7274,18 +7275,14 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
           s1.startsWith "for each a player, return all creature cards in that player's graveyard other than " ||
           s1.startsWith "for each a player, return creature card in that player's graveyard other than " then
         let (vSac, ctx1) := ctx.allocVar
-        let (vS, ctx2) := ctx1.allocLoopVar
-        let (vP, ctx3) := ctx2.allocLoopVar
         let sacI : Instruction :=
-          .forEach (.eachPlayer .any) vS
-            (.moveZone (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy (.ofExpr (.stepPlayers vS))]))
-              .graveyard .sacrifice {})
+          .moveZone (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature]))
+            .graveyard .sacrifice {}
         let retI : Instruction :=
-          .forEach (.eachPlayer .any) vP
-            (.moveZone (.diff (.inZones (.graveyardOf (.stepPlayers vP)) (.hasType .creature)) (.stepObjects vSac))
-              (.battlefield (.player (.stepPlayers vP))) .put {})
+          .moveZone (.diff (.inZones { zones := #[.graveyard], owner := .any } (.hasType .creature)) (.stepObjects vSac))
+            (.battlefield .owner) .put {}
         return some {
-          ctx := ctx3
+          ctx := ctx1
           steps := steps.push (some vSac, sacI) |>.push (none, retI)
           idx := idx + 2
         }

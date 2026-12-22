@@ -553,6 +553,24 @@ private def testMorphCreatureLci : CardDef :=
     "Morph {1}{U}"
   ]
 
+private def testDeathWatcherLci : CardDef :=
+  fromOracle [
+    "Tomb Mourners LCI",
+    "{1}{B}",
+    "Creature — Vampire",
+    "1/1",
+    "Whenever this creature or another creature dies, each opponent loses 1 life."
+  ]
+
+private def testEtbWatcherLci : CardDef :=
+  fromOracle [
+    "Sanctum Greeter LCI",
+    "{W}",
+    "Creature — Human Cleric",
+    "1/1",
+    "Whenever another creature enters, you gain 1 life."
+  ]
+
 /-! ### 1. Ojer Axonil, Deepest Might // Temple of Power (rulings 12588, 12602, 12713, 12726) -/
 
 #guard
@@ -1124,6 +1142,39 @@ private def testMorphCreatureLci : CardDef :=
     hasPermanentLci gDone ⟨1⟩ "Tide Scout LCI" &&
     !hasPermanentLci gDone ⟨1⟩ "Giant Beast LCI"
 
+#guard
+  -- Unstable Glyphbridge CR 800.4a controller departure mid-choice:
+  -- In a 3-player game, P0 casts Unstable Glyphbridge while P1 has two power <= 2 creatures and
+  -- P2 has one power <= 2 creature + one 5/5. When P0 is prompted for P1 and concedes instead,
+  -- the effect still completes: P1's creatures are destroyed, P2 keeps their sole power <= 2 creature
+  -- and loses their 5/5, and departed P0 is never re-prompted.
+  let g3 := skipTo miniThreePlayer .precombatMain 60
+  let g0 :=
+    withWhiteMana
+      (addToHand
+        (addPermanent
+          (addPermanent
+            (addPermanent
+              (addPermanent (g3.addMana ⟨0⟩ .colorless 3) grizzlyBears ⟨1⟩ ⟨1⟩)
+              testMerfolkLci ⟨1⟩ ⟨1⟩)
+            testPirateLci ⟨2⟩ ⟨2⟩)
+          testVanilla55Lci ⟨2⟩ ⟨2⟩)
+        unstableGlyphbridge ⟨0⟩)
+      ⟨0⟩ 2
+  let bridge := handCardNamed g0 ⟨0⟩ "Unstable Glyphbridge"
+  let gCast := mustApply (mustApply g0 ⟨0⟩ (.cast bridge.id)) ⟨0⟩ .pay
+  let gPrompt := skipUntilResChoiceLci gCast 30
+  let promptOk := match gPrompt.pending with
+    | .resolutionChoice q (.chooseObjects _) => q == ⟨0⟩
+    | _ => false
+  let gAfter := Idle.settle (mustApply gPrompt ⟨0⟩ .concede) 40
+  let replayOk := gPrompt.replayEvents (gAfter.events.extract gPrompt.events.size gAfter.events.size) == gAfter
+  promptOk && gAfter.pending == .none &&
+    (gAfter.permanentsOf ⟨1⟩).isEmpty &&
+    hasPermanentLci gAfter ⟨2⟩ "Cove Raider LCI" &&
+    !hasPermanentLci gAfter ⟨2⟩ "Giant Beast LCI" &&
+    replayOk
+
 /-! ### 13. Fabrication Foundry: exact total mana value X exile validation -/
 
 #guard
@@ -1275,6 +1326,37 @@ private def testMorphCreatureLci : CardDef :=
     hasPermanentLci gDone ⟨0⟩ "Ridge Dino LCI" &&
     !hasPermanentLci gDone ⟨0⟩ "Grizzly Bears" &&
     !hasPermanentLci gDone ⟨1⟩ "Tide Scout LCI"
+
+#guard
+  -- Bringer of the Last Gift CR 101.4 simultaneous sacrifices & simultaneous returns:
+  -- Tomb Mourners (P0) and Grizzly Bears (P1) are sacrificed in ONE batch so Tomb Mourners
+  -- sees BOTH die (P1 loses 2 life); then Sanctum Greeter (P0 gy) and Ridge Dino (P1 gy)
+  -- enter the battlefield in ONE batch so Sanctum Greeter sees Ridge Dino enter (P0 gains 1 life)!
+  let g0 :=
+    withBlackMana
+      (addToGraveyard
+        (addToGraveyard
+          (addPermanent
+            (addPermanent
+              (addToHand (lciMain.addMana ⟨0⟩ .colorless 6) bringerOfTheLastGift ⟨0⟩)
+              testDeathWatcherLci ⟨0⟩ ⟨0⟩)
+            grizzlyBears ⟨1⟩ ⟨1⟩)
+          testEtbWatcherLci ⟨0⟩)
+        testDinoLci ⟨1⟩)
+      ⟨0⟩ 2
+  let life0 := (g0.player ⟨0⟩).life
+  let life1 := (g0.player ⟨1⟩).life
+  let br := handCardNamed g0 ⟨0⟩ "Bringer of the Last Gift"
+  let gDone := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast br.id)) ⟨0⟩ .pay) 60
+  let replayOk := g0.replayEvents (gDone.events.extract g0.events.size gDone.events.size) == gDone
+  hasPermanentLci gDone ⟨0⟩ "Bringer of the Last Gift" &&
+    hasPermanentLci gDone ⟨0⟩ "Sanctum Greeter LCI" &&
+    !hasPermanentLci gDone ⟨0⟩ "Tomb Mourners LCI" &&
+    hasPermanentLci gDone ⟨1⟩ "Ridge Dino LCI" &&
+    !hasPermanentLci gDone ⟨1⟩ "Grizzly Bears" &&
+    (gDone.player ⟨1⟩).life == life1 - 2 &&
+    (gDone.player ⟨0⟩).life == life0 + 1 &&
+    replayOk
 
 /-! ### 18. Contested Game Ball: 2HG combat damage gives controller choice of attacking player (ruling 12669) -/
 

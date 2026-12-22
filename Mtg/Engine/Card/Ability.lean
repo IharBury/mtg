@@ -308,10 +308,10 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a (Phytohydra): if damage would be dealt to `subject`, put that many `kind`
   counters on it instead (replacement effect, NOT prevention — applies to unpreventable damage). -/
   | replaceDamageWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
-  /-- CR 614.1a / 701.40 (Topography Tracker): if a matching creature would explore, instead it
+  /-- CR 614.1a / 701.44 (Topography Tracker): if a matching creature would explore, instead it
   explores, then it explores again. -/
   | replaceExploreDouble (subject : StaticSubject := .self)
-  /-- CR 614.1a / 701.40 (Twists and Turns): if a matching creature would explore, instead its
+  /-- CR 614.1a / 701.44 (Twists and Turns): if a matching creature would explore, instead its
   controller scries `scryCount`, then that creature explores. -/
   | replaceExploreScry (subject : StaticSubject := .self) (scryCount : Nat := 1)
   /-- CR 614.1c / 702.167c (Dinosaur Headdress): as this Equipment becomes attached to a creature,

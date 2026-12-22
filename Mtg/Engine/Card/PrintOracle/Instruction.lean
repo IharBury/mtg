@@ -4180,6 +4180,11 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if v == v' && m1 == {} && m2 == {} && m3 == {} then
           some "each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield"
         else none
+      | .moveZone (.inZones zsBf (.all #[.otherThan .this, .hasType .creature])) .graveyard .sacrifice m1,
+        .moveZone (.diff (.inZones zsGy (.hasType .creature)) (.stepObjects v')) (.battlefield .owner) .put m2 =>
+        if v == v' && zsBf == .battlefield && zsGy == { zones := #[.graveyard], owner := .any } && m1 == {} && m2 == {} then
+          some "each player sacrifices all other creatures they control. Then each player returns all creature cards from their graveyard that weren't put there this way to the battlefield"
+        else none
       | .player (.inspectLibrary { source := .topCards .you (.const 1) true, action := .moveAll (.hand .controller) m1 .anyObject, rest := .leaveInPlace, .. }),
         .life (.lose .you (.objectStat .manaValue (.stepObjects v'))) =>
         if v == v' && m1 == {} then

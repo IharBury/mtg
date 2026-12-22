@@ -314,7 +314,7 @@ inductive TriggerPattern where
       (target : AttackTargetFilter := .any)
   /-- A matching creature connives (CR 701.50, e.g. Glorious Purpose, Iron Monger, Ultron Unlimited). -/
   | connives (subject : ObjectPred)
-  /-- A matching creature explores (CR 701.40, e.g. Merfolk Cave-Diver, Nicanzil). When
+  /-- A matching creature explores (CR 701.44, e.g. Merfolk Cave-Diver, Nicanzil). When
   `revealedCardPred?` is `some p`, triggers only if a card was revealed and matched `p` as revealed. -/
   | explores (subject : ObjectPred) (revealedCardPred? : Option ObjectPred := none)
   /-- A matching creature evolves (CR 702.100b, e.g. Renegade Krasis). -/

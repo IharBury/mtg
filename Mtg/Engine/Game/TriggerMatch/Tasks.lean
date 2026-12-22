@@ -441,6 +441,12 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         departingPlayer? != some victim && g.stillInGame victim
       | some (.onObjectsChoice (.onePerTypeMove chooser ..) _) =>
         departingPlayer? != some chooser && g.stillInGame chooser
+      | some (.onObjectsChoice (.onePerPlayerKeepDestroyRest _ remainingPlayers allPoolIds ..) _) =>
+        remainingPlayers.any (fun pid => departingPlayer? != some pid && g.stillInGame pid) ||
+          allPoolIds.any fun oid =>
+            (g.findObject? oid).any fun o =>
+              o.isOnBattlefield && departingPlayer? != some o.owner &&
+                o.controller.all (fun c => departingPlayer? != some c && g.stillInGame c)
       | some (.afterBlightLoop rem _ _ blighted) =>
         !blighted.isEmpty || rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
       | some (.afterAddManaLoop rem ..)

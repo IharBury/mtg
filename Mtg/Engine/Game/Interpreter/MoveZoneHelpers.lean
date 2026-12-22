@@ -1360,7 +1360,7 @@ def stepOnePerPlayerKeepDestroyRest (g : Game) (env : EvalEnv) (_ctx : InterpCtx
       if eligible.size == 1 then
         if let some onlyId := eligible[0]? then
           if !kept.contains onlyId then kept := kept.push onlyId
-      else if eligible.size > 1 then
+      else if eligible.size > 1 && g.stillInGame chooser then
         let restPlayers := remainingPlayers.extract (i + 1) remainingPlayers.size
         let g1 := g.beginResolutionChoice chooser
           (.chooseObjects {
