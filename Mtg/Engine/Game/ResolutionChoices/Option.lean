@@ -953,16 +953,27 @@ namespace Game
       g.morphFaceDownProbe prop.original
     else checkGyObj0
   let staticGyExtraPair? := g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
-  let (onceSrc?, grantDie?, enterCtr?) :=
+  let (onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?) :
+      Option ObjectId × Option Nat × Option CounterKind × Option CardSubtype × Option EffectId :=
     match g.staticPlayFromZoneGrants? p checkGyObj .graveyard with
-    | some hit => hit
-    | none => (staticGyExtraPair?.bind Prod.snd, none, none)
+    | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?, none, none)
+    | none =>
+      match g.activeGyOneShotGrant? p checkGyObj with
+      | some (eid, ck?, sub?) =>
+        if (g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)).isEmpty &&
+            staticGyExtraPair?.isNone &&
+            !g.hasSelfStaticPlayFromZone p prop.original (g.baseCard spell) .graveyard then
+          (none, none, ck?, sub?, some eid)
+        else
+          (staticGyExtraPair?.bind Prod.snd, none, none, none, none)
+      | none => (staticGyExtraPair?.bind Prod.snd, none, none, none, none)
   let effOrigPerm : Option PlayPermission :=
     prop.origPerm.orElse fun _ =>
       staticGyExtraPair?.map fun (ec, _) =>
         { player := p, landsAllowed := false, extraCost? := some ec }
   let muldrothaSlots : Array (ObjectId × CardType) :=
     if (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).isNone &&
+        consumedGyEffId?.isNone &&
         staticGyExtraPair?.isNone &&
         !g.hasSelfStaticPlayFromZone p prop.original (g.baseCard spell) .graveyard then
       g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)
@@ -989,6 +1000,8 @@ namespace Game
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
+      staticEnterAddSubtype? := enterAddSub?
+      consumedGyRuleEffectId? := consumedGyEffId?
       permEntersTapped := permEntTap
       staticGrantHaste := statGrantHaste
       muldrothaSlot? := mSlot?
@@ -1002,6 +1015,8 @@ namespace Game
     .proposal (.staticGyOnceSourceId onceSrc?),
     .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.staticEnterCounter enterCtr?),
+    .proposal (.staticEnterAddSubtype enterAddSub?),
+    .proposal (.consumedGyRuleEffectId consumedGyEffId?),
     .proposal (.permEntersTapped permEntTap),
     .proposal (.staticGrantHaste statGrantHaste),
     .proposal (.muldrothaSlot mSlot?),

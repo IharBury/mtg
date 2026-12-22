@@ -353,7 +353,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       (match prop.original.zone with | .graveyard _ => true | _ => false) &&
       prop.original.owner == prop.caster &&
       (g.allPlayPermissionsFor prop.caster preSpell).isEmpty
-  let (effMorphPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands) :=
+  let (effMorphPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?, entTap, statHaste, mSlot?, mAnn, mCands) :=
     if isStaticGyCast then
       let p := prop.caster
       let fdProbe := g.morphFaceDownProbe prop.original
@@ -361,12 +361,22 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       let fdPerm : Option PlayPermission :=
         fdExtraPair?.map fun (ec, _) =>
           { player := p, landsAllowed := false, extraCost? := some ec }
-      let (onceSrc?, grantDie?, enterCtr?) :=
+      let (onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?) :
+          Option ObjectId × Option Nat × Option CounterKind × Option CardSubtype × Option EffectId :=
         match g.staticPlayFromZoneGrants? p fdProbe .graveyard with
-        | some hit => hit
-        | none => (fdExtraPair?.bind Prod.snd, none, none)
+        | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?, none, none)
+        | none =>
+          match g.activeGyOneShotGrant? p fdProbe with
+          | some (eid, ck?, sub?) =>
+            if (g.availableMuldrothaSlotsFor p fdProbe (g.types fdProbe)).isEmpty &&
+                fdExtraPair?.isNone then
+              (none, none, ck?, sub?, some eid)
+            else
+              (fdExtraPair?.bind Prod.snd, none, none, none, none)
+          | none => (fdExtraPair?.bind Prod.snd, none, none, none, none)
       let muldrothaSlots : Array (ObjectId × CardType) :=
         if (g.staticPlayFromZoneGrants? p fdProbe .graveyard).isNone &&
+            consumedGyEffId?.isNone &&
             fdExtraPair?.isNone then
           g.availableMuldrothaSlotsFor p fdProbe (g.types fdProbe)
         else #[]
@@ -383,16 +393,19 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         .staticGyOnceSourceId onceSrc?,
         .grantDieExileGainLife grantDie?,
         .staticEnterCounter enterCtr?,
+        .staticEnterAddSubtype enterAddSub?,
+        .consumedGyRuleEffectId consumedGyEffId?,
         .permEntersTapped entTap,
         .staticGrantHaste statHaste,
         .muldrothaSlot mSlot?,
         .muldrothaSlotAnnounced mAnn,
         .muldrothaCandidates mCands
       ]
-      (fdPerm, chgs, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands)
+      (fdPerm, chgs, onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?, entTap, statHaste, mSlot?, mAnn, mCands)
     else
       (morphPerm, #[], prop.staticGyOnceSourceId?, prop.grantDieExileGainLife?,
-        prop.staticEnterCounter?, prop.permEntersTapped, prop.staticGrantHaste,
+        prop.staticEnterCounter?, prop.staticEnterAddSubtype?, prop.consumedGyRuleEffectId?,
+        prop.permEntersTapped, prop.staticGrantHaste,
         prop.muldrothaSlot?, prop.muldrothaSlotAnnounced, prop.muldrothaCandidates)
   let extraLife := (effMorphPerm.bind (·.extraCost?) |>.map (·.payLife)).getD 0
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := if isDisguise then #[.morph, .disguise] else #[.morph]))
@@ -407,6 +420,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
+      staticEnterAddSubtype? := enterAddSub?
+      consumedGyRuleEffectId? := consumedGyEffId?
       permEntersTapped := entTap
       staticGrantHaste := statHaste
       muldrothaSlot? := mSlot?

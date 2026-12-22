@@ -535,6 +535,24 @@ private def testUntapSourceLci : CardDef :=
     "{T}: Untap target permanent."
   ]
 
+private def testEscapeCreatureLci : CardDef :=
+  fromOracle [
+    "Cinder Hound LCI",
+    "{1}{R}",
+    "Creature — Dog",
+    "2/2",
+    "Escape—{2}{R}, Exile two other cards from your graveyard."
+  ]
+
+private def testMorphCreatureLci : CardDef :=
+  fromOracle [
+    "Veiled Stalker LCI",
+    "{2}{U}",
+    "Creature — Illusion",
+    "2/2",
+    "Morph {1}{U}"
+  ]
+
 /-! ### 1. Ojer Axonil, Deepest Might // Temple of Power (rulings 12588, 12602, 12713, 12726) -/
 
 #guard
@@ -861,6 +879,83 @@ private def testUntapSourceLci : CardDef :=
   let gAfterKill := Idle.settle (mustApply (proposeTargeted gKill ⟨0⟩ sh.id (.permanent bfBears.id)) ⟨0⟩ .pay) 40
   let bearsExiled := gAfterKill.objects.any fun o => o.zone == .exile && o.printed.name == "Grizzly Bears"
   stackSpellVamp && bfBearsOk && bfDinoOk && thirdCastRejected && bearsExiled
+
+#guard
+  -- Tomb of Aclazotz + another payable graveyard cast option (Escape -> `applyGyCastNormalStatic`):
+  -- choosing normal graveyard cast still grants Vampire (stack + bf) and finality counter, and consumes the one-shot permission!
+  let g0 :=
+    withRedMana
+      (withGreenMana
+        (addToGraveyard
+          (addToGraveyard
+            (addToGraveyard
+              (addToGraveyard
+                (readyBfLci (addPermanent (lciMain.addMana ⟨0⟩ .colorless 4) tarriansJournal ⟨0⟩ ⟨0⟩))
+                testEscapeCreatureLci ⟨0⟩)
+              grizzlyBears ⟨0⟩)
+            forest ⟨0⟩)
+          plains ⟨0⟩)
+        ⟨0⟩ 1)
+      ⟨0⟩ 1
+  let journal := namedPermanent g0 "Tarrian's Journal"
+  let gTomb := g0.transformPermanent ⟨0⟩ (some journal.id)
+  let tomb := namedPermanent gTomb "The Tomb of Aclazotz"
+  let gAct := Idle.settle (mustApply gTomb ⟨0⟩ (.activate tomb.id 1)) 40
+  let gyHound := ((gAct.player ⟨0⟩).graveyard.find? fun id =>
+    (gAct.findObject? id).any (fun o => o.printed.name == "Cinder Hound LCI")).get!
+  let gProp := mustApply gAct ⟨0⟩ (.cast gyHound)
+  let normalIdx? :=
+    match gProp.pending with
+    | .resolutionChoice _ (.chooseOption (.graveyardCastPermission opts)) =>
+      opts.findIdx? (fun | GyCastOption.normalStatic => true | _ => false)
+    | _ => none
+  match normalIdx? with
+  | none => false
+  | some nIdx =>
+    let gCast := mustApply (mustApply gProp ⟨0⟩ (.chooseMode nIdx)) ⟨0⟩ .pay
+    let stackVamp := (gCast.stack.back?.bind fun se => gCast.findObject? se.objectId).any fun o =>
+      gCast.hasSubtype o .vampire
+    let gRes := Idle.settle gCast 40
+    let bfHound := namedPermanent gRes "Cinder Hound LCI"
+    let gyBears := ((gRes.player ⟨0⟩).graveyard.find? fun id =>
+      (gRes.findObject? id).any (fun (o : GameObject) => o.printed.name == "Grizzly Bears")).get!
+    let secondCastRejected := isErrLci (gRes.apply ⟨0⟩ (.cast gyBears))
+    let replayOk := gTomb.replayEvents (gRes.events.extract gTomb.events.size gRes.events.size) == gRes
+    stackVamp && gRes.hasSubtype bfHound .vampire &&
+      bfHound.status.counterCount .finality == 1 && secondCastRejected && replayOk
+
+#guard
+  -- Tomb of Aclazotz + face-down Morph cast from graveyard (`applyMorphToProposed`):
+  -- casting face down for 3 still grants Vampire (stack + bf) and finality counter, and consumes the one-shot permission!
+  let g0 :=
+    withGreenMana
+      (addToGraveyard
+        (addToGraveyard
+          (readyBfLci (addPermanent (lciMain.addMana ⟨0⟩ .colorless 5) tarriansJournal ⟨0⟩ ⟨0⟩))
+          testMorphCreatureLci ⟨0⟩)
+        grizzlyBears ⟨0⟩)
+      ⟨0⟩ 1
+  let journal := namedPermanent g0 "Tarrian's Journal"
+  let gTomb := g0.transformPermanent ⟨0⟩ (some journal.id)
+  let tomb := namedPermanent gTomb "The Tomb of Aclazotz"
+  let gAct := Idle.settle (mustApply gTomb ⟨0⟩ (.activate tomb.id 1)) 40
+  let gyStalker := ((gAct.player ⟨0⟩).graveyard.find? fun id =>
+    (gAct.findObject? id).any (fun o => o.printed.name == "Veiled Stalker LCI")).get!
+  let gProp := mustApply gAct ⟨0⟩ (.cast gyStalker)
+  let gMorph := mustApply (mustApply gProp ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  let stackFdVamp := (gMorph.stack.back?.bind fun se => gMorph.findObject? se.objectId).any fun o =>
+    o.status.faceDown && gMorph.hasSubtype o .vampire
+  let gRes := Idle.settle gMorph 40
+  let fdPerm? := (gRes.permanentsOf ⟨0⟩).find? (·.status.faceDown)
+  let gyBears := ((gRes.player ⟨0⟩).graveyard.find? fun id =>
+    (gRes.findObject? id).any (fun o => o.printed.name == "Grizzly Bears")).get!
+  let secondCastRejected := isErrLci (gRes.apply ⟨0⟩ (.cast gyBears))
+  let replayOk := gTomb.replayEvents (gRes.events.extract gTomb.events.size gRes.events.size) == gRes
+  match fdPerm? with
+  | none => false
+  | some fd =>
+    stackFdVamp && gRes.hasSubtype fd .vampire &&
+      fd.status.counterCount .finality == 1 && secondCastRejected && replayOk
 
 /-! ### 8. Intrepid Paleontologist: cast exiled Dinosaur enters with finality counter -/
 
