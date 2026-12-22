@@ -1,5 +1,4 @@
 import Mtg.Engine.Game.Layers.EvalExprViews
-import Mtg.Engine.Game.State.ZoneReducers
 
 /-!
 # Core Mutual Pure Expression Evaluators (`Layers.EvalExprCore`)
@@ -2830,13 +2829,6 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | _ => pure ()
             return acc
           dedupViews raw
-      | .filter .triggerSubject (.inZone zk) =>
-        -- CR 400.7e: track a dying/discarded/zone-changing trigger subject into its
-        -- single-hop destination public zone (e.g. Timothar graveyard check).
-        let rawIds := resolveRefIdsWith ops g env .triggerSubject
-        let liveMoved : Array ObjectView := rawIds.foldl (fun acc id =>
-          acc ++ (st.followMovedAllToZone id (fun z => z.kind == zk)).map ObjectView.live) #[]
-        dedupViews liveMoved
       | .filter inner pred =>
         let xs := evalObjectsFuel ops g env inner fuel
         if xs.isEmpty then #[]

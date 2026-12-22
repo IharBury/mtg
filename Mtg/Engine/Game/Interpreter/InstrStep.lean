@@ -24,6 +24,16 @@ private def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   match cond with
   | .exists .this =>
     (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
+  | .exists (.filter .triggerSubject (.inZone zk)) =>
+    -- CR 400.7e: track a dying/discarded/zone-changing trigger subject into its
+    -- single-hop destination public zone (e.g. Timothar graveyard check).
+    let rawIds :=
+      if !ctx.triggerSubjectIds.isEmpty then ctx.triggerSubjectIds
+      else match ctx.triggerSubjectId with
+        | some id => #[id]
+        | none => #[]
+    rawIds.any fun id =>
+      !(g.followMovedAllToZone id (fun z => z.kind == zk)).isEmpty
   | .castPred (.castFrom .graveyard .this _) =>
     ctx.castFromGraveyard || EvalExpr.evalCondition g env cond
   | .castPred (.castFrom .hand .this _) =>
