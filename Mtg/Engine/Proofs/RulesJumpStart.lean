@@ -437,58 +437,124 @@ theorem legalGraveyardCastOptions_jumpStart_mem_iff (g : Game) (p : PlayerId)
         simp [hne]
       rw [hjsFalse]
       apply hite_iff
-      · simp only [Bool.false_eq_true, ↓reduceIte, h0ns]
-      · simp only [Bool.false_eq_true, ↓reduceIte, h0]
+      · split
+        · rename_i eid ck? sub? _
+          have h0ns1 : (((#[] : Array GyCastOption).push .normalStatic).push (.oneShotStatic eid ck? sub?)).contains .jumpStart = false :=
+            array_push_no_jumpStart _ (.oneShotStatic eid ck? sub?) (by intro h; cases h) h0ns
+          simp only [Bool.false_eq_true, ↓reduceIte, h0ns1]
+        · simp only [Bool.false_eq_true, ↓reduceIte, h0ns]
+      · split
+        · rename_i eid ck? sub? _
+          have h01 : ((#[] : Array GyCastOption).push (.oneShotStatic eid ck? sub?)).contains .jumpStart = false :=
+            array_push_no_jumpStart _ (.oneShotStatic eid ck? sub?) (by intro h; cases h) h0
+          simp only [Bool.false_eq_true, ↓reduceIte, h01]
+        · simp only [Bool.false_eq_true, ↓reduceIte, h0]
     · simp only [↓reduceIte]
       apply hite_iff
-      · apply hite_iff
-        · apply hite_js
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
-          exact h0ns
-        · apply hite_js
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
-          exact h0ns
-      · apply hite_iff
-        · apply hite_js
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
-          exact h0
-        · apply hite_js
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
-          apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
-          exact h0
+      · split
+        · rename_i eid ck? sub? _
+          have h0ns1 : (((#[] : Array GyCastOption).push .normalStatic).push (.oneShotStatic eid ck? sub?)).contains .jumpStart = false :=
+            array_push_no_jumpStart _ (.oneShotStatic eid ck? sub?) (by intro h; cases h) h0ns
+          apply hite_iff
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h0ns1
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h0ns1
+        · apply hite_iff
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h0ns
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h0ns
+      · split
+        · rename_i eid ck? sub? _
+          have h01 : ((#[] : Array GyCastOption).push (.oneShotStatic eid ck? sub?)).contains .jumpStart = false :=
+            array_push_no_jumpStart _ (.oneShotStatic eid ck? sub?) (by intro h; cases h) h0
+          apply hite_iff
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h01
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h01
+        · apply hite_iff
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.disturb (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h0
+          · apply hite_js
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.bestow (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.blitz (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.warp (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardAlt (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.selfGraveyardExtra (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.mayhem (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.escape (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.harmonize (fun _ h => by cases h)
+            apply array_forIn_cond_push_no_jumpStart _ _ _ GyCastOption.flashback (fun _ h => by cases h)
+            exact h0
   · have hne : (o.zone != .graveyard o.owner) = true := (zone_bne_iff_js o.zone (.graveyard o.owner)).mpr hz
     simp only [hz, hne, ↓reduceIte, false_and, iff_false]
     simp [Array.contains]

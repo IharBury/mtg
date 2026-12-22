@@ -91,35 +91,33 @@ termination_by cands.size - start
 
 /-- Structural helper for exact-total-MV exile (`CostCountSpec.totalManaValueExact`,
 e.g. Fabrication Foundry): find subsets of `cands` whose mana values sum to exactly `targetMv`
-(and non-empty when `nonEmpty := true`). -/
+(and non-empty when `nonEmpty := true`), emitting each valid subset once at the leaf while
+exploring extensions with zero-MV candidates. -/
 def searchExactMvSubsetsGo {α : Type} (cands : Array (ObjectId × Nat)) (targetMv : Nat)
     (nonEmpty : Bool) (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
     (start curSum remSum : Nat) (picked : Array ObjectId) (acc : α) : α :=
   if isDone acc then acc
   else if curSum > targetMv || curSum + remSum < targetMv then acc
-  else if curSum == targetMv && (!nonEmpty || !picked.isEmpty) then
-    let acc1 := onPicked picked acc
-    if isDone acc1 then acc1
-    else if hstart : start < cands.size then
-      let (cid, mv) := cands[start]'hstart
-      let nextRem := remSum - mv
-      let acc2 :=
-        if mv == 0 then
-          searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
-            (start + 1) curSum nextRem (picked.push cid) acc1
-        else acc1
-      if isDone acc2 then acc2
-      else searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
-        (start + 1) curSum nextRem picked acc2
-    else acc1
   else if hstart : start < cands.size then
     let (cid, mv) := cands[start]'hstart
     let nextRem := remSum - mv
-    let acc1 := searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
-      (start + 1) (curSum + mv) nextRem (picked.push cid) acc
-    if isDone acc1 then acc1
-    else searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
-      (start + 1) curSum nextRem picked acc1
+    if curSum == targetMv && mv == 0 then
+      let acc1 := searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+        (start + 1) curSum nextRem picked acc
+      if isDone acc1 then acc1
+      else searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+        (start + 1) curSum nextRem (picked.push cid) acc1
+    else
+      let acc1 :=
+        if curSum + mv ≤ targetMv then
+          searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+            (start + 1) (curSum + mv) nextRem (picked.push cid) acc
+        else acc
+      if isDone acc1 then acc1
+      else searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+        (start + 1) curSum nextRem picked acc1
+  else if curSum == targetMv && (!nonEmpty || !picked.isEmpty) then
+    onPicked picked acc
   else acc
 termination_by cands.size - start
 

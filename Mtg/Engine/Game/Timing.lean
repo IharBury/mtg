@@ -1170,13 +1170,31 @@ def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
         EvalExpr.matchesPlayerFilter g env who p
     | _ => false
 
-/-- True when `p` controls a permanent with a static `.mayPlayFrom` allowing `p` to
-play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
-def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+/-- One-shot active `PlayerRule.mayPlayFromGraveyard` permission (`The Tomb of Aclazotz` ruling
+12666): returns `(effectId, enterCounter?, enterAddSubtype?)` for the first active one-shot
+permission matching `o`. Exposed alongside non-one-shot static permissions (e.g. Muldrotha)
+so the caster can choose which graveyard permission to use. -/
+def activeGyOneShotGrant? (g : Game) (p : PlayerId) (o : GameObject) :
+    Option (EffectId × Option CounterKind × Option CardSubtype) :=
+  if o.zone != .graveyard p || o.owner != p then none
+  else
+    g.activeEffects.findSome? fun (eid, eff) =>
+      match eff with
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none ck? true sub?) d =>
+        if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+            EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
+          some (eid, ck?, sub?)
+        else none
+      | _ => none
+
+/-- Whether `p` controls a non-one-shot static permission to play `o` from zone `zk`
+(battlefield/emblem static rules, Muldrotha, or non-one-shot active `PlayerRule.mayPlayFromGraveyard`,
+excluding one-shot grants handled by `activeGyOneShotGrant?`). -/
+def controlsNonOneShotStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
   (zk == .graveyard && o.zone == .graveyard p && o.owner == p &&
     g.activeEffects.any fun (_, eff) =>
       match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _ _ _) d =>
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _ false _) d =>
         q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
           EvalExpr.evalObjectPred g { controller := q } (.live o) pred
       | _ => false) ||
@@ -1217,6 +1235,12 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
               | _ => false
             hasMvGe pred))
     | _ => false
+
+/-- True when `p` controls a permanent or active graveyard rule allowing `p` to
+play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
+def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+  g.controlsNonOneShotStaticPlayFromZone p o zk ||
+    (zk == .graveyard && (g.activeGyOneShotGrant? p o).isSome)
 
 /-- True when `p` controls a permanent with a static `.mayPlayFrom ... (asSneak := true)`
 allowing `p` to cast `o` from zone `zk` using a sneak ability (e.g. Ninja Teen level 3). -/
@@ -1306,7 +1330,7 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
       match eff with
       | .playerRule q (.mayPlayFromGraveyard landsAllowed pred extraCost? (some ck) oneShot _) d =>
         if !oneShot && q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
-            (extraCost?.isNone || !g.controlsStaticPlayFromZone p o .graveyard) &&
+            (extraCost?.isNone || !g.controlsNonOneShotStaticPlayFromZone p o .graveyard) &&
             EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
           best? := some (none, none, some ck)
       | _ => pure ()
@@ -1395,32 +1419,6 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
           | _ => pure ()
   return best?
 
-/-- One-shot active `PlayerRule.mayPlayFromGraveyard` permission (`The Tomb of Aclazotz` ruling
-12666): returns `(effectId, enterCounter?, enterAddSubtype?)` for the first active one-shot
-permission matching `o` when no non-one-shot active graveyard permission already covers `o`.
-Consuming only that `effectId` allows multiple activations in the same turn to each grant one
-cast while leaving other permissions untouched. -/
-def activeGyOneShotGrant? (g : Game) (p : PlayerId) (o : GameObject) :
-    Option (EffectId × Option CounterKind × Option CardSubtype) :=
-  if o.zone != .graveyard p || o.owner != p then none
-  else
-    let hasNonOneShotActive := g.activeEffects.any fun (_, eff) =>
-      match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _ false _) d =>
-        q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
-          EvalExpr.evalObjectPred g { controller := q } (.live o) pred
-      | _ => false
-    if hasNonOneShotActive then none
-    else
-      g.activeEffects.findSome? fun (eid, eff) =>
-        match eff with
-        | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none ck? true sub?) d =>
-          if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
-              EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
-            some (eid, ck?, sub?)
-          else none
-        | _ => none
-
 /-- Whether `p` relies on a static `.mayPlayFrom ... (entersTapped := true)` permission
 (e.g. Edgar, Master Machinist) to cast `o` from zone `zk`, and no non-tapped static permission
 applies. -/
@@ -1499,7 +1497,7 @@ def staticPlayFromZoneGrantsHaste (g : Game) (p : PlayerId) (o : GameObject) (zk
 Returns `none` when an unrestricted (`extraCost? := none`) static permission applies. -/
 def staticPlayFromZoneExtraCost? (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) :
     Option (CostSpec × Option ObjectId) := Id.run do
-  if g.isLand o || g.controlsStaticPlayFromZone p o zk then return none
+  if g.isLand o || g.controlsNonOneShotStaticPlayFromZone p o zk then return none
   if zk == .graveyard && o.zone == .graveyard p && o.owner == p then
     for (_, eff) in g.activeEffects do
       match eff with

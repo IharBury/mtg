@@ -876,6 +876,7 @@ structure EventObject where
   -- reconstructs the `GameObject` and LKI copiable values without live state.
   summoningSick      : Bool                        := false
   attackingTarget    : Option AttackTarget         := none
+  attackingDefendingPlayer? : Option PlayerId      := none
   printed            : Option CardDef              := none
   copiable           : Option CardDef              := none
   adventurerCard     : Option CardDef              := none

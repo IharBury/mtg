@@ -170,6 +170,7 @@ inductive ProposalChange where
   | staticEnterCounter (v : Option CounterKind)
   | staticEnterAddSubtype (v : Option CardSubtype)
   | consumedGyRuleEffectId (v : Option EffectId)
+  | gyCastChoseNormalStatic (v : Bool)
   | sneakCostAnnounced (v : Bool)
   | sneakCost (v : Option ManaCost)
   | muldrothaSlot (v : Option (ObjectId × CardType))

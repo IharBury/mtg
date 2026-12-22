@@ -691,19 +691,26 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     st.hasFullParty p
   | .attackedYouOrPlaneswalkerThisTurn =>
     -- CR 508.1k (Sandswirl Wanderglyph): only creatures declared as attackers targeting you or a
-    -- planeswalker you controlled (NOT battles, NOT creatures that entered attacking).
+    -- planeswalker you controlled at declaration time (NOT battles, NOT creatures that entered attacking).
     let (lo, hi) := st.turnEventRange st.turnNumber
-    GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-      match e.change with
-      | .rules (.combat (.attackersDeclared atkP decls)) =>
-        atkP == p && decls.any fun (_, tgt) =>
-          match tgt with
-          | .player q => q == env.controller
-          | .planeswalker pwId =>
-            (st.findObject? pwId).any (fun pw => st.controllerOf pw == some env.controller) ||
-              (st.lastKnownBefore? pwId).any (fun eo => eo.controller == some env.controller)
-          | .battle _ => false
-      | _ => false) lo hi
+    let hi' := min hi st.events.size
+    Id.run do
+      for h : i in [lo:hi'] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+        if e.turn == st.turnNumber then
+          match e.change with
+          | .rules (.combat (.attackersDeclared atkP decls)) =>
+            if atkP == p && decls.any (fun (atkEo, tgt) =>
+                match tgt with
+                | .player q => q == env.controller
+                | .planeswalker pwId =>
+                  match atkEo.attackingDefendingPlayer? with
+                  | some defP => defP == env.controller
+                  | none => st.objectControllerAt? pwId i == some env.controller
+                | .battle _ => false) then
+              return true
+          | _ => pure ()
+      return false
   | .notAttackedByThisLastCombat =>
     match (sourceViewWith? ops g env).bind ObjectView.id? with
     | none => true
@@ -2860,17 +2867,28 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | .player _ => none
             | .triggerSubject => match env.triggerSubjectId with | some sid => #[sid] | none => #[]
             | _ => #[]
-        let srcIds : Array ObjectId := stackIds.foldl (fun acc abId =>
-          let sid? : Option ObjectId :=
-            ((st.findObject? abId).bind (·.sourceId)).orElse fun _ =>
-              st.events.findSomeRev? fun e =>
+        let rec findAbilitySourceId : Nat → ObjectId → Option ObjectId
+          | 0, _ => none
+          | fuel' + 1, curId =>
+            ((st.findObject? curId).bind (·.sourceId)).orElse fun _ =>
+              let direct? := st.events.findSomeRev? fun e =>
                 match e.change with
                 | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
-                  if aid == abId then srcSnap.id else none
+                  if aid == curId then srcSnap.id else none
                 | .rules (.triggerQueue (.putOnStack aid srcSnap _ spec)) =>
-                  if aid == abId then spec.sourceId.orElse (fun _ => srcSnap.id) else none
+                  if aid == curId then spec.sourceId.orElse (fun _ => srcSnap.id) else none
                 | _ => none
-          match sid? with
+              direct?.orElse fun _ =>
+                match st.events.findSomeRev? (fun e =>
+                  match e.change with
+                  | .rules (.stackObject (.copied origId copySnap _)) =>
+                    if copySnap.id == some curId then some origId else none
+                  | _ => none) with
+                | some origId =>
+                  if origId == curId then none else findAbilitySourceId fuel' origId
+                | none => none
+        let srcIds : Array ObjectId := stackIds.foldl (fun acc abId =>
+          match findAbilitySourceId (st.events.size + 1) abId with
           | some sid => pushUnique acc sid
           | none => acc) #[]
         srcIds.filterMap fun sid =>

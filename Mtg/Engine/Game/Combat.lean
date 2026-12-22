@@ -202,7 +202,7 @@ def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
     match pw? with
     | some pw => if g.isBattle pw then .battle pw.id else .planeswalker pw.id
     | none => .player dest
-  return (({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target),
+  return (({ (g.snapshot o) with attacking := true, attackingTarget := some target, attackingDefendingPlayer? := some dest }, target),
     (id, dest, pw?))
 
 /-- Validate each declared attacker in `ids` against legality, targets, and

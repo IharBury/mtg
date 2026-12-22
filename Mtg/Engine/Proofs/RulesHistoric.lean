@@ -447,9 +447,9 @@ theorem controlsStaticPlayFromZone_library_morphFaceDownProbe_historic_false (g 
     fun env hlb =>
       g.evalObjectPred_morphFaceDownProbe_historic_false env orig hlb hzoneBf hzoneSt hlki hnb
         hnoCopy hnoPeer
-  unfold controlsStaticPlayFromZone anyControlledPlayRule
+  unfold controlsStaticPlayFromZone controlsNonOneShotStaticPlayFromZone anyControlledPlayRule
   have hlibNeGy : (ZoneKind.library == .graveyard) = false := rfl
-  simp only [hlibNeGy, Bool.false_and, Bool.false_or]
+  simp only [hlibNeGy, Bool.false_and, Bool.false_or, Bool.or_false]
   rw [Array.any_eq_false]
   intro i hi
   rw [Bool.not_eq_true, Array.any_eq_false]

@@ -2838,6 +2838,7 @@ structure SpellProposalSpec where
   staticEnterCounter? : Option CounterKind := none
   staticEnterAddSubtype? : Option CardSubtype := none
   consumedGyRuleEffectId? : Option EffectId := none
+  gyCastChoseNormalStatic : Bool := false
   muldrothaSlot? : Option (ObjectId × CardType) := none
   muldrothaSlotAnnounced : Bool := true
   muldrothaCandidates : Array (ObjectId × CardType) := #[]
@@ -3050,6 +3051,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       staticEnterCounter? := spec.staticEnterCounter?.orElse fun _ => spec.origPerm.bind (·.enterCounter?)
       staticEnterAddSubtype? := spec.staticEnterAddSubtype?
       consumedGyRuleEffectId? := spec.consumedGyRuleEffectId?
+      gyCastChoseNormalStatic := spec.gyCastChoseNormalStatic
       muldrothaSlot? := spec.muldrothaSlot?
       muldrothaSlotAnnounced := spec.muldrothaSlotAnnounced
       muldrothaCandidates := spec.muldrothaCandidates

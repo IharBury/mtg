@@ -822,44 +822,34 @@ private theorem searchExactMvSubsetsGo_subset {α : Type} (cands : Array (Object
   · split
     · exact hacc
     · split
-      · dsimp only
-        have hacc1 : P (onPicked picked acc) := honPicked picked acc hsub hacc
+      · rename_i hstart
+        dsimp only
+        have hmem : cands[start]'hstart ∈ cands := Array.getElem_mem hstart
+        have hsub1 : ∀ x ∈ picked.push (cands[start]'hstart).1, ∃ mv, (x, mv) ∈ cands := by
+          intro x hx
+          rcases Array.mem_push.mp hx with hp | rfl
+          · exact hsub x hp
+          · exact ⟨(cands[start]'hstart).2, hmem⟩
         split
-        · exact hacc1
-        · split
-          · rename_i hstart
-            have hmem : cands[start]'hstart ∈ cands := Array.getElem_mem hstart
-            have hsub1 : ∀ x ∈ picked.push (cands[start]'hstart).1, ∃ mv, (x, mv) ∈ cands := by
-              intro x hx
-              rcases Array.mem_push.mp hx with hp | rfl
-              · exact hsub x hp
-              · exact ⟨(cands[start]'hstart).2, hmem⟩
-            split
-            · have hacc2 := searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
-                (start + 1) curSum (remSum - (cands[start]'hstart).2) (picked.push (cands[start]'hstart).1) _ hsub1 hacc1
-              split
-              · exact hacc2
-              · exact searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
-                  (start + 1) curSum (remSum - (cands[start]'hstart).2) picked _ hsub hacc2
-            · exact searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
-                (start + 1) curSum (remSum - (cands[start]'hstart).2) picked _ hsub hacc1
-          · exact hacc1
-      · split
-        · rename_i hstart
-          dsimp only
-          have hmem : cands[start]'hstart ∈ cands := Array.getElem_mem hstart
-          have hsub1 : ∀ x ∈ picked.push (cands[start]'hstart).1, ∃ mv, (x, mv) ∈ cands := by
-            intro x hx
-            rcases Array.mem_push.mp hx with hp | rfl
-            · exact hsub x hp
-            · exact ⟨(cands[start]'hstart).2, hmem⟩
-          have hacc1 := searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
-            (start + 1) (curSum + (cands[start]'hstart).2) (remSum - (cands[start]'hstart).2)
-            (picked.push (cands[start]'hstart).1) acc hsub1 hacc
+        · have hacc1 := searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
+            (start + 1) curSum (remSum - (cands[start]'hstart).2) picked acc hsub hacc
           split
           · exact hacc1
           · exact searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
-              (start + 1) curSum (remSum - (cands[start]'hstart).2) picked _ hsub hacc1
+              (start + 1) curSum (remSum - (cands[start]'hstart).2)
+              (picked.push (cands[start]'hstart).1) _ hsub1 hacc1
+        · split
+          · have hacc1 := searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
+              (start + 1) (curSum + (cands[start]'hstart).2) (remSum - (cands[start]'hstart).2)
+              (picked.push (cands[start]'hstart).1) acc hsub1 hacc
+            split
+            · exact hacc1
+            · exact searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
+                (start + 1) curSum (remSum - (cands[start]'hstart).2) picked _ hsub hacc1
+          · exact searchExactMvSubsetsGo_subset cands targetMv nonEmpty isDone onPicked P honPicked
+              (start + 1) curSum (remSum - (cands[start]'hstart).2) picked acc hsub hacc
+      · split
+        · exact honPicked picked acc hsub hacc
         · exact hacc
 termination_by cands.size - start
 

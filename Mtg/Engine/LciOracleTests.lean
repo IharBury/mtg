@@ -571,6 +571,14 @@ private def testEtbWatcherLci : CardDef :=
     "Whenever another creature enters, you gain 1 life."
   ]
 
+private def testCopyAbilityLci : CardDef :=
+  fromOracle [
+    "Echo Pulse LCI",
+    "{U}",
+    "Instant",
+    "Copy target activated or triggered ability you control. You may choose new targets for the copy."
+  ]
+
 /-! ### 1. Ojer Axonil, Deepest Might // Temple of Power (rulings 12588, 12602, 12713, 12726) -/
 
 #guard
@@ -899,8 +907,8 @@ private def testEtbWatcherLci : CardDef :=
   stackSpellVamp && bfBearsOk && bfDinoOk && thirdCastRejected && bearsExiled
 
 #guard
-  -- Tomb of Aclazotz + another payable graveyard cast option (Escape -> `applyGyCastNormalStatic`):
-  -- choosing normal graveyard cast still grants Vampire (stack + bf) and finality counter, and consumes the one-shot permission!
+  -- Tomb of Aclazotz + another payable graveyard cast option (Escape -> `.oneShotStatic`):
+  -- choosing Tomb's one-shot permission grants Vampire (stack + bf) and finality counter, and consumes the one-shot permission!
   let g0 :=
     withRedMana
       (withGreenMana
@@ -922,12 +930,12 @@ private def testEtbWatcherLci : CardDef :=
   let gyHound := ((gAct.player ⟨0⟩).graveyard.find? fun id =>
     (gAct.findObject? id).any (fun o => o.printed.name == "Cinder Hound LCI")).get!
   let gProp := mustApply gAct ⟨0⟩ (.cast gyHound)
-  let normalIdx? :=
+  let oneShotIdx? :=
     match gProp.pending with
     | .resolutionChoice _ (.chooseOption (.graveyardCastPermission opts)) =>
-      opts.findIdx? (fun | GyCastOption.normalStatic => true | _ => false)
+      opts.findIdx? (fun | GyCastOption.oneShotStatic .. => true | _ => false)
     | _ => none
-  match normalIdx? with
+  match oneShotIdx? with
   | none => false
   | some nIdx =>
     let gCast := mustApply (mustApply gProp ⟨0⟩ (.chooseMode nIdx)) ⟨0⟩ .pay
@@ -941,6 +949,199 @@ private def testEtbWatcherLci : CardDef :=
     let replayOk := gTomb.replayEvents (gRes.events.extract gTomb.events.size gRes.events.size) == gRes
     stackVamp && gRes.hasSubtype bfHound .vampire &&
       bfHound.status.counterCount .finality == 1 && secondCastRejected && replayOk
+
+#guard
+  -- Tomb of Aclazotz + Muldrotha, the Gravetide: BOTH casting orders (Tomb then Muldrotha,
+  -- and Muldrotha then Tomb) expose the graveyard permission choice and consume only the chosen grant!
+  let g0 :=
+    withGreenMana
+      (addToGraveyard
+        (addToGraveyard
+          (addToGraveyard
+            (readyBfLci
+              (addPermanent
+                (addPermanent (lciMain.addMana ⟨0⟩ .colorless 6) tarriansJournal ⟨0⟩ ⟨0⟩)
+                muldrothaTheGravetide ⟨0⟩ ⟨0⟩))
+            grizzlyBears ⟨0⟩)
+          testDinoLci ⟨0⟩)
+        testMerfolkLci ⟨0⟩)
+      ⟨0⟩ 3
+  let journal := namedPermanent g0 "Tarrian's Journal"
+  let gTomb := g0.transformPermanent ⟨0⟩ (some journal.id)
+  let tomb := namedPermanent gTomb "The Tomb of Aclazotz"
+  let gAct := Idle.settle (mustApply gTomb ⟨0⟩ (.activate tomb.id 1)) 40
+  let gyBears := ((gAct.player ⟨0⟩).graveyard.find? fun id =>
+    (gAct.findObject? id).any (fun o => o.printed.name == "Grizzly Bears")).get!
+  let gProp := mustApply gAct ⟨0⟩ (.cast gyBears)
+  let idxs? :=
+    match gProp.pending with
+    | .resolutionChoice _ (.chooseOption (.graveyardCastPermission opts)) =>
+      match opts.findIdx? (fun | GyCastOption.normalStatic => true | _ => false),
+            opts.findIdx? (fun | GyCastOption.oneShotStatic .. => true | _ => false) with
+      | some mIdx, some tIdx => some (mIdx, tIdx)
+      | _, _ => none
+    | _ => none
+  match idxs? with
+  | none => false
+  | some (mIdx, tIdx) =>
+    -- Order A: Tomb first, then Muldrotha
+    let gA1Cast := mustApply (mustApply gProp ⟨0⟩ (.chooseMode tIdx)) ⟨0⟩ .pay
+    let a1StackVamp := (gA1Cast.stack.back?.bind fun se => gA1Cast.findObject? se.objectId).any fun o =>
+      gA1Cast.hasSubtype o .vampire
+    let gA1 := Idle.settle gA1Cast 40
+    let a1Bf := namedPermanent gA1 "Grizzly Bears"
+    let gyDinoA := ((gA1.player ⟨0⟩).graveyard.find? fun id =>
+      (gA1.findObject? id).any (fun o => o.printed.name == "Ridge Dino LCI")).get!
+    let gA2Cast := mustApply (mustApply gA1 ⟨0⟩ (.cast gyDinoA)) ⟨0⟩ .pay
+    let a2StackNotVamp := (gA2Cast.stack.back?.bind fun se => gA2Cast.findObject? se.objectId).all fun o =>
+      !gA2Cast.hasSubtype o .vampire
+    let gA2 := Idle.settle gA2Cast 40
+    let a2Bf := namedPermanent gA2 "Ridge Dino LCI"
+    let gyMerfA := ((gA2.player ⟨0⟩).graveyard.find? fun id =>
+      (gA2.findObject? id).any (fun o => o.printed.name == "Tide Scout LCI")).get!
+    let a3Rej := isErrLci (gA2.apply ⟨0⟩ (.cast gyMerfA))
+    let aReplay := gTomb.replayEvents (gA2.events.extract gTomb.events.size gA2.events.size) == gA2
+    let orderAOk := a1StackVamp && gA1.hasSubtype a1Bf .vampire && a1Bf.status.counterCount .finality == 1 &&
+      a2StackNotVamp && !gA2.hasSubtype a2Bf .vampire && a2Bf.status.counterCount .finality == 0 &&
+      a3Rej && aReplay
+    -- Order B: Muldrotha first, then Tomb
+    let gB1Cast := mustApply (mustApply gProp ⟨0⟩ (.chooseMode mIdx)) ⟨0⟩ .pay
+    let b1StackNotVamp := (gB1Cast.stack.back?.bind fun se => gB1Cast.findObject? se.objectId).all fun o =>
+      !gB1Cast.hasSubtype o .vampire
+    let gB1 := Idle.settle gB1Cast 40
+    let b1Bf := namedPermanent gB1 "Grizzly Bears"
+    let gyDinoB := ((gB1.player ⟨0⟩).graveyard.find? fun id =>
+      (gB1.findObject? id).any (fun o => o.printed.name == "Ridge Dino LCI")).get!
+    let gB2Cast := mustApply (mustApply gB1 ⟨0⟩ (.cast gyDinoB)) ⟨0⟩ .pay
+    let b2StackVamp := (gB2Cast.stack.back?.bind fun se => gB2Cast.findObject? se.objectId).any fun o =>
+      gB2Cast.hasSubtype o .vampire
+    let gB2 := Idle.settle gB2Cast 40
+    let b2Bf := namedPermanent gB2 "Ridge Dino LCI"
+    let gyMerfB := ((gB2.player ⟨0⟩).graveyard.find? fun id =>
+      (gB2.findObject? id).any (fun o => o.printed.name == "Tide Scout LCI")).get!
+    let b3Rej := isErrLci (gB2.apply ⟨0⟩ (.cast gyMerfB))
+    let bReplay := gTomb.replayEvents (gB2.events.extract gTomb.events.size gB2.events.size) == gB2
+    let orderBOk := b1StackNotVamp && !gB1.hasSubtype b1Bf .vampire && b1Bf.status.counterCount .finality == 0 &&
+      b2StackVamp && gB2.hasSubtype b2Bf .vampire && b2Bf.status.counterCount .finality == 1 &&
+      b3Rej && bReplay
+    orderAOk && orderBOk
+
+#guard
+  -- Tomb of Aclazotz + Muldrotha with Alternative Cost (Mulldrifter Evoke) & Face-Down Cast (Morph):
+  -- both permission choices preserve the chosen grant across Evoke and Morph and leave the other unused!
+  let gEv0 :=
+    withBlueMana
+      (withGreenMana
+        (addToGraveyard
+          (addToGraveyard
+            (readyBfLci
+              (addPermanent
+                (addPermanent (lciMain.addMana ⟨0⟩ .colorless 5) tarriansJournal ⟨0⟩ ⟨0⟩)
+                muldrothaTheGravetide ⟨0⟩ ⟨0⟩))
+            mulldrifter ⟨0⟩)
+          grizzlyBears ⟨0⟩)
+        ⟨0⟩ 1)
+      ⟨0⟩ 1
+  let jEv := namedPermanent gEv0 "Tarrian's Journal"
+  let gEvTomb := gEv0.transformPermanent ⟨0⟩ (some jEv.id)
+  let tEv := namedPermanent gEvTomb "The Tomb of Aclazotz"
+  let gEvAct := Idle.settle (mustApply gEvTomb ⟨0⟩ (.activate tEv.id 1)) 40
+  let gyMull := ((gEvAct.player ⟨0⟩).graveyard.find? fun id =>
+    (gEvAct.findObject? id).any (fun o => o.printed.name == "Mulldrifter")).get!
+  let gEvProp := mustApply gEvAct ⟨0⟩ (.cast gyMull)
+  let evIdxs? :=
+    match gEvProp.pending with
+    | .resolutionChoice _ (.chooseOption (.graveyardCastPermission opts)) =>
+      match opts.findIdx? (fun | GyCastOption.normalStatic => true | _ => false),
+            opts.findIdx? (fun | GyCastOption.oneShotStatic .. => true | _ => false) with
+      | some mIdx, some tIdx => some (mIdx, tIdx)
+      | _, _ => none
+    | _ => none
+  let evokeOk :=
+    match evIdxs? with
+    | none => false
+    | some (mIdx, tIdx) =>
+      -- Evoke via Tomb -> Vampire on stack, exiled by finality on evoke sacrifice, Muldrotha still open for Grizzly Bears
+      let gT := mustApply (mustApply (mustApply gEvProp ⟨0⟩ (.chooseMode tIdx)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+      let tStackVamp := (gT.stack.back?.bind fun se => gT.findObject? se.objectId).any fun o => gT.hasSubtype o .vampire
+      let gTRes := Idle.settle gT 60
+      let mullExiled := gTRes.objects.any fun o => o.zone == .exile && o.printed.name == "Mulldrifter"
+      let gyB1 := ((gTRes.player ⟨0⟩).graveyard.find? fun id =>
+        (gTRes.findObject? id).any (fun o => o.printed.name == "Grizzly Bears")).get!
+      let gT2 := Idle.settle (mustApply (mustApply gTRes ⟨0⟩ (.cast gyB1)) ⟨0⟩ .pay) 40
+      let bfB1 := namedPermanent gT2 "Grizzly Bears"
+      let tombEvokeOk := tStackVamp && mullExiled && !gT2.hasSubtype bfB1 .vampire && bfB1.status.counterCount .finality == 0 &&
+        (gEvTomb.replayEvents (gT2.events.extract gEvTomb.events.size gT2.events.size) == gT2)
+      -- Evoke via Muldrotha -> NOT Vampire on stack, returns to graveyard on evoke sacrifice, Tomb still open for Grizzly Bears
+      let gM := mustApply (mustApply (mustApply gEvProp ⟨0⟩ (.chooseMode mIdx)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+      let mStackNotVamp := (gM.stack.back?.bind fun se => gM.findObject? se.objectId).all fun o => !gM.hasSubtype o .vampire
+      let gMRes := Idle.settle gM 60
+      let mullInGy := (gMRes.player ⟨0⟩).graveyard.any fun id =>
+        (gMRes.findObject? id).any (fun o => o.printed.name == "Mulldrifter")
+      let gyB2 := ((gMRes.player ⟨0⟩).graveyard.find? fun id =>
+        (gMRes.findObject? id).any (fun o => o.printed.name == "Grizzly Bears")).get!
+      let gM2 := Idle.settle (mustApply (mustApply gMRes ⟨0⟩ (.cast gyB2)) ⟨0⟩ .pay) 40
+      let bfB2 := namedPermanent gM2 "Grizzly Bears"
+      let muldEvokeOk := mStackNotVamp && mullInGy && gM2.hasSubtype bfB2 .vampire && bfB2.status.counterCount .finality == 1 &&
+        (gEvTomb.replayEvents (gM2.events.extract gEvTomb.events.size gM2.events.size) == gM2)
+      tombEvokeOk && muldEvokeOk
+  -- Face-down Morph with Muldrotha + Tomb (both permission choices)
+  let gMp0 :=
+    withGreenMana
+      (addToGraveyard
+        (addToGraveyard
+          (readyBfLci
+            (addPermanent
+              (addPermanent (lciMain.addMana ⟨0⟩ .colorless 5) tarriansJournal ⟨0⟩ ⟨0⟩)
+              muldrothaTheGravetide ⟨0⟩ ⟨0⟩))
+          testMorphCreatureLci ⟨0⟩)
+        grizzlyBears ⟨0⟩)
+      ⟨0⟩ 1
+  let jMp := namedPermanent gMp0 "Tarrian's Journal"
+  let gMpTomb := gMp0.transformPermanent ⟨0⟩ (some jMp.id)
+  let tMp := namedPermanent gMpTomb "The Tomb of Aclazotz"
+  let gMpAct := Idle.settle (mustApply gMpTomb ⟨0⟩ (.activate tMp.id 1)) 40
+  let gyMorph := ((gMpAct.player ⟨0⟩).graveyard.find? fun id =>
+    (gMpAct.findObject? id).any (fun o => o.printed.name == "Veiled Stalker LCI")).get!
+  let gMpProp := mustApply gMpAct ⟨0⟩ (.cast gyMorph)
+  let mpIdxs? :=
+    match gMpProp.pending with
+    | .resolutionChoice _ (.chooseOption (.graveyardCastPermission opts)) =>
+      match opts.findIdx? (fun | GyCastOption.normalStatic => true | _ => false),
+            opts.findIdx? (fun | GyCastOption.oneShotStatic .. => true | _ => false) with
+      | some mIdx, some tIdx => some (mIdx, tIdx)
+      | _, _ => none
+    | _ => none
+  let morphOk :=
+    match mpIdxs? with
+    | none => false
+    | some (mIdx, tIdx) =>
+      -- Morph via Tomb -> face-down Vampire + finality, Muldrotha still open for Grizzly Bears
+      let gT := mustApply (mustApply (mustApply gMpProp ⟨0⟩ (.chooseMode tIdx)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+      let tFdVamp := (gT.stack.back?.bind fun se => gT.findObject? se.objectId).any fun o => o.status.faceDown && gT.hasSubtype o .vampire
+      let gTRes := Idle.settle gT 40
+      let fdT? := (gTRes.permanentsOf ⟨0⟩).find? (·.status.faceDown)
+      let gyB1 := ((gTRes.player ⟨0⟩).graveyard.find? fun id =>
+        (gTRes.findObject? id).any (fun o => o.printed.name == "Grizzly Bears")).get!
+      let gT2 := Idle.settle (mustApply (mustApply gTRes ⟨0⟩ (.cast gyB1)) ⟨0⟩ .pay) 40
+      let bfB1 := namedPermanent gT2 "Grizzly Bears"
+      let tombMorphOk := tFdVamp && fdT?.any (fun fd => gTRes.hasSubtype fd .vampire && fd.status.counterCount .finality == 1) &&
+        !gT2.hasSubtype bfB1 .vampire && bfB1.status.counterCount .finality == 0 &&
+        (gMpTomb.replayEvents (gT2.events.extract gMpTomb.events.size gT2.events.size) == gT2)
+      -- Morph via Muldrotha -> face-down NOT Vampire + 0 finality, Tomb still open for Grizzly Bears
+      let gM := mustApply (mustApply (mustApply gMpProp ⟨0⟩ (.chooseMode mIdx)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+      let mFdNotVamp := (gM.stack.back?.bind fun se => gM.findObject? se.objectId).any fun o => o.status.faceDown && !gM.hasSubtype o .vampire
+      let gMRes := Idle.settle gM 40
+      let fdM? := (gMRes.permanentsOf ⟨0⟩).find? (·.status.faceDown)
+      let gyB2 := ((gMRes.player ⟨0⟩).graveyard.find? fun id =>
+        (gMRes.findObject? id).any (fun o => o.printed.name == "Grizzly Bears")).get!
+      let gM2 := Idle.settle (mustApply (mustApply gMRes ⟨0⟩ (.cast gyB2)) ⟨0⟩ .pay) 40
+      let bfB2 := namedPermanent gM2 "Grizzly Bears"
+      let muldMorphOk := mFdNotVamp && fdM?.any (fun fd => !gMRes.hasSubtype fd .vampire && fd.status.counterCount .finality == 0) &&
+        gM2.hasSubtype bfB2 .vampire && bfB2.status.counterCount .finality == 1 &&
+        (gMpTomb.replayEvents (gM2.events.extract gMpTomb.events.size gM2.events.size) == gM2)
+      tombMorphOk && muldMorphOk
+  evokeOk && morphOk
 
 #guard
   -- Tomb of Aclazotz + face-down Morph cast from graveyard (`applyMorphToProposed`):
@@ -1096,6 +1297,79 @@ private def testEtbWatcherLci : CardDef :=
   let rodRestored := namedPermanent gAfterKill "Spark Rod LCI"
   stripped && !(gAfterKill.activatedAbilitiesOf rodRestored).isEmpty
 
+#guard
+  -- Tishana's Tidebinder countering a COPY of an activated ability (Locus of Enlightenment)
+  -- AND countering a COPY OF A COPY (Echo Pulse copying Locus's copy): both trace back transitively
+  -- through `stackObjectCopied` events (CR 707.10b) and strip the original artifact's abilities!
+  let g0 :=
+    withBlueMana
+      (withBlueMana
+        (addToHand
+          (addToHand
+            (readyBfLci
+              (addPermanent
+                (addPermanent (lciMain.addMana ⟨0⟩ .colorless 3) testPingArtifactLci ⟨1⟩ ⟨1⟩)
+                theEnigmaJewel ⟨1⟩ ⟨1⟩))
+            tishanasTidebinder ⟨0⟩)
+          testCopyAbilityLci ⟨1⟩)
+        ⟨0⟩ 1)
+      ⟨1⟩ 1
+  let g0 := g0.addMana ⟨1⟩ .colorless 1
+  let jewel := namedPermanent g0 "The Enigma Jewel"
+  let gLocus := g0.transformPermanent ⟨1⟩ (some jewel.id)
+  let rod := namedPermanent gLocus "Spark Rod LCI"
+  let life0 := (gLocus.player ⟨0⟩).life
+  let gP1 := mustApply gLocus ⟨0⟩ .pass
+  -- P1 activates Spark Rod -> Locus of Enlightenment triggers and copies it onto the stack!
+  let gAct := mustApply (mustApply (mustApply gP1 ⟨1⟩ (.activate rod.id 0))
+    ⟨1⟩ (.target (.player ⟨0⟩))) ⟨1⟩ .pay
+  let origAbId := gAct.stack[0]!.objectId
+  -- Resolve Locus's copy trigger (keep default target P0 for copy1)
+  let gCopy1Prompt := passBoth gAct
+  let gCopy1 :=
+    match gCopy1Prompt.pending with
+    | .none => gCopy1Prompt
+    | .resolutionChoice p _ => mustApply gCopy1Prompt p .decline
+    | _ => applyIdle gCopy1Prompt
+  let copy1Id := gCopy1.stack.back!.objectId
+  -- Case 1: Tidebinder counters `copy1` directly -> Spark Rod loses abilities (and only original deals 1 dmg)
+  let gC1P0 := if gCopy1.priority == ⟨0⟩ then gCopy1 else mustApply gCopy1 ⟨1⟩ .pass
+  let tb1 := handCardNamed gC1P0 ⟨0⟩ "Tishana's Tidebinder"
+  let gC1Etb := passBoth (mustApply (mustApply gC1P0 ⟨0⟩ (.cast tb1.id)) ⟨0⟩ .pay)
+  let gC1Done := Idle.settle (mustApply gC1Etb ⟨0⟩ (.target (.card copy1Id))) 40
+  let rodC1 := namedPermanent gC1Done "Spark Rod LCI"
+  let tbC1 := namedPermanent gC1Done "Tishana's Tidebinder"
+  let c1Stripped := copy1Id != origAbId &&
+    (gC1Done.player ⟨0⟩).life == life0 - 1 &&
+    (gC1Done.activatedAbilitiesOf rodC1).isEmpty
+  let gC1Kill := withRedMana (addToHand gC1Done shock ⟨0⟩) ⟨0⟩ 1
+  let sh1 := handCardNamed gC1Kill ⟨0⟩ "Shock"
+  let gC1Rest := Idle.settle (mustApply (proposeTargeted gC1Kill ⟨0⟩ sh1.id (.permanent tbC1.id)) ⟨0⟩ .pay) 40
+  let c1Restored := !(gC1Rest.activatedAbilitiesOf (namedPermanent gC1Rest "Spark Rod LCI")).isEmpty
+  let c1Replay := gLocus.replayEvents (gC1Done.events.extract gLocus.events.size gC1Done.events.size) == gC1Done
+  -- Case 2: P1 copies `copy1` with Echo Pulse -> `copy2` (copy of a copy); Tidebinder counters `copy2`!
+  let gC2P1 := if gCopy1.priority == ⟨1⟩ then gCopy1 else mustApply gCopy1 ⟨0⟩ .pass
+  let echo := handCardNamed gC2P1 ⟨1⟩ "Echo Pulse LCI"
+  let gEchoCast := mustApply (mustApply (mustApply gC2P1 ⟨1⟩ (.cast echo.id))
+    ⟨1⟩ (.target (.card copy1Id))) ⟨1⟩ .pay
+  let gCopy2Prompt := passBoth gEchoCast
+  let gCopy2 :=
+    match gCopy2Prompt.pending with
+    | .none => gCopy2Prompt
+    | .resolutionChoice p _ => mustApply gCopy2Prompt p .decline
+    | _ => applyIdle gCopy2Prompt
+  let copy2Id := gCopy2.stack.back!.objectId
+  let gC2P0 := if gCopy2.priority == ⟨0⟩ then gCopy2 else mustApply gCopy2 ⟨1⟩ .pass
+  let tb2 := handCardNamed gC2P0 ⟨0⟩ "Tishana's Tidebinder"
+  let gC2Etb := passBoth (mustApply (mustApply gC2P0 ⟨0⟩ (.cast tb2.id)) ⟨0⟩ .pay)
+  let gC2Done := Idle.settle (mustApply gC2Etb ⟨0⟩ (.target (.card copy2Id))) 40
+  let rodC2 := namedPermanent gC2Done "Spark Rod LCI"
+  let c2Stripped := copy2Id != copy1Id && copy2Id != origAbId &&
+    (gC2Done.player ⟨0⟩).life == life0 - 2 &&
+    (gC2Done.activatedAbilitiesOf rodC2).isEmpty &&
+    (gLocus.replayEvents (gC2Done.events.extract gLocus.events.size gC2Done.events.size) == gC2Done)
+  c1Stripped && c1Restored && c1Replay && c2Stripped
+
 /-! ### 11. The Millennium Calendar (CR 502.3 batched untap + 1,000-counter state trigger, ruling 12605) -/
 
 #guard
@@ -1175,6 +1449,58 @@ private def testEtbWatcherLci : CardDef :=
     !hasPermanentLci gAfter ⟨2⟩ "Giant Beast LCI" &&
     replayOk
 
+#guard
+  -- Sandswirl Wanderglyph planeswalker controller at attacker-declaration time (3-player):
+  -- Case A: P1 attacks P2's Jace; P0 (Wanderglyph controller) gains control of Jace AFTER
+  -- declaration -> P1 did NOT attack a planeswalker P0 controlled, so P1 CAN still cast spells!
+  -- Case B: P1 attacks P0's Jace; P2 gains control of Jace AFTER declaration -> P1 DID attack
+  -- a planeswalker P0 controlled, so P1 CANNOT cast spells!
+  let g3 := skipTo miniThreePlayer .precombatMain 60
+  -- Advance to P1's precombat main
+  let gTurn1 := skipTo (skipTo g3 .end 40) .precombatMain 80
+  let setupCase (pwCtrl : PlayerId) : Game :=
+    let base :=
+      addToHand
+        (readyBfLci
+          (addPermanent
+            (addPermanent
+              (addPermanent gTurn1 unstableGlyphbridge ⟨0⟩ ⟨0⟩)
+              grizzlyBears ⟨1⟩ ⟨1⟩)
+            jaceBeleren pwCtrl pwCtrl))
+        shock ⟨1⟩
+    let br := namedPermanent base "Unstable Glyphbridge"
+    let jace := namedPermanent base "Jace Beleren"
+    (base.putCountersCore jace.id .loyalty 5).transformPermanent ⟨0⟩ (some br.id)
+  -- Case A: P2 owns & controls Jace at declaration, then P0 gains control in postcombat main
+  let gA0 := setupCase ⟨2⟩
+  let gADecl := skipToPending gA0 .declareAttackers 40
+  let bearsA := namedPermanent gADecl "Grizzly Bears"
+  let jaceA := namedPermanent gADecl "Jace Beleren"
+  let gAAtk := mustApply gADecl ⟨1⟩ (.declareAttackers #[bearsA.id] (planeswalkers := #[some jaceA.id]))
+  let gAPost := skipTo gAAtk .postcombatMain 80
+  let gAGain := gAPost.createEffect (.layered (.objects #[jaceA.id]) (.control ⟨0⟩) .untilEndOfTurn)
+  let gAGainMana := withRedMana gAGain ⟨1⟩ 1
+  let shA := handCardNamed gAGainMana ⟨1⟩ "Shock"
+  let caseAOk := gAGain.controlledBy (namedPermanent gAGain "Jace Beleren") ⟨0⟩ &&
+    !gAGain.opponentsCantCastOnActiveTurn ⟨1⟩ &&
+    (gAGainMana.apply ⟨1⟩ (.cast shA.id)).isOk &&
+    (gA0.replayEvents (gAGain.events.extract gA0.events.size gAGain.events.size) == gAGain)
+  -- Case B: P0 owns & controls Jace at declaration, then P2 gains control in postcombat main
+  let gB0 := setupCase ⟨0⟩
+  let gBDecl := skipToPending gB0 .declareAttackers 40
+  let bearsB := namedPermanent gBDecl "Grizzly Bears"
+  let jaceB := namedPermanent gBDecl "Jace Beleren"
+  let gBAtk := mustApply gBDecl ⟨1⟩ (.declareAttackers #[bearsB.id] (planeswalkers := #[some jaceB.id]))
+  let gBPost := skipTo gBAtk .postcombatMain 80
+  let gBLoss := gBPost.createEffect (.layered (.objects #[jaceB.id]) (.control ⟨2⟩) .untilEndOfTurn)
+  let gBLossMana := withRedMana gBLoss ⟨1⟩ 1
+  let shB := handCardNamed gBLossMana ⟨1⟩ "Shock"
+  let caseBOk := gBLoss.controlledBy (namedPermanent gBLoss "Jace Beleren") ⟨2⟩ &&
+    gBLoss.opponentsCantCastOnActiveTurn ⟨1⟩ &&
+    isErrLci (gBLossMana.apply ⟨1⟩ (.cast shB.id)) &&
+    (gB0.replayEvents (gBLoss.events.extract gB0.events.size gBLoss.events.size) == gBLoss)
+  caseAOk && caseBOk
+
 /-! ### 13. Fabrication Foundry: exact total mana value X exile validation -/
 
 #guard
@@ -1198,6 +1524,19 @@ private def testEtbWatcherLci : CardDef :=
   let badSumRejected := isErrLci (gAct.apply ⟨0⟩ (.choosePermanents #[tiny.id]))
   let gDone := Idle.settle (mustApply gAct ⟨0⟩ (.choosePermanents #[tiny.id, med.id])) 40
   badSumRejected && hasPermanentLci gDone ⟨0⟩ "Large Gear LCI"
+
+#guard
+  -- `searchExactMvSubsetsGo` emits each exact-MV subset once without duplicates while still
+  -- exploring zero-MV extensions (e.g. `[2, 1, 0]` target 2 -> `#[#[A], #[A, C]]`).
+  let cands1 : Array (ObjectId × Nat) := #[(⟨1⟩, 2), (⟨2⟩, 1), (⟨3⟩, 0)]
+  let subs1 := Game.searchExactMvSubsetsGo cands1 2 true (fun _ => false) (fun p acc => acc.push p) 0 0 3 #[] #[]
+  let cands2 : Array (ObjectId × Nat) := #[(⟨1⟩, 2), (⟨2⟩, 1)]
+  let subs2 := Game.searchExactMvSubsetsGo cands2 2 true (fun _ => false) (fun p acc => acc.push p) 0 0 3 #[] #[]
+  let cands3 : Array (ObjectId × Nat) := #[(⟨1⟩, 0), (⟨2⟩, 0)]
+  let subs3 := Game.searchExactMvSubsetsGo cands3 0 true (fun _ => false) (fun p acc => acc.push p) 0 0 0 #[] #[]
+  subs1 == #[#[⟨1⟩], #[⟨1⟩, ⟨3⟩]] &&
+    subs2 == #[#[⟨1⟩]] &&
+    subs3 == #[#[⟨2⟩], #[⟨1⟩], #[⟨1⟩, ⟨2⟩]]
 
 /-! ### 14. Curator of Sun's Creation: discover triggers Curator once/turn for same value -/
 
