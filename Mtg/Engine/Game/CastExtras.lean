@@ -263,7 +263,11 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals #[.morphAnnounced true]
   | .impending =>
     return g.changeProposals #[.impendingAnnounced true]
-  | .costSpec | .evoke | .escape | .mayhem =>
+  | .costSpec =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.altCostAnnounced true, .staticAltCostOptions #[]]
+  | .evoke | .escape | .mayhem =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.altCostAnnounced true]
@@ -445,41 +449,51 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
 
 @[noinline] private def applyCostSpecToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
-  let some (cs, onceSrc?, isSelfAlt) := g.spellStaticAltCostInfo? prop.caster spell rawFace
-      (origZoneKind := prop.original.zone.kind)
-    | throw "That spell has no alternative cost"
-  let altFace : CardDef := { rawFace with manaCost := cs.mana }
-  let some altPerm := g.proposalAltCleanPerm? prop altFace
-    | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"
-      return g
-  if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
-    throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
-  let g :=
-    if isSelfAlt then g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.selfAltCost]))
-    else g
-  let g :=
-    match onceSrc? with
-    | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
-    | none => g
-  let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
-    g.applyAltCostZeroXReset prop spell rawFace cs.containsX
-  let newPayLife := cs.payLife + entLife + escLife + bbLife
-  let prop' : ProposedSpell :=
-    { prop with
-      chosenAltCast := some .costSpec
-      altCostAnnounced := true
-      altCostSpec? := some cs
-      payLife := newPayLife
-      entwinePayLife := entLife
-      escalatePayLife := escLife
-      buybackPayLife := bbLife
-      waterbendGenericCap := baseWbCap
-      alternativeCost := true
-      origPerm := altPerm }
-  let (_, cost) := prop'.effectiveFaceAndCost g spell'
-  return g.changeProposals
-    (#[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
-      .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
+  let opts := g.proposalStaticAltCostOptions prop spell rawFace
+  if opts.isEmpty then
+    throw "That spell has no alternative cost"
+  if h1 : opts.size = 1 then
+    let opt := opts[0]'(by omega)
+    let cs := opt.cost
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+    let g :=
+      if opt.isSelfAlt then g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.selfAltCost]))
+      else g
+    let g :=
+      match opt.onceSourceId? with
+      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber prop.caster srcId)
+      | none => g
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .costSpec
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        altCostSourceId? := opt.onceSourceId?
+        staticAltCostOptions := #[]
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        buybackPayLife := bbLife
+        waterbendGenericCap := baseWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      (#[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
+        .altCostSourceId opt.onceSourceId?, .staticAltCostOptions #[],
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ xResetChgs)
+  else
+    return g.changeProposals
+      #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .staticAltCostOptions opts,
+        .alternativeCost true]
 
 @[noinline] private def applyWarpToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
@@ -1037,9 +1051,12 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
 
 @[noinline] private def applyFreeColorlessToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
-  let some (cs, onceSrc?) := g.spellStaticAltCostWithSource? prop.caster spell rawFace
+  let allOpts := g.spellStaticAltCostOptions prop.caster spell rawFace
       (origZoneKind := prop.original.zone.kind)
+  let some opt := (allOpts.find? (fun o => !o.isSelfAlt && o.cost == CostSpec.ofMana ManaCost.zero))
+      <|> allOpts[0]?
     | throw "That spell has no free colorless alternative cost"
+  let (cs, onceSrc?) := (opt.cost, opt.onceSourceId?)
   let altFace : CardDef := { rawFace with manaCost := cs.mana }
   let some altPerm := g.proposalAltCleanPerm? prop altFace
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its alternative cost"

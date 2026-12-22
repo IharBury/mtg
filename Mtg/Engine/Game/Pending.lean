@@ -965,6 +965,8 @@ inductive OptionChoiceKind where
   | sneakCost (options : Array ManaCost)
   /-- CR 702.185a: choose which warp cost to pay when a card has multiple warp costs (e.g. printed + Tannuk). -/
   | warpCost (options : Array CostSpec)
+  /-- CR 118.9a / 601.2b: choose which static alternative cost to pay when multiple static alternatives apply. -/
+  | staticAltCost (options : Array StaticAltCostOption)
   /-- CR 702.152a: choose which blitz cost to pay when a card has multiple blitz costs. -/
   | blitzCost (options : Array CostSpec)
   /-- CR 702.109a / 601.2b: choose which dash cost to pay when a card has multiple dash costs. -/

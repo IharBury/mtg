@@ -1305,7 +1305,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
+  | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .staticAltCost _ | .graveyardCastPermission _ | .optionalBehold _
   | .optionalBlight _ | .optionalCollectEvidence _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .endure _ _ _ _ =>
@@ -1548,7 +1548,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .staticAltCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight .. | .optionalCollectEvidence ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .buyback .. | .miracleReveal ..

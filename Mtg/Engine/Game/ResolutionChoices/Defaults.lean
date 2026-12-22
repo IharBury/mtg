@@ -445,6 +445,22 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
+  | .staticAltCost options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let rank (opt : StaticAltCostOption) : Nat × Nat × Nat :=
+        let nonMana := (opt.cost.items.filter (fun | .mana _ => false | _ => true)).size
+        (opt.cost.mana.manaValue, opt.cost.payLife, nonMana)
+      let best := (List.finRange options.size).foldl (fun best i =>
+        let rI := rank (options[i.val]'i.isLt)
+        let rB := rank (options[best.val]'best.isLt)
+        if rI.1 < rB.1 || (rI.1 == rB.1 && (rI.2.1 < rB.2.1 || (rI.2.1 == rB.2.1 && rI.2.2 < rB.2.2))) then i
+        else best)
+        zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
   | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options | .freerunningCost options | .surgeCost options | .prowlCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then

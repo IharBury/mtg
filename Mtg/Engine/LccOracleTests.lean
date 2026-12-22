@@ -1634,4 +1634,172 @@ private def testGyDrawCreatureLcc : CardDef :=
   let gDone := Idle.settle (mustApply (proposeTargeted g0 ⟨0⟩ sp.id (.permanent bears.id)) ⟨0⟩ .pay) 40
   (gDone.object! bears.id).status.counterCount .plusOnePlusOne == 2048
 
+/-! ### Apex Observatory: multiple static alternative costs (unpayable self-alt doesn't hide free cast; both payable offers choice) -/
+
+#guard
+  let apexCard :=
+    match eyeOfOjerTaq.otherFace with
+    | some f => { f with otherFace := some { eyeOfOjerTaq with otherFace := none } }
+    | none => eyeOfOjerTaq
+  let mkObsInstant (g : Game) : Game :=
+    let g1 := addPermanent g apexCard ⟨0⟩ ⟨0⟩
+    let obs := namedPermanent g1 "Apex Observatory"
+    let g2 :=
+      { g1 with
+        objects := g1.objects.map fun (o : GameObject) =>
+          if o.id == obs.id then
+            { o with status := { o.status with transformed := true, chosenCardType := some .instant } }
+          else o }
+    Idle.settle (mustApply g2 ⟨0⟩ (.activate obs.id 0)) 40
+  let rec driveAgent (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.actor with
+      | some ⟨0⟩ =>
+        match Agent.choose g ⟨0⟩ with
+        | some .pass => g
+        | some a =>
+          match g.apply ⟨0⟩ a with
+          | .ok g' => driveAgent g' n
+          | .error _ => g
+        | none => g
+      | _ => g
+  -- Subcase A: Flare of Malice (self-alt: sacrifice a nontoken black creature) with NO creatures & 0 mana ->
+  -- unpayable self-alt is filtered out and Apex Observatory's {0} free cast is offered & playable!
+  let gNoSac :=
+    mkObsInstant
+      (addPermanent
+        (addToHand (emptyHand lccMain ⟨0⟩) flareOfMalice ⟨0⟩)
+        grizzlyBears ⟨1⟩ ⟨1⟩)
+  let noSacPrio := gNoSac.hasGameStatePriorityAction ⟨0⟩
+  let flareA := handCardNamed gNoSac ⟨0⟩ "Flare of Malice"
+  let gNoSacPrompt := mustApply gNoSac ⟨0⟩ (.cast flareA.id)
+  let noSacOffered := gNoSacPrompt.pending == .chooseAlternativeCast ⟨0⟩ .costSpec
+  let gNoSacFree := Idle.settle (mustApply gNoSacPrompt ⟨0⟩ (.announceAlternativeCast true)) 40
+  let noSacWorked := noSacPrio && noSacOffered && !hasPermanentLcc gNoSacFree ⟨1⟩ "Grizzly Bears"
+  -- Subcase B: With a nontoken black creature (Vampire Nighthawk) and 0 mana -> BOTH alternatives are payable!
+  -- Accepting .costSpec offers .staticAltCost with 2 options; player can pick either self-sacrifice or free {0},
+  -- and Agent picks {0} (preserving Vampire Nighthawk).
+  let gBoth :=
+    mkObsInstant
+      (addPermanent
+        (addPermanent
+          (addToHand (emptyHand lccMain ⟨0⟩) flareOfMalice ⟨0⟩)
+          vampireNighthawk ⟨0⟩ ⟨0⟩)
+        grizzlyBears ⟨1⟩ ⟨1⟩)
+  let flareB := handCardNamed gBoth ⟨0⟩ "Flare of Malice"
+  let gBothAlt := mustApply (mustApply gBoth ⟨0⟩ (.cast flareB.id)) ⟨0⟩ (.announceAlternativeCast true)
+  let bothPrompted :=
+    match gBothAlt.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.staticAltCost opts)) =>
+      opts.size == 2 && opts.any (·.isSelfAlt) && opts.any (fun o => !o.isSelfAlt && o.cost == CostSpec.ofMana ManaCost.zero)
+    | _ => false
+  let wraithId := (namedPermanent gBothAlt "Vampire Nighthawk").id
+  -- Pick option 0 (self-sacrifice alt): sacrifices Vampire Nighthawk!
+  let gPickSac0 := mustApply gBothAlt ⟨0⟩ (.chooseMode 0)
+  let gPickSacDone := Idle.settle (mustApply gPickSac0 ⟨0⟩ (.choosePermanents #[wraithId])) 40
+  let pickSacWorked := !hasPermanentLcc gPickSacDone ⟨0⟩ "Vampire Nighthawk" && !hasPermanentLcc gPickSacDone ⟨1⟩ "Grizzly Bears"
+  -- Pick option 1 (Apex free {0}): keeps Vampire Nighthawk alive!
+  let gPickFreeDone := Idle.settle (mustApply gBothAlt ⟨0⟩ (.chooseMode 1)) 40
+  let pickFreeWorked := hasPermanentLcc gPickFreeDone ⟨0⟩ "Vampire Nighthawk" && !hasPermanentLcc gPickFreeDone ⟨1⟩ "Grizzly Bears"
+  -- Agent chooses the {0} option and preserves Vampire Nighthawk!
+  let gAgentBoth := Idle.settle (driveAgent gBoth 16) 40
+  let agentBothWorked := hasPermanentLcc gAgentBoth ⟨0⟩ "Vampire Nighthawk" && !hasPermanentLcc gAgentBoth ⟨1⟩ "Grizzly Bears"
+  -- Subcase C: Two player rules (nextSpellPayLifeEqualManaValue + Apex nextSpellFree) both collected & selectable!
+  let gTwoRules :=
+    (mkObsInstant (addToHand (emptyHand lccMain ⟨0⟩) shock ⟨0⟩)).createEffect
+      (.playerRule ⟨0⟩ (.nextSpellPayLifeEqualManaValue .anyObject) .untilEndOfTurn)
+  let sh := handCardNamed gTwoRules ⟨0⟩ "Shock"
+  let gTwoRulesAlt := mustApply (mustApply gTwoRules ⟨0⟩ (.cast sh.id)) ⟨0⟩ (.announceAlternativeCast true)
+  let twoRulesPrompted :=
+    match gTwoRulesAlt.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.staticAltCost opts)) => opts.size == 2
+    | _ => false
+  noSacWorked && bothPrompted && pickSacWorked && pickFreeWorked && agentBothWorked && twoRulesPrompted
+
+/-! ### Apex Observatory: zero-mana Adventure (Bonecrusher Giant // Stomp) and Omen Instant in priority & Agent -/
+
+#guard
+  let apexCard :=
+    match eyeOfOjerTaq.otherFace with
+    | some f => { f with otherFace := some { eyeOfOjerTaq with otherFace := none } }
+    | none => eyeOfOjerTaq
+  let bonecrusherGiantTest : CardDef :=
+    fromOracle [
+      "Bonecrusher Giant",
+      "{2}{R}",
+      "Creature — Giant",
+      "4/3",
+      "Whenever Bonecrusher Giant becomes the target of a spell, Bonecrusher Giant deals 2 damage to that spell's controller.",
+      "//ADV//",
+      "Stomp",
+      "{1}{R}",
+      "Instant — Adventure",
+      "Damage can't be prevented this turn. Stomp deals 2 damage to any target. (Then exile this card. You may cast the creature later from exile.)"
+    ]
+  let omenInstantTest : CardDef :=
+    fromOracle [
+      "Skywise Dragon LCC",
+      "{4}{U}",
+      "Creature — Dragon",
+      "4/4",
+      "Flying",
+      "//OMEN//",
+      "Aether Glimpse",
+      "{2}{U}",
+      "Instant — Omen",
+      "Draw a card. (Then shuffle this card into its owner's library.)"
+    ]
+  let mkObsInstant (g : Game) : Game :=
+    let g1 := addPermanent g apexCard ⟨0⟩ ⟨0⟩
+    let obs := namedPermanent g1 "Apex Observatory"
+    let g2 :=
+      { g1 with
+        objects := g1.objects.map fun (o : GameObject) =>
+          if o.id == obs.id then
+            { o with status := { o.status with transformed := true, chosenCardType := some .instant } }
+          else o }
+    Idle.settle (mustApply g2 ⟨0⟩ (.activate obs.id 0)) 40
+  let rec driveAgent (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.actor with
+      | some ⟨0⟩ =>
+        match Agent.choose g ⟨0⟩ with
+        | some .pass => g
+        | some a =>
+          match g.apply ⟨0⟩ a with
+          | .ok g' => driveAgent g' n
+          | .error _ => g
+        | none => g
+      | _ => g
+  -- Subcase A: Only Bonecrusher Giant in hand, 0 mana, NO opponent creatures -> Stomp hits P1 for 2!
+  let gAdvPlayer := mkObsInstant (addToHand (emptyHand lccMain ⟨0⟩) bonecrusherGiantTest ⟨0⟩)
+  let advPlayerPrio := gAdvPlayer.hasGameStatePriorityAction ⟨0⟩
+  let advPlayerDone := Idle.settle (driveAgent gAdvPlayer 16) 40
+  let advPlayerOk :=
+    advPlayerPrio &&
+    (advPlayerDone.player ⟨1⟩).life == (gAdvPlayer.player ⟨1⟩).life - 2 &&
+    (advPlayerDone.zoneObjects .exile).any (fun o => advPlayerDone.name o == "Bonecrusher Giant")
+  -- Subcase B: Only Bonecrusher Giant in hand, 0 mana, opponent controls Grizzly Bears -> Stomp kills Bears!
+  let gAdvCrea :=
+    mkObsInstant
+      (addPermanent
+        (addToHand (emptyHand lccMain ⟨0⟩) bonecrusherGiantTest ⟨0⟩)
+        grizzlyBears ⟨1⟩ ⟨1⟩)
+  let advCreaPrio := gAdvCrea.hasGameStatePriorityAction ⟨0⟩
+  let advCreaDone := Idle.settle (driveAgent gAdvCrea 16) 40
+  let advCreaOk :=
+    advCreaPrio &&
+    !hasPermanentLcc advCreaDone ⟨1⟩ "Grizzly Bears" &&
+    (advCreaDone.zoneObjects .exile).any (fun o => advCreaDone.name o == "Bonecrusher Giant")
+  -- Subcase C: Only Omen Instant card in hand, 0 mana -> priority action true & Agent casts Omen for free!
+  let gOmen := mkObsInstant (addToHand (addToLibraryTop (emptyHand lccMain ⟨0⟩) forest ⟨0⟩) omenInstantTest ⟨0⟩)
+  let omenPrio := gOmen.hasGameStatePriorityAction ⟨0⟩
+  let omenDone := Idle.settle (driveAgent gOmen 16) 40
+  let omenOk :=
+    omenPrio &&
+    (omenDone.player ⟨0⟩).hand.any (fun id => (omenDone.findObject? id).any (fun o => omenDone.name o == "Forest"))
+  advPlayerOk && advCreaOk && omenOk
+
 end Mtg.Engine.LccRulingTests.Part2

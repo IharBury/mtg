@@ -414,6 +414,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseOption (.harmonizeCost _))
   | .resolutionChoice q (.chooseOption (.sneakCost _))
   | .resolutionChoice q (.chooseOption (.warpCost _))
+  | .resolutionChoice q (.chooseOption (.staticAltCost _))
   | .resolutionChoice q (.chooseOption (.blitzCost _))
   | .resolutionChoice q (.chooseOption (.dashCost _))
   | .resolutionChoice q (.chooseOption (.spectacleCost _))

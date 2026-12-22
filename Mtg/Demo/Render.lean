@@ -939,6 +939,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .warpCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a warp cost (CR 702.185a): {String.intercalate ", " opts}"
+  | .staticAltCost options =>
+    let opts := renderIndexed options (fun o => o.cost.toNotation)
+    s!"choose an alternative cost (CR 118.9a): {String.intercalate ", " opts}"
   | .blitzCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a blitz cost (CR 702.152a): {String.intercalate ", " opts}"

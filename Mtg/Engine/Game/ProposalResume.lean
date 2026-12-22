@@ -2062,7 +2062,9 @@ private def ProposalStage.rank : ProposalStage → Nat
       else g.playableHarmonizeCosts prop.original face (g.hasHarmonizePermission spell || prop.hadHarmonizePerm)
     openP (.resolutionChoice p (.chooseOption (.harmonizeCost harmOpts)))
       s!"{pName} must choose a harmonize cost (CR 702.180a)"
-  else if r ≤ 1 && !g.proposalCanChooseAltCostSpec prop && (prop.cost.containsX ||
+  else if r ≤ 1 && !g.proposalCanChooseAltCostSpec prop &&
+      !(prop.chosenAltCast == some .costSpec && prop.altCostSpec?.isNone && !prop.staticAltCostOptions.isEmpty) &&
+      (prop.cost.containsX ||
       (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX | .blight .chosenX => true | _ => false)) &&
         (g.chosenXOf? prop.spellId).isNone)) then
     openP (.chooseX p)
@@ -2135,6 +2137,9 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseAltCostSpec prop then
     openP (.chooseAlternativeCast p .costSpec)
       s!"{pName} may pay the spell's alternative cost (CR 118.9a / 601.2b)"
+  else if prop.chosenAltCast == some .costSpec && prop.altCostSpec?.isNone && !prop.staticAltCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.staticAltCost prop.staticAltCostOptions)))
+      s!"{pName} must choose which alternative cost to pay (CR 118.9a / 601.2b)"
   else if g.proposalCanChooseEvoke prop then
     openP (.chooseAlternativeCast p .evoke)
       s!"{pName} may cast the spell for its evoke cost (CR 702.74a / 601.2b)"

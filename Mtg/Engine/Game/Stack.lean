@@ -127,6 +127,16 @@ inductive GyCastOption where
   | jumpStart
 deriving Inhabited, BEq
 
+/-- One applicable static alternative cost on a spell: a `.thisSpell (.alternativeCost ...)`
+ability on the spell itself (`isSelfAlt = true`), a peer battlefield/command `.alternativeFree` /
+`.alternativeCost` ability (with optional `onceSourceId?`), or an active player rule such as
+`nextSpellPayLifeEqualManaValue` / `nextSpellFree` (CR 118.9a). -/
+structure StaticAltCostOption where
+  cost : CostSpec
+  onceSourceId? : Option ObjectId := none
+  isSelfAlt : Bool := false
+  deriving Inhabited, BEq
+
 /-- Snapshot of a spell or activated ability whose total cost is being paid
 (CR 601.2f–h / 602.2b). Used to reverse an illegal action (CR 734.1). -/
 structure ProposedSpell where
@@ -433,6 +443,8 @@ structure ProposedSpell where
   warpCost? : Option CostSpec := none
   /-- Available Warp `CostSpec` options when multiple warp abilities apply (e.g. printed + Tannuk). -/
   warpCostOptions : Array CostSpec := #[]
+  /-- Available static alternative cost options when multiple static alternatives apply (CR 118.9a / 601.2b). -/
+  staticAltCostOptions : Array StaticAltCostOption := #[]
   /-- Blitz alternative cost has been announced (chosen or declined, CR 702.152a). -/
   blitzAnnounced : Bool := false
   /-- Chosen Blitz `CostSpec` when casting via Blitz (CR 702.152a). -/

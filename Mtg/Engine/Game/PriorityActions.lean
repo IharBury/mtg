@@ -880,13 +880,16 @@ def spellTargetGenericIncreaseFor (g : Game) (p : PlayerId) (spellObj : GameObje
 /-- Candidate locked-in mana costs for casting `card` as `face` by `p`, accounting
 for target-based generic cost increases (CR 601.2f) across legal targets. -/
 def spellCandidateManaCosts (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef)
-    (origPerm : Option PlayPermission := none) (useImplicitPermissions : Bool := true) :
+    (origPerm : Option PlayPermission := none) (useImplicitPermissions : Bool := true)
+    (flashback : Option Bool := none) (explicitAltCost : Bool := false) :
     Array ManaCost :=
   let casterCard := { card with controller := some p }
   let spellForCaster := { casterCard with printed := face }
   let baseCost :=
     g.playManaCost casterCard face
-      (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
+      (origPerm := origPerm) (flashback := flashback)
+      (explicitAltCost := explicitAltCost)
+      (useImplicitPermissions := useImplicitPermissions)
   if !g.hasAnySpellTargetCostIncrease then #[baseCost]
   else
     let modes : Array Effect :=
@@ -1210,20 +1213,27 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 (faceOverride? := some impFace)
         let gyAllowsSecondAlt :=
           o.zone != .graveyard o.owner || g.controlsStaticPlayFromZone p o .graveyard
+        let exileCleanAlt :=
+          o.zone != .exile ||
+            let perms := g.playPermissionsFor p o
+            perms.any (·.isCleanAlt) ||
+              (perms.isEmpty && g.mayCastExiledBySource p o &&
+                (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
         let altCostSpecOk :=
-          gyAllowsSecondAlt && g.canCastFrontFace p o &&
-            match g.spellStaticAltCostSpec? p o rawFace with
-            | none => false
-            | some cs =>
-              g.canPayStaticAltCostNonMana p o.id cs &&
-                let altFace := { rawFace with manaCost := cs.mana }
-                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+          gyAllowsSecondAlt && exileCleanAlt && g.canCastFrontFace p o &&
+            (g.spellStaticAltCostOptions p evalO rawFace (origZoneKind := o.zone.kind)).any fun opt =>
+              g.canPayStaticAltCostNonMana p evalO.id opt.cost &&
+                let altFace := { rawFace with manaCost := opt.cost.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p evalO altFace
                 let cost :=
                   (g.playManaCost casterObj altFace
                     (flashback := some false) (explicitAltCost := true)
                     (useImplicitPermissions := false)).reduceGeneric targetRed
-                canPayManaOrPhyrexian g o altFace cost
-                  (o.zone == .hand p) (some o.zone.kind)
+                canPayManaOrPhyrexian g evalO altFace cost
+                  (o.zone == .hand p) (some o.zone.kind) &&
+                  canPayAdd g evalO altFace targetRed (explicitAltCost := true) (flashback := some false)
+                    (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                    (faceOverride? := some altFace)
         let evokeOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellEvokeCost? kwFace with
@@ -1516,7 +1526,24 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                           (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                       canPayManaOrPhyrexian g faceObj altFace cost
                         (o.zone == .hand p) (some o.zone.kind)
-            subEmergeOk || altCosts.any fun cs =>
+            let staticAltCosts :=
+              (g.spellStaticAltCostOptions p faceObj face (origZoneKind := o.zone.kind)).filterMap fun opt =>
+                if (!isAdv && !isOmen) || !opt.isSelfAlt then some opt.cost else none
+            let subStaticAltOk :=
+              staticAltCosts.any fun cs =>
+                g.canPayStaticAltCostNonMana p o.id cs &&
+                  let altFace := { face with manaCost := cs.mana }
+                  let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace
+                  let cost :=
+                    (g.playManaCost faceObj altFace
+                      (flashback := some false) (explicitAltCost := true)
+                      (useImplicitPermissions := false)).reduceGeneric targetRed
+                  canPayManaOrPhyrexian g faceObj altFace cost
+                    (o.zone == .hand p) (some o.zone.kind) &&
+                    canPayAdd g o altFace targetRed (explicitAltCost := true) (flashback := some false)
+                      (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                      (faceOverride? := some altFace)
+            subEmergeOk || subStaticAltOk || altCosts.any fun cs =>
                 g.canPayStaticAltCostNonMana p o.id cs &&
                   let altFace := { face with manaCost := cs.mana }
                   let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace

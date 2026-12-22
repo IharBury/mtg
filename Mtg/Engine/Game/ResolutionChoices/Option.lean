@@ -1705,6 +1705,60 @@ namespace Game
     return g.advanceProposalWindow .afterAdditionalCost
   | _ => throw "Choose a blitz cost (mode)"
 
+@[noinline] private def answerChooseOptionStaticAltCost (g : Game) (p : PlayerId)
+    (options : Array StaticAltCostOption) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some opt := options[idx]? | throw "Choose an alternative cost (CR 118.9a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    let cs := opt.cost
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that alternative cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if opt.isSelfAlt then g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.selfAltCost]))
+      else g
+    let g :=
+      match opt.onceSourceId? with
+      | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber p srcId)
+      | none => g
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell rawFace cs.containsX
+    let newPayLife := cs.payLife + entLife + escLife + bbLife
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .costSpec
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        altCostSourceId? := opt.onceSourceId?
+        staticAltCostOptions := #[]
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        buybackPayLife := bbLife
+        waterbendGenericCap := baseWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let g := g.changes (#[
+      .pending .none,
+      .proposal (.chosenAltCast (some .costSpec)),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.altCostSourceId opt.onceSourceId?),
+      .proposal (.staticAltCostOptions #[]),
+      .proposal (.payLife newPayLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)] ++ xResetChgs.map EngineChange.proposal)
+    let g := g.logMsg s!"{g.playerName p} chooses alternative cost {cs.toNotation} (CR 118.9a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose an alternative cost (mode)"
+
 @[noinline] private def answerChooseOptionWarpCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -1830,6 +1884,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionSneakCost g p options answer
   | .warpCost options =>
     answerChooseOptionWarpCost g p options answer
+  | .staticAltCost options =>
+    answerChooseOptionStaticAltCost g p options answer
   | .blitzCost options =>
     answerChooseOptionBlitzCost g p options answer
   | .dashCost options =>
