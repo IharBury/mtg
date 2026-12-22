@@ -1599,7 +1599,7 @@ private def isViewInertEvent : GameEvent → Bool
     | .proposedSpell _ | .proposal _ | .proposalChanges _
     | .pushProposalScope .. | .clearProposalScope | .beginProposalAction _ | .endProposalAction
     | .pushTask _ | .popTask | .insertTask .. | .setTasks _
-    | .waitingTriggers _ | .enqueueWaitingTriggers _ | .sbaChecked
+    | .waitingTriggers _ | .enqueueWaitingTriggers _ | .sbaChecked | .proposalReversed ..
     | .replacementOrder _ | .cleanupGivesPriority _ | .pendingBlockerAssignments _
     | .blockersQueue _ | .mulliganToDeclare _ | .willMulligan _ | .pushWillMulligan _
     | .mulliganToBottom _ | .awaitingOpeningBegin _ => true

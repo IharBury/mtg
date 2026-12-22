@@ -106,7 +106,7 @@ private def gAfterFs := mustApply (mustApply gCbt0 me .pass) opp .pass
   let gRev := mustApply gTappedDuring me .pay
   let postSlice := gRev.events.extract preEvCount gRev.events.size
   let noPhantomRules :=
-    postSlice.all (fun e => match e.change with | .engine (.logMsg _) => true | _ => false)
+    postSlice.all (fun e => match e.change with | .engine (.logMsg _) | .engine (.proposalReversed ..) => true | _ => false)
   let spellRevOk :=
     midReplayOk &&
     noPhantomRules &&

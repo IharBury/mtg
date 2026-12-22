@@ -733,18 +733,21 @@ for target-based generic cost increases (CR 601.2f) across legal targets. -/
 def spellCandidateManaCosts (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef)
     (origPerm : Option PlayPermission := none) (useImplicitPermissions : Bool := true) :
     Array ManaCost :=
-  let spellForCaster := { card with controller := some p, printed := face }
+  let casterCard := { card with controller := some p }
+  let spellForCaster := { casterCard with printed := face }
   let baseCost :=
-    g.playManaCost spellForCaster face
+    g.playManaCost casterCard face
       (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
   if !g.hasAnySpellTargetCostIncrease then #[baseCost]
   else
     let modes : Array Effect :=
-      match face.spellEffect with
-      | some e => #[e]
+      match face.modalSpec? with
+      | some m =>
+        if m.chooseAtResolution then #[]
+        else m.modes.filter (g.modeIsChoosable p · (some card.id))
       | none =>
-        match face.modalSpec? with
-        | some m => m.modes
+        match face.spellEffect with
+        | some e => #[e]
         | none => #[]
     let anyModeAllowsZero : Bool :=
       modes.isEmpty || modes.any (fun m => m.targetSpec.isEmpty || m.targetSpec.allowsZero || m.allowsZeroTargets)
@@ -758,7 +761,7 @@ def spellCandidateManaCosts (g : Game) (p : PlayerId) (card : GameObject) (face 
           let mc :=
             if inc == 0 then baseCost
             else
-              g.playManaCost spellForCaster face
+              g.playManaCost casterCard face
                 (increase := ManaCost.ofGeneric inc)
                 (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
           if acc.contains mc then acc else acc.push mc) #[]

@@ -65,11 +65,32 @@ def reverseProposedSpellCore?With (g : Game) (drain : TrampolineDrain) (resumeCo
       | .activatedAbility => "the activation is reversed (CR 602.2 / 734.1)"
       | .turnFaceUp => "turning it face up is reversed (CR 116.2b / 702.37e / 734.1)"
       | .unlockDoor _ => "unlocking the door is reversed (CR 116.2m / 709.5 / 734.1)"
+    let revKey : ReversedProposalKey :=
+      match prop.kind with
+      | .spell =>
+        let stackSpell? := g.findObject? prop.spellId
+        let baseCard := g.playBaseCard prop.original
+        let isAdv := stackSpell?.any fun s =>
+          s.adventurerCard.isSome &&
+            (s.printed.subtypes.contains .adventure || baseCard.adventure.any (·.name == s.printed.name))
+        let isOmen := !isAdv && stackSpell?.any fun s =>
+          s.adventurerCard.isSome &&
+            (s.printed.subtypes.contains .omen || baseCard.omenFace.any (·.name == s.printed.name))
+        .spell prop.original.id isAdv isOmen
+      | .activatedAbility =>
+        .activatedAbility (prop.sourceId.getD prop.original.id) prop.abilityIdx
+      | .turnFaceUp =>
+        .turnFaceUp (prop.sourceId.getD prop.original.id)
+      | .unlockDoor rightDoor =>
+        .unlockDoor (prop.sourceId.getD prop.original.id) rightDoor
     let wasSuppressed := g.suppressInteractiveReplay
     let g ← g.reverseToProposalCheckpoint?With drain
     let quiet := wasSuppressed || g.suppressInteractiveReplay
     let hasUnreversedActions := g.events.size > baseEventSize
     let g := g.logMsg s!"{name} cannot pay {prop.cost}; {reversed}"
+    let g :=
+      if quiet || prop.resolutionCast then g
+      else g.change (.proposalReversed prop.caster revKey)
     let g :=
       match extraLog with
       | some msg => g.logMsg msg

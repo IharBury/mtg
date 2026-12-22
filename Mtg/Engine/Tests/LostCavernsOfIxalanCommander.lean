@@ -510,4 +510,196 @@ private def testCreatureOnlyBurnLccR : CardDef :=
   let caseCPass := match Agent.choose gP1c ⟨1⟩ with | some .pass => true | _ => false
   caseAPass && caseBOk && caseCPass
 
+/-! ### 10. Agent reversed-proposal loop prevention across Wayta, multi-target, fight, modal, Adventure & Omen -/
+
+private def testFightTapperLccR : CardDef :=
+  fromOracle [
+    "Arena Duelist LCC",
+    "{2}{G}",
+    "Creature — Human Warrior",
+    "3/3",
+    "{T}: Target creature you control fights target creature you don't control."
+  ]
+
+private def testDualPingerLccR : CardDef :=
+  fromOracle [
+    "Twin Sparker LCC",
+    "{2}{R}",
+    "Creature — Wizard",
+    "2/2",
+    "{T}: This creature deals 1 damage to each of two target creatures."
+  ]
+
+private def testFightSorceryLccR : CardDef :=
+  fromOracle [
+    "Wild Duel LCC",
+    "{G}",
+    "Sorcery",
+    "Target creature you control fights target creature you don't control."
+  ]
+
+private def testModalDestroyLccR : CardDef :=
+  fromOracle [
+    "Modal Shatter LCC",
+    "{R}",
+    "Instant",
+    "Choose one —",
+    "• Destroy target creature.",
+    "• Destroy target artifact."
+  ]
+
+private def testAdventureBurnLccR : CardDef :=
+  fromOracle [
+    "Ember Giant LCC",
+    "{4}{R}",
+    "Creature — Giant",
+    "4/3",
+    "//ADV//",
+    "Scorching Step LCC",
+    "{R}",
+    "Instant — Adventure",
+    "This spell deals 2 damage to target creature. (Then exile this card. You may cast the creature later from exile.)"
+  ]
+
+private def testOmenBurnLccR : CardDef :=
+  fromOracle [
+    "Cinder Dragon LCC",
+    "{4}{R}",
+    "Creature — Dragon",
+    "4/4",
+    "//OMEN//",
+    "Searing Omen LCC",
+    "{R}",
+    "Instant — Omen",
+    "This spell deals 2 damage to target creature. (Then shuffle this card into its owner's library.)"
+  ]
+
+/-- Drive `Agent.choose` for player `p` until it returns `some .pass`, returning
+`(finalGame, passedCleanly, actionsTaken)`. -/
+private def runAgentUntilPassLccR (g : Game) (p : PlayerId) (limit : Nat := 24) :
+    Game × Bool × Nat :=
+  let rec go (cur : Game) (taken : Nat) : Nat → Game × Bool × Nat
+    | 0 => (cur, false, taken)
+    | n + 1 =>
+      match cur.actor with
+      | some a =>
+        if a != p then (cur, true, taken)
+        else
+          match Agent.choose cur p with
+          | some .pass => (cur, true, taken)
+          | some act =>
+            match cur.apply p act with
+            | .ok next => go next (taken + 1) n
+            | .error _ => (cur, false, taken)
+          | none => (cur, false, taken)
+      | none => (cur, true, taken)
+  go g 0 limit
+
+#guard
+  -- 1. Wayta, Trainer Prodigy (from LCC) as P0's only creature with 3 mana ({2}{G}) vs Kopala:
+  --    Agent tries Wayta's fight ability, reverses once on Kopala's {2} tax, does NOT retry, and passes cleanly!
+  let gWaytaKopala :=
+    readyBfLccR
+      (withGreenMana
+        (addPermanent
+          (addPermanent ((emptyHand lccReplayMain ⟨0⟩).addMana ⟨0⟩ .colorless 2)
+            waytaTrainerProdigy ⟨0⟩ ⟨0⟩)
+          kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+        ⟨0⟩ 1)
+  let (gWKDone, wkPassed, wkSteps) := runAgentUntilPassLccR gWaytaKopala ⟨0⟩ 24
+  let wkReversals :=
+    (gWKDone.events.filter fun
+      | .engine _ (.proposalReversed ⟨0⟩ (.activatedAbility ..)) _ => true
+      | _ => false).size
+  let wkReplay := gWaytaKopala.replayEvents (gWKDone.events.extract gWaytaKopala.events.size gWKDone.events.size)
+  -- After a new rules event gives P0 2 more mana (5 mana total), the priority window resets and Wayta activates!
+  let gWKRicher := gWKDone.addMana ⟨0⟩ .colorless 2
+  let (gWKRicherDone, wkRicherPassed, _) := runAgentUntilPassLccR gWKRicher ⟨0⟩ 24
+  let gWKRicherSettle := Idle.settle gWKRicherDone 40
+  let waytaRicherOk := wkRicherPassed && (gWKRicherSettle.object! (namedPermanent gWKRicherSettle "Kopala, Warden of Waves").id).status.damage == 1
+  -- With Grizzly Bears instead of Kopala and 3 mana, Wayta activates and fights normally.
+  let gWaytaBears :=
+    readyBfLccR
+      (withGreenMana
+        (addPermanent
+          (addPermanent ((emptyHand lccReplayMain ⟨0⟩).addMana ⟨0⟩ .colorless 2)
+            waytaTrainerProdigy ⟨0⟩ ⟨0⟩)
+          grizzlyBears ⟨1⟩ ⟨1⟩)
+        ⟨0⟩ 1)
+  let (gWBDone, wbPassed, _) := runAgentUntilPassLccR gWaytaBears ⟨0⟩ 24
+  let gWBSettle := Idle.settle gWBDone 40
+  let waytaBearsOk := wbPassed && (gWBSettle.object! (namedPermanent gWBSettle "Grizzly Bears").id).status.damage == 1
+  -- 2. Fight activated ability ("{T}: Target creature you control fights target creature you don't control.") vs Kopala
+  let gFightTap :=
+    readyBfLccR
+      (addPermanent
+        (addPermanent (emptyHand lccReplayMain ⟨0⟩) testFightTapperLccR ⟨0⟩ ⟨0⟩)
+        kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+  let (gFTDone, ftPassed, ftSteps) := runAgentUntilPassLccR gFightTap ⟨0⟩ 24
+  -- 3a. Multi-target activated ability ("each of two target creatures", 0 mana) with only self + Kopala -> reverses once & passes!
+  let gDualOnlyKopala :=
+    readyBfLccR
+      (addPermanent
+        (addPermanent (emptyHand lccReplayMain ⟨0⟩) testDualPingerLccR ⟨0⟩ ⟨0⟩)
+        kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+  let (gDKDone, dkPassed, dkSteps) := runAgentUntilPassLccR gDualOnlyKopala ⟨0⟩ 24
+  -- 3b. Same multi-target ability with Kopala + two Grizzly Bears -> prefers the two untaxed Bears and succeeds!
+  let gDualWithBears :=
+    readyBfLccR
+      (addPermanent
+        (addPermanent
+          (addPermanent
+            (addPermanent (emptyHand lccReplayMain ⟨0⟩) testDualPingerLccR ⟨0⟩ ⟨0⟩)
+            kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+          grizzlyBears ⟨1⟩ ⟨1⟩)
+        grizzlyBears ⟨1⟩ ⟨1⟩)
+  let (gDBDone, dbPassed, _) := runAgentUntilPassLccR gDualWithBears ⟨0⟩ 24
+  let gDBSettle := Idle.settle gDBDone 40
+  let dualUntaxedDamaged := (gDBSettle.battlefield.filter (fun o => gDBSettle.name o != "Kopala, Warden of Waves" && o.status.damage == 1)).size
+  let dualKopalaUntouched := (namedPermanent gDBSettle "Kopala, Warden of Waves").status.damage == 0
+  -- 4. {G} Fight sorcery vs Kopala with 1 mana -> reverses once & passes cleanly!
+  let gFightSorc :=
+    readyBfLccR
+      (withGreenMana
+        (addToHand
+          (addPermanent
+            (addPermanent (emptyHand lccReplayMain ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+            kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+          testFightSorceryLccR ⟨0⟩)
+        ⟨0⟩ 1)
+  let (gFSDone, fsPassed, fsSteps) := runAgentUntilPassLccR gFightSorc ⟨0⟩ 24
+  -- 5. {R} Modal instant (destroy target creature / destroy target artifact) vs Kopala with 1 mana -> passes immediately!
+  let gModalKopala :=
+    withRedMana
+      (addToHand
+        (addPermanent (emptyHand lccReplayMain ⟨0⟩) kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+        testModalDestroyLccR ⟨0⟩)
+      ⟨0⟩ 1
+  let (gMKDone, mkPassed, mkSteps) := runAgentUntilPassLccR gModalKopala ⟨0⟩ 24
+  -- 6. {R} Adventure instant & {R} Omen instant vs Kopala with 1 mana -> pass immediately without looping!
+  let gAdvKopala :=
+    withRedMana
+      (addToHand
+        (addPermanent (emptyHand lccReplayMain ⟨0⟩) kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+        testAdventureBurnLccR ⟨0⟩)
+      ⟨0⟩ 1
+  let (gAKDone, akPassed, akSteps) := runAgentUntilPassLccR gAdvKopala ⟨0⟩ 24
+  let gOmenKopala :=
+    withRedMana
+      (addToHand
+        (addPermanent (emptyHand lccReplayMain ⟨0⟩) kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
+        testOmenBurnLccR ⟨0⟩)
+      ⟨0⟩ 1
+  let (gOKDone, okPassed, okSteps) := runAgentUntilPassLccR gOmenKopala ⟨0⟩ 24
+  wkPassed && wkSteps < 10 && wkReversals == 1 &&
+    wkReplay.events.size == gWKDone.events.size &&
+    waytaRicherOk && waytaBearsOk &&
+    ftPassed && ftSteps < 10 && gFTDone.stack.isEmpty &&
+    dkPassed && dkSteps < 10 && gDKDone.stack.isEmpty &&
+    dbPassed && dualUntaxedDamaged == 2 && dualKopalaUntouched &&
+    fsPassed && fsSteps < 10 && gFSDone.stack.isEmpty &&
+    mkPassed && mkSteps == 0 && gMKDone.stack.isEmpty &&
+    akPassed && akSteps == 0 && gAKDone.stack.isEmpty &&
+    okPassed && okSteps == 0 && gOKDone.stack.isEmpty
+
 end Mtg.Engine.Tests
