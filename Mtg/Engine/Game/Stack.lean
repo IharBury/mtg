@@ -95,6 +95,10 @@ inductive GyCastOption where
   /-- Cast via a static graveyard play permission (`controlsStaticPlayFromZone`),
   paying the spell's mana cost (or another compatible alternative cost). -/
   | normalStatic
+  /-- Cast via an active one-shot graveyard cast permission (e.g. The Tomb of Aclazotz:
+  optional entry counter, optional added subtype, consuming `effectId` on completion). -/
+  | oneShotStatic (effectId : EffectId) (enterCounter? : Option CounterKind)
+      (enterAddSubtype? : Option CardSubtype)
   /-- Cast via Flashback for `cost` (CR 702.34a; exiled on leaving the stack). -/
   | flashback (cost : CostSpec)
   /-- Cast via Harmonize for `cost` (CR 702.180a; optional tap creature to reduce generic mana; exiled on leaving the stack). -/
@@ -126,6 +130,12 @@ inductive GyCastOption where
   (CR 702.133a; exiled instead of going anywhere else when leaving the stack). -/
   | jumpStart
 deriving Inhabited, BEq
+
+/-- True for non-alternative-cost static/one-shot graveyard cast permissions (`.normalStatic`
+or `.oneShotStatic`). -/
+def GyCastOption.isStaticPermission : GyCastOption → Bool
+  | .normalStatic | .oneShotStatic .. => true
+  | _ => false
 
 /-- One applicable static alternative cost on a spell: a `.thisSpell (.alternativeCost ...)`
 ability on the spell itself (`isSelfAlt = true`), a peer battlefield/command `.alternativeFree` /
@@ -404,6 +414,15 @@ structure ProposedSpell where
   /-- If `some ck`, this spell was cast via a static `.mayPlayFrom` permission that causes the
   resulting permanent to enter with a `ck` counter (e.g. Leonardo, Sewer Samurai; Mikey & Don). -/
   staticEnterCounter? : Option CounterKind := none
+  /-- If `some sub`, this spell was cast via a graveyard permission that makes the spell and resulting
+  permanent `sub` in addition to its other types (e.g. The Tomb of Aclazotz). -/
+  staticEnterAddSubtype? : Option CardSubtype := none
+  /-- EffectId of a one-shot active `PlayerRule.mayPlayFromGraveyard` permission consumed by casting this spell. -/
+  consumedGyRuleEffectId? : Option EffectId := none
+  /-- True when the caster explicitly chose `.normalStatic` (non-one-shot static permission,
+  e.g. Muldrotha) rather than `.oneShotStatic` (The Tomb of Aclazotz), so face-down / Morph
+  re-evaluation preserves the chosen non-one-shot permission. -/
+  gyCastChoseNormalStatic : Bool := false
   /-- Chosen `(muldrothaId, cardType)` slot when casting a permanent spell from graveyard via
   a per-permanent-type permission (`Muldrotha, the Gravetide`). -/
   muldrothaSlot? : Option (ObjectId × CardType) := none

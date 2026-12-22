@@ -168,7 +168,9 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     return some (.controllerOf (.target (ctx.lastTargetSlot?.getD 0)), ctx)
   if l == "target's owner" then
     return some (.ownerOf (.target (ctx.lastTargetSlot?.getD 0)), ctx)
-  if l == "that attacking player" || l == "the attacking player" ||
+  if l == "the attacking player" || l == "attacking player" then
+    return some (.attackingPlayer, ctx)
+  if l == "that attacking player" ||
       l == "the controller of those creatures" || l == "the controller of that creature" ||
       l == "the controller of those permanents" || l == "the controller of that permanent" then
     return some (.controllerOf .triggerSubject, ctx)
@@ -372,6 +374,39 @@ private def thisWaySuffixes : Array String := #[
         else return some (.filter (.linkedExile .this) cleanedPred, ctx)
       else return some (.linkedExile .this, ctx)
     | none => return some (.linkedExile .this, ctx)
+  -- Explicit craft-exiled objects (`"the exiled card used to craft it"`, `"an exiled creature card used to craft this permanent"`)
+  if !l.contains " matching " && !l.contains "target " && !l.contains " and " &&
+      (l.contains "used to craft this" || sl.endsWithLow "used to craft it") then
+    let pre? := (sl.splitFirstLow? " used to craft ").map Prod.fst
+    match pre? with
+    | some pre =>
+      let pl := lower pre
+      let plClean := ((dropPrefixCI? pl "the exiled ").orElse fun _ =>
+        (dropPrefixCI? pl "an exiled ").orElse fun _ =>
+        (dropPrefixCI? pl "a exiled ").orElse fun _ =>
+        dropPrefixCI? pl "exiled ") |>.getD pl
+      if plClean == "a card" || plClean == "cards" || plClean == "the card" || plClean == "the cards" ||
+          plClean == "all cards" || plClean == "card" then
+        return some (.craftedWith .this, ctx)
+      else
+        let npInput :=
+          if pl.startsWith "the exiled " then "the " ++ (pre.drop 11).copy
+          else if pl.startsWith "an exiled " then "a " ++ (pre.drop 10).copy
+          else if pl.startsWith "a exiled " then "a " ++ (pre.drop 9).copy
+          else if pl.startsWith "exiled " then (pre.drop 7).copy
+          else pre
+        if let some np := parseNounPhrase npInput then
+          let cleanedPred :=
+            match np.filter.pred with
+            | .all ps =>
+              let kept := ps.filter (· != .isKind .card)
+              match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
+            | .isKind .card => .anyObject
+            | p => p
+          if cleanedPred == .anyObject then return some (.craftedWith .this, ctx)
+          else return some (.filter (.craftedWith .this) cleanedPred, ctx)
+        else return some (.craftedWith .this, ctx)
+    | none => return some (.craftedWith .this, ctx)
   -- `"the top card of <who> library"` / `"the top <N> cards of <who> library"` (`Parley`, `Commander Spock`, `Reality Shift`)
   if let some topRest := sl.dropPrefixLow? "the top " then
     if !l.contains " matching " then
@@ -954,6 +989,8 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
     return some (.both (.inZones .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])) .opponents, ctx)
   if l == "each opponent and each planeswalker they control" then
     return some (.both (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .opponent])) .opponents, ctx)
+  if l == "each opponent and each creature they control" then
+    return some (.both (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent])) .opponents, ctx)
   if l == "the player or planeswalker it's attacking" ||
       l == "the player or planeswalker this creature is attacking" ||
       l == "the player or planeswalker this permanent is attacking" then

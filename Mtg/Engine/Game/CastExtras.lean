@@ -252,10 +252,17 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       if !prop.resolutionCast && prop.original.zone == .graveyard prop.original.owner &&
           !GameEvent.castWithFlashback g.events prop.spellId &&
           !GameEvent.castWithHarmonize g.events prop.spellId &&
-          prop.chosenAltCast.isNone &&
-          !(g.legalGraveyardCastOptions prop.caster prop.original rawFace
-            prop.hadFlashbackPerm prop.hadHarmonizePerm).contains .normalStatic then
-        throw s!"You may not cast {rawFace.name} face up from your graveyard"
+          prop.chosenAltCast.isNone then
+        let faceUpPermOk : Bool :=
+          match prop.consumedGyRuleEffectId? with
+          | some eid => (g.activeGyOneShotGrant? prop.caster prop.original).any (·.1 == eid)
+          | none =>
+            let gyOpts := g.legalGraveyardCastOptions prop.caster prop.original rawFace
+              prop.hadFlashbackPerm prop.hadHarmonizePerm
+            if prop.gyCastChoseNormalStatic then gyOpts.contains .normalStatic
+            else gyOpts.any GyCastOption.isStaticPermission
+        if !faceUpPermOk then
+          throw s!"You may not cast {rawFace.name} face up from your graveyard"
     if let some maxMv := prop.maxCastManaValue? then
       let mv := g.objectManaValue spell
       if mv > maxMv then
@@ -353,7 +360,18 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       (match prop.original.zone with | .graveyard _ => true | _ => false) &&
       prop.original.owner == prop.caster &&
       (g.allPlayPermissionsFor prop.caster preSpell).isEmpty
-  let (effMorphPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands) :=
+  if isStaticGyCast then
+    let fdProbe := g.morphFaceDownProbe prop.original
+    match prop.consumedGyRuleEffectId? with
+    | some eid =>
+      if !(g.activeGyOneShotGrant? prop.caster fdProbe).any (·.1 == eid) then
+        throw "That card can't be cast face down using the chosen graveyard permission (CR 601.3 / 702.37b)"
+    | none =>
+      if prop.gyCastChoseNormalStatic &&
+          !g.controlsNonOneShotStaticPlayFromZone prop.caster fdProbe .graveyard &&
+          (g.staticPlayFromZoneExtraCost? prop.caster fdProbe .graveyard).isNone then
+        throw "That card can't be cast face down using the chosen graveyard permission (CR 601.3 / 702.37b)"
+  let (effMorphPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?, entTap, statHaste, mSlot?, mAnn, mCands) :=
     if isStaticGyCast then
       let p := prop.caster
       let fdProbe := g.morphFaceDownProbe prop.original
@@ -361,12 +379,30 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       let fdPerm : Option PlayPermission :=
         fdExtraPair?.map fun (ec, _) =>
           { player := p, landsAllowed := false, extraCost? := some ec }
-      let (onceSrc?, grantDie?, enterCtr?) :=
-        match g.staticPlayFromZoneGrants? p fdProbe .graveyard with
-        | some hit => hit
-        | none => (fdExtraPair?.bind Prod.snd, none, none)
+      let (onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?) :
+          Option ObjectId × Option Nat × Option CounterKind × Option CardSubtype × Option EffectId :=
+        if prop.consumedGyRuleEffectId?.isSome then
+          -- Preserve an explicitly selected one-shot permission (e.g. The Tomb of Aclazotz)
+          (none, none, prop.staticEnterCounter?, prop.staticEnterAddSubtype?, prop.consumedGyRuleEffectId?)
+        else
+          match g.staticPlayFromZoneGrants? p fdProbe .graveyard with
+          | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?, none, none)
+          | none =>
+            if prop.gyCastChoseNormalStatic then
+              -- Preserve an explicitly selected non-one-shot static permission (e.g. Muldrotha)
+              (fdExtraPair?.bind Prod.snd, none, none, none, none)
+            else
+              match g.activeGyOneShotGrant? p fdProbe with
+              | some (eid, ck?, sub?) =>
+                if (g.availableMuldrothaSlotsFor p fdProbe (g.types fdProbe)).isEmpty &&
+                    fdExtraPair?.isNone then
+                  (none, none, ck?, sub?, some eid)
+                else
+                  (fdExtraPair?.bind Prod.snd, none, none, none, none)
+              | none => (fdExtraPair?.bind Prod.snd, none, none, none, none)
       let muldrothaSlots : Array (ObjectId × CardType) :=
-        if (g.staticPlayFromZoneGrants? p fdProbe .graveyard).isNone &&
+        if consumedGyEffId?.isNone &&
+            (g.staticPlayFromZoneGrants? p fdProbe .graveyard).isNone &&
             fdExtraPair?.isNone then
           g.availableMuldrothaSlotsFor p fdProbe (g.types fdProbe)
         else #[]
@@ -383,16 +419,19 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
         .staticGyOnceSourceId onceSrc?,
         .grantDieExileGainLife grantDie?,
         .staticEnterCounter enterCtr?,
+        .staticEnterAddSubtype enterAddSub?,
+        .consumedGyRuleEffectId consumedGyEffId?,
         .permEntersTapped entTap,
         .staticGrantHaste statHaste,
         .muldrothaSlot mSlot?,
         .muldrothaSlotAnnounced mAnn,
         .muldrothaCandidates mCands
       ]
-      (fdPerm, chgs, onceSrc?, grantDie?, enterCtr?, entTap, statHaste, mSlot?, mAnn, mCands)
+      (fdPerm, chgs, onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?, entTap, statHaste, mSlot?, mAnn, mCands)
     else
       (morphPerm, #[], prop.staticGyOnceSourceId?, prop.grantDieExileGainLife?,
-        prop.staticEnterCounter?, prop.permEntersTapped, prop.staticGrantHaste,
+        prop.staticEnterCounter?, prop.staticEnterAddSubtype?, prop.consumedGyRuleEffectId?,
+        prop.permEntersTapped, prop.staticGrantHaste,
         prop.muldrothaSlot?, prop.muldrothaSlotAnnounced, prop.muldrothaCandidates)
   let extraLife := (effMorphPerm.bind (·.extraCost?) |>.map (·.payLife)).getD 0
   let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := if isDisguise then #[.morph, .disguise] else #[.morph]))
@@ -407,6 +446,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
+      staticEnterAddSubtype? := enterAddSub?
+      consumedGyRuleEffectId? := consumedGyEffId?
       permEntersTapped := entTap
       staticGrantHaste := statHaste
       muldrothaSlot? := mSlot?
@@ -1127,6 +1168,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   let bestowProbe := { spell with status := { spell.status with bestowed := true } }
   if (g.legalAuraTargetsOf prop.caster bestowProbe).isEmpty then
     throw "No legal creature target for bestow (CR 702.103b)"
+  if let some eid := prop.consumedGyRuleEffectId? then
+    let origBestow := { prop.original with status := { prop.original.status with bestowed := true } }
+    if !(g.activeGyOneShotGrant? prop.caster origBestow).any (·.1 == eid) then
+      throw "That spell can't be cast for its bestow cost using the chosen graveyard permission (CR 702.103b)"
   let altFace : CardDef := { rawFace with manaCost := cs.mana }
   let some altPerm := g.proposalAltCleanPerm? prop altFace
     | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its bestow cost"

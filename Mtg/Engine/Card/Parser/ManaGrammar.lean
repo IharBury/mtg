@@ -519,7 +519,8 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
       if let some who := parsePlayerExpr? whoStr then
         return some (.colorAmong (.commanderColorIdentity who) false)
 
-  if lowS == "one mana of any of the exiled card's colors" then
+  if lowS == "one mana of any of the exiled card's colors" ||
+      lowS == "one mana of any of the exiled cards' colors" then
     return some (.colorAmong (.colorsAmong (.linkedExile .this)) false)
   if let some objsStr := sl.dropPrefixLow? "one mana of any color among " then
     if lower objsStr == "legendary creatures and planeswalkers you control" then

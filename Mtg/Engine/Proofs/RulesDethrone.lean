@@ -366,6 +366,8 @@ private def maskAddRuleSpecDt (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .transformed _ _ => { m with hasTransform := true }
     | .exerted _ _ => { m with hasExert := true }
     | .connived _ _ => { m with hasConnive := true }
+    | .explored .. => { m with hasExplore := true }
+    | .exiledWhileActivating .. => { m with hasExiledWhileActivating := true }
     | .evolved _ _ => { m with hasEvolve := true }
     | .trained _ _ => { m with hasTrain := true }
     | .mentored _ _ _ => { m with hasMentor := true }
@@ -404,7 +406,7 @@ private def maskAddRuleSpecDt (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
   | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
-  | .player (.investigated ..) | .player (.wonClash ..) =>
+  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }

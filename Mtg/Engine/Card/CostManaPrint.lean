@@ -98,6 +98,10 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
   | .totalManaValueAtLeast n =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"any number of {noun} with total mana value {ToOracle.toOracle { ctx with capitalize := false } n} or more"
+  | .totalManaValueExact n nonEmpty =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    let pfx := if nonEmpty then "one or more" else "any number of"
+    s!"{pfx} {noun} with total mana value {ToOracle.toOracle { ctx with capitalize := false } n}"
   | .totalManaSymbolsAtLeast col? n =>
     let noun := renderCostPredNoun pred true isCard ctx
     let colStr := match col? with | some c => s!"{c.englishName} " | none => ""
@@ -110,6 +114,15 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
     s!"{englishNumber n} or more {noun}"
   | .countSharingCardType n =>
     s!"{englishNumber n} that share a card type"
+  | .oneOfEach preds =>
+    let parts := preds.toList.map fun p =>
+      let n := renderCostPredNoun p false false ctx
+      s!"{indefinite n} {n}"
+    match parts.reverse with
+    | [] => ""
+    | [a] => a
+    | [last, first] => s!"{first} and {last}"
+    | last :: restRev => s!"{String.intercalate ", " restRev.reverse}, and {last}"
 
 private def renderCounterCount (cnt : CostCountSpec) (kind? : Option CounterKind) : String :=
   match cnt, kind? with
@@ -906,7 +919,12 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .offspring cost => formatCostKeyword "offspring" cost
     | .reconfigure cost => formatCostKeyword "reconfigure" cost
     | .craft materials count cost graveyardOnly =>
-      formatCostKeyword s!"craft with {renderCountedNoun count materials graveyardOnly ctx}" cost
+      let matPhrase :=
+        if materials == .anyObject && count == .oneOrMore && !graveyardOnly then
+          "one or more"
+        else
+          renderCountedNoun count materials graveyardOnly ctx
+      formatCostKeyword s!"craft with {matPhrase}" cost
     | .playtest pk =>
       match pk with
       | .equipmentSwap cost => formatCostKeyword "equipment swap" cost

@@ -223,6 +223,22 @@ def connived (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.connived object controller)) cause
 
+/-- `explorer` explored under `controller`'s control, revealing `revealed?` (CR 701.44a). -/
+def explored (turn : Nat) (explorer : EventObject) (controller : PlayerId)
+    (revealed? : Option EventObject := none)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.explored explorer controller revealed?)) cause
+
+/-- `player` discovered `value` (CR 701.57a). -/
+def discovered (turn : Nat) (player : PlayerId) (value : Nat)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.player (.discovered player value)) cause
+
+/-- `object` was exiled from `fromZone` while `actor` was activating a `costKind` ability (Market Gnome). -/
+def exiledWhileActivating (turn : Nat) (object : EventObject) (fromZone : Zone)
+    (costKind : CostKind) (actor : PlayerId) (cause : EventCause) : GameEvent :=
+  rules turn (.permanent (.exiledWhileActivating object fromZone costKind actor)) cause
+
 /-- `object` mutated under `controller`'s control (CR 702.140d). -/
 def mutated (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .gameRule .mutate) : GameEvent :=

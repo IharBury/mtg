@@ -746,13 +746,19 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             idx := idx + 2
           }
 
-  -- 2a0a1g1d. `Osseous Sticktwister`: `"Each opponent may sacrifice <perm> of their choice or discard a card. Then <self> deals <amt> to each opponent who didn't sacrifice a permanent or discard a card this way."`
-  if let some sacOrDisc := sl.dropPrefixLow? "each opponent may sacrifice " then
-    if let some permRaw0 := dropSuffixCI? sacOrDisc " or discard a card" then
+  -- 2a0a1g1d. `Osseous Sticktwister` / `Zoyowa Lava-Tongue`: `"Each opponent may sacrifice <perm> of their choice or discard a card"` / `"Each opponent may discard a card or sacrifice <perm> of their choice"`
+  let permRaw0? : Option String :=
+    match sl.dropPrefixLow? "each opponent may sacrifice " with
+    | some s => dropSuffixCI? s " or discard a card"
+    | none => sl.dropPrefixLow? "each opponent may discard a card or sacrifice "
+  if let some permRaw0 := permRaw0? then
       if h1 : idx + 1 < sents.size then
         let s1Norm := cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this permanent")
         let s1Sl := LowerSlice.of s1Norm
-        if let some (preWho, _) := s1Sl.splitFirstLow? " to each opponent who didn't sacrifice a permanent or discard a card this way" then
+        let preWho? :=
+          (s1Sl.splitFirstLow? " to each opponent who didn't sacrifice a permanent or discard a card this way").map Prod.fst
+          |>.orElse fun _ => (s1Sl.dropSuffixLow? " to each opponent who didn't")
+        if let some preWho := preWho? then
           if let some dealsTail := (LowerSlice.of preWho).splitFirstLow? " deals " |>.map Prod.snd then
             let amt? : Option ValueExpr :=
               if let some eqStr := dropPrefixCI? dealsTail "damage equal to " then
@@ -4151,6 +4157,23 @@ round-trip renderings (`Emrakul, the Promised End`, `Liliana of the Veil`, `Vexi
     if h2 : idx + 2 < sents.size then
       let s1 := lower (cleanClause sents[idx + 1])
       let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "if the creature you control entered this turn, put a +1/+1 counter on it" &&
+          (s2 == "then those creatures fight each other" || s2 == "then the chosen creatures fight each other") then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
+        }
+        let (slot1, ctx2) := ctx1.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+        }
+        let etbCond : Condition := .exists (.filter (.target slot0) (.history .enteredThisTurn))
+        let ctrI : Instruction :=
+          .ifCond etbCond (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.target slot0))) .noop
+        let fightI : Instruction := .damage (.fight (.target slot0) (.target slot1))
+        return some {
+          ctx := ctx2
+          steps := steps.push (none, ctrI) |>.push (none, fightI)
+          idx := idx + 3
+        }
       if s1 == "if you control three or more creatures with different powers, put a +1/+1 counter on the chosen creature you control" &&
           s2 == "then the chosen creatures fight each other" then
         let (slot0, ctx1) := ctx.pushTargetSlot {
@@ -7229,12 +7252,139 @@ and Unexplained Absence. -/
 
   return none
 
+/-- LCI multi-sentence idioms covering both official Gatherer Oracle text and canonical `ToOracle`
+round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tishana's Tidebinder`,
+`Unstable Glyphbridge`, `Malamet Battle Glyph`). -/
+@[noinline] private def tryParseLciMultiSentenceIdiom?
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Bringer of the Last Gift`: each player simultaneously sacrifices all other creatures they control,
+  -- then each player simultaneously returns all creature cards from their graveyard that weren't put there this way (CR 101.4)
+  if sLow == "each player sacrifices all other creatures they control" ||
+      sLow == "for each a player, that player sacrifices all other creatures that player controls" ||
+      sLow.startsWith "for each a player, sacrifice another creature" ||
+      sLow == "sacrifice another creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "then each player returns all creature cards from their graveyard that weren't put there this way to the battlefield" ||
+          s1 == "each player returns all creature cards from their graveyard that weren't put there this way to the battlefield" ||
+          s1.startsWith "for each a player, return all creature cards in that player's graveyard other than " ||
+          s1.startsWith "for each a player, return creature card in that player's graveyard other than " then
+        let (vSac, ctx1) := ctx.allocVar
+        let sacI : Instruction :=
+          .moveZone (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature]))
+            .graveyard .sacrifice {}
+        let retI : Instruction :=
+          .moveZone (.diff (.inZones { zones := #[.graveyard], owner := .any } (.hasType .creature)) (.stepObjects vSac))
+            (.battlefield .owner) .put {}
+        return some {
+          ctx := ctx1
+          steps := steps.push (some vSac, sacI) |>.push (none, retI)
+          idx := idx + 2
+        }
+
+  -- 2. `The Tomb of Aclazotz`: cast a creature spell from your graveyard this turn with finality counter + Vampire subtype
+  if sLow == "you may cast a creature spell from your graveyard this turn" ||
+      sLow == "until end of turn, once each turn, you may cast a creature spell from your graveyard" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you do, it enters with a finality counter on it and is a vampire in addition to its other types" then
+        let rule : RuleModification := .play (.mayPlayFrom .you .graveyard (.hasType .creature)
+          (landsAllowed := false) (onceEachTurn := true)
+          (enterCounter? := some .finality) (enterAddSubtype? := some .vampire))
+        return some {
+          ctx
+          steps := steps.push (none, .installEffect (.applyRule .untilEndOfTurn rule))
+          idx := idx + 2
+        }
+
+  -- 3. `Tishana's Tidebinder`: counter up to one target activated or triggered ability; if artifact/creature/planeswalker, loses all abilities while this remains on battlefield
+  if sLow == "counter up to one target activated or triggered ability" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if an ability of an artifact, creature, or planeswalker is countered this way, that permanent loses all abilities for as long as this creature remains on the battlefield" ||
+          s1 == "if an ability of an artifact, creature, or planeswalker is countered this way, that permanent loses all abilities for as long as this permanent remains on the battlefield" ||
+          (s1.startsWith "if you do and there is the source of target matching " && s1.contains "loses all abilities for as long as this permanent remains on the battlefield") then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .stackAbility .any .anyObject .activatedOrTriggered
+          count := .upTo 1
+        }
+        let (vCtr, ctx2) := ctx1.allocVar
+        let ctrI : Instruction := .stack (.counterStack (.target slotIdx) false false)
+        let srcExpr : ObjectExpr := .sourceOf (.target slotIdx)
+        let cond : Condition := .all #[
+          .stepSucceeded vCtr,
+          .exists (.filter srcExpr (.any #[.hasType .artifact, .hasType .creature, .hasType .planeswalker]))
+        ]
+        let loseI : Instruction :=
+          .ifCond cond (.installEffect (.applyContinuous (.whileInZone .this .battlefield) srcExpr .loseAllAbilities)) .noop
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target slotIdx) }
+          steps := steps.push (some vCtr, ctrI) |>.push (none, loseI)
+          idx := idx + 2
+        }
+
+  -- 4. `Unstable Glyphbridge`: for each player, choose a creature with power 2 or less that player controls; destroy all other creatures
+  if sLow == "for each player, choose a creature with power 2 or less that player controls" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "then destroy all creatures except creatures chosen this way" ||
+          s1 == "destroy all creatures except creatures chosen this way" ||
+          s1 == "then destroy all other creatures" ||
+          s1 == "destroy all other creatures" then
+        let destI : Instruction :=
+          .moveZone (.inZones .battlefield (.hasType .creature)) .graveyard .destroy {
+            choice? := some {
+              chooser := .controller
+              count := .exact (.const 1)
+              filter? := some (.stat .power .le (.const 2))
+              invertSelection := true
+              onePerPlayer := true
+            }
+          }
+        return some {
+          ctx
+          steps := steps.push (none, destI)
+          idx := idx + 2
+        }
+
+  -- 5. `Malamet Battle Glyph` round-trip: `"If target creature you control entered this turn, put a +1/+1 counter on it. Target creature you control fights target creature you don't control."`
+  if sLow == "if target creature you control entered this turn, put a +1/+1 counter on it" ||
+      sLow == "if there is target creature you control matching permanent that entered this turn, put a +1/+1 counter on target" ||
+      sLow == "if there is target creature you control matching permanent that entered this turn, put a +1/+1 counter on it" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "it fights target creature you don't control" ||
+          s1 == "target fights target creature you don't control" then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
+        }
+        let (slot1, ctx2) := ctx1.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+        }
+        let etbCond : Condition := .exists (.filter (.target slot0) (.history .enteredThisTurn))
+        let ctrI : Instruction :=
+          .ifCond etbCond (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.target slot0))) .noop
+        let fightI : Instruction := .damage (.fight (.target slot0) (.target slot1))
+        return some {
+          ctx := ctx2
+          steps := steps.push (none, ctrI) |>.push (none, fightI)
+          idx := idx + 2
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseLciMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseMkcMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseMkmMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParsePipMultiSentenceIdiom? sents sl st then return some r

@@ -858,14 +858,19 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                             affectedPlayer := ctrl
                             kind := .replaceTokensWithSet ctrl fromPred repCards
                           }
-                    | .multiplyTokens who factor =>
-                      if includeMultiplier && factor > 1 && EvalExpr.matchesPlayerFilter g env who ctrl then
+                    | .multiplyTokens who factor _ tokenPred? =>
+                      let predMatches :=
+                        tokenPred?.all fun tp =>
+                          probed.any fun (_, pr) =>
+                            EvalExpr.evalObjectPred g env (.live pr) tp
+                      if includeMultiplier && factor > 1 && predMatches &&
+                          EvalExpr.matchesPlayerFilter g env who ctrl then
                         specs := specs.push {
                           id := { kind := .tokenDoubling, object := some o.id, abilityIdx := replAbIdx }
                           source := some o.id
                           controller := some oCtrl
                           affectedPlayer := ctrl
-                          kind := .multiplyTokenCreation ctrl factor
+                          kind := .multiplyTokenCreation ctrl factor tokenPred?
                         }
                     | .replaceTokensWithChosenCreatureCopy who excludeSelf firstTimeEachTurn duringYourTurnOnly =>
                       if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl &&
@@ -933,8 +938,12 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                       EvalExpr.evalObjectPred g { controller := ctrl, sourceId := spec.source } (.live pr) fromPred
                   if includeKindReplacements && p == ctrl && matchesBatch then
                     specs := specs.push { spec with affectedPlayer := ctrl }
-                | .multiplyTokenCreation p _ =>
-                  if includeMultiplier && p == ctrl then
+                | .multiplyTokenCreation p _ tokenPred? =>
+                  let predMatches :=
+                    tokenPred?.all fun tp =>
+                      probed.any fun (_, pr) =>
+                        EvalExpr.evalObjectPred g { controller := spec.controller.getD ctrl, sourceId := spec.source } (.live pr) tp
+                  if includeMultiplier && p == ctrl && predMatches then
                     specs := specs.push { spec with affectedPlayer := ctrl }
                 | _ => pure ()
             | _ => pure ()
@@ -1077,11 +1086,17 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                       cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
                 else some b
           (nextBatches, #[], false)
-        | .multiplyTokenCreation _ factor =>
+        | .multiplyTokenCreation _ factor tokenPred? =>
+          let envM : EvalEnv := { controller := spec.controller.getD ctrl, sourceId := spec.source }
           (batches.map (fun b =>
-            { b with
-              count := b.count * factor
-              cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }), #[], false)
+            let matchesB :=
+              tokenPred?.all fun tp =>
+                EvalExpr.evalObjectPred g envM (.live (g.tokenBatchProbe b.controller b.printed)) tp
+            if matchesB then
+              { b with
+                count := b.count * factor
+                cause := g.wrapReplacedCause chosen.id b.cause (some b.controller) }
+            else b), #[], false)
         | _ => (batches, #[], false))
       (applied := applied) (maxSteps := 32)
   return (res.state, res.applied, res.choice?)

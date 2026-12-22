@@ -2630,6 +2630,7 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
         | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
         | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
+        | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
         | _ => false
       let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX || costHasX
       let needsMode := prop.activation.any (·.isModal)
@@ -2835,6 +2836,9 @@ structure SpellProposalSpec where
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  staticEnterAddSubtype? : Option CardSubtype := none
+  consumedGyRuleEffectId? : Option EffectId := none
+  gyCastChoseNormalStatic : Bool := false
   muldrothaSlot? : Option (ObjectId × CardType) := none
   muldrothaSlotAnnounced : Bool := true
   muldrothaCandidates : Array (ObjectId × CardType) := #[]
@@ -3044,7 +3048,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       needsBlight := mandBlightAmt
       staticGyOnceSourceId? := spec.staticGyOnceSourceId?.orElse fun _ => spec.origPerm.bind (·.onceSourceId?)
       grantDieExileGainLife? := spec.grantDieExileGainLife?
-      staticEnterCounter? := spec.staticEnterCounter?
+      staticEnterCounter? := spec.staticEnterCounter?.orElse fun _ => spec.origPerm.bind (·.enterCounter?)
+      staticEnterAddSubtype? := spec.staticEnterAddSubtype?
+      consumedGyRuleEffectId? := spec.consumedGyRuleEffectId?
+      gyCastChoseNormalStatic := spec.gyCastChoseNormalStatic
       muldrothaSlot? := spec.muldrothaSlot?
       muldrothaSlotAnnounced := spec.muldrothaSlotAnnounced
       muldrothaCandidates := spec.muldrothaCandidates

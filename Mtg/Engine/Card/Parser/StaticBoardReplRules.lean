@@ -588,6 +588,26 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
 
 @[noinline] private def parseIfDamageModReplStatic? (selfLow rest : String) :
     Option (Array StaticAbility) := Id.run do
+  -- Floor replacement (`Ojer Axonil`: `"<src> would deal an amount of [noncombat] damage less than <val> to <rec>, that source deals damage equal to <val> instead"`)
+  if let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal an amount of noncombat damage less than ").orElse
+      (fun _ => splitFirstCI? rest " would deal an amount of damage less than ") then
+    let noncombat := selfLow.contains " would deal an amount of noncombat damage less than "
+    if let some (minAndRec, replPart) := splitFirstCI? dmgTail ", " then
+      if let some (minStr, recToStr) := splitFirstCI? minAndRec " to " then
+        let srcSc? : Option ObjectFilter :=
+          let sLow := lower srcStr
+          if sLow == "another source you control" then
+            some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
+          else if sLow == "a source you control" then
+            some { zones := .allZones, pred := .controlledBy .you }
+          else (parseNounPhrase srcStr).map fun np =>
+            if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
+        let rec? : Option RecipientFilter :=
+          if let some pf := parsePlayerFilter? recToStr then some (.player pf)
+          else (parseNounPhrase recToStr).map fun np => .object np.filter
+        if let (some srcSc, some rec, some minVal) := (srcSc?, rec?, parseValueExpr minStr) then
+          if (lower replPart).contains " deals damage equal to " && (lower replPart).endsWith " instead" then
+            return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 (.const 0) (some minVal))]
   let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal noncombat damage").orElse
       (fun _ => splitFirstCI? rest " would deal damage") | return none
   let noncombat := selfLow.contains " would deal noncombat damage"
@@ -786,7 +806,9 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         if let some n := parseNatWord? nStr then
           return some #[.replacement none (.modifyLifeGain .you n 1)]
   if let some rest := sl.dropPrefixLow? "if " then
-    if let some (whoStr, loseTail) := splitFirstCI? rest " would lose life, " then
+    if let some (whoStr, loseTail, cond?) :=
+        (splitFirstCI? rest " would lose life during your turn, ").map (fun (w, t) => (w, t, some Condition.isYourTurn))
+        |>.orElse (fun _ => (splitFirstCI? rest " would lose life, ").map (fun (w, t) => (w, t, none))) then
       if let some who := parsePlayerFilter? whoStr then
         if let some (_, afterLose) := splitFirstCI? loseTail " lose " then
           if let some multPart := dropSuffixCI? afterLose " that much life instead" then
@@ -795,11 +817,11 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
               else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
               else none
             if let some m := mult? then
-              return some #[.replacement none (.modifyLifeLoss who 0 m)]
+              return some #[.replacement cond? (.modifyLifeLoss who 0 m)]
           if let some addStr := dropPrefixCI? afterLose "that much life plus " then
             if let some nStr := dropSuffixCI? addStr " instead" then
               if let some n := parseNatWord? nStr then
-                return some #[.replacement none (.modifyLifeLoss who n 1)]
+                return some #[.replacement cond? (.modifyLifeLoss who n 1)]
     if let some (whoStr, millTail) := splitFirstCI? rest " would mill one or more cards, " then
       if let some who := parsePlayerFilter? whoStr then
         if let some (_, afterMill) := splitFirstCI? millTail " mill " then
@@ -1059,6 +1081,16 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         else (parseNounPhrase subjStr).map fun np => .matching np.filter
       if let some subj := subj? then
         return some #[.replacement none (.replaceExploreDouble subj)]
+    if let some (subjStr, afterScry) := splitFirstCI? rest " would explore, instead you scry " then
+      if let some (nStr, tail) := splitFirstCI? afterScry ", then " then
+        if (lower tail).endsWith " explores" then
+          let subj? : Option StaticSubject :=
+            if isSelfObjectPhrase subjStr then some .self
+            else (parseNounPhrase subjStr).map fun np => .matching np.filter
+          match subj?, parseNatWord? nStr with
+          | some subj, some n =>
+            return some #[.replacement none (.replaceExploreScry subj n)]
+          | _, _ => pure ()
     if let some (subjStr, afterDmg) := splitFirstCI? rest " would be dealt damage, prevent that damage and put that many " then
       if let some kindStr := dropSuffixCI? afterDmg " counters on it" then
         let kWords := (splitWordsRaw kindStr).toList.map lower
@@ -1939,16 +1971,26 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     let tokCore := (dropSuffixCI? tokCore " token").getD tokCore
     if let some pt := PredefinedToken.ofOracle? tokCore then
       return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt) 1 (perEvent := true))]
+  let extractTokPred? : Option ObjectPred :=
+    match sl.dropPrefixLow? "if one or more " with
+    | some afterOne =>
+      match splitFirstCI? afterOne " tokens would be created" with
+      | some (predRaw, _) =>
+        let pClean := cleanClause predRaw
+        if pClean.isEmpty then none
+        else (parseNounPhrase ("a " ++ pClean)).map (·.filter.pred)
+      | none => none
+    | none => none
   if selfLow.contains "twice that many of those tokens are created instead" ||
       selfLow.contains "creates twice that many of those tokens instead" then
     let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any
-    return some #[.replacement none (.multiplyTokens who 2)]
+    return some #[.replacement none (.multiplyTokens who 2 (tokenPred? := extractTokPred?))]
   if let some (beforeTimes, _) := sl.splitFirstLow? " times that many of those tokens are created instead" false then
     let factorWord := (beforeTimes.splitOn ",").getLastD beforeTimes |>.trimAscii.copy
     if let some factor := parseNatWord? factorWord then
       if factor > 1 then
         let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any
-        return some #[.replacement none (.multiplyTokens who factor)]
+        return some #[.replacement none (.multiplyTokens who factor (tokenPred? := extractTokPred?))]
   if selfLow.contains "except the first one you draw in each of your draw steps" then
     return some #[StaticAbility.drawTwoExceptFirstDrawStep]
   return none

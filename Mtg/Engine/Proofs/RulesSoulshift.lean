@@ -295,6 +295,8 @@ private def maskAddPermanentSpecSs (m : BatchEventMask) : PermanentEvent → Bat
   | .transformed _ _ => { m with hasTransform := true }
   | .exerted _ _ => { m with hasExert := true }
   | .connived _ _ => { m with hasConnive := true }
+  | .explored .. => { m with hasExplore := true }
+  | .exiledWhileActivating .. => { m with hasExiledWhileActivating := true }
   | .evolved _ _ => { m with hasEvolve := true }
   | .trained _ _ => { m with hasTrain := true }
   | .mentored _ _ _ => { m with hasMentor := true }
@@ -319,7 +321,7 @@ private def maskAddPlayerSpecSs (m : BatchEventMask) : PlayerEvent → BatchEven
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
-  | .investigated .. | .wonClash .. =>
+  | .investigated .. | .wonClash .. | .discovered .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -1846,9 +1848,10 @@ theorem hasSubtype_graveyard_noncreature_kindred_spirit (g : Game) (o : GameObje
         CardSubtype.allCreatureSubtypes hspMem
     · exact hspMem
   have hsubsCont : (g.subtypes o).contains .spirit = true := by
+    have hnotSt : (o.zone == .stack) = false := by rw [hzone]; rfl
     unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
       applyNonBfPeerCreatureSubtypeMods
-    simp only [hlki, hnb, Bool.false_eq_true, Bool.not_false, ↓reduceIte, hl4Types, hnonCr]
+    simp only [hlki, hnb, hnotSt, Bool.false_and, Bool.false_eq_true, Bool.not_false, ↓reduceIte, hl4Types, hnonCr]
     apply Array.contains_iff_mem.mpr
     by_cases hland : ((if (g.nonBfPeerAddedNonCreatureTypes o o.printed.types).isEmpty then
         o.printed.types

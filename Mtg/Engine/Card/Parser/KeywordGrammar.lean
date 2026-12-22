@@ -478,6 +478,26 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
         if let some preShare := matSl.dropSuffixLow? " that share a card type" then
           if let some n := parseNatWord? preShare then
             return some (.craft .anyObject (.countSharingCardType n) cost false)
+        if matSl.low == "one or more" then
+          return some (.craft .anyObject .oneOrMore cost false)
+        if matSl.low.contains ", and " then
+          let normItems := (matSl.orig.replace ", and " ", ").splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+          if normItems.length ≥ 2 && normItems.all (fun it =>
+              let il := lower it
+              il.startsWith "a " || il.startsWith "an ") then
+            let mut preds : Array ObjectPred := #[]
+            let mut allOk := true
+            for it in normItems do
+              match parseNounPhrase it with
+              | some np =>
+                let cleanP := match np.filter.pred with
+                  | .isKind .card => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                  | other => other
+                preds := preds.push cleanP
+              | none => allOk := false
+            if allOk && preds.size ≥ 2 then
+              return some (.craft .anyObject (.oneOfEach preds) cost false)
         let (cnt?, nounStr0) : Option CostCountSpec × String :=
           if let some r := matSl.dropPrefixLow? "one or more " then (some .oneOrMore, r)
           else if let some r := matSl.dropPrefixLow? "an " then (some (.exact 1), r)
@@ -493,6 +513,8 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
               match parseNatWord? ws[0] with
               | some n => (some (.exact n), String.intercalate " " (ws.extract 1 ws.size).toList)
               | none => (none, matSl.orig)
+            else if ws.size == 1 then
+              (some (.exact 1), matSl.orig)
             else (none, matSl.orig)
         if let some cnt := cnt? then
           let nSl := LowerSlice.ofClean nounStr0

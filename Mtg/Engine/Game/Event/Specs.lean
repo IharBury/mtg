@@ -168,6 +168,9 @@ inductive ProposalChange where
   | discardCardPred (v : Option ObjectPred)
   | staticGyOnceSourceId (v : Option ObjectId)
   | staticEnterCounter (v : Option CounterKind)
+  | staticEnterAddSubtype (v : Option CardSubtype)
+  | consumedGyRuleEffectId (v : Option EffectId)
+  | gyCastChoseNormalStatic (v : Bool)
   | sneakCostAnnounced (v : Bool)
   | sneakCost (v : Option ManaCost)
   | muldrothaSlot (v : Option (ObjectId × CardType))
@@ -336,6 +339,8 @@ inductive ReplacementKind where
   | addNoncombatDamage (source : Option ObjectId) (bonus : Nat)
   /-- CR 616.1e / 614.1a: Multiplies damage dealt by `source` by `factor`. -/
   | multiplyDamage (source : Option ObjectId) (factor : Nat := 2)
+  /-- CR 616.1e / 614.1a (Ojer Axonil): Replaces noncombat damage less than `minAmount` with `minAmount`. -/
+  | setMinDamage (source : Option ObjectId) (minAmount : Nat)
   /-- CR 616.1e / 119: Modifies life gained by `player` (`amount * mult + add`). -/
   | modifyLifeGain (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
   /-- CR 616.1e / 119.3: Modifies life lost by `player` (`amount * mult + add`). -/
@@ -355,8 +360,8 @@ inductive ReplacementKind where
   | replaceTokensWithSet (player : PlayerId) (fromPred : ObjectPred) (replacements : Array CardDef)
   /-- CR 616.1e / 111: Decline optional token replacement (e.g. Flitwing, Lyev Detective). -/
   | declineReplaceTokens (player : PlayerId)
-  /-- CR 616.1e / 111: Multiplies the number of tokens created under `player`'s control by `factor`. -/
-  | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2)
+  /-- CR 616.1e / 111: Multiplies the number of matching tokens created under `player`'s control by `factor`. -/
+  | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2) (tokenPred? : Option ObjectPred := none)
   /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
   | stunCounterUntap (object : ObjectId)
   /-- CR 616.1e / 121.6: Redirects `player`'s card draw to `receiver` instead (Notion Thief). -/
@@ -781,6 +786,8 @@ inductive PlayerRule where
       (pred : ObjectPred := .anyObject)
       (extraCost? : Option CostSpec := none)
       (enterCounter? : Option CounterKind := none)
+      (oneShot : Bool := false)
+      (enterAddSubtype? : Option CardSubtype := none)
   /-- CR 729.1 / Strong, the Brutish Thespian: this player gains life rather than loses life from radiation. -/
   | gainLifeFromRadiation
 deriving Inhabited, BEq

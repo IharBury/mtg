@@ -62,6 +62,11 @@ inductive PermanentEvent where
   | becamePlotted (object : EventObject) (actor : Option PlayerId := none)
   /-- CR 702.140d: `object` mutated (a mutating creature spell merged over or under it). -/
   | mutated (object : EventObject) (controller : PlayerId)
+  /-- CR 701.44a: `explorer` explored under `controller`'s control, revealing `revealed?` (none if library was empty). -/
+  | explored (explorer : EventObject) (controller : PlayerId) (revealed? : Option EventObject := none)
+  /-- CR 702.167a (Market Gnome): `object` was exiled from `fromZone` while `actor` was activating
+  an ability carrying `costKind` (including via mana abilities activated while paying that cost). -/
+  | exiledWhileActivating (object : EventObject) (fromZone : Zone) (costKind : CostKind) (actor : PlayerId)
 deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/
@@ -243,6 +248,8 @@ inductive PlayerEvent where
   | investigated (player : PlayerId)
   /-- `player` won a clash (CR 701.30d). -/
   | wonClash (player : PlayerId)
+  /-- `player` discovered `value` (CR 701.57a; fires even if library was empty). -/
+  | discovered (player : PlayerId) (value : Nat)
   /-- `player` used or declined a once-each-turn token-creation replacement window of `source` (CR 614.5). -/
   | tokenReplacementUsed (player : PlayerId) (source : ObjectId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/

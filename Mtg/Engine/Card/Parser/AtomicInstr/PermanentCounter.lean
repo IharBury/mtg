@@ -45,7 +45,10 @@ open Mtg.Engine.OracleNorm
           eLow == "spells you've cast this turn other than the first" then
         (.binary .max (.const 0) (.binary .sub (.playerMetric .spellsCastThisTurn .you) (.const 1)), ctx1)
       else if eLow.endsWith " that entered the battlefield under your control this turn" ||
-          eLow.endsWith " that entered under your control this turn" then
+          eLow.endsWith " that entered under your control this turn" ||
+          eLow.endsWith " that left the battlefield under your control this turn" ||
+          eLow.endsWith " that left under your control this turn" ||
+          eLow.endsWith " that left the battlefield this turn" then
         let v0 := (parseValueWithCtx ctx1 ("the number of " ++ eachStr)).getD (.const 1)
         let v :=
           if ctx1.isTrigger && !ctx1.isSelfTrigger then
@@ -362,7 +365,8 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
             some { chooser := .controller, count := .exact (.const 1) }
           else none
       let lastSubj' :=
-        match obj with
+        if ch?.isSome then none
+        else match obj with
         | .this | .target _ | .attachedHost | .inZones _ _ => some obj
         | _ => ctxOut.lastSubject?
       return some (.permanent (.modifyCounters (.put kind finalCnt isUpToCtr) obj ch?), true, { ctxOut with lastCounterKind? := some kind, lastSubject? := lastSubj' })
@@ -1122,6 +1126,11 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
                   if let some amt := parseValueWithCtx ctx valStr then
                     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
                       return some (.permanent (.spellEntersWithCounters obj #[k] (some amt)), false, ctx1)
+  if let some (objStr, timesRest) := (sl.splitFirstLow? " explores ").orElse (fun _ => sl.splitFirstLow? " explore ") then
+    if let some nStr := dropSuffixCI? timesRest " times" then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        if let some v := parseValueWithCtx ctx1 nStr then
+          return some (.player (.explore obj v), true, ctx1)
   if let some objStr := (sl.dropSuffixLow? " explores again").orElse
       (fun _ => (sl.dropSuffixLow? " explore again").orElse
         (fun _ => (sl.dropSuffixLow? " explores").orElse (fun _ => sl.dropSuffixLow? " explore"))) then

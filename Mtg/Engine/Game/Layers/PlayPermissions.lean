@@ -58,7 +58,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                   (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly)
                   (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
                   (castAnyTypeMana := castAnyTypeMana) (thisCardOnly := false)
-                  (payLifeInsteadOfMana := payLifeInsteadOfMana) ..) =>
+                  (payLifeInsteadOfMana := payLifeInsteadOfMana)
+                  (enterCounter? := enterCtr?) ..) =>
                 if linkedExile != wantLinked then none
                 else
                   let turnOk :=
@@ -86,7 +87,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                             landsAllowed := landsAllowed
                             asFlash := asFlash
                             extraCost? := extraCost?
-                            onceSourceId? := if onceEachTurn then some src.id else none }, extraCost?)
+                            onceSourceId? := if onceEachTurn then some src.id else none
+                            enterCounter? := enterCtr? }, extraCost?)
                   else none
               | _ => none
         | _ => none

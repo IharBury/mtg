@@ -148,6 +148,15 @@ def peelTrailingDuration (raw : String) (ctx? : Option DiscourseCtx := none) : S
         else (parseObjWithCtx ctx hostStr).map Prod.fst
       if let (some att, some host) := (att?, host?) then
         return (before, some (.whileAttached att host))
+  -- `" for as long as <obj> remains tapped"` (`Braided Net`)
+  if let some (before, after) := sl.splitLastLow? " for as long as " then
+    if let some objStr := dropSuffixCI? after " remains tapped" then
+      let ctx := ctx?.getD {}
+      let obj :=
+        if lower (cleanClause objStr) == "it" then
+          ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
+        else (parseObjWithCtx ctx objStr).map Prod.fst |>.getD (.target (ctx.lastTargetSlot?.getD 0))
+      return (before, some (.whileTapped obj))
   -- `" for as long as <obj> has a <kind> counter on it"` (`Minas Morgul, Dark Fortress`, `Promise of Loyalty`)
   if let some (before, after) := sl.splitLastLow? " for as long as " then
     if let some (objStr, ctrPart) := splitFirstUnquotedCI? after " has " then

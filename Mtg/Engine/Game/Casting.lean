@@ -826,6 +826,7 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .discard (.count .chosenX) (.matching _) | .discard (.count (.const 0)) (.matching _)
       | .discard (.countDistinctNames .chosenX) (.matching _) | .discard (.countDistinctNames (.const 0)) (.matching _)
       | .exile (.count .chosenX) _ (.filter _) _ | .exile (.count (.const 0)) _ (.filter _) _
+      | .exile (.totalManaValueExact .chosenX _) _ (.filter _) _
       | .exile (.countDistinctNames .chosenX) _ (.filter _) _ | .exile (.countDistinctNames (.const 0)) _ (.filter _) _
       | .putIntoGraveyard (.count .chosenX) _ (.filter _) | .putIntoGraveyard (.count (.const 0)) _ (.filter _)
       | .putIntoGraveyard (.countDistinctNames .chosenX) _ (.filter _) | .putIntoGraveyard (.countDistinctNames (.const 0)) _ (.filter _)
@@ -874,11 +875,13 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
     let perms := (g.allPlayPermissionsFor p o).filter (·.fromGraveyard)
     if g.isAdventureFace o (some rawFace) then perms.any (!·.fromAdventure)
     else perms.any (!·.asAdventureOnly)
-  if hasExplicitGyPerm || g.controlsStaticPlayFromZone p checkObj .graveyard ||
+  if hasExplicitGyPerm || g.controlsNonOneShotStaticPlayFromZone p checkObj .graveyard ||
       g.hasSelfStaticPlayFromZone p o rawFace .graveyard ||
       ((g.staticPlayFromZoneExtraCost? p checkObj .graveyard).any fun (ec, _) =>
         g.costPicksPayable p none (costPicksOfCostSpec ec)) then
     out := out.push .normalStatic
+  if let some (eid, ck?, sub?) := g.activeGyOneShotGrant? p checkObj then
+    out := out.push (.oneShotStatic eid ck? sub?)
   if o.owner == p then
     for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
       let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }
@@ -1661,7 +1664,24 @@ def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell && !spell.isOmenSpell &&
+      let gyPermAllowsFd : Bool :=
+        if !prop.resolutionCast && prop.original.zone == .graveyard prop.original.owner &&
+            prop.original.owner == prop.caster &&
+            (g.allPlayPermissionsFor prop.caster { spell with
+              id := prop.original.id
+              zone := prop.original.zone
+              exiledBy := prop.original.exiledBy
+              controller := some prop.caster }).isEmpty then
+          let fdProbe := g.morphFaceDownProbe prop.original
+          match prop.consumedGyRuleEffectId? with
+          | some eid => (g.activeGyOneShotGrant? prop.caster fdProbe).any (·.1 == eid)
+          | none =>
+            if prop.gyCastChoseNormalStatic then
+              g.controlsNonOneShotStaticPlayFromZone prop.caster fdProbe .graveyard ||
+                (g.staticPlayFromZoneExtraCost? prop.caster fdProbe .graveyard).isSome
+            else true
+        else true
+      !spell.isAdventureSpell && !spell.isOmenSpell && gyPermAllowsFd &&
         let face := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
         face.morphCost?.isSome &&
           g.canPlayFaceDownFromOrigin prop.caster prop.original

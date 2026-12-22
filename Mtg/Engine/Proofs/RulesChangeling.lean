@@ -1238,8 +1238,49 @@ theorem subtypes_nonBattlefield_mem_of_changeling (g : Game) (o : GameObject)
             exact ih _ ((array_foldl_pushDedup_mem init e.2.2.2 s).mpr (Or.inl h))
         rw [← Array.foldl_toList]
         exact hfold _ _ hmem
+  have hsubs2 : ∀ (init : Array CardSubtype) (ts1 : Array CardType), s ∈ init →
+      s ∈ (if (o.zone == .stack && g.layerSummary.hasType) = true then
+        g.activeEffects.foldl (fun subs x =>
+          match x.2 with
+          | .layered (.objects ids) (.types .add mTs mSubs mSups remTs remSubs remSups remAllCr remAllLand) d =>
+            if mTs.isEmpty && mSups.isEmpty && remTs.isEmpty && remSubs.isEmpty && remSups.isEmpty &&
+                !remAllCr && !remAllLand && ids.contains o.id && g.durationActive d then
+              let corr :=
+                if ts1.contains .creature || ts1.contains .kindred then mSubs
+                else mSubs.filter CardSubtype.isNoncreature
+              corr.foldl (fun a x => if a.contains x then a else a.push x) subs
+            else subs
+          | _ => subs) init
+      else init) := by
+    intro init ts1 hinit
+    split
+    · rw [← Array.foldl_toList]
+      generalize g.activeEffects.toList = effs
+      induction effs generalizing init with
+      | nil => exact hinit
+      | cons e rest ih =>
+        simp only [List.foldl_cons]
+        apply ih
+        cases he : e.2 with
+        | layered scope le dur =>
+          cases scope with
+          | objects ids =>
+            cases le with
+            | types mode mTs mSubs mSups remTs remSubs remSups remAllCr remAllLand =>
+              cases mode with
+              | add =>
+                dsimp only
+                split
+                · exact (array_foldl_pushDedup_mem init _ s).mpr (Or.inl hinit)
+                · exact hinit
+              | _ => exact hinit
+            | _ => exact hinit
+          | _ => exact hinit
+        | _ => exact hinit
+    · exact hinit
   unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
   simp only [hlki, hnb, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
+  apply hsubs2
   by_cases hland : ((if (g.nonBfPeerAddedNonCreatureTypes o (g.evalLayer4NonBattlefield o).types).isEmpty then
       (g.evalLayer4NonBattlefield o).types
     else

@@ -297,6 +297,7 @@ private structure PredPartAcc where
   | .controllerLifeLost => "the amount of life you lost this way"
   | .rolledSixCount => "the number of times you rolled 6"
   | .matchingManaValueCount => "the number of cards revealed this way that share a mana value with another card revealed this way"
+  | .putOnTopCount => "the number of cards you put on top of your library this way"
 
 mutual
 
@@ -434,10 +435,12 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"controls the most {noun}"
   | .beingAttacked => "is being attacked"
+  | .attackedYouOrPlaneswalkerThisTurn => "attacked you or a planeswalker you control this turn"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
   | .activePlayer => "the active player"
+  | .attackingPlayer => "the attacking player"
   | .defendingPlayer => "the defending player"
   | .monarch => "the monarch"
   | .target _ => "target player"
@@ -906,6 +909,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["another opponent controls that spell could target"] }
   | .couldBeTargetedByTriggerSpell false =>
     { acc with thatClauses := acc.thatClauses ++ ["that spell could target"] }
+  | .hasActivatedAbility =>
+    { acc with thatClauses := acc.thatClauses ++ ["with activated abilities"] }
   | .inZone z =>
     { acc with thatClauses := acc.thatClauses ++ [s!"in {renderZonePhrase z}"] }
   | _ => acc
@@ -1091,6 +1096,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .attachedHost => "enchanted or equipped permanent"
   | .triggerSubject => "that object"
   | .targetsOf stackObj => s!"objects targeted by {printObjectExpr { ctx with capitalize := false } stackObj}"
+  | .sourceOf stackObj => s!"the source of {printObjectExpr { ctx with capitalize := false } stackObj}"
   | .stepObjects v => if v.idx == 0 then "those objects" else s!"the objects from step {v.idx}"
   | .linkedExile src => s!"cards exiled with {printObjectExpr { ctx with capitalize := false } src}"
   | .linkedObjects src => s!"objects linked with {printObjectExpr { ctx with capitalize := false } src}"
@@ -1204,6 +1210,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the number of different mana values among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .cardTypeCount objs =>
     s!"the number of card types among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
+  | .permanentTypeCount objs =>
+    s!"the number of permanent types among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .subtypeCount cat objs =>
     s!"the number of {cat.oraclePhrase} among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .colorCountAmong objs =>
@@ -1331,6 +1339,14 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
       | { relation := .anyPlayer, pred := .any } => "graveyards"
       | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s graveyard"
     s!"the number of {predS} that were put into {gyS} from anywhere other than the battlefield this turn"
+  | .countTurnEvents .leftBattlefield who pred =>
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => " under your control"
+      | { relation := .anyPlayer, pred := .any } => ""
+      | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
+    s!"the number of {predS} that left the battlefield{whoS} this turn"
   | .spellChosenX obj =>
     s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
@@ -1365,6 +1381,20 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .chosenColorsMatchingCount obj =>
     let objS := printObjectExpr { ctx with plural := false, capitalize := false } obj
     s!"the number of the chosen colors {objS} is"
+  | .damageDealtBySourcesThisTurn who sp combatOnly noncombatOnly =>
+    let dmgW := if combatOnly then "combat damage" else if noncombatOnly then "noncombat damage" else "damage"
+    let spS :=
+      match sp with
+      | .hasColor (.literal c) => s!"{c.englishName} sources"
+      | .anyObject => "sources"
+      | other =>
+        let s := printObjectPredParts { ctx with plural := false, capitalize := false } other .allZones
+        s!"{s} sources"
+    let whoS :=
+      if who == .you then " you controlled"
+      else if who == .any then ""
+      else s!" {printPlayerFilter { ctx with capitalize := false } who} controlled"
+    s!"the amount of {dmgW} {spS}{whoS} dealt this turn"
   | .binary op a b => printValueBinary ctx op a b
 
 end

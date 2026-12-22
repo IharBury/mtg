@@ -623,6 +623,11 @@ namespace Game
       let (g3, st') := deliverStepOutcomeOverride g2 stack
         { objects := exiledIds, movedCount := exiledIds.size, chosenNumber := Int.ofNat minMv, succeeded := true }
       g := g3; stack := st'
+  | .onePerPlayerKeepDestroyRest chooser remainingPlayers allPoolIds kept filter? cause =>
+    let kept' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) kept
+    let (g1, cs) := stepOnePerPlayerKeepDestroyRest g (interpEnv g ctx) ctx chooser remainingPlayers allPoolIds kept' filter? cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -1245,8 +1250,8 @@ namespace Game
       g := g.logMsg s!"{g.playerName controller} explores and puts {cardName} into {destDesc}"
   | .exploreOfferGraveyard controller cardId cause? =>
     g := g.offerExploreMayGraveyard controller cardId (cause := cause?)
-  | .afterExploreLoop cur? pool cause =>
-    let (g1, cs) := execExploreLoopStep g ctx cur? pool cause
+  | .afterExploreLoop cur? pool cause baseTimes =>
+    let (g1, cs) := execExploreLoopStep g ctx cur? pool cause baseTimes
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterAddManaLoop remainingPids out mp cause =>
@@ -3354,6 +3359,44 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := false }
       if onNo != .noop then (g2, { ctx, queue := #[onNo], pc := 0, stack := st' })
       else (g2, { ctx, queue, pc, stack := st' })
+  | .afterExploreScry oid lki? scryRem cause =>
+    let explorer? := (g.findObject? oid).filter (·.isOnBattlefield)
+    let effLki? := if explorer?.isNone then lki?.orElse (fun _ => g.lastKnownBefore? oid) else none
+    let explorerCtrl :=
+      match explorer? with
+      | some o => (g.controllerOf o).getD ctx.controller
+      | none =>
+        (effLki?.bind (fun eo => eo.controller.orElse (fun _ => some eo.owner))).getD ctx.controller
+    if scryRem > 0 && g.stillInGame explorerCtrl then
+      let g1 := g.beginScry explorerCtrl 1
+      (g1, { ctx, queue, pc, stack := stack.push (.ext (.afterExploreScry oid effLki? (scryRem - 1) cause)) })
+    else
+      let (g1, cont?) := execExploreOne g ctx explorer? effLki? cause (skipScry := true)
+      let stack' := match cont? with | some c => stack.push c | none => stack
+      (g1, { ctx, queue, pc, stack := stack' })
+  | .gainControlChosenPlayer objIds dur cause chosen? =>
+    match chosen?.filter g.stillInGame with
+    | none => (g, { ctx, queue, pc, stack })
+    | some newCtrl =>
+      let live := objIds.filterMap fun oid =>
+        (g.findObject? oid).filter fun o => o.isOnBattlefield || o.zone == .stack
+      let priorCtrls : Array PlayerId :=
+        live.foldl (fun acc o =>
+          match g.controllerOf o with
+          | some c => if acc.contains c then acc else acc.push c
+          | none => acc) #[]
+      let g1 := g.withBatch (some cause) fun g =>
+        live.foldl (fun g o =>
+          match g.findObject? o.id with
+          | some cur =>
+            if cur.isOnBattlefield || cur.zone == .stack then
+              (g.createEffect (.layered (.objects #[cur.id]) (.control newCtrl) dur) (cause := some cause)).logMsg
+                s!"{g.playerName newCtrl} gains control of {g.name cur}"
+            else g
+          | none => g) g
+      let (g2, st') := deliverStepOutcomeOverride g1 stack
+        { objects := live.map (·.id), players := priorCtrls, succeeded := !live.isEmpty }
+      (g2, { ctx, queue, pc, stack := st' })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
@@ -3444,7 +3487,7 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
           if pushAbove then stack ++ conts else (stack.pop ++ conts).push bc
         | _ => stack ++ conts
     (g2, { ctx, queue, pc, stack })
-  | .afterDiscoverCast p hitId missed cause =>
+  | .afterDiscoverCast p hitId missed cause maxMv =>
     let env := interpEnv g ctx
     if (g.findObject? hitId).any (·.zone == .exile) then
       let (g1, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
@@ -3457,10 +3500,15 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
           else
             (g1.restBottomCards p missed false (cause := some cause), stack)
         else (g1, stack)
-      (g2, { ctx, queue, pc, stack := if cs.isEmpty then stack1 else stack1 ++ cs })
+      let g3 := g2.record (GameEvent.discovered g2.turnNumber p maxMv cause)
+      (g3, { ctx, queue, pc, stack := if cs.isEmpty then stack1 else stack1 ++ cs })
     else if !missed.isEmpty then
-      (g.restBottomCards p missed false (cause := some cause), { ctx, queue, pc, stack })
-    else (g, { ctx, queue, pc, stack })
+      let g1 := g.restBottomCards p missed false (cause := some cause)
+      let g2 := g1.record (GameEvent.discovered g1.turnNumber p maxMv cause)
+      (g2, { ctx, queue, pc, stack })
+    else
+      let g1 := g.record (GameEvent.discovered g.turnNumber p maxMv cause)
+      (g1, { ctx, queue, pc, stack })
   | .bindClose v startEventIdx stepEffectId body override? =>
     let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override? (controller? := some ctx.controller)
     let g := g.change (.bindStepOutcome v outcome)

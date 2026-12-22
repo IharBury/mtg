@@ -373,6 +373,15 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
           | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
           | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.ext (.gainControlChosenPlayer objs dur cause none)) =>
+        match ov.players[0]? with
+        | some picked =>
+          let st' := { st with stack := st.stack.pop.push (.ext (.gainControlChosenPlayer objs dur cause (some picked))) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
       | _ =>
         match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
         | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
@@ -422,7 +431,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.drawThenDiscardCompareStep ..))
       | some (.ext (.enterAsEnchantStep ..))
       | some (.ext (.optionalSplitDestChoice ..))
-      | some (.ext (.chooseSplitPileChooser ..)) => true
+      | some (.ext (.chooseSplitPileChooser ..))
+      | some (.ext (.gainControlChosenPlayer ..)) => true
       | some (.ext (.collectEvidenceXStep _ _ onNo _ _ _)) => onNo != .noop
       | some (.willOfTheCouncilVote ..) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
@@ -431,6 +441,12 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         departingPlayer? != some victim && g.stillInGame victim
       | some (.onObjectsChoice (.onePerTypeMove chooser ..) _) =>
         departingPlayer? != some chooser && g.stillInGame chooser
+      | some (.onObjectsChoice (.onePerPlayerKeepDestroyRest _ remainingPlayers allPoolIds ..) _) =>
+        remainingPlayers.any (fun pid => departingPlayer? != some pid && g.stillInGame pid) ||
+          allPoolIds.any fun oid =>
+            (g.findObject? oid).any fun o =>
+              o.isOnBattlefield && departingPlayer? != some o.owner &&
+                o.controller.all (fun c => departingPlayer? != some c && g.stillInGame c)
       | some (.afterBlightLoop rem _ _ blighted) =>
         !blighted.isEmpty || rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
       | some (.afterAddManaLoop rem ..)
@@ -517,7 +533,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some false))) }
-      | some (.ext (.chooseSplitPileChooser ..)) =>
+      | some (.ext (.chooseSplitPileChooser ..))
+      | some (.ext (.gainControlChosenPlayer ..)) =>
         g.updateTopInterp { st with stack := st.stack.pop }
       | some (.ext (.collectEvidenceXStep payer onYes onNo cause cx _)) =>
         let nextFrame :=

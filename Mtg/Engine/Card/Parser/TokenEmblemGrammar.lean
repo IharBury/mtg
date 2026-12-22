@@ -719,8 +719,20 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
   if isAllBasicLandTypes then
     for st in #[CardSubtype.plains, .island, .swamp, .mountain, .forest] do
       if !subtypes.contains st then subtypes := subtypes.push st
-  -- Parse trailing `"named ..."` / `"with ..."` (plus `"with power equal to <P> and toughness equal to <T>"`, `Soul Separator`)
+  -- Parse trailing `"named ..."` / `"with ..."` (plus `"with power equal to <P> and toughness equal to <T>"`, `Soul Separator`,
+  -- and `"with base power and toughness each equal to <V>"`, `The Skullspore Nexus`)
   let mut tailClean := tailClean
+  if let some eqRest := (dropPrefixCI? tailClean "with base power and toughness each equal to ").orElse
+      (fun _ => dropPrefixCI? tailClean "with power and toughness each equal to ") then
+    let eqLow := lower (cleanClause eqRest)
+    let val? : Option ValueExpr :=
+      if eqLow == "the total power of those creatures" || eqLow == "the total power of those objects" then
+        some (.aggregate .sum (.stat .power) .triggerSubject)
+      else parseValueExpr eqRest
+    if let some v := val? then
+      power? := some v
+      toughness? := some v
+      tailClean := ""
   if let some powRest := dropPrefixCI? tailClean "with power equal to " then
     if let some (pStr, tStr) := splitFirstUnquotedCI? powRest " and toughness equal to " then
       let pNorm := (pStr.replace "that card's power" "that permanent's power").trimAscii.copy

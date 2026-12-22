@@ -330,6 +330,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     else
       stepOnePerTypeMove g env ctx chooser (cands.map (·.id)) ch.onePerType #[] dest verb
         { mods with choice? := none } cause
+  else if ch.onePerPlayer && ch.invertSelection && verb == .destroy then
+    let allPool := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    stepOnePerPlayerKeepDestroyRest g env ctx chooser g.apnapOrder (allPool.map (·.id)) #[] ch.filter? cause
   else if ch.invertSelection && verb == .destroy then
     let ids := cands.map (·.id)
     (g.offerCardChoice chooser ids hi .keepDestroyRest

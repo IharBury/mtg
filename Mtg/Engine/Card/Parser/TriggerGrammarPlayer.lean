@@ -204,16 +204,33 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       match (cSl1b.dropSuffixLow? " during your turn").orElse
           (fun _ => cSl1b.dropSuffixLow? " during each of your turns") with
       | some pre => (pre, some .you)
-      | none => (castBody1b, none)
+      | none =>
+        match (cSl1b.dropSuffixLow? " during their turn").orElse (fun _ => cSl1b.dropSuffixLow? " during that player's turn") with
+        | some pre => (pre, some .thatPlayer)
+        | none => (castBody1b, none)
   let cSl1c := LowerSlice.of castBody
+  let (castBody, manaFromSource?) : String × Option ManaSpentPred :=
+    match cSl1c.splitLastLow? " using mana produced by " false with
+    | some (pre, srcStr) =>
+      if isSelfObjectPhrase srcStr || lower (cleanClause srcStr) == "it" then (pre, some .fromSource)
+      else (castBody, none)
+    | none => (castBody, none)
+  let cSl1d := LowerSlice.of castBody
   let (castBody, notOwnedByCaster) : String × Bool :=
-    match (cSl1c.dropSuffixLow? " they don't own").orElse
-        (fun _ => (cSl1c.dropSuffixLow? " you don't own").orElse
-          (fun _ => cSl1c.dropSuffixLow? " that player doesn't own")) with
+    match (cSl1d.dropSuffixLow? " they don't own").orElse
+        (fun _ => (cSl1d.dropSuffixLow? " you don't own").orElse
+          (fun _ => cSl1d.dropSuffixLow? " that player doesn't own")) with
     | some pre => (pre, true)
     | none => (castBody, false)
   let wrapCombat (p : TriggerPattern) : TriggerPattern :=
-    if duringCombat then .whenCond p (.duringPhase .combat) else p
+    let p1 := match manaFromSource? with
+      | some ms =>
+        match p with
+        | .castSpell c sp fz none pr nth t mc dt hx nfz ost rt no otf =>
+          .castSpell c sp fz (some ms) pr nth t mc dt hx nfz ost rt no otf
+        | other => other
+      | none => p
+    if duringCombat then .whenCond p1 (.duringPhase .combat) else p1
   let cSl := LowerSlice.of castBody
   let cLow := cSl.low
   if cLow.contains " spell, " || cLow.contains " spells, " then
@@ -448,6 +465,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "activate an ability of a permanent that isn't a mana ability"
   | "activates an ability of a permanent that isn't a mana ability" =>
     some (.activateAbility who .anyObject .nonMana false true, .perOccurrence, .unlimited, #[.battlefield])
+  | "activate an ability that isn't a mana ability"
+  | "activates an ability that isn't a mana ability" =>
+    some (.activateAbility who .anyObject .nonMana false false, .perOccurrence, .unlimited, #[.battlefield])
   | "activate an ability that targets a creature or player"
   | "activates an ability that targets a creature or player"
   | "activate an ability that targets a creature or a player"
@@ -487,6 +507,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .giveGift, .perOccurrence, .unlimited, #[.battlefield])
   | "collect evidence" | "collects evidence" =>
     some (.playerAction who .collectEvidence, .perOccurrence, .unlimited, #[.battlefield])
+  | "discover" | "discovers" =>
+    some (.playerAction who .discover, .perOccurrence, .unlimited, #[.battlefield])
+  | "untap one or more permanents during your untap step" =>
+    some (.becomesUntapped (.controlledBy who) true, .oncePerBatch, .unlimited, #[.battlefield])
   | "solve a case" | "solves a case" =>
     some (.becomesDesignation (.all #[.hasSubtype (.literal .«case»), .controlledBy who]) .solved, .perOccurrence, .unlimited, #[.battlefield])
   | _ => none
@@ -915,6 +939,17 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         return some (.damagePrevented (.player pf), .perOccurrence, dmgLim, #[.battlefield])
       if let some (pred, _) := parseTriggerSubjectPred? recStr cardName then
         return some (.damagePrevented (.object { zones := .battlefield, pred }), .perOccurrence, dmgLim, #[.battlefield])
+  for (dmgSfx, noncombatOnly) in [
+      (" is dealt excess noncombat damage", true),
+      (" are dealt excess noncombat damage", true),
+      (" is dealt excess damage", false),
+      (" are dealt excess damage", false)
+    ] do
+    if let some whoStr := sNoTurnSl.dropSuffixLow? dmgSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? whoStr cardName then
+        let grp := if isBatch || pred == .sameAs .this then BatchGrouping.oncePerBatch else .perOccurrence
+        return some (.excessDamageDealt .anyObject (.object { zones := .battlefield, pred }) noncombatOnly,
+          grp, dmgLim, #[.battlefield])
   for (dmgSfx, combatOnly, noncombatOnly) in [
       (" is dealt combat damage", true, false),
       (" are dealt combat damage", true, false),

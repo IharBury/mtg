@@ -946,16 +946,17 @@ namespace Game
     else prop.original
   let checkGyObj :=
     if !spell.isAdventureSpell && !spell.isOmenSpell && !spell.adventurerCard.any CardDef.isSplitCard &&
-        !g.controlsStaticPlayFromZone p checkGyObj0 .graveyard &&
+        !g.controlsNonOneShotStaticPlayFromZone p checkGyObj0 .graveyard &&
         (g.staticPlayFromZoneExtraCost? p checkGyObj0 .graveyard).isNone &&
         !g.hasSelfStaticPlayFromZone p prop.original (g.baseCard spell) .graveyard &&
         g.canPlayFaceDownFromOrigin p prop.original then
       g.morphFaceDownProbe prop.original
     else checkGyObj0
   let staticGyExtraPair? := g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
-  let (onceSrc?, grantDie?, enterCtr?) :=
+  let (onceSrc?, grantDie?, enterCtr?) :
+      Option ObjectId × Option Nat × Option CounterKind :=
     match g.staticPlayFromZoneGrants? p checkGyObj .graveyard with
-    | some hit => hit
+    | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?)
     | none => (staticGyExtraPair?.bind Prod.snd, none, none)
   let effOrigPerm : Option PlayPermission :=
     prop.origPerm.orElse fun _ =>
@@ -989,6 +990,9 @@ namespace Game
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
+      staticEnterAddSubtype? := none
+      consumedGyRuleEffectId? := none
+      gyCastChoseNormalStatic := true
       permEntersTapped := permEntTap
       staticGrantHaste := statGrantHaste
       muldrothaSlot? := mSlot?
@@ -1002,6 +1006,9 @@ namespace Game
     .proposal (.staticGyOnceSourceId onceSrc?),
     .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.staticEnterCounter enterCtr?),
+    .proposal (.staticEnterAddSubtype none),
+    .proposal (.consumedGyRuleEffectId none),
+    .proposal (.gyCastChoseNormalStatic true),
     .proposal (.permEntersTapped permEntTap),
     .proposal (.staticGrantHaste statGrantHaste),
     .proposal (.muldrothaSlot mSlot?),
@@ -1009,6 +1016,44 @@ namespace Game
     .proposal (.muldrothaCandidates mCands),
     .proposal (.cost newCost)]
   let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard (CR 601.2b)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastOneShotStatic (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (eid : EffectId)
+    (enterCtr? : Option CounterKind) (enterAddSub? : Option CardSubtype) : Except String Game := do
+  let permEntTap := prop.origPerm.any (·.entersTapped)
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      staticGyOnceSourceId? := none
+      grantDieExileGainLife? := none
+      staticEnterCounter? := enterCtr?
+      staticEnterAddSubtype? := enterAddSub?
+      consumedGyRuleEffectId? := some eid
+      gyCastChoseNormalStatic := false
+      permEntersTapped := permEntTap
+      staticGrantHaste := false
+      muldrothaSlot? := none
+      muldrothaSlotAnnounced := true
+      muldrothaCandidates := #[] }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.staticGyOnceSourceId none),
+    .proposal (.grantDieExileGainLife none),
+    .proposal (.staticEnterCounter enterCtr?),
+    .proposal (.staticEnterAddSubtype enterAddSub?),
+    .proposal (.consumedGyRuleEffectId (some eid)),
+    .proposal (.gyCastChoseNormalStatic false),
+    .proposal (.permEntersTapped permEntTap),
+    .proposal (.staticGrantHaste false),
+    .proposal (.muldrothaSlot none),
+    .proposal (.muldrothaSlotAnnounced true),
+    .proposal (.muldrothaCandidates #[]),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} chooses to cast {g.name spell} from their graveyard using a one-shot permission (CR 601.2b)"
   return g.advanceProposalWindow .entry
 
 @[noinline] private def applyGyCastFlashback (g : Game) (p : PlayerId)
@@ -1817,6 +1862,7 @@ namespace Game
     let rawFace := g.baseCard spell
     match chosen with
     | .normalStatic => applyGyCastNormalStatic g p prop spell
+    | .oneShotStatic eid ck? sub? => applyGyCastOneShotStatic g p prop spell eid ck? sub?
     | .flashback cs => applyGyCastFlashback g p prop spell cs
     | .harmonize cs => applyGyCastHarmonize g p prop spell cs
     | .escape cs => applyGyCastEscape g p prop spell rawFace cs

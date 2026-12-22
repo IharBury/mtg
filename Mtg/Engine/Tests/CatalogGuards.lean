@@ -59,6 +59,7 @@ import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
+import Mtg.Engine.Catalog.LostCavernsOfIxalan
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1917,5 +1918,62 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := coercivePortal; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := kopalaWardenOfWaves; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := topographyTracker; c.triggeredAbilities.size == 1 && !c.staticAbilities.isEmpty && c.modellingError?.isNone)
+
+#guard #[
+  (aclazotzDeepestBetrayal, "Aclazotz, Deepest Betrayal"),
+  (animPakalThousandthMoon, "Anim Pakal, Thousandth Moon"),
+  (bringerOfTheLastGift, "Bringer of the Last Gift"),
+  (contestedGameBall, "Contested Game Ball"),
+  (cosmiumConfluence, "Cosmium Confluence"),
+  (curatorOfSunsCreation, "Curator of Sun's Creation"),
+  (deepfathomEcho, "Deepfathom Echo"),
+  (fabricationFoundry, "Fabrication Foundry"),
+  (ghaltaStampedeTyrant, "Ghalta, Stampede Tyrant"),
+  (huntersBlowgun, "Hunter's Blowgun"),
+  (intiSeneschalOfTheSun, "Inti, Seneschal of the Sun"),
+  (intrepidPaleontologist, "Intrepid Paleontologist"),
+  (jadeSeedstones, "Jade Seedstones"),
+  (jadelightSpelunker, "Jadelight Spelunker"),
+  (kutzilsFlanker, "Kutzil's Flanker"),
+  (magmaticGalleon, "Magmatic Galleon"),
+  (malcolmAlluringScoundrel, "Malcolm, Alluring Scoundrel"),
+  (marketGnome, "Market Gnome"),
+  (matzalantliTheGreatDoor, "Matzalantli, the Great Door"),
+  (merfolkCaveDiver, "Merfolk Cave-Diver"),
+  (moltenCollapse, "Molten Collapse"),
+  (nicanzilCurrentConductor, "Nicanzil, Current Conductor"),
+  (ojerAxonilDeepestMight, "Ojer Axonil, Deepest Might"),
+  (ojerKaslemDeepestGrowth, "Ojer Kaslem, Deepest Growth"),
+  (ojerPakpatiqDeepestEpoch, "Ojer Pakpatiq, Deepest Epoch"),
+  (ojerTaqDeepestFoundation, "Ojer Taq, Deepest Foundation"),
+  (preacherOfTheSchism, "Preacher of the Schism"),
+  (quintoriusKand, "Quintorius Kand"),
+  (spelunking, "Spelunking"),
+  (starvingRevenant, "Starving Revenant"),
+  (tarriansJournal, "Tarrian's Journal"),
+  (theBelligerent, "The Belligerent"),
+  (theEnigmaJewel, "The Enigma Jewel"),
+  (theEverflowingWell, "The Everflowing Well"),
+  (theMillenniumCalendar, "The Millennium Calendar"),
+  (throneOfTheGrimCaptain, "Throne of the Grim Captain"),
+  (tishanasTidebinder, "Tishana's Tidebinder"),
+  (twistsAndTurns, "Twists and Turns"),
+  (unstableGlyphbridge, "Unstable Glyphbridge")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := aclazotzDeepestBetrayal; c.otherFace.any (fun b => b.name == "Temple of the Dead") && c.modellingError?.isNone) &&
+  (let c := ojerAxonilDeepestMight; c.otherFace.any (fun b => b.name == "Temple of Power") && c.modellingError?.isNone) &&
+  (let c := ojerTaqDeepestFoundation; c.otherFace.any (fun b => b.name == "Temple of Civilization") && c.modellingError?.isNone) &&
+  (let c := ojerPakpatiqDeepestEpoch; c.otherFace.any (fun b => b.name == "Temple of Cyclical Time") && c.modellingError?.isNone) &&
+  (let c := ojerKaslemDeepestGrowth; c.otherFace.any (fun b => b.name == "Temple of Cultivation") && c.modellingError?.isNone) &&
+  (let c := theEnigmaJewel; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Locus of Enlightenment") && c.modellingError?.isNone) &&
+  (let c := throneOfTheGrimCaptain; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "The Grim Captain") && c.modellingError?.isNone) &&
+  (let c := tarriansJournal; c.otherFace.any (fun b => b.name == "The Tomb of Aclazotz") && c.modellingError?.isNone) &&
+  (let c := matzalantliTheGreatDoor; c.otherFace.any (fun b => b.name == "The Core") && c.modellingError?.isNone) &&
+  (let c := unstableGlyphbridge; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Sandswirl Wanderglyph") && c.modellingError?.isNone) &&
+  (let c := theMillenniumCalendar; c.triggeredAbilities.size == 2 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tishanasTidebinder; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := twistsAndTurns; !c.staticAbilities.isEmpty && c.otherFace.any (fun b => b.name == "Mycoid Maze") && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

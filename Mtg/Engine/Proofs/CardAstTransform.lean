@@ -60,7 +60,7 @@ theorem id_mapManaProductionSpec (m : ManaProductionSpec) :
 
 theorem id_mapCostCountSpec (c : CostCountSpec) :
     ({} : AstTransform).mapCostCountSpec c = c := by
-  cases c <;> simp [mapCostCountSpec, ExprTransform.id_mapValueExpr]
+  cases c <;> simp [mapCostCountSpec, ExprTransform.id_mapValueExpr, array_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapSelfOrFilter (s : SelfOrFilter) :
     ({} : AstTransform).mapSelfOrFilter s = s := by

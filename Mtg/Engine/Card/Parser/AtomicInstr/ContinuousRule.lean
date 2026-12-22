@@ -378,7 +378,11 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
   if low == "you may look at the top card of your library any time" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.play (.lookAtTopOfLibrary .you false))), false, ctx)
   if low == "you may play cards from the top of your library" ||
-      low == "you may play lands and cast spells from the top of your library" then
+      low == "you may play cards from the top of your library until end of turn" ||
+      low == "you may play cards from the top of your library this turn" ||
+      low == "you may play lands and cast spells from the top of your library" ||
+      low == "you may play lands and cast spells from the top of your library until end of turn" ||
+      low == "you may play lands and cast spells from the top of your library this turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .library .anyObject (landsAllowed := true)))), false, ctx)
   if low == "you may cast spells from your graveyard this turn" ||
       low == "you may cast spells from your graveyard until end of turn" ||
@@ -768,7 +772,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         match dropSuffixCI? pwClean0 " during their next turn" with
         | some pre => (pre, match parsePlayerWithCtx ctx atkStr with | some (w, _) => DurationExpr.untilEndOfNextTurnOf w | none => dur?.getD .untilEndOfTurn)
         | none => (pwClean0, dur?.getD .untilEndOfTurn)
-      if lower (cleanClause atkStr) == "they" && ctx.lastPlayer?.isNone then
+      if lower (cleanClause atkStr) == "they" && ctx.lastPlayer?.isNone && ctx.triggerPlayerRole?.isNone then
         if let some anaphObj := ctx.resolveObjectAnaphor? atkStr then
           if let some pwNp := parseNounPhrase pwClean then
             return some (.installEffect (.applyContinuous durEff anaphObj
@@ -945,6 +949,14 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
               (.setBasePT (some pv) (some tv))), false, ctx1)
           | _, _ => pure ()
         | _ => pure ()
+  if let some (objStr, pStr) := (cpSl.splitFirstLow? "'s base power becomes ").orElse
+      (fun _ => cpSl.splitFirstLow? "'s base power become ") then
+    let objClean := if lower objStr == "its" then "it" else objStr
+    if let some (obj, ctx1) := parseObjWithCtx ctx objClean then
+      let valStr := (dropPrefixCI? pStr "equal to ").getD pStr
+      if let some pv := parseValueWithCtx ctx1 valStr then
+        return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
+          (.setBasePT (some pv) none)), false, ctx1)
   if let some (objStr, ptStr) := (cpSl.splitFirstLow? "'s base power and toughness become ").orElse
       (fun _ => cpSl.splitFirstLow? " base power and toughness become ") then
     let objClean := if lower objStr == "its" then "it" else objStr

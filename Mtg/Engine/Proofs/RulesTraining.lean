@@ -300,6 +300,8 @@ private def maskAddRuleSpecTr (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .transformed _ _ => { m with hasTransform := true }
     | .exerted _ _ => { m with hasExert := true }
     | .connived _ _ => { m with hasConnive := true }
+    | .explored .. => { m with hasExplore := true }
+    | .exiledWhileActivating .. => { m with hasExiledWhileActivating := true }
     | .evolved _ _ => { m with hasEvolve := true }
     | .trained _ _ => { m with hasTrain := true }
     | .mentored _ _ _ => { m with hasMentor := true }
@@ -338,7 +340,7 @@ private def maskAddRuleSpecTr (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
   | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
-  | .player (.investigated ..) | .player (.wonClash ..) =>
+  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -591,8 +593,9 @@ theorem evalTriggerPred_training_sameAs_this (g : Game) (src target : GameObject
 
 /-- CR 603.2c / CR 702.149a: `applyBatchGrouping .perOccurrence` is the identity on any array of
 trigger match payloads. -/
-theorem applyBatchGrouping_perOccurrence_tr (hits : Array TriggerMatchPayload) :
-    applyBatchGrouping .perOccurrence hits = hits := by
+theorem applyBatchGrouping_perOccurrence_tr (hits : Array TriggerMatchPayload)
+    (countHitsIntoLk : Bool := false) :
+    applyBatchGrouping .perOccurrence hits countHitsIntoLk = hits := by
   unfold applyBatchGrouping
   split
   next hemp => exact (Array.isEmpty_iff.mp hemp).symm
@@ -2447,7 +2450,7 @@ theorem matchAtomicPattern_trains_singleton_hit
           groupSourceId? := some tObj.id }] := by
   unfold matchAtomicPattern
   dsimp only
-  rw [hgrp, applyBatchGrouping_perOccurrence_tr]
+  rw [hgrp, applyBatchGrouping_perOccurrence_tr _ _]
   exact matchPermanentStatePattern_trains_singleton_hit pre post board src srcCtrl ab subj
     turn obj ctrl cause controlLostList _ matchCtx? hphased hpred
 

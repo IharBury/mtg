@@ -279,6 +279,12 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         bodyLow.contains "its controller" || bodyLow.contains "its owner" ||
         bodyLow.contains "their controller" || bodyLow.contains "their owner" ||
         bodyLow.contains "copy of it" || bodyLow.contains "copy of that"
+      if iterLow0 == "card you put on top of your library" ||
+          iterLow0 == "card you put on top of your library this way" then
+        if let some vSurveil := ctx.lastActionVar? then
+          if let some (innerB, bB, ctxB) := parseSub ctx bodyStr then
+            let (vLoop, ctxL) := ctxB.allocLoopVar
+            return some (.forEach (.repeatTimes (.stepMetric .putOnTopCount vSurveil)) vLoop innerB, bB, ctxL)
       if iterLow0.endsWith " this way" && !bodyRefsPerObjectOwner then
         if ctx.lastActionVar?.isSome then
           if let some mult := parseStepWayCountValue? ctx iterStr0 (filterNonCards := true) then
@@ -353,7 +359,17 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
                      else oe
                    else oe
                  | _ => oe
-               some (ForEachSpec.eachObject oeNorm, { c2 with lastSubject? := some (.stepObjects v) })
+               let cmpDiff? : Option (ValueExpr × ValueExpr) :=
+                 match oeNorm with
+                 | .inZones _ pred =>
+                   let atoms := match pred with | .all ps => ps | p => #[p]
+                   atoms.findSome? fun
+                     | .stat sk .gt rhsV _ =>
+                       let substCand : ExprTransform := { onObjectExpr := fun | .candidate => .stepObjects v | o => o }
+                       some (.objectStat sk (.stepObjects v), substCand.mapValueExpr rhsV)
+                     | _ => none
+                 | _ => none
+               some (ForEachSpec.eachObject oeNorm, { c2 with lastSubject? := some (.stepObjects v), lastCmpDiff? := cmpDiff?.orElse (fun _ => c2.lastCmpDiff?) })
              | none =>
                if iterLow0 == "target" then some (.eachTargetSlot, ctx1)
                else none) then
@@ -473,7 +489,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         | some v, .player (.bolster ..)
         | some v, .optional _ none (.player (.bolster ..)) .noop _ =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }
-        | _, .player (.explore obj) =>
+        | _, .player (.explore obj _) =>
           { ctxMid0 with lastSubject? := some obj }
         | _, _ =>
           if ctx.lastActionWasControl && !ctxMid0.lastActionWasControl then
@@ -908,6 +924,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | none => b
           else if bl.startsWith "can't " then
             (if ctx1.lastSubject?.isSome then "it " else "this permanent ") ++ b
+          else if let some uRest := dropPrefixCI? b "untaps " then
+            "untap " ++ uRest
           else b
         if let some (i2, b2, ctx2) := parseSub ctx1 bCandidate then
           return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)

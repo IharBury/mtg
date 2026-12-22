@@ -38,6 +38,9 @@ private structure CastSpellPermResolution where
   staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  staticEnterAddSubtype? : Option CardSubtype := none
+  consumedGyRuleEffectId? : Option EffectId := none
+  gyCastChoseNormalStatic : Bool := false
   staticGyEntersTapped : Bool := false
   muldrothaSlot? : Option (ObjectId × CardType) := none
   muldrothaSlotAnnounced : Bool := true
@@ -107,6 +110,9 @@ private structure GyCastPermCheck where
   staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  staticEnterAddSubtype? : Option CardSubtype := none
+  consumedGyRuleEffectId? : Option EffectId := none
+  gyCastChoseNormalStatic : Bool := false
   staticGyEntersTapped : Bool := false
   muldrothaSlot? : Option (ObjectId × CardType) := none
   muldrothaSlotAnnounced : Bool := true
@@ -142,10 +148,12 @@ private structure GyCastPermCheck where
   let hasExplicitGyPerm :=
     let perms := (g.allPlayPermissionsFor p card).filter (·.fromGraveyard)
     if asAdventure then perms.any (!·.fromAdventure) else perms.any (!·.asAdventureOnly)
-  let hasStaticGy := fromGraveyard &&
-    (hasExplicitGyPerm || g.controlsStaticPlayFromZone p checkGyObj .graveyard ||
+  let hasNonOneShotStaticGy := fromGraveyard &&
+    (hasExplicitGyPerm || g.controlsNonOneShotStaticPlayFromZone p checkGyObj .graveyard ||
       g.hasSelfStaticPlayFromZone p card rawFace .graveyard ||
       (g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard).isSome)
+  let hasStaticGy := hasNonOneShotStaticGy ||
+    (fromGraveyard && (g.activeGyOneShotGrant? p checkGyObj).isSome)
   let hasStaticGySneak := fromGraveyard && g.controlsStaticPlayFromZoneAsSneak p checkGyObj .graveyard
   let hasJumpStartGy := fromGraveyard && g.canCastWithJumpStart p card rawFace
   let fbCosts :=
@@ -161,18 +169,34 @@ private structure GyCastPermCheck where
       g.playableEscapeCosts p card rawFace
     else #[]
   let gyOpts0 : Array GyCastOption :=
-    if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone then
-      g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm hadHarmonizePerm
+    if fromGraveyard && chosenBeamMeUpCost.isNone then
+      if sneakCost.isNone then
+        g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm hadHarmonizePerm
+      else if hasStaticGy then
+        let o1 : Array GyCastOption := if hasNonOneShotStaticGy || hasStaticGySneak then #[.normalStatic] else #[]
+        match g.activeGyOneShotGrant? p checkGyObj with
+        | some (eid, ck?, sub?) => o1.push (.oneShotStatic eid ck? sub?)
+        | none => o1
+      else #[]
     else #[]
   let fdGyStaticOk :=
     fromGraveyard && !asAdventure && !asOmen &&
       sneakCost.isNone && chosenBeamMeUpCost.isNone &&
       kwFace.morphCost?.isSome && g.canCastMorphFaceDown p card
   let gyOpts : Array GyCastOption :=
-    if fdGyStaticOk && !gyOpts0.contains .normalStatic then gyOpts0.push .normalStatic
+    if fdGyStaticOk then
+      let fdProbe := g.morphFaceDownProbe card
+      let hasNonOneShotFd :=
+        hasExplicitGyPerm || g.controlsNonOneShotStaticPlayFromZone p fdProbe .graveyard ||
+          (g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).isSome
+      let o1 := if hasNonOneShotFd && !gyOpts0.contains .normalStatic then gyOpts0.push .normalStatic else gyOpts0
+      let hasOneShotOpt := o1.any fun | .oneShotStatic .. => true | _ => false
+      match g.activeGyOneShotGrant? p fdProbe with
+      | some (eid, ck?, sub?) => if !hasOneShotOpt then o1.push (.oneShotStatic eid ck? sub?) else o1
+      | none => o1
     else gyOpts0
   let effCheckGyObj :=
-    if fdGyStaticOk && !hasStaticGy then g.morphFaceDownProbe card else checkGyObj
+    if fdGyStaticOk && !hasNonOneShotStaticGy then g.morphFaceDownProbe card else checkGyObj
   if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak && !hasJumpStartGy then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone && gyOpts.isEmpty then
@@ -231,23 +255,32 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.disturb cs] => some cs
     | _ => none
+  let singleOneShotStatic? : Option (EffectId × Option CounterKind × Option CardSubtype) :=
+    match gyOpts.toList with
+    | [.oneShotStatic eid ck? sub?] => some (eid, ck?, sub?)
+    | _ => none
+  let isSoleNormalStatic := gyOpts == #[.normalStatic]
   let staticGyEntersTapped : Bool :=
-    (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
+    isSoleNormalStatic &&
       !hasExplicitGyPerm && g.staticPlayFromZoneEntersTapped p effCheckGyObj .graveyard
   let staticGyExtraPair? : Option (CostSpec × Option ObjectId) :=
-    if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
+    if isSoleNormalStatic then
       g.staticPlayFromZoneExtraCost? p effCheckGyObj .graveyard
     else none
-  let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?) :
-      Option ObjectId × Option Nat × Option CounterKind :=
-    if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
-      match g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard with
-      | some hit => hit
-      | none => (staticGyExtraPair?.bind Prod.snd, none, none)
-    else (none, none, none)
+  let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?,
+       staticEnterAddSubtype?, consumedGyRuleEffectId?) :
+      Option ObjectId × Option Nat × Option CounterKind × Option CardSubtype × Option EffectId :=
+    match singleOneShotStatic? with
+    | some (eid, ck?, sub?) => (none, none, ck?, sub?, some eid)
+    | none =>
+      if isSoleNormalStatic then
+        match g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard with
+        | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?, none, none)
+        | none => (staticGyExtraPair?.bind Prod.snd, none, none, none, none)
+      else (none, none, none, none, none)
   let staticGyExtraCost? : Option CostSpec := staticGyExtraPair?.map Prod.fst
   let muldrothaSlots : Array (ObjectId × CardType) :=
-    if (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
+    if isSoleNormalStatic &&
         (g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard).isNone &&
         staticGyExtraPair?.isNone &&
         !g.hasSelfStaticPlayFromZone p card rawFace .graveyard then
@@ -264,8 +297,8 @@ private structure GyCastPermCheck where
     singleJumpStart ||
       (fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak && hasJumpStartGy)
   let needsGyChoice :=
-    !gyOpts.isEmpty && !allFbGy && !allHarmGy && gyOpts != #[.normalStatic] &&
-      !singleJumpStart &&
+    !gyOpts.isEmpty && !allFbGy && !allHarmGy && !isSoleNormalStatic &&
+      singleOneShotStatic?.isNone && !singleJumpStart &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
       singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone &&
       singleWarpSpec?.isNone && singleBlitzSpec?.isNone && singleBestowSpec?.isNone && singleDisturbSpec?.isNone
@@ -277,7 +310,9 @@ private structure GyCastPermCheck where
     isMayhemCast := singleMayhemSpec?.isSome,
     isJumpStartCast,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?, singleBestowSpec?, singleDisturbSpec?,
-    staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?, staticGyEntersTapped,
+    staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?,
+    staticEnterAddSubtype?, consumedGyRuleEffectId?, gyCastChoseNormalStatic := isSoleNormalStatic,
+    staticGyEntersTapped,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
 
@@ -388,6 +423,9 @@ private structure GyCastPermCheck where
     staticGyExtraCost? := gy.staticGyExtraCost?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
     staticEnterCounter? := gy.staticEnterCounter?,
+    staticEnterAddSubtype? := gy.staticEnterAddSubtype?,
+    consumedGyRuleEffectId? := gy.consumedGyRuleEffectId?,
+    gyCastChoseNormalStatic := gy.gyCastChoseNormalStatic,
     staticGyEntersTapped := gy.staticGyEntersTapped,
     muldrothaSlot? := gy.muldrothaSlot?,
     muldrothaSlotAnnounced := gy.muldrothaSlotAnnounced,
@@ -509,7 +547,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       let checkGyObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       let checkGyObj :=
         if !asAdventure && !asOmen && !asBackFace && !isSplitCast &&
-            !g.controlsStaticPlayFromZone p checkGyObj .graveyard &&
+            !g.controlsNonOneShotStaticPlayFromZone p checkGyObj .graveyard &&
             (g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard).isNone &&
             !g.hasSelfStaticPlayFromZone p card rawFace .graveyard &&
             kwFace.morphCost?.isSome && g.canPlayFaceDownFromOrigin p evalCard then
@@ -610,6 +648,9 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     staticGyOnceSourceId?
     grantDieExileGainLife?
     staticEnterCounter?
+    staticEnterAddSubtype? := res.staticEnterAddSubtype?
+    consumedGyRuleEffectId? := res.consumedGyRuleEffectId?
+    gyCastChoseNormalStatic := res.gyCastChoseNormalStatic
     permEntersTapped := res.staticGyEntersTapped || effOrigPerm.any (·.entersTapped)
     staticGrantHaste
     grantCreatureHasteAndEndStepSacrifice := effOrigPerm.any (·.grantCreatureHasteAndEndStepSacrifice)

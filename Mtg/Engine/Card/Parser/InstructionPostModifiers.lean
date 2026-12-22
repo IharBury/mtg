@@ -577,8 +577,9 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))) lae cnt)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"It's still a land."` / `"They're still lands."`
-  if sLow == "it's still a land" || sLow == "they're still lands" || sLow == "they are still lands" then
+  -- `"It's still a land."` / `"They're still lands."` / `"It's still a Cave land."`
+  if sLow == "it's still a land" || sLow == "they're still lands" || sLow == "they are still lands" ||
+      sLow == "it's still a cave land" then
     let steps' := match prev with
       | .installEffect (.applyContinuous dur o mod) =>
         steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod))) (by omega)
@@ -877,8 +878,8 @@ open Mtg.Engine.OracleNorm
   -- `"pay life equal to its mana value rather than pay its mana cost"`
   if sLow.contains "pay life equal to its mana value rather than pay its mana cost" then
     let patchMayPlayLife : RuleModification → Option RuleModification
-      | .play (.mayPlayFrom who z p lands linked anyC free once z2? ec? ab cr zo? ext? alt? tco gd? snk ecro eto ppt af dyt cat _) =>
-        some (.play (.mayPlayFrom who z p lands linked anyC free once z2? ec? ab cr zo? ext? alt? tco gd? snk ecro eto ppt af dyt cat true))
+      | .play (.mayPlayFrom who z p lands linked anyC free once z2? ec? ab cr zo? ext? alt? tco gd? snk ecro eto ppt af dyt cat _ eas?) =>
+        some (.play (.mayPlayFrom who z p lands linked anyC free once z2? ec? ab cr zo? ext? alt? tco gd? snk ecro eto ppt af dyt cat true eas?))
       | _ => none
     match prev with
     | .stack (.mayCastOrPlay o gpp) =>

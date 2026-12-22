@@ -184,6 +184,9 @@ inductive TurnEventCountKind where
   /-- Non-token cards matching `pred` (by arrival characteristics) put into matching player's
   graveyard from anywhere other than the battlefield this turn (Dimir Strandcatcher). -/
   | cardPutIntoGraveyardFromOtherThanBattlefield
+  /-- Permanents matching `pred` (by LKI characteristics) that left the battlefield under
+  matching player's control this turn (Kutzil's Flanker). -/
+  | leftBattlefield
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/
@@ -228,6 +231,8 @@ inductive StepMetric where
   | powerDiff
   | clashWon
   | controllerLifeLost
+  /-- Number of cards put on top of a library during a surveil/scry step (Starving Revenant). -/
+  | putOnTopCount
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/

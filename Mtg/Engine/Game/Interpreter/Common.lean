@@ -159,7 +159,12 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         | some oid => pushUniq out.objects oid
         | none => out.objects
       ({ out with objects := objs, succeeded := true }, movedByPlayer)
-    | .player (.scried p ..) | .player (.surveilled p ..) | .player (.fatesealed p ..)
+    | .player (.surveilled p top ..) =>
+      ({ out with
+        players := pushUniq out.players p
+        putOnTopCount := out.putOnTopCount + top.size
+        succeeded := true }, movedByPlayer)
+    | .player (.scried p ..) | .player (.fatesealed p ..)
     | .player (.proliferated p ..) | .player (.timeTraveled p ..) | .player (.ringTempted p ..) =>
       ({ out with players := pushUniq out.players p, succeeded := true }, movedByPlayer)
     | .player (.searched p _ found) =>
@@ -227,6 +232,7 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         matchingManaValueCount := max out.matchingManaValueCount ov.matchingManaValueCount
         movedFromHandCount := max out.movedFromHandCount ov.movedFromHandCount
         movedToGraveyardCount := max out.movedToGraveyardCount ov.movedToGraveyardCount
+        putOnTopCount := max out.putOnTopCount ov.putOnTopCount
         headsCount := max out.headsCount ov.headsCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon

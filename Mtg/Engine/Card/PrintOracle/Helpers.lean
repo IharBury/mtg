@@ -767,6 +767,18 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           s!"{cardPhrase}{randS} from {place}{gcS}"
         | none => s!"{printMoveChoice ctx targets ch} from {subj}"
       else s!"{printMoveChoice ctx targets ch} from {subj}"
+    | .craftedWith src =>
+      if ch.count == .exact (.const 1) && !ch.atRandom && ch.groupConstraint?.isNone then
+        let srcS := if src == .this then "it" else printObjRef { ctx with capitalize := false } targets src anaphor0
+        s!"an exiled card used to craft {srcS}"
+      else s!"{printMoveChoice ctx targets ch} from {subj}"
+    | .filter (.craftedWith src) pred =>
+      if ch.count == .exact (.const 1) && !ch.atRandom && ch.groupConstraint?.isNone then
+        let srcS := if src == .this then "it" else printObjRef { ctx with capitalize := false } targets src anaphor0
+        let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+        let noun := if pS.endsWith " card" then pS else s!"{pS} card"
+        s!"an exiled {noun} used to craft {srcS}"
+      else s!"{printMoveChoice ctx targets ch} from {subj}"
     | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
   else if ch.chooser == .controller && ch.count == .exact (.const 1) &&
       ch.groupConstraint?.isNone && !ch.invertSelection && !ch.atRandom && !ch.revealFirst &&
@@ -1086,7 +1098,19 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     match verb, dest with
     | .destroy, .graveyard =>
       match mods.choice? with
-      | some ch => s!"destroy {printMoveChoice ctx targets ch} among {subj}{sfx}"
+      | some ch =>
+        if ch.onePerPlayer && ch.invertSelection then
+          let pS := match ch.filter? with
+            | some fp => toOracleStr fp { ctx with plural := false, capitalize := false }
+            | none => "creature"
+          let noun :=
+            if pS.startsWith "with " then s!"creature {pS}"
+            else if pS.startsWith "permanent " then s!"creature {(pS.drop 10).copy}"
+            else pS
+          let subjPl := printObjRef { ctx with plural := true } targets objs anaphor0
+          let allSubj := if subjPl.startsWith "all " then subjPl else s!"all {subjPl}"
+          s!"for each player, choose {indefinite noun} {noun} that player controls. Then destroy {allSubj} except creatures chosen this way{sfx}"
+        else s!"destroy {printMoveChoice ctx targets ch} among {subj}{sfx}"
       | none => s!"destroy {subj}{sfx}"
     | .exile, .exile => printMoveZoneExile ctx targets objs mods subj sfx anaphor0
     | .returnToHand, .hand destOwner => printMoveZoneReturn ctx targets objs destOwner mods subj sfx anaphor0

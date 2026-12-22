@@ -263,7 +263,9 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .becomesBlocked (.sameAs .this) _ => true
   | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .this) .. => true
-  | .becomesUntapped (.sameAs .this) => true
+  | .becomesUntapped (.sameAs .this) _ => true
+  | .exiledWhileActivating (.sameAs .this) .. => true
+  | .explores (.sameAs .this) _ => true
   | .exerts (.sameAs .this) => true
   | .evolves (.sameAs .this) => true
   | .trains (.sameAs .this) => true
@@ -295,7 +297,7 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .becomesBlocked (.sameAs .attachedHost) _ => true
   | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .attachedHost) .. => true
-  | .becomesUntapped (.sameAs .attachedHost) => true
+  | .becomesUntapped (.sameAs .attachedHost) _ => true
   | .phasesOut (.sameAs .attachedHost) => true
   | .evolves (.sameAs .attachedHost) => true
   | .trains (.sameAs .attachedHost) => true
@@ -340,7 +342,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     | .player _ => some (.triggerPlayer .damagedPlayer)
     | _ => none
   | .blocks pred | .becomesBlocked pred _ | .attacksWithGreaterPower pred
-  | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred | .trains pred
+  | .becomesTapped pred .. | .becomesUntapped pred _ | .explores pred _ | .exiledWhileActivating pred .. | .phasesOut pred | .evolves pred | .trains pred
   | .becomesDesignation pred _ =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .becomesBlockedBy _ _ | .blocksCreature _ _ => some (.controllerOf .triggerSubject)

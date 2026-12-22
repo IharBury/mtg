@@ -1041,7 +1041,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                let fromGy := o.zone == .graveyard o.owner
                if fromGy then
                  (g.legalGraveyardCastOptions p o rawFace).any fun
-                   | .normalStatic =>
+                   | .normalStatic | .oneShotStatic .. =>
                      payOk (g.playManaCost casterObj rawFace
                        (flashback := some false) (useImplicitPermissions := false))
                        (fb? := some false)
@@ -1606,7 +1606,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let fromGy := o.zone == .graveyard o.owner
                 if fromGy then
                   (g.legalGraveyardCastOptions p o face).any fun
-                    | .normalStatic =>
+                    | .normalStatic | .oneShotStatic .. =>
                       payAdv (g.playManaCost casterObj face
                         (flashback := some false) (useImplicitPermissions := false))
                         (fb? := some false)
@@ -1708,7 +1708,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let fromGy := o.zone == .graveyard o.owner
                 if fromGy then
                   (g.legalGraveyardCastOptions p o face).any fun
-                    | .normalStatic =>
+                    | .normalStatic | .oneShotStatic .. =>
                       payOmen (g.playManaCost casterObj face
                         (flashback := some false) (useImplicitPermissions := false))
                         (fb? := some false)

@@ -65,6 +65,8 @@ structure StepOutcome where
   movedFromHandCount : Nat := 0
   /-- Count of physical cards put into a graveyard in this step (Intrude on the Mind). -/
   movedToGraveyardCount : Nat := 0
+  /-- Count of cards put on top of library during a surveil/scry step (Starving Revenant). -/
+  putOnTopCount : Nat := 0
 deriving Inhabited, BEq
 
 /-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
@@ -173,6 +175,8 @@ structure PlayPermission where
   mayLookAt : Bool := false
   /-- When a land is played or spell is cast via this permission, queue a trigger for the card's owner to draw a card (Apple of Eden, Isu Relic). -/
   ownerDrawsOnPlay : Bool := false
+  /-- If `some ck`, a permanent spell cast via this permission enters with a `ck` counter on it (e.g. Intrepid Paleontologist finality counter). -/
+  enterCounter? : Option CounterKind := none
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -551,6 +555,7 @@ inductive ReplacementEffectKind where
   | equippedDealsDoubleDamage            -- 614.1a (Mjölnir)
   | addNoncombatDamage                   -- 614.1a
   | multiplyDamage                       -- 614.1a
+  | setMinDamage                         -- 614.1a (Ojer Axonil, Deepest Might)
   | addLifeGain                          -- 119 / 614.1a
   | multiplyLifeGain                     -- 119 / 614.1a
   | modifyLifeLoss                       -- 119.3 / 614.1a (Selenia's Curse)
@@ -871,6 +876,7 @@ structure EventObject where
   -- reconstructs the `GameObject` and LKI copiable values without live state.
   summoningSick      : Bool                        := false
   attackingTarget    : Option AttackTarget         := none
+  attackingDefendingPlayer? : Option PlayerId      := none
   printed            : Option CardDef              := none
   copiable           : Option CardDef              := none
   adventurerCard     : Option CardDef              := none

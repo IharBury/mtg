@@ -282,6 +282,9 @@ namespace ProposedSpell
   | .discardCardPred v => { p with discardCardPred? := v }
   | .staticGyOnceSourceId v => { p with staticGyOnceSourceId? := v }
   | .staticEnterCounter v => { p with staticEnterCounter? := v }
+  | .staticEnterAddSubtype v => { p with staticEnterAddSubtype? := v }
+  | .consumedGyRuleEffectId v => { p with consumedGyRuleEffectId? := v }
+  | .gyCastChoseNormalStatic v => { p with gyCastChoseNormalStatic := v }
   | .sneakCostAnnounced v => { p with sneakCostAnnounced := v }
   | .sneakCost v => { p with sneakCost? := v }
   | .muldrothaSlot v => { p with muldrothaSlot? := v }
@@ -370,6 +373,7 @@ namespace ProposedSpell
   | .bestowAnnounced _ | .grantDieExileGainLife _ =>
     applyChangeDelveAndMiscA p c
   | .discardCardPred _ | .staticGyOnceSourceId _ | .staticEnterCounter _
+  | .staticEnterAddSubtype _ | .consumedGyRuleEffectId _ | .gyCastChoseNormalStatic _
   | .sneakCostAnnounced _ | .sneakCost _ | .muldrothaSlot _
   | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
   | .augurySlot _ | .augurySlotAnnounced _ | .auguryCandidates _
@@ -425,7 +429,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .entwinePendingCostSpec _ | .entwinePayLife _ | .announcedUnattachId _
   | .bestowAnnounced _ | .grantDieExileGainLife _
   | .discardCardPred _ | .staticGyOnceSourceId _
-  | .staticEnterCounter _ | .sneakCostAnnounced _ | .sneakCost _
+  | .staticEnterCounter _ | .staticEnterAddSubtype _ | .consumedGyRuleEffectId _ | .gyCastChoseNormalStatic _ | .sneakCostAnnounced _ | .sneakCost _
   | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
   | .augurySlot _ | .augurySlotAnnounced _ | .auguryCandidates _
   | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _

@@ -567,7 +567,8 @@ theorem applyPermanentEvent_preserves_suspected (g : Game) (e : PermanentEvent)
   | exerted _ _ | exertCleared _ _ | chosenCopyName _ _
   | regenerationShieldAdded _ | regenerationShieldConsumed _ | regenerationShieldsCleared _ =>
     exact applyPermanentFaceExertEvent_preserves_suspected g _
-  | connived _ _ | evolved _ _ | trained _ _ | mentored _ _ | exploited _ _ _ | mutated _ _ =>
+  | connived _ _ | explored _ _ _ | exiledWhileActivating _ _ _ _
+  | evolved _ _ | trained _ _ | mentored _ _ | exploited _ _ _ | mutated _ _ =>
     exact PreservesSuspected.refl g
   | doorChanged _ rightDoor _ _ _ =>
     dsimp only

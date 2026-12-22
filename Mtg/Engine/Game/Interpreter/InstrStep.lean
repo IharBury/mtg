@@ -1103,12 +1103,39 @@ private inductive ForEachPlayerBatchKind where
       (g2, { ctx, queue := #[], pc := 0, stack }, false)
     else (g2, { ctx, queue, pc, stack }, false)
   | .installEffect op =>
-    let (g1, ov?) := execInstallEffect g ctx op
-    let (g2, stack) :=
-      match ov? with
-      | some ov => deliverStepOutcomeOverride g1 stack ov
-      | none => (g1, stack)
-    (g2, { ctx, queue, pc, stack }, false)
+    -- CR 810 / Contested Game Ball ruling 12669 (2HG): when a `gainControl` recipient expression
+    -- (e.g. `PlayerExpr.attackingPlayer`) evaluates to multiple living players, controller chooses
+    -- which player gains control.
+    let multiGainCtrl? : Option (Array PlayerId × Array ObjectId × EffectDuration × EventCause) :=
+      match op with
+      | .applyContinuous durExpr affectedExpr (.gainControl newCtrlExpr) =>
+        let env := interpEnv g ctx
+        let ctrls := (EvalExpr.evalPlayer g env newCtrlExpr).filter g.stillInGame
+        if ctrls.size > 1 && g.stillInGame ctx.controller then
+          match EvalExpr.evalDuration g env durExpr with
+          | some dur =>
+            if effectDurationStillValid g dur then
+              let live := (resolveLiveObjects g env affectedExpr).filter fun o => o.isOnBattlefield || o.zone == .stack
+              if !live.isEmpty then some (ctrls, live.map (·.id), dur, interpCause g ctx)
+              else none
+            else none
+          | none => none
+        else none
+      | _ => none
+    match multiGainCtrl? with
+    | some (ctrls, objIds, dur, cause) =>
+      let g1 := g.beginResolutionChoice ctx.controller
+        (.chooseOption (.player ctrls none "choose which attacking player gains control"))
+        s!"{g.playerName ctx.controller} chooses which player gains control"
+      let stack' := stack.push (.ext (.gainControlChosenPlayer objIds dur cause none))
+      (g1, { ctx, queue, pc, stack := stack' }, false)
+    | none =>
+      let (g1, ov?) := execInstallEffect g ctx op
+      let (g2, stack) :=
+        match ov? with
+        | some ov => deliverStepOutcomeOverride g1 stack ov
+        | none => (g1, stack)
+      (g2, { ctx, queue, pc, stack }, false)
   | _ => (g, { ctx, queue, pc, stack }, false)
 
 /-- Execute one `Instruction` in the resumable continuation-stack machine.

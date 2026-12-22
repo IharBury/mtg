@@ -89,6 +89,62 @@ def searchMinMvSubsetsGo {α : Type} (cands : Array (ObjectId × Nat)) (minMv : 
   else acc
 termination_by cands.size - start
 
+/-- Structural helper for exact-total-MV exile (`CostCountSpec.totalManaValueExact`,
+e.g. Fabrication Foundry): find subsets of `cands` whose mana values sum to exactly `targetMv`
+(and non-empty when `nonEmpty := true`), emitting each valid subset once at the leaf while
+exploring extensions with zero-MV candidates. -/
+def searchExactMvSubsetsGo {α : Type} (cands : Array (ObjectId × Nat)) (targetMv : Nat)
+    (nonEmpty : Bool) (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (start curSum remSum : Nat) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if curSum > targetMv || curSum + remSum < targetMv then acc
+  else if hstart : start < cands.size then
+    let (cid, mv) := cands[start]'hstart
+    let nextRem := remSum - mv
+    if curSum == targetMv && mv == 0 then
+      let acc1 := searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+        (start + 1) curSum nextRem picked acc
+      if isDone acc1 then acc1
+      else searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+        (start + 1) curSum nextRem (picked.push cid) acc1
+    else
+      let acc1 :=
+        if curSum + mv ≤ targetMv then
+          searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+            (start + 1) (curSum + mv) nextRem (picked.push cid) acc
+        else acc
+      if isDone acc1 then acc1
+      else searchExactMvSubsetsGo cands targetMv nonEmpty isDone onPicked
+        (start + 1) curSum nextRem picked acc1
+  else if curSum == targetMv && (!nonEmpty || !picked.isEmpty) then
+    onPicked picked acc
+  else acc
+termination_by cands.size - start
+
+/-- Structural helper for distinct-slot matching (`CostCountSpec.oneOfEach`, e.g. Throne of the
+Grim Captain ruling 12715): pick one distinct candidate from `slotCands[slot]` for each slot `0..slotCands.size-1`. -/
+def searchOneOfEachSubsetsGo {α : Type} (slotCands : Array (Array ObjectId))
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (slot : Nat) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if hslot : slot < slotCands.size then
+    (slotCands[slot]'hslot).foldl (fun curAcc cid =>
+      if isDone curAcc || picked.contains cid then curAcc
+      else searchOneOfEachSubsetsGo slotCands isDone onPicked (slot + 1) (picked.push cid) curAcc) acc
+  else onPicked picked acc
+termination_by slotCands.size - slot
+
+/-- Whether `ids` can be bijectively matched to `preds` with distinct objects (CR 702.167a /
+Throne of the Grim Captain ruling 12715: one Changeling cannot satisfy more than one slot). -/
+def matchesOneOfEachPreds (g : Game) (env : EvalEnv) (preds : Array ObjectPred)
+    (ids : Array ObjectId) : Bool :=
+  if ids.size != preds.size then false
+  else
+    let slotCands : Array (Array ObjectId) := preds.map fun pred =>
+      ids.filter fun cid =>
+        (g.findObject? cid).any fun o => EvalExpr.evalObjectPred g env (.live o) pred
+    searchOneOfEachSubsetsGo slotCands id (fun _ _ => true) 0 #[] false
+
 /-- Structural helper for distinct-card-types exile (`CostCountSpec.distinctCardTypesAtLeast`):
 find subsets of `cands` whose combined card types reach at least `minTypes`, branching only
 on candidates that contribute at least one new card type. -/
@@ -242,6 +298,31 @@ def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
             searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
               (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
             0 0 totalMv #[] acc
+      else if let some (targetMv, nonEmpty) := pick.exactTotalMv? then
+        let weighted := cands.reverse.map fun cid =>
+          (cid, (g.findObject? cid).map g.objectManaValue |>.getD 0)
+        let totalMv := weighted.foldl (fun s (_, mv) => s + mv) 0
+        if totalMv < targetMv || (nonEmpty && cands.isEmpty) then acc
+        else
+          searchExactMvSubsetsGo weighted targetMv nonEmpty isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
+            0 0 totalMv #[] acc
+      else if let some preds := pick.oneOfEachPreds? then
+        let envS : EvalEnv := { controller := p, sourceId := cfg.sourceId }
+        let slotCands : Array (Array ObjectId) := preds.map fun pred =>
+          cands.filter fun cid => (g.findObject? cid).any fun o => EvalExpr.evalObjectPred g envS (.live o) pred
+        if slotCands.any Array.isEmpty then acc
+        else
+          searchOneOfEachSubsetsGo slotCands isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+            0 #[] acc
       else if let some minTypes := pick.distinctCardTypesMin? then
         let typed := cands.map fun cid =>
           (cid, (g.findObject? cid).map g.types |>.getD #[])
@@ -345,6 +426,31 @@ def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
               searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
                 (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
               0 0 totalMv #[] acc
+        else if let some (targetMv, nonEmpty) := pick.exactTotalMv? then
+          let weighted := cands.reverse.map fun cid =>
+            (cid, (g.findObject? cid).map g.objectManaValue |>.getD 0)
+          let totalMv := weighted.foldl (fun s (_, mv) => s + mv) 0
+          if totalMv < targetMv || (nonEmpty && cands.isEmpty) then acc
+          else
+            searchExactMvSubsetsGo weighted targetMv nonEmpty isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) tappedIds nextRem nextFirst curAcc)
+              0 0 totalMv #[] acc
+        else if let some preds := pick.oneOfEachPreds? then
+          let envS : EvalEnv := { controller := p, sourceId := cfg.sourceId }
+          let slotCands : Array (Array ObjectId) := preds.map fun pred =>
+            cands.filter fun cid => (g.findObject? cid).any fun o => EvalExpr.evalObjectPred g envS (.live o) pred
+          if slotCands.any Array.isEmpty then acc
+          else
+            searchOneOfEachSubsetsGo slotCands isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+              0 #[] acc
         else if let some minTypes := pick.distinctCardTypesMin? then
           let typed := cands.map fun cid =>
             (cid, (g.findObject? cid).map g.types |>.getD #[])

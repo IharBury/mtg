@@ -987,6 +987,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"
+      | .oneShotStatic .. => "cast from graveyard (one-shot permission)"
       | .flashback cs => s!"flashback {CostSpec.toNotation cs}"
       | .harmonize cs => s!"harmonize {CostSpec.toNotation cs}"
       | .escape cs => s!"escape {CostSpec.toNotation cs}"

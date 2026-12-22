@@ -61,6 +61,7 @@ import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
+import Mtg.Engine.Catalog.LostCavernsOfIxalan
 
 /-!
 # Supported catalog
@@ -140,5 +141,6 @@ open Catalog
     ++ Catalog.murdersAtKarlovManorCommanderCards
     ++ Catalog.ravnicaRemasteredCards
     ++ Catalog.lostCavernsOfIxalanCommanderCards
+    ++ Catalog.lostCavernsOfIxalanCards
 
 end Mtg.Engine
