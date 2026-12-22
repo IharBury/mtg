@@ -873,6 +873,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return (g.stepEachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause).finishResolutionChoice
   | .copyForEachChosenTarget _ _ _ _ =>
     return g.finishResolutionChoice
+  | .chooseCraftCard _ _ _ =>
+    return g.finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1406,6 +1408,18 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
                 s!"Copy of {g'.name spell} targets {g'.name cand}"
             | none => g'
     return g.finishResolutionChoice
+  | .chooseCraftCard eqId hostId cause =>
+    let g :=
+      match ids[0]?.bind g.findObject? with
+      | some chosen =>
+        if (g.findObject? eqId).any (fun (eq : GameObject) => eq.isOnBattlefield && eq.attachedTo == some hostId) then
+          let g := g.createEffect
+            (.layered (.objects #[hostId]) (.copy chosen.printed) (.whileAttached eqId hostId))
+            (cause := some cause)
+          g.logMsg s!"{g.playerName p} chooses {g.name chosen} for {g.effectSourceName (some eqId)}"
+        else g
+      | none => g
+    return g.finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem (chosen ++ ids) cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1668,7 +1682,9 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
       match spec.policy with
       | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?, none)
       | .discardOrType n _ => (n, n, false, false, none, none)
-      | .costPick pick _ cd => (if pick.isVariableCount then 1 else pick.count, if pick.isVariableCount then live.size else pick.count, cd, pick.requiresDistinctNames, none, none)
+      | .costPick pick _ cd =>
+        let minC := match pick.atLeastMin? with | some n => n | none => if pick.isVariableCount then 1 else pick.count
+        (minC, if pick.isVariableCount then live.size else pick.count, cd, pick.requiresDistinctNames, none, none)
       | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
       | .party => (0, Nat.min 4 live.size, true, false, none, none)
     let effMin := Nat.min minCount live.size

@@ -43,7 +43,10 @@ def mkChainedCostPickChoice (g : Game) (p : PlayerId) (pick : CostPick)
     candidates := cands
     prompt := s!"choose what to {pick.phrase}"
     policy := .costPick pick sourceId (canDecline := false)
-    defaultPick := if pick.requiresDistinctNames then .distinctNames pick.count else .first pick.count
+    defaultPick :=
+      if pick.requiresSharedCardType then .shareCardType pick.count
+      else if pick.requiresDistinctNames then .distinctNames pick.count
+      else .first pick.count
     action := .payPickThen pick .noop sourceId restPicks paidTimes
     acceptSacrificeAlias := pick.isBfSacRemoval || isOrPick
     acceptDiscardAlias := isDiscPick || isOrPick

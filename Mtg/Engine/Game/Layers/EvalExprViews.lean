@@ -230,6 +230,10 @@ def resolveRefViewsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (re
         | some sid => (st.findLiveSourceObject? sid).map GameObject.linkedObjects |>.getD #[]
         | none => #[]
     ids.filterMap (resolveObjectView? g env)
+  | .candidate =>
+    match ops.candidateView? with
+    | some cv => #[cv]
+    | none => #[]
 
 /-- Resolve the `ObjectId`s associated with an `ObjectRef` under `ops`. -/
 def resolveRefIdsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
@@ -272,6 +276,10 @@ def resolveRefIdsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref 
       match env.sourceId with
       | some sid => (st.findLiveSourceObject? sid).map (·.linkedObjects) |>.getD #[]
       | none => #[]
+  | .candidate =>
+    match ops.candidateView?.bind ObjectView.id? with
+    | some id => #[id]
+    | none => #[]
 
 /-- Source permanent/object view for `.chosenOnSource` references (CR 614.12). -/
 def sourceViewWith? (ops : CharacteristicOps) (g : Game) (env : EvalEnv) : Option ObjectView :=

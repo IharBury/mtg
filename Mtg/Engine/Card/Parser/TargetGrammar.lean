@@ -46,7 +46,7 @@ private def normalizeTargetObjectPred (zones : ZoneSetSpec) (pred : ObjectPred) 
         | xs, true => xs
       let updated := insertAfterSub atoms.toList false
       if updated.length == atoms.size then pred
-      else ObjectPred.andAll updated.toArray
+      else ObjectPred.andAll (rankObjectPreds updated.toArray)
 
 /-- Strip a leading target quantifier (`"up to N "`, `"up to X "`, `"up to that many "`,
 `"any number of "`, `"lo or hi "`, `"N "`, `"X "`). Returns `(count, rest, hasExplicitQuant, xBound?)`. -/
@@ -130,6 +130,30 @@ private def parsePlayerPredClause? (raw : String) : Option PlayerPred := Id.run 
     if let some (_, k, consumed) := CounterKind.matchPhrase ((splitWords rest).toList.map lower) then
       if consumed == (splitWords rest).size then
         return some (.metric (.counterCount k) .eq (.const 0))
+  if let some rest := sl.dropPrefixLow? "was dealt " then
+    if let some body := dropSuffixCI? rest " this turn" then
+      let bLow := lower body
+      if bLow.startsWith "combat damage" || bLow.startsWith "damage" then
+        let (combatOnly, afterDmg) : Bool × String :=
+          match dropPrefixCI? body "combat damage" with
+          | some r => (true, r.trimAscii.copy)
+          | none => (false, ((dropPrefixCI? body "damage").getD "").trimAscii.copy)
+        if afterDmg.isEmpty then
+          return some (.wasDealtDamageThisTurn combatOnly none 1)
+        else if let some byRest := dropPrefixCI? afterDmg "by " then
+          let (minD, srcStr) : Nat × String :=
+            match splitFirstCI? byRest " or more " with
+            | some (nStr, sPart) =>
+              match parseNatWord? nStr with
+              | some n => (n, sPart)
+              | none => (1, byRest)
+            | none => (1, byRest)
+          let srcPred? : Option ObjectPred :=
+            if isSelfObjectPhrase srcStr then some (.sameAs .this)
+            else if lower srcStr == "sources" || lower srcStr == "source" then none
+            else (parseNounPhrase srcStr).map (·.filter.pred)
+          if srcPred?.isSome || lower srcStr == "sources" || lower srcStr == "source" then
+            return some (.wasDealtDamageThisTurn combatOnly srcPred? minD)
   return none
 
 /-- Parse a player-target phrase after stripping `"target "` (e.g. `"player"`,
@@ -304,6 +328,9 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     return some (mkSlot (.anyTarget .any) (.exact 1))
   if low == "any other target" then
     return some (mkSlot (.anyTarget (.otherThan .this)) (.exact 1))
+  if let some exclStr := dropPrefixCI? s "any target that isn't " then
+    if let some np := parseNounPhrase exclStr then
+      return some (mkSlot (.anyTarget (.filtered (.not np.filter.pred) .any)) (.exact 1))
 
   let (qCount, afterQuant, hasExplicitQuant, qXBound?) := stripTargetQuantPrefix s
   let aqLow := lower afterQuant
@@ -379,6 +406,23 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot (.anyOf #[.object .stack (.all #[.isSpell, .any #[.hasType .instant, .hasType .sorcery]]), .stackAbility .any .anyObject .triggered false]) qCount qXBound?)
     if atLow == "spell or ability with a single target" then
       return some (mkSlot (.anyOf #[.object .stack (.isKind .singleTargetSpell), .stackAbility .any .anyObject .activatedOrTriggered true]) qCount qXBound?)
+    if let some tgtStr := (dropPrefixCI? afterTarget "spell or ability that targets ").orElse
+        (fun _ => dropPrefixCI? afterTarget "spells or abilities that target ") then
+      let tgt? : Option ObjectOrPlayerExpr :=
+        match splitFirstCI? tgtStr " or " with
+        | some (lhsT, rhsT) =>
+          match parsePlayerExpr? lhsT, parseObjectExpr? rhsT with
+          | some p, some o => some (.either o p)
+          | _, _ =>
+            match parseObjectExpr? lhsT, parsePlayerExpr? rhsT with
+            | some o, some p => some (.either o p)
+            | _, _ => none
+        | none =>
+          match parsePlayerExpr? tgtStr with
+          | some p => some (.player p)
+          | none => (parseObjectExpr? tgtStr).map .object
+      if let some tgt := tgt? then
+        return some (mkSlot (.anyOf #[.object .stack (.all #[.isSpell, .targets tgt]), .stackAbility .any .anyObject .activatedOrTriggered false (some tgt)]) qCount qXBound?)
     if atLow == "spell or creature" || atLow == "spells or creatures" then
       return some (mkSlot TargetDomain.spellOrCreature qCount qXBound?)
     if atLow == "spell or permanent" || atLow == "spells or permanents" then

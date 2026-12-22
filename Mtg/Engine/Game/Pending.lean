@@ -248,6 +248,16 @@ def count : CostPick → Nat
     | .returnToHand (.countDistinctNames (.const n)) _
     | .unattach (.count (.const n)) _ _
     | .unattach (.countDistinctNames (.const n)) _ _ => if n > 0 then n.toNat else 1
+    | .sacrifice (.atLeast n) _ | .discard (.atLeast n) _ | .exile (.atLeast n) _ _ _
+    | .putOnLibrary (.atLeast n) _ _ _ | .putIntoGraveyard (.atLeast n) _ _
+    | .removeCounters (.atLeast n) _ _ _ | .tapObjects (.atLeast n) _ | .untapObjects (.atLeast n) _
+    | .returnToHand (.atLeast n) _ | .unattach (.atLeast n) _ _ => max 1 n
+    | .sacrifice (.countSharingCardType n) _ | .discard (.countSharingCardType n) _
+    | .exile (.countSharingCardType n) _ _ _ | .putOnLibrary (.countSharingCardType n) _ _ _
+    | .putIntoGraveyard (.countSharingCardType n) _ _
+    | .removeCounters (.countSharingCardType n) _ _ _ | .tapObjects (.countSharingCardType n) _
+    | .untapObjects (.countSharingCardType n) _ | .returnToHand (.countSharingCardType n) _
+    | .unattach (.countSharingCardType n) _ _ => max 1 n
     | _ => 1
 
 /-- Whether `pick` requires pairwise different names among chosen objects
@@ -286,10 +296,32 @@ def distinctCardTypesMin? : CostPick → Option Nat
   | .custom (.exile (.distinctCardTypesAtLeast n) _ _ _) => some n
   | _ => none
 
-/-- Whether `pick` accepts a variable-sized subset of candidates (`.oneOrMore`, Collect Evidence,
+/-- Required minimum object count when `pick` accepts `n` or more objects (`.atLeast n`, e.g. Ore-Rich Stalactite). -/
+def atLeastMin? : CostPick → Option Nat
+  | .custom item =>
+    match item with
+    | .sacrifice (.atLeast n) _ | .discard (.atLeast n) _ | .exile (.atLeast n) _ _ _
+    | .putOnLibrary (.atLeast n) _ _ _ | .putIntoGraveyard (.atLeast n) _ _
+    | .removeCounters (.atLeast n) _ _ _ | .tapObjects (.atLeast n) _ | .untapObjects (.atLeast n) _
+    | .returnToHand (.atLeast n) _ | .unattach (.atLeast n) _ _ => some n
+    | _ => none
+
+/-- Whether `pick` requires all chosen objects to share at least one card type (e.g. Eye of Ojer Taq Craft). -/
+def requiresSharedCardType : CostPick → Bool
+  | .custom item =>
+    match item with
+    | .sacrifice (.countSharingCardType _) _ | .discard (.countSharingCardType _) _
+    | .exile (.countSharingCardType _) _ _ _ | .putOnLibrary (.countSharingCardType _) _ _ _
+    | .putIntoGraveyard (.countSharingCardType _) _ _
+    | .removeCounters (.countSharingCardType _) _ _ _ | .tapObjects (.countSharingCardType _) _
+    | .untapObjects (.countSharingCardType _) _ | .returnToHand (.countSharingCardType _) _
+    | .unattach (.countSharingCardType _) _ _ => true
+    | _ => false
+
+/-- Whether `pick` accepts a variable-sized subset of candidates (`.oneOrMore`, `.atLeast`, Collect Evidence,
 or distinct-card-types exile). -/
 def isVariableCount (p : CostPick) : Bool :=
-  p.isOneOrMore || p.collectEvidenceMinMv?.isSome || p.distinctCardTypesMin?.isSome
+  p.isOneOrMore || p.atLeastMin?.isSome || p.collectEvidenceMinMv?.isSome || p.distinctCardTypesMin?.isSome
 
 end CostPick
 
@@ -524,6 +556,7 @@ inductive ObjectChoiceDefault where
   | distinctManaValues
   | minCardTypes (minTypes : Nat)
   | shareLandType (count : Nat := 2)
+  | shareCardType (count : Nat := 2)
   | canAttachTo (hostId : ObjectId)
   | agentFirst (count : Nat := 1)
   | agentLast (count : Nat := 1)
@@ -737,6 +770,10 @@ inductive ObjectChoiceAction where
   for each chosen creature, and copy `spellId` targeting each chosen creature. -/
   | copyForEachChosenTarget (controller : PlayerId) (spellId : ObjectId)
       (costPerTarget : CostSpec) (cause : EventCause)
+  /-- CR 702.167c (*Dinosaur Headdress*): as Equipment `eqId` becomes attached to `hostId`,
+  choose an exiled creature card used to craft `eqId`; `hostId` becomes a Layer 1a copy of it
+  while `eqId` remains attached to `hostId`. -/
+  | chooseCraftCard (eqId hostId : ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/

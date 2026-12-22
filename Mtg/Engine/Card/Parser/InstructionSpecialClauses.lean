@@ -460,7 +460,7 @@ def parseDelayedTriggerClause?
         match ctx.lastActionVar? with
         | some v =>
           match pat0 with
-          | .zoneChange pr f t vc ch => .zoneChange (rebindPatVar v pr) f t vc ch
+          | .zoneChange pr f t vc ch c et => .zoneChange (rebindPatVar v pr) f t vc ch c et
           | .damageDealt src r c n b q e =>
             if boundSubj?.isNone then .damageDealt (rebindPatVar v src) r c n b q e
             else pat0

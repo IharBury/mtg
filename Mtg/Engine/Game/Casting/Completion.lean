@@ -244,10 +244,15 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
   else
     let countOk :=
       if pick.collectEvidenceMinMv? == some 0 then true
+      else if let some minN := pick.atLeastMin? then ids.size ≥ minN
       else if pick.isVariableCount then ids.size ≥ 1
       else ids.size == pick.count
     if !countOk || ids.toList.eraseDups.length != ids.size then
-      throw s!"Choose {if pick.isVariableCount then "one or more" else toString pick.count} to {pick.phrase}"
+      let needStr :=
+        if let some minN := pick.atLeastMin? then s!"{minN} or more"
+        else if pick.isVariableCount then "one or more"
+        else toString pick.count
+      throw s!"Choose {needStr} to {pick.phrase}"
     for id in ids do
       let some o := g.findObject? id | throw "no such object"
       if !g.costPickAllows p sourceId pick o
@@ -275,6 +280,14 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
         if nm.isEmpty || seenNames.contains nm then
           throw s!"Choose {pick.count} objects with different names to {pick.phrase} (CR 201.2a)"
         seenNames := seenNames.push nm
+    if pick.requiresSharedCardType && ids.size ≥ 2 then
+      let commonTys? : Option (Array CardType) := ids.foldl (fun acc id =>
+        let tys := (g.findObject? id).map g.types |>.getD #[]
+        match acc with
+        | none => some tys
+        | some cur => some (cur.filter (tys.contains ·))) none
+      if commonTys?.all Array.isEmpty then
+        throw s!"Choose {pick.count} objects that share a card type to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
@@ -1083,6 +1096,7 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
         let matchingCostIds := g.activeEffects.filterMap fun (eid, eff) =>
           match eff with
           | .playerRule q (.nextSpellCostLess spellPred _) d
+          | .playerRule q (.nextSpellFree spellPred) d
           | .playerRule q (.nextSpellPayLifeEqualManaValue spellPred) d =>
             if q == p && g.durationActive d &&
               (match spellPred with

@@ -307,6 +307,12 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a (Phytohydra): if damage would be dealt to `subject`, put that many `kind`
   counters on it instead (replacement effect, NOT prevention — applies to unpreventable damage). -/
   | replaceDamageWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
+  /-- CR 614.1a / 701.40 (Topography Tracker): if a matching creature would explore, instead it
+  explores, then it explores again. -/
+  | replaceExploreDouble (subject : StaticSubject := .self)
+  /-- CR 614.1c / 702.167c (Dinosaur Headdress): as this Equipment becomes attached to a creature,
+  choose a matching exiled card used to craft this permanent (stored in `status.chosenCraftCard`). -/
+  | asAttachedChooseCraftCard (cardPred : ObjectPred := .hasType .creature)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -431,6 +437,10 @@ inductive Instruction where
   events and triggers Council's dilemma / vote triggers. -/
   | councilsDilemma (optA optB : String) (voterVar : VarId) (onA onB : Instruction)
       (batched : Bool := false) (voters : PlayerFilter := .any) (isVote : Bool := true)
+  /-- Will of the council (CR 207.2c / 701.38, e.g. Coercive Portal): starting with controller,
+  each player votes for `optA` or `optB`; if `optA` gets more votes, execute `onAMore`, otherwise
+  (`optB` gets more votes or the vote is tied) execute `onBOrTie`. -/
+  | willOfTheCouncilChoice (optA optB : String) (onAMore onBOrTie : Instruction)
 
 /-- Unified one-shot effect shared by spells, activated abilities, Saga chapters,
 and triggered abilities (CR 608). `SpellCastKind`, `AbilityCastKind`, targeting
@@ -537,6 +547,15 @@ inductive ContinuousModification where
   creature card exiled with this permanent, keeping `keepSubtypes` (e.g. Duplicant Imprint). -/
   | copyLinkedCreatureStatsAndTypes (keepSubtypes : Array CardSubtype := #[])
   | setEnchantRestriction (filter : TargetSlot)
+  /-- CR 613.1f: Affected permanent(s) have each keyword in `keywords` that any object in `source`
+  currently has (e.g. Wretched Bonemass: flying, first strike, ..., hexproof, indestructible, haste). -/
+  | shareKeywordsFrom (source : ObjectExpr) (keywords : Array KeywordTag)
+  /-- CR 613.1a / 707.2 (Dinosaur Headdress): Affected creature becomes a copy of the card chosen
+  for `status.chosenCraftCard` on this Equipment. -/
+  | copyChosenCraftCard
+  /-- CR 612.3 / 613.1c (New Blood): Replace all instances of subtype `fromType` with `toType` in
+  the affected permanent's text box. -/
+  | replaceSubtypeText (fromType : SubtypeRef) (toType : SubtypeRef)
   | applyRule (rule : RuleModification)
   | all (mods : Array ContinuousModification)
 
@@ -679,7 +698,7 @@ theorem flatten_sizeOf_le (i : Instruction) :
   | .moveZone .. | .create .. | .permanent .. | .damage .. | .life .. | .player ..
   | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
   | .bind .. | .ifCond .. | .optional .. | .unlessPays .. | .chooseModes ..
-  | .forEach .. | .repeatWhile .. | .councilsDilemma .. =>
+  | .forEach .. | .repeatWhile .. | .councilsDilemma .. | .willOfTheCouncilChoice .. =>
     intro x hx
     simp [flatten] at hx
     subst hx

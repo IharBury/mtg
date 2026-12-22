@@ -115,6 +115,7 @@ inductive TargetDomain where
   | stackAbility (controller : PlayerFilter := .you) (sourcePred : ObjectPred := .anyObject)
       (kind : StackAbilityTargetKind := .activatedOrTriggered)
       (singleTargetOnly : Bool := false)
+      (targets? : Option ObjectOrPlayerExpr := none)
   | anyOf (domains : Array TargetDomain)
   /-- A game zone (shared battlefield/command/exile/stack or a player's graveyard/hand/library; MB2 Zone of Flame). -/
   | gameZone
@@ -223,8 +224,9 @@ def TargetDomain.substitutePlayerFilter (matchPf replacement : PlayerFilter) :
     | .anyTarget (.filtered op pf) =>
       .anyTarget (.filtered (tr.mapObjectPred op) (tr.mapPlayerFilter pf))
     | .anyTarget rp => .anyTarget rp
-    | .stackAbility ctrl src kind singleOnly =>
+    | .stackAbility ctrl src kind singleOnly targets? =>
       .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src) kind singleOnly
+        (targets?.map tr.mapObjectOrPlayerExpr)
     | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => go d)
     | .gameZone => .gameZone
     | .emblemOrTracker => .emblemOrTracker

@@ -546,6 +546,19 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       applyContinuousModTypesColors g ctx o dur
         (.modifyTypes { mode := .set, subtypes := #[sub], removeAllCreatureTypes := true }) cause
     | none => g
+  | .replaceSubtypeText fromRef toRef =>
+    let resolveSub (sr : SubtypeRef) : Option CardSubtype :=
+      match sr with
+      | .literal s => some s
+      | .fromStep sv => (env.stepOutcome? sv).bind (·.chosenSubtype?)
+      | .chosenOnSource => ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
+    match resolveSub fromRef, resolveSub toRef with
+    | some fromS, some toS =>
+      (g.createEffect (.layered (.objects #[o.id]) (.text (.replaceCreatureType fromS toS)) dur)
+        (cause := some cause)).logMsg
+        s!"{g.name o}'s text changes all instances of {fromS.englishName} to {toS.englishName}"
+    | _, _ => g
+  | .shareKeywordsFrom .. | .copyChosenCraftCard => g
   | .becomeCopyOf srcExpr mods =>
     applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
   | .grantActivated .. | .grantTriggered .. | .grantStatic ..
@@ -1010,9 +1023,21 @@ termination_by p => sizeOf p
         | .hasType ty => pids.foldl (fun g p => g.grantTypeCostLessThisTurn p ty n) g
         | .hasSupertype sup => pids.foldl (fun g p => g.grantSupertypeCostLessThisTurn p sup n) g
         | _ => g
-    | .spells who _ _ _ _, .alternativeFree =>
-      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g
+    | .spells who pred _ _ _, .alternativeFree =>
+      let chosenTy? := ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCardType)
+      let resolvedPred? : Option ObjectPred :=
+        match pred with
+        | .isKind .ofChosenCardType => chosenTy?.map ObjectPred.hasType
+        | _ => some pred
+      match resolvedPred? with
+      | none => g
+      | some rpred =>
+        if pred == .all #[.hasType .creature, .any #[.hasColor (.literal .red), .hasColor (.literal .green)]] then
+          (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+            g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g
+        else
+          (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+            g.createEffect (.playerRule p (.nextSpellFree rpred) dur) (cause := some cause)) g
     | .spells who pred _ _ _, .alternativeCost cs _ =>
       if nextOnly && cs.items.any (fun | .payLife (.objectStat .manaValue .this) => true | _ => false) then
         (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>

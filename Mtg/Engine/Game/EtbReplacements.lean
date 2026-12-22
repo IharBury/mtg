@@ -795,6 +795,25 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               affectedPlayer := ctrl
               kind := .asEntersChooseCardType cur.id ct
             }
+      | .asEntersChoose .sharedCraftCardType =>
+        if cur.status.chosenCardType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseCardType _ => true | _ => false) then
+          let craftCards := cur.status.craftedWith.filterMap fun cid =>
+            (board.findObject? cid).filter fun o => o.zone == .exile && !o.printed.isToken
+          let sharedTypes := etbChoosableCardTypes.filter fun ct =>
+            (craftCards.filter fun o => (board.types o).contains ct).size ≥ 2
+          if !sharedTypes.isEmpty then
+            pushedInteractive616e := true
+            for ct in sharedTypes do
+              specs := specs.push {
+                id := { kind := .asEntersChooseCardType ct, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .asEntersChooseCardType cur.id ct
+              }
       | .asEntersChoose (.namedAnchors anchors) =>
         if cur.status.chosenAnchor.isNone &&
             !curApplied.any (fun rid =>

@@ -189,7 +189,7 @@ def targetingTriggerEnv (g : Game) (caster : PlayerId)
         g.legalPermanentTargets caster (fun o =>
           o.isOnBattlefield && (g.isCreature o || g.isPlaneswalker o || g.isBattle o) &&
             EvalExpr.evalObjectPred g env (.live o) objPred) sourceId
-  | .stackAbility ctrl srcPred kind singleTargetOnly =>
+  | .stackAbility ctrl srcPred kind singleTargetOnly targets? =>
     g.stack.filterMap fun e =>
       match g.findObject? e.objectId with
       | none => none
@@ -199,9 +199,27 @@ def targetingTriggerEnv (g : Game) (caster : PlayerId)
           | .activatedOrTriggered => o.abilityEffect.isSome || o.triggeredAbility.isSome
           | .activated => o.abilityEffect.isSome && o.triggeredAbility.isNone
           | .triggered => o.triggeredAbility.isSome
+        let targetsOk :=
+          match targets? with
+          | none => true
+          | some tgtExpr =>
+            match tgtExpr with
+            | .object objExpr =>
+              let ids := (EvalExpr.evalObjects g env objExpr).filterMap ObjectView.id?
+              e.targets.any fun | .permanent oid | .card oid => ids.contains oid | _ => false
+            | .player pExpr =>
+              let ps := EvalExpr.evalPlayer g env pExpr
+              e.targets.any fun | .player q => ps.contains q | _ => false
+            | .either objExpr pExpr =>
+              let ids := (EvalExpr.evalObjects g env objExpr).filterMap ObjectView.id?
+              let ps := EvalExpr.evalPlayer g env pExpr
+              e.targets.any fun
+                | .permanent oid | .card oid => ids.contains oid
+                | .player q => ps.contains q
         if o.zone == .stack && some o.id != selfStackId &&
             kindOk &&
             (!singleTargetOnly || e.targets.size == 1) &&
+            targetsOk &&
             (g.controllerOf o).any (EvalExpr.matchesPlayerFilter g env ctrl) then
           if srcPred == .anyObject then some (Target.card o.id)
           else
@@ -886,9 +904,15 @@ private def targetDomainMentionsTarget : TargetDomain → Bool
     exprMentionsTargetSlotFold.foldObjectPred false op ||
       exprMentionsTargetSlotFold.foldPlayerFilter false pf
   | .anyTarget .any => false
-  | .stackAbility ctrl src _ _ =>
+  | .stackAbility ctrl src _ _ targets? =>
     exprMentionsTargetSlotFold.foldPlayerFilter false ctrl ||
-      exprMentionsTargetSlotFold.foldObjectPred false src
+      exprMentionsTargetSlotFold.foldObjectPred false src ||
+      targets?.any fun
+        | .object o => exprMentionsTargetSlotFold.foldObjectExpr false o
+        | .player p => exprMentionsTargetSlotFold.foldPlayerExpr false p
+        | .either o p =>
+          exprMentionsTargetSlotFold.foldObjectExpr false o ||
+            exprMentionsTargetSlotFold.foldPlayerExpr false p
   | .anyOf ds => ds.attach.any fun ⟨d, _⟩ => targetDomainMentionsTarget d
   | .gameZone | .emblemOrTracker => false
 termination_by d => sizeOf d

@@ -89,6 +89,16 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                       pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
                         (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
                         srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
+                  | .permanentDealtDamage pred, .rules (.damage (.dealt pkts)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.damageDealt ..) => true
+                      | _ => false
+                    patOk && pkts.any fun pkt =>
+                      pkt.amount > 0 &&
+                        match pkt.recipient with
+                        | .permanent eo => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
+                        | _ => false
                   | .turnedFaceUp pred, .rules (.permanent (.turnedFaceUp eo _)) =>
                     let patOk :=
                       match matchedPat? with
@@ -325,7 +335,7 @@ def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
     { hasControlLost := hasControlLost }
 
 def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
-  | .zoneChange _ fromZ toZ _ _ _ =>
+  | .zoneChange _ fromZ toZ _ _ _ _ =>
     if !fromZ.isBattlefieldOnly && toZ.isBattlefieldOnly then m.hasZoneEnter
     else if fromZ.isBattlefieldOnly && !toZ.isBattlefieldOnly then m.hasZoneLeave
     else m.hasZoneMove
@@ -594,6 +604,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
     (board : Game) (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
     (pat : TriggerPattern) (subj : ObjectPred) (fromZ toZ : ZoneEndpointSpec)
     (verb? : Option ZoneVerb) (actor? : Option PlayerFilter) (causedBy? : Option PlayerFilter)
+    (enteredTapped? : Option Bool)
     (matchCtx? : Option TriggerMatchCtx) (eIdx : Nat) (e : GameEvent) :
     Option TriggerMatchPayload :=
   match e.change with
@@ -606,7 +617,8 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       let verbOk := verb?.isNone
       let actorOk := actor?.all (board.matchTriggerPlayerFilter src srcCtrl · ctrl (matchCtx? := matchCtx?))
       let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-      if zOk && verbOk && actorOk && causeOk then
+      let tappedOk := enteredTapped?.all (· == obj.tapped)
+      if tappedOk && (zOk && verbOk && actorOk && causeOk) then
         let entered := findTriggerEventObj board { obj with controller := some enterCtrl }
         if board.evalTriggerPred src srcCtrl entered subj (matchCtx? := matchCtx?) then
           let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[entered.id] else #[]
@@ -634,7 +646,8 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       let verbOk := verb?.all (· == evVerb)
       let actorOk := actor?.all (fun pf => evActor.any (board.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?)))
       let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-      if zOk && verbOk && actorOk && causeOk then
+      let tappedOk := enteredTapped?.all (· == after.tapped)
+      if tappedOk && (zOk && verbOk && actorOk && causeOk) then
         let subjObj :=
           if pat.usesLookBack then findTriggerEventObj pre before
           else if isEnter then findTriggerEventObj post after
@@ -656,7 +669,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       else none
     else none
   | .rules (.zone (.ceasedToExist snap)) =>
-    if verb?.isNone && actor?.isNone && snap.zone == .battlefield && !snap.phasedOut then
+    if enteredTapped?.isNone && (verb?.isNone && actor?.isNone && snap.zone == .battlefield && !snap.phasedOut) then
       let zOk :=
         zoneEndpointMatches board src srcCtrl fromZ .battlefield matchCtx? &&
           zoneEndpointMatches board src srcCtrl toZ (.outside snap.owner) matchCtx?
@@ -815,9 +828,9 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
     let some e := batch[eIdx]? | continue
     let hit? :=
       match pat with
-      | .zoneChange subj fromZ toZ verb? actor? causedBy? =>
+      | .zoneChange subj fromZ toZ verb? actor? causedBy? enteredTapped? =>
         matchZoneChangeOne pre post board src srcCtrl grouping pat
-          subj fromZ toZ verb? actor? causedBy? matchCtx? eIdx e
+          subj fromZ toZ verb? actor? causedBy? enteredTapped? matchCtx? eIdx e
       | .createTokens .. | .sacrifice .. | .drawCard .. =>
         matchCreateSacDrawOne pre post src srcCtrl pat limit matchCtx? eIdx e
       | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>

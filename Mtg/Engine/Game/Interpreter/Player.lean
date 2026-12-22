@@ -2957,6 +2957,27 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
   | _ =>
     execPlayerDrawCardsFor g ctx env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo cause
 
+/-- CR 614.5 / 701.44 (*Topography Tracker*): count active `replaceExploreDouble` static
+replacements applying to `explorer`, returning `2^k` explore occurrences (capped safely). -/
+private def exploreDoubleCount (g : Game) (explorer : GameObject) : Nat :=
+  let doublers : Nat :=
+    g.battlefieldAndEmblems.foldl (fun acc src =>
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if !g.stillInGame srcCtrl then acc
+      else
+        (g.staticAbilities src).foldl (fun a ab =>
+          let hits :=
+            ab.anyReplacement fun cond? spec =>
+              match spec with
+              | .replaceExploreDouble subj =>
+                cond?.all (g.evalStaticCondFull src srcCtrl) &&
+                  match subj with
+                  | .self => explorer.id == src.id
+                  | .matching sc => g.matchesStaticScopeFull src srcCtrl explorer sc
+              | _ => false
+          if hits then a + 1 else a) acc) 0
+  Nat.pow 2 (min doublers 10)
+
 @[noinline] private def execPlayerExplore (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objsExpr : ObjectExpr) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2966,16 +2987,42 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     -- (`.this` uses source LKI, `.triggerSubject` uses trigger-subject LKI; empty non-self targets do nothing).
     if objsExpr == .this && (ctx.sourceId.isSome || ctx.sourceSnapshot.isSome) then
       let lki? := (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => ctx.sourceSnapshot)
-      let (g', cont?) := execExploreOne g ctx none lki? cause
-      (g', none, match cont? with | some c => #[c] | none => #[])
+      let times := match lki? with
+        | some eo => exploreDoubleCount g (lkiEventObjectAsGameObject eo)
+        | none => 1
+      if times > 1 then
+        match ctx.sourceId <|> lki?.bind (·.id) with
+        | some oid =>
+          let (g', cs) := execExploreLoopStep g ctx (Array.replicate times oid) cause
+          (g', none, cs)
+        | none =>
+          let (g', cont?) := execExploreOne g ctx none lki? cause
+          (g', none, match cont? with | some c => #[c] | none => #[])
+      else
+        let (g', cont?) := execExploreOne g ctx none lki? cause
+        (g', none, match cont? with | some c => #[c] | none => #[])
     else if objsExpr == .triggerSubject && (ctx.triggerSubjectSnapshot.isSome || ctx.triggerSubjectId.isSome) then
       let lki? := ctx.triggerSubjectSnapshot.orElse (fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?)
-      let (g', cont?) := execExploreOne g ctx none lki? cause
-      (g', none, match cont? with | some c => #[c] | none => #[])
+      let times := match lki? with
+        | some eo => exploreDoubleCount g (lkiEventObjectAsGameObject eo)
+        | none => 1
+      if times > 1 then
+        match ctx.triggerSubjectId <|> lki?.bind (·.id) with
+        | some oid =>
+          let (g', cs) := execExploreLoopStep g ctx (Array.replicate times oid) cause
+          (g', none, cs)
+        | none =>
+          let (g', cont?) := execExploreOne g ctx none lki? cause
+          (g', none, match cont? with | some c => #[c] | none => #[])
+      else
+        let (g', cont?) := execExploreOne g ctx none lki? cause
+        (g', none, match cont? with | some c => #[c] | none => #[])
     else
       (g, none, #[])
   else
-    let (g', cs) := execExploreLoopStep g ctx (live.map (·.id)) cause
+    let expandedIds := live.foldl (fun acc o =>
+      acc ++ Array.replicate (exploreDoubleCount g o) o.id) #[]
+    let (g', cs) := execExploreLoopStep g ctx expandedIds cause
     (g', none, cs)
 
 @[noinline] private def execPlayerConnive (g : Game) (env : EvalEnv) (ctx : InterpCtx)

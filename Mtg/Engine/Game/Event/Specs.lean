@@ -728,6 +728,7 @@ inductive PlayerRule where
   | nextSpellHasKeyword (filter : ObjectPred) (kw : KeywordAbility)
   | nextSpellHasFlash (filter : ObjectPred)
   | nextSpellCostLess (filter : ObjectPred) (n : Nat)
+  | nextSpellFree (filter : ObjectPred)
   | nextSpellPayLifeEqualManaValue (filter : ObjectPred)
   | cantAttackJaces (jaceController : PlayerId)
   | cantAttackPlayer (target : Option PlayerId := none)

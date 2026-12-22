@@ -55,9 +55,11 @@ inductive PlayerPred where
   /-- Player has a full party: controls four distinct creatures that fill Cleric, Rogue, Warrior,
   and Wizard (CR 700.8b). -/
   | hasFullParty
-  /-- Player was dealt damage (or combat damage when `combatOnly`) this turn by a source matching
-  `sourcePred?` (when `none`, any source; e.g. Estinien Varlineau). -/
+  /-- Player was dealt damage (or combat damage when `combatOnly`) this turn by at least
+  `minDistinctSources` distinct source(s) matching `sourcePred?` (when `none`, any source;
+  e.g. Estinien Varlineau, Admiral Beckett Brass). -/
   | wasDealtDamageThisTurn (combatOnly : Bool := false) (sourcePred? : Option ObjectPred)
+      (minDistinctSources : Nat := 1)
   /-- Opponent that this creature didn't attack during controller's last combat (Territorial Hellkite). -/
   | notAttackedByThisLastCombat
   /-- Player's speed is strictly greater than each other player's speed (Spikeshell Harrier). -/
@@ -282,6 +284,8 @@ inductive ObjectExpr where
   | stepObjects (v : VarId)
   | linkedExile (source : ObjectExpr)
   | linkedObjects (source : ObjectExpr)
+  /-- Exiled cards used to craft `source` that are still in exile (CR 702.167c). -/
+  | craftedWith (source : ObjectExpr)
   | costPaidObjects
   | convokedByThis
   | candidate
@@ -441,6 +445,8 @@ inductive EventPattern where
   | committedCrime
   /-- CR 701.23: Player searched their own library this turn (e.g. Archive Trap). -/
   | searchedLibrary
+  /-- A permanent matching `pred` was dealt damage (e.g. Wayta, Trainer Prodigy). -/
+  | permanentDealtDamage (pred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

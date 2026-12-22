@@ -971,6 +971,9 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
         bc.staticAbilities.any (fun
           | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
           | .replacement _ (.asEntersChoose (.cardTypeExcept _ _)) => true
+          | .replacement _ (.asEntersChoose .sharedCraftCardType) => true
+          | .replacement _ (.all rs) =>
+            rs.any (fun | .asEntersChoose .sharedCraftCardType => true | _ => false)
           | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
           | _ => false) then bc.types
     else
@@ -1457,6 +1460,9 @@ with post-Layer-4 `Game.partySize`. -/
           bc.staticAbilities.any (fun
             | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
             | .replacement _ (.asEntersChoose (.cardTypeExcept _ _)) => true
+            | .replacement _ (.asEntersChoose .sharedCraftCardType) => true
+            | .replacement _ (.all rs) =>
+              rs.any (fun | .asEntersChoose .sharedCraftCardType => true | _ => false)
             | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
             | _ => false) then bc.types
       else
@@ -1829,6 +1835,9 @@ def types (g : Game) (o : GameObject) : Array CardType :=
             bc.staticAbilities.any (fun
               | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
               | .replacement _ (.asEntersChoose (.cardTypeExcept _ _)) => true
+              | .replacement _ (.asEntersChoose .sharedCraftCardType) => true
+              | .replacement _ (.all rs) =>
+                rs.any (fun | .asEntersChoose .sharedCraftCardType => true | _ => false)
               | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
               | _ => false) then bc.types
         else

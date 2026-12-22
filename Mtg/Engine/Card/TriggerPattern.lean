@@ -235,10 +235,14 @@ deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative trigger condition matching `RulesEvent` families (CR 603). -/
 inductive TriggerPattern where
-  /-- An object moves between zones (CR 603.6a, 603.6c, 603.10a, 700.4). -/
+  /-- An object moves between zones (CR 603.6a, 603.6c, 603.10a, 700.4).
+  When `enteredTapped?` is `some true`, matches only permanents that entered tapped
+  (e.g. Amulet of Vigor); when `some false`, only permanents that entered untapped
+  (e.g. Charismatic Conqueror). -/
   | zoneChange (subject : ObjectPred) (fromZone toZone : ZoneEndpointSpec)
       (verb? : Option ZoneVerb := none) (actor? : Option PlayerFilter := none)
       (causedBySpellOrAbilityOf? : Option PlayerFilter := none)
+      (enteredTapped? : Option Bool := none)
   /-- A player creates one or more matching tokens (CR 111 / 701.7). -/
   | createTokens (who : PlayerFilter) (tokenPred : ObjectPred := .anyObject)
   /-- A player sacrifices a matching permanent (CR 603.10a / 701.21). -/
@@ -463,7 +467,7 @@ drawing/discarding cards, and casting spells are **not** look-back triggers and
 evaluate `post`. For `.or a b`, callers should flatten disjuncts via `flattenOr`
 so each disjunct evaluates on `pre` or `post` independently. -/
 def usesLookBack : TriggerPattern → Bool
-  | .zoneChange _ fromZ toZ verb? _ _ =>
+  | .zoneChange _ fromZ toZ verb? _ _ _ =>
     let fromBfOrGy : Bool :=
       match fromZ with
       | .inZones zs => !zs.zones.isEmpty && zs.zones.all (fun z => z == .battlefield || z == .graveyard)
@@ -538,9 +542,9 @@ def flattenOr : TriggerPattern → Array TriggerPattern
 /-- Default leading trigger word for canonical Oracle rendering (CR 603.1). -/
 def defaultWord : TriggerPattern → TriggerWord
   | .stepBegins _ _ _ => .at
-  | .zoneChange (.sameAs .this) _ _ _ _ _
-  | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _
-  | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _
+  | .zoneChange (.sameAs .this) _ _ _ _ _ _
+  | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _ _
+  | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _ _
   | .castSpell _ (.sameAs .this) ..
   | .spellCountered (.sameAs .this)
   | .discard _ (.sameAs .this) _
@@ -563,7 +567,7 @@ def defaultWord : TriggerPattern → TriggerWord
 
 /-- Human-readable stack log label for this trigger pattern. -/
 def label : TriggerPattern → String
-  | .zoneChange subj fromZ toZ _ _ _ =>
+  | .zoneChange subj fromZ toZ _ _ _ _ =>
     if toZ.isBattlefieldOnly then
       match subj with
       | .sameAs .this => "enters trigger"

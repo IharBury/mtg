@@ -58,6 +58,7 @@ import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RavnicaRemastered
+import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1871,5 +1872,50 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := simicGuildmage; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := tomikDistinguishedAdvokist; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := persistentPetitioners; c.deckLimitOverride == some .unlimited && c.modellingError?.isNone)
+
+#guard #[
+  (admiralBeckettBrass, "Admiral Beckett Brass"),
+  (altarOfTheWretched, "Altar of the Wretched"),
+  (amuletOfVigor, "Amulet of Vigor"),
+  (charismaticConqueror, "Charismatic Conqueror"),
+  (clavilenoFirstOfTheBlessed, "Clavileño, First of the Blessed"),
+  (coatOfArms, "Coat of Arms"),
+  (coercivePortal, "Coercive Portal"),
+  (commitMemory, "Commit"),
+  (deathgorgeScavenger, "Deathgorge Scavenger"),
+  (eyeOfOjerTaq, "Eye of Ojer Taq"),
+  (gemcutterBuccaneer, "Gemcutter Buccaneer"),
+  (ghostOfRamirezDepietro, "Ghost of Ramirez DePietro"),
+  (hakbalOfTheSurgingSoul, "Hakbal of the Surging Soul"),
+  (heirloomBlade, "Heirloom Blade"),
+  (kopalaWardenOfWaves, "Kopala, Warden of Waves"),
+  (mimicVat, "Mimic Vat"),
+  (newBlood, "New Blood"),
+  (oreRichStalactite, "Ore-Rich Stalactite"),
+  (paleontologistsPickAxe, "Paleontologist's Pick-Axe"),
+  (pantlazaSunFavored, "Pantlaza, Sun-Favored"),
+  (ruinousIntrusion, "Ruinous Intrusion"),
+  (sirenStormtamer, "Siren Stormtamer"),
+  (sorinLordOfInnistrad, "Sorin, Lord of Innistrad"),
+  (tetzinGnomeChampion, "Tetzin, Gnome Champion"),
+  (theGrimCaptainsLocker, "The Grim Captain's Locker"),
+  (timotharBaronOfBats, "Timothar, Baron of Bats"),
+  (topographyTracker, "Topography Tracker"),
+  (waytaTrainerProdigy, "Wayta, Trainer Prodigy"),
+  (wrathfulRaptors, "Wrathful Raptors"),
+  (zaraRenegadeRecruiter, "Zara, Renegade Recruiter")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := commitMemory; c.isSplitCard && c.combinedName == "Commit // Memory" && c.modellingError?.isNone) &&
+  (let c := altarOfTheWretched; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Wretched Bonemass") && c.modellingError?.isNone) &&
+  (let c := eyeOfOjerTaq; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Apex Observatory") && c.modellingError?.isNone) &&
+  (let c := oreRichStalactite; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Cosmium Catalyst") && c.modellingError?.isNone) &&
+  (let c := paleontologistsPickAxe; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Dinosaur Headdress") && c.modellingError?.isNone) &&
+  (let c := tetzinGnomeChampion; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "The Golden-Gear Colossus") && c.modellingError?.isNone) &&
+  (let c := waytaTrainerProdigy; c.activatedAbilities.size == 1 && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := coercivePortal; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kopalaWardenOfWaves; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := topographyTracker; c.triggeredAbilities.size == 1 && !c.staticAbilities.isEmpty && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

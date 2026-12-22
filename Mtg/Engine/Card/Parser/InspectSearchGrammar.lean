@@ -735,7 +735,7 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
 @[noinline] private def parseInspectActionSent? (rawSent : String) (c : DiscourseCtx) :
     Option (InspectAction × Option RestPlacement × Bool × DiscourseCtx) :=
   let s00 := pClean rawSent
-  let s0 := (pDropPrefixCI? s00 "then ").getD s00
+  let s0 := ((pDropPrefixCI? s00 "then ").orElse fun _ => pDropPrefixCI? s00 "if you do, ") |>.getD s00
   -- Strip optional player subject (`"The player puts ..."`, `"That player puts ..."`, `"You put ..."`, `"puts ..."`)
   let (s1, byRevealer) : String × Bool :=
     match (pDropPrefixCI? s0 "the player puts ").orElse (fun _ => pDropPrefixCI? s0 "that player puts ") with
@@ -1100,11 +1100,20 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
   if let some res := parseInspectOutsideGame? ctx sents idx s0 l0 then
     return some res
 
-  -- 3. Parse source sentence: `topCards`, `revealUntil`, or `millCards`
-  let srcParse? :=
-    (parseInspectTopCardsSource? ctx s0).orElse fun _ =>
-    (parseInspectRevealUntilSource? ctx s0).orElse fun _ =>
-    parseInspectMillSource? ctx sents idx s0 l0
+  -- 3. Parse source sentence: `topCards`, `revealUntil` (incl. optional `"You may reveal ..."`), or `millCards`
+  let (srcParse?, isMayReveal) : Option InspectSourceParse × Bool :=
+    match parseInspectTopCardsSource? ctx s0 with
+    | some sp => (some sp, false)
+    | none =>
+      match parseInspectRevealUntilSource? ctx s0 with
+      | some sp => (some sp, false)
+      | none =>
+        match pDropPrefixCI? s0 "you may " with
+        | some s0NoMay =>
+          match parseInspectRevealUntilSource? ctx s0NoMay with
+          | some sp => (some sp, true)
+          | none => (parseInspectMillSource? ctx sents idx s0 l0, false)
+        | none => (parseInspectMillSource? ctx sents idx s0 l0, false)
   let some sp := srcParse? | return none
 
   let src := sp.source
@@ -1288,12 +1297,14 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       let (v, cOut) := cIn.allocVar
       (.bind v baseI (.life (.lose .you (.aggregate .sum (.stat .manaValue) (.stepObjects v)))), cOut)
 
+  let wrapOpt (i : Instruction) : Instruction :=
+    if isMayReveal then .optional .you none i .noop else i
   match trail.altCondAction? with
   | some (cond, altAct) =>
     let baseI := Instruction.ifCond cond
       (.player (.inspectLibrary { source := src, action := altAct, rest := restPlace }))
       (.player (.inspectLibrary { source := src, action, rest := restPlace }))
-    let (resI, ctxOut) := wrapLoseMv baseI ctx1
+    let (resI, ctxOut) := wrapLoseMv (wrapOpt baseI) ctx1
     return some (resI, consumed, ctxOut)
   | none =>
     match src, action, restPlace with
@@ -1301,7 +1312,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       if !loseLifeMv then return none
     | _, _, _ => pure ()
     let baseI := Instruction.player (.inspectLibrary { source := src, action, rest := restPlace })
-    let (resI, ctxOut) := wrapLoseMv baseI ctx1
+    let (resI, ctxOut) := wrapLoseMv (wrapOpt baseI) ctx1
     return some (resI, consumed, ctxOut)
 
 end Mtg.Engine.Parser

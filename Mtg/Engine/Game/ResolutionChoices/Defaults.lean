@@ -172,6 +172,22 @@ namespace Game
       let pick := if !bestGroup.isEmpty then bestGroup else live.extract 0 1
       if pick.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
       else .choosePermanents pick
+  | .shareCardType count =>
+    if count == 0 || live.isEmpty then .decline
+    else
+      let tysOf (id : ObjectId) : Array CardType :=
+        match g.findObject? id with
+        | some o => g.types o
+        | none => #[]
+      let bestGroup : Array ObjectId := Id.run do
+        let mut best : Array ObjectId := #[]
+        for id0 in live do
+          for ty in tysOf id0 do
+            let grp := (live.filter fun id => (tysOf id).contains ty).extract 0 count
+            if grp.size > best.size then best := grp
+        return best
+      if bestGroup.size < count then .decline
+      else .choosePermanents bestGroup
   | .canAttachTo hostId =>
     let maxC := match spec.policy with | .range _ hi _ _ _ => hi | _ => live.size
     let ok := (live.filter fun id =>

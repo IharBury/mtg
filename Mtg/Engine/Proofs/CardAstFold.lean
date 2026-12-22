@@ -74,7 +74,7 @@ theorem foldCostCountSpec_rel {α : Type} {f : AstFold α} {R : α → α → Pr
     (h : f.Preserves R) (acc : α) (c : CostCountSpec) :
     R acc (f.foldCostCountSpec acc c) := by
   cases c with
-  | anyNumber | oneOrMore | distinctCardTypesAtLeast _ => exact h.expr.refl acc
+  | anyNumber | oneOrMore | distinctCardTypesAtLeast _ | atLeast _ | countSharingCardType _ => exact h.expr.refl acc
   | count n | countDistinctNames n | totalPowerAtLeast n | totalManaValueAtLeast n
   | totalManaSymbolsAtLeast _ n => exact ExprFold.foldValueExpr_rel h.expr acc n
 
@@ -227,6 +227,9 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | cycling pred? c =>
     apply step_if h.expr.trans _ (foldCostSpec_rel h _ c)
     exact f.expr.foldOption_rel R h.expr.refl f.expr.foldObjectPred (ExprFold.foldObjectPred_rel h.expr) _ pred?
+  | craft mat cnt c _ =>
+    apply step_if h.expr.trans _ (foldCostSpec_rel h _ c)
+    exact step_sc h (ExprFold.foldObjectPred_rel h.expr _ mat) (foldCostCountSpec_rel h _ cnt)
 
 theorem foldGroupTargetConstraint_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (gc : GroupTargetConstraint) :
@@ -255,9 +258,10 @@ theorem foldTargetDomain_rel {α : Type} {f : AstFold α} {R : α → α → Pro
     exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
   | .player pf => unfold foldTargetDomain; exact ExprFold.foldPlayerFilter_rel h.expr acc pf
   | .anyTarget rp => unfold foldTargetDomain; exact foldRecipientPred_rel h acc rp
-  | .stackAbility ctrl src _ _ =>
+  | .stackAbility ctrl src _ _ tgts? =>
     unfold foldTargetDomain
-    exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc ctrl) (ExprFold.foldObjectPred_rel h.expr _ src)
+    have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc ctrl) (ExprFold.foldObjectPred_rel h.expr _ src)
+    exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectOrPlayerExpr_rel h.expr) _ tgts?)
   | .anyOf ds =>
     unfold foldTargetDomain
     exact f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans ds acc _ (fun a d hd =>
@@ -338,7 +342,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     (h : f.Preserves R) (acc : α) (tp : TriggerPattern) :
     R acc (f.foldTriggerPatternLeaf acc tp) := by
   cases tp with
-  | zoneChange subj fromZ toZ _ actor? causedBy? =>
+  | zoneChange subj fromZ toZ _ actor? causedBy? _ =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc subj) (foldZoneEndpointSpec_rel h _ fromZ)
     have h2 := step_sc h h1 (foldZoneEndpointSpec_rel h _ toZ)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ actor?)
@@ -420,7 +424,7 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
   | fortify | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
   | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute | scavenge
-  | levelUp | shackle | host | equipmentSwap | libraryNinjutsu | forecast
+  | levelUp | shackle | host | equipmentSwap | libraryNinjutsu | forecast | craft
   | reconfigureAttach | reconfigureUnattach =>
     exact h.expr.refl acc
 
@@ -1261,6 +1265,8 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
       (fun a (_, _, kw) => foldKeywordAbility_rel h a kw) acc opts
   | entersUnderChosenOpponentControl => exact h.expr.refl acc
   | asTurnedFaceUpWithCounters _ cnt _ => exact ExprFold.foldValueExpr_rel h.expr acc cnt
+  | replaceExploreDouble subj => exact foldStaticSubject_rel h acc subj
+  | asAttachedChooseCraftCard pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | _ => exact h.expr.refl acc
 
 private theorem foldInstructionLeaf_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -1296,6 +1302,9 @@ private theorem foldContinuousModificationLeaf_rel {α : Type} {f : AstFold α} 
   | exchangeControl o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | applyRule r => exact foldRuleModification_rel h acc r
   | setCreatureTypeFromStep v => exact h.expr.onVar v acc
+  | shareKeywordsFrom src _ => exact ExprFold.foldObjectExpr_rel h.expr acc src
+  | replaceSubtypeText ft tt =>
+    exact step_if h.expr.trans (ExprFold.foldSubtypeRef_rel h.expr acc ft) (ExprFold.foldSubtypeRef_rel h.expr _ tt)
   | grantEscapeEqualManaCost ec => exact foldCostSpec_rel h acc ec
   | _ => exact h.expr.refl acc
 
@@ -1573,6 +1582,8 @@ theorem foldInstruction_rel {α : Type} {f : AstFold α} {R : α → α → Prop
     dsimp only
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr _ voters)
       (step_if h.expr.trans (foldInstruction_rel h _ onA) (foldInstruction_rel h _ onB))
+  · rename_i _ _ onA onB
+    exact step_if h.expr.trans (foldInstruction_rel h _ onA) (foldInstruction_rel h _ onB)
   · exact foldInstructionLeaf_rel h _ _
 termination_by sizeOf instr
 

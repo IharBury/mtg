@@ -627,7 +627,20 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
                 return out
               if cands.size ≥ need then none
               else some s!"{displayName} requires choosing {need} matching object(s)"
-          | none => none
+          | none =>
+            let mandTapPicks : Array CostPick :=
+              addCosts.foldl (fun acc ac =>
+                if !ac.optional && !ac.repeatable then
+                  ac.cost.items.foldl (fun a it =>
+                    match it with
+                    | .tapObjects .. =>
+                      match costPickOfItem? it with
+                      | some pk => a.push pk
+                      | none => a
+                    | _ => a) acc
+                else acc) #[]
+            if mandTapPicks.isEmpty || g.costPicksPayable p (some checkId) mandTapPicks then none
+            else some s!"{displayName} requires tapping untapped permanent(s)"
 
 /-- Whether card face `c` has a legal target to begin casting it: enough unkicked
 targets (or an Aura target when `c.spellEffect = none`), or — when `c` has a
@@ -2732,6 +2745,38 @@ def lockInTargetCostReduction (g : Game) : Game :=
                           acc + (EvalExpr.evalValue g bEnv amt).toNat
                         else acc
                     | _ => acc) acc) 0
+        let nBfTargetActInc : Nat :=
+          match prop.activation with
+          | none => 0
+          | some ab =>
+            let permTargetObjs : Array GameObject :=
+              targets.filterMap fun
+                | .permanent oid => g.findObject? oid
+                | _ => none
+            if permTargetObjs.isEmpty then 0
+            else
+              g.battlefieldAndEmblems.foldl (fun acc bObj =>
+                let bCtrl := (g.controllerOf bObj).getD bObj.owner
+                if !g.stillInGame bCtrl then acc
+                else
+                  let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                  (g.staticAbilities bObj).foldl (fun acc sab =>
+                    match sab with
+                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) none yourTurnOnly) (.increaseGeneric amt) =>
+                      let tagOk := match tag? with
+                        | none => true
+                        | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+                      let srcOk := match prop.sourceId.bind g.findObject? with
+                        | some src => sc.zones.zones.contains src.zone.kind && EvalExpr.evalObjectPred g bEnv (.live src) sc.pred
+                        | none => true
+                      let tgtOk := permTargetObjs.any (fun tObj => EvalExpr.evalObjectPred g bEnv (.live tObj) tgtPred)
+                      let turnOk := !yourTurnOnly || g.isOnActiveTeam bCtrl
+                      if tagOk && srcOk && tgtOk && turnOk &&
+                          EvalExpr.matchesPlayerFilter g bEnv act prop.caster &&
+                          cond?.all (EvalExpr.evalCondition g bEnv) then
+                        acc + (EvalExpr.evalValue g bEnv amt).toNat
+                      else acc
+                    | _ => acc) acc) 0
         let nBfSpellLifeInc : Nat :=
           if prop.activation.isSome then 0
           else
@@ -2763,23 +2808,55 @@ def lockInTargetCostReduction (g : Game) : Game :=
         let g :=
           if nBfSpellLifeInc == 0 then g
           else g.changeProposal (.payLife (prop.payLife + nBfSpellLifeInc))
-        let g :=
-          if nSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
+        let spellPredMentionsTargets (p : ObjectPred) : Bool :=
+          let fold : ExprFold Bool := {
+            shortCircuit := id
+            onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
+          }
+          fold.foldObjectPred false p
+        let nBfSpellTargetInc : Nat :=
+          if !isSpell then 0
           else
-            -- CR 601.2f: apply target-based cost increases (e.g. Fireball, Strive/Twinflame) BEFORE reductions.
-            let extraInc := nSpellTargetManaIncs.foldl ManaCost.addCost (ManaCost.ofGeneric nSpellTargetInc)
+            g.battlefieldAndEmblems.foldl (fun acc bObj =>
+              let bCtrl := (g.controllerOf bObj).getD bObj.owner
+              if !g.stillInGame bCtrl then acc
+              else
+                let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                (g.staticAbilities bObj).foldl (fun acc sab =>
+                  match sab with
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseGeneric amt) =>
+                    let fromZOk :=
+                      match fromZone?, secondFromZone? with
+                      | none, none => true
+                      | some z1, none => prop.original.zone.kind == z1
+                      | none, some z2 => prop.original.zone.kind == z2
+                      | some z1, some z2 => prop.original.zone.kind == z1 || prop.original.zone.kind == z2
+                    if spellPredMentionsTargets spellPred &&
+                        activeZones.contains bObj.zone.kind &&
+                        EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
+                        (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
+                        fromZOk &&
+                        nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&
+                        cond?.all (EvalExpr.evalCondition g bEnv) &&
+                        EvalExpr.evalObjectPred g bEnv (.live spell) spellPred then
+                      acc + (EvalExpr.evalValue g bEnv amt).toNat
+                    else acc
+                  | _ => acc) acc) 0
+        let g :=
+          if nSpellTargetInc == 0 && nBfSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
+          else
+            -- CR 601.2f: apply target-based cost increases (e.g. Fireball, Strive/Twinflame, Kopala) BEFORE reductions.
+            let extraInc := nSpellTargetManaIncs.foldl ManaCost.addCost (ManaCost.ofGeneric (nSpellTargetInc + nBfSpellTargetInc))
             let (_, recomputed) := prop.effectiveFaceAndCost g spell
               (extraIncrease := extraInc)
             g.changeProposal (.cost recomputed)
+        let g :=
+          if nBfTargetActInc == 0 then g
+          else g.changeProposal (.cost (prop.cost.addCost (ManaCost.ofGeneric nBfTargetActInc)))
         let nBfSpellTargetRed : Nat :=
           if !isSpell then 0
           else
-            let spellPredMentionsTargets (p : ObjectPred) : Bool :=
-              let fold : ExprFold Bool := {
-                shortCircuit := id
-                onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
-              }
-              fold.foldObjectPred false p
             g.battlefieldAndEmblems.foldl (fun acc bObj =>
               let bCtrl := (g.controllerOf bObj).getD bObj.owner
               if !g.stillInGame bCtrl then acc

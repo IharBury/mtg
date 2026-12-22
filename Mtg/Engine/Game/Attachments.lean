@@ -62,7 +62,45 @@ def attachSourceTo (g : Game) (src host : GameObject)
       let g := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
       let srcObj := (g.findObject? src.id).getD src
       let hostObj := (g.findObject? host.id).getD host
-      g.logMsg s!"{g.name srcObj} attaches to {g.name hostObj}"
+      let g := g.logMsg s!"{g.name srcObj} attaches to {g.name hostObj}"
+      -- CR 702.167c (*Dinosaur Headdress*): "As this Equipment becomes attached to a creature,
+      -- choose an exiled creature card used to craft this Equipment."
+      if g.isCreature hostObj && !srcObj.status.craftedWith.isEmpty then
+        let craftChoicePred? : Option ObjectPred :=
+          (g.staticAbilities srcObj).findSome? fun ab =>
+            match ab with
+            | .replacement _ (.asAttachedChooseCraftCard pred) => some pred
+            | .replacement _ (.all rs) =>
+              rs.findSome? fun | .asAttachedChooseCraftCard pred => some pred | _ => none
+            | _ => none
+        match craftChoicePred? with
+        | none => g
+        | some pred =>
+          let eqCtrl := (g.controllerOf srcObj).getD srcObj.owner
+          if !g.stillInGame eqCtrl then g
+          else
+            let env : EvalEnv := { controller := eqCtrl, sourceId := some srcObj.id }
+            let cands := srcObj.status.craftedWith.filterMap fun cid =>
+              (g.findObject? cid).filter fun co =>
+                co.zone == .exile && !co.printed.isToken && EvalExpr.evalObjectPred g env (.live co) pred
+            if h1 : cands.size = 1 then
+              let chosen := cands[0]'(by omega)
+              let g := g.createEffectNoReconcile
+                (.layered (.objects #[hostObj.id]) (.copy chosen.printed) (.whileAttached srcObj.id hostObj.id))
+                (cause := some effCause)
+              g.logMsg s!"{g.playerName eqCtrl} chooses {g.name chosen} for {g.name srcObj}"
+            else if cands.size > 1 then
+              g.beginResolutionChoice eqCtrl
+                (.chooseObjects {
+                  candidates := cands.map (·.id)
+                  prompt := s!"choose an exiled card used to craft {g.name srcObj}"
+                  policy := .range 1 1 false
+                  defaultPick := .first 1
+                  action := .chooseCraftCard srcObj.id hostObj.id effCause
+                })
+                s!"{g.playerName eqCtrl} chooses an exiled card used to craft {g.name srcObj}"
+            else g
+      else g
   | _, _ => g
 
 /-- An object ceases to exist (CR 111.7 / 704.5d / 704.5e), parameterized by

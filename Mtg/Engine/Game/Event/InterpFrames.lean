@@ -920,7 +920,7 @@ inductive InterpCont where
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
-      (batched : Bool := false) (isVote : Bool := true)
+      (batched : Bool := false) (isVote : Bool := true) (majorityChoice : Bool := false)
   /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`, `Vault 11: Voter's Dilemma`). -/
   | willOfTheCouncilVote (candidates : Array ObjectId) (currentVoter? : Option PlayerId)
       (remainingVoters : Array PlayerId) (votes : Array (PlayerId × ObjectId))

@@ -186,8 +186,8 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.chooseBranch branches isLib (some idx) recUnused)
     | .afterLibraryTopBottom oid whose topPos verb mods cause _ =>
       some (.afterLibraryTopBottom oid whose topPos verb mods cause (some idx))
-    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote =>
-      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched isVote)
+    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote maj =>
+      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched isVote maj)
     | .afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause _ =>
       some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some idx))
     | .afterLilianaChoosePile victim p1 p2 cause _ =>
@@ -532,12 +532,12 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         let livingCh := ch.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.collectPlayersChoice mode cur' livingRest livingCh (some #[]) (some false)) }
-      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched) =>
+      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote maj) =>
         let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
         let livingRem := rem.filter fun pid => departingPlayer? != some pid && g.stillInGame pid
         let choice? := if cur'.isSome then some 0 else none
         g.updateTopInterp { st with
-          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice? batched) }
+          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice? batched isVote maj) }
       | some (.afterExileAsManyAsYouChoose p ex cause pt? _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.afterExileAsManyAsYouChoose p ex cause pt? (some false)) }

@@ -87,6 +87,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         chosenColors := if !faceDown then after.chosenColors else ColorSet.empty
         chosenName := if !faceDown then after.chosenName else none
         chosenCardType := if !faceDown then after.chosenCardType else none
+        craftedWith := after.craftedWith
         chosenBasicLandType := if !faceDown then after.chosenBasicLandType else none
         chosenAnchor := if !faceDown then after.chosenAnchor else none
         chosenNumber := if !faceDown then after.chosenNumber else none

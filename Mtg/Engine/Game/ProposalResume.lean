@@ -1679,6 +1679,14 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           extraPicks := extraPicks.push
             (.custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
               .yourGraveyard (.filter (.isKind .card)) true))
+        for ac in g.additionalCostsFor spell (g.baseCard spell) do
+          if !ac.optional && !ac.repeatable then
+            for it in ac.cost.items do
+              match it with
+              | .tapObjects .. =>
+                if let some pk := costPickOfItem? (instantiateCostItemX chosenX it) then
+                  extraPicks := extraPicks.push pk
+              | _ => pure ()
       for offCs in prop.offspringPaidSpecs do
         extraPicks := extraPicks ++ costPicksOfCostSpec offCs
       if !extraPicks.isEmpty then

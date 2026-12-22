@@ -477,8 +477,14 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" enter from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
       (" enters the battlefield from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
       (" enter the battlefield from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
-      (" enters untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
-      (" enters the battlefield untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
+      (" enters untapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some false)),
+      (" enter untapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some false)),
+      (" enters the battlefield untapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some false)),
+      (" enter the battlefield untapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some false)),
+      (" enters tapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some true)),
+      (" enter tapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some true)),
+      (" enters the battlefield tapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some true)),
+      (" enter the battlefield tapped", fun p => TriggerPattern.zoneChange p (.notIn .battlefield) .battlefield none none none (some true)),
       (" enters under your control", fun p =>
         match p with
         | .any #[.sameAs .this, rhs] => TriggerPattern.permanentEnters (.any #[.sameAs .this, ObjectPred.andAll #[rhs, .controlledBy .you]])
@@ -1087,7 +1093,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     let p3 :=
       if withoutDying then
         match p3 with
-        | .zoneChange subj fromZ .any v a c => .zoneChange subj fromZ (.notIn .graveyard) v a c
+        | .zoneChange subj fromZ .any v a c et => .zoneChange subj fromZ (.notIn .graveyard) v a c et
         | other => other
       else p3
     let p3 :=
@@ -1134,7 +1140,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
     match pat, cond? with
-    | .zoneChange subjPred _ _ _ _ _, some c
+    | .zoneChange subjPred _ _ _ _ _ _, some c
     | .turnedFaceUp subjPred _, some c =>
       if subjPred != .sameAs .this then
         let c1 := if !predHasThisFold.foldObjectPred false subjPred then replaceOtherThisTr.mapCondition c else c

@@ -849,6 +849,26 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{haveVerb} the power, toughness, and creature types of the last creature card exiled with it"], extra)
   | .setEnchantRestriction sl =>
     ([s!"gains \"{lowerFirstAscii (renderEnchant ctx sl)}\""], [])
+  | .shareKeywordsFrom src kws =>
+    let srcS := toOracleStr src { ctx with plural := false, capitalize := false }
+    match kws.toList with
+    | [] => ([], [])
+    | [k] => ([s!"{haveVerb} {k.oracleName} as long as {srcS} has {k.oracleName}"], [])
+    | k :: rest =>
+      let restS := andJoin (rest.map KeywordTag.oracleName)
+      ([s!"{haveVerb} {k.oracleName} as long as {srcS} has {k.oracleName}"], [s!"The same is true for {restS}."])
+  | .copyChosenCraftCard =>
+    ([s!"{isVerb} a copy of the chosen card"], [])
+  | .replaceSubtypeText ft tt =>
+    let fromS := match ft with
+      | .literal s => s.englishName
+      | .chosenOnSource => "the chosen creature type"
+      | .fromStep _ => "one creature type"
+    let toS := match tt with
+      | .literal s => s.englishName
+      | .chosenOnSource => "the chosen creature type"
+      | .fromStep _ => "the chosen creature type"
+    ([s!"replaces all instances of {fromS} with {toS}"], [])
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])

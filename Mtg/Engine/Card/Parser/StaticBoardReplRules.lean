@@ -517,6 +517,19 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
             return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1
               (some (.dealtDamage (combatOnly := true) (sourcePred? := some srcNp.filter.pred) (toPlayerOnly := true)))))]
           | _, _ => pure ()
+  if sl.startsWithLow "if " && selfLow.contains " being dealt damage causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (dmgStr, afterDmg) := splitFirstCI? rest " being dealt damage causes a triggered ability of " then
+        if let some scStr := dropSuffixCI? afterDmg " to trigger, that ability triggers an additional time" then
+          let scFilter? : Option ObjectFilter :=
+            if isSelfObjectPhrase scStr then some StaticAbility.scopeSelf
+            else (parseNounPhrase scStr).map (·.filter)
+          match parseNounPhrase dmgStr, scFilter? with
+          | some dmgNp, some scF =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scF 1
+              (some (.permanentDealtDamage dmgNp.filter.pred))))]
+          | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "you may " then
     if let some (costStr, condStr) := splitFirstCI? rest " rather than pay this spell's mana cost if " then
       match parseCostSpec costStr, parseStaticCondition? condStr with
@@ -703,9 +716,27 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
               else (parseNounPhrase subjStr).map fun np => .matching np.filter
             if let some subj := subj? then
               return some #[.replacement none (.replaceDamageWithCounters subj k)]
+  -- Temple Altisaur: `"Prevent all but N of the damage that would be dealt to <subj>."`
+  if let some rest := sl.dropPrefixLow? "prevent all but " then
+    if let some (nStr, subjStr) := splitFirstCI? rest " of the damage that would be dealt to " then
+      if let some k := parseNatWord? nStr then
+        let subj? : Option StaticSubject :=
+          if isSelfObjectPhrase subjStr then some .self
+          else (parseNounPhrase subjStr).map fun np => .matching np.filter
+        if let some subj := subj? then
+          return some #[.replacement none (.preventDamage subj none none false (some k) none)]
   -- CR 615.10 / 702.64a: "If a source would deal damage to this creature/permanent, prevent N of that damage."
   -- and CR 615.6 / Gisela: "If a source would deal damage to <rec>, prevent half that damage, rounded up/down."
+  -- and Temple Altisaur: "If a source would deal damage to <subj>, prevent all but N of that damage."
   if let some rest := sl.dropPrefixLow? "if a source would deal damage to " then
+    if let some (subjStr, tail) := splitFirstCI? rest ", prevent all but " then
+      if let some nStr := dropSuffixCI? tail " of that damage" then
+        if let some k := parseNatWord? nStr then
+          let subj? : Option StaticSubject :=
+            if isSelfObjectPhrase subjStr then some .self
+            else (parseNounPhrase subjStr).map fun np => .matching np.filter
+          if let some subj := subj? then
+            return some #[.replacement none (.preventDamage subj none none false (some k) none)]
     if let some (subjStr, tail) := splitFirstCI? rest ", prevent " then
       let tLow := lower (cleanClause tail)
       if tLow == "half that damage, rounded up" || tLow == "half that damage, rounded down" then
@@ -1022,6 +1053,12 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
 @[noinline] private def parseIfEtbDestroyCounterReplStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   if let some rest := sl.dropPrefixLow? "if " then
+    if let some (subjStr, _) := splitFirstCI? rest " would explore, instead it explores, then it explores again" then
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase subjStr then some .self
+        else (parseNounPhrase subjStr).map fun np => .matching np.filter
+      if let some subj := subj? then
+        return some #[.replacement none (.replaceExploreDouble subj)]
     if let some (subjStr, afterDmg) := splitFirstCI? rest " would be dealt damage, prevent that damage and put that many " then
       if let some kindStr := dropSuffixCI? afterDmg " counters on it" then
         let kWords := (splitWordsRaw kindStr).toList.map lower
@@ -1755,6 +1792,27 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       (fun _ => sl.dropPrefixLow? "this permanent enters tapped. as it enters, choose a color other than ") then
     if let some c := parseColorWord? colStr then
       return some #[.replacement none (.all #[.entersTapped .self none, .asEntersChoose (.colorExcept c)])]
+  if (sl.startsWithLow "this artifact enters tapped. as " || sl.startsWithLow "this permanent enters tapped. as ") &&
+      selfLow.contains " enters, choose a card type shared among two exiled cards used to craft " then
+    return some #[.replacement none (.all #[.entersTapped .self none, .asEntersChoose .sharedCraftCardType])]
+  if sl.startsWithLow "as " && selfLow.contains " enters, choose a card type shared among two exiled cards used to craft " then
+    return some #[.replacement none (.asEntersChoose .sharedCraftCardType)]
+  if sl.startsWithLow "as " && selfLow.contains " becomes attached to a creature, choose " && selfLow.contains " used to craft " then
+    if let some (_, afterCh) := sl.splitFirstLow? " becomes attached to a creature, choose " false then
+      if let some (cardPart0, _) := splitFirstCI? afterCh " used to craft " then
+        let cardPart := ((dropPrefixCI? cardPart0 "an exiled ").orElse fun _ =>
+          (dropPrefixCI? cardPart0 "a exiled ").orElse fun _ =>
+          (dropPrefixCI? cardPart0 "an ").orElse fun _ =>
+          dropPrefixCI? cardPart0 "a ") |>.getD cardPart0
+        let pred : ObjectPred :=
+          match parseNounPhrase cardPart with
+          | some np =>
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+          | none => .anyObject
+        return some #[.replacement none (.asAttachedChooseCraftCard pred)]
   if sl.startsWithLow "as " && selfLow.contains " enters, look at an opponent's hand, then choose any card name" then
     return some #[.replacement none (.asEntersChoose (.anyCardName true))]
   if sl.startsWithLow "as " && selfLow.contains " enters, look at an opponent's hand, then choose a card type other than " then

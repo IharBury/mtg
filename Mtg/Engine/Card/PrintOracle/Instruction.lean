@@ -522,6 +522,17 @@ namespace PrintOracle
     let cardS := if extra == 1 then "card" else "cards"
     let survV := if who == .you then "surveil" else "surveils"
     fin s!"{whoS} {mayS}look at an additional {englishNumber extra} {cardS} each time {whoS} {survV}"
+  | .replaceExploreDouble subj =>
+    let subjS :=
+      match subj with
+      | .self => ctx.selfRef
+      | .matching flt =>
+        let s := toOracleStr flt { ctx with plural := false, capitalize := false }
+        s!"{indefinite s} {s}"
+    fin s!"if {subjS} would explore, instead it explores, then it explores again"
+  | .asAttachedChooseCraftCard pred =>
+    let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    fin s!"as {ctx.selfRef} becomes attached to a creature, choose {indefinite pS} {pS} card used to craft {ctx.selfRef}"
   | _ => ""
 
 @[noinline] private def printReplPreventDamage (ctx : PrintCtx) (targets : TargetSpec)
@@ -935,7 +946,8 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .asEntersChooseModular .. | .replaceLifeLossWithLinkedShield ..
   | .replaceLoseGame .. | .asEntersExileAsBackFace ..
   | .replaceCoinFlipWithD20 .. | .replaceD20WithCoinFlip .. | .setSchemeMultiple ..
-  | .replaceTokensWithChosenCreatureCopy .. | .extraSurveil .. =>
+  | .replaceTokensWithChosenCreatureCopy .. | .extraSurveil ..
+  | .replaceExploreDouble .. | .asAttachedChooseCraftCard .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageToPlayerReflexive ..
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
@@ -1708,8 +1720,12 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     let randS := if atRandom then " at random" else ""
     if lookOnly then
       let whoS := if who == .you then "look at" else s!"{printPlayerRef ctx targets who anaphor0} looks at"
-      let cntS := match cnt? with | some c => s!"{printExprCount ctx c} of " | none => ""
-      applyCap ctx s!"{whoS} {cntS}{printObjRef ctx targets objs anaphor0}{randS}"
+      match objs, cnt? with
+      | .inZones { zones := #[.hand], owner := .ofPlayer handP } .anyObject, none =>
+        applyCap ctx s!"{whoS} {printPossessivePlayer ctx targets handP anaphor0} hand{randS}"
+      | _, _ =>
+        let cntS := match cnt? with | some c => s!"{printExprCount ctx c} of " | none => ""
+        applyCap ctx s!"{whoS} {cntS}{printObjRef ctx targets objs anaphor0}{randS}"
     else
     let base :=
       match objs, cnt? with
@@ -2005,6 +2021,9 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"{chS} {cntS}{randS}{gcS}{linkS}"
     | .stepObjects _, .exact (.const 1) =>
       applyCap ctx s!"{chS} a card exiled this way{linkS}"
+    | .craftedWith src, .exact (.const 1) =>
+      let srcS := if src == .this then ctx.selfRef else printObjRef ctx targets src anaphor0
+      applyCap ctx s!"{chS} an exiled card used to craft {srcS}{randS}{linkS}"
     | _, _ =>
       let cntS := match cnt with
         | .exact (.const n) => s!"exactly {englishNumber n.toNat}"
@@ -2508,7 +2527,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
     let hasQuotedKw := ks.any fun
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs | .escape cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let kwText :=
       if hasQuotedKw then renderKeywordsAndWards ks
@@ -2645,6 +2664,27 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .applyRule (.combat (.assignCombatDamageByToughness _ false)) =>
     s!"{if isPlural then "assign" else "assigns"} combat damage equal to {if isPlural then "their" else "its"} toughness rather than {if isPlural then "their" else "its"} power"
   | .applyRule r => printRuleMod ctx targets (some dur) r
+  | .shareKeywordsFrom src kws =>
+    let haveV := if isPlural then "have" else "has"
+    let srcS := toOracleStr src { ctx with plural := false, capitalize := false }
+    match kws.toList with
+    | [] => ""
+    | [k] => s!"{haveV} {k.oracleName} as long as {srcS} has {k.oracleName}"
+    | k :: rest =>
+      let restS := andJoin (rest.map KeywordTag.oracleName)
+      s!"{haveV} {k.oracleName} as long as {srcS} has {k.oracleName}. The same is true for {restS}"
+  | .copyChosenCraftCard =>
+    s!"{if isPlural then "are copies" else "is a copy"} of the chosen card"
+  | .replaceSubtypeText ft tt =>
+    let fromS := match ft with
+      | .literal s => s.englishName
+      | .chosenOnSource => "the chosen creature type"
+      | .fromStep _ => "one creature type"
+    let toS := match tt with
+      | .literal s => s.englishName
+      | .chosenOnSource => "the chosen creature type"
+      | .fromStep _ => "the chosen creature type"
+    s!"change the text of {subj} by replacing all instances of {fromS} with {toS}"
   | .all ms => String.intercalate " and " (ms.toList.map (renderContinuousMod h ctx targets dur anaphor0 subj isPlural))
 
 @[noinline] private def printApplyContinuousRule (ctx : PrintCtx) (targets : TargetSpec)
@@ -2752,7 +2792,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | .doublePT => s!"double the power and toughness of {subj}{durSp}"
     | .triplePT => s!"triple the power and toughness of {subj}{durSp}"
     | .switchPT => s!"switch {subj}'s power and toughness{durSp}"
-    | .gainControl _ | .exchangeControl _ => s!"{renderMod mod}{durSp}"
+    | .gainControl _ | .exchangeControl _ | .replaceSubtypeText _ _ => s!"{renderMod mod}{durSp}"
     | .grantEmbalmEqualManaCost =>
       let verb := if isPlural then "gain" else "gains"
       s!"{subj} {verb} embalm{durSp}. The embalm cost is equal to its mana cost"
@@ -3147,6 +3187,21 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (recPrint : PrintCtx → TargetSpec → Instruction → Array Nat → String)
     (ctx : PrintCtx) (targets : TargetSpec) (cond : Condition) (t e : Instruction)
     (anaphor0 : Array Nat) : String :=
+  let timothar? : Option String :=
+    match cond, t, e with
+    | .exists (.inZones { zones := #[.graveyard], owner := .any } (.sameAs .triggerSubject)),
+      .optional .you (some _) (.bind vEx (.moveZone .triggerSubject .exile .exile _)
+        (.ifCond (.stepSucceeded vEx')
+          (.bind vTok (.create (.tokens .you (.const 1) (.custom { subtypes := #[sub], .. }) { linkObjects? := some (.stepObjects vEx''), .. }))
+            (.installEffect (.applyContinuous .indefinite (.stepObjects vTok') (.grantTriggered #[_]))))
+          .noop)) .noop 1,
+      .noop =>
+        if vEx == vEx' && vEx == vEx'' && vTok == vTok' && sub == .bat then
+          some (applyCap ctx "you may pay {1} and exile it. If you do, create a 1/1 black Bat creature token with flying. It gains \"When this token deals combat damage to a player, sacrifice it and return the exiled card to the battlefield tapped.\"")
+        else none
+    | _, _, _ => none
+  if let some ts := timothar? then ts
+  else
   let condS :=
     match cond with
     | .playerPred who .highestSpeedStrict =>
@@ -3957,6 +4012,11 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
   | .bind v step cont =>
     let revealChooseMove? : Option String :=
       match step, cont with
+      | .player (.choose .you (.creatureType #[])),
+        .installEffect (.applyContinuous dur obj (.replaceSubtypeText (.fromStep v') toRef)) =>
+        if v == v' then
+          some (printApplyContinuousOp h { ctx with capitalize := false } targets dur obj (.replaceSubtypeText (.fromStep v') toRef) anaphor0)
+        else none
       | .player (.inspectLibrary { source := .topCards .you (.const 1) false, action := .none, rest := .leaveInPlace, .. }),
         .ifCond (.exists (.stepObjects vL1))
           (.optional .you none
@@ -4515,6 +4575,15 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For {optA} votes, {aS}. For {optB} votes, {bS}"
     else
       applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For each {optA} vote, {aS}. For each {optB} vote, {bS}"
+  | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
+    let renderBranch (br : Instruction) : String :=
+      match br with
+      | .seq xs =>
+        String.intercalate " and " (xs.toList.map fun x => recPrint { ctx with capitalize := false } targets x anaphor0)
+      | other => recPrint { ctx with capitalize := false } targets other anaphor0
+    let aS := renderBranch onAMore
+    let bS := renderBranch onBOrTie
+    applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. If {optA} gets more votes, {aS}. If {optB} gets more votes or the vote is tied, {bS}"
   | .moveZone objs dest verb mods =>
     printMoveZone ctx targets objs dest verb mods anaphor0
   | .create op => printCreateOp h ctx targets op anaphor0

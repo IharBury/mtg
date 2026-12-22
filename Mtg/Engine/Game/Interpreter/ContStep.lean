@@ -1806,7 +1806,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           stack := stack.push (.bindClose v startIdx id .noop none)
           ctx := { ctx with oneShotEffectId := id }
         queue := #[step]; pc := 0
-  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote =>
+  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote majorityChoice =>
     let mut vA := votesA
     let mut vB := votesB
     let verbPl := if isVote then "votes for" else "chooses"
@@ -1823,11 +1823,15 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
     let livingRem := remainingVoters.filter g.stillInGame
     if let some nextVoter := livingRem[0]? then
       let restVoters := livingRem.extract 1 livingRem.size
-      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote)
+      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote majorityChoice)
       g := g.beginResolutionChoice nextVoter
         (.chooseOption (.mode (.interp false optA none false 0) #[0, 1]
           s!"{verbImp} {optA} (mode 0) or {optB} (mode 1)"))
         s!"{g.playerName nextVoter} {verbPl} {optA} or {optB}"
+    else if majorityChoice then
+      let chosen := if vA.size > vB.size then onA else onB
+      if chosen != .noop then
+        queue := #[chosen]; pc := 0
     else if batched then
       let sentinelIdx := Nat.pow 2 40
       if !vB.isEmpty && onB != .noop then

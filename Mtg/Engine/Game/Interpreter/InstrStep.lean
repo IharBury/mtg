@@ -1144,7 +1144,19 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote)
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false)
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+  | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
+    let n := g.players.size
+    let voters : Array PlayerId :=
+      (List.range n).toArray.filterMap fun offset =>
+        let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
+        if g.stillInGame q then some q else none
+    let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    if voters.isEmpty then
+      (g, { ctx, queue := #[onBOrTie], pc := 0, stack }, false)
+    else
+      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

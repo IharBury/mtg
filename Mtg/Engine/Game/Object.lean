@@ -858,6 +858,7 @@ structure EventObject where
   hauntingId         : Option ObjectId             := none
   chosenName         : Option String               := none
   chosenCardType     : Option CardType             := none
+  craftedWith        : Array ObjectId              := #[]
   chosenBasicLandType : Option CardSubtype         := none
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none

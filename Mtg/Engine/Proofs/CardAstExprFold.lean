@@ -91,7 +91,7 @@ theorem foldObjectRef_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
   apply step_if h.trans (h.onObjectRef r acc)
   cases r with
   | stepVar v => exact h.onVar v _
-  | this | target _ | attachedHost | triggerSubject | chosenObject => exact h.refl _
+  | this | target _ | attachedHost | triggerSubject | chosenObject | candidate => exact h.refl _
 
 theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (cp : CastContextPred) :
@@ -155,7 +155,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
-  | .wasDealtDamageThisTurn _ sp? =>
+  | .wasDealtDamageThisTurn _ sp? _ =>
     unfold foldPlayerPred
     match sp? with
     | none => exact h.refl acc
@@ -349,7 +349,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf
   | .stepObjects v => exact h.onVar v _
-  | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o =>
+  | .targetsOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
     exact foldObjectExpr_rel h _ o
   | .inZones zs pred =>
     exact step_if h.trans (foldZoneSetSpec_rel h _ zs) (foldObjectPred_rel h _ pred)
@@ -403,7 +403,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
   | permanentReturnedToHand p | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
-  | playedLand p _
+  | playedLand p _ | permanentDealtDamage p
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
   | putCounter p | turnedFaceUp p =>
     exact foldObjectPred_rel h acc p

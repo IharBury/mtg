@@ -414,6 +414,15 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
               if copiedTrigKw.isEmpty then acc2 else { acc2 with addKw := KeywordAbility.merge acc2.addKw copiedTrigKw }
           | .setEnchantRestriction slot =>
             { acc with enchantRestrictionOverride? := some slot }
+          | .shareKeywordsFrom srcExpr tags =>
+            if !trackKw || tags.isEmpty then acc
+            else
+              let objs := g.evalStaticObjsL5 src srcCtrl srcExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
+              let shared : Array KeywordAbility := objs.foldl (fun kAcc card =>
+                (g.baseCard card).keywords.foldl (fun a kw =>
+                  if tags.any kw.matchesTag then KeywordAbility.merge a #[kw] else a) kAcc) #[]
+              if shared.isEmpty then acc
+              else { acc with addKw := KeywordAbility.merge acc.addKw shared }
           | _ => acc) ({ kwDepCheck? := kwDep, grantorId? := if src.id != target.id then some src.id else none } : Layer6Delta)
         if d.isEmpty then none else some d
   | .ruleModifying cond? rule =>
@@ -452,6 +461,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ _ _ => true
+      | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
     rule.flatten.any fun
@@ -473,6 +483,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantActivated abs => !abs.isEmpty
       | .copyActivatedFrom _ _ _ => true
       | .setEnchantRestriction _ => true
+      | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
     rule.flatten.any fun

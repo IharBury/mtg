@@ -39,6 +39,14 @@ deriving Inhabited
 def applyCap (ctx : PrintCtx) (s : String) : String :=
   if ctx.capitalize then capitalizeAscii s else s
 
+def andJoin (xs : List String) : String :=
+  match xs with
+  | [a, b] => s!"{a} and {b}"
+  | [] | [_] => String.intercalate "" xs
+  | a :: b :: c :: rest =>
+    let xs := a :: b :: c :: rest
+    s!"{String.intercalate ", " xs.dropLast}, and {xs.getLast (List.cons_ne_nil _ _)}"
+
 def printCountInt (v : ValueExpr) : Option Nat :=
   match v with
   | .const n => if n >= 0 then some n.toNat else none
@@ -92,6 +100,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
     if allowed.isEmpty then "a card type"
     else orJoin (allowed.toList.map CardType.oracleWord)
   | .cardTypeExcept excl _ => s!"a card type other than {excl.oracleWord}"
+  | .sharedCraftCardType => "a card type shared among two exiled cards used to craft it"
   | .basicLandType => "a basic land type"
   | .nonlandCardName => "a nonland card name"
   | .anyCardName _ => "any card name"
@@ -190,6 +199,11 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
   | .targetsOf s => s!"objects targeted by {printObjRef ctx targets s anaphor0}"
   | .stepObjects v => if v.idx == 0 then "those cards" else s!"the objects from step {v.idx}"
   | .linkedExile src => s!"a card exiled with {printObjRef ctx targets src anaphor0}"
+  | .craftedWith .this =>
+    if ctx.plural then "the exiled cards used to craft it" else "an exiled card used to craft it"
+  | .craftedWith src =>
+    let srcS := printObjRef { ctx with capitalize := false } targets src anaphor0
+    if ctx.plural then s!"the exiled cards used to craft {srcS}" else s!"an exiled card used to craft {srcS}"
   | .costPaidObjects => "those exiled cards"
   | .manifestDreadGraveyard => "a card you put into your graveyard this way"
   | .topOfLibrary who n =>

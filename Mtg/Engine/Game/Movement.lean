@@ -1020,6 +1020,10 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
   let isCloak := targetZone == .battlefield && enterMods.contains .cloak
   let isFaceDownForest := targetZone == .battlefield && enterMods.contains .faceDownForest
   let isEnterFaceDown := targetZone == .battlefield && enterMods.contains .faceDown
+  let craftedWithIds : Array ObjectId :=
+    if targetZone == .battlefield then
+      enterMods.foldl (fun acc m => match m with | .craftedWith ids => acc ++ ids | _ => acc) #[]
+    else #[]
   let faceDown := isManifest || isCloak || isFaceDownForest || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
   let faceDownWard := isCloak || (faceDown && targetZone == .battlefield && old.zone == .stack && old.status.faceDownWard)
   let fromStackTime :=
@@ -1052,7 +1056,8 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
         transformed := castBackFace
         bestowed := old.status.bestowed && attachedTo.isSome
         leftDoorUnlocked := isStackRoomEnter && !stackRoomRightDoor
-        rightDoorUnlocked := isStackRoomEnter && stackRoomRightDoor }
+        rightDoorUnlocked := isStackRoomEnter && stackRoomRightDoor
+        craftedWith := craftedWithIds }
     else if targetZone == .stack then
       { faceDown := faceDown, faceDownWard := faceDown && old.status.faceDownWard, transformed := castBackFace, bestowed := old.status.bestowed }
     else if targetZone == .exile then

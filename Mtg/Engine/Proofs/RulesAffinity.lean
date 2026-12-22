@@ -1581,6 +1581,7 @@ private theorem playManaCost_direct_eq_af (g : Game) (card : GameObject) (face :
     (hctrl : card.controller = some caster)
     (hnonEmpty : face.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoFreeNext : g.nextSpellFreeThisTurn caster = #[])
     (hnoAnyType : g.playerCanSpendAnyTypeManaForSpell caster card face = false) :
     let printedMc? := g.actualPrintedManaCost? card face
     let usedAltCost := explicitAltCost || printedMc?.isNone || printedMc?.any (fun mc => mc != face.manaCost)
@@ -1610,7 +1611,7 @@ private theorem playManaCost_direct_eq_af (g : Game) (card : GameObject) (face :
   simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, hor, hctrl, Option.getD_some,
     Option.isSome_some, Bool.false_and, Bool.and_false, Bool.and_true,
     Bool.or_false, Bool.false_or, Option.map_none, Option.bind_none, Option.any_none,
-    Option.getD_none, Option.isSome_none, hnoFreeRG, hnoAnyType, hstart, Nat.add_zero, hnonEmpty]
+    Option.getD_none, Option.isSome_none, hnoFreeRG, hnoFreeNext, Array.any_empty, hnoAnyType, hstart, Nat.add_zero, hnonEmpty]
   rfl
 
 /-- CR 702.41a–b / CR 601.2f / CR 118.7a / CR 118.9d: Exact closed-form `Game.playManaCost`
@@ -1626,6 +1627,7 @@ theorem playManaCost_affinity_exact (g : Game) (card : GameObject) (face : CardD
     (hctrl : card.controller = some caster)
     (hnonEmpty : face.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoFreeNext : g.nextSpellFreeThisTurn caster = #[])
     (hnoAnyType : g.playerCanSpendAnyTypeManaForSpell caster card face = false)
     (hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
       ∀ ab ∈ g.staticAbilities o, ∃ f, ab = KeywordAbility.affinityCostMod f)
@@ -1648,7 +1650,7 @@ theorem playManaCost_affinity_exact (g : Game) (card : GameObject) (face : CardD
       acc + affinityFilterReduction g (affinityEvalSelfEnv g card caster) f) 0
     g.playManaCost card face increase none (some false) explicitAltCost false (some false) =
       ManaCost.afterReduction face.manaCost (withX.reduceGeneric red) := by
-  rw [playManaCost_direct_eq_af g card face caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG hnoAnyType]
+  rw [playManaCost_direct_eq_af g card face caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG hnoFreeNext hnoAnyType]
   dsimp only
   rw [evalSpellCostMods_affinity_exact g card face caster _ _ fs hnt hpeers hstat hkw]
   dsimp only
@@ -1667,6 +1669,7 @@ theorem playManaCost_affinity_altCost (g : Game) (card : GameObject) (altFace : 
     (hctrl : card.controller = some caster)
     (hnonEmpty : altFace.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoFreeNext : g.nextSpellFreeThisTurn caster = #[])
     (hnoAnyType : g.playerCanSpendAnyTypeManaForSpell caster card altFace = false)
     (hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
       ∀ ab ∈ g.staticAbilities o, ∃ f, ab = KeywordAbility.affinityCostMod f)
@@ -1690,7 +1693,7 @@ theorem playManaCost_affinity_altCost (g : Game) (card : GameObject) (altFace : 
     g.playManaCost card altFace increase none (some false) true false (some false) =
       ManaCost.afterReduction altFace.manaCost (withX.reduceGeneric red) :=
   playManaCost_affinity_exact g card altFace caster increase true fs hnt
-    hctrl hnonEmpty hnoFreeRG hnoAnyType hpeers hstat hkw hnoTurn hnoTax
+    hctrl hnonEmpty hnoFreeRG hnoFreeNext hnoAnyType hpeers hstat hkw hnoTurn hnoTax
 
 /-- CR 702.41a (Explicit static-wording equivalence at `playManaCost`): Replacing one
 target-free `.affinity forWhat` on a spell with `KeywordAbility.affinityCostMod forWhat` in its
@@ -1703,6 +1706,7 @@ theorem playManaCost_affinity_eq_explicit_static (g : Game) (card : GameObject)
     (hctrl : card.controller = some caster)
     (hnonEmpty : face1.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoFreeNext : g.nextSpellFreeThisTurn caster = #[])
     (hnoAnyType1 : g.playerCanSpendAnyTypeManaForSpell caster card face1 = false)
     (hnoAnyType2 : g.playerCanSpendAnyTypeManaForSpell caster card face2 = false)
     (hmc : face1.manaCost = face2.manaCost)
@@ -1731,8 +1735,8 @@ theorem playManaCost_affinity_eq_explicit_static (g : Game) (card : GameObject)
     congrArg Prod.fst hcda
   have hs : (g.faceCdaBase card face1).supertypes = (g.faceCdaBase card face2).supertypes :=
     congrArg (fun x => x.2.1) hcda
-  rw [playManaCost_direct_eq_af g card face1 caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG hnoAnyType1,
-    playManaCost_direct_eq_af g card face2 caster increase explicitAltCost hctrl hnonEmpty2 hnoFreeRG hnoAnyType2]
+  rw [playManaCost_direct_eq_af g card face1 caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG hnoFreeNext hnoAnyType1,
+    playManaCost_direct_eq_af g card face2 caster increase explicitAltCost hctrl hnonEmpty2 hnoFreeRG hnoFreeNext hnoAnyType2]
   rw [hprinted, hmc, ht, hs]
   rw [evalSpellCostMods_affinity_eq_explicit_static g card face1 face2 caster _ _ forWhat hnt
     baseStatics baseKws hpeers hs1 hs2 hk1 hk2]

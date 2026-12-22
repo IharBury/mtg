@@ -108,8 +108,9 @@ private inductive DestModPeelResult where
 
 @[noinline] private def peelOneDestModFlag? (ctx : DiscourseCtx) (sl : LowerSlice) (mods : MoveMods) :
     Option (String × MoveMods × DiscourseCtx) := Id.run do
-  if let some (b, atkWhoStr) := (sl.splitLastLow? " tapped and attacking ").orElse
+  if let some (b, atkWhoStr0) := (sl.splitLastLow? " tapped and attacking ").orElse
       (fun _ => sl.splitLastLow? ", tapped and attacking ") then
+    let atkWhoStr := (dropSuffixCI? atkWhoStr0 " or a planeswalker they control").getD atkWhoStr0
     if let some (atkWho, ctx1) := parsePlayerWithCtx ctx atkWhoStr then
       return some (b, { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }, ctx1)
   if let some b := (sl.dropSuffixLow? " tapped and attacking").orElse (fun _ => sl.dropSuffixLow? ", tapped and attacking") then

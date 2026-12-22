@@ -2379,6 +2379,48 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
         match parseStaticAbilityWith qp s1 cardName, parseStaticAbilityWith qp s2 cardName with
         | some sas1, some sas2 => return some (sas1 ++ sas2)
         | _, _ => pure ()
+  -- `Wretched Bonemass`: `"<subj> has <kw1> as long as <src> has <kw1>[. The same is true for <kw2, ...>]"`
+  if normSl.low.contains " as long as " && (normSl.low.contains " used to craft " || normSl.low.contains ". the same is true for ") then
+    let (firstSent, restKwsStr?) : String × Option String :=
+      match normSl.splitFirstLow? ". the same is true for " with
+      | some (a, b) => (a, some b)
+      | none => (norm, none)
+    if let some (lhs, rhs) := splitFirstCI? firstSent " as long as " then
+      let lhsSplit? := (splitFirstCI? lhs " has ").orElse fun _ => splitFirstCI? lhs " have "
+      let rhsSplit? := (splitFirstCI? rhs " has ").orElse fun _ => splitFirstCI? rhs " have "
+      match lhsSplit?, rhsSplit? with
+      | some (subjStr, kw1Str), some (srcStr, _) =>
+        match parseStaticScope? subjStr cardName, parseObjectExpr? srcStr, KeywordTag.ofOracle? (cleanClause kw1Str) with
+        | some scope, some srcObj, some kw1 =>
+          let mut kws : Array KeywordTag := #[kw1]
+          let mut ok := true
+          if let some rStr := restKwsStr? then
+            for part in splitTopLevelList rStr do
+              match KeywordTag.ofOracle? (cleanClause part) with
+              | some k => kws := kws.push k
+              | none => ok := false; break
+          if ok then
+            return some #[.continuous none scope (.shareKeywordsFrom srcObj kws)]
+        | _, _, _ => pure ()
+      | _, _ => pure ()
+  -- `Radiant Destiny`: `"<scope> <mod1>. As long as <cond>, they/it [also] <mod2>"`
+  if let some (s1, s2) := normSl.splitFirstLow? ". as long as " then
+    if !s1.contains '.' && !s2.contains '.' then
+      let splitCondMod? : Option (String × String) :=
+        (splitFirstCI? s2 ", they also ").orElse fun _ =>
+        (splitFirstCI? s2 ", it also ").orElse fun _ =>
+        (splitFirstCI? s2 ", they ").orElse fun _ =>
+        splitFirstCI? s2 ", it "
+      if let some (condStr, mod2Str) := splitCondMod? then
+        if let some sas1 := parseStaticAbilityWith qp s1 cardName then
+          if hs1 : sas1.size = 1 then
+            match sas1[0]'(by omega) with
+            | .continuous c1 scope cm1 =>
+              match parseStaticOrInstrCond? condStr cardName, parseContinuousMod? qp { cardName } mod2Str with
+              | some cond, some (cm2, _) =>
+                return some #[.continuous c1 scope cm1, .continuous (some cond) scope (normStaticCm cm2)]
+              | _, _ => pure ()
+            | _ => pure ()
   -- Multi-sentence Aura/permanent static ability (`"<scope> is <mod>. It <mod2>"`, e.g. `Retro-Mutation`)
   if let some (s1, s2) := (normSl.splitFirstLow? ". it ").orElse (fun _ => normSl.splitFirstLow? ". they ") then
     if !s1.contains '.' && !s2.contains '.' then

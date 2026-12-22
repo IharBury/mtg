@@ -44,6 +44,9 @@ open Mtg.Engine.OracleNorm
       low == "was put there this turn" ||
       low == "were put there this turn" then
     some (.history .putIntoGraveyardFromAnywhereThisTurn)
+  else if low == "was discarded or put there from a library this turn" ||
+      low == "were discarded or put there from a library this turn" then
+    some (.any #[.history .discardedThisTurn, .history .putIntoGraveyardFromLibraryThisTurn])
   else if low == "was put there from their library this turn" ||
       low == "were put there from their library this turn" ||
       low == "was put there from a library this turn" ||
@@ -209,9 +212,13 @@ open Mtg.Engine.OracleNorm
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" || ol == "that permanent" then some (.shares .permanentType .triggerSubject)
     else (parseObj objStr).map (.shares .permanentType)
-  else if let some objStr := (sl.dropPrefixLow? "shares a creature type with ").orElse (fun _ => sl.dropPrefixLow? "share a creature type with ") then
+  else if let some objStr := (sl.dropPrefixLow? "shares at least one creature type with ").orElse
+      (fun _ => (sl.dropPrefixLow? "share at least one creature type with ").orElse
+      (fun _ => (sl.dropPrefixLow? "shares a creature type with ").orElse
+        (fun _ => sl.dropPrefixLow? "share a creature type with "))) then
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" then some (.shares .creatureType .triggerSubject)
+    else if ol == "it" then some (.shares .creatureType .candidate)
     else (parseObj objStr).map (.shares .creatureType)
   else if let some objStr := (sl.dropPrefixLow? "shares a subtype with ").orElse (fun _ => sl.dropPrefixLow? "share a subtype with ") then
     let ol := lower (cleanClause objStr)
@@ -372,6 +379,40 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
     if let some pre := sl.dropSuffixLow? pfx then
       return some (pre, zones, explicitZone, ctrlPreds,
         #[.controlledBy { relation := .anyPlayer, pred := .wasDealtDamageThisTurn true (some (.sameAs .this)) }] ++ extraPreds)
+  let dealtCtrlSplit? : Option (String × String) :=
+    match (sl.splitLastLow? " controlled by a player who was dealt " false).orElse
+        (fun _ => sl.splitLastLow? " controlled by a player that was dealt " false) with
+    | some (lhs, rhs) => (dropSuffixCI? rhs " this turn").map (lhs, ·)
+    | none =>
+      match (sl.splitLastLow? " a player who was dealt " false).orElse
+          (fun _ => sl.splitLastLow? " a player that was dealt " false) with
+      | some (lhs, rhs) => (dropSuffixCI? rhs " this turn controls").map (lhs, ·)
+      | none => none
+  if let some (lhs, afterDmgBy) := dealtCtrlSplit? then
+    let abLow := lower afterDmgBy
+    if abLow.startsWith "combat damage" || abLow.startsWith "damage" then
+      let (combatOnly, restDmg) : Bool × String :=
+        match dropPrefixCI? afterDmgBy "combat damage" with
+        | some r => (true, r.trimAscii.copy)
+        | none => (false, ((dropPrefixCI? afterDmgBy "damage").getD "").trimAscii.copy)
+      if restDmg.isEmpty then
+        return some (lhs, zones, explicitZone, ctrlPreds,
+          #[.controlledBy { relation := .anyPlayer, pred := .wasDealtDamageThisTurn combatOnly none 1 }] ++ extraPreds)
+      else if let some byRest := dropPrefixCI? restDmg "by " then
+        let (minD, srcStr) : Nat × String :=
+          match splitFirstCI? byRest " or more " with
+          | some (nStr, sPart) =>
+            match parseNatWord? nStr with
+            | some n => (n, sPart)
+            | none => (1, byRest)
+          | none => (1, byRest)
+        let srcPred? : Option ObjectPred :=
+          if isSelfObjectPhrase srcStr then some (.sameAs .this)
+          else if lower srcStr == "sources" || lower srcStr == "source" then none
+          else (parseNP srcStr).map (·.filter.pred)
+        if srcPred?.isSome || lower srcStr == "sources" || lower srcStr == "source" then
+          return some (lhs, zones, explicitZone, ctrlPreds,
+            #[.controlledBy { relation := .anyPlayer, pred := .wasDealtDamageThisTurn combatOnly srcPred? minD }] ++ extraPreds)
   for pfx in #[" other than this permanent and the chosen creature",
                " other than this creature and the chosen creature",
                " other than this and the chosen creature",
@@ -408,7 +449,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
       (sl.dropSuffixLow? " exiled with this artifact").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this").orElse fun _ =>
       sl.dropSuffixLow? " exiled with it" then
-    let pre := (dropSuffixCI? pre0 " in exile").getD pre0
+    let pre := (dropSuffixCI? pre0 " in exile").getD (pre0.replace " in exile " " ")
     return some (pre, ZoneSetSpec.exile, true, ctrlPreds, #[.isKind .exiledWithSource] ++ extraPreds)
   if let some pre := (sl.dropSuffixLow? " attacking you or a planeswalker you control").orElse
       (fun _ => sl.dropSuffixLow? " attacking you and/or planeswalkers you control") then
@@ -853,6 +894,27 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
         | some np => some (.filter (.linkedObjects src) np.filter.pred)
         | none => some (.linkedObjects src)
     | none => none
+  else if let some (lhsStr, srcStr) := sl.splitFirstLow? " used to craft " false then
+    let srcObj? : Option ObjectExpr :=
+      let slS := lower (cleanClause srcStr)
+      if slS == "it" || isSelfObjectPhrase srcStr then some .this
+      else parseObjectExpr? srcStr
+    match srcObj? with
+    | some src =>
+      let ll := lower (cleanClause lhsStr)
+      if ll == "the exiled cards" || ll == "exiled cards" || ll == "an exiled card" || ll == "exiled card" || ll == "the exiled card" then
+        some (.craftedWith src)
+      else
+        match parseNounPhrase lhsStr with
+        | some np =>
+          let cleanPred := match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+          if cleanPred == .anyObject then some (.craftedWith src)
+          else some (.filter (.craftedWith src) cleanPred)
+        | none => some (.craftedWith src)
+    | none => none
   else if let some (lhsStr, srcStr) := sl.splitFirstLow? " exiled with " false then
     match parseObjectExpr? srcStr with
     | some src =>
@@ -998,6 +1060,10 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
       |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or nonbasic " false).map (fun (pre, r) => (pre, "nonbasic " ++ r)))
       |>.orElse (fun _ =>
+        match (sl0.splitFirstLow? " and/or other " false).orElse (fun _ => sl0.splitFirstLow? " or other " false) with
+        | some (pre, r) => some (pre, "other " ++ r)
+        | none => none)
+      |>.orElse (fun _ =>
         match (sl0.splitFirstLow? "legendary and/or " false).orElse (fun _ => sl0.splitFirstLow? "legendary or " false) with
         | some (pre, r) => some (pre ++ "legendary card", r)
         | none => none)
@@ -1100,7 +1166,17 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
     if !explicitZone && sawSpellHead then ZoneSetSpec.stack
     else if !explicitZone && sawCardHead && ctrlPreds.isEmpty then ZoneSetSpec.battlefield
     else zones0
-  let allPreds := rankObjectPreds (preds ++ ctrlPreds ++ extraPreds)
+  let rawAllPreds := rankObjectPreds (preds ++ ctrlPreds ++ extraPreds)
+  let mentionsCand : Bool :=
+    rawAllPreds.any fun
+      | .shares _ .candidate => true
+      | _ => false
+  let allPreds :=
+    if mentionsCand then
+      rawAllPreds.map fun
+        | .otherThan .this => .otherThan .candidate
+        | other => other
+    else rawAllPreds
   let finalQuant :=
     if !hasExplicitQuant && sawPluralHead then .plural else quant
   return some {
