@@ -276,7 +276,7 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
         if let some amtPart := amtPart? then
           if let (some tgtPred, some k) := (parseTgtPred objPart, firstGenericBraceNat? amtPart) then
             let cm := if isMore then CostModification.increaseGeneric (.const (Int.ofNat k)) else .reduceGeneric (.const (Int.ofNat k))
-            return some (some #[.costModifier none (.abilities activator none { zones := .battlefield, pred := .anyObject } (some tgtPred)) cm])
+            return some (some #[.costModifier none (.abilities activator none { zones := .allZones, pred := .anyObject } (some tgtPred)) cm])
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
     let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then

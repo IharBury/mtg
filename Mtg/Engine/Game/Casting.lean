@@ -2853,7 +2853,16 @@ def lockInTargetCostReduction (g : Game) : Game :=
             g.changeProposal (.cost recomputed)
         let g :=
           if nBfTargetActInc == 0 then g
-          else g.changeProposal (.cost (prop.cost.addCost (ManaCost.ofGeneric nBfTargetActInc)))
+          else
+            match prop.activation with
+            | some ab =>
+              -- CR 601.2f: apply target-based activation cost increases (e.g. Kopala) BEFORE reductions.
+              let recomputed :=
+                g.activationManaCost prop.caster ab (prop.sourceId.bind g.findObject?)
+                  (chosenX := spell.chosenX) (extraIncrease := nBfTargetActInc)
+              g.changeProposal (.cost recomputed)
+            | none =>
+              g.changeProposal (.cost (prop.cost.addCost (ManaCost.ofGeneric nBfTargetActInc)))
         let nBfSpellTargetRed : Nat :=
           if !isSpell then 0
           else

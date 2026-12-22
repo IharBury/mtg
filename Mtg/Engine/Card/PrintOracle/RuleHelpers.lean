@@ -2631,7 +2631,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     (nth? : Option Nat) (dyt : Bool) (mod : CostModification) : String :=
   match tag?, tgt?, nth?, dyt, mod with
   | none, some tgtP, none, false, _ =>
-    if sc == { zones := .battlefield, pred := .anyObject } && (activator == .opponent || activator == .you) then
+    if sc == { zones := .allZones, pred := .anyObject } && (activator == .opponent || activator == .you) then
       let whoS := if activator == .you then "you" else "your opponents"
       let tS := toOracleStr tgtP { ctx with plural := false, capitalize := false }
       let tPhrase := if tgtP == .sameAs .this then "this permanent" else s!"{indefinite tS} {tS}"

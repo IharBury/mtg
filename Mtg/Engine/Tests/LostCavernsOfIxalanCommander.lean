@@ -451,4 +451,63 @@ private def testHasteImpLccR : CardDef :=
     (gActPaid.object! kopala.id).status.damage == 1 &&
     (gRepAct.object! kopala.id).status.damage == 1
 
+/-! ### 9. Agent target-tax loop prevention with Kopala (activated ability & spell) -/
+
+private def testCreatureOnlyBurnLccR : CardDef :=
+  fromOracle [
+    "Flame Slash LCC",
+    "{R}",
+    "Instant",
+    "This spell deals 2 damage to target creature."
+  ]
+
+#guard
+  -- Case A: Agent has 0 mana and a creature pinger, opponent's only creature is Kopala.
+  -- Agent must pass instead of looping activate -> target Kopala -> fail pay -> reverse!
+  let g0 :=
+    readyBfLccR
+      (addPermanent
+        (addPermanent (emptyHand lccReplayMain ⟨1⟩) kopalaWardenOfWaves ⟨0⟩ ⟨0⟩)
+        testPingerLccR ⟨1⟩ ⟨1⟩)
+  let gP1 := mustApply g0 ⟨0⟩ .pass
+  let caseAPass := match Agent.choose gP1 ⟨1⟩ with | some .pass => true | _ => false
+  -- Case B: Agent has 0 mana and a creature pinger, opponent controls BOTH Kopala AND Grizzly Bears.
+  -- Agent activates pinger and targets affordable Grizzly Bears (skipping unaffordable Kopala) without looping!
+  let g0b :=
+    readyBfLccR
+      (addPermanent
+        (addPermanent
+          (addPermanent (emptyHand lccReplayMain ⟨1⟩) kopalaWardenOfWaves ⟨0⟩ ⟨0⟩)
+          grizzlyBears ⟨0⟩ ⟨0⟩)
+        testPingerLccR ⟨1⟩ ⟨1⟩)
+  let gP1b := mustApply g0b ⟨0⟩ .pass
+  let rec stepAgent (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.actor with
+      | some ⟨1⟩ =>
+        match Agent.choose g ⟨1⟩ with
+        | some .pass => g
+        | some a =>
+          match g.apply ⟨1⟩ a with
+          | .ok g' => stepAgent g' n
+          | .error _ => g
+        | none => g
+      | _ => g
+  let gAfterAgentB := Idle.settle (stepAgent gP1b 12) 40
+  let kopB := namedPermanent gAfterAgentB "Kopala, Warden of Waves"
+  let bearsB := namedPermanent gAfterAgentB "Grizzly Bears"
+  let caseBOk := kopB.status.damage == 0 && bearsB.status.damage == 1
+  -- Case C: Agent has only {R} and a creature-only instant, opponent's only creature is Kopala.
+  -- Agent must pass instead of looping cast -> target Kopala -> fail pay -> reverse!
+  let g0c :=
+    withRedMana
+      (addToHand
+        (addPermanent (emptyHand lccReplayMain ⟨1⟩) kopalaWardenOfWaves ⟨0⟩ ⟨0⟩)
+        testCreatureOnlyBurnLccR ⟨1⟩)
+      ⟨1⟩ 1
+  let gP1c := mustApply g0c ⟨0⟩ .pass
+  let caseCPass := match Agent.choose gP1c ⟨1⟩ with | some .pass => true | _ => false
+  caseAPass && caseBOk && caseCPass
+
 end Mtg.Engine.Tests

@@ -634,7 +634,18 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         else none
     if let some pred := pred? then
       let fullPred := if inYourGy then ObjectPred.andAll #[pred, .ownedBy .you] else pred
-      return some (.activateAbility who fullPred actKind (permanentOnly := permOnly) (fromZone? := fz?), .perOccurrence, .unlimited, #[.battlefield])
+      -- CR 109.2: a permanent-type description without "card", "source", "spell",
+      -- "scheme", "emblem", or an explicit zone phrase refers to a permanent on
+      -- the battlefield (e.g. Runic Armasaur, Elrond, Avalanche of Sector 7).
+      let effPermOnly : Bool :=
+        if fz?.isSome || permOnly then permOnly
+        else
+          let ws := (splitWords (lower (cleanClause srcStr))).map cleanClause
+          !(ws.any fun w =>
+            w == "card" || w == "cards" || w == "source" || w == "sources" ||
+            w == "spell" || w == "spells" || w == "scheme" || w == "schemes" ||
+            w == "emblem" || w == "emblems")
+      return some (.activateAbility who fullPred actKind (permanentOnly := effPermOnly) (fromZone? := fz?), .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parsePlayerLedAttackCounterTrigger? (who : PlayerFilter)

@@ -622,7 +622,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
   if let some restAb := sl.dropPrefixLow? "an ability of " then
     if let some subjStr := dropSuffixCI? restAb " is activated" then
       if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
-        return some (.activateAbility .any pred .any, .perOccurrence, .unlimited, #[.battlefield])
+        let ws := (splitWords (lower (cleanClause subjStr))).map cleanClause
+        let effPermOnly := !(ws.any fun w =>
+          w == "card" || w == "cards" || w == "source" || w == "sources" ||
+          w == "spell" || w == "spells" || w == "scheme" || w == "schemes" ||
+          w == "emblem" || w == "emblems")
+        return some (.activateAbility .any pred .any (permanentOnly := effPermOnly), .perOccurrence, .unlimited, #[.battlefield])
 
   -- Champion trigger (`"a <pred> is championed with this creature"`, CR 702.72c)
   if let some (subjStr, withPart) := sl.splitFirstLow? " is championed with " false then

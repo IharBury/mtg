@@ -1175,7 +1175,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | some .hand => " in your hand"
       | some z => s!" in {z.englishName}"
       | none => ""
-    let srcOfS := s!"{subjPhrase ctx srcClean}{zoneS}"
+    let rawSrcS := subjPhrase ctx srcClean
+    let srcOfS :=
+      if !permOnly && fromZone?.isNone && rawSrcS.startsWith "a permanent " then
+        s!"a source {(rawSrcS.drop "a permanent ".length).copy}"
+      else
+        s!"{rawSrcS}{zoneS}"
     match kind with
     | .loyalty minRem =>
       if minRem == 0 then s!"{w} {v} a loyalty ability{xS}"

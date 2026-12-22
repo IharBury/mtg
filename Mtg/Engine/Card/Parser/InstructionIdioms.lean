@@ -2230,11 +2230,11 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
           s1Low == "if you do, return each other card exiled with this permanent to its owner's graveyard" ||
           s1Low == "if you do, put a card exiled with this permanent other than those cards into its owner's graveyard" then
         let (vEx, ctx1) := ctx.allocVar
-        let exI : Instruction := .moveZone .triggerSubject .exile .exile { linkToSource := true }
+        let exI : Instruction := .moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile { linkToSource := true }
         let retI : Instruction := .moveZone (.diff (.linkedExile .this) (.stepObjects vEx)) .graveyard .put {}
         return some {
           ctx := ctx1
-          steps := steps.push (none, .optional .you none (.bind vEx exI retI) .noop)
+          steps := steps.push (none, .optional .you none (.bind vEx exI (.ifCond (.stepSucceeded vEx) retI .noop)) .noop)
           idx := idx + 2
         }
 
@@ -2264,12 +2264,14 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
         }
       }
       let body : Instruction :=
-        .optional .you (some (CostSpec.ofMana { symbols := #[.generic 1] }))
-          (.bind vEx (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile {})
-            (.ifCond (.stepSucceeded vEx)
-              (.bind vTok (.create (.tokens .you (.const 1) batSpec { linkObjects? := some (.stepObjects vEx) }))
-                (.installEffect (.applyContinuous .indefinite (.stepObjects vTok) (.grantTriggered #[batTrig]))))
-              .noop))
+        .ifCond (.exists (.filter .triggerSubject (.inZone .graveyard)))
+          (.optional .you (some (CostSpec.ofMana { symbols := #[.generic 1] }))
+            (.bind vEx (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile {})
+              (.ifCond (.stepSucceeded vEx)
+                (.bind vTok (.create (.tokens .you (.const 1) batSpec { linkObjects? := some (.stepObjects vEx) }))
+                  (.installEffect (.applyContinuous .indefinite (.stepObjects vTok) (.grantTriggered #[batTrig]))))
+                .noop))
+            .noop)
           .noop
       { ctx := ctx2, steps := steps.push (none, body), idx := nextIdx }
     if h2 : idx + 2 < sents.size then

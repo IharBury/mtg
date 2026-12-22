@@ -114,7 +114,7 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := 
 
 def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (source : Option GameObject := none) (chosenX : Option Nat := none)
-    (targets : Array Target := #[]) : ManaCost :=
+    (targets : Array Target := #[]) (extraIncrease : Nat := 0) : ManaCost :=
   let withX (cost : ManaCost) : ManaCost :=
     match chosenX with
     | some x => cost.substituteX x
@@ -219,9 +219,18 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         else
           let effRed := min amt (min cur.genericCount (mv - floor))
           if effRed == 0 then cur else cur.reduceGeneric effRed) c
-  let baseWithInc := (withX ab.cost.mana).addGeneric generalAbInc
+  let totalInc := generalAbInc + extraIncrease
+  let baseWithInc := (withX ab.cost.mana).addGeneric totalInc
   let cost :=
-    if firstEquipFree || firstPowerUpFree then ManaCost.empty
+    if firstEquipFree || firstPowerUpFree then
+      if totalInc == 0 then ManaCost.empty
+      else
+        let freeBase := ManaCost.ofGeneric totalInc
+        let afterPlain :=
+          if declRed + generalAbRed > 0 || !manaReds.isEmpty then
+            (applyManaReds freeBase).reduceGeneric (declRed + generalAbRed)
+          else freeBase
+        applyMinReds afterPlain
     else if ab.isPowerUp then
       match source with
       | some o =>
@@ -229,15 +238,15 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
           if g.loggedEntered o.id then
             ab.cost.mana.reduceByCost (g.copiableValues o).manaCost
           else ab.cost.mana
-        (applyManaReds (withX afterEnter)).reduceGeneric (g.hulkPowerUpGenericReduction p o.id + declRed)
-      | none => (applyManaReds (withX ab.cost.mana)).reduceGeneric declRed
+        (applyManaReds ((withX afterEnter).addGeneric extraIncrease)).reduceGeneric (g.hulkPowerUpGenericReduction p o.id + declRed)
+      | none => (applyManaReds ((withX ab.cost.mana).addGeneric extraIncrease)).reduceGeneric declRed
     else
       let afterPlain :=
         if declRed + generalAbRed > 0 || !manaReds.isEmpty then
           (applyManaReds baseWithInc).reduceGeneric (declRed + generalAbRed)
         else baseWithInc
       applyMinReds afterPlain
-  ManaCost.afterReduction (ab.cost.mana.addGeneric generalAbInc) cost
+  ManaCost.afterReduction (ab.cost.mana.addGeneric totalInc) cost
 
 /-- True when `ab` has a mana cost that `p` would not pay to activate it. -/
 def activatesWithoutPayingManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)

@@ -975,6 +975,14 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
     | .player (.connive .triggerSubject _) =>
       stepInterpOptionalConnive g ctx queue pc stack whoExpr chooser onYes onNo
+    | .permanent (.setTapped objExpr true none) =>
+      if !noIsNoop &&
+          !(resolveLiveObjects g env objExpr).any (fun o =>
+            o.isOnBattlefield && !o.status.phasedOut && !o.status.tapped) then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else
+        stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
     | .permanent (.attach _ hostExpr true) =>
       if noIsNoop then stepInterpOptionalAttachEquip g ctx queue pc stack env chooser hostExpr
       else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo

@@ -3189,8 +3189,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) : String :=
   let timothar? : Option String :=
     match cond, t, e with
-    | .exists (.inZones { zones := #[.graveyard], owner := .any } (.sameAs .triggerSubject)),
-      .optional .you (some _) (.bind vEx (.moveZone .triggerSubject .exile .exile _)
+    | .exists (.filter .triggerSubject (.inZone .graveyard)),
+      .optional .you (some _) (.bind vEx (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile _)
         (.ifCond (.stepSucceeded vEx')
           (.bind vTok (.create (.tokens .you (.const 1) (.custom { subtypes := #[sub], .. }) { linkObjects? := some (.stepObjects vEx''), .. }))
             (.installEffect (.applyContinuous .indefinite (.stepObjects vTok') (.grantTriggered #[_]))))
@@ -3556,6 +3556,16 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         | .bind _ (.moveZone .triggerSubject .graveyard .sacrifice { choice? := some { count := .exact (.const 1), .. }, .. }) (.player (.inspectLibrary spec)) =>
           let inspS := printInspectLibrary { ctx with capitalize := false } targets spec
           s!"{whoS} may sacrifice one of them{timesS}. If {whoS} {doS}, {inspS}"
+        | .bind v step@(.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile { linkToSource := true, .. })
+            cont@(.ifCond (.stepSucceeded v') (.moveZone (.diff (.linkedExile .this) (.stepObjects v'')) .graveyard .put retMods) .noop) =>
+          if v == v' && v == v'' && retMods == {} then
+            s!"{whoS} may exile that card. If {whoS} {doS}, return each other card exiled with {ctx.selfRef} to its owner's graveyard"
+          else
+            let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
+            let seen1 := mergeSlots seenWho (instrMentionedSlots step)
+            let rest := renderScopedOpt targets cont seen1
+            if rest.isEmpty then s!"{whoS} may {first}{timesS}"
+            else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
         | .bind v step@(.player (.schemeAction true)) (.ifCond (.stepSucceeded v') cont .noop) =>
           let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
           let seen1 := mergeSlots seenWho (instrMentionedSlots step)

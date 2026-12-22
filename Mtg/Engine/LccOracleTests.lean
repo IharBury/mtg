@@ -490,6 +490,75 @@ private def testPingerLcc : CardDef :=
     "{T}: This creature deals 1 damage to target creature."
   ]
 
+private def testGyExileLcc : CardDef :=
+  fromOracle [
+    "Grave Purge LCC",
+    "{B}",
+    "Instant",
+    "Exile target card from a graveyard."
+  ]
+
+private def testTapInstantLcc : CardDef :=
+  fromOracle [
+    "Frost Snap LCC",
+    "{U}",
+    "Instant",
+    "Tap target creature."
+  ]
+
+private def testTrainingGroundsLcc : CardDef :=
+  fromOracle [
+    "Training Grounds LCC",
+    "{U}",
+    "Enchantment",
+    "Activated abilities of creatures you control cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana."
+  ]
+
+private def testCost1PingerLcc : CardDef :=
+  fromOracle [
+    "Spark One LCC",
+    "{1}{R}",
+    "Creature — Human Wizard",
+    "1/1",
+    "{1}: This creature deals 1 damage to target creature."
+  ]
+
+private def testCost2PingerLcc : CardDef :=
+  fromOracle [
+    "Spark Two LCC",
+    "{1}{R}",
+    "Creature — Human Wizard",
+    "1/1",
+    "{2}: This creature deals 1 damage to target creature."
+  ]
+
+private def testGyPingCreatureLcc : CardDef :=
+  fromOracle [
+    "Cinder Ghoul LCC",
+    "{1}{R}",
+    "Creature — Goblin",
+    "1/1",
+    "{R}, Exile this card from your graveyard: It deals 1 damage to target creature."
+  ]
+
+private def testCyclingCreatureLcc : CardDef :=
+  fromOracle [
+    "Cycling Beast LCC",
+    "{2}{G}",
+    "Creature — Beast",
+    "3/3",
+    "Cycling {1}"
+  ]
+
+private def testGyDrawCreatureLcc : CardDef :=
+  fromOracle [
+    "Grave Scribe LCC",
+    "{2}{B}",
+    "Creature — Zombie",
+    "2/2",
+    "{1}, Exile this card from your graveyard: Draw a card."
+  ]
+
 /-! ### Craft (CR 702.167): Non-DFC copy stays in exile (ruling 12353 / CR 712.11a) -/
 
 #guard
@@ -1105,5 +1174,252 @@ private def testPingerLcc : CardDef :=
     vdToks[0]!.status.tapped &&
     gDone.power vdToks[0]! == 4 && gDone.toughness vdToks[0]! == 3 &&
     gDone.hasSimpleKeyword vdToks[0]! .flying
+
+/-! ### Mimic Vat: dead card exiled in response keeps previous imprint; two Mimic Vats keep first (ruling 12327) -/
+
+#guard
+  -- Case A: Mimic Vat holds Grizzly Bears, Hill Giant dies, Grave Purge exiles Hill Giant in response.
+  -- Accepting Mimic Vat's trigger must leave Grizzly Bears exiled (NOT returned to graveyard)!
+  let g0 :=
+    withBlackMana
+      (withRedMana
+        (addToHand
+          (addToHand
+            (addToHand
+              (addPermanent
+                (addPermanent
+                  (addPermanent lccMain mimicVat ⟨0⟩ ⟨0⟩)
+                  grizzlyBears ⟨1⟩ ⟨1⟩)
+                hillGiant ⟨1⟩ ⟨1⟩)
+              shock ⟨0⟩)
+            lightningBolt ⟨0⟩)
+          testGyExileLcc ⟨0⟩)
+        ⟨0⟩ 2)
+      ⟨0⟩ 1
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let sh := handCardNamed g0 ⟨0⟩ "Shock"
+  let gImp1 := passBoth (passBoth (mustApply (proposeTargeted g0 ⟨0⟩ sh.id (.permanent bears.id)) ⟨0⟩ .pay))
+  let gAfter1 := Idle.settle (mustApply gImp1 ⟨0⟩ .accept) 40
+  let giant := namedPermanent gAfter1 "Hill Giant"
+  let bolt := handCardNamed gAfter1 ⟨0⟩ "Lightning Bolt"
+  -- Kill Hill Giant -> Mimic Vat trigger is now on the stack (not yet resolved)
+  let gVatTrig := passBoth (mustApply (proposeTargeted gAfter1 ⟨0⟩ bolt.id (.permanent giant.id)) ⟨0⟩ .pay)
+  let giantGy := namedGraveyardCard gVatTrig ⟨1⟩ "Hill Giant"
+  let purge := handCardNamed gVatTrig ⟨0⟩ "Grave Purge LCC"
+  -- In response to Mimic Vat's trigger, exile Hill Giant from graveyard with Grave Purge!
+  let gPurged := passBoth (mustApply (proposeTargeted gVatTrig ⟨0⟩ purge.id (.card giantGy.id)) ⟨0⟩ .pay)
+  -- Now Mimic Vat's trigger resolves; even if P0 accepts, Grizzly Bears MUST stay exiled!
+  let gVatRes := passBoth gPurged
+  let gCaseADone :=
+    match gVatRes.pending with
+    | .resolutionChoice ⟨0⟩ _ => Idle.settle (mustApply gVatRes ⟨0⟩ .accept) 40
+    | _ => Idle.settle gVatRes 40
+  let caseAOk :=
+    gCaseADone.objects.any (fun o => o.zone == .exile && gCaseADone.name o == "Grizzly Bears") &&
+    !(gCaseADone.objects.any (fun o => o.zone == .graveyard ⟨1⟩ && gCaseADone.name o == "Grizzly Bears"))
+  -- Case B: Two Mimic Vats on the battlefield and one Grizzly Bears dies; accepting both leaves the first Vat holding it!
+  let g0b :=
+    withRedMana
+      (addToHand
+        (addPermanent
+          (addPermanent
+            (addPermanent (lccMain.addMana ⟨0⟩ .colorless 3) mimicVat ⟨0⟩ ⟨0⟩)
+            mimicVat ⟨0⟩ ⟨0⟩)
+          grizzlyBears ⟨1⟩ ⟨1⟩)
+        shock ⟨0⟩)
+      ⟨0⟩ 1
+  let bearsB := namedPermanent g0b "Grizzly Bears"
+  let shB := handCardNamed g0b ⟨0⟩ "Shock"
+  let gTrigB0 := passBoth (mustApply (proposeTargeted g0b ⟨0⟩ shB.id (.permanent bearsB.id)) ⟨0⟩ .pay)
+  -- Two simultaneous Mimic Vat triggers controlled by P0 require ordering first (CR 603.3b)
+  let gTrigB :=
+    match gTrigB0.pending with
+    | .chooseTriggerToStack ⟨0⟩ => mustApply gTrigB0 ⟨0⟩ (.stackTriggers #[0, 1])
+    | _ => gTrigB0
+  -- First Vat trigger resolves: accept (exiles Grizzly Bears linked to first Vat)
+  let gP1 := passBoth gTrigB
+  let gAfterVat1 := mustApply gP1 ⟨0⟩ .accept
+  -- Second Vat trigger resolves: accept (cannot exile Grizzly Bears since it left the graveyard)
+  let gP2 := passBoth gAfterVat1
+  let gCaseBDone :=
+    match gP2.pending with
+    | .resolutionChoice ⟨0⟩ _ => Idle.settle (mustApply gP2 ⟨0⟩ .accept) 40
+    | _ => Idle.settle gP2 40
+  let vats := (gCaseBDone.permanentsOf ⟨0⟩).filter (fun o => gCaseBDone.name o == "Mimic Vat")
+  let bearsExileObjs := gCaseBDone.objects.filter (fun o => o.zone == .exile && gCaseBDone.name o == "Grizzly Bears")
+  let linkedVats := vats.filter fun v =>
+    bearsExileObjs.any (fun b => b.exiledBy == some v.id)
+  let caseBOk := bearsExileObjs.size == 1 && linkedVats.size == 1
+  caseAOk && caseBOk
+
+/-! ### Timothar, Baron of Bats: cannot pay {1} if Vampire left graveyard before trigger resolves (ruling 12410) -/
+
+#guard
+  let g0 :=
+    withBlackMana
+      (withRedMana
+        (addToHand
+          (addToHand
+            (addPermanent
+              (addPermanent (lccMain.addMana ⟨0⟩ .colorless 1) timotharBaronOfBats ⟨0⟩ ⟨0⟩)
+              testVampireLcc ⟨0⟩ ⟨0⟩)
+            shock ⟨0⟩)
+          testGyExileLcc ⟨0⟩)
+        ⟨0⟩ 1)
+      ⟨0⟩ 1
+  let vamp := namedPermanent g0 "Blood Vassal LCC"
+  let sh := handCardNamed g0 ⟨0⟩ "Shock"
+  let gTrig := passBoth (mustApply (proposeTargeted g0 ⟨0⟩ sh.id (.permanent vamp.id)) ⟨0⟩ .pay)
+  let vampGy := namedGraveyardCard gTrig ⟨0⟩ "Blood Vassal LCC"
+  let purge := handCardNamed gTrig ⟨0⟩ "Grave Purge LCC"
+  -- Exile Blood Vassal LCC from graveyard in response to Timothar's trigger!
+  let gPurged := passBoth (mustApply (proposeTargeted gTrig ⟨0⟩ purge.id (.card vampGy.id)) ⟨0⟩ .pay)
+  -- Timothar's trigger resolves with NO {1} payment prompt offered, {1} stays in pool, and no Bat token!
+  let gDone := passBoth gPurged
+  gDone.pending == .none &&
+    gDone.stack.isEmpty &&
+    (gDone.player ⟨0⟩).manaPool.total == 1 &&
+    !hasPermanentLcc gDone ⟨0⟩ "Bat"
+
+/-! ### Kopala, Warden of Waves: taxes off-battlefield abilities and applies tax BEFORE reductions (CR 601.2f) -/
+
+#guard
+  -- Case A: Opponent activates creature card ability from graveyard targeting Kopala -> costs {2}{R}, not {R}!
+  let g0 :=
+    withRedMana
+      (addToGraveyard
+        (addPermanent lccMain kopalaWardenOfWaves ⟨0⟩ ⟨0⟩)
+        testGyPingCreatureLcc ⟨1⟩)
+      ⟨1⟩ 1
+  let gP1 := mustApply g0 ⟨0⟩ .pass
+  let kopala := namedPermanent gP1 "Kopala, Warden of Waves"
+  let ghoul := namedGraveyardCard gP1 ⟨1⟩ "Cinder Ghoul LCC"
+  let gPropPoor := mustApply (mustApply gP1 ⟨1⟩ (.activate ghoul.id 0)) ⟨1⟩ (.target (.permanent kopala.id))
+  let lockedPoor := gPropPoor.proposedSpell.map (·.cost.manaValue) == some 3
+  let gRevPoor := mustApply gPropPoor ⟨1⟩ .pay
+  let poorReverted := gRevPoor.stack.isEmpty && gRevPoor.objects.any (fun o => o.id == ghoul.id && o.zone == .graveyard ⟨1⟩)
+  let gP1Rich := gP1.addMana ⟨1⟩ .colorless 2
+  let gDoneRich := Idle.settle
+    (mustApply (mustApply (mustApply gP1Rich ⟨1⟩ (.activate ghoul.id 0))
+      ⟨1⟩ (.target (.permanent kopala.id))) ⟨1⟩ .pay) 40
+  let gyTaxOk := lockedPoor && poorReverted && (gDoneRich.object! kopala.id).status.damage == 1
+  -- Case B: CR 601.2f — Kopala +{2} applied BEFORE Training Grounds -{2} (min 1):
+  --   Printed {1}: 1 + 2 - 2 = {1} (NOT {3})
+  --   Printed {2}: 2 + 2 - 2 = {2} (NOT {3})
+  --   Without Training Grounds, printed {1}: 1 + 2 = {3}
+  let gTG :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent (lccMain.addMana ⟨1⟩ .colorless 4) kopalaWardenOfWaves ⟨0⟩ ⟨0⟩)
+          testTrainingGroundsLcc ⟨1⟩ ⟨1⟩)
+        testCost1PingerLcc ⟨1⟩ ⟨1⟩)
+      testCost2PingerLcc ⟨1⟩ ⟨1⟩
+  let gTGP1 := mustApply gTG ⟨0⟩ .pass
+  let kopTG := namedPermanent gTGP1 "Kopala, Warden of Waves"
+  let p1Card := namedPermanent gTGP1 "Spark One LCC"
+  let p2Card := namedPermanent gTGP1 "Spark Two LCC"
+  let gProp1 := mustApply (mustApply gTGP1 ⟨1⟩ (.activate p1Card.id 0)) ⟨1⟩ (.target (.permanent kopTG.id))
+  let gProp2 := mustApply (mustApply gTGP1 ⟨1⟩ (.activate p2Card.id 0)) ⟨1⟩ (.target (.permanent kopTG.id))
+  let tgCost1Ok := gProp1.proposedSpell.map (·.cost.manaValue) == some 1
+  let tgCost2Ok := gProp2.proposedSpell.map (·.cost.manaValue) == some 2
+  let gNoTG :=
+    addPermanent
+      (addPermanent (lccMain.addMana ⟨1⟩ .colorless 4) kopalaWardenOfWaves ⟨0⟩ ⟨0⟩)
+      testCost1PingerLcc ⟨1⟩ ⟨1⟩
+  let gNoTGP1 := mustApply gNoTG ⟨0⟩ .pass
+  let kopNoTG := namedPermanent gNoTGP1 "Kopala, Warden of Waves"
+  let p1NoTG := namedPermanent gNoTGP1 "Spark One LCC"
+  let gPropNoTG := mustApply (mustApply gNoTGP1 ⟨1⟩ (.activate p1NoTG.id 0)) ⟨1⟩ (.target (.permanent kopNoTG.id))
+  let noTgCostOk := gPropNoTG.proposedSpell.map (·.cost.manaValue) == some 3
+  gyTaxOk && tgCost1Ok && tgCost2Ok && noTgCostOk
+
+/-! ### Charismatic Conqueror: already tapped or left battlefield skips choice and creates Vampire (ruling 12397) -/
+
+#guard
+  let gTurn1 := skipTo (skipTo lccMain .end 40) .precombatMain 60
+  -- Case A: Entering creature is tapped in response -> no tap choice offered, Vampire token created!
+  let g0a :=
+    withBlueMana
+      (withGreenMana
+        (addToHand
+          (addToHand (addPermanent (emptyHand gTurn1 ⟨1⟩) charismaticConqueror ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩)
+          testTapInstantLcc ⟨0⟩)
+        ⟨1⟩ 2)
+      ⟨0⟩ 1
+  let bearsA := handCardNamed g0a ⟨1⟩ "Grizzly Bears"
+  let gTrigA := passBoth (mustApply (mustApply g0a ⟨1⟩ (.cast bearsA.id)) ⟨1⟩ .pay)
+  let bearsBfA := namedPermanent gTrigA "Grizzly Bears"
+  let tapSp := handCardNamed gTrigA ⟨0⟩ "Frost Snap LCC"
+  -- P1 passes priority -> P0 taps Grizzly Bears in response -> Charismatic Conqueror trigger resolves directly!
+  let gTappedA := passBoth (mustApply (proposeTargeted (mustApply gTrigA ⟨1⟩ .pass) ⟨0⟩ tapSp.id (.permanent bearsBfA.id)) ⟨0⟩ .pay)
+  let gDoneA := passBoth gTappedA
+  let vampsA := (gDoneA.permanentsOf ⟨0⟩).filter (fun o => gDoneA.name o == "Vampire")
+  let caseAOk := gDoneA.pending == .none && gDoneA.stack.isEmpty &&
+    vampsA.size == 1 && gDoneA.hasSimpleKeyword vampsA[0]! .lifelink
+  -- Case B: Entering creature is destroyed in response -> no tap choice offered, Vampire token created!
+  let g0b :=
+    withRedMana
+      (withGreenMana
+        (addToHand
+          (addToHand (addPermanent (emptyHand gTurn1 ⟨1⟩) charismaticConqueror ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩)
+          shock ⟨0⟩)
+        ⟨1⟩ 2)
+      ⟨0⟩ 1
+  let bearsB := handCardNamed g0b ⟨1⟩ "Grizzly Bears"
+  let gTrigB := passBoth (mustApply (mustApply g0b ⟨1⟩ (.cast bearsB.id)) ⟨1⟩ .pay)
+  let bearsBfB := namedPermanent gTrigB "Grizzly Bears"
+  let shSp := handCardNamed gTrigB ⟨0⟩ "Shock"
+  let gKilledB := passBoth (mustApply (proposeTargeted (mustApply gTrigB ⟨1⟩ .pass) ⟨0⟩ shSp.id (.permanent bearsBfB.id)) ⟨0⟩ .pay)
+  let gDoneB := passBoth gKilledB
+  let vampsB := (gDoneB.permanentsOf ⟨0⟩).filter (fun o => gDoneB.name o == "Vampire")
+  let caseBOk := gDoneB.pending == .none && gDoneB.stack.isEmpty &&
+    !hasPermanentLcc gDoneB ⟨1⟩ "Grizzly Bears" &&
+    vampsB.size == 1 && gDoneB.hasSimpleKeyword vampsB[0]! .lifelink
+  caseAOk && caseBOk
+
+/-! ### Runic Armasaur: triggers only on battlefield creature/land non-mana abilities, not hand/graveyard/mana (ruling 12450) -/
+
+#guard
+  let g0 :=
+    readyBfLcc
+      (addToGraveyard
+        (addToHand
+          (addPermanent
+            (addPermanent
+              (addPermanent
+                (addPermanent (lccMain.addMana ⟨1⟩ .colorless 4) runicArmasaur ⟨0⟩ ⟨0⟩)
+                testPingerLcc ⟨1⟩ ⟨1⟩)
+              forest ⟨1⟩ ⟨1⟩)
+            grizzlyBears ⟨0⟩ ⟨0⟩)
+          testCyclingCreatureLcc ⟨1⟩)
+        testGyDrawCreatureLcc ⟨1⟩)
+  let gP1 := mustApply g0 ⟨0⟩ .pass
+  -- 1. Cycling a creature card from hand does NOT trigger Runic Armasaur!
+  let cycCard := handCardNamed gP1 ⟨1⟩ "Cycling Beast LCC"
+  let gCyc := mustApply (mustApply gP1 ⟨1⟩ (.activate cycCard.id 0)) ⟨1⟩ .pay
+  let cycNoTrig := gCyc.stack.size == 1 -- only the cycling ability itself on stack
+  let gAfterCyc := Idle.settle gCyc 40
+  -- 2. Activating a creature card's ability from the graveyard does NOT trigger Runic Armasaur!
+  let gP1b := mustApply gAfterCyc ⟨0⟩ .pass
+  let gyCard := namedGraveyardCard gP1b ⟨1⟩ "Grave Scribe LCC"
+  let gGyAct := mustApply (mustApply gP1b ⟨1⟩ (.activate gyCard.id 0)) ⟨1⟩ .pay
+  let gyNoTrig := gGyAct.stack.size == 1 -- only Grave Scribe's ability on stack
+  let gAfterGy := Idle.settle gGyAct 40
+  -- 3. Activating a land's mana ability does NOT trigger Runic Armasaur!
+  let gP1c := mustApply gAfterGy ⟨0⟩ .pass
+  let forP1 := namedPermanent gP1c "Forest"
+  let gManaAct := mustApply gP1c ⟨1⟩ (.activateManaAbility forP1.id 0 #[.colored .green] #[])
+  let manaNoTrig := gManaAct.stack.isEmpty
+  -- 4. Activating a battlefield creature's non-mana ability DOES trigger Runic Armasaur!
+  let pinger := namedPermanent gManaAct "Spark Mage LCC"
+  let bears := namedPermanent gManaAct "Grizzly Bears"
+  let handBefore := (gManaAct.player ⟨0⟩).hand.size
+  let gBfAct := mustApply (mustApply gManaAct ⟨1⟩ (.activate pinger.id 0)) ⟨1⟩ (.target (.permanent bears.id))
+  let bfTrig := gBfAct.stack.size == 2 -- pinger ability + Runic Armasaur trigger
+  let gPrompt := passBoth gBfAct
+  let gDone := Idle.settle (mustApply gPrompt ⟨0⟩ .accept) 40
+  cycNoTrig && gyNoTrig && manaNoTrig && bfTrig &&
+    (gDone.player ⟨0⟩).hand.size == handBefore + 1
 
 end Mtg.Engine.LccRulingTests.Part2
