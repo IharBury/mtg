@@ -492,6 +492,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" the active player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }]),
   (" active player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .activePlayer }]),
   (" the chosen player controls", #[.controlledBy { relation := .anyPlayer, pred := .isChosenPlayer }]),
+  (" the monarch controls", #[.controlledBy { relation := .anyPlayer, pred := .isMonarch }]),
   (" target player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.target 0) }]),
   (" target opponent controls", #[.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }]),
   (" those players control", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr .allTargets }]),
@@ -556,6 +557,7 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("historic", (ObjectPred.historic, false)),
     ("storied", (ObjectPred.storied, false)),
     ("warped", (.isKind .warpedInExile, false)),
+    ("double-faced", (.isKind .doubleFaced, false)),
     ("hosted", (.hostedAt .this, false)),
     ("familiar", (.isKind .familiar, false)),
     ("familiars", (.isKind .familiar, true)),
@@ -581,7 +583,8 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasDesignation .monstrous | .not (.hasDesignation .monstrous)
     | .hasDesignation .renowned | .not (.hasDesignation .renowned)
     | .not (.isKind .outlaw)
-    | .isKind .warpedInExile => 2
+    | .isKind .warpedInExile
+    | .isKind .doubleFaced => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .any #[.hasDesignation .goaded, .hasDesignation .suspected]
     | .any #[.hasDesignation .suspected, .hasDesignation .goaded] => 2

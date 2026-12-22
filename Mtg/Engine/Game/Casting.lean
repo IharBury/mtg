@@ -627,7 +627,20 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
                 return out
               if cands.size ≥ need then none
               else some s!"{displayName} requires choosing {need} matching object(s)"
-          | none => none
+          | none =>
+            let mandTapPicks : Array CostPick :=
+              addCosts.foldl (fun acc ac =>
+                if !ac.optional && !ac.repeatable then
+                  ac.cost.items.foldl (fun a it =>
+                    match it with
+                    | .tapObjects .. =>
+                      match costPickOfItem? it with
+                      | some pk => a.push pk
+                      | none => a
+                    | _ => a) acc
+                else acc) #[]
+            if mandTapPicks.isEmpty || g.costPicksPayable p (some checkId) mandTapPicks then none
+            else some s!"{displayName} requires tapping untapped permanent(s)"
 
 /-- Whether card face `c` has a legal target to begin casting it: enough unkicked
 targets (or an Aura target when `c.spellEffect = none`), or — when `c` has a
@@ -925,13 +938,18 @@ def isNoManaCostSuspendCard (face : CardDef) : Bool :=
   face.manaCost.symbols.isEmpty &&
     face.keywords.any (fun | .suspend _ _ => true | _ => false)
 
-/-- Active static `CostModification.alternativeCost` / `.alternativeFree` on `spell` (`face`),
-on a battlefield/command permanent (e.g. Dragon's Smile, Darksteel Monolith), or from an active
-`nextSpellPayLifeEqualManaValue` rule (e.g. Marshland Bloodcaster), paired with `some srcId`
-when subject to a `onceEachTurn` cap and `isSelf = true` when the alternative cost is an ability
-of the spell itself (e.g. Baleful Mastery; CR 118.9a). -/
-def spellStaticAltCostInfo? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
-    (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId × Bool) :=
+/-- All active static `CostModification.alternativeCost` / `.alternativeFree` options on `spell`
+(`face`), on battlefield/command permanents (e.g. Dragon's Smile, Darksteel Monolith), and from
+active player rules (`nextSpellPayLifeEqualManaValue`, `nextSpellFree`; CR 118.9a).
+Collects every applicable option (deduplicated) rather than stopping at the first source so an
+unpayable alternative never hides a legal free/other alternative and casters can choose when
+multiple alternatives are legal. -/
+def spellStaticAltCostOptions (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
+    (origZoneKind : ZoneKind := spell.zone.kind) : Array StaticAltCostOption := Id.run do
+  let mut out : Array StaticAltCostOption := #[]
+  let pushUnique (acc : Array StaticAltCostOption) (opt : StaticAltCostOption) :
+      Array StaticAltCostOption :=
+    if acc.contains opt then acc else acc.push opt
   let selfEnv : EvalEnv := { controller := p, sourceId := some spell.id }
   let spellObj : GameObject :=
     { spell with
@@ -939,70 +957,87 @@ def spellStaticAltCostInfo? (g : Game) (p : PlayerId) (spell : GameObject) (face
       controller := some p
       printed := face
       status := { spell.status with faceDown := (face.name == "") } }
-  let selfMatch :=
-    (g.staticAbilities spellObj).findSome? fun
-      | .costModifier cond? .thisSpell (.alternativeCost cs _) =>
-        if cond?.all (EvalExpr.evalCondition g selfEnv) then some (cs, none, true) else none
-      | _ => none
-  match selfMatch with
-  | some hit => some hit
-  | none =>
-    let mv := g.actualCastManaValue spell face
-    let spellView := EvalExpr.spellFaceView g spell face p mv
-    let peerObjs := g.battlefield ++ g.zoneObjects .command
-    let peerHit :=
-      peerObjs.findSome? fun o =>
-        let srcCtrl := (g.controllerOf o).getD o.owner
-        if !g.stillInGame srcCtrl then none
-        else
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-          (g.staticAbilities o).findSome? fun ab =>
-            match ab with
-            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) mod =>
-              let fromZOk :=
-                match fromZone?, secondFromZone? with
-                | none, none => true
-                | some z1, none => origZoneKind == z1
-                | none, some z2 => origZoneKind == z2
-                | some z1, some z2 => origZoneKind == z1 || origZoneKind == z2
-              if activeZones.contains o.zone.kind &&
-                  EvalExpr.matchesPlayerFilter g env casterFilter p &&
-                  (!duringYourTurnOnly ||
-                    (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
-                  (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
-                  notFrom?.all (fun zk => origZoneKind != zk) &&
-                  fromZOk &&
-                  nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
-                  cond?.all (EvalExpr.evalCondition g env) &&
-                  EvalExpr.evalObjectPred g env spellView spellPred then
-                match mod with
-                | .alternativeFree =>
-                  some (CostSpec.ofMana ManaCost.zero, if onceEachTurn then some o.id else none, false)
-                | .alternativeCost cs _ =>
-                  let resolvedCs : CostSpec := {
-                    cs with
-                    items := cs.items.map fun
-                      | .payLife (.objectStat .manaValue .this) => .payLife (.const (Int.ofNat mv))
-                      | item => item
-                  }
-                  some (resolvedCs, if onceEachTurn then some o.id else none, false)
-                | _ => none
-              else none
-            | _ => none
-    match peerHit with
-    | some hit => some hit
-    | none =>
-      let ruleEnv : EvalEnv := { controller := p }
-      g.activeEffects.findSome? fun (_, eff) =>
-        match eff with
-        | .playerRule q (.nextSpellPayLifeEqualManaValue spellPred) d =>
-          if q == p && g.durationActive d &&
-              (match spellPred with
-               | .anyObject => true
-               | _ => EvalExpr.evalObjectPred g ruleEnv spellView spellPred) then
-            some (CostSpec.ofItem (.payLife (.const (Int.ofNat mv))), none, false)
-          else none
-        | _ => none
+  for ab in g.staticAbilities spellObj do
+    match ab with
+    | .costModifier cond? .thisSpell (.alternativeCost cs _) =>
+      if cond?.all (EvalExpr.evalCondition g selfEnv) then
+        out := pushUnique out { cost := cs, onceSourceId? := none, isSelfAlt := true }
+    | _ => pure ()
+  let mv := g.actualCastManaValue spell face
+  let spellView := EvalExpr.spellFaceView g spell face p mv
+  let peerObjs := g.battlefield ++ g.zoneObjects .command
+  for o in peerObjs do
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      for ab in g.staticAbilities o do
+        match ab with
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) mod =>
+          let fromZOk :=
+            match fromZone?, secondFromZone? with
+            | none, none => true
+            | some z1, none => origZoneKind == z1
+            | none, some z2 => origZoneKind == z2
+            | some z1, some z2 => origZoneKind == z1 || origZoneKind == z2
+          if activeZones.contains o.zone.kind &&
+              EvalExpr.matchesPlayerFilter g env casterFilter p &&
+              (!duringYourTurnOnly ||
+                (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+              (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
+              notFrom?.all (fun zk => origZoneKind != zk) &&
+              fromZOk &&
+              nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n) &&
+              cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.evalObjectPred g env spellView spellPred then
+            match mod with
+            | .alternativeFree =>
+              out := pushUnique out {
+                cost := CostSpec.ofMana ManaCost.zero
+                onceSourceId? := if onceEachTurn then some o.id else none
+                isSelfAlt := false }
+            | .alternativeCost cs _ =>
+              let resolvedCs : CostSpec := {
+                cs with
+                items := cs.items.map fun
+                  | .payLife (.objectStat .manaValue .this) => .payLife (.const (Int.ofNat mv))
+                  | item => item
+              }
+              out := pushUnique out {
+                cost := resolvedCs
+                onceSourceId? := if onceEachTurn then some o.id else none
+                isSelfAlt := false }
+            | _ => pure ()
+        | _ => pure ()
+  let ruleEnv : EvalEnv := { controller := p }
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .playerRule q (.nextSpellPayLifeEqualManaValue spellPred) d =>
+      if q == p && g.durationActive d &&
+          (match spellPred with
+           | .anyObject => true
+           | _ => EvalExpr.evalObjectPred g ruleEnv spellView spellPred) then
+        out := pushUnique out {
+          cost := CostSpec.ofItem (.payLife (.const (Int.ofNat mv)))
+          onceSourceId? := none
+          isSelfAlt := false }
+    | .playerRule q (.nextSpellFree spellPred) d =>
+      if q == p && g.durationActive d &&
+          (match spellPred with
+           | .anyObject => true
+           | _ => EvalExpr.evalObjectPred g ruleEnv spellView spellPred) then
+        out := pushUnique out {
+          cost := CostSpec.ofMana ManaCost.zero
+          onceSourceId? := none
+          isSelfAlt := false }
+    | _ => pure ()
+  return out
+
+/-- First active static `CostModification.alternativeCost` / `.alternativeFree` on `spell` (`face`),
+if any (convenience projection of `spellStaticAltCostOptions`; CR 118.9a). -/
+def spellStaticAltCostInfo? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
+    (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId × Bool) :=
+  (g.spellStaticAltCostOptions p spell face origZoneKind)[0]?.map fun opt =>
+    (opt.cost, opt.onceSourceId?, opt.isSelfAlt)
 
 def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
     (origZoneKind : ZoneKind := spell.zone.kind) : Option (CostSpec × Option ObjectId) :=
@@ -1037,8 +1072,8 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
   perms.any (fun pm =>
     pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome ||
       pm.waterbendManaValue || pm.altCost?.isSome) ||
-    (g.spellStaticAltCostSpec? p o face (origZoneKind := origZoneKind)).any
-      (g.canPayStaticAltCostNonMana p checkId) ||
+    (g.spellStaticAltCostOptions p o face (origZoneKind := origZoneKind)).any
+      (fun opt => g.canPayStaticAltCostNonMana p checkId opt.cost) ||
     (g.freerunningConditionMet p &&
       let spellObj : GameObject :=
         { o with
@@ -1648,6 +1683,17 @@ def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := alt }).isSome
         | none => false
 
+/-- Legal static alternative costs offered for `prop` casting `spell` (`rawFace`) at CR 601.2b.
+Filters out self-printed alternatives on Adventures/Omens as well as options whose permission or
+non-mana costs cannot legally be paid, so an unpayable alternative never hides a playable one. -/
+def proposalStaticAltCostOptions (g : Game) (prop : ProposedSpell) (spell : GameObject)
+    (rawFace : CardDef) : Array StaticAltCostOption :=
+  (g.spellStaticAltCostOptions prop.caster spell rawFace
+      (origZoneKind := prop.original.zone.kind)).filter fun opt =>
+    ((!spell.isAdventureSpell && !spell.isOmenSpell) || !opt.isSelfAlt) &&
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := opt.cost.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId opt.cost
+
 /-- Whether `prop` may legally offer choosing a static `CostModification.alternativeCost` at CR 601.2b. -/
 def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
@@ -1658,14 +1704,7 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
-    | some spell =>
-      !spell.isAdventureSpell && !spell.isOmenSpell &&
-        let rawFace := g.baseCard spell
-        match g.spellStaticAltCostSpec? prop.caster spell rawFace (origZoneKind := prop.original.zone.kind) with
-        | some cs =>
-          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
-            g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
-        | none => false
+    | some spell => !(g.proposalStaticAltCostOptions prop spell (g.baseCard spell)).isEmpty
 
 /-- Legal Warp costs offered for `prop` casting `spell` (`rawFace`) from hand (CR 702.185a). -/
 def proposalWarpCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
@@ -2732,6 +2771,38 @@ def lockInTargetCostReduction (g : Game) : Game :=
                           acc + (EvalExpr.evalValue g bEnv amt).toNat
                         else acc
                     | _ => acc) acc) 0
+        let nBfTargetActInc : Nat :=
+          match prop.activation with
+          | none => 0
+          | some ab =>
+            let permTargetObjs : Array GameObject :=
+              targets.filterMap fun
+                | .permanent oid => g.findObject? oid
+                | _ => none
+            if permTargetObjs.isEmpty then 0
+            else
+              g.battlefieldAndEmblems.foldl (fun acc bObj =>
+                let bCtrl := (g.controllerOf bObj).getD bObj.owner
+                if !g.stillInGame bCtrl then acc
+                else
+                  let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                  (g.staticAbilities bObj).foldl (fun acc sab =>
+                    match sab with
+                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) none yourTurnOnly) (.increaseGeneric amt) =>
+                      let tagOk := match tag? with
+                        | none => true
+                        | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+                      let srcOk := match prop.sourceId.bind g.findObject? with
+                        | some src => sc.zones.zones.contains src.zone.kind && EvalExpr.evalObjectPred g bEnv (.live src) sc.pred
+                        | none => true
+                      let tgtOk := permTargetObjs.any (fun tObj => EvalExpr.evalObjectPred g bEnv (.live tObj) tgtPred)
+                      let turnOk := !yourTurnOnly || g.isOnActiveTeam bCtrl
+                      if tagOk && srcOk && tgtOk && turnOk &&
+                          EvalExpr.matchesPlayerFilter g bEnv act prop.caster &&
+                          cond?.all (EvalExpr.evalCondition g bEnv) then
+                        acc + (EvalExpr.evalValue g bEnv amt).toNat
+                      else acc
+                    | _ => acc) acc) 0
         let nBfSpellLifeInc : Nat :=
           if prop.activation.isSome then 0
           else
@@ -2763,23 +2834,64 @@ def lockInTargetCostReduction (g : Game) : Game :=
         let g :=
           if nBfSpellLifeInc == 0 then g
           else g.changeProposal (.payLife (prop.payLife + nBfSpellLifeInc))
-        let g :=
-          if nSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
+        let spellPredMentionsTargets (p : ObjectPred) : Bool :=
+          let fold : ExprFold Bool := {
+            shortCircuit := id
+            onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
+          }
+          fold.foldObjectPred false p
+        let nBfSpellTargetInc : Nat :=
+          if !isSpell then 0
           else
-            -- CR 601.2f: apply target-based cost increases (e.g. Fireball, Strive/Twinflame) BEFORE reductions.
-            let extraInc := nSpellTargetManaIncs.foldl ManaCost.addCost (ManaCost.ofGeneric nSpellTargetInc)
+            g.battlefieldAndEmblems.foldl (fun acc bObj =>
+              let bCtrl := (g.controllerOf bObj).getD bObj.owner
+              if !g.stillInGame bCtrl then acc
+              else
+                let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                (g.staticAbilities bObj).foldl (fun acc sab =>
+                  match sab with
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseGeneric amt) =>
+                    let fromZOk :=
+                      match fromZone?, secondFromZone? with
+                      | none, none => true
+                      | some z1, none => prop.original.zone.kind == z1
+                      | none, some z2 => prop.original.zone.kind == z2
+                      | some z1, some z2 => prop.original.zone.kind == z1 || prop.original.zone.kind == z2
+                    if spellPredMentionsTargets spellPred &&
+                        activeZones.contains bObj.zone.kind &&
+                        EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
+                        (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
+                        fromZOk &&
+                        nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&
+                        cond?.all (EvalExpr.evalCondition g bEnv) &&
+                        EvalExpr.evalObjectPred g bEnv (.live spell) spellPred then
+                      acc + (EvalExpr.evalValue g bEnv amt).toNat
+                    else acc
+                  | _ => acc) acc) 0
+        let g :=
+          if nSpellTargetInc == 0 && nBfSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
+          else
+            -- CR 601.2f: apply target-based cost increases (e.g. Fireball, Strive/Twinflame, Kopala) BEFORE reductions.
+            let extraInc := nSpellTargetManaIncs.foldl ManaCost.addCost (ManaCost.ofGeneric (nSpellTargetInc + nBfSpellTargetInc))
             let (_, recomputed) := prop.effectiveFaceAndCost g spell
               (extraIncrease := extraInc)
             g.changeProposal (.cost recomputed)
+        let g :=
+          if nBfTargetActInc == 0 then g
+          else
+            match prop.activation with
+            | some ab =>
+              -- CR 601.2f: apply target-based activation cost increases (e.g. Kopala) BEFORE reductions.
+              let recomputed :=
+                g.activationManaCost prop.caster ab (prop.sourceId.bind g.findObject?)
+                  (chosenX := spell.chosenX) (extraIncrease := nBfTargetActInc)
+              g.changeProposal (.cost recomputed)
+            | none =>
+              g.changeProposal (.cost (prop.cost.addCost (ManaCost.ofGeneric nBfTargetActInc)))
         let nBfSpellTargetRed : Nat :=
           if !isSpell then 0
           else
-            let spellPredMentionsTargets (p : ObjectPred) : Bool :=
-              let fold : ExprFold Bool := {
-                shortCircuit := id
-                onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
-              }
-              fold.foldObjectPred false p
             g.battlefieldAndEmblems.foldl (fun acc bObj =>
               let bCtrl := (g.controllerOf bObj).getD bObj.owner
               if !g.stillInGame bCtrl then acc

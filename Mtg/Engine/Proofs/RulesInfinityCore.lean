@@ -901,6 +901,15 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
             if copiedTrigKw.isEmpty then acc2 else { acc2 with addKw := KeywordAbility.merge acc2.addKw copiedTrigKw }
         | .setEnchantRestriction slot =>
           { acc with enchantRestrictionOverride? := some slot }
+        | .shareKeywordsFrom srcExpr tags =>
+          if !trackKw || tags.isEmpty then acc
+          else
+            let objs := g.evalStaticObjsL5 o oCtrl srcExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
+            let shared : Array KeywordAbility := objs.foldl (fun kAcc card =>
+              (g.baseCard card).keywords.foldl (fun a kw =>
+                if tags.any kw.matchesTag then KeywordAbility.merge a #[kw] else a) kAcc) #[]
+            if shared.isEmpty then acc
+            else { acc with addKw := KeywordAbility.merge acc.addKw shared }
         | _ => acc) ({} : Layer6Delta)
       if d.isEmpty then none else some d := by
   unfold extractContinuousL6

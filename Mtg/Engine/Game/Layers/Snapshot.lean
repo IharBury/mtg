@@ -171,6 +171,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     hauntingId := o.status.hauntingId
     chosenName := o.status.chosenName
     chosenCardType := o.status.chosenCardType
+    craftedWith := o.status.craftedWith
     chosenBasicLandType := o.status.chosenBasicLandType
     chosenAnchor := o.status.chosenAnchor
     chosenNumber := o.status.chosenNumber

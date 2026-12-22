@@ -110,7 +110,7 @@ def foldObjectRef {α : Type} (f : ExprFold α) (acc : α) (r : ObjectRef) : α 
   else
     match r with
     | .stepVar v => f.onVar v acc
-    | .this | .target _ | .attachedHost | .triggerSubject | .chosenObject => acc
+    | .this | .target _ | .attachedHost | .triggerSubject | .chosenObject | .candidate => acc
 
 def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastContextPred) : α :=
   let acc := f.foldObjectRef acc cp.objRef
@@ -186,7 +186,7 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
     if f.shortCircuit acc then acc else foldObjectPred f acc pred
   | .controlsMost pred => foldObjectPred f acc pred
   | .matchesExpr who | .isOpponentOf who => foldPlayerExpr f acc who
-  | .wasDealtDamageThisTurn _ sp? =>
+  | .wasDealtDamageThisTurn _ sp? _ =>
     match sp? with
     | none => acc
     | some sp => if f.shortCircuit acc then acc else foldObjectPred f acc sp
@@ -295,7 +295,7 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
   else
     match oe with
     | .spellsCastThisTurn who _ => foldPlayerFilter f acc who
-    | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o =>
+    | .targetsOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
       foldObjectExpr f acc o
     | .inZones zs pred =>
       let acc := foldZoneSetSpec f acc zs
@@ -359,7 +359,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ _ | .castOrCopySpell p
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p
-  | .turnedFaceUp p => f.foldObjectPred acc p
+  | .turnedFaceUp p | .permanentDealtDamage p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? _ => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _
@@ -478,6 +478,7 @@ def mapObjectRef (tr : ExprTransform) (r : ObjectRef) : ObjectRef :=
     | .attachedHost => .attachedHost
     | .triggerSubject => .triggerSubject
     | .chosenObject => .chosenObject
+    | .candidate => .candidate
     | .stepVar v => .stepVar (tr.onVar v)
   tr.onObjectRef r'
 
@@ -559,9 +560,9 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .controlsMost pred => .controlsMost (mapObjectPred tr pred)
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
     | .isOpponentOf who => .isOpponentOf (mapPlayerExpr tr who)
-    | .wasDealtDamageThisTurn co sp? =>
+    | .wasDealtDamageThisTurn co sp? minD =>
       let sp'? := match sp? with | none => none | some sp => some (mapObjectPred tr sp)
-      .wasDealtDamageThisTurn co sp'?
+      .wasDealtDamageThisTurn co sp'? minD
     | other => other
   tr.onPlayerPred p'
 termination_by sizeOf p
@@ -662,6 +663,7 @@ def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
     | .targetsOf stackObj => .targetsOf (mapObjectExpr tr stackObj)
     | .linkedExile src => .linkedExile (mapObjectExpr tr src)
     | .linkedObjects src => .linkedObjects (mapObjectExpr tr src)
+    | .craftedWith src => .craftedWith (mapObjectExpr tr src)
     | .spellsCastThisTurn who bts => .spellsCastThisTurn (mapPlayerFilter tr who) bts
     | .inZones zs pred => .inZones (mapZoneSetSpec tr zs) (mapObjectPred tr pred)
     | .topOfLibrary owner cnt => .topOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
@@ -738,6 +740,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .descended n => .descended n
   | .committedCrime => .committedCrime
   | .searchedLibrary => .searchedLibrary
+  | .permanentDealtDamage p => .permanentDealtDamage (tr.mapObjectPred p)
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)

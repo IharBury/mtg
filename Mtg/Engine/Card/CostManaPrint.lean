@@ -105,6 +105,11 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
   | .distinctCardTypesAtLeast n =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"any number of {noun} with {englishNumber n} or more card types among them"
+  | .atLeast n =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"{englishNumber n} or more {noun}"
+  | .countSharingCardType n =>
+    s!"{englishNumber n} that share a card type"
 
 private def renderCounterCount (cnt : CostCountSpec) (kind? : Option CounterKind) : String :=
   match cnt, kind? with
@@ -900,6 +905,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .scavenge cost => formatCostKeyword "scavenge" cost
     | .offspring cost => formatCostKeyword "offspring" cost
     | .reconfigure cost => formatCostKeyword "reconfigure" cost
+    | .craft materials count cost graveyardOnly =>
+      formatCostKeyword s!"craft with {renderCountedNoun count materials graveyardOnly ctx}" cost
     | .playtest pk =>
       match pk with
       | .equipmentSwap cost => formatCostKeyword "equipment swap" cost

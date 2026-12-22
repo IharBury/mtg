@@ -35,6 +35,7 @@ inductive EnterMod where
   | assimilate
   | onlyTreasureArtifact
   | typeMod (mod : TypeSetMod)
+  | craftedWith (ids : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Permanent status (CR 110.5) and designations (CR 400.7 / 701.54b). -/
@@ -182,6 +183,8 @@ structure Status where
   /-- CR 702.154a Enlist: true when this attacking creature enlisted another creature during
   the current combat (cleared when combat ends). -/
   enlistedThisCombat : Bool := false
+  /-- CR 702.167c Craft: exiled cards used to craft this permanent (non-copiable; cleared on leaving). -/
+  craftedWith : Array ObjectId := #[]
 deriving Inhabited, BEq
 
 namespace Status

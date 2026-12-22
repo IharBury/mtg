@@ -715,9 +715,16 @@ open Mtg.Engine.OracleNorm
           return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj dest rsn { mods with tapped := true, attacking := true, attackingPlayer? := some atkWho }) noI mt) (by omega), idx := idx + 1 }
         | _ => pure ()
 
-  -- `"It enters tapped and attacking[ and gains <kws> until end of turn]."` (`Nick Fury, Spymaster`, `Living Laser`)
+  -- `"It enters tapped and attacking[ and gains <kws> until end of turn]."` (`Nick Fury, Spymaster`, `Living Laser`, `Kari Zev`)
+  let isNamedTokenTapAtk : Bool :=
+    match prev with
+    | .create (.tokens _ _ (.custom cs) _) =>
+      match cs.name? with
+      | some nm => sLow == lower nm ++ " enters tapped and attacking"
+      | none => false
+    | _ => false
   if sLow == "the tokens enter tapped and attacking" || sLow == "those tokens enter tapped and attacking" ||
-      sLow == "it enters tapped and attacking" then
+      sLow == "it enters tapped and attacking" || isNamedTokenTapAtk then
     match prev with
     | .create (.tokens w c sp m) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with tapped := true, attacking := true })) (by omega), idx := idx + 1 }

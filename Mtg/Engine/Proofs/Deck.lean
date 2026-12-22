@@ -444,7 +444,7 @@ private theorem instructionManaColors_preserves_subset :
       | .moveZone .. | .create .. | .permanent .. | .damage .. | .life ..
       | .turn .. | .stack .. | .installEffect .. | .queueReflexiveTrigger ..
       | .noop | .seq .. | .bind .. | .ifCond .. | .chooseModes .. | .forEach ..
-      | .repeatWhile .. | .councilsDilemma .. =>
+      | .repeatWhile .. | .councilsDilemma .. | .willOfTheCouncilChoice .. =>
         exact colorSetSubset_refl a
       | .player (.drawCards ..) | .player (.scry ..) | .player (.surveil ..) | .player (.fateseal ..)
       | .player (.timeTravel ..) | .player (.learn ..)

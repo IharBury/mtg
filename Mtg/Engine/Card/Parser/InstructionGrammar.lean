@@ -175,6 +175,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
             | .moveZone .this (.hand _) _ _ => true
             | .life _ => true
             | .ifCond _ (.create (.tokens ..)) .noop => true
+            | .ifCond _ _ .noop => true
             | _ => false) &&
           (sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt

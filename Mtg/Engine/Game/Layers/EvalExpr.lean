@@ -301,6 +301,16 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           (anyPlayer || pids.contains actor) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false
+    | .permanentDealtDamage pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.damage (.dealt pkts)) =>
+          pkts.any fun pkt =>
+            pkt.amount > 0 &&
+              match pkt.recipient with
+              | .permanent eo => evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+              | _ => false
+        | _ => false
     | .permanentEntered pred minCount =>
       let count : Nat := Id.run do
         let mut n := 0

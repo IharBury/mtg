@@ -44,7 +44,7 @@ Live `Game` checks in `Part2` exercise official Gatherer OTP rulings across:
 namespace Mtg.Engine.OtpRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12278
+#guard uniqueOracleRulingCount == 12551
 #guard uniqueOtpOracleRulingCount == 224
 #guard uniqueOtpOracleRulings.all (fun r => (otpRuling r.id).id == r.id)
 #guard uniqueOtpOracleRulings.all (fun r => r.sets.any (· == "otp"))

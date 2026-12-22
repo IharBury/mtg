@@ -206,10 +206,12 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                   idx := idx + 2
                 }
 
-  -- 2a0a0c. Single-slot target introducer (`Swallowed by Leviathan`: `"Choose target spell."`)
+  -- 2a0a0c. Single-slot target introducer (`Swallowed by Leviathan`: `"Choose target spell."`,
+  -- `Ghost of Ramirez DePietro`: `"Choose up to one target card in a graveyard ..."`).
   if let some tgtStr := sl.dropPrefixLow? "choose " then
     let tgtLow := lower tgtStr
-    if tgtLow.startsWith "target " && !tgtLow.contains " and " && idx + 1 < sents.size then
+    if (tgtLow.startsWith "target " || tgtLow.startsWith "up to one target card in a graveyard") &&
+        !tgtLow.contains " and " && idx + 1 < sents.size then
       if let some slot := parseTargetSlot tgtStr then
         let (slotIdx, ctx1) := ctx.pushTargetSlot slot
         return some { st with ctx := { ctx1 with lastSubject? := some (.target slotIdx) }, idx := idx + 1 }
@@ -910,7 +912,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
   -- 2a0a1h. `Foraging Wickermaw`: `"Add one mana of any color. This creature becomes that color until end of turn."`
   if sLow == "add one mana of any color" then
     if h1 : idx + 1 < sents.size then
-      let s1Low := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this permanent"))
+      let s1Low := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] ctx.cardName "this permanent"))
       if s1Low == "this creature becomes that color until end of turn" ||
           s1Low == "this permanent becomes that color until end of turn" ||
           s1Low == "this creature becomes the color of your choice until end of turn" ||
@@ -2148,7 +2150,7 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
           let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
           return some { ctx := ctx1, steps := steps.push (none, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 2 }
 
-  -- 2d1a. 3-sentence Council's dilemma (`Expropriate`, CR 701.38)
+  -- 2d1a. 3-sentence Council's dilemma (`Expropriate`, CR 701.38) & Will of the council (`Coercive Portal`, CR 207.2c)
   if let some voteTail := sl.dropPrefixLow? "starting with you, each player votes for " then
     if h2 : idx + 2 < sents.size then
       if let some (optA, optB) := splitFirstUnquotedCI? voteTail " or " then
@@ -2168,7 +2170,123 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
               idx := idx + 3
             }
           | _, _ => pure ()
-        | _, _ => pure ()
+        | _, _ =>
+          let wPfxA := s!"if {optA} gets more votes, "
+          let wPfxB := s!"if {optB} gets more votes or the vote is tied, "
+          match dropPrefixCI? s1 wPfxA, dropPrefixCI? s2 wPfxB with
+          | some bodyAStr, some bodyBStr =>
+            match parseSingleClause qp ctx bodyAStr, parseSingleClause qp ctx bodyBStr with
+            | some (onA, _, _), some (onB, _, _) =>
+              return some {
+                ctx
+                steps := steps.push (none, .willOfTheCouncilChoice optA optB onA onB)
+                idx := idx + 3
+              }
+            | _, _ => pure ()
+          | _, _ => pure ()
+
+  -- 2d1a2. 3-sentence `Zara, Renegade Recruiter`:
+  -- `"Look at defending player's hand. You may put a creature card from it onto the battlefield under your control tapped and attacking that player or a planeswalker they control. Return that creature to its owner's hand at the beginning of the next end step."`
+  if sLow == "look at defending player's hand" || sLow == "look at cards in defending player's hand" ||
+      sLow == "look at card in the defending player's hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if (s1Low.startsWith "you may put a creature card from it onto the battlefield under your control tapped and attacking " ||
+          s1Low.startsWith "you may put a creature card from defending player's hand onto the battlefield under your control tapped and attacking " ||
+          s1Low.startsWith "you may put one from creature card in the defending player's hand onto the battlefield under your control tapped and attacking ") &&
+          (s2Low == "return that creature to its owner's hand at the beginning of the next end step" ||
+           s2Low == "at the beginning of the next end step, return that creature to its owner's hand" ||
+           s2Low == "if you do, at the beginning of the next end step, return those cards to its owner's hand" ||
+           s2Low == "at the beginning of the next end step, return those cards to its owner's hand" ||
+           s2Low == "at the beginning of the next end step, return the objects from step 0 to its owner's hand" ||
+           s2Low == "at the beginning of the next end step, return it to its owner's hand") then
+        let (vPut, ctx1) := ctx.allocVar
+        let lookI : Instruction := .player (.reveal .you (.inZones (.handOf .defendingPlayer) .anyObject) none false true)
+        let putI : Instruction :=
+          .moveZone (.inZones (.handOf .defendingPlayer) (.all #[.hasType .creature, .isKind .card]))
+            (.battlefield .controller) .put
+            { tapped := true, attacking := true, attackingPlayer? := some .defendingPlayer,
+              choice? := some { chooser := .controller, count := .exact (.const 1) } }
+        let retTrig : Instruction :=
+          .installEffect (.createDelayedTrigger {
+            pattern := .stepEachEndStep
+            duration := .untilEndOfTurn
+            oneShot := true
+            effect := { targets := .none, body := .moveZone (.stepObjects vPut) (.hand .owner) .returnToHand {} }
+          })
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, lookI) |>.push (none, .optional .you none (.bind vPut putI retTrig) .noop)
+          idx := idx + 3
+        }
+
+  -- 2d1a3. 2-sentence `Mimic Vat` Imprint:
+  -- `"You may exile that card. If you do, return each other card exiled with this artifact to its owner's graveyard."`
+  if sLow == "you may exile that card" || sLow == "you may exile that permanent linked to this permanent" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] ctx.cardName "this permanent"))
+      if s1Low == "if you do, return each other card exiled with this artifact to its owner's graveyard" ||
+          s1Low == "if you do, return each other card exiled with this permanent to its owner's graveyard" ||
+          s1Low == "if you do, put a card exiled with this permanent other than those cards into its owner's graveyard" then
+        let (vEx, ctx1) := ctx.allocVar
+        let exI : Instruction := .moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile { linkToSource := true }
+        let retI : Instruction := .moveZone (.diff (.linkedExile .this) (.stepObjects vEx)) .graveyard .put {}
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .optional .you none (.bind vEx exI (.ifCond (.stepSucceeded vEx) retI .noop)) .noop)
+          idx := idx + 2
+        }
+
+  -- 2d1a4. 3-sentence `Timothar, Baron of Bats`:
+  -- `"You may pay {1} and exile it. If you do, create a 1/1 black Bat creature token with flying. It gains \"When this token deals combat damage to a player, sacrifice it and return the exiled card to the battlefield tapped.\""`
+  if sLow == "you may pay {1} and exile it" || sLow == "you may pay {1}" ||
+      sLow.startsWith "you may pay {1}. if you do," then
+    let mkTimothar (nextIdx : Nat) : EffectLoopState :=
+      let (vEx, ctx1) := ctx.allocVar
+      let (vTok, ctx2) := ctx1.allocVar
+      let batSpec : TokenSpec := .custom {
+        types := #[.creature]
+        subtypes := #[.bat]
+        colors := ColorSet.singleton .black
+        power? := some (.const 1)
+        toughness? := some (.const 1)
+        keywords := #[.simple .flying]
+      }
+      let batTrig : TriggeredAbility := {
+        word := .when
+        pattern := .damageDealt (.sameAs .this) (.player .any) true false
+        effect := {
+          body := .seq #[
+            .moveZone .this .graveyard .sacrifice {},
+            .moveZone (.linkedExile .this) (.battlefield .controller) .put { tapped := true }
+          ]
+        }
+      }
+      let body : Instruction :=
+        .ifCond (.exists (.filter .triggerSubject (.inZone .graveyard)))
+          (.optional .you (some (CostSpec.ofMana { symbols := #[.generic 1] }))
+            (.bind vEx (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile {})
+              (.ifCond (.stepSucceeded vEx)
+                (.bind vTok (.create (.tokens .you (.const 1) batSpec { linkObjects? := some (.stepObjects vEx) }))
+                  (.installEffect (.applyContinuous .indefinite (.stepObjects vTok) (.grantTriggered #[batTrig]))))
+                .noop))
+            .noop)
+          .noop
+      { ctx := ctx2, steps := steps.push (none, body), idx := nextIdx }
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s1Low == "if you do, create a 1/1 black bat creature token with flying" &&
+          s2Low.startsWith "it gains \"when this token deals combat damage to a player, sacrifice it and return the exiled card to the battlefield tapped" then
+        return some (mkTimothar (idx + 3))
+    if sLow == "you may pay {1}" || sLow.startsWith "you may pay {1}. if you do," then
+      -- Canonical round-trip form (single or multi-sentence)
+      let joined := String.intercalate " " ((sents.extract idx sents.size).toList.map (fun s => lower (cleanClause s)))
+      if joined.contains "1/1 black bat creature token with flying" &&
+          joined.contains "deals combat damage to a player" &&
+          (joined.contains "exiled with this permanent" || joined.contains "linked with this permanent") then
+        return some (mkTimothar sents.size)
 
   -- 2d1b. 3-sentence repeating life-payment token creation (`Plague of Vermin`)
   if sLow == "starting with you, each player may pay any amount of life" then

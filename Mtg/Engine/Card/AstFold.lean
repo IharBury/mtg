@@ -74,7 +74,7 @@ def foldCostCountSpec {α : Type} (f : AstFold α) (acc : α) : CostCountSpec �
   | .anyNumber | .oneOrMore => acc
   | .count n | .countDistinctNames n | .totalPowerAtLeast n | .totalManaValueAtLeast n
   | .totalManaSymbolsAtLeast _ n => f.expr.foldValueExpr acc n
-  | .distinctCardTypesAtLeast _ => acc
+  | .distinctCardTypesAtLeast _ | .atLeast _ | .countSharingCardType _ => acc
 
 def foldSelfOrFilter {α : Type} (f : AstFold α) (acc : α) : SelfOrFilter → α
   | .self | .grantor => acc
@@ -199,6 +199,10 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .cycling pred? c =>
       let acc := f.foldOption f.expr.foldObjectPred acc pred?
       if f.sc acc then acc else f.foldCostSpec acc c
+    | .craft mat cnt c _ =>
+      let acc := f.expr.foldObjectPred acc mat
+      let acc := if f.sc acc then acc else f.foldCostCountSpec acc cnt
+      if f.sc acc then acc else f.foldCostSpec acc c
 
 -- Layer 2: Targeting
 
@@ -221,9 +225,10 @@ def foldTargetDomain {α : Type} (f : AstFold α) (acc : α) (td : TargetDomain)
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
   | .player pf => f.expr.foldPlayerFilter acc pf
   | .anyTarget rp => f.foldRecipientPred acc rp
-  | .stackAbility ctrl src _ _ =>
+  | .stackAbility ctrl src _ _ tgts? =>
     let acc := f.expr.foldPlayerFilter acc ctrl
-    if f.sc acc then acc else f.expr.foldObjectPred acc src
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc src
+    f.foldOption f.expr.foldObjectOrPlayerExpr acc tgts?
   | .anyOf ds => f.foldArrayAttach ds acc (fun a d _ => foldTargetDomain f a d)
   | .gameZone | .emblemOrTracker => acc
 termination_by sizeOf td
@@ -272,7 +277,7 @@ def foldTargetSubjectFilter {α : Type} (f : AstFold α) (acc : α) : TargetSubj
   | .object pred => f.expr.foldObjectPred acc pred
 
 def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPattern → α
-  | .zoneChange subj fromZ toZ _ actor? causedBy? =>
+  | .zoneChange subj fromZ toZ _ actor? causedBy? _ =>
     let acc := f.expr.foldObjectPred acc subj
     let acc := if f.sc acc then acc else f.foldZoneEndpointSpec acc fromZ
     let acc := if f.sc acc then acc else f.foldZoneEndpointSpec acc toZ
@@ -366,7 +371,7 @@ def foldActivationMechanicTag {α : Type} (f : AstFold α) (acc : α) : Activati
   | .fortify | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .saddle _ | .station | .loyalty | .outlast
   | .ninjutsu | .commanderNinjutsu | .reinforce _ | .transfigure | .transmute | .scavenge
   | .levelUp | .shackle | .host | .equipmentSwap | .libraryNinjutsu
-  | .reconfigureAttach | .reconfigureUnattach | .forecast => acc
+  | .reconfigureAttach | .reconfigureUnattach | .forecast | .craft => acc
 
 def foldActivationCostReduction {α : Type} (f : AstFold α) (acc : α)
     (r : ActivationCostReduction) : α :=
@@ -1161,6 +1166,8 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     f.expr.foldObjectPred acc p
   | .entersUnderChosenOpponentControl => acc
   | .asTurnedFaceUpWithCounters _ cnt _ => f.expr.foldValueExpr acc cnt
+  | .replaceExploreDouble subj => f.foldStaticSubject acc subj
+  | .asAttachedChooseCraftCard pred => f.expr.foldObjectPred acc pred
   | _ => acc
 
 def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction → α
@@ -1192,6 +1199,11 @@ def foldContinuousModificationLeaf {α : Type} (f : AstFold α) (acc : α) : Con
   | .setEnchantRestriction sl => f.foldTargetSlot acc sl
   | .applyRule r => f.foldRuleModification acc r
   | .setCreatureTypeFromStep v => f.expr.onVar v acc
+  | .shareKeywordsFrom src _ => f.expr.foldObjectExpr acc src
+  | .copyChosenCraftCard => acc
+  | .replaceSubtypeText ft tt =>
+    let acc := f.expr.foldSubtypeRef acc ft
+    if f.sc acc then acc else f.expr.foldSubtypeRef acc tt
   | _ => acc
 
 -- Layer 3: 16-way mutual Ability block
@@ -1400,6 +1412,9 @@ def foldInstruction {α : Type} (f : AstFold α) (acc : α) (instr : Instruction
       else
         let acc := foldInstruction f acc onA
         if f.sc acc then acc else foldInstruction f acc onB
+    | .willOfTheCouncilChoice _ _ onA onB =>
+      let acc := foldInstruction f acc onA
+      if f.sc acc then acc else foldInstruction f acc onB
     | other => f.foldInstructionLeaf acc other
 termination_by sizeOf instr
 

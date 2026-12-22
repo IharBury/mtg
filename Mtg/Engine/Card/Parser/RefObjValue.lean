@@ -334,7 +334,9 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       | some v, none => .filter (.stepObjects v) (.not (.hasType .land))
       | none, _ => statObjFor true
     return some (.objectStat .manaValue obj)
-  if l == "that card's mana value" || l == "the mana value of that card" || l == "the discarded card's mana value" then
+  if l == "that card's mana value" || l == "the mana value of that card" || l == "the discarded card's mana value" ||
+      l == "the mana value of the permanent exiled this way" || l == "the mana value of the card exiled this way" ||
+      l == "the mana value of the creature exiled this way" then
     let obj :=
       match ctx.lastActionVar? with
       | some v =>

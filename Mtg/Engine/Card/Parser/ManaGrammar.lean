@@ -65,7 +65,8 @@ private def parseSpellPredList? (raw : String) : Option ManaObjectPred :=
     else
       let segSl := LowerSlice.of seg
       let seg :=
-        if let some r := segSl.dropPrefixLow? "and " then r
+        if let some r := segSl.dropPrefixLow? "and/or " then r
+        else if let some r := segSl.dropPrefixLow? "and " then r
         else if let some r := segSl.dropPrefixLow? "or " then r
         else seg
       let segLow := lower seg

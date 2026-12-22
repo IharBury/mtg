@@ -186,6 +186,13 @@ def nextSpellCostLessThisTurn (g : Game) (p : PlayerId) : Array (ObjectPred × N
       if q == p && g.durationActive d then some (pred, n) else none
     | _ => none
 
+def nextSpellFreeThisTurn (g : Game) (p : PlayerId) : Array ObjectPred :=
+  g.activeEffects.filterMap fun (_, s) =>
+    match s with
+    | .playerRule q (.nextSpellFree pred) d =>
+      if q == p && g.durationActive d then some pred else none
+    | _ => none
+
 def jaceLoyaltyAtInstantSpeed (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with

@@ -24,6 +24,16 @@ private def evalCondWithCtx (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   match cond with
   | .exists .this =>
     (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
+  | .exists (.filter .triggerSubject (.inZone zk)) =>
+    -- CR 400.7e: track a dying/discarded/zone-changing trigger subject into its
+    -- single-hop destination public zone (e.g. Timothar graveyard check).
+    let rawIds :=
+      if !ctx.triggerSubjectIds.isEmpty then ctx.triggerSubjectIds
+      else match ctx.triggerSubjectId with
+        | some id => #[id]
+        | none => #[]
+    rawIds.any fun id =>
+      !(g.followMovedAllToZone id (fun z => z.kind == zk)).isEmpty
   | .castPred (.castFrom .graveyard .this _) =>
     ctx.castFromGraveyard || EvalExpr.evalCondition g env cond
   | .castPred (.castFrom .hand .this _) =>
@@ -1144,7 +1154,19 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote)
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false)
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+  | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
+    let n := g.players.size
+    let voters : Array PlayerId :=
+      (List.range n).toArray.filterMap fun offset =>
+        let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
+        if g.stillInGame q then some q else none
+    let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    if voters.isEmpty then
+      (g, { ctx, queue := #[onBOrTie], pc := 0, stack }, false)
+    else
+      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

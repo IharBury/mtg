@@ -65,11 +65,32 @@ def reverseProposedSpellCore?With (g : Game) (drain : TrampolineDrain) (resumeCo
       | .activatedAbility => "the activation is reversed (CR 602.2 / 734.1)"
       | .turnFaceUp => "turning it face up is reversed (CR 116.2b / 702.37e / 734.1)"
       | .unlockDoor _ => "unlocking the door is reversed (CR 116.2m / 709.5 / 734.1)"
+    let revKey : ReversedProposalKey :=
+      match prop.kind with
+      | .spell =>
+        let stackSpell? := g.findObject? prop.spellId
+        let baseCard := g.playBaseCard prop.original
+        let isAdv := stackSpell?.any fun s =>
+          s.adventurerCard.isSome &&
+            (s.printed.subtypes.contains .adventure || baseCard.adventure.any (·.name == s.printed.name))
+        let isOmen := !isAdv && stackSpell?.any fun s =>
+          s.adventurerCard.isSome &&
+            (s.printed.subtypes.contains .omen || baseCard.omenFace.any (·.name == s.printed.name))
+        .spell prop.original.id isAdv isOmen
+      | .activatedAbility =>
+        .activatedAbility (prop.sourceId.getD prop.original.id) prop.abilityIdx
+      | .turnFaceUp =>
+        .turnFaceUp (prop.sourceId.getD prop.original.id)
+      | .unlockDoor rightDoor =>
+        .unlockDoor (prop.sourceId.getD prop.original.id) rightDoor
     let wasSuppressed := g.suppressInteractiveReplay
     let g ← g.reverseToProposalCheckpoint?With drain
     let quiet := wasSuppressed || g.suppressInteractiveReplay
     let hasUnreversedActions := g.events.size > baseEventSize
     let g := g.logMsg s!"{name} cannot pay {prop.cost}; {reversed}"
+    let g :=
+      if quiet || prop.resolutionCast then g
+      else g.change (.proposalReversed prop.caster revKey)
     let g :=
       match extraLog with
       | some msg => g.logMsg msg
@@ -244,10 +265,15 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
   else
     let countOk :=
       if pick.collectEvidenceMinMv? == some 0 then true
+      else if let some minN := pick.atLeastMin? then ids.size ≥ minN
       else if pick.isVariableCount then ids.size ≥ 1
       else ids.size == pick.count
     if !countOk || ids.toList.eraseDups.length != ids.size then
-      throw s!"Choose {if pick.isVariableCount then "one or more" else toString pick.count} to {pick.phrase}"
+      let needStr :=
+        if let some minN := pick.atLeastMin? then s!"{minN} or more"
+        else if pick.isVariableCount then "one or more"
+        else toString pick.count
+      throw s!"Choose {needStr} to {pick.phrase}"
     for id in ids do
       let some o := g.findObject? id | throw "no such object"
       if !g.costPickAllows p sourceId pick o
@@ -275,6 +301,14 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
         if nm.isEmpty || seenNames.contains nm then
           throw s!"Choose {pick.count} objects with different names to {pick.phrase} (CR 201.2a)"
         seenNames := seenNames.push nm
+    if pick.requiresSharedCardType && ids.size ≥ 2 then
+      let commonTys? : Option (Array CardType) := ids.foldl (fun acc id =>
+        let tys := (g.findObject? id).map g.types |>.getD #[]
+        match acc with
+        | none => some tys
+        | some cur => some (cur.filter (tys.contains ·))) none
+      if commonTys?.all Array.isEmpty then
+        throw s!"Choose {pick.count} objects that share a card type to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
@@ -1083,6 +1117,7 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
         let matchingCostIds := g.activeEffects.filterMap fun (eid, eff) =>
           match eff with
           | .playerRule q (.nextSpellCostLess spellPred _) d
+          | .playerRule q (.nextSpellFree spellPred) d
           | .playerRule q (.nextSpellPayLifeEqualManaValue spellPred) d =>
             if q == p && g.durationActive d &&
               (match spellPred with

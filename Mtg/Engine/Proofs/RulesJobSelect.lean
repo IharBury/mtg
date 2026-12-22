@@ -2134,7 +2134,11 @@ theorem attachSourceTo_legal_records_attached (g : Game) (src host : GameObject)
     (hsrc : g.findObject? src.id = some src)
     (hhost : g.findObject? host.id = some host)
     (hne : src.attachedTo ≠ some host.id)
-    (hlegal : g.canAttachSourceTo src host = true) :
+    (hlegal : g.canAttachSourceTo src host = true)
+    (hnoCraft : (((g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id
+      (previous := src.attachedTo)
+      (cause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)))).findObject?
+      src.id).getD src).status.craftedWith = #[]) :
     g.attachSourceTo src host cause =
       let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
       let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
@@ -2157,7 +2161,7 @@ theorem attachSourceTo_legal_records_attached (g : Game) (src host : GameObject)
           rw [h'] at h
           exact Bool.noConfusion h
       exact hne (by rw [hat, haid])
-  simp [hbeq, hlegal]
+  simp [hbeq, hlegal, hnoCraft]
 
 /-- CR 609.3 / CR 702.182a: In Job select Step 2, if no live battlefield hosts were bound in `⟨0⟩`
 (e.g. token creation was replaced to zero or all created tokens left the battlefield),

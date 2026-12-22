@@ -29,6 +29,11 @@ open Mtg.Engine.OracleNorm
   match lead with
   | "gain" =>
     if let some ctrlRest := sl.dropPrefixLow? "gain control of " then
+      let crLow := lower ctrlRest
+      if crLow.endsWith " this turn" && (crLow.contains " who " || crLow.contains " that ") then
+        if let some (obj, ctx1) := parseObjWithCtx ctx ctrlRest then
+          let ctx2 := { ctx1 with lastSubject? := some obj, lastActionWasControl := true }
+          return some (.installEffect (.applyContinuous .indefinite obj (.gainControl .you)), true, ctx2)
       let (objStr, dur?) := peelTrailingDuration ctrlRest (some ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         let ctx2 := { ctx1 with lastSubject? := some obj, lastActionWasControl := true }

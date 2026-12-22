@@ -135,7 +135,7 @@ theorem id_mapPlaytestParamKeyword (kw : PlaytestParamKeyword) :
 theorem id_mapKeywordAbility (kw : KeywordAbility) :
     ({} : AstTransform).mapKeywordAbility kw = kw := by
   cases kw <;> simp only [mapKeywordAbility, option_map_id_of id_mapQualityFilter,
-    id_mapCostSpec, id_mapProtectionQuality, id_mapPlaytestParamKeyword,
+    id_mapCostSpec, id_mapCostCountSpec, id_mapProtectionQuality, id_mapPlaytestParamKeyword,
     ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapObjectFilter, option_map_id_of ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapValueExpr]
@@ -156,8 +156,10 @@ theorem id_mapTargetDomain (td : TargetDomain) :
     unfold mapTargetDomain; rw [ExprTransform.id_mapZoneSetSpec zs, ExprTransform.id_mapObjectPred pred]
   | .player pf => unfold mapTargetDomain; rw [ExprTransform.id_mapPlayerFilter pf]
   | .anyTarget rp => unfold mapTargetDomain; rw [id_mapRecipientPred rp]
-  | .stackAbility ctrl src _ _ =>
-    unfold mapTargetDomain; rw [ExprTransform.id_mapPlayerFilter ctrl, ExprTransform.id_mapObjectPred src]
+  | .stackAbility ctrl src _ _ tgts? =>
+    unfold mapTargetDomain
+    rw [ExprTransform.id_mapPlayerFilter ctrl, ExprTransform.id_mapObjectPred src,
+        option_map_id_of ExprTransform.id_mapObjectOrPlayerExpr]
   | .anyOf ds =>
     unfold mapTargetDomain
     rw [array_attach_map_id]
@@ -526,7 +528,8 @@ private theorem id_mapContinuousModificationLeaf (cm : ContinuousModification) :
   cases cm <;> simp only [mapContinuousModificationLeaf, array_map_id_of id_mapKeywordAbility,
     ExprTransform.id_mapObjectFilter, id_mapTargetSlot,
     option_map_id_of ExprTransform.id_mapValueExpr, ExprTransform.id_mapValueExpr,
-    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, id_mapRuleModification, id_mapCostSpec, id_eq]
+    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapSubtypeRef,
+    id_mapRuleModification, id_mapCostSpec, id_eq]
 
 mutual
 
@@ -773,6 +776,8 @@ theorem id_mapInstruction (instr : Instruction) :
   · rename_i cond _ step _; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
   · rename_i _ _ _ onA onB _ voters _
     rw [id_mapInstruction onA, id_mapInstruction onB, ExprTransform.id_mapPlayerFilter voters]
+  · rename_i _ _ onA onB
+    rw [id_mapInstruction onA, id_mapInstruction onB]
   · exact id_mapInstructionLeaf _
 termination_by sizeOf instr
 

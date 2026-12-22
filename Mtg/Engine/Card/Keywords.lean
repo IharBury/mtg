@@ -403,6 +403,13 @@ inductive KeywordAbility where
   /-- Mutate `[cost]` (CR 702.140a): alternative casting cost targeting a non-Human creature you own;
   on resolution, merges over or under that permanent (CR 731). -/
   | mutate (cost : CostSpec)
+  /-- Craft with `[materials]` `[cost]` (CR 702.167a): `"[Cost], Exile this permanent, Exile
+  [materials] from among permanents you control and/or cards in your graveyard: Return this card
+  to the battlefield transformed under its owner's control. Activate only as a sorcery."`
+  When `graveyardOnly := true` (CR 702.167b, e.g. `"Craft with four or more red cards"`),
+  materials may only be exiled from your graveyard. -/
+  | craft (materials : ObjectPred) (count : CostCountSpec) (cost : CostSpec)
+      (graveyardOnly : Bool := false)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -608,6 +615,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .recover _, .param .recover => true
   | .fortify _, .param .fortify => true
   | .mutate _, .param .mutate => true
+  | .craft _ _ _ _, .param .craft => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -738,6 +746,7 @@ def displayOrder : KeywordAbility → Nat
   | .recover _ => 181
   | .fortify _ => 182
   | .mutate _ => 183
+  | .craft _ _ _ _ => 184
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and

@@ -433,6 +433,9 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
     else if l == "for each odd result" || l == "the number of odd results" then
       some (.stepMetric .oddCount v)
     else if l.startsWith "the greatest " || l.startsWith "the least " || l.startsWith "the total " ||
+        l.startsWith "the mana value " || l.startsWith "the power " || l.startsWith "the toughness " ||
+        l.startsWith "the loyalty " || l.startsWith "the defense " ||
+        l.contains "'s mana value" || l.contains "'s power" || l.contains "'s toughness" ||
         l.startsWith "the number of colors" || l.startsWith "twice " || l.startsWith "half " ||
         l.contains " plus " || l.contains " minus " || l.contains " times " || l.contains " divided by " then
       none

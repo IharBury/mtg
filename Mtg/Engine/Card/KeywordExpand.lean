@@ -1560,6 +1560,33 @@ def expand : KeywordAbility → ExpandedKeyword
           targets := TargetSpec.creature
           body := .moveZone .this .exile .exile
             { hauntTarget? := some (.target 0) } } }] }
+  -- CR 702.167a: Craft with [materials] [cost] ("[Cost], Exile this permanent, Exile [materials]
+  -- from among permanents you control and/or cards in your graveyard: Return this card to the
+  -- battlefield transformed under its owner's control. Activate only as a sorcery.")
+  | .craft materials count cost graveyardOnly =>
+    let craftZones : ZoneSetSpec :=
+      if graveyardOnly then .yourGraveyard
+      else { zones := #[.battlefield, .graveyard], owner := .any }
+    let matPred : ObjectPred :=
+      if graveyardOnly then materials
+      else ObjectPred.andAll #[
+        .otherThan .this,
+        .any #[
+          .all #[.inZone .battlefield, .controlledBy .you],
+          .all #[.inZone .graveyard, .ownedBy .you]
+        ],
+        materials
+      ]
+    { activatedAbilities := #[{
+        cost := cost.append (CostSpec.ofItems #[
+          .exile (.exact 1) .battlefield .self,
+          .exile count craftZones (.filter matPred)
+        ])
+        timing := .sorcery
+        tag? := some .craft
+        effect := {
+          body := .moveZone .this (.battlefield .owner) .put
+            { enterTransformed := true, craftReturn := true } } }] }
   -- MB2 playtest keyword expansions
   | .simple (.playtest pk) => expandSimplePlaytest pk
   | .playtest pk => expandPlaytestKeyword pk

@@ -2314,7 +2314,11 @@ theorem attachSourceTo_legal_records_attached_lw (g : Game) (src host : GameObje
     (hsrc : g.findObject? src.id = some src)
     (hhost : g.findObject? host.id = some host)
     (hne : src.attachedTo ≠ some host.id)
-    (hlegal : g.canAttachSourceTo src host = true) :
+    (hlegal : g.canAttachSourceTo src host = true)
+    (hnoCraft : (((g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id
+      (previous := src.attachedTo)
+      (cause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)))).findObject?
+      src.id).getD src).status.craftedWith = #[]) :
     g.attachSourceTo src host cause =
       let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
       let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
@@ -2337,7 +2341,7 @@ theorem attachSourceTo_legal_records_attached_lw (g : Game) (src host : GameObje
           rw [h'] at h
           exact Bool.noConfusion h
       exact hne (by rw [hat, haid])
-  simp [hbeq, hlegal]
+  simp [hbeq, hlegal, hnoCraft]
 
 /-- CR 701.3a / CR 702.92a: When `src` is not yet attached to any object (`src.attachedTo = none`,
 the standard case when an entering Equipment's Living weapon trigger attaches it to its freshly

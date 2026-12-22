@@ -438,7 +438,7 @@ private theorem forIn_array_foldl_id_rn {α β : Type} (xs : Array α) (init : �
   rw [← Array.forIn_toList, ← Array.foldl_toList]
   exact forIn_list_foldl_id_rn xs.toList init f
 
-private abbrev RnMatchedRow := Nat × GameObject × Option GameObject × Option PlayerId × Nat
+private abbrev RnMatchedRow := Nat × GameObject × Option GameObject × Option PlayerId × DamagePacket
 
 private def renownPktStep (pre : GameSnapshot) (post : Game) (src : GameObject) (eIdx : Nat)
     (matched : Array RnMatchedRow) (pkt : DamagePacket) : Array RnMatchedRow :=
@@ -447,7 +447,7 @@ private def renownPktStep (pre : GameSnapshot) (post : Game) (src : GameObject) 
     if src.id == dmgSrc.id then
       match pkt.recipient with
       | .player d =>
-        if post.stillInGame d then matched.push (eIdx, dmgSrc, none, some d, pkt.amount)
+        if post.stillInGame d then matched.push (eIdx, dmgSrc, none, some d, pkt)
         else matched
       | _ => matched
     else matched
@@ -474,7 +474,7 @@ private def renownGroupStep (matched : Array RnMatchedRow)
     if !st.1.contains d then
       let players' := st.1.push d
       let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
-      let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
+      let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
       let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
         if acc.contains ds.id then acc else acc.push ds.id) #[]
       let out' :=
@@ -483,7 +483,8 @@ private def renownGroupStep (matched : Array RnMatchedRow)
           st.2.push {
             eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
             causeController := some d,
-            lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
+            lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+            matchedDamagePackets := grp.map (·.2.2.2.2) }
         | none => st.2
       (players', out')
     else st
@@ -532,7 +533,7 @@ private theorem matchDamageAndLifePattern_renown_eq_spec (pre : GameSnapshot) (p
                 let ro := findTriggerEventObj post eo
                 (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
               | _, _ => (false, none, none)
-            if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
+            if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
             else pure (ForInStep.yield matched)
           else pure (ForInStep.yield matched)
         else pure (ForInStep.yield matched)) =
@@ -588,7 +589,7 @@ private theorem matchDamageAndLifePattern_renown_eq_spec (pre : GameSnapshot) (p
                         let ro := findTriggerEventObj post eo
                         (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
                       | _, _ => (false, none, none)
-                    if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
+                    if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
                     else pure (ForInStep.yield matched)
                   else pure (ForInStep.yield matched)
                 else pure (ForInStep.yield matched)
@@ -624,7 +625,7 @@ private theorem matchDamageAndLifePattern_renown_eq_spec (pre : GameSnapshot) (p
             if (!st.1.contains d) = true then
               let players := st.1.push d
               let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
-              let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
+              let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
               if (none : Option Nat).all (· ≤ tot) = true then
                 let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
                   if acc.contains ds.id then acc else acc.push ds.id) #[]
@@ -633,7 +634,8 @@ private theorem matchDamageAndLifePattern_renown_eq_spec (pre : GameSnapshot) (p
                   pure (ForInStep.yield (players, st.2.push {
                     eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
                     causeController := some d,
-                    lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }))
+                    lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+                    matchedDamagePackets := grp.map (·.2.2.2.2) }))
                 | _ => pure (ForInStep.yield (players, st.2))
               else pure (ForInStep.yield (players, st.2))
             else pure (ForInStep.yield (st.1, st.2))
@@ -681,7 +683,8 @@ private theorem renownCollectMatches_singleton_damagedPlayer (pre : GameSnapshot
     renownCollectMatches pre post #[GameEvent.damagedPlayer turn eo d amt combat cause] src =
       let dmgSrc := resolveTriggerDamageSrc pre post eo
       if amt > 0 && combat && (src.id == dmgSrc.id) && post.stillInGame d then
-        #[(0, dmgSrc, none, some d, amt)]
+        #[(0, dmgSrc, none, some d,
+          { source := eo, recipient := .player d, amount := amt, combat := combat })]
       else #[] := by
   unfold renownCollectMatches renownEventStep renownPktStep
   have hrange : List.range' 0 (#[GameEvent.damagedPlayer turn eo d amt combat cause]).size 1 = [0] := rfl
@@ -719,7 +722,8 @@ theorem matchDamageAndLifePattern_renown_singleton_combat_hit (pre : GameSnapsho
           causeIds := #[(resolveTriggerDamageSrc pre post eo).id]
           causeController := some d
           lastKnownPower := some (Int.ofNat amt)
-          groupPlayer? := some d }] := by
+          groupPlayer? := some d
+          matchedDamagePackets := #[{ source := eo, recipient := .player d, amount := amt, combat := true }] }] := by
   rw [matchDamageAndLifePattern_renown_eq_spec, renownCollectMatches_singleton_damagedPlayer]
   have hcond : (decide (amt > 0) && true &&
       (src.id == (resolveTriggerDamageSrc pre post eo).id) && post.stillInGame d) = true := by
@@ -728,7 +732,8 @@ theorem matchDamageAndLifePattern_renown_singleton_combat_hit (pre : GameSnapsho
   rw [hcond]
   simp only [↓reduceIte]
   unfold renownGroupPerPlayer
-  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo, (none : Option GameObject), some d, amt)]).isEmpty = false := rfl
+  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo, (none : Option GameObject), some d,
+      ({ source := eo, recipient := .player d, amount := amt, combat := true } : DamagePacket))]).isEmpty = false := rfl
   rw [hemp]
   simp only [Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
     List.foldl_cons, List.foldl_nil]
@@ -887,9 +892,11 @@ theorem matchDamageAndLifePattern_renown_two_packets_same_player_coalesce (pre :
         limit matchCtx?).size = 1 := by
   intro ev
   rw [matchDamageAndLifePattern_renown_eq_spec]
+  let p1 : DamagePacket := { source := eo1, recipient := .player d, amount := a1, combat := true }
+  let p2 : DamagePacket := { source := eo2, recipient := .player d, amount := a2, combat := true }
   have hcol : renownCollectMatches pre post #[ev] src =
-      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d, a1),
-        (0, resolveTriggerDamageSrc pre post eo2, none, some d, a2)] := by
+      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d, p1),
+        (0, resolveTriggerDamageSrc pre post eo2, none, some d, p2)] := by
     unfold renownCollectMatches renownEventStep renownPktStep
     have hrange : List.range' 0 (#[ev]).size 1 = [0] := rfl
     rw [hrange]
@@ -898,11 +905,11 @@ theorem matchDamageAndLifePattern_renown_two_packets_same_player_coalesce (pre :
     rw [hget]
     dsimp only [ev, GameEvent.change]
     rw [← Array.foldl_toList]
-    simp [ha1, ha2, hsrc1, hsrc2, hlive]
+    simp [p1, p2, ha1, ha2, hsrc1, hsrc2, hlive]
   rw [hcol]
   unfold renownGroupPerPlayer
-  let r1 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo1, none, some d, a1)
-  let r2 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo2, none, some d, a2)
+  let r1 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo1, none, some d, p1)
+  let r2 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo2, none, some d, p2)
   have hemp : (#[r1, r2]).isEmpty = false := rfl
   rw [hemp]
   simp only [Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
@@ -935,9 +942,11 @@ theorem matchDamageAndLifePattern_renown_two_players_distinct (pre : GameSnapsho
   intro ev res
   dsimp only [res]
   rw [matchDamageAndLifePattern_renown_eq_spec]
+  let p1 : DamagePacket := { source := eo1, recipient := .player d1, amount := a1, combat := true }
+  let p2 : DamagePacket := { source := eo2, recipient := .player d2, amount := a2, combat := true }
   have hcol : renownCollectMatches pre post #[ev] src =
-      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d1, a1),
-        (0, resolveTriggerDamageSrc pre post eo2, none, some d2, a2)] := by
+      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d1, p1),
+        (0, resolveTriggerDamageSrc pre post eo2, none, some d2, p2)] := by
     unfold renownCollectMatches renownEventStep renownPktStep
     have hrange : List.range' 0 (#[ev]).size 1 = [0] := rfl
     rw [hrange]
@@ -946,11 +955,11 @@ theorem matchDamageAndLifePattern_renown_two_players_distinct (pre : GameSnapsho
     rw [hget]
     dsimp only [ev, GameEvent.change]
     rw [← Array.foldl_toList]
-    simp [ha1, ha2, hsrc1, hsrc2, hlive1, hlive2]
+    simp [p1, p2, ha1, ha2, hsrc1, hsrc2, hlive1, hlive2]
   rw [hcol]
   unfold renownGroupPerPlayer
-  let r1 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo1, none, some d1, a1)
-  let r2 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo2, none, some d2, a2)
+  let r1 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo1, none, some d1, p1)
+  let r2 : RnMatchedRow := (0, resolveTriggerDamageSrc pre post eo2, none, some d2, p2)
   have hemp : (#[r1, r2]).isEmpty = false := rfl
   rw [hemp]
   simp only [Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,

@@ -85,6 +85,8 @@ inductive ActivationMechanicTag where
   | reconfigureUnattach
   /-- Forecast (CR 702.57a; hand-zone ability activatable once per turn during your upkeep). -/
   | forecast
+  /-- Craft (CR 702.167a; activated ability that exiles this permanent and materials to return transformed). -/
+  | craft
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
@@ -733,6 +735,9 @@ inductive AsEntersChoiceKind where
   /-- Choose any card type other than `excluded` (optionally after looking at an opponent's hand;
   CR 614.12 / 205.2a, e.g. Arachne, Psionic Weaver). -/
   | cardTypeExcept (excluded : CardType) (lookAtOpponentHand : Bool := false)
+  /-- Choose a card type shared among two exiled cards used to craft this permanent
+  (CR 614.12 / 702.167c, e.g. Apex Observatory). -/
+  | sharedCraftCardType
   /-- Choose a basic land type (Plains, Island, Swamp, Mountain, or Forest; CR 205.3i, e.g. Multiversal Passage). -/
   | basicLandType
   | nonlandCardName
@@ -1082,6 +1087,9 @@ structure MoveMods where
   blocking? : Option ObjectExpr := none
   /-- CR 702.55a Haunt: exile this card haunting the creature evaluated from `hauntTarget?`. -/
   hauntTarget? : Option ObjectExpr := none
+  /-- CR 702.167a Craft return: returns the self card exiled by this Craft activation transformed
+  and records the exiled craft materials on the returned permanent (`status.craftedWith`). -/
+  craftReturn : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/

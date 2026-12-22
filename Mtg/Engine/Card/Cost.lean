@@ -76,6 +76,10 @@ inductive CostCountSpec where
   | distinctCardTypesAtLeast (n : Nat)
   /-- Exactly `n` matching objects with pairwise different names (e.g. Transmutation Font). -/
   | countDistinctNames (n : ValueExpr)
+  /-- At least `n` matching objects (e.g. Craft with two or more Dinosaurs, CR 702.167). -/
+  | atLeast (n : Nat)
+  /-- Exactly `n` matching objects that share a card type among them (e.g. Eye of Ojer Taq, CR 702.167). -/
+  | countSharingCardType (n : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 namespace CostCountSpec
@@ -87,7 +91,7 @@ def exact (n : Nat) : CostCountSpec := .count (.const n)
 def containsX : CostCountSpec → Bool
   | .count v | .countDistinctNames v | .totalPowerAtLeast v | .totalManaValueAtLeast v | .totalManaSymbolsAtLeast _ v =>
     v.usesChosenX
-  | .anyNumber | .oneOrMore | .distinctCardTypesAtLeast _ => false
+  | .anyNumber | .oneOrMore | .distinctCardTypesAtLeast _ | .atLeast _ | .countSharingCardType _ => false
 
 end CostCountSpec
 

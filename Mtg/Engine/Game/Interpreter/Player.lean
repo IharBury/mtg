@@ -77,18 +77,49 @@ def execExploreOne (g : Game) (ctx : InterpCtx) (explorer? : Option GameObject)
             else
               (g.offerExploreMayGraveyard explorerCtrl top (cause := some cause), none)
 
-/-- Pause-safe multi-creature CR 701.44 Explore loop. Pauses cleanly on both
-replacement pauses (`g.sbaPaused`) and the optional graveyard choice prompt
-(`g.pending`), using LKI if a queued explorer left during an earlier explore. -/
-def execExploreLoopStep (g : Game) (ctx : InterpCtx) (remainingIds : Array ObjectId)
+/-- CR 614.5 / 701.44 (*Topography Tracker*): count active `replaceExploreDouble` static
+replacements applying to `explorer`, returning `2^k` explore occurrences. -/
+def exploreDoubleCount (g : Game) (explorer : GameObject) : Nat :=
+  let doublers : Nat :=
+    g.battlefieldAndEmblems.foldl (fun acc src =>
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if !g.stillInGame srcCtrl then acc
+      else
+        (g.staticAbilities src).foldl (fun a ab =>
+          let hits :=
+            ab.anyReplacement fun cond? spec =>
+              match spec with
+              | .replaceExploreDouble subj =>
+                cond?.all (g.evalStaticCondFull src srcCtrl) &&
+                  match subj with
+                  | .self => explorer.id == src.id
+                  | .matching sc => g.matchesStaticScopeFull src srcCtrl explorer sc
+              | _ => false
+          if hits then a + 1 else a) acc) 0
+  Nat.pow 2 doublers
+
+/-- Pause-safe multi-creature CR 701.44 Explore loop. Runs all remaining
+*Topography Tracker* repeats for `current?` together (tracking the remaining
+count in the continuation rather than materializing a `2^k` array), then
+prompts the next controller in APNAP order to choose which remaining creature
+explores next whenever they control two or more creatures in `remainingPool`
+(LCC ruling 12416). -/
+def execExploreLoopStep (g : Game) (ctx : InterpCtx)
+    (current? : Option (ObjectId × Nat)) (remainingPool : Array ObjectId)
     (cause : EventCause) : Game × Array InterpCont := Id.run do
   let mut g := g
-  for i in [0:remainingIds.size] do
-    if let some oid := remainingIds[i]? then
-      let rem := remainingIds.extract (i + 1) remainingIds.size
+  let mut cur? := current?
+  let mut pool := remainingPool
+  repeat do
+    match cur? with
+    | some (_, 0) =>
+      cur? := none
+    | some (oid, rem + 1) =>
       let explorer? := (g.findObject? oid).filter (·.isOnBattlefield)
       let explorerLki? := if explorer?.isNone then g.lastKnownBefore? oid else none
-      if explorer?.isSome || explorerLki?.isSome then
+      if explorer?.isNone && explorerLki?.isNone then
+        cur? := none
+      else
         let prevPending := g.pending
         let prevRandom := g.afterRandom
         let (g', cont?) := execExploreOne g ctx explorer? explorerLki? cause
@@ -98,11 +129,56 @@ def execExploreLoopStep (g : Game) (ctx : InterpCtx) (remainingIds : Array Objec
           (g.pending != prevPending && g.pending != .none) ||
           (g.afterRandom != prevRandom && g.afterRandom != .none)
         if openedPause || cont?.isSome then
+          let nextCur? := if rem > 0 then some (oid, rem) else none
           let mut cs : Array InterpCont := #[]
-          if !rem.isEmpty then cs := cs.push (.afterExploreLoop rem cause)
+          if nextCur?.isSome || !pool.isEmpty then
+            cs := cs.push (.afterExploreLoop nextCur? pool cause)
           if let some c := cont? then cs := cs.push c
           return (g, cs)
-  return (g, #[])
+        else
+          cur? := if rem > 0 then some (oid, rem) else none
+    | none =>
+      let livePool := pool.filter fun id =>
+        (g.findObject? id).any (·.isOnBattlefield)
+      if livePool.isEmpty then
+        match pool[0]? with
+        | none => return (g, #[])
+        | some oid =>
+          pool := pool.extract 1 pool.size
+          match g.lastKnownBefore? oid with
+          | none => pure ()
+          | some eo =>
+            let reps := g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
+            cur? := some (oid, reps)
+      else
+        let apnap := g.apnapOrder
+        let nextCtrl : PlayerId :=
+          (apnap.find? fun pid =>
+            livePool.any fun id => (g.findObject? id).any (fun o => (g.controllerOf o).getD o.owner == pid))
+            |>.getD ((livePool[0]?.bind g.findObject?).map (fun o => (g.controllerOf o).getD o.owner) |>.getD ctx.controller)
+        let ctrlIds := livePool.filter fun id =>
+          (g.findObject? id).any (fun o => (g.controllerOf o).getD o.owner == nextCtrl)
+        if ctrlIds.size ≤ 1 then
+          match ctrlIds[0]? with
+          | none => return (g, #[])
+          | some oid =>
+            pool := pool.filter (· != oid)
+            let reps := match g.findObject? oid with
+              | some o => g.exploreDoubleCount o
+              | none => 1
+            cur? := some (oid, reps)
+        else
+          let g1 := g.beginResolutionChoice nextCtrl
+            (.chooseObjects {
+              candidates := ctrlIds
+              prompt := "choose which creature explores next"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .chooseNextExplorer pool cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName nextCtrl} chooses which creature explores next"
+          return (g1, #[])
 
 /-- Pause-safe multi-creature CR 701.50 Connive loop. Pauses cleanly whenever
 an earlier creature's draw or discard opens `g.pending` (including
@@ -2966,16 +3042,44 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     -- (`.this` uses source LKI, `.triggerSubject` uses trigger-subject LKI; empty non-self targets do nothing).
     if objsExpr == .this && (ctx.sourceId.isSome || ctx.sourceSnapshot.isSome) then
       let lki? := (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => ctx.sourceSnapshot)
-      let (g', cont?) := execExploreOne g ctx none lki? cause
-      (g', none, match cont? with | some c => #[c] | none => #[])
+      let times := match lki? with
+        | some eo => g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
+        | none => 1
+      if times > 1 then
+        match ctx.sourceId <|> lki?.bind (·.id) with
+        | some oid =>
+          let (g', cs) := execExploreLoopStep g ctx (some (oid, times)) #[] cause
+          (g', none, cs)
+        | none =>
+          let (g', cont?) := execExploreOne g ctx none lki? cause
+          (g', none, match cont? with | some c => #[c] | none => #[])
+      else
+        let (g', cont?) := execExploreOne g ctx none lki? cause
+        (g', none, match cont? with | some c => #[c] | none => #[])
     else if objsExpr == .triggerSubject && (ctx.triggerSubjectSnapshot.isSome || ctx.triggerSubjectId.isSome) then
       let lki? := ctx.triggerSubjectSnapshot.orElse (fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?)
-      let (g', cont?) := execExploreOne g ctx none lki? cause
-      (g', none, match cont? with | some c => #[c] | none => #[])
+      let times := match lki? with
+        | some eo => g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
+        | none => 1
+      if times > 1 then
+        match ctx.triggerSubjectId <|> lki?.bind (·.id) with
+        | some oid =>
+          let (g', cs) := execExploreLoopStep g ctx (some (oid, times)) #[] cause
+          (g', none, cs)
+        | none =>
+          let (g', cont?) := execExploreOne g ctx none lki? cause
+          (g', none, match cont? with | some c => #[c] | none => #[])
+      else
+        let (g', cont?) := execExploreOne g ctx none lki? cause
+        (g', none, match cont? with | some c => #[c] | none => #[])
     else
       (g, none, #[])
+  else if h1 : live.size = 1 then
+    let o := live[0]'(by omega)
+    let (g', cs) := execExploreLoopStep g ctx (some (o.id, g.exploreDoubleCount o)) #[] cause
+    (g', none, cs)
   else
-    let (g', cs) := execExploreLoopStep g ctx (live.map (·.id)) cause
+    let (g', cs) := execExploreLoopStep g ctx none (live.map (·.id)) cause
     (g', none, cs)
 
 @[noinline] private def execPlayerConnive (g : Game) (env : EvalEnv) (ctx : InterpCtx)

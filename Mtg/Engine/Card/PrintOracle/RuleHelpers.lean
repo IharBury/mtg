@@ -38,6 +38,12 @@ namespace PrintOracle
     | _ => none
   | _ => none
 
+@[noinline] private def matchTargetsCountPred? (c : Condition) : Option (Nat × ObjectPred) :=
+  match c with
+  | .cmp .ge (.aggregate .count .one (.filter .allTargets pred)) (.const n) =>
+    if n >= 2 then some (n.toNat, pred) else none
+  | _ => none
+
 def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) : String :=
   if let some mc := r.manaReduction? then
     match r.condition? with
@@ -55,6 +61,11 @@ def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) : String 
     else if let some maxP := matchTargetsPowerLe? c then
       if n > 0 then
         s!"This ability costs \{{n.toNat}} less to activate if it targets a creature with power {maxP} or less."
+      else ""
+    else if let some (cnt, pred) := matchTargetsCountPred? c then
+      if n > 0 then
+        let pS := toOracleStr pred { ctx with plural := true, capitalize := false }
+        s!"This ability costs \{{n.toNat}} less to activate if it targets {englishNumber cnt} {pS}."
       else ""
     else
       s!"This ability costs \{{n.toNat}} less to activate if {toOracleStr c { ctx with capitalize := false }}."
@@ -103,8 +114,8 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     | .blocks (.sameAs .this) | .blocksCreature (.sameAs .this) _ | .becomesBlocked (.sameAs .this) _
     | .becomesBlockedBy (.sameAs .this) _
     | .evolves (.sameAs .this) | .trains (.sameAs .this) | .mutates (.sameAs .this) | .exploits (.sameAs .this) _
-    | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
-    | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
+    | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _ _ _
+    | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ _ _ =>
       { selfRef := "this creature", capitalize := false }
     | .damageDealt (.sameAs .this) .. | .damageDealt _ (.object { pred := .sameAs .this, .. }) ..
     | .becomesTapped (.sameAs .this) .. =>
@@ -130,12 +141,12 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     else if p == .sameAs .attachedHost then "enchanted creature"
     else ToOracle.toOracle { selfRef := "this permanent", capitalize := false, plural := false } p
   match a, b with
-  | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none,
+  | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none none,
     .attacks (.sameAs .this) .any false 1 none false none false =>
     if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       some "Whenever this creature enters or attacks"
     else none
-  | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none,
+  | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none none,
     .attacks (.all #[.sameAs .this, .hasDesignation .saddled]) .any false 1 none false none false =>
     if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       some "When this creature enters and whenever it attacks while saddled"
@@ -145,13 +156,13 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     if p == p' then
       some s!"{w} {renderPredSubj p} becomes tapped or is dealt damage"
     else none
-  | .zoneChange p (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none none,
-    .zoneChange p' (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.exile], .. }) none none none =>
+  | .zoneChange p (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none none none,
+    .zoneChange p' (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.exile], .. }) none none none none =>
     if p == p' then
       some s!"{w} {renderPredSubj p} dies or is put into exile"
     else none
   | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false false false false,
-    .zoneChange (.all ps) fromZ toZ verb? actor? none =>
+    .zoneChange (.all ps) fromZ toZ verb? actor? none none =>
     if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       match ps.toList with
       | [.hasSubtype (.literal s), .controlledBy ctrl] =>
@@ -209,8 +220,9 @@ private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
     (limit : TriggerLimit) : TriggerPattern → String
   | p@(.or a b) =>
     (matchSpecialOrPrefix? word a b).getD (renderDefaultEventPrefix word grouping limit p)
-  | p@(.zoneChange pred fromZ toZ actor? verb?) =>
-    if grouping != .oncePerBatch && isEntersBattlefieldZoneChange fromZ toZ actor? verb? then
+  | p@(.zoneChange pred fromZ toZ verb? actor? _ enteredTapped?) =>
+    if grouping != .oncePerBatch && enteredTapped?.isNone &&
+        isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       (matchSpecialEntersPred? pred).getD (renderDefaultEventPrefix word grouping limit p)
     else renderDefaultEventPrefix word grouping limit p
   | p@(.whenCond inner cond) =>
@@ -608,6 +620,9 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | .transmute cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .escape cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | .scavenge cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
@@ -628,7 +643,7 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .escape cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -659,6 +674,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .equipmentSwap => "equipment swap" | .libraryNinjutsu => "library ninjutsu"
   | .reconfigureAttach | .reconfigureUnattach => "reconfigure"
   | .forecast => "forecast"
+  | .craft => "craft"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=
@@ -1825,6 +1841,10 @@ def activationTagWord : ActivationMechanicTag → String
             let s := toOracleStr pred { ctx with plural := false, capitalize := false }
             s!"{indefinite s} {s}"
         fin s!"if turning {tfuS} face up causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
+      | some (.permanentDealtDamage pred) =>
+        let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+        let dS := toOracleStr pred { ctx with plural := false, capitalize := false }
+        fin s!"if {indefinite dS} {dS} being dealt damage causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some ev =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
@@ -2053,6 +2073,7 @@ def activationTagWord : ActivationMechanicTag → String
       let pS :=
         match p with
         | .anyObject => ""
+        | .isKind .ofChosenCardType => ""
         | .hasSupertype s => s.oracleWord
         | .hasType t => t.oracleWord
         | .hasColor (.literal c) => c.englishName
@@ -2083,8 +2104,9 @@ def activationTagWord : ActivationMechanicTag → String
         if dur? == some DurationExpr.untilEndOfTurn then " this turn"
         else if yourTurn then " during each of your turns"
         else ""
+      let chosenTypeSfx := if p == ObjectPred.isKind .ofChosenCardType then " of the chosen type" else ""
       let onceS := if once then " (once)" else ""
-      s!"{pref}{pSp}{nounW} {whoS} cast{fzS}{turnS}{nthS}{nfS}{onceS}"
+      s!"{pref}{pSp}{nounW} {whoS} cast{fzS}{turnS}{chosenTypeSfx}{nthS}{nfS}{onceS}"
     | .abilities _ tag? sc _ nth dyt =>
       let tS := match tag? with | some t => activationTagWord t | none => "activated"
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
@@ -2605,9 +2627,33 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   s!"{eminPrefix}{wrapCostModCond ctx cond? core}"
 
 @[noinline] private def renderAbilitiesCostMod (ctx : PrintCtx) (cond? : Option Condition)
-    (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (tgt? : Option ObjectPred)
+    (activator : PlayerFilter) (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (tgt? : Option ObjectPred)
     (nth? : Option Nat) (dyt : Bool) (mod : CostModification) : String :=
   match tag?, tgt?, nth?, dyt, mod with
+  | none, some tgtP, none, false, _ =>
+    if sc == { zones := .allZones, pred := .anyObject } && (activator == .opponent || activator == .you) then
+      let whoS := if activator == .you then "you" else "your opponents"
+      let tS := toOracleStr tgtP { ctx with plural := false, capitalize := false }
+      let tPhrase := if tgtP == .sameAs .this then "this permanent" else s!"{indefinite tS} {tS}"
+      let tail := match mod with
+        | .increaseGeneric (.const n) => s!"cost \{{n.toNat}} more to activate."
+        | .reduceGeneric (.const n) => s!"cost \{{n.toNat}} less to activate."
+        | .increaseGeneric v => s!"cost \{X} more to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
+        | .reduceGeneric v => s!"cost \{X} less to activate, where X is {toOracleStr v { ctx with capitalize := false }}."
+        | .reduceMana m _ => s!"cost {m} less to activate."
+        | .increaseLife v => s!"cost an additional {toOracleStr v { ctx with capitalize := false }} life to activate."
+        | _ => "cost {1} more to activate."
+      wrapCostModCond ctx cond? s!"Abilities {whoS} activate that target {tPhrase} {tail}"
+    else
+      let (scS, _) := renderScopeSubject ctx sc
+      let tgtS := match tgtP with
+        | .sameAs .this => " that target this permanent"
+        | p => s!" that target {toOracleStr p { ctx with capitalize := false }}"
+      let tail := match mod with
+        | .reduceGeneric (.const n) => s!"cost \{{n.toNat}} less to activate."
+        | .increaseGeneric (.const n) => s!"cost \{{n.toNat}} more to activate."
+        | _ => "cost {1} less to activate."
+      wrapCostModCond ctx cond? s!"Activated abilities of {scS}{tgtS} {tail}"
   | some (.equip _), some (.sameAs .this), none, false, .reduceGeneric (.const n) =>
     wrapCostModCond ctx cond? s!"Equip abilities you activate that target this creature cost \{{n.toNat}} less to activate."
   | some (.equip _), some (.sameAs .attachedHost), none, false, .reduceGeneric (.const n) =>
@@ -2684,8 +2730,8 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
   | .thisSpell => renderThisSpellCostMod ctx cond? mod
   | .spells caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? =>
     renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? mod
-  | .abilities _ tag? sc tgt? nth? dyt =>
-    renderAbilitiesCostMod ctx cond? tag? sc tgt? nth? dyt mod
+  | .abilities activator tag? sc tgt? nth? dyt =>
+    renderAbilitiesCostMod ctx cond? activator tag? sc tgt? nth? dyt mod
   | .unlockDoors who =>
     let whoS := if who == PlayerFilter.you then "you pay" else s!"{toOracleStr who { ctx with capitalize := false }} pays"
     let tail := match mod with

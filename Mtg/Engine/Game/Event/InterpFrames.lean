@@ -761,8 +761,12 @@ inductive InterpCont where
   /-- Offer the Explore optional graveyard move after putting a +1/+1 counter (CR 701.44a). -/
   | exploreOfferGraveyard (controller : PlayerId) (cardId : ObjectId)
       (cause? : Option EventCause := none)
-  /-- Remaining exploring creatures in a multi-creature `.explore` loop (CR 701.44). -/
-  | afterExploreLoop (remainingIds : Array ObjectId) (cause : EventCause)
+  /-- Remaining explores: `current? = some (oid, remRepeats)` finishes the
+  current creature's remaining Topography-Tracker repeats before prompting the
+  next controller in APNAP order to choose among `remainingPool` (CR 701.44 /
+  CR 614.5 / LCC ruling 12416). -/
+  | afterExploreLoop (current? : Option (ObjectId × Nat))
+      (remainingPool : Array ObjectId) (cause : EventCause)
   /-- Remaining players in a multi-player interactive `.addMana` loop. -/
   | afterAddManaLoop (remainingPids : Array PlayerId) (out : ManaOutput)
       (mp : ManaProductionSpec) (cause : EventCause)
@@ -920,7 +924,7 @@ inductive InterpCont where
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
-      (batched : Bool := false) (isVote : Bool := true)
+      (batched : Bool := false) (isVote : Bool := true) (majorityChoice : Bool := false)
   /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`, `Vault 11: Voter's Dilemma`). -/
   | willOfTheCouncilVote (candidates : Array ObjectId) (currentVoter? : Option PlayerId)
       (remainingVoters : Array PlayerId) (votes : Array (PlayerId × ObjectId))

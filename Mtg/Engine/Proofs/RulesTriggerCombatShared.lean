@@ -752,6 +752,16 @@ def extraTriggerEvOk (g : Game) (o : GameObject) (controller : PlayerId)
         pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
           (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
           srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
+    | .permanentDealtDamage pred, .rules (.damage (.dealt pkts)) =>
+      let patOk :=
+        match matchedPat? with
+        | none | some (.damageDealt ..) => true
+        | _ => false
+      patOk && pkts.any fun pkt =>
+        pkt.amount > 0 &&
+          match pkt.recipient with
+          | .permanent eo => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
+          | _ => false
     | .turnedFaceUp pred, .rules (.permanent (.turnedFaceUp eo _)) =>
       let patOk :=
         match matchedPat? with

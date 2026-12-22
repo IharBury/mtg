@@ -688,8 +688,33 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
   let effTapped := mods.tapped || condTapAtk
   let effAttacking := mods.attacking || condTapAtk
   let enterMods0 := enterModsOfMoveMods mods
+  if mods.craftReturn && o.printed.otherFace.isNone then
+    -- CR 702.167a / 712.11a: A card that isn't a double-faced card (e.g. a copy of a craft card)
+    -- can't enter transformed and remains in exile.
+    (g.logMsg s!"{oName} isn't a double-faced card and remains in exile (CR 712.11a)", none)
+  else
+  let enterMods1 :=
+    if mods.craftReturn then
+      let craftIds : Array ObjectId := Id.run do
+        let mut ids : Array ObjectId := #[]
+        if let some aid := g.resolvingAbility then
+          for ev in g.events do
+            match ev.change with
+            | .rules (.zone (.moved before after _ .exile ..)) =>
+              match ev.cause?.map EventCause.unreplaced with
+              | some (.costPayment .exile _ (some fid)) =>
+                if fid == aid && before.id != ctx.sourceId then
+                  if let some exId := after.id then
+                    if !ids.contains exId then
+                      if (g.findObject? exId).any (fun eo => eo.zone == .exile && !eo.printed.isToken) then
+                        ids := ids.push exId
+              | _ => pure ()
+            | _ => pure ()
+        return ids
+      if craftIds.isEmpty then enterMods0 else enterMods0.push (.craftedWith craftIds)
+    else enterMods0
   let enterMods :=
-    if condTapAtk && !mods.attacking then enterMods0.push .attacking else enterMods0
+    if condTapAtk && !mods.attacking then enterMods1.push .attacking else enterMods1
   let attachHostId? : Option ObjectId :=
     mods.attachTo?.bind fun hostExpr =>
       match (resolveLiveObjects g env hostExpr)[0]? with

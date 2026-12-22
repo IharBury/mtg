@@ -676,7 +676,7 @@ def youCastEquipmentOrTargetingCreatureYouControl : TriggerPattern :=
       youCastTargetingCreatureYouControl
 
 def youActivateCreatureAbility : TriggerPattern :=
-  .activateAbility .you (.hasType .creature) .any
+  .activateAbility .you (.hasType .creature) .any (permanentOnly := true)
 
 def youActivateLoyaltyAbility (minRemoved : Nat := 0) : TriggerPattern :=
   .activateAbility .you .anyObject (.loyalty minRemoved)

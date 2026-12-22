@@ -137,6 +137,7 @@ theorem zoneEndpointMatches_yourGraveyard_iff (board : Game) (src : GameObject)
             (if !false && !board.stillInGame p then false else true) := by
         intro ops env hst
         rw [EvalExpr.evalPlayerPredFuel.eq_def]
+        dsimp only
         rw [hst]
         rfl
       rw [hpred _ _ rfl]

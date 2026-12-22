@@ -57,7 +57,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
-  | .wasDealtDamageThisTurn _ sp? =>
+  | .wasDealtDamageThisTurn _ sp? _ =>
     unfold mapPlayerPred
     match sp? with
     | none => rfl
@@ -239,6 +239,7 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedExile o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedObjects o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .craftedWith o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .inZones zs pred =>
     unfold mapObjectExpr; dsimp only [id]; rw [id_mapZoneSetSpec zs, id_mapObjectPred pred]
   | .topOfLibrary owner cnt =>

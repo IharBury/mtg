@@ -1135,6 +1135,7 @@ inductive ParamKeywordTag where
   | recover
   | fortify
   | mutate
+  | craft
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1219,6 +1220,7 @@ def oracleName : ParamKeywordTag → String
   | .recover => "recover"
   | .fortify => "fortify"
   | .mutate => "mutate"
+  | .craft => "craft"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1301,6 +1303,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "recover" => some .recover
   | "fortify" => some .fortify
   | "mutate" => some .mutate
+  | "craft" => some .craft
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1347,6 +1350,8 @@ inductive ObjectRef where
   | stepVar (v : VarId)
   /-- Permanent chosen and linked on the source object (CR 607.2d, e.g. Zenos yae Galvus). -/
   | chosenObject
+  /-- Candidate object currently being evaluated by an enclosing predicate/expression (e.g. Coat of Arms). -/
+  | candidate
 deriving DecidableEq, Inhabited, BEq
 
 /-- Shared characteristic queried by `ObjectPred.shares` (CR 105.2c / 201.2a / 205). -/
@@ -1542,6 +1547,8 @@ inductive ObjectCategory where
   | nameless
   /-- A permanent with at least one activated ability with `{T}` in its cost (e.g. Magewright's Stone). -/
   | hasTapActivatedAbility
+  /-- CR 712: A double-faced card or permanent (printed card has an `otherFace`). -/
+  | doubleFaced
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

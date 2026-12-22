@@ -468,112 +468,455 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
         max best (selfRed + bfRed)
       | _ => best) 0
 
-/-- Maximum generic cost reduction a legal target of activated ability `ab` on `o`
-can provide (`nActTarget + nEquip`, mirroring `Casting.lockInTargetCostReduction`,
+/-- Whether any active battlefield permanent or emblem has a static ability that
+increases the generic cost of activated abilities based on their targets (CR 601.2f). -/
+def hasAnyAbilityTargetCostIncrease (g : Game) : Bool :=
+  g.battlefieldAndEmblems.any fun perm =>
+    (g.staticAbilities perm).any fun
+      | .costModifier _ (.abilities _ _ _ (some _) none _) (.increaseGeneric _) => true
+      | _ => false
+
+/-- Whether any active battlefield permanent or emblem has a static ability that
+reduces the generic cost of activated abilities based on their targets (CR 601.2f). -/
+def hasAnyAbilityTargetCostReduction (g : Game) : Bool :=
+  g.battlefieldAndEmblems.any fun perm =>
+    (g.staticAbilities perm).any fun
+      | .costModifier _ (.abilities _ _ _ (some _) _ _) (.reduceGeneric _) => true
+      | _ => false
+
+/-- Target-based generic cost increase from battlefield/emblem statics when player `p`
+activates `ab` on `o` with target group `targets` (mirrors `Casting.lockInTargetCostReduction`, CR 601.2f). -/
+def abilityTargetGenericIncreaseForGroup (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (targets : Array Target) : Nat :=
+  let permTargetObjs : Array GameObject :=
+    targets.filterMap fun
+      | .permanent oid => g.findObject? oid
+      | _ => none
+  if permTargetObjs.isEmpty then 0
+  else
+    g.battlefieldAndEmblems.foldl (fun acc bObj =>
+      let bCtrl := (g.controllerOf bObj).getD bObj.owner
+      if !g.stillInGame bCtrl then acc
+      else
+        let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+        (g.staticAbilities bObj).foldl (fun acc sab =>
+          match sab with
+          | .costModifier cond? (.abilities act tag? sc (some tgtPred) none yourTurnOnly) (.increaseGeneric amt) =>
+            let tagOk := match tag? with
+              | none => true
+              | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+            let srcOk := sc.zones.zones.contains o.zone.kind && EvalExpr.evalObjectPred g bEnv (.live o) sc.pred
+            let tgtOk := permTargetObjs.any (fun tgtO => EvalExpr.evalObjectPred g bEnv (.live tgtO) tgtPred)
+            let turnOk := !yourTurnOnly || g.isOnActiveTeam bCtrl
+            if tagOk && srcOk && tgtOk && turnOk &&
+                EvalExpr.matchesPlayerFilter g bEnv act p &&
+                cond?.all (EvalExpr.evalCondition g bEnv) then
+              acc + (EvalExpr.evalValue g bEnv amt).toNat
+            else acc
+          | _ => acc) acc) 0
+
+/-- Target-based generic cost increase for a single target `tgt` (CR 601.2f). -/
+def abilityTargetGenericIncreaseFor (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (tgt : Target) : Nat :=
+  g.abilityTargetGenericIncreaseForGroup p o ab #[tgt]
+
+/-- Target-based generic cost reduction (`nActTarget + nEquip + nBfTargetAct`) when
+player `p` activates `ab` on `o` with target group `targets` (mirrors `Casting.lockInTargetCostReduction`). -/
+def abilityTargetGenericReductionForGroup (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (targets : Array Target) : Nat :=
+  let targetReds := ab.costReductions.filter (·.mentionsTarget)
+  let nActTarget :=
+    if targetReds.isEmpty || targets.isEmpty then 0
+    else EvalExpr.evalActivationCostReductions g p (some o.id) targetReds targets
+  let nEquip :=
+    match (targets[0]? : Option Target) with
+    | some (.permanent oid) =>
+      match g.findObject? oid with
+      | none => 0
+      | some tgtO =>
+        let oEnv : EvalEnv :=
+          { controller := (g.controllerOf tgtO).getD tgtO.owner, sourceId := some tgtO.id }
+        (g.staticAbilities tgtO).foldl (fun acc sab =>
+          match sab with
+          | .costModifier cond? (.abilities act tag? sc (some tgtPred) none) (.reduceGeneric amt) =>
+            let tagOk := match tag? with
+              | none => true
+              | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+            let srcOk := EvalExpr.evalObjectPred g oEnv (.live o) sc.pred
+            if tagOk && srcOk &&
+                EvalExpr.matchesPlayerFilter g oEnv act p &&
+                cond?.all (EvalExpr.evalCondition g oEnv) &&
+                EvalExpr.evalObjectPred g oEnv (.live tgtO) tgtPred then
+              acc + (EvalExpr.evalValue g oEnv amt).toNat
+            else acc
+          | _ => acc) 0
+    | _ => 0
+  let permTargetObjs : Array GameObject :=
+    targets.filterMap fun
+      | .permanent oid => g.findObject? oid
+      | _ => none
+  let nBfTargetAct :=
+    if permTargetObjs.isEmpty then 0
+    else
+      let (lo, hi) := g.turnEventRange g.turnNumber
+      g.battlefieldAndEmblems.foldl (fun acc bObj =>
+        let bCtrl := (g.controllerOf bObj).getD bObj.owner
+        if !g.stillInGame bCtrl then acc
+        else
+          let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+          (g.staticAbilities bObj).foldl (fun acc sab =>
+            match sab with
+            | .costModifier cond? (.abilities act tag? sc (some tgtPred) nth? yourTurnOnly) (.reduceGeneric amt) =>
+              let isSelfEquipRule :=
+                nth?.isNone && !yourTurnOnly &&
+                  permTargetObjs.any (fun tObj => tObj.id == bObj.id)
+              if isSelfEquipRule then acc
+              else
+                let tagOk := match tag? with
+                  | none => true
+                  | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+                let srcOk := sc.zones.zones.contains o.zone.kind && EvalExpr.evalObjectPred g bEnv (.live o) sc.pred
+                let tgtOk := permTargetObjs.any (fun tgtO => EvalExpr.evalObjectPred g bEnv (.live tgtO) tgtPred)
+                let turnOk := !yourTurnOnly || g.isOnActiveTeam bCtrl
+                let nthOk :=
+                  match nth? with
+                  | none => true
+                  | some n =>
+                    let priorCount := Id.run do
+                      let mut cnt : Nat := 0
+                      for h : idx in [lo:min hi g.events.size] do
+                        match (g.events[idx]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+                        | .rules (.cast (.abilityActivated aid srcSnap q (.nonMana _ isEq isPu _ _ _ _))) =>
+                          if q == p &&
+                              (match tag? with | none => true | some (.equip _) => isEq | some .powerUp => isPu | _ => true) &&
+                              EvalExpr.evalObjectPred g bEnv (.lki srcSnap) sc.pred then
+                            let prevTgts := (GameEvent.lastKnownTargetsOf? g.events aid).getD #[]
+                            let prevTgtMatched := prevTgts.any fun
+                              | .permanent pid =>
+                                match g.findObject? pid with
+                                | some po => EvalExpr.evalObjectPred g bEnv (.live po) tgtPred
+                                | none => (g.lastKnownBefore? pid).any (fun eo => EvalExpr.evalObjectPred g bEnv (.lki eo) tgtPred)
+                              | _ => false
+                            if prevTgtMatched then cnt := cnt + 1
+                        | _ => pure ()
+                      return cnt
+                    priorCount + 1 == n
+                if tagOk && srcOk && tgtOk && turnOk && nthOk &&
+                    EvalExpr.matchesPlayerFilter g bEnv act p &&
+                    cond?.all (EvalExpr.evalCondition g bEnv) then
+                  acc + (EvalExpr.evalValue g bEnv amt).toNat
+                else acc
+            | _ => acc) acc) 0
+  nActTarget + nEquip + nBfTargetAct
+
+/-- Target-based generic cost reduction for a single target `tgt` (CR 601.2f). -/
+def abilityTargetGenericReductionFor (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (tgt : Target) : Nat :=
+  g.abilityTargetGenericReductionForGroup p o ab #[tgt]
+
+/-- Enumerate representative legal target groups for `spec` on activated ability `ab`
+of `o` by `p` (supporting multi-slot specs such as Wayta's two-creature fight discount
+and multi-target slots while bounding branching on large boards). -/
+private def abilityLegalTargetGroupsForSpec (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (hasInc : Bool) (rawSpec : TargetSpec) : Array (Array Target) :=
+  let spec := g.expandForEachSpec p rawSpec (sourceId := some o.id)
+  let spec := g.pruneInactiveOnlyIfSpec p spec (some o.id)
+  match spec.slots.toList with
+  | [] => #[]
+  | [slot] =>
+    if slot.minCount ≤ 1 then
+      (g.legalTargetsForSpec p spec (some o.id)).map fun t => #[t]
+    else
+      let raw := g.legalTargetsForSlot p slot (some o.id)
+      let cands :=
+        match slot.groupConstraint? with
+        | some gc => raw.filter fun t => g.satisfiesGroupConstraint p (some o.id) gc #[t]
+        | none => raw
+      let minReq := slot.minCount
+      if cands.size < minReq then #[]
+      else
+        let isOwn (t : Target) : Bool :=
+          match t with
+          | .permanent oid => (g.findObject? oid).any (g.controlledBy · p)
+          | _ => false
+        let isUntaxed (t : Target) : Bool :=
+          !hasInc || g.abilityTargetGenericIncreaseForGroup p o ab #[t] == 0
+        let prioritized :=
+          cands.filter (fun t => isOwn t && isUntaxed t) ++
+          cands.filter (fun t => !isOwn t && isUntaxed t) ++
+          cands.filter (fun t => isOwn t && !isUntaxed t) ++
+          cands.filter (fun t => !isOwn t && !isUntaxed t)
+        Id.run do
+          let mut out : Array (Array Target) := #[]
+          if let some grp := g.findValidTargetsForCount p (some o.id) prioritized minReq slot.groupConstraint? then
+            out := out.push grp
+          if let some grp := g.findValidTargetsForCount p (some o.id) cands minReq slot.groupConstraint? then
+            if !out.contains grp then out := out.push grp
+          return out
+  | _ =>
+    let totalPos := spec.totalPositions
+    let distinctGrps := spec.distinctPosGroups
+    let rawConstraintGrps := spec.constraintPosGroups
+    let isOwn (t : Target) : Bool :=
+      match t with
+      | .permanent oid => (g.findObject? oid).any (g.controlledBy · p)
+      | _ => false
+    let isUntaxed (t : Target) : Bool :=
+      !hasInc || g.abilityTargetGenericIncreaseForGroup p o ab #[t] == 0
+    let selectRepresentatives (cands : Array Target) : Array Target :=
+      if cands.size ≤ 8 then
+        cands.filter (fun t => isOwn t && isUntaxed t) ++
+        cands.filter (fun t => !isOwn t && isUntaxed t) ++
+        cands.filter (fun t => isOwn t && !isUntaxed t) ++
+        cands.filter (fun t => !isOwn t && !isUntaxed t)
+      else
+        let ownU := (cands.filter (fun t => isOwn t && isUntaxed t)).extract 0 3
+        let oppU := (cands.filter (fun t => !isOwn t && isUntaxed t)).extract 0 2
+        let ownT := (cands.filter (fun t => isOwn t && !isUntaxed t)).extract 0 2
+        let oppT := (cands.filter (fun t => !isOwn t && !isUntaxed t)).extract 0 1
+        ownU ++ oppU ++ ownT ++ oppT
+    let bucketChosen (chosen : Array (Nat × Target)) : Array (Array Target) := Id.run do
+      let mut out : Array (Array Target) := Array.replicate spec.slots.size #[]
+      for (pos, t) in chosen do
+        let si := spec.slotIndexOfPos pos
+        if h : si < out.size then
+          out := out.set si ((out[si]'h).push t) h
+      return out
+    let rec go (fuel : Nat) (pos : Nat) (chosen : Array (Nat × Target))
+        (acc : Array (Array Target)) : Array (Array Target) :=
+      if acc.size ≥ 64 then acc
+      else
+        match fuel with
+        | 0 => acc
+        | fuel + 1 =>
+          if pos ≥ totalPos then
+            let grp := chosen.map (·.2)
+            if acc.contains grp then acc else acc.push grp
+          else
+            let si := spec.slotIndexOfPos pos
+            match spec.slots[si]? with
+            | none => acc
+            | some slot =>
+              let priorSlots := bucketChosen chosen
+              let raw := g.legalTargetsForSlot p slot (some o.id) none priorSlots
+              let cands :=
+                match slot.groupConstraint? with
+                | some gc => raw.filter fun t => g.satisfiesGroupConstraint p (some o.id) gc #[t]
+                | none => raw
+              let reps := selectRepresentatives cands
+              let compatible (t : Target) : Bool :=
+                chosen.all (fun (j, u) =>
+                  !(u == t && distinctGrps.any (fun grp => grp.contains pos && grp.contains j))) &&
+                rawConstraintGrps.all (fun (gc, grp) =>
+                  if !grp.contains pos then true
+                  else
+                    let inGrp := (chosen.filter fun (j, _) => grp.contains j).map (·.2)
+                    g.satisfiesGroupConstraint p (some o.id) gc (inGrp.push t))
+              let acc :=
+                reps.foldl (fun a t =>
+                  if a.size ≥ 64 || !compatible t then a
+                  else go fuel (pos + 1) (chosen.push (pos, t)) a) acc
+              if spec.isOptionalPos pos && acc.size < 64 then
+                let nextPos := max (pos + 1) (spec.posRangeOfSlot si).2
+                go fuel nextPos chosen acc
+              else acc
+    go (totalPos + 1) 0 #[] #[]
+
+/-- Legal target groups across `modes` of activated ability `ab` on `o` for player `p`. -/
+def abilityLegalTargetGroupsForModes (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (modes : Array Effect) (hasInc : Bool := false) : Array (Array Target) :=
+  if ab.isEquipWorthy && ab.effect.targetSpec == .creatureYouControl then
+    (g.legalTargetsForSpec p .worthyCreatureYouControl (some o.id)).map fun t => #[t]
+  else
+    match ab.equipSubtype? with
+    | some t =>
+      if ab.effect.targetSpec == .creatureYouControl then
+        (g.legalTargetsForSpec p (.creatureYouControlSubtype t) (some o.id)).map fun tg => #[tg]
+      else
+        modes.foldl (fun acc m =>
+          if g.modeIsChoosable p m (some o.id) then
+            let m' := g.expandEachOpponentEffect p m (sourceId := some o.id)
+            acc ++ g.abilityLegalTargetGroupsForSpec p o ab hasInc m'.effectiveTargetSpec
+          else acc) #[]
+    | none =>
+      modes.foldl (fun acc m =>
+        if g.modeIsChoosable p m (some o.id) then
+          let m' := g.expandEachOpponentEffect p m (sourceId := some o.id)
+          acc ++ g.abilityLegalTargetGroupsForSpec p o ab hasInc m'.effectiveTargetSpec
+        else acc) #[]
+
+/-- Legal targets across `modes` of activated ability `ab` on `o` for player `p`. -/
+def abilityLegalTargetsForModes (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (modes : Array Effect) : Array Target :=
+  if ab.isEquipWorthy && ab.effect.targetSpec == .creatureYouControl then
+    g.legalTargetsForSpec p .worthyCreatureYouControl (some o.id)
+  else
+    match ab.equipSubtype? with
+    | some t =>
+      if ab.effect.targetSpec == .creatureYouControl then
+        g.legalTargetsForSpec p (.creatureYouControlSubtype t) (some o.id)
+      else
+        modes.foldl (fun acc m =>
+          if g.modeIsChoosable p m (some o.id) then
+            acc ++ g.legalTargets p (g.expandEachOpponentEffect p m (sourceId := some o.id)) (some o.id)
+          else acc) #[]
+    | none =>
+      modes.foldl (fun acc m =>
+        if g.modeIsChoosable p m (some o.id) then
+          acc ++ g.legalTargets p (g.expandEachOpponentEffect p m (sourceId := some o.id)) (some o.id)
+        else acc) #[]
+
+/-- Candidate locked-in mana costs for activating `ab` on `o` as `p`, accounting
+for target-based increases (applied before reductions per CR 601.2f) and target-based
+reductions across legal target groups. When `chosenMode?` is provided, only considers that mode. -/
+def abilityCandidateManaCosts (g : Game) (p : PlayerId) (o : GameObject)
+    (ab : ActivatedAbility) (isTurnFaceUp : Bool := false)
+    (chosenX : Option Nat := none) (chosenMode? : Option Effect := none) : Array ManaCost :=
+  if isTurnFaceUp then #[ab.cost.mana]
+  else
+    let targetReds := ab.costReductions.filter (·.mentionsTarget)
+    let hasInc := g.hasAnyAbilityTargetCostIncrease
+    let hasRed := !targetReds.isEmpty || g.hasAnyAbilityTargetCostReduction
+    let baseCost := g.activationManaCost p ab (some o) (chosenX := chosenX)
+    if !hasInc && !hasRed then #[baseCost]
+    else
+      let modes := match chosenMode? with
+        | some m => #[m]
+        | none => ab.allModes.filter (g.modeIsChoosable p · (some o.id))
+      let anyModeAllowsZero : Bool :=
+        modes.isEmpty || modes.any (fun m => m.targetSpec.isEmpty || m.targetSpec.allowsZero || m.allowsZeroTargets)
+      let legalGroups := g.abilityLegalTargetGroupsForModes p o ab modes (hasInc := hasInc)
+      let init : Array ManaCost := if anyModeAllowsZero || legalGroups.isEmpty then #[baseCost] else #[]
+      legalGroups.foldl (fun acc tgts =>
+        let inc := if hasInc then g.abilityTargetGenericIncreaseForGroup p o ab tgts else 0
+        let red := if hasRed then g.abilityTargetGenericReductionForGroup p o ab tgts else 0
+        let mc :=
+          if inc == 0 then baseCost.reduceGeneric red
+          else (g.activationManaCost p ab (some o) (chosenX := chosenX) (extraIncrease := inc)).reduceGeneric red
+        if acc.contains mc then acc else acc.push mc) init
+
+/-- Maximum generic cost reduction a legal target group of activated ability `ab` on `o`
+can provide (`nActTarget + nEquip + nBfTargetAct`, mirroring `Casting.lockInTargetCostReduction`,
 CR 602.2b / 601.2c,f). -/
 def maxAbilityTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
     (ab : ActivatedAbility) : Nat :=
   let targetReds := ab.costReductions.filter (·.mentionsTarget)
-  let anyEquipTargetRed := g.battlefieldAndEmblems.any fun perm =>
-    (g.staticAbilities perm).any fun
-      | .costModifier _ (.abilities _ _ _ (some _) _ _) (.reduceGeneric _) => true
-      | _ => false
-  if targetReds.isEmpty && !anyEquipTargetRed then 0
+  if targetReds.isEmpty && !g.hasAnyAbilityTargetCostReduction then 0
   else
-    let legalTgts : Array Target :=
-      if ab.isEquipWorthy && ab.effect.targetSpec == .creatureYouControl then
-        g.legalTargetsForSpec p .worthyCreatureYouControl (some o.id)
+    (g.abilityLegalTargetGroupsForModes p o ab ab.allModes).foldl (fun best tgts =>
+      max best (g.abilityTargetGenericReductionForGroup p o ab tgts)) 0
+
+/-- Whether any active battlefield permanent or emblem has a static ability that
+increases the generic cost of spells based on their targets (CR 601.2f). -/
+def hasAnySpellTargetCostIncrease (g : Game) : Bool :=
+  let mentionsTargets (p : ObjectPred) : Bool :=
+    let fold : ExprFold Bool := {
+      shortCircuit := id
+      onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
+    }
+    fold.foldObjectPred false p
+  g.battlefieldAndEmblems.any fun perm =>
+    (g.staticAbilities perm).any fun
+      | .costModifier _ (.spells _ spellPred ..) (.increaseGeneric _) => mentionsTargets spellPred
+      | _ => false
+
+/-- Evaluate a spell predicate containing `.targets` against a hypothetical spell object
+`spellObj` targeting `tgt` (used for agent affordability and target selection). -/
+private partial def evalHypotheticalSpellTargetPred (g : Game) (bEnv : EvalEnv)
+    (spellObj : GameObject) (tgt : Target) : ObjectPred → Bool
+  | .targets (.object tgtExpr) =>
+    match tgt with
+    | .permanent oid | .card oid => (EvalExpr.evalObjects g bEnv tgtExpr).any (·.id? == some oid)
+    | .player _ => false
+  | .targets (.player whoExpr) =>
+    match tgt with
+    | .player pid => (EvalExpr.evalPlayer g bEnv whoExpr).contains pid
+    | _ => false
+  | .targets (.either tgtExpr whoExpr) =>
+    match tgt with
+    | .permanent oid | .card oid => (EvalExpr.evalObjects g bEnv tgtExpr).any (·.id? == some oid)
+    | .player pid => (EvalExpr.evalPlayer g bEnv whoExpr).contains pid
+  | .all ps => ps.all (evalHypotheticalSpellTargetPred g bEnv spellObj tgt)
+  | .any ps => ps.any (evalHypotheticalSpellTargetPred g bEnv spellObj tgt)
+  | other => EvalExpr.evalObjectPred g bEnv (.live spellObj) other
+
+/-- Target-based generic cost increase from battlefield/emblem statics when player `p`
+casts `spellObj` targeting `tgt` (mirrors `Casting.lockInTargetCostReduction`, CR 601.2f). -/
+def spellTargetGenericIncreaseFor (g : Game) (p : PlayerId) (spellObj : GameObject)
+    (origZone : ZoneKind) (tgt : Target) : Nat :=
+  let mentionsTargets (pr : ObjectPred) : Bool :=
+    let fold : ExprFold Bool := {
+      shortCircuit := id
+      onObjectPred := fun op acc => acc || match op with | .targets _ => true | _ => false
+    }
+    fold.foldObjectPred false pr
+  g.battlefieldAndEmblems.foldl (fun acc bObj =>
+    let bCtrl := (g.controllerOf bObj).getD bObj.owner
+    if !g.stillInGame bCtrl then acc
+    else
+      let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+      (g.staticAbilities bObj).foldl (fun acc sab =>
+        match sab with
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseGeneric amt) =>
+          let fromZOk :=
+            match fromZone?, secondFromZone? with
+            | none, none => true
+            | some z1, none => origZone == z1
+            | none, some z2 => origZone == z2
+            | some z1, some z2 => origZone == z1 || origZone == z2
+          if mentionsTargets spellPred &&
+              activeZones.contains bObj.zone.kind &&
+              EvalExpr.matchesPlayerFilter g bEnv casterFilter p &&
+              (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+              notFrom?.all (fun zk => origZone != zk) &&
+              fromZOk &&
+              nth?.all (fun n => g.countMatchingSpellsCastThisTurn p bEnv spellPred + 1 == n) &&
+              cond?.all (EvalExpr.evalCondition g bEnv) &&
+              evalHypotheticalSpellTargetPred g bEnv spellObj tgt spellPred then
+            acc + (EvalExpr.evalValue g bEnv amt).toNat
+          else acc
+        | _ => acc) acc) 0
+
+/-- Candidate locked-in mana costs for casting `card` as `face` by `p`, accounting
+for target-based generic cost increases (CR 601.2f) across legal targets. -/
+def spellCandidateManaCosts (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef)
+    (origPerm : Option PlayPermission := none) (useImplicitPermissions : Bool := true)
+    (flashback : Option Bool := none) (explicitAltCost : Bool := false) :
+    Array ManaCost :=
+  let casterCard := { card with controller := some p }
+  let spellForCaster := { casterCard with printed := face }
+  let baseCost :=
+    g.playManaCost casterCard face
+      (origPerm := origPerm) (flashback := flashback)
+      (explicitAltCost := explicitAltCost)
+      (useImplicitPermissions := useImplicitPermissions)
+  if !g.hasAnySpellTargetCostIncrease then #[baseCost]
+  else
+    let modes : Array Effect :=
+      match face.modalSpec? with
+      | some m =>
+        if m.chooseAtResolution then #[]
+        else m.modes.filter (g.modeIsChoosable p · (some card.id))
+      | none =>
+        match face.spellEffect with
+        | some e => #[e]
+        | none => #[]
+    let anyModeAllowsZero : Bool :=
+      modes.isEmpty || modes.any (fun m => m.targetSpec.isEmpty || m.targetSpec.allowsZero || m.allowsZeroTargets)
+    if anyModeAllowsZero then #[baseCost]
+    else
+      let legalTgts := modes.foldl (fun acc m => acc ++ g.legalTargets p m (some card.id)) #[]
+      if legalTgts.isEmpty then #[baseCost]
       else
-        match ab.equipSubtype? with
-        | some t =>
-          if ab.effect.targetSpec == .creatureYouControl then
-            g.legalTargetsForSpec p (.creatureYouControlSubtype t) (some o.id)
-          else
-            ab.allModes.foldl (fun acc m =>
-              if g.modeIsChoosable p m (some o.id) then
-                acc ++ g.legalTargets p (g.expandEachOpponentEffect p m (sourceId := some o.id)) (some o.id)
-              else acc) #[]
-        | none =>
-          ab.allModes.foldl (fun acc m =>
-            if g.modeIsChoosable p m (some o.id) then
-              acc ++ g.legalTargets p (g.expandEachOpponentEffect p m (sourceId := some o.id)) (some o.id)
-            else acc) #[]
-    legalTgts.foldl (fun best tgt =>
-      match tgt with
-      | .permanent oid =>
-        match g.findObject? oid with
-        | some tgtO =>
-          let nActTarget :=
-            if targetReds.isEmpty then 0
-            else EvalExpr.evalActivationCostReductions g p (some o.id) targetReds #[tgt]
-          let oEnv : EvalEnv :=
-            { controller := (g.controllerOf tgtO).getD tgtO.owner, sourceId := some tgtO.id }
-          let nEquip :=
-            (g.staticAbilities tgtO).foldl (fun acc sab =>
-              match sab with
-              | .costModifier cond? (.abilities act tag? sc (some tgtPred) none) (.reduceGeneric amt) =>
-                let tagOk := match tag? with
-                  | none => true
-                  | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
-                let srcOk := EvalExpr.evalObjectPred g oEnv (.live o) sc.pred
-                if tagOk && srcOk &&
-                    EvalExpr.matchesPlayerFilter g oEnv act p &&
-                    cond?.all (EvalExpr.evalCondition g oEnv) &&
-                    EvalExpr.evalObjectPred g oEnv (.live tgtO) tgtPred then
-                  acc + (EvalExpr.evalValue g oEnv amt).toNat
-                else acc
-              | _ => acc) 0
-          let nBfTargetAct :=
-            let (lo, hi) := g.turnEventRange g.turnNumber
-            g.battlefieldAndEmblems.foldl (fun acc bObj =>
-              let bCtrl := (g.controllerOf bObj).getD bObj.owner
-              if !g.stillInGame bCtrl then acc
-              else
-                let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
-                (g.staticAbilities bObj).foldl (fun acc sab =>
-                  match sab with
-                  | .costModifier cond? (.abilities act tag? sc (some tgtPred) nth? yourTurnOnly) (.reduceGeneric amt) =>
-                    let isSelfEquipRule := nth?.isNone && !yourTurnOnly && bObj.id == tgtO.id
-                    if isSelfEquipRule then acc
-                    else
-                      let tagOk := match tag? with
-                        | none => true
-                        | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
-                      let srcOk := sc.zones.zones.contains o.zone.kind && EvalExpr.evalObjectPred g bEnv (.live o) sc.pred
-                      let tgtOk := EvalExpr.evalObjectPred g bEnv (.live tgtO) tgtPred
-                      let turnOk := !yourTurnOnly || g.isOnActiveTeam bCtrl
-                      let nthOk :=
-                        match nth? with
-                        | none => true
-                        | some n =>
-                          let priorCount := Id.run do
-                            let mut cnt : Nat := 0
-                            for h : idx in [lo:min hi g.events.size] do
-                              match (g.events[idx]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
-                              | .rules (.cast (.abilityActivated aid srcSnap q (.nonMana _ isEq isPu _ _ _ _))) =>
-                                if q == p &&
-                                    (match tag? with | none => true | some (.equip _) => isEq | some .powerUp => isPu | _ => true) &&
-                                    EvalExpr.evalObjectPred g bEnv (.lki srcSnap) sc.pred then
-                                  let prevTgts := (GameEvent.lastKnownTargetsOf? g.events aid).getD #[]
-                                  let prevTgtMatched := prevTgts.any fun
-                                    | .permanent pid =>
-                                      match g.findObject? pid with
-                                      | some po => EvalExpr.evalObjectPred g bEnv (.live po) tgtPred
-                                      | none => (g.lastKnownBefore? pid).any (fun eo => EvalExpr.evalObjectPred g bEnv (.lki eo) tgtPred)
-                                    | _ => false
-                                  if prevTgtMatched then cnt := cnt + 1
-                              | _ => pure ()
-                            return cnt
-                          priorCount + 1 == n
-                      if tagOk && srcOk && tgtOk && turnOk && nthOk &&
-                          EvalExpr.matchesPlayerFilter g bEnv act p &&
-                          cond?.all (EvalExpr.evalCondition g bEnv) then
-                        acc + (EvalExpr.evalValue g bEnv amt).toNat
-                      else acc
-                  | _ => acc) acc) 0
-          max best (nActTarget + nEquip + nBfTargetAct)
-        | none => best
-      | _ => best) 0
+        legalTgts.foldl (fun acc tgt =>
+          let inc := g.spellTargetGenericIncreaseFor p spellForCaster card.zone.kind tgt
+          let mc :=
+            if inc == 0 then baseCost
+            else
+              g.playManaCost casterCard face
+                (increase := ManaCost.ofGeneric inc)
+                (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
+          if acc.contains mc then acc else acc.push mc) #[]
 
 /-- Whether a player with priority has a legal action that affects the game
 other than passing or conceding (CR 117). Mana abilities count even when their
@@ -870,20 +1213,27 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 (faceOverride? := some impFace)
         let gyAllowsSecondAlt :=
           o.zone != .graveyard o.owner || g.controlsStaticPlayFromZone p o .graveyard
+        let exileCleanAlt :=
+          o.zone != .exile ||
+            let perms := g.playPermissionsFor p o
+            perms.any (·.isCleanAlt) ||
+              (perms.isEmpty && g.mayCastExiledBySource p o &&
+                (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
         let altCostSpecOk :=
-          gyAllowsSecondAlt && g.canCastFrontFace p o &&
-            match g.spellStaticAltCostSpec? p o rawFace with
-            | none => false
-            | some cs =>
-              g.canPayStaticAltCostNonMana p o.id cs &&
-                let altFace := { rawFace with manaCost := cs.mana }
-                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+          gyAllowsSecondAlt && exileCleanAlt && g.canCastFrontFace p o &&
+            (g.spellStaticAltCostOptions p evalO rawFace (origZoneKind := o.zone.kind)).any fun opt =>
+              g.canPayStaticAltCostNonMana p evalO.id opt.cost &&
+                let altFace := { rawFace with manaCost := opt.cost.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p evalO altFace
                 let cost :=
                   (g.playManaCost casterObj altFace
                     (flashback := some false) (explicitAltCost := true)
                     (useImplicitPermissions := false)).reduceGeneric targetRed
-                canPayManaOrPhyrexian g o altFace cost
-                  (o.zone == .hand p) (some o.zone.kind)
+                canPayManaOrPhyrexian g evalO altFace cost
+                  (o.zone == .hand p) (some o.zone.kind) &&
+                  canPayAdd g evalO altFace targetRed (explicitAltCost := true) (flashback := some false)
+                    (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                    (faceOverride? := some altFace)
         let evokeOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellEvokeCost? kwFace with
@@ -1176,7 +1526,24 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                           (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                       canPayManaOrPhyrexian g faceObj altFace cost
                         (o.zone == .hand p) (some o.zone.kind)
-            subEmergeOk || altCosts.any fun cs =>
+            let staticAltCosts :=
+              (g.spellStaticAltCostOptions p faceObj face (origZoneKind := o.zone.kind)).filterMap fun opt =>
+                if (!isAdv && !isOmen) || !opt.isSelfAlt then some opt.cost else none
+            let subStaticAltOk :=
+              staticAltCosts.any fun cs =>
+                g.canPayStaticAltCostNonMana p o.id cs &&
+                  let altFace := { face with manaCost := cs.mana }
+                  let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace
+                  let cost :=
+                    (g.playManaCost faceObj altFace
+                      (flashback := some false) (explicitAltCost := true)
+                      (useImplicitPermissions := false)).reduceGeneric targetRed
+                  canPayManaOrPhyrexian g faceObj altFace cost
+                    (o.zone == .hand p) (some o.zone.kind) &&
+                    canPayAdd g o altFace targetRed (explicitAltCost := true) (flashback := some false)
+                      (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                      (faceOverride? := some altFace)
+            subEmergeOk || subStaticAltOk || altCosts.any fun cs =>
                 g.canPayStaticAltCostNonMana p o.id cs &&
                   let altFace := { face with manaCost := cs.mana }
                   let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace
@@ -1516,25 +1883,24 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 for h : idx in [0:abs.size] do
                   let ab := abs[idx]'h.upper
                   let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
-                  let rawManaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
-                  let targetRed := if isTurnFaceUp then 0 else g.maxAbilityTargetGenericReduction p o ab
-                  let manaCost := rawManaCost.reduceGeneric targetRed
+                  let candidateCosts := g.abilityCandidateManaCosts p o ab isTurnFaceUp
                   let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
                   if g.canActivate p o ab (idx? := some idx) &&
-                      (if !g.costHasLifePayableSymbol p manaCost then
-                        g.canPayAbilityCostFromSources p o ab manaCost
-                          (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)
-                       else
-                        let baseLife := ab.cost.payLife
-                        let maxLife :=
-                          match pl? with
-                          | some pl =>
-                            if pl.life > Int.ofNat baseLife then (pl.life - Int.ofNat baseLife).toNat else 0
-                          | none => 0
-                        (g.manaCostLifeVariants p manaCost maxLife).any fun (lifePaid, mc) =>
-                          (lifePaid == 0 || g.canPayLife p (baseLife + lifePaid)) &&
-                            g.canPayAbilityCostFromSources p o ab mc
-                              (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) then
+                      candidateCosts.any (fun manaCost =>
+                        if !g.costHasLifePayableSymbol p manaCost then
+                          g.canPayAbilityCostFromSources p o ab manaCost
+                            (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)
+                        else
+                          let baseLife := ab.cost.payLife
+                          let maxLife :=
+                            match pl? with
+                            | some pl =>
+                              if pl.life > Int.ofNat baseLife then (pl.life - Int.ofNat baseLife).toNat else 0
+                            | none => 0
+                          (g.manaCostLifeVariants p manaCost maxLife).any fun (lifePaid, mc) =>
+                            (lifePaid == 0 || g.canPayLife p (baseLife + lifePaid)) &&
+                              g.canPayAbilityCostFromSources p o ab mc
+                                (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) then
                     return true
                 return false)
 

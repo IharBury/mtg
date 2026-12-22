@@ -29,6 +29,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (grantorId? : Option ObjectId := none)
     (causedByAttack : Bool := false)
     (causeAttachmentId? : Option ObjectId := none)
+    (matchedDamagePackets : Array DamagePacket := #[])
     (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
     Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
   if !post.stillInGame controller then (w, fs)
@@ -61,7 +62,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
       | none => 0
     if turnLimitMax?.any (fun lim => usedThisTurn ≥ lim) then (w, fs)
     else
-    let copies0 := board.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := some matchedPat) + 1
+    let copies0 := board.extraTriggerCopies controller source (causeEv? := causeEv?)
+      (matchedPat? := some matchedPat) (matchedDamagePackets := matchedDamagePackets) + 1
     let copies :=
       match turnLimitMax? with
       | some lim => min copies0 (lim - usedThisTurn)
@@ -1027,6 +1029,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (grantorId? := grantorId?)
                             (causedByAttack := isAttackTrigger)
                             (causeAttachmentId? := h.causeAttachmentId?)
+                            (matchedDamagePackets := h.matchedDamagePackets)
                             (w := w) (fs := fs)
                         w := w'; fs := fs'
                         if w.size > prevLen && isMultiDisj then

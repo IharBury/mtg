@@ -558,6 +558,19 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
                     nonManaOk gAlt propProbe &&
                       gAlt.canPaySpellCostFromSources p spellAlt reducedCost
                         (fromHand := propAlt.original.zone == .hand p) (prop? := some propProbe)
+              else if choice == .costSpec && !propAlt.staticAltCostOptions.isEmpty then
+                (List.range propAlt.staticAltCostOptions.size).any fun idx =>
+                  match gAlt.apply actor (.chooseMode idx) with
+                  | .error _ => false
+                  | .ok gOpt =>
+                    match gOpt.proposedSpell with
+                    | none => true
+                    | some propOpt =>
+                      let spellOpt := (gOpt.findObject? propOpt.spellId).getD propOpt.original
+                      nonManaOk gOpt propOpt &&
+                        (propOpt.payLife == 0 || gOpt.canPayLife p propOpt.payLife) &&
+                        gOpt.canPaySpellCostFromSources p spellOpt propOpt.cost
+                          (fromHand := propOpt.original.zone == .hand p) (prop? := some propOpt)
               else
                 nonManaOk gAlt propAlt &&
                   (propAlt.payLife == 0 || gAlt.canPayLife p propAlt.payLife) &&
@@ -589,6 +602,28 @@ private def chooseAbilityMode (g : Game) (p : PlayerId) : Option Action :=
     | some idx => some (.chooseMode idx)
     | none => some .pass
 
+/-- Proposals reversed for `p` since the last rules event, pass, stack change,
+or priority handoff (the current priority window, CR 117 / 734.1). -/
+private def reversedProposalsInWindow (g : Game) (p : PlayerId) : Array ReversedProposalKey := Id.run do
+  let mut out : Array ReversedProposalKey := #[]
+  for h : rev in [0:g.events.size] do
+    have hrev : rev < g.events.size := h.upper
+    let i := g.events.size - 1 - rev
+    match g.events[i]'(by omega) with
+    | .rules .. => break
+    | .engine _ c _ =>
+      match c with
+      | .proposalReversed caster key =>
+        if caster == p && !out.contains key then
+          out := out.push key
+      | .logMsg _ | .sbaChecked
+      | .pushTask _ | .popTask | .insertTask .. | .setTasks _
+      | .pending .none | .clearProposalScope | .proposedSpell none => pure ()
+      | .priority q =>
+        if q != p then break
+      | _ => break
+  return out
+
 /-- During CR 601.2c / 603.3d, announce a legal target for the current instance
 of the word “target” on the proposed spell, activated ability, or triggered ability. -/
 private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
@@ -608,14 +643,72 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
         ((List.range grpEnd).drop grpStart).filter (!spec.isOptionalPos ·) |>.length
     let abilityCtrl := (g.stackEntry? spell.id).map (·.controller) |>.getD p
     let legal := g.legalProposedTargets abilityCtrl spell
+    let affordableSingle? : Option Target :=
+      match g.proposedSpell with
+      | some prop =>
+        if prop.spellId != spell.id then none
+        else
+          let already := (g.stackEntry? spell.id).map (·.targets) |>.getD #[]
+          let affordable : Array Target :=
+            match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
+            | .activatedAbility, some ab, some src =>
+              let hasActTargetMod :=
+                g.hasAnyAbilityTargetCostIncrease ||
+                  !(ab.costReductions.filter (·.mentionsTarget)).isEmpty ||
+                  g.hasAnyAbilityTargetCostReduction
+              if !hasActTargetMod then #[]
+              else
+                let excl := if ab.cost.tap then #[src.id] else #[]
+                legal.filter fun tgt =>
+                  let tgts := already.push tgt
+                  let inc := g.abilityTargetGenericIncreaseForGroup abilityCtrl src ab tgts
+                  let red := g.abilityTargetGenericReductionForGroup abilityCtrl src ab tgts
+                  let mc := (g.activationManaCost abilityCtrl ab (some src)
+                    (chosenX := spell.chosenX) (extraIncrease := inc)).reduceGeneric red
+                  g.canPayAbilityCostFromSources abilityCtrl src ab mc (excludeIds := excl)
+            | .spell, _, _ =>
+              if !g.hasAnySpellTargetCostIncrease then #[]
+              else
+                legal.filter fun tgt =>
+                  let inc := g.spellTargetGenericIncreaseFor abilityCtrl spell prop.original.zone.kind tgt
+                  let (_, mc) := prop.effectiveFaceAndCost g spell (extraIncrease := ManaCost.ofGeneric inc)
+                  g.canPaySpellCostFromSources abilityCtrl spell mc
+            | _, _, _ => #[]
+          if affordable.isEmpty || affordable.size == legal.size then none
+          else
+            let fresh := affordable.filter (fun t => !already.contains t)
+            let pool := if fresh.isEmpty then affordable else fresh
+            match g.preferredTarget abilityCtrl (g.targetPreferenceOf spell) pool with
+            | some t => if affordable.contains t then some t else pool[0]?
+            | none => pool[0]?
+      | none => none
     if reqCount > 1 && legal.size >= reqCount then
       let selfSource := spell.sourceId.orElse (fun _ => if spell.zone == .stack then some spell.id else none)
       let gc? := (spec.slotAtPos curPos).groupConstraint?
+      let isUntaxed (tgt : Target) : Bool :=
+        match g.proposedSpell with
+        | some prop =>
+          if prop.spellId != spell.id then true
+          else
+            match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
+            | .activatedAbility, some ab, some src =>
+              !g.hasAnyAbilityTargetCostIncrease ||
+                g.abilityTargetGenericIncreaseFor abilityCtrl src ab tgt == 0
+            | .spell, _, _ =>
+              !g.hasAnySpellTargetCostIncrease ||
+                g.spellTargetGenericIncreaseFor abilityCtrl spell prop.original.zone.kind tgt == 0
+            | _, _, _ => true
+        | none => true
+      let untaxed := legal.filter isUntaxed
+      let orderedLegal :=
+        if untaxed.isEmpty || untaxed.size == legal.size then legal
+        else untaxed ++ legal.filter (fun t => !isUntaxed t)
       let picked :=
-        (g.findValidTargetsForCount abilityCtrl selfSource legal reqCount gc?).getD (legal.extract 0 reqCount)
+        (g.findValidTargetsForCount abilityCtrl selfSource orderedLegal reqCount gc?).getD
+          (orderedLegal.extract 0 reqCount)
       some (.targets picked)
     else
-      match g.defaultTarget abilityCtrl spell with
+      match affordableSingle? <|> g.defaultTarget abilityCtrl spell with
       | some t => some (.target t)
       | none =>
         if g.canSkipCurrentOptionalSlot spell then some .decline
@@ -635,26 +728,51 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
 
 /-- Choose a spell or adventure to cast when the agent has priority. -/
 private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
+  let reversed := reversedProposalsInWindow g p
   let selectBestPerm (o : GameObject) (face : CardDef)
       (asAdventure : Bool := false) (asOmen : Bool := false) : Option PlayPermission :=
     g.selectPlayPermission? p o { face? := some face, asAdventure, asOmen, timingMode := .preferLegal }
   let candidates := g.handObjects p ++ g.exiledPlayable p
   let playable := candidates.filter (fun o =>
+    !reversed.contains (.spell o.id false false) &&
     let evalO := Game.unmaskExiledForPlay o
     let rawFace := g.playBaseCard o
     let mv := g.faceManaValue o (some rawFace)
     let perm? := selectBestPerm o rawFace
-    g.canCastFrontFace p o &&
+    let normalManaOk :=
       (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p mv) &&
-      g.canPaySpellCostFromSources p evalO
-        (g.playManaCost { evalO with controller := some p } rawFace
-          (origPerm := perm?) (useImplicitPermissions := false)) &&
+      (g.spellCandidateManaCosts p evalO rawFace (origPerm := perm?) (useImplicitPermissions := false)).any
+        (fun mc => g.canPaySpellCostFromSources p evalO mc (fromHand := o.zone == .hand p)) &&
       g.canPayAnnouncedAdditionalFromSources p evalO (origPerm := perm?)
-        (useImplicitPermissions := false))
+        (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+    let frontCleanAltOk : Bool :=
+      if o.zone == .hand p then true
+      else if o.zone == .exile then
+        let perms := g.playPermissionsFor p o
+        perms.any (·.isCleanAlt) ||
+          (perms.isEmpty && g.mayCastExiledBySource p o &&
+            (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
+      else true
+    let staticAltOk :=
+      frontCleanAltOk &&
+        (g.spellStaticAltCostOptions p evalO rawFace (origZoneKind := o.zone.kind)).any fun opt =>
+          g.canPayStaticAltCostNonMana p evalO.id opt.cost &&
+            let altFace := { rawFace with manaCost := opt.cost.mana }
+            (g.spellCandidateManaCosts p evalO altFace
+              (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)).any
+              (fun mc => g.canPaySpellCostFromSources p evalO mc (fromHand := o.zone == .hand p)) &&
+            g.canPayAnnouncedAdditionalFromSources p evalO
+              (explicitAltCost := true) (flashback := some false)
+              (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+              (faceOverride? := some altFace)
+    g.canCastFrontFace p o &&
+      (normalManaOk || staticAltOk))
   let morphOnlyPlayable := candidates.filter (fun o =>
+    !reversed.contains (.spell o.id false false) &&
     !playable.any (·.id == o.id) &&
       (g.canCastAndPayMorphFaceDown p o || g.canCastAndPayImpending p o))
   let adventurePlayable := candidates.filter (fun o =>
+    !reversed.contains (.spell o.id true false) &&
     g.canCastAdventure p o &&
       match (g.playBaseCard o).adventure with
       | some adv =>
@@ -667,16 +785,39 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
             adventurerCard := some o.printed
             status := { o.status with faceDown := false } }
         let perm? := selectBestPerm o face (asAdventure := true)
-        (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p face.manaValue) &&
-        g.canPaySpellCostFromSources p advObj
-          (g.playManaCost { o with controller := some p } face
-            (origPerm := perm?) (useImplicitPermissions := false))
-          (fromHand := o.zone == .hand p) &&
-        g.canPayAnnouncedAdditionalFromSources p o (origPerm := perm?)
-          (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
-          (faceOverride? := some face)
+        let normalManaOk :=
+          (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p face.manaValue) &&
+          (g.spellCandidateManaCosts p o face (origPerm := perm?) (useImplicitPermissions := false)).any
+            (fun mc => g.canPaySpellCostFromSources p advObj mc (fromHand := o.zone == .hand p)) &&
+          g.canPayAnnouncedAdditionalFromSources p o (origPerm := perm?)
+            (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+            (faceOverride? := some face)
+        let cleanAltOk : Bool :=
+          if o.zone == .hand p then true
+          else if o.zone == .exile then
+            let perms := (g.playPermissionsFor p o).filter (!·.fromAdventure)
+            perms.any (·.isCleanAlt) ||
+              (perms.isEmpty && g.mayCastExiledBySource p o &&
+                (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
+          else true
+        let staticAltOk :=
+          cleanAltOk &&
+            (g.spellStaticAltCostOptions p advObj face (origZoneKind := o.zone.kind)).any fun opt =>
+              !opt.isSelfAlt &&
+                g.canPayStaticAltCostNonMana p o.id opt.cost &&
+                  let altFace := { face with manaCost := opt.cost.mana }
+                  (g.spellCandidateManaCosts p advObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).any
+                    (fun mc => g.canPaySpellCostFromSources p advObj mc (fromHand := o.zone == .hand p)) &&
+                  g.canPayAnnouncedAdditionalFromSources p o
+                    (explicitAltCost := true) (flashback := some false)
+                    (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+                    (faceOverride? := some altFace)
+        normalManaOk || staticAltOk
       | none => false)
   let omenPlayable := candidates.filter (fun o =>
+    !reversed.contains (.spell o.id false true) &&
     g.canCastOmen p o &&
       match (g.playBaseCard o).omenFace with
       | some om =>
@@ -689,14 +830,36 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
             adventurerCard := some o.printed
             status := { o.status with faceDown := false } }
         let perm? := selectBestPerm o face (asOmen := true)
-        (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p face.manaValue) &&
-        g.canPaySpellCostFromSources p omenObj
-          (g.playManaCost { o with controller := some p } face
-            (origPerm := perm?) (useImplicitPermissions := false))
-          (fromHand := o.zone == .hand p) &&
-        g.canPayAnnouncedAdditionalFromSources p o (origPerm := perm?)
-          (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
-          (faceOverride? := some face)
+        let normalManaOk :=
+          (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p face.manaValue) &&
+          (g.spellCandidateManaCosts p o face (origPerm := perm?) (useImplicitPermissions := false)).any
+            (fun mc => g.canPaySpellCostFromSources p omenObj mc (fromHand := o.zone == .hand p)) &&
+          g.canPayAnnouncedAdditionalFromSources p o (origPerm := perm?)
+            (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+            (faceOverride? := some face)
+        let cleanAltOk : Bool :=
+          if o.zone == .hand p then true
+          else if o.zone == .exile then
+            let perms := (g.playPermissionsFor p o).filter (!·.asAdventureOnly)
+            perms.any (·.isCleanAlt) ||
+              (perms.isEmpty && g.mayCastExiledBySource p o &&
+                (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
+          else true
+        let staticAltOk :=
+          cleanAltOk &&
+            (g.spellStaticAltCostOptions p omenObj face (origZoneKind := o.zone.kind)).any fun opt =>
+              !opt.isSelfAlt &&
+                g.canPayStaticAltCostNonMana p o.id opt.cost &&
+                  let altFace := { face with manaCost := opt.cost.mana }
+                  (g.spellCandidateManaCosts p omenObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).any
+                    (fun mc => g.canPaySpellCostFromSources p omenObj mc (fromHand := o.zone == .hand p)) &&
+                  g.canPayAnnouncedAdditionalFromSources p o
+                    (explicitAltCost := true) (flashback := some false)
+                    (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+                    (faceOverride? := some altFace)
+        normalManaOk || staticAltOk
       | none => false)
   let oppHasCreature := !(g.creaturesControlledBy (g.opponent p)).isEmpty
   let ownCreature := (g.creaturesControlledBy p).back?
@@ -712,7 +875,8 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
     if oppHasCreature then
       adventurePlayable.find? (fun o =>
         adventureKind o .creatureDamage || adventureKind o .burn)
-    else none
+    else
+      adventurePlayable.find? (fun o => adventureKind o .burn)
   let burn := playable.find? (fun o => spellKind o .burn)
   let creatureDamage :=
     if oppHasCreature then
@@ -787,15 +951,29 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
 /-- Activate a non-mana ability if the available mana and crew/pick resources
 cover its cost; otherwise fall through to `chooseCast`. -/
 private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
+  let reversed := reversedProposalsInWindow g p
   let shouldActivate (o : GameObject) (idx : Nat) (ab : ActivatedAbility) : Bool :=
     let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
+    let wasReversed :=
+      if isTurnFaceUp then
+        reversed.contains (.turnFaceUp o.id)
+      else
+        reversed.contains (.activatedAbility o.id (some idx)) ||
+          reversed.contains (.activatedAbility o.id none)
+    if wasReversed then false
+    else
     let selfExcl : Array ObjectId :=
       if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
     let allPicks :=
       costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
     let sacSrc := ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield
     let discSrc := ab.cost.discardSource || ab.cost.exileSourceFromHand
-    let manaCost := if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o)
+    let chosenMode? : Option Effect :=
+      let ms := ab.allModes
+      if ms.size <= 1 then none
+      else (g.defaultAbilityMode p ms (some o.id)).bind (ms[·]?)
+    let candidateCosts := g.abilityCandidateManaCosts p o ab isTurnFaceUp (chosenMode? := chosenMode?)
+    let manaCost := candidateCosts[0]?.getD (if isTurnFaceUp then ab.cost.mana else g.activationManaCost p ab (some o))
     let actSpend : ManaSpend :=
       g.withSpendAsAnyColor p
         (if isTurnFaceUp then ManaSpend.forTurnFaceUp
@@ -805,8 +983,9 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
       if isTurnFaceUp then ab.cost.mana.substituteX x
       else g.activationManaCost p ab (some o) (chosenX := some x)
     let manaOkForExcl (excludeIds : Array ObjectId) : Bool :=
-      g.canPayAbilityCostFromSources p o ab manaCost
-        (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds) &&
+      candidateCosts.any (fun mc =>
+        g.canPayAbilityCostFromSources p o ab mc
+          (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) &&
       !(ab.effect == Effect.plusOneX &&
         g.maxAffordableX p manaCost
           (spend := actSpend)
@@ -894,7 +1073,7 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     let roomUnlock? : Option Action :=
       (g.permanentsOf p).findSome? fun o =>
         [false, true].findSome? fun rightDoor =>
-          if g.canUnlockDoor p o rightDoor then
+          if !reversed.contains (.unlockDoor o.id rightDoor) && g.canUnlockDoor p o rightDoor then
             match g.unlockDoorManaCost? p o rightDoor with
             | some mc =>
               if g.canPayUnlockDoorCostFromSources p mc then some (.unlockDoor o.id rightDoor)
@@ -969,6 +1148,32 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
           if !canPayMana && g.canPayLife p (prop.payLife + lifeAmt) then some .accept
           else some .decline
         | none => some .decline
+      | .chooseOption (.staticAltCost options) =>
+        let rank (opt : StaticAltCostOption) : Nat × Nat × Nat :=
+          let nonMana := (opt.cost.items.filter (fun | .mana _ => false | _ => true)).size
+          (opt.cost.mana.manaValue, opt.cost.payLife, nonMana)
+        let affordableIdxs : Array (Nat × (Nat × Nat × Nat)) :=
+          (List.finRange options.size).foldl (fun acc i =>
+            match g.apply actor (.chooseMode i.val) with
+            | .error _ => acc
+            | .ok gOpt =>
+              let ok : Bool :=
+                match gOpt.proposedSpell with
+                | none => true
+                | some propOpt =>
+                  let spellOpt := (gOpt.findObject? propOpt.spellId).getD propOpt.original
+                  (propOpt.payLife == 0 || gOpt.canPayLife p propOpt.payLife) &&
+                    gOpt.canPaySpellCostFromSources p spellOpt propOpt.cost
+                      (fromHand := propOpt.original.zone == .hand p) (prop? := some propOpt)
+              if ok then acc.push (i.val, rank (options[i.val]'i.isLt)) else acc) #[]
+        match affordableIdxs[0]? with
+        | some first =>
+          let best := affordableIdxs.foldl (fun b cur =>
+            if cur.2.1 < b.2.1 ||
+                (cur.2.1 == b.2.1 && (cur.2.2.1 < b.2.2.1 || (cur.2.2.1 == b.2.2.1 && cur.2.2.2 < b.2.2.2))) then cur
+            else b) first
+          some (.chooseMode best.1)
+        | none => some (g.defaultChoiceAction p choice (forAgent := true))
       | _ => some (g.defaultChoiceAction p choice (forAgent := true))
     | .chooseReplacement _ choices =>
       (g.defaultReplacementId p choices (payLifeIfSafe := true)).map Action.chooseReplacement

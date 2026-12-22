@@ -17,7 +17,8 @@ namespace Game
 Dr. Beverly Crusher statics (CR 603.2d). Each such ability adds its extra count; they stack. -/
 def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
     (causeEv? : Option GameEvent := none)
-    (matchedPat? : Option TriggerPattern := none) : Nat :=
+    (matchedPat? : Option TriggerPattern := none)
+    (matchedDamagePackets : Array DamagePacket := #[]) : Nat :=
   let srcIsEmblem := source.zone == .command && (g.baseCard source).types.isEmpty
   let srcIsSpell := source.zone == .stack && source.abilityEffect.isNone && source.triggeredAbility.isNone
   if !source.isOnBattlefield && !srcIsEmblem && !srcIsSpell then 0
@@ -85,10 +86,22 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                       match matchedPat? with
                       | none | some (.damageDealt ..) => true
                       | _ => false
-                    patOk && pkts.any fun pkt =>
+                    let effPkts := if !matchedDamagePackets.isEmpty then matchedDamagePackets else pkts
+                    patOk && effPkts.any fun pkt =>
                       pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
                         (!toPlayerOnly || match pkt.recipient with | .player _ => true | _ => false) &&
                         srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
+                  | .permanentDealtDamage pred, .rules (.damage (.dealt pkts)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.damageDealt ..) => true
+                      | _ => false
+                    let effPkts := if !matchedDamagePackets.isEmpty then matchedDamagePackets else pkts
+                    patOk && effPkts.any fun pkt =>
+                      pkt.amount > 0 &&
+                        match pkt.recipient with
+                        | .permanent eo => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
+                        | _ => false
                   | .turnedFaceUp pred, .rules (.permanent (.turnedFaceUp eo _)) =>
                     let patOk :=
                       match matchedPat? with
@@ -325,7 +338,7 @@ def BatchEventMask.ofBatch (batch : Array GameEvent) (hasControlLost : Bool) :
     { hasControlLost := hasControlLost }
 
 def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
-  | .zoneChange _ fromZ toZ _ _ _ =>
+  | .zoneChange _ fromZ toZ _ _ _ _ =>
     if !fromZ.isBattlefieldOnly && toZ.isBattlefieldOnly then m.hasZoneEnter
     else if fromZ.isBattlefieldOnly && !toZ.isBattlefieldOnly then m.hasZoneLeave
     else m.hasZoneMove
@@ -401,6 +414,7 @@ structure TriggerMatchPayload where
   eventCounters : CounterBag := #[]
   groupPlayer? : Option PlayerId := none
   groupSourceId? : Option ObjectId := none
+  matchedDamagePackets : Array DamagePacket := #[]
 deriving Inhabited
 
 def isFullEventSnapshot (eo : EventObject) : Bool :=
@@ -594,6 +608,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
     (board : Game) (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
     (pat : TriggerPattern) (subj : ObjectPred) (fromZ toZ : ZoneEndpointSpec)
     (verb? : Option ZoneVerb) (actor? : Option PlayerFilter) (causedBy? : Option PlayerFilter)
+    (enteredTapped? : Option Bool)
     (matchCtx? : Option TriggerMatchCtx) (eIdx : Nat) (e : GameEvent) :
     Option TriggerMatchPayload :=
   match e.change with
@@ -606,7 +621,8 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       let verbOk := verb?.isNone
       let actorOk := actor?.all (board.matchTriggerPlayerFilter src srcCtrl · ctrl (matchCtx? := matchCtx?))
       let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-      if zOk && verbOk && actorOk && causeOk then
+      let tappedOk := enteredTapped?.all (· == obj.tapped)
+      if tappedOk && (zOk && verbOk && actorOk && causeOk) then
         let entered := findTriggerEventObj board { obj with controller := some enterCtrl }
         if board.evalTriggerPred src srcCtrl entered subj (matchCtx? := matchCtx?) then
           let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[entered.id] else #[]
@@ -634,7 +650,8 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       let verbOk := verb?.all (· == evVerb)
       let actorOk := actor?.all (fun pf => evActor.any (board.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?)))
       let causeOk := causedBy?.all (eventCausedBySpellOrAbilityOf board src srcCtrl e · matchCtx?)
-      if zOk && verbOk && actorOk && causeOk then
+      let tappedOk := enteredTapped?.all (· == after.tapped)
+      if tappedOk && (zOk && verbOk && actorOk && causeOk) then
         let subjObj :=
           if pat.usesLookBack then findTriggerEventObj pre before
           else if isEnter then findTriggerEventObj post after
@@ -656,7 +673,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       else none
     else none
   | .rules (.zone (.ceasedToExist snap)) =>
-    if verb?.isNone && actor?.isNone && snap.zone == .battlefield && !snap.phasedOut then
+    if enteredTapped?.isNone && (verb?.isNone && actor?.isNone && snap.zone == .battlefield && !snap.phasedOut) then
       let zOk :=
         zoneEndpointMatches board src srcCtrl fromZ .battlefield matchCtx? &&
           zoneEndpointMatches board src srcCtrl toZ (.outside snap.owner) matchCtx?
@@ -815,9 +832,9 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
     let some e := batch[eIdx]? | continue
     let hit? :=
       match pat with
-      | .zoneChange subj fromZ toZ verb? actor? causedBy? =>
+      | .zoneChange subj fromZ toZ verb? actor? causedBy? enteredTapped? =>
         matchZoneChangeOne pre post board src srcCtrl grouping pat
-          subj fromZ toZ verb? actor? causedBy? matchCtx? eIdx e
+          subj fromZ toZ verb? actor? causedBy? enteredTapped? matchCtx? eIdx e
       | .createTokens .. | .sacrifice .. | .drawCard .. =>
         matchCreateSacDrawOne pre post src srcCtrl pat limit matchCtx? eIdx e
       | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
@@ -1480,7 +1497,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
   match pat with
   | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? minAmount? equalToToughness =>
     if duringYourTurn && !post.isOnActiveTeam srcCtrl then return #[]
-    let mut matched : Array (Nat × GameObject × Option GameObject × Option PlayerId × Nat) := #[]
+    let mut matched : Array (Nat × GameObject × Option GameObject × Option PlayerId × DamagePacket) := #[]
     for eIdx in [0:batch.size] do
       let some e := batch[eIdx]? | continue
       match e.change with
@@ -1517,7 +1534,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                     Int.ofNat pkt.amount == pre.toughness roPre
                   | none => false
               if recOk && eqToughOk then
-                matched := matched.push (eIdx, dmgSrc, recObj?, recPl?, pkt.amount)
+                matched := matched.push (eIdx, dmgSrc, recObj?, recPl?, pkt)
       | _ => pure ()
     if matched.isEmpty then return #[]
     match grouping with
@@ -1525,8 +1542,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
       let mut total : Nat := 0
       let mut srcObjs : Array GameObject := #[]
       let mut dmgPlayers : Array PlayerId := #[]
-      for (_, ds, _, pl?, amt) in matched do
-        total := total + amt
+      for (_, ds, _, pl?, pkt) in matched do
+        total := total + pkt.amount
         if !srcObjs.any (·.id == ds.id) then srcObjs := srcObjs.push ds
         if let some d := pl? then
           if !dmgPlayers.contains d then dmgPlayers := dmgPlayers.push d
@@ -1540,7 +1557,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           causeIds := srcObjs.map (·.id)
           causeController := pl0?
           causePlayers := dmgPlayers
-          lastKnownPower := some (Int.ofNat total) }]
+          lastKnownPower := some (Int.ofNat total)
+          matchedDamagePackets := matched.map (·.2.2.2.2) }]
     | .perPlayerInBatch =>
       let mut players : Array PlayerId := #[]
       let mut out : Array TriggerMatchPayload := #[]
@@ -1549,7 +1567,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           if !players.contains d then
             players := players.push d
             let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
-            let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
+            let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
             if minAmount?.all (· ≤ tot) then
               let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
                 if acc.contains ds.id then acc else acc.push ds.id) #[]
@@ -1557,7 +1575,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                 out := out.push {
                   eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
                   causeController := some d,
-                  lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
+                  lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+                  matchedDamagePackets := grp.map (·.2.2.2.2) }
       return out
     | .perSourceInBatch =>
       -- When source is wildcard (`creatureYouControlDealtDamage`, She-Hulk), group by
@@ -1569,15 +1588,17 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
         let keyObj := if byRecipient then ro?.getD ds else ds
         if !seen.contains keyObj.id then
           seen := seen.push keyObj.id
-          let tot := matched.foldl (fun a (_, ds', ro'?, _, amt) =>
+          let grpPkts := matched.filterMap fun (_, ds', ro'?, _, pkt') =>
             let k' := if byRecipient then (ro'?.getD ds').id else ds'.id
-            if k' == keyObj.id then a + amt else a) 0
+            if k' == keyObj.id then some pkt' else none
+          let tot := grpPkts.foldl (fun a pkt' => a + pkt'.amount) 0
           if minAmount?.all (· ≤ tot) then
             out := out.push {
               eventIdx := eIdx,
               cause := if byRecipient then none else some keyObj,
               causeController := pl?,
-              lastKnownPower := some (Int.ofNat tot), groupSourceId? := some keyObj.id }
+              lastKnownPower := some (Int.ofNat tot), groupSourceId? := some keyObj.id,
+              matchedDamagePackets := grpPkts }
       return out
     | _ =>
       match minAmount? with
@@ -1590,22 +1611,25 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
         for (eIdx, ds, ro?, pl?, _) in matched do
           if !seen.contains (eIdx, ds.id) then
             seen := seen.push (eIdx, ds.id)
-            let tot := matched.foldl (fun a (eIdx', ds', _, _, amt) =>
-              if eIdx' == eIdx && ds'.id == ds.id then a + amt else a) 0
+            let grpPkts := matched.filterMap fun (eIdx', ds', _, _, pkt') =>
+              if eIdx' == eIdx && ds'.id == ds.id then some pkt' else none
+            let tot := grpPkts.foldl (fun a pkt' => a + pkt'.amount) 0
             if tot ≥ minAmt then
               let useRec := (srcPred == .sameAs .this || srcPred == .sameAs .attachedHost ||
                 (srcPred == .anyObject && match recFilter with | .object _ => true | _ => false)) && ro?.isSome
               out := out.push {
                 eventIdx := eIdx, cause := if useRec then ro? else some ds, causeController := pl?,
-                lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ds.id }
+                lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ds.id,
+                matchedDamagePackets := grpPkts }
         return out
       | none =>
         let preferRec := srcPred == .sameAs .this || srcPred == .sameAs .attachedHost ||
           (srcPred == .anyObject && match recFilter with | .object _ => true | _ => false)
-        return matched.map fun (eIdx, ds, ro?, pl?, amt) =>
+        return matched.map fun (eIdx, ds, ro?, pl?, pkt) =>
           let causeObj := if preferRec && ro?.isSome then ro? else some ds
           { eventIdx := eIdx, cause := causeObj, causeController := pl?,
-            lastKnownPower := some (Int.ofNat amt), groupSourceId? := some ds.id }
+            lastKnownPower := some (Int.ofNat pkt.amount), groupSourceId? := some ds.id,
+            matchedDamagePackets := #[pkt] }
   | .gainLife who =>
     let mut hits : Array TriggerMatchPayload := #[]
     let batchStart := post.events.size - batch.size

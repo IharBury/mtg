@@ -913,6 +913,10 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     (env : EvalEnv) (st : Game) (v : ObjectView) (k : ObjectCategory) : Bool :=
   match k with
   | .card => viewIsCard st v
+  | .doubleFaced =>
+    match v with
+    | .live o => o.printed.otherFace.isSome
+    | .lki eo => eo.printed.any (·.otherFace.isSome)
   | .warpedInExile =>
     match v with
     | .live o => o.zone == .exile && o.status.warpedTurn.isSome
@@ -1786,6 +1790,18 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
         | some lo => if lo.isOnBattlefield then a.push (.live lo) else a
         | none => a) acc) #[])
 
+@[noinline] private def evalCraftedWithViews (st : Game) (srcs : Array ObjectView) :
+    Array ObjectView :=
+  dedupViews (srcs.foldl (fun acc sv =>
+    let ids :=
+      match sv with
+      | .live o => o.status.craftedWith
+      | .lki eo => eo.craftedWith
+    ids.foldl (fun a cid =>
+      match st.findObject? cid with
+      | some eo => if eo.zone == .exile && !eo.printed.isToken then a.push (.live eo) else a
+      | none => a) acc) #[])
+
 @[noinline] private def evalTargetsOfViews (g st : Game) (env : EvalEnv)
     (objs : Array ObjectView) : Array ObjectView :=
   dedupViews (objs.foldl (fun acc sv =>
@@ -2133,6 +2149,7 @@ private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
   | .extremum _ _ amongExpr => some amongExpr
   | .linkedExile srcExpr => some srcExpr
   | .linkedObjects srcExpr => some srcExpr
+  | .craftedWith srcExpr => some srcExpr
   | .targetsOf stackObj => some stackObj
   | _ => none
 
@@ -2142,6 +2159,7 @@ private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
   | .extremum dir metric _ => evalExtremumViews ops st dir metric views
   | .linkedExile srcExpr => evalLinkedExileViews st env views (srcExpr == .this)
   | .linkedObjects _ => evalLinkedObjectsViews st views
+  | .craftedWith _ => evalCraftedWithViews st views
   | .targetsOf _ => evalTargetsOfViews g st env views
   | _ => #[]
 
@@ -2325,19 +2343,41 @@ def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         let myCnt := countFor p
         let living := st.livingPlayers
         living.any (·.id == p) && living.all fun q => myCnt ≥ countFor q.id
-      | .wasDealtDamageThisTurn combatOnly sourcePred? =>
+      | .wasDealtDamageThisTurn combatOnly sourcePred? minDistinct =>
         let (lo, hi) := st.turnEventRange st.turnNumber
-        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
-          match e.change with
-          | .rules (.damage (.dealt pkts)) =>
-            pkts.any fun pkt =>
-              pkt.amount > 0 &&
-                (!combatOnly || pkt.combat) &&
-                (match pkt.recipient with | .player q => q == p | _ => false) &&
-                (match sourcePred? with
-                 | none => true
-                 | some sp => evalObjectPredFuel ops g env (.lki pkt.source) sp {} fuel)
-          | _ => false) lo hi
+        if minDistinct ≤ 1 then
+          GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+            match e.change with
+            | .rules (.damage (.dealt pkts)) =>
+              pkts.any fun pkt =>
+                pkt.amount > 0 &&
+                  (!combatOnly || pkt.combat) &&
+                  (match pkt.recipient with | .player q => q == p | _ => false) &&
+                  (match sourcePred? with
+                   | none => true
+                   | some sp => evalObjectPredFuel ops g env (.lki pkt.source) sp {} fuel)
+            | _ => false) lo hi
+        else
+          let hiBound := min hi st.events.size
+          let distinctSrcs : Array ObjectId := Id.run do
+            let mut seen : Array ObjectId := #[]
+            for h : i in [lo:hiBound] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.damage (.dealt pkts)) =>
+                  for pkt in pkts do
+                    if pkt.amount > 0 &&
+                        (!combatOnly || pkt.combat) &&
+                        (match pkt.recipient with | .player q => q == p | _ => false) &&
+                        (match sourcePred? with
+                         | none => true
+                         | some sp => evalObjectPredFuel ops g env (.lki pkt.source) sp {} fuel) then
+                      if let some sid := pkt.source.id then
+                        if !seen.contains sid then seen := seen.push sid
+                | _ => pure ()
+            return seen
+          distinctSrcs.size ≥ minDistinct
       | other => evalPlayerPredLeaf ops g env st p other
 
 def matchesPlayerFilterFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

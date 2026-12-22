@@ -130,6 +130,29 @@ def searchDistinctNameSubsetsGo {α : Type} (cands : Array (ObjectId × String))
       else searchDistinctNameSubsetsGo cands isDone onPicked (start + 1) left seenNames picked acc1
 termination_by cands.size - start
 
+/-- Structural helper for shared-card-type cost picks (`CostCountSpec.countSharingCardType`):
+enumerate `left`-element subsets of `cands` all sharing at least one common `CardType` (`commonTys`). -/
+def searchSharedCardTypeSubsetsGo {α : Type} (cands : Array (ObjectId × Array CardType))
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (start left : Nat) (commonTys? : Option (Array CardType)) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if hleft : left = 0 then onPicked picked acc
+  else if h : start + left > cands.size then acc
+  else
+    have hstart : start < cands.size := by omega
+    let (cid, tys) := cands[start]'hstart
+    let nextCommon :=
+      match commonTys? with
+      | none => tys
+      | some cur => cur.filter (tys.contains ·)
+    let acc1 :=
+      if nextCommon.isEmpty then acc
+      else searchSharedCardTypeSubsetsGo cands isDone onPicked (start + 1) (left - 1)
+        (some nextCommon) (picked.push cid) acc
+    if isDone acc1 then acc1
+    else searchSharedCardTypeSubsetsGo cands isDone onPicked (start + 1) left commonTys? picked acc1
+termination_by cands.size - start
+
 /-- Configuration for unified disjoint `CostPick` backtracking (`Game.searchDisjointPicks`). -/
 structure CostPickSearchCfg where
   sourceId : Option ObjectId := none
@@ -245,6 +268,17 @@ def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
             searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
               (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
             0 pick.count #[] #[] acc
+      else if pick.requiresSharedCardType then
+        let typed := cands.map fun cid => (cid, (g.findObject? cid).map g.types |>.getD #[])
+        if typed.size < pick.count then acc
+        else
+          searchSharedCardTypeSubsetsGo typed isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+            0 pick.count none #[] acc
       else if cands.size < pick.count then acc
       else
         searchCombinations cands pick.count acc isDone fun picked curAcc =>
@@ -337,6 +371,17 @@ def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
               searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
                 (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
               0 pick.count #[] #[] acc
+        else if pick.requiresSharedCardType then
+          let typed := cands.map fun cid => (cid, (g.findObject? cid).map g.types |>.getD #[])
+          if typed.size < pick.count then acc
+          else
+            searchSharedCardTypeSubsetsGo typed isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+              0 pick.count none #[] acc
         else if cands.size < pick.count then acc
         else
           searchCombinations cands pick.count acc isDone fun picked curAcc =>

@@ -598,8 +598,12 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (fun _ => rSl.dropPrefixLow? "activates a mana ability of ") then
     if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
       return some (.activateAbility who pred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
-  if let some srcStr0 := (rSl.dropPrefixLow? "activate an ability of ").orElse
+  if let some srcStr00 := (rSl.dropPrefixLow? "activate an ability of ").orElse
       (fun _ => rSl.dropPrefixLow? "activates an ability of ") then
+    let (srcStr0, actKind) : String × ActivatedTriggerKind :=
+      match dropSuffixCI? srcStr00 " that isn't a mana ability" with
+      | some pre => (pre, .nonMana)
+      | none => (srcStr00, .any)
     let (srcStr, fz?, inYourGy, permOnly) : String × Option ZoneKind × Bool × Bool :=
       match dropSuffixCI? srcStr0 " in your graveyard" with
       | some pre => (pre, some .graveyard, true, false)
@@ -630,7 +634,18 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         else none
     if let some pred := pred? then
       let fullPred := if inYourGy then ObjectPred.andAll #[pred, .ownedBy .you] else pred
-      return some (.activateAbility who fullPred .any (permanentOnly := permOnly) (fromZone? := fz?), .perOccurrence, .unlimited, #[.battlefield])
+      -- CR 109.2: a permanent-type description without "card", "source", "spell",
+      -- "scheme", "emblem", or an explicit zone phrase refers to a permanent on
+      -- the battlefield (e.g. Runic Armasaur, Elrond, Avalanche of Sector 7).
+      let effPermOnly : Bool :=
+        if fz?.isSome || permOnly then permOnly
+        else
+          let ws := (splitWords (lower (cleanClause srcStr))).map cleanClause
+          !(ws.any fun w =>
+            w == "card" || w == "cards" || w == "source" || w == "sources" ||
+            w == "spell" || w == "spells" || w == "scheme" || w == "schemes" ||
+            w == "emblem" || w == "emblems")
+      return some (.activateAbility who fullPred actKind (permanentOnly := effPermOnly) (fromZone? := fz?), .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parsePlayerLedAttackCounterTrigger? (who : PlayerFilter)

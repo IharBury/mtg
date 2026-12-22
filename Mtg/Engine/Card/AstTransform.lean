@@ -75,6 +75,8 @@ def mapCostCountSpec (tr : AstTransform) : CostCountSpec → CostCountSpec
   | .totalManaValueAtLeast n => .totalManaValueAtLeast (tr.expr.mapValueExpr n)
   | .totalManaSymbolsAtLeast col? n => .totalManaSymbolsAtLeast col? (tr.expr.mapValueExpr n)
   | .distinctCardTypesAtLeast n => .distinctCardTypesAtLeast n
+  | .atLeast n => .atLeast n
+  | .countSharingCardType n => .countSharingCardType n
 
 def mapSelfOrFilter (tr : AstTransform) : SelfOrFilter → SelfOrFilter
   | .self => .self
@@ -268,6 +270,8 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .recover c => .recover (tr.mapCostSpec c)
   | .fortify c => .fortify (tr.mapCostSpec c)
   | .mutate c => .mutate (tr.mapCostSpec c)
+  | .craft mat cnt c go =>
+    .craft (tr.expr.mapObjectPred mat) (tr.mapCostCountSpec cnt) (tr.mapCostSpec c) go
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
@@ -300,8 +304,9 @@ def mapTargetDomain (tr : AstTransform) (td : TargetDomain) : TargetDomain :=
   | .object zs pred => .object (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred pred)
   | .player pf => .player (tr.expr.mapPlayerFilter pf)
   | .anyTarget rp => .anyTarget (tr.mapRecipientPred rp)
-  | .stackAbility ctrl src kind singleOnly =>
+  | .stackAbility ctrl src kind singleOnly tgts? =>
     .stackAbility (tr.expr.mapPlayerFilter ctrl) (tr.expr.mapObjectPred src) kind singleOnly
+      (tgts?.map tr.expr.mapObjectOrPlayerExpr)
   | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => mapTargetDomain tr d)
   | .gameZone => .gameZone
   | .emblemOrTracker => .emblemOrTracker
@@ -352,10 +357,10 @@ def mapTargetSubjectFilter (tr : AstTransform) : TargetSubjectFilter → TargetS
   | .playerOrPermanent => .playerOrPermanent
 
 def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPattern
-  | .zoneChange subj fromZ toZ verb? actor? causedBy? =>
+  | .zoneChange subj fromZ toZ verb? actor? causedBy? et? =>
     .zoneChange (tr.expr.mapObjectPred subj) (tr.mapZoneEndpointSpec fromZ)
       (tr.mapZoneEndpointSpec toZ) verb? (actor?.map tr.expr.mapPlayerFilter)
-      (causedBy?.map tr.expr.mapPlayerFilter)
+      (causedBy?.map tr.expr.mapPlayerFilter) et?
   | .createTokens who tp =>
     .createTokens (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred tp)
   | .sacrifice who subj =>
@@ -476,6 +481,7 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .reconfigureAttach => .reconfigureAttach
   | .reconfigureUnattach => .reconfigureUnattach
   | .forecast => .forecast
+  | .craft => .craft
 
 def mapActivationCostReduction (tr : AstTransform)
     (r : ActivationCostReduction) : ActivationCostReduction :=
@@ -1266,6 +1272,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .asEntersExileAsBackFace zs p gn dfh => .asEntersExileAsBackFace zs (tr.expr.mapObjectPred p) gn dfh
   | .replaceCoinFlipWithD20 w => .replaceCoinFlipWithD20 (tr.expr.mapPlayerFilter w)
   | .replaceD20WithCoinFlip w => .replaceD20WithCoinFlip (tr.expr.mapPlayerFilter w)
+  | .replaceExploreDouble subj => .replaceExploreDouble (tr.mapStaticSubject subj)
+  | .asAttachedChooseCraftCard pred => .asAttachedChooseCraftCard (tr.expr.mapObjectPred pred)
   | other => other
 
 def mapInstructionLeaf (tr : AstTransform) : Instruction → Instruction
@@ -1292,6 +1300,10 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .setEnchantRestriction sl => .setEnchantRestriction (tr.mapTargetSlot sl)
   | .applyRule r => .applyRule (tr.mapRuleModification r)
   | .setCreatureTypeFromStep v => .setCreatureTypeFromStep (tr.expr.onVar v)
+  | .shareKeywordsFrom src kws => .shareKeywordsFrom (tr.expr.mapObjectExpr src) kws
+  | .copyChosenCraftCard => .copyChosenCraftCard
+  | .replaceSubtypeText ft tt =>
+    .replaceSubtypeText (tr.expr.mapSubtypeRef ft) (tr.expr.mapSubtypeRef tt)
   | other => other
 
 -- Layer 3: 16-way mutual Ability block
@@ -1458,6 +1470,8 @@ def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
       | .councilsDilemma optA optB v onA onB batched voters isVote =>
         .councilsDilemma optA optB v (mapInstruction tr onA) (mapInstruction tr onB) batched
           (tr.expr.mapPlayerFilter voters) isVote
+      | .willOfTheCouncilChoice optA optB onA onB =>
+        .willOfTheCouncilChoice optA optB (mapInstruction tr onA) (mapInstruction tr onB)
       | other => tr.mapInstructionLeaf other
     tr.onInstrPost instr'
 termination_by sizeOf instr

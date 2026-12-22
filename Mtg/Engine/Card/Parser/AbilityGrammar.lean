@@ -214,8 +214,21 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
           | none => (parseCountVal? amtPart).getD (.const 1)
         let cond? : Option Condition :=
           if let some tgtPredStr := dropPrefixCI? condPart "it targets " then
-            (parseNounPhrase tgtPredStr).map fun np =>
-              Condition.exists (.filter (.target 0) np.filter.pred)
+            let tws := splitWords tgtPredStr
+            let multiTargetCond? : Option Condition :=
+              if htws : tws.size >= 2 then
+                match parseNatWord? tws[0] with
+                | some n =>
+                  if n >= 2 then
+                    let restNp := String.intercalate " " (tws.extract 1 tws.size).toList
+                    (parseNounPhrase restNp).map fun np =>
+                      Condition.cmp .ge (.aggregate .count .one (.filter .allTargets np.filter.pred)) (.const (Int.ofNat n))
+                  else none
+                | none => none
+              else none
+            multiTargetCond?.orElse fun _ =>
+              (parseNounPhrase tgtPredStr).map fun np =>
+                Condition.exists (.filter (.target 0) np.filter.pred)
           else parseStaticOrInstrCond? condPart cardName
         match cond? with
         | some cond =>

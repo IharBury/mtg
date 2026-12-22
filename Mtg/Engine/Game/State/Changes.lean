@@ -358,6 +358,7 @@ namespace ProposedSpell
   | .mutateAnnounced v => { p with mutateAnnounced := v }
   | .mutateCost v => { p with mutateCost? := v }
   | .mutateCostOptions opts => { p with mutateCostOptions := opts }
+  | .staticAltCostOptions opts => { p with staticAltCostOptions := opts }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -447,7 +448,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .additionalChoiceMana _ | .needsForage _
   | .buybackAnnounced _ | .buybackPaid _ | .buybackNextIdx _
   | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _
-  | .mutateAnnounced _ | .mutateCost _ | .mutateCostOptions _ =>
+  | .mutateAnnounced _ | .mutateCost _ | .mutateCostOptions _
+  | .staticAltCostOptions _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

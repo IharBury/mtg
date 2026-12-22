@@ -605,6 +605,18 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some inZoneRest := dropPrefixCI? rest "a card at random in " then
     if let some (zs, ctx1) := parseZoneSetWithCtx ctx inZoneRest then
       return some (.player (.chooseObjects .you (.inZones zs .anyObject) (.exact (.const 1)) false true none), true, ctx1)
+  if let some craftTail0 := (dropPrefixCI? rest "an exiled card used to craft ").orElse
+      (fun _ => dropPrefixCI? rest "a card used to craft ") then
+    let (craftTail, atRand) :=
+      match dropSuffixCI? craftTail0 " at random" with
+      | some pre => (pre, true)
+      | none => (craftTail0, false)
+    let srcObj? : Option ObjectExpr :=
+      let cl := lower (cleanClause craftTail)
+      if cl == "it" || isSelfObjectPhrase craftTail then some .this
+      else (parseObjWithCtx ctx craftTail).map Prod.fst
+    if let some srcObj := srcObj? then
+      return some (.player (.chooseObjects .you (.craftedWith srcObj) (.exact (.const 1)) false atRand none), true, ctx)
   if let some preMv := dropSuffixCI? rest " with different mana values" then
     if let some anyRest := dropPrefixCI? preMv "any number of " then
       if let some (poolObj, ctx1) := parseObjWithCtx ctx anyRest then

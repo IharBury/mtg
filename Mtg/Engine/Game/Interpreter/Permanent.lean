@@ -439,6 +439,8 @@ private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
   | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
   | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)
   | .distinctCardTypesAtLeast k => .distinctCardTypesAtLeast k
+  | .atLeast k => .atLeast (k * n)
+  | .countSharingCardType k => .countSharingCardType (k * n)
   | .anyNumber => .anyNumber
   | .oneOrMore => .oneOrMore
 

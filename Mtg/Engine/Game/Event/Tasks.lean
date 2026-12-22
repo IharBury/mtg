@@ -692,6 +692,15 @@ structure ContinuationFrame where
   isolatedStepEnv : Bool := false
 deriving Inhabited, BEq
 
+/-- Identifies a spell cast, ability activation, or special action whose
+CR 601.2 / 602.2 / 116.2 proposal was reversed under CR 734.1. -/
+inductive ReversedProposalKey where
+  | spell (cardId : ObjectId) (asAdventure : Bool := false) (asOmen : Bool := false)
+  | activatedAbility (sourceId : ObjectId) (abilityIdx : Option Nat := none)
+  | turnFaceUp (sourceId : ObjectId)
+  | unlockDoor (sourceId : ObjectId) (rightDoor : Bool)
+deriving DecidableEq, Inhabited, BEq
+
 /-- Internal engine state mutations that are not rules-level occurrences. -/
 inductive EngineChange where
   /-- Update a player's pregame/format state. -/
@@ -767,6 +776,10 @@ inductive EngineChange where
   | replacementOrder (ids : Array ReplacementId)
   | castingFromTop (v : Bool)
   | sbaChecked
+  /-- Marker recorded immediately after a CR 734.1 proposal reversal so
+  callers (such as `Agent.choose`) can avoid retrying the same reversed
+  cast/activation in the same priority window without altering `CoreGameState`. -/
+  | proposalReversed (caster : PlayerId) (key : ReversedProposalKey)
   /-- Retarget an active continuous effect in place (preserving its `EffectId` and CR 613.7b creation timestamp, e.g. CR 400.7a stack-to-battlefield transfer). -/
   | retargetEffect (id : EffectId) (spec : ContinuousEffectSpec)
 deriving Inhabited, BEq
@@ -827,7 +840,8 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .pauseBatch .. | .setPausedBatchCause _ | .clearPausedBatch
   | .pushContinuationFrame _ | .popContinuationFrame
   | .pending _ | .waitingTriggers _ | .enqueueWaitingTriggers _
-  | .queueLinkedExile _ | .clearQueuedLinkedExile | .replacementOrder _ => none
+  | .queueLinkedExile _ | .clearQueuedLinkedExile | .replacementOrder _
+  | .proposalReversed .. => none
 
 def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineChange
   | .player p c => .player p c

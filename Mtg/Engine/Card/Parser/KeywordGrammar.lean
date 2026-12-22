@@ -452,6 +452,60 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
             | other => .all #[other, .controlledBy .you]
           return some (.equip pred cost)
 
+  -- Craft with <materials> <cost> (CR 702.167).
+  if let some rest := sl.dropPrefixLow? "craft with " then
+    let matAndCost? : Option (String × String) :=
+      match (splitFirstCI? rest "—").orElse (fun _ => splitFirstCI? rest " - ") with
+      | some (m, c) => some (m, c)
+      | none =>
+        let ws := splitWords rest
+        if ws.size ≥ 2 then Id.run do
+          let mut splitAt? : Option Nat := none
+          for i in [1 : ws.size] do
+            if hi : i < ws.size then
+              if ws[i].startsWith "{" then
+                splitAt? := some i
+                break
+          match splitAt? with
+          | some idx =>
+            return some (String.intercalate " " (ws.extract 0 idx).toList,
+                         String.intercalate " " (ws.extract idx ws.size).toList)
+          | none => return none
+        else none
+    if let some (matStr0, costStr) := matAndCost? then
+      if let some cost := parseCostSpec costStr then
+        let matSl := LowerSlice.ofClean matStr0
+        if let some preShare := matSl.dropSuffixLow? " that share a card type" then
+          if let some n := parseNatWord? preShare then
+            return some (.craft .anyObject (.countSharingCardType n) cost false)
+        let (cnt?, nounStr0) : Option CostCountSpec × String :=
+          if let some r := matSl.dropPrefixLow? "one or more " then (some .oneOrMore, r)
+          else if let some r := matSl.dropPrefixLow? "an " then (some (.exact 1), r)
+          else if let some r := matSl.dropPrefixLow? "a " then (some (.exact 1), r)
+          else if let some (nPart, r) := matSl.splitFirstLow? " or more " false then
+            match parseNatWord? nPart with
+            | some 1 => (some .oneOrMore, r)
+            | some n => (some (.atLeast n), r)
+            | none => (none, matSl.orig)
+          else
+            let ws := splitWords matSl.orig
+            if hws : ws.size ≥ 2 then
+              match parseNatWord? ws[0] with
+              | some n => (some (.exact n), String.intercalate " " (ws.extract 1 ws.size).toList)
+              | none => (none, matSl.orig)
+            else (none, matSl.orig)
+        if let some cnt := cnt? then
+          let nSl := LowerSlice.ofClean nounStr0
+          let gyOnly : Bool := nSl.endsWithLow " cards" || nSl.endsWithLow " card"
+          let nounNorm := nounStr0.replace " and/or " " or " |>.replace " AND/OR " " or "
+          if let some np := parseNounPhrase nounNorm then
+            let cleanPred :=
+              match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            return some (.craft cleanPred cnt cost gyOnly)
+
   return none
 
 /-- Parse a single keyword ability phrase into `KeywordAbility` (CR 702).

@@ -21,6 +21,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("x", .chosenX),
     ("that amount", .eventAmount),
     ("that much", .eventAmount),
+    ("the amount of damage those creatures dealt to that player", .eventAmount),
+    ("the amount of damage that creature dealt to that player", .eventAmount),
     ("twice that much", .binary .mul (.const 2) .eventAmount),
     ("the number of cards moved this way", .stepMetric .movedCount ⟨0⟩),
     ("the number of cards that changed zones this way", .stepMetric .movedCardsCount ⟨0⟩),

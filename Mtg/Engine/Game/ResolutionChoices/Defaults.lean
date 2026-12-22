@@ -172,6 +172,22 @@ namespace Game
       let pick := if !bestGroup.isEmpty then bestGroup else live.extract 0 1
       if pick.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
       else .choosePermanents pick
+  | .shareCardType count =>
+    if count == 0 || live.isEmpty then .decline
+    else
+      let tysOf (id : ObjectId) : Array CardType :=
+        match g.findObject? id with
+        | some o => g.types o
+        | none => #[]
+      let bestGroup : Array ObjectId := Id.run do
+        let mut best : Array ObjectId := #[]
+        for id0 in live do
+          for ty in tysOf id0 do
+            let grp := (live.filter fun id => (tysOf id).contains ty).extract 0 count
+            if grp.size > best.size then best := grp
+        return best
+      if bestGroup.size < count then .decline
+      else .choosePermanents bestGroup
   | .canAttachTo hostId =>
     let maxC := match spec.policy with | .range _ hi _ _ _ => hi | _ => live.size
     let ok := (live.filter fun id =>
@@ -425,6 +441,22 @@ namespace Game
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
       let best := (List.finRange options.size).foldl (fun best i =>
         if (options[i.val]'i.isLt).manaValue < (options[best.val]'best.isLt).manaValue then i else best)
+        zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
+  | .staticAltCost options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let rank (opt : StaticAltCostOption) : Nat × Nat × Nat :=
+        let nonMana := (opt.cost.items.filter (fun | .mana _ => false | _ => true)).size
+        (opt.cost.mana.manaValue, opt.cost.payLife, nonMana)
+      let best := (List.finRange options.size).foldl (fun best i =>
+        let rI := rank (options[i.val]'i.isLt)
+        let rB := rank (options[best.val]'best.isLt)
+        if rI.1 < rB.1 || (rI.1 == rB.1 && (rI.2.1 < rB.2.1 || (rI.2.1 == rB.2.1 && rI.2.2 < rB.2.2))) then i
+        else best)
         zeroIdx
       .chooseMode best.val
     else

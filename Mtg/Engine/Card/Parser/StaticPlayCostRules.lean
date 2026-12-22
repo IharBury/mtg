@@ -259,6 +259,24 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
           if let some amtStr := dropSuffixCI? lifeRest " life to cast" then
             if let (some tgtExpr, some v) := (parseTgtExpr objPart, parseValueExpr amtStr) then
               return some (some #[.costModifier none (.spells caster (combinePred (.targets (.object tgtExpr)))) (.increaseLife v)])
+  for (pfx, activator) in #[("abilities you activate that target ", PlayerFilter.you), ("abilities your opponents activate that target ", PlayerFilter.opponent)] do
+    if let some restTgt := sl.dropPrefixLow? pfx then
+      if let some (objPart, costPart) := splitFirstCI? restTgt " cost " then
+        let (amtPart?, isMore) : Option String × Bool :=
+          match dropSuffixCI? costPart " less to activate" with
+          | some a => (some a, false)
+          | none =>
+            match dropSuffixCI? costPart " more to activate" with
+            | some a => (some a, true)
+            | none => (none, false)
+        let parseTgtPred (s : String) : Option ObjectPred :=
+          let objNorm := cleanClause (replaceCardNameOutsideQuotes s cardName "this permanent")
+          if isSelfObjectPhrase objNorm then some (.sameAs .this)
+          else (parseNounPhrase objNorm).map (·.filter.pred)
+        if let some amtPart := amtPart? then
+          if let (some tgtPred, some k) := (parseTgtPred objPart, firstGenericBraceNat? amtPart) then
+            let cm := if isMore then CostModification.increaseGeneric (.const (Int.ofNat k)) else .reduceGeneric (.const (Int.ofNat k))
+            return some (some #[.costModifier none (.abilities activator none { zones := .allZones, pred := .anyObject } (some tgtPred)) cm])
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
     let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then

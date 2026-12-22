@@ -111,7 +111,11 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("can't become suspected", .applyRule (.game (.cantBecomeSuspected .self))),
     ("doesn't untap during its controller's untap step", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
     ("doesn't untap during your untap step", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
-    ("don't untap during their controllers' untap steps", .applyRule (.game (.doesntUntapDuringUntapStep .self none)))
+    ("don't untap during their controllers' untap steps", .applyRule (.game (.doesntUntapDuringUntapStep .self none))),
+    ("is a copy of the last chosen card", .copyChosenCraftCard),
+    ("are copies of the last chosen card", .copyChosenCraftCard),
+    ("is a copy of the chosen card", .copyChosenCraftCard),
+    ("are copies of the chosen card", .copyChosenCraftCard)
   ]
 
 private def compoundModVerbSeps : Array (String × String) := #[
@@ -198,9 +202,16 @@ private def rebindSharedTriggerTr : ExprTransform := {
           | some v => some (.stepMetric .movedCount v)
           | none => some .eventAmount
         else ((parseNounPhrase eachStr).map fun np =>
-          let pred :=
+          let pred0 :=
             if ctx.isTrigger && !ctx.isSelfTrigger then rebindSharedTriggerTr.mapObjectPred np.filter.pred
             else np.filter.pred
+          let mentionsCand : Bool :=
+            ({ onObjectExpr := fun e acc => acc || e == .candidate
+               onObjectRef := fun r acc => acc || r == .candidate } : ExprFold Bool).foldObjectPred false pred0
+          let pred :=
+            if mentionsCand then
+              ({ onObjectPred := fun | .otherThan .this => .otherThan .candidate | other => other } : ExprTransform).mapObjectPred pred0
+            else pred0
           ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)).orElse fun _ =>
             (parseValueExpr ("for each " ++ eachStr)).orElse fun _ => parseValueExpr eachStr
       if let some cnt := cnt? then
@@ -213,7 +224,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
     (gRest : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
   let gRestClean :=
     ((dropSuffixCI? gRest " until end of turn").orElse fun _ => dropSuffixCI? gRest " this turn") |>.getD gRest
-  let items := splitTopLevelList gRestClean
+  let gRestNorm := gRestClean.replace ",\" " "\", "
+  let items := splitTopLevelList gRestNorm
   if items.isEmpty then return none
   let mut mods : Array ContinuousModification := #[]
   let mut kws : Array KeywordAbility := #[]
@@ -221,7 +233,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
   for it in items do
     let itT := it.trimAscii.copy
     if itT.startsWith "\"" then
-      let inner := (itT.replace "\"" "").trimAscii.copy
+      let inner0 := (itT.replace "\"" "").trimAscii.copy
+      let inner := (dropSuffixCI? inner0 ",").getD inner0
       match parseGrantedAbility? qp inner ctx.cardName with
       | some (.activated ab) => mods := mods.push (.grantActivated #[ab])
       | some (.triggered ab) => mods := mods.push (.grantTriggered #[ab])

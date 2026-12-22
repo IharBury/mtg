@@ -939,6 +939,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .warpCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a warp cost (CR 702.185a): {String.intercalate ", " opts}"
+  | .staticAltCost options =>
+    let opts := renderIndexed options (fun o => o.cost.toNotation)
+    s!"choose an alternative cost (CR 118.9a): {String.intercalate ", " opts}"
   | .blitzCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a blitz cost (CR 702.152a): {String.intercalate ", " opts}"
@@ -1599,7 +1602,7 @@ private def isViewInertEvent : GameEvent → Bool
     | .proposedSpell _ | .proposal _ | .proposalChanges _
     | .pushProposalScope .. | .clearProposalScope | .beginProposalAction _ | .endProposalAction
     | .pushTask _ | .popTask | .insertTask .. | .setTasks _
-    | .waitingTriggers _ | .enqueueWaitingTriggers _ | .sbaChecked
+    | .waitingTriggers _ | .enqueueWaitingTriggers _ | .sbaChecked | .proposalReversed ..
     | .replacementOrder _ | .cleanupGivesPriority _ | .pendingBlockerAssignments _
     | .blockersQueue _ | .mulliganToDeclare _ | .willMulligan _ | .pushWillMulligan _
     | .mulliganToBottom _ | .awaitingOpeningBegin _ => true

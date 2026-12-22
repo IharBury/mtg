@@ -114,6 +114,9 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         (fun _ => ncSl.dropSuffixLow? " you cast can't be countered") then
       let pred := parseSpellRulePred spellPart
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.nextSpellCantBeCountered .you pred))), false, ctx)
+    if ncSl.low == "spell you cast this turn of the chosen type can be cast without paying its mana cost" ||
+        ncSl.low == "spell you cast of the chosen type can be cast without paying its mana cost" then
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.costMod (.spells .you (.isKind .ofChosenCardType) none none #[.battlefield]) .alternativeFree true)), false, ctx)
     if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can be cast without paying its mana cost").orElse
         (fun _ => ncSl.dropSuffixLow? " you cast can be cast without paying its mana cost") then
       let pred := parseSpellRulePred spellPart
@@ -436,6 +439,21 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         | .inZones zs p => .matching { zones := zs, pred := p }
         | _ => .self
       return some (.installEffect (.applyRule .untilEndOfCombat (.combat (.assignsNoCombatDamage subj))), false, ctx1)
+  if let some chRest := sl.dropPrefixLow? "change the text of " then
+    let (chCore, dur?) := peelTrailingDuration chRest (some ctx)
+    if let some (objStr, replTail) := splitFirstUnquotedCI? chCore " by replacing all instances of " then
+      if let some (fromStr, toStr) := splitFirstUnquotedCI? replTail " with " then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          let toRef? : Option SubtypeRef := (CardSubtype.ofOracle? (cleanClause toStr)).map .literal
+          if let some toRef := toRef? then
+            let dur := dur?.getD .indefinite
+            let fromLow := lower (cleanClause fromStr)
+            if fromLow == "one creature type" || fromLow == "a creature type" then
+              let (v, ctx2) := ctx1.allocVar
+              return some (.bind v (.player (.choose .you .creatureType))
+                (.installEffect (.applyContinuous dur obj (.replaceSubtypeText (.fromStep v) toRef))), false, ctx2)
+            else if let some fromSub := CardSubtype.ofOracle? (cleanClause fromStr) then
+              return some (.installEffect (.applyContinuous dur obj (.replaceSubtypeText (.literal fromSub) toRef)), false, ctx1)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then

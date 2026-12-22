@@ -897,6 +897,36 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g, g.pending)
     else
       (g, pending)
+  | .chooseNextExplorer pool cause =>
+    let livePool := pool.filter fun id =>
+      (g.findObject? id).any fun o =>
+        o.isOnBattlefield &&
+          let c := (g.controllerOf o).getD o.owner
+          c != p && g.stillInGame c
+    if q == p then
+      let g1 := clearPendingAndLocal g clearProp
+      let g2 :=
+        if livePool.isEmpty then g1
+        else
+          let fallbackCtrl :=
+            (livePool[0]?.bind g1.findObject?).map (fun o => (g1.controllerOf o).getD o.owner) |>.getD p
+          g1.pushTopInterpCont (.afterExploreLoop none livePool cause) fallbackCtrl
+      (g2, .none)
+    else
+      let liveCands := spec.candidates.filter fun id =>
+        (g.findObject? id).any fun o => o.isOnBattlefield && g.controlledBy o q
+      if liveCands.size ≤ 1 then
+        let g1 := clearPendingLocal g
+        let g2 :=
+          if livePool.isEmpty then g1
+          else g1.pushTopInterpCont (.afterExploreLoop none livePool cause) q
+        (g2, .none)
+      else if liveCands != spec.candidates || livePool != pool then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveCands
+          action := .chooseNextExplorer livePool cause }))
+      else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseObjectsDefault (g : Game) (p q : PlayerId)
@@ -970,7 +1000,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
   | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty ..
-  | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .eachExilesCardOrPermanent .. | .finishSearch .. =>
+  | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .eachExilesCardOrPermanent .. | .finishSearch ..
+  | .chooseNextExplorer .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec
@@ -1274,7 +1305,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
+  | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .staticAltCost _ | .graveyardCastPermission _ | .optionalBehold _
   | .optionalBlight _ | .optionalCollectEvidence _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .endure _ _ _ _ =>
@@ -1517,7 +1548,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .staticAltCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight .. | .optionalCollectEvidence ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .buyback .. | .miracleReveal ..
