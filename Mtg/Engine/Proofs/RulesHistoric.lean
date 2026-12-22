@@ -365,9 +365,9 @@ theorem morphFaceDownProbe_nonBattlefield_not_historic (g : Game) (orig : GameOb
     simp only [hlkiProbe, hbfProbe, Bool.not_false, Bool.false_eq_true, ↓reduceIte, hbc]
     simp only [morphCharacteristicFace, hAnyEmpty, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     simp
-  · unfold hasSubtype
-    simp only [hlkiProbe, hnbProbe, hbfProbe, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-      hfbc, hnoPeer, Bool.not_true, Bool.and_false]
+  · unfold hasSubtype hasActiveStackSubtypeAddEffect
+    simp only [hlkiProbe, hnbProbe, hbfProbe, hstProbe, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+      hfbc, hnoPeer, Bool.not_true, Bool.and_false, Bool.false_and]
     have hch : (morphCharacteristicFace
         { g.playBaseCard orig with keywords := g.currentKeywords (unmaskExiledForPlay orig) }.disguiseCost?.isSome).hasSimpleKeyword .changeling = false :=
       morphCharacteristicFace_not_changeling _
@@ -510,7 +510,7 @@ theorem controlsStaticPlayFromZone_library_morphFaceDownProbe_historic_false (g 
         z2? enterCounter? asBeamMeUp cantReturnSource zo? extraCost? altCost? thisCardOnly
         grantDieExileGainLife? asSneak enterCounterCreaturesOnly exiledThisTurnOnly perPermType
         asFlash duringYourTurn castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz
-        entersTapped grantHaste onlyLifeLossMana onceLandAndSpell asBestow =>
+        entersTapped grantHaste onlyLifeLossMana onceLandAndSpell asBestow enterAddSubtype? =>
       cases linkedExile with
       | true => exact Bool.noConfusion hr2
       | false =>

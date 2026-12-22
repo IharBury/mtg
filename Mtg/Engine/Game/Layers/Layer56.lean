@@ -609,6 +609,18 @@ def objectHasTapActivatedAbility (g : Game) (o : GameObject) : Bool :=
   l6.activated.any (fun ab => ab.cost.items.contains .tapSelf) ||
   l6.colorlessGrant
 
+/-- Whether `o` has at least one activated ability (including mana abilities and keyword-expanded
+activated abilities; CR 602.1). Uses post-Layer-6 abilities on the battlefield and printed +
+keyword-expanded abilities (plus basic land subtypes) off the battlefield (The Enigma Jewel). -/
+def objectHasActivatedAbility (g : Game) (o : GameObject) : Bool :=
+  if o.isOnBattlefield then
+    let l6 := g.evalLayer6Fast o
+    !l6.activated.isEmpty || l6.colorlessGrant || !l6.manaGrants.isEmpty || l6.lanternGrant
+  else
+    !Game.isFaceDownMasked o &&
+      (!(g.baseCard o).allActivatedAbilities.isEmpty ||
+        (g.baseCard o).subtypes.any (fun s => s.basicLandManaColor?.isSome))
+
 /-- Effective CR 303.4a Aura enchant restriction on `auraObj` after Layer 6, preferring
 any active `enchantRestrictionOverride?` (e.g. Animate Dead's Layer-6 override) over
 printed `StaticAbility.enchantRestriction`. -/

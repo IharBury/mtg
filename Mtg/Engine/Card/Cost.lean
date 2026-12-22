@@ -80,6 +80,12 @@ inductive CostCountSpec where
   | atLeast (n : Nat)
   /-- Exactly `n` matching objects that share a card type among them (e.g. Eye of Ojer Taq, CR 702.167). -/
   | countSharingCardType (n : Nat)
+  /-- One or more (when `nonEmpty := true`) matching objects whose total mana value equals `n`
+  (Fabrication Foundry). -/
+  | totalManaValueExact (n : ValueExpr) (nonEmpty : Bool := true)
+  /-- One distinct matching object for each predicate in `preds` (CR 702.167, e.g. Throne of the
+  Grim Captain: a Dinosaur, a Merfolk, a Pirate, and a Vampire — one changeling cannot fill two slots). -/
+  | oneOfEach (preds : Array ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace CostCountSpec
@@ -89,9 +95,11 @@ def exact (n : Nat) : CostCountSpec := .count (.const n)
 
 /-- True when `c` references `{X}` (`ValueExpr.chosenX`, CR 107.3a). -/
 def containsX : CostCountSpec → Bool
-  | .count v | .countDistinctNames v | .totalPowerAtLeast v | .totalManaValueAtLeast v | .totalManaSymbolsAtLeast _ v =>
+  | .count v | .countDistinctNames v | .totalPowerAtLeast v | .totalManaValueAtLeast v
+  | .totalManaValueExact v _ | .totalManaSymbolsAtLeast _ v =>
     v.usesChosenX
-  | .anyNumber | .oneOrMore | .distinctCardTypesAtLeast _ | .atLeast _ | .countSharingCardType _ => false
+  | .anyNumber | .oneOrMore | .distinctCardTypesAtLeast _ | .atLeast _
+  | .countSharingCardType _ | .oneOfEach _ => false
 
 end CostCountSpec
 

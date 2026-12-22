@@ -19,17 +19,56 @@ namespace Game
 
 /-! ### Action Family 6: `player` -/
 
+/-- CR 614.1a / 701.44 (*Twists and Turns* ruling 12655): count active `replaceExploreScry`
+static replacements applying to `explorer`. Each active copy causes a separate scry 1 before
+the explore takes place. -/
+def exploreScryCount (g : Game) (explorer : GameObject) : Nat :=
+  g.battlefieldAndEmblems.foldl (fun acc src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if !g.stillInGame srcCtrl then acc
+    else
+      (g.staticAbilities src).foldl (fun a ab =>
+        let hits :=
+          ab.anyReplacement fun cond? spec =>
+            match spec with
+            | .replaceExploreScry subj =>
+              cond?.all (g.evalStaticCondFull src srcCtrl) &&
+                match subj with
+                | .self => explorer.id == src.id
+                | .matching sc => g.matchesStaticScopeFull src srcCtrl explorer sc
+            | _ => false
+        if hits then a + 1 else a) acc) 0
+
 /-- Execute CR 701.44a/c & CR 400.3 Explore for `explorer?` (live permanent or LKI),
-returning an optional single-step continuation when `g.sbaPaused` pauses mid-explore. -/
+applying *Twists and Turns* `replaceExploreScry` when `!skipScry` and emitting
+`PermanentEvent.explored` with the revealed card's LKI snapshot (or `none` on empty library). -/
 def execExploreOne (g : Game) (ctx : InterpCtx) (explorer? : Option GameObject)
-    (explorerLki? : Option EventObject) (cause : EventCause) : Game × Option InterpCont :=
+    (explorerLki? : Option EventObject) (cause : EventCause) (skipScry : Bool := false) :
+    Game × Option InterpCont :=
   let explorerCtrl :=
     match explorer? with
     | some o => (g.controllerOf o).getD ctx.controller
     | none =>
       (explorerLki?.bind (fun eo => eo.controller.orElse (fun _ => some eo.owner))).getD ctx.controller
+  let explorerForRepl? : Option GameObject :=
+    explorer?.orElse fun _ => explorerLki?.map Game.lkiEventObjectAsGameObject
+  let explorerSnap : EventObject :=
+    match explorer? with
+    | some o => g.snapshot o
+    | none =>
+      explorerLki?.getD { id := none, owner := explorerCtrl, controller := some explorerCtrl, zone := .battlefield }
   if !g.stillInGame explorerCtrl then (g, none)
   else
+    let scryCopies : Nat :=
+      if skipScry then 0
+      else match explorerForRepl? with
+        | some eo => g.exploreScryCount eo
+        | none => 0
+    if scryCopies > 0 then
+      let oid := (explorer?.map (·.id)).orElse (fun _ => explorerLki?.bind (·.id)) |>.getD ⟨0⟩
+      let g1 := g.beginScry explorerCtrl 1
+      (g1, some (.ext (.afterExploreScry oid explorerLki? (scryCopies - 1) cause)))
+    else
     match g.findPlayer? explorerCtrl with
     | none => (g, none)
     | some explorerPl =>
@@ -44,14 +83,17 @@ def execExploreOne (g : Game) (ctx : InterpCtx) (explorer? : Option GameObject)
               g.addPlusOnePlusOneTo o 1 (byPlayer := some explorerCtrl) (cause := some cause)
             else g
           | none => g
+        let g := g.record (GameEvent.explored g.turnNumber explorerSnap explorerCtrl none cause)
         (g, none)
       | some top =>
         match g.findObject? top with
         | none => (g, none)
         | some card =>
           let cName := g.name card
+          let cardSnap := g.snapshot card
           let g := g.record (GameEvent.revealed g.turnNumber explorerCtrl #[top]
             (cause := some cause))
+          let g := g.record (GameEvent.explored g.turnNumber explorerSnap explorerCtrl (some cardSnap) cause)
           if g.isLand card then
             let destOwner := card.owner
             let (g, _) := g.move top (.hand destOwner) none (cause := some cause)
@@ -106,7 +148,7 @@ explores next whenever they control two or more creatures in `remainingPool`
 (LCC ruling 12416). -/
 def execExploreLoopStep (g : Game) (ctx : InterpCtx)
     (current? : Option (ObjectId × Nat)) (remainingPool : Array ObjectId)
-    (cause : EventCause) : Game × Array InterpCont := Id.run do
+    (cause : EventCause) (baseTimes : Nat := 1) : Game × Array InterpCont := Id.run do
   let mut g := g
   let mut cur? := current?
   let mut pool := remainingPool
@@ -132,7 +174,7 @@ def execExploreLoopStep (g : Game) (ctx : InterpCtx)
           let nextCur? := if rem > 0 then some (oid, rem) else none
           let mut cs : Array InterpCont := #[]
           if nextCur?.isSome || !pool.isEmpty then
-            cs := cs.push (.afterExploreLoop nextCur? pool cause)
+            cs := cs.push (.afterExploreLoop nextCur? pool cause baseTimes)
           if let some c := cont? then cs := cs.push c
           return (g, cs)
         else
@@ -148,7 +190,7 @@ def execExploreLoopStep (g : Game) (ctx : InterpCtx)
           match g.lastKnownBefore? oid with
           | none => pure ()
           | some eo =>
-            let reps := g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
+            let reps := baseTimes * g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
             cur? := some (oid, reps)
       else
         let apnap := g.apnapOrder
@@ -163,9 +205,9 @@ def execExploreLoopStep (g : Game) (ctx : InterpCtx)
           | none => return (g, #[])
           | some oid =>
             pool := pool.filter (· != oid)
-            let reps := match g.findObject? oid with
+            let reps := baseTimes * (match g.findObject? oid with
               | some o => g.exploreDoubleCount o
-              | none => 1
+              | none => 1)
             cur? := some (oid, reps)
         else
           let g1 := g.beginResolutionChoice nextCtrl
@@ -2189,6 +2231,7 @@ def execDiscoverLoop (g : Game) (p : PlayerId) (maxMv : Nat)
   match hit? with
   | none =>
     g := g.putRestOnBottomRandom p missed (cause := some cause)
+    g := g.record (GameEvent.discovered g.turnNumber p maxMv cause)
     return (g.logMsg s!"{g.playerName p} discovers {maxMv} (no matching card found)", none, #[])
   | some hitId =>
     let hitName := ((g.findObject? hitId).map g.name).getD "a card"
@@ -2203,7 +2246,7 @@ def execDiscoverLoop (g : Game) (p : PlayerId) (maxMv : Nat)
       })
       s!"{g.playerName p} discovers {maxMv} ({hitName}): may cast without paying its mana cost or put into hand"
     return (g, some { objects := #[hitId], movedCount := 1, succeeded := true },
-      #[.afterDiscoverCast p hitId missed cause])
+      #[.afterDiscoverCast p hitId missed cause maxMv])
 
 /-- Pause-safe multi-player APNAP CR 701.57a Discover loop. -/
 def execDiscoverPlayersLoopStep (g : Game) (remainingPids : Array PlayerId)
@@ -3034,21 +3077,24 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     execPlayerDrawCardsFor g ctx env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo cause
 
 @[noinline] private def execPlayerExplore (g : Game) (env : EvalEnv) (ctx : InterpCtx)
-    (objsExpr : ObjectExpr) (cause : EventCause) :
+    (objsExpr : ObjectExpr) (timesExpr : ValueExpr) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
+  let baseTimes := (EvalExpr.evalValue g env timesExpr).toNat
+  if baseTimes == 0 then (g, none, #[])
+  else
   let live := resolveLiveObjects g env objsExpr
   if live.isEmpty then
     -- CR 701.44c: if the exploring permanent left the battlefield, still explore using LKI
     -- (`.this` uses source LKI, `.triggerSubject` uses trigger-subject LKI; empty non-self targets do nothing).
     if objsExpr == .this && (ctx.sourceId.isSome || ctx.sourceSnapshot.isSome) then
       let lki? := (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => ctx.sourceSnapshot)
-      let times := match lki? with
+      let times := baseTimes * (match lki? with
         | some eo => g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
-        | none => 1
+        | none => 1)
       if times > 1 then
         match ctx.sourceId <|> lki?.bind (·.id) with
         | some oid =>
-          let (g', cs) := execExploreLoopStep g ctx (some (oid, times)) #[] cause
+          let (g', cs) := execExploreLoopStep g ctx (some (oid, times)) #[] cause baseTimes
           (g', none, cs)
         | none =>
           let (g', cont?) := execExploreOne g ctx none lki? cause
@@ -3058,13 +3104,13 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (g', none, match cont? with | some c => #[c] | none => #[])
     else if objsExpr == .triggerSubject && (ctx.triggerSubjectSnapshot.isSome || ctx.triggerSubjectId.isSome) then
       let lki? := ctx.triggerSubjectSnapshot.orElse (fun _ => ctx.triggerSubjectId.bind g.lastKnownBefore?)
-      let times := match lki? with
+      let times := baseTimes * (match lki? with
         | some eo => g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
-        | none => 1
+        | none => 1)
       if times > 1 then
         match ctx.triggerSubjectId <|> lki?.bind (·.id) with
         | some oid =>
-          let (g', cs) := execExploreLoopStep g ctx (some (oid, times)) #[] cause
+          let (g', cs) := execExploreLoopStep g ctx (some (oid, times)) #[] cause baseTimes
           (g', none, cs)
         | none =>
           let (g', cont?) := execExploreOne g ctx none lki? cause
@@ -3076,10 +3122,10 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       (g, none, #[])
   else if h1 : live.size = 1 then
     let o := live[0]'(by omega)
-    let (g', cs) := execExploreLoopStep g ctx (some (o.id, g.exploreDoubleCount o)) #[] cause
+    let (g', cs) := execExploreLoopStep g ctx (some (o.id, baseTimes * g.exploreDoubleCount o)) #[] cause baseTimes
     (g', none, cs)
   else
-    let (g', cs) := execExploreLoopStep g ctx none (live.map (·.id)) cause
+    let (g', cs) := execExploreLoopStep g ctx none (live.map (·.id)) cause baseTimes
     (g', none, cs)
 
 @[noinline] private def execPlayerConnive (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -3630,8 +3676,8 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       else (g, none, #[.ext (.learnStep learnQueue 0 0 0 false cause none)])
   | .temptWithRing whoExpr =>
     ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.temptWithTheRing p) g, none, #[])
-  | .explore objsExpr =>
-    execPlayerExplore g env ctx objsExpr cause
+  | .explore objsExpr timesExpr =>
+    execPlayerExplore g env ctx objsExpr timesExpr cause
   | .amass whoExpr subtype amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)

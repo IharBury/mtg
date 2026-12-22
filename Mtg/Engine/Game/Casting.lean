@@ -826,6 +826,7 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .discard (.count .chosenX) (.matching _) | .discard (.count (.const 0)) (.matching _)
       | .discard (.countDistinctNames .chosenX) (.matching _) | .discard (.countDistinctNames (.const 0)) (.matching _)
       | .exile (.count .chosenX) _ (.filter _) _ | .exile (.count (.const 0)) _ (.filter _) _
+      | .exile (.totalManaValueExact .chosenX _) _ (.filter _) _
       | .exile (.countDistinctNames .chosenX) _ (.filter _) _ | .exile (.countDistinctNames (.const 0)) _ (.filter _) _
       | .putIntoGraveyard (.count .chosenX) _ (.filter _) | .putIntoGraveyard (.count (.const 0)) _ (.filter _)
       | .putIntoGraveyard (.countDistinctNames .chosenX) _ (.filter _) | .putIntoGraveyard (.countDistinctNames (.const 0)) _ (.filter _)

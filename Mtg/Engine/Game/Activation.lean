@@ -392,6 +392,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
     | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
     | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
+    | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
     | _ => false
   let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX || costHasX
   let g :=

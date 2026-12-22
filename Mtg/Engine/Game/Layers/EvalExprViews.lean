@@ -106,6 +106,7 @@ structure CharacteristicOps where
   hasNoAbilities? : Option (Game → GameObject → Bool) := none
   hasManaAbility? : Option (Game → GameObject → Bool) := none
   hasTapActivatedAbility? : Option (Game → GameObject → Bool) := none
+  hasActivatedAbility? : Option (Game → GameObject → Bool) := none
   ok : GameObject → Bool := fun _ => true
   sourceObj? : Option GameObject := none
   triggerSubjectObj? : Option GameObject := none

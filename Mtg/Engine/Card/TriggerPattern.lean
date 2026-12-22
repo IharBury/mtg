@@ -198,6 +198,8 @@ inductive PlayerActionTrigger where
   | investigate
   /-- CR 701.30: Player wins a clash (Marvo, Deep Operative). -/
   | winClash
+  /-- CR 701.57: Player finishes discovering (Curator of Sun's Creation; binds `eventAmount` to the discover value). -/
+  | discover
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -259,8 +261,9 @@ inductive TriggerPattern where
   /-- A matching permanent becomes tapped (CR 603.2e). -/
   | becomesTapped (subject : ObjectPred) (onlyDuringYourTurn : Bool := false)
       (firstTimeThisTurn : Bool := false) (costKind? : Option CostKind := none)
-  /-- A matching permanent becomes untapped (CR 603.2e). -/
-  | becomesUntapped (subject : ObjectPred)
+  /-- A matching permanent becomes untapped (CR 603.2e). When `duringYourUntapStep := true`
+  (The Millennium Calendar), matches only during the controller's untap step. -/
+  | becomesUntapped (subject : ObjectPred) (duringYourUntapStep : Bool := false)
   /-- A matching permanent phases out (CR 603.10b / 702.26). -/
   | phasesOut (subject : ObjectPred)
   /-- An attachment becomes unattached (CR 603.10c). -/
@@ -311,6 +314,9 @@ inductive TriggerPattern where
       (target : AttackTargetFilter := .any)
   /-- A matching creature connives (CR 701.50, e.g. Glorious Purpose, Iron Monger, Ultron Unlimited). -/
   | connives (subject : ObjectPred)
+  /-- A matching creature explores (CR 701.40, e.g. Merfolk Cave-Diver, Nicanzil). When
+  `revealedCardPred?` is `some p`, triggers only if a card was revealed and matched `p` as revealed. -/
+  | explores (subject : ObjectPred) (revealedCardPred? : Option ObjectPred := none)
   /-- A matching creature evolves (CR 702.100b, e.g. Renegade Krasis). -/
   | evolves (subject : ObjectPred)
   /-- A matching creature trains — a resolving training ability puts one or more +1/+1 counters on
@@ -358,6 +364,13 @@ inductive TriggerPattern where
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
       (duringYourTurn : Bool := false) (exactAmount? : Option Nat := none)
       (minAmount? : Option Nat := none) (equalToToughness : Bool := false)
+  /-- Excess damage (CR 120.10, `excess > 0`) is dealt from `source` to `recipient`
+  (e.g. Magmatic Galleon). -/
+  | excessDamageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
+      (noncombatOnly : Bool := false)
+  /-- A matching object is exiled from `fromZone` while its controller is activating an ability
+  whose cost carries `costKind` (e.g. Market Gnome exiled while activating a craft ability). -/
+  | exiledWhileActivating (subject : ObjectPred) (fromZone : ZoneEndpointSpec) (costKind : CostKind)
   /-- A player gains life (CR 119). -/
   | gainLife (who : PlayerFilter)
   /-- A player loses life (CR 119). When `duringTheirTurnOnly`, restricts to life lost during that
@@ -485,6 +498,7 @@ def usesLookBack : TriggerPattern → Bool
   | .spellCountered _ => true
   | .playerAction _ .losesGame _ _ => true
   | .hauntedCreatureDies => true
+  | .exiledWhileActivating _ fromZ _ => fromZ.isBattlefieldOnly || fromZ.isGraveyardOnly
   | .whenCond inner _ => inner.usesLookBack
   | .or a b => a.usesLookBack || b.usesLookBack
   | _ => false
@@ -557,6 +571,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .unlockThisDoor
   | .setSchemeInMotion true _
   | .hauntedCreatureDies
+  | .exiledWhileActivating (.sameAs .this) _ _
   | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
@@ -602,12 +617,13 @@ def label : TriggerPattern → String
   | .becomesTapped (.sameAs .this) _ _ _ => "becomes-tapped trigger"
   | .becomesTapped (.sameAs .attachedHost) _ _ _ => "equipped-tapped trigger"
   | .becomesTapped _ _ _ _ => "tap trigger"
-  | .becomesUntapped _ => "untap trigger"
+  | .becomesUntapped _ _ => "untap trigger"
   | .exerts _ => "exert trigger"
   | .exploits _ _ => "exploit trigger"
   | .transformsInto _ _ _ => "transform trigger"
   | .turnedFaceUp _ _ => "turn-face-up trigger"
   | .connives _ => "connive trigger"
+  | .explores _ _ => "explore trigger"
   | .evolves _ => "evolve trigger"
   | .trains _ => "train trigger"
   | .mentors _ _ => "mentor trigger"
@@ -643,6 +659,9 @@ def label : TriggerPattern → String
   | .damageDealt _ (.object _) _ _ _ _ _ _ => "dealt-damage trigger"
   | .damageDealt _ _ true _ _ _ _ _ => "combat-damage trigger"
   | .damageDealt _ _ _ _ _ _ _ _ => "damage trigger"
+  | .excessDamageDealt _ _ _ => "excess-damage trigger"
+  | .exiledWhileActivating _ _ .craft => "craft-exile trigger"
+  | .exiledWhileActivating _ _ _ => "cost-exile trigger"
   | .gainLife _ => "gain-life trigger"
   | .loseLife _ _ _ _ _ => "lose-life trigger"
   | .castSpell _ (.sameAs .this) .. => "cast trigger"
@@ -659,6 +678,7 @@ def label : TriggerPattern → String
   | .playerAction _ .surveil _ _ => "surveil trigger"
   | .playerAction _ .investigate _ _ => "investigate trigger"
   | .playerAction _ .winClash _ _ => "clash-win trigger"
+  | .playerAction _ .discover _ _ => "discover trigger"
   | .playerAction _ .proliferate _ _ => "proliferate trigger"
   | .playerAction _ .timeTravel _ _ => "time-travel trigger"
   | .playerAction _ .ringTempts _ _ => "Ring-tempts trigger"

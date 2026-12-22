@@ -165,8 +165,9 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                 (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
                 (toHandInstead := toHandInstead)
           (g', if canCounter then ids.push cur.id else ids)) (g, #[])
+    let hasAbility := objs.any fun o => o.abilityEffect.isSome || o.triggeredAbility.isSome
     let ov? : Option StepOutcome :=
-      if includeAbilities then
+      if includeAbilities || hasAbility then
         some { objects := countered, movedCount := countered.size, succeeded := !countered.isEmpty }
       else none
     (g1, ov?)

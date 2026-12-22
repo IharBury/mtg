@@ -689,7 +689,7 @@ private structure GrantPlayPeelState where
         some (ctxWork.lastActionVar?.map ObjectExpr.stepObjects |>.getD (if ctxWork.slots.isEmpty then .costPaidObjects else .triggerSubject), ctxWork)
       else if lObj == "this card" || lObj == "this permanent" then
         some (.this, ctxWork)
-      else if lObj.startsWith "the exiled " || lObj.startsWith "that " || lObj.startsWith "those " then
+      else if lObj.startsWith "the exiled " || lObj == "the discarded card" || lObj.startsWith "that " || lObj.startsWith "those " then
         let base :=
           match ctxWork.lastActionVar? with
           | some v => ObjectExpr.stepObjects v

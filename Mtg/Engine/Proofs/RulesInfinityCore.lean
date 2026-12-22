@@ -899,6 +899,43 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
               else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }
             let acc2 := if copiedTrig.isEmpty then acc1 else { acc1 with addTriggers := acc1.addTriggers ++ copiedTrig }
             if copiedTrigKw.isEmpty then acc2 else { acc2 with addKw := KeywordAbility.merge acc2.addKw copiedTrigKw }
+        | .copyActivatedFromExpr srcExpr onceEachTurn =>
+          if !o.isOnBattlefield || (!isFull && !trackKw) then acc
+          else
+            let objs := g.evalStaticObjsL5 o oCtrl srcExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
+            let (copiedAct, copiedMana) := objs.foldl
+              (fun (aAct, aMana) card =>
+                let bc := g.baseCard card
+                let baseActs := bc.allActivatedAbilities
+                let intrinsicLandMana : Array ActivatedAbility :=
+                  bc.subtypes.filterMap fun sub =>
+                    sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                let rawActs := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
+                let acts :=
+                  if onceEachTurn then
+                    rawActs.map fun ab => { ab with turnLimit? := some (min (ab.turnLimit?.getD 1) 1) }
+                  else rawActs
+                let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
+                let aMana' :=
+                  if !isFull || onceEachTurn then aMana
+                  else
+                    acts.foldl (fun ms act =>
+                      if act.cost.items != #[.tapSelf] then ms
+                      else
+                        match act.manaProduction? with
+                        | some mp =>
+                          match mp.spec with
+                          | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                          | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                          | .sequence items =>
+                            let fixedTs := items.filterMap fun (t, v) =>
+                              match v with | .const 1 => some t | _ => none
+                            ms ++ fixedTs
+                          | _ => ms
+                        | none => ms) aMana
+                (aAct', aMana')) (#[], #[])
+            if copiedAct.isEmpty && copiedMana.isEmpty then acc
+            else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }
         | .setEnchantRestriction slot =>
           { acc with enchantRestrictionOverride? := some slot }
         | .shareKeywordsFrom srcExpr tags =>

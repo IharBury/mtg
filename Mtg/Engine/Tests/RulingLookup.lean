@@ -588,6 +588,16 @@ def lccRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.LccRulingTests
 
+namespace Mtg.Engine.LciRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def lciRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.LciRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

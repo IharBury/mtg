@@ -73,8 +73,9 @@ def foldManaProductionSpec {α : Type} (f : AstFold α) (acc : α) (m : ManaProd
 def foldCostCountSpec {α : Type} (f : AstFold α) (acc : α) : CostCountSpec → α
   | .anyNumber | .oneOrMore => acc
   | .count n | .countDistinctNames n | .totalPowerAtLeast n | .totalManaValueAtLeast n
-  | .totalManaSymbolsAtLeast _ n => f.expr.foldValueExpr acc n
+  | .totalManaValueExact n _ | .totalManaSymbolsAtLeast _ n => f.expr.foldValueExpr acc n
   | .distinctCardTypesAtLeast _ | .atLeast _ | .countSharingCardType _ => acc
+  | .oneOfEach preds => f.foldArray f.expr.foldObjectPred acc preds
 
 def foldSelfOrFilter {α : Type} (f : AstFold α) (acc : α) : SelfOrFilter → α
   | .self | .grantor => acc
@@ -296,7 +297,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .loseLife who _ fromCtrl? _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     f.foldOption f.expr.foldPlayerFilter acc fromCtrl?
-  | .becomesTapped subj _ _ _ | .becomesUntapped subj | .phasesOut subj
+  | .becomesTapped subj _ _ _ | .becomesUntapped subj _ | .phasesOut subj
   | .blocks subj | .becomesBlocked subj _ | .exerts subj
   | .connives subj | .evolves subj | .trains subj | .mutates subj | .attacksWithGreaterPower subj
   | .becomesDesignation subj _ _ | .becomesPlotted subj
@@ -309,6 +310,12 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .turnedFaceUp subj actor? =>
     let acc := f.expr.foldObjectPred acc subj
     f.foldOption f.expr.foldPlayerFilter acc actor?
+  | .explores subj rev? =>
+    let acc := f.expr.foldObjectPred acc subj
+    f.foldOption f.expr.foldObjectPred acc rev?
+  | .exiledWhileActivating subj fromZ _ =>
+    let acc := f.expr.foldObjectPred acc subj
+    if f.sc acc then acc else f.foldZoneEndpointSpec acc fromZ
   | .becomesUnattached att host | .becomesAttached att host _ | .championed att host | .becomesBlockedBy att host
   | .blocksCreature att host | .mentors att host
   | .saddlesOrCrews att host _ | .exploits att host =>
@@ -329,7 +336,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .attacks att tgt _ _ _ _ _ _ | .attackersUnblocked att tgt =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.foldAttackTargetFilter acc tgt
-  | .damageDealt src rec _ _ _ _ _ _ =>
+  | .damageDealt src rec _ _ _ _ _ _ | .excessDamageDealt src rec _ =>
     let acc := f.expr.foldObjectPred acc src
     if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
   | .castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ _ _ =>
@@ -438,7 +445,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
   | .mayPlotFrom w _ p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
-  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     let acc := f.foldOption f.expr.foldPlayerFilter acc zo?
@@ -973,7 +980,9 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     let acc := f.expr.foldPlayerExpr acc w
     let acc := if f.sc acc then acc else f.expr.foldValueExpr acc t
     f.foldOption f.expr.foldObjectExpr acc tgt?
-  | .explore o => f.expr.foldObjectExpr acc o
+  | .explore o times =>
+    let acc := f.expr.foldObjectExpr acc o
+    if f.sc acc then acc else f.expr.foldValueExpr acc times
   | .connive o a =>
     let acc := f.expr.foldObjectExpr acc o
     if f.sc acc then acc else f.expr.foldValueExpr acc a
@@ -1115,7 +1124,10 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .entersWithKeywords kws => f.foldArray f.foldKeywordAbility acc kws
   | .asEntersChoosePtAndKeyword opts =>
     f.foldArray (fun a (_, _, kw) => f.foldKeywordAbility a kw) acc opts
-  | .multiplyTokens w _ _ | .extraDraw w _ _ _ _ | .unspentManaBecomesColorless w _
+  | .multiplyTokens w _ _ tp? =>
+    let acc := f.expr.foldPlayerFilter acc w
+    f.foldOption f.expr.foldObjectPred acc tp?
+  | .extraDraw w _ _ _ _ | .unspentManaBecomesColorless w _
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .discardToLibraryTop w _ _
   | .winOnEmptyLibraryDraw w | .skipEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
@@ -1155,10 +1167,11 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.expr.foldRecipientFilter acc fromRec
     let acc := if f.sc acc then acc else f.expr.foldObjectExpr acc toObj
     f.foldOption f.expr.foldValueExpr acc amt?
-  | .modifyDamage sc _ rec _ addAmt =>
+  | .modifyDamage sc _ rec _ addAmt minAmt? =>
     let acc := f.expr.foldObjectFilter acc sc
     let acc := if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
-    if f.sc acc then acc else f.expr.foldValueExpr acc addAmt
+    let acc := if f.sc acc then acc else f.expr.foldValueExpr acc addAmt
+    f.foldOption f.expr.foldValueExpr acc minAmt?
   | .healOtherDamageWhenDealt subj => f.foldStaticSubject acc subj
   | .exileSpellOnResolve sp _ _ => f.expr.foldObjectExpr acc sp
   | .exileIfNotCast sc | .asEntersExileTwoCopyAndCounters sc => f.expr.foldObjectFilter acc sc
@@ -1166,7 +1179,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     f.expr.foldObjectPred acc p
   | .entersUnderChosenOpponentControl => acc
   | .asTurnedFaceUpWithCounters _ cnt _ => f.expr.foldValueExpr acc cnt
-  | .replaceExploreDouble subj => f.foldStaticSubject acc subj
+  | .replaceExploreDouble subj | .replaceExploreScry subj _ => f.foldStaticSubject acc subj
   | .asAttachedChooseCraftCard pred => f.expr.foldObjectPred acc pred
   | _ => acc
 
@@ -1187,6 +1200,7 @@ def foldContinuousModificationLeaf {α : Type} (f : AstFold α) (acc : α) : Con
   | .grantKeywords ks _ | .loseKeywords ks => f.foldArray f.foldKeywordAbility acc ks
   | .grantEscapeEqualManaCost ec => f.foldCostSpec acc ec
   | .copyActivatedFrom src _ _ => f.expr.foldObjectFilter acc src
+  | .copyActivatedFromExpr src _ => f.expr.foldObjectExpr acc src
   | .gainOtherAbilitiesOf src => f.expr.foldObjectExpr acc src
   | .setBasePT p? t? =>
     let acc := f.foldOption f.expr.foldValueExpr acc p?

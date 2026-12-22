@@ -469,6 +469,10 @@ inductive InterpObjectsAction where
   | exileAndCloakPileChosen (enterTapped : Bool) (cause : EventCause)
   /-- CR 701.59: exile chosen graveyard cards to collect evidence `minMv` and emit `GameEvent.collectedEvidence`. -/
   | collectEvidenceChosen (actor : PlayerId) (minMv : Nat) (cause : EventCause)
+  /-- Unstable Glyphbridge: for each player in `remainingPlayers`, choose 1 creature matching `filter?` to keep,
+  then destroy all unchosen creatures in `allPoolIds` simultaneously. -/
+  | onePerPlayerKeepDestroyRest (chooser : PlayerId) (remainingPlayers : Array PlayerId)
+      (allPoolIds : Array ObjectId) (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -652,6 +656,14 @@ inductive InterpContExt where
   if `X > 0`, bind `ctx.chosenX`, and run `onYes` / `onNo`. -/
   | collectEvidenceXStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenX? : Option (Option Nat) := none) (chosenIds? : Option (Array ObjectId) := none)
+  /-- Twists and Turns (CR 614.1a / 701.44): perform remaining `scryRemaining` scry-1 replacements,
+  then execute the replaced single explore for `explorerId` (or `explorerLki?`). -/
+  | afterExploreScry (explorerId : ObjectId) (explorerLki? : Option EventObject)
+      (scryRemaining : Nat) (cause : EventCause)
+  /-- Contested Game Ball (2HG ruling 12669): after controller chooses which attacking teammate gains
+  control of `objects`, install the Layer 2 control effect for `dur`. -/
+  | gainControlChosenPlayer (objects : Array ObjectId) (dur : EffectDuration) (cause : EventCause)
+      (chosen? : Option PlayerId := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
@@ -667,7 +679,7 @@ inductive InterpCont where
   /-- Post-cast fallback for CR 701.57a discover: put `hitId` into hand if still in exile,
   then put `missed` on the bottom of `p`'s library in a random order. -/
   | afterDiscoverCast (p : PlayerId) (hitId : ObjectId) (missed : Array ObjectId)
-      (cause : EventCause)
+      (cause : EventCause) (maxMv : Nat := 0)
   /-- Close a `.bind v step body` scope once `step` completes: summarize events
   since `startEventIdx` filtered by `stepEffectId`, bind `v`, then run `body`. -/
   | bindClose (v : VarId) (startEventIdx : Nat) (stepEffectId : EffectId)
@@ -766,7 +778,7 @@ inductive InterpCont where
   next controller in APNAP order to choose among `remainingPool` (CR 701.44 /
   CR 614.5 / LCC ruling 12416). -/
   | afterExploreLoop (current? : Option (ObjectId × Nat))
-      (remainingPool : Array ObjectId) (cause : EventCause)
+      (remainingPool : Array ObjectId) (cause : EventCause) (baseTimes : Nat := 1)
   /-- Remaining players in a multi-player interactive `.addMana` loop. -/
   | afterAddManaLoop (remainingPids : Array PlayerId) (out : ManaOutput)
       (mp : ManaProductionSpec) (cause : EventCause)

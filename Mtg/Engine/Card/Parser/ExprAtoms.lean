@@ -154,6 +154,7 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   match s with
   | "you" | "your" => some .you
   | "the active player" | "active player" => some .activePlayer
+  | "the attacking player" | "attacking player" => some .attackingPlayer
   | "the defending player" | "defending player" => some .defendingPlayer
   | "the monarch" | "monarch" => some .monarch
   | "the chosen player" => some (.matching .anyPlayer .isChosenPlayer)
@@ -311,6 +312,9 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
           some { relation := rel, pred := .isWayBehind }
         else if predStr == "has the initiative" || predStr == "have the initiative" then
           some { relation := rel, pred := .hasDesignation .initiative }
+        else if predStr == "attacked you or a planeswalker you control this turn" ||
+            predStr == "attacked you or planeswalkers you control this turn" then
+          some { relation := rel, pred := .attackedYouOrPlaneswalkerThisTurn }
         else if predStr == "controls more creatures than they do and is their opponent" ||
             predStr == "controls more creatures than that player and is an opponent of that player" then
           some { relation := rel, pred := .all #[.controlsMoreThan (.triggerPlayer .actor) (.hasType .creature), .isOpponentOf (.triggerPlayer .actor)] }

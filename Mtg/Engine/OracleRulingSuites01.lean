@@ -27,7 +27,7 @@ Runtime gameplay checks for TLA rulings live in `Mtg.Engine.TlaOracleTests2`,
 namespace Mtg.Engine.TlaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12551
+#guard uniqueOracleRulingCount == 12798
 #guard uniqueTlaOracleRulingCount == 277
 #guard uniqueTlaOracleRulings.all (fun r => (tlaRuling r.id).id == r.id)
 #guard uniqueTlaOracleRulings.all (fun r => r.sets.any (· == "tla"))
@@ -1090,7 +1090,7 @@ Runtime gameplay checks for MAR rulings live in `Mtg.Engine.MarOracleTests2`,
 namespace Mtg.Engine.MarRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12551
+#guard uniqueOracleRulingCount == 12798
 #guard uniqueMarOracleRulingCount == 314
 #guard uniqueMarOracleRulings.all (fun r => (marRuling r.id).id == r.id)
 #guard uniqueMarOracleRulings.all (fun r => r.sets.any (· == "mar"))

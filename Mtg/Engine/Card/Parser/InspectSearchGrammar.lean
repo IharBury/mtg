@@ -122,13 +122,16 @@ private structure InspectSourceParse where
             | none => (ctx, none)
           | none => (ctx, none)
   if topRest?.isNone then
-    if let some rLook := pDropPrefixCI? s0 "look at " then
+    let lookOrRev? : Option (Bool × String) :=
+      (pDropPrefixCI? s0 "look at ").map (false, ·)
+      |>.orElse fun _ => (pDropPrefixCI? s0 "reveal ").map (true, ·)
+    if let some (rev, rLook) := lookOrRev? then
       if let some (cntPart, libPart) := (pSplitFirstCI? rLook " cards from the top of ").orElse
           (fun _ => pSplitFirstCI? rLook " card from the top of ") then
         if let some cnt := (parseCountVal? cntPart).orElse (fun _ => parseValueExpr cntPart) then
           let whoRaw := (pDropSuffixCI? libPart " library").getD libPart
           if let some (who, c1) := parsePossessivePlayerWithCtx ctx whoRaw then
-            return some { source := .topCards who cnt false, ctx := { c1 with lastPlayer? := some who } }
+            return some { source := .topCards who cnt rev, ctx := { c1 with lastPlayer? := some who } }
   let some (rev, r00) := topRest? | return none
   let ctx := ctx0
   let mut inlineRest? : Option RestPlacement := none

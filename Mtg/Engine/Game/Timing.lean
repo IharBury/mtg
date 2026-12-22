@@ -1153,7 +1153,7 @@ allowing them to play land cards from their graveyard (CR 305.9). -/
 def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any (fun (_, eff) =>
     match eff with
-    | .playerRule q (.mayPlayFromGraveyard true _ none _) d => q == p && g.durationActive d
+    | .playerRule q (.mayPlayFromGraveyard true _ none _ _ _) d => q == p && g.durationActive d
     | _ => false) ||
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
@@ -1176,7 +1176,7 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
   (zk == .graveyard && o.zone == .graveyard p && o.owner == p &&
     g.activeEffects.any fun (_, eff) =>
       match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _) d =>
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _ _ _) d =>
         q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
           EvalExpr.evalObjectPred g { controller := q } (.live o) pred
       | _ => false) ||
@@ -1304,8 +1304,8 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
   if zk == .graveyard && o.zone == .graveyard p && o.owner == p then
     for (_, eff) in g.activeEffects do
       match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred extraCost? (some ck)) d =>
-        if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred extraCost? (some ck) oneShot _) d =>
+        if !oneShot && q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
             (extraCost?.isNone || !g.controlsStaticPlayFromZone p o .graveyard) &&
             EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
           best? := some (none, none, some ck)
@@ -1395,6 +1395,32 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
           | _ => pure ()
   return best?
 
+/-- One-shot active `PlayerRule.mayPlayFromGraveyard` permission (`The Tomb of Aclazotz` ruling
+12666): returns `(effectId, enterCounter?, enterAddSubtype?)` for the first active one-shot
+permission matching `o` when no non-one-shot active graveyard permission already covers `o`.
+Consuming only that `effectId` allows multiple activations in the same turn to each grant one
+cast while leaving other permissions untouched. -/
+def activeGyOneShotGrant? (g : Game) (p : PlayerId) (o : GameObject) :
+    Option (EffectId × Option CounterKind × Option CardSubtype) :=
+  if o.zone != .graveyard p || o.owner != p then none
+  else
+    let hasNonOneShotActive := g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none _ false _) d =>
+        q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+          EvalExpr.evalObjectPred g { controller := q } (.live o) pred
+      | _ => false
+    if hasNonOneShotActive then none
+    else
+      g.activeEffects.findSome? fun (eid, eff) =>
+        match eff with
+        | .playerRule q (.mayPlayFromGraveyard landsAllowed pred none ck? true sub?) d =>
+          if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
+              EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
+            some (eid, ck?, sub?)
+          else none
+        | _ => none
+
 /-- Whether `p` relies on a static `.mayPlayFrom ... (entersTapped := true)` permission
 (e.g. Edgar, Master Machinist) to cast `o` from zone `zk`, and no non-tapped static permission
 applies. -/
@@ -1477,7 +1503,7 @@ def staticPlayFromZoneExtraCost? (g : Game) (p : PlayerId) (o : GameObject) (zk 
   if zk == .graveyard && o.zone == .graveyard p && o.owner == p then
     for (_, eff) in g.activeEffects do
       match eff with
-      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred (some ec) _) d =>
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed pred (some ec) _ _ _) d =>
         if q == p && g.durationActive d && (!g.isLand o || landsAllowed) &&
             EvalExpr.evalObjectPred g { controller := q } (.live o) pred then
           return some (ec, none)

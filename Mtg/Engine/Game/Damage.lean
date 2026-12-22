@@ -543,7 +543,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                       affectedPlayer := curAffected
                       kind := .preventHalfDamage bObj.id recipient roundUp
                     })
-              | .modifyDamage sourceScope noncombatOnly recipient mult addExpr =>
+              | .modifyDamage sourceScope noncombatOnly recipient mult addExpr minAmt? =>
                 if checkDmgMods && (!noncombatOnly || !combat) then
                   if let (some src, some srcView) := (effSrc?, srcView?) then
                     let srcMatches : Bool :=
@@ -564,7 +564,17 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                         curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
                           curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
                     if srcMatches && recMatches then
-                      if mult > 1 then
+                      if let some minExpr := minAmt? then
+                        let minVal := EvalExpr.evalValue g bEnv minExpr
+                        if st.amount > 0 && st.amount < minVal then
+                          items := items.push (.replacement {
+                            id := { kind := .setMinDamage, object := some bObj.id }
+                            source := some bObj.id
+                            controller := some bCtrl
+                            affectedPlayer := curAffected
+                            kind := .setMinDamage (some src.id) minVal.toNat
+                          })
+                      else if mult > 1 then
                         let rk : ReplacementEffectKind :=
                           if StaticAbility.isScopeEquippedCreature sourceScope && mult == 2 then
                             .equippedDealsDoubleDamage
@@ -765,6 +775,10 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             items := items.push (.replacement { spec with affectedPlayer := curAffected })
         | .multiplyDamage sid _ =>
           if sid.isNone || effSrc?.any (fun s => some s.id == sid) then
+            items := items.push (.replacement { spec with affectedPlayer := curAffected })
+        | .setMinDamage sid minAmt =>
+          if !combat && st.amount > 0 && st.amount < Int.ofNat minAmt &&
+              (sid.isNone || effSrc?.any (fun s => some s.id == sid)) then
             items := items.push (.replacement { spec with affectedPlayer := curAffected })
         | .redirectDamageToPermanent fromRec toId ctrl fromId? rem? =>
           if rem?.all (· > 0) then
@@ -1042,6 +1056,9 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
       { st with amount := st.amount + Int.ofNat bonus, cause := curCause }
     | .multiplyDamage _ factor =>
       { st with amount := st.amount * Int.ofNat factor, cause := curCause }
+    | .setMinDamage _ minAmt =>
+      let amt' := if st.amount > 0 && st.amount < Int.ofNat minAmt then Int.ofNat minAmt else st.amount
+      { st with amount := amt', cause := curCause }
     | .redirectDamageToPermanent _ toId _ _ rem? =>
       match rem? with
       | none =>

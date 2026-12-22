@@ -290,6 +290,9 @@ inductive StaticPlayRule where
       -- Restricts this graveyard/exile play permission to casting via the card's Bestow ability
       -- (CR 702.103a, e.g. Detective's Phoenix).
       (asBestow : Bool := false)
+      -- Subtype added to spells cast via this permission on the stack and as the resulting permanent
+      -- (The Tomb of Aclazotz: Vampire in addition to its other types).
+      (enterAddSubtype? : Option CardSubtype := none)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost), or scheduling sacrifice
@@ -1009,6 +1012,9 @@ structure MoveChoiceSpec where
   onePerType : Array CardType := #[]
   /-- First pick a random player whose matching zone is non-empty, then pick from that player's zone (MB2 Call from the Grave). -/
   randomOwnerZone : Bool := false
+  /-- For each player in turn order, `chooser` must choose one matching object controlled by that
+  player if able (Unstable Glyphbridge). -/
+  onePerPlayer : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Modifiers applied to objects moved by `Instruction.moveZone` (CR 608.2c / 610.3). -/
@@ -1540,7 +1546,7 @@ inductive PlayerOp where
   the game and put it into their hand. -/
   | learn (who : PlayerExpr := .you) (times : ValueExpr := .const 1)
   | temptWithRing (who : PlayerExpr)
-  | explore (objs : ObjectExpr)
+  | explore (objs : ObjectExpr) (times : ValueExpr := .const 1)
   | amass (who : PlayerExpr) (subtype : CardSubtype) (amount : ValueExpr)
   | connive (objs : ObjectExpr) (amount : ValueExpr := .const 1)
   | empowerPlaneswalker (subtype : CardSubtype) (amount : ValueExpr)

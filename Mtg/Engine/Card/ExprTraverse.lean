@@ -154,7 +154,7 @@ def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → �
 
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
-  | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
+  | .basicLandTypeCount o | .cardTypeCount o | .permanentTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
   | .manaSymbols _ o | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
   | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o
@@ -295,7 +295,7 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
   else
     match oe with
     | .spellsCastThisTurn who _ => foldPlayerFilter f acc who
-    | .targetsOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
+    | .targetsOf o | .sourceOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
       foldObjectExpr f acc o
     | .inZones zs pred =>
       let acc := foldZoneSetSpec f acc zs
@@ -341,6 +341,9 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
       | .damageDealtToByPlayerThisTurn recObj byP =>
         let acc := foldObjectExpr f acc recObj
         if f.shortCircuit acc then acc else foldPlayerExpr f acc byP
+      | .damageDealtBySourcesThisTurn pf sp _ _ =>
+        let acc := foldPlayerFilter f acc pf
+        if f.shortCircuit acc then acc else foldObjectPred f acc sp
       | .binary _ a b =>
         let acc := foldValueExpr f acc a
         if f.shortCircuit acc then acc else foldValueExpr f acc b
@@ -519,6 +522,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .aggregate op m _ => .aggregate op m o'
   | .basicLandTypeCount _ => .basicLandTypeCount o'
   | .cardTypeCount _ => .cardTypeCount o'
+  | .permanentTypeCount _ => .permanentTypeCount o'
   | .subtypeCount cat _ => .subtypeCount cat o'
   | .noncreatureSubtypeCount _ => .noncreatureSubtypeCount o'
   | .colorCountAmong _ => .colorCountAmong o'
@@ -661,6 +665,7 @@ def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
   let oe' :=
     match oe with
     | .targetsOf stackObj => .targetsOf (mapObjectExpr tr stackObj)
+    | .sourceOf objs => .sourceOf (mapObjectExpr tr objs)
     | .linkedExile src => .linkedExile (mapObjectExpr tr src)
     | .linkedObjects src => .linkedObjects (mapObjectExpr tr src)
     | .craftedWith src => .craftedWith (mapObjectExpr tr src)
@@ -696,6 +701,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
       | .distinctUnlockedDoorNames pf => .distinctUnlockedDoorNames (mapPlayerFilter tr pf)
       | .damageDealtToByPlayerThisTurn recObj byP =>
         .damageDealtToByPlayerThisTurn (mapObjectExpr tr recObj) (mapPlayerExpr tr byP)
+      | .damageDealtBySourcesThisTurn pf sp co nco =>
+        .damageDealtBySourcesThisTurn (mapPlayerFilter tr pf) (mapObjectPred tr sp) co nco
       | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
       | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'

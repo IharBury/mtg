@@ -125,6 +125,7 @@ inductive StaticReplacementSpec where
   /-- CR 702.89a: If enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura. -/
   | umbraArmor
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2) (divFactor : Nat := 1)
+      (tokenPred? : Option ObjectPred := none)
   | extraTokenWith (who : PlayerFilter := .you) (triggerPred : ObjectPred)
       (extraToken : TokenSpec) (count : Nat := 1) (perEvent : Bool := false)
   | replaceTokens (who : PlayerFilter := .you) (fromPred : ObjectPred)
@@ -190,7 +191,7 @@ inductive StaticReplacementSpec where
       (amount? : Option ValueExpr := none)
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
-      (addAmount : ValueExpr := .const 0)
+      (addAmount : ValueExpr := .const 0) (minAmount? : Option ValueExpr := none)
   | healOtherDamageWhenDealt (subject : StaticSubject := .self)
   | unspentManaBecomesColorless (who : PlayerFilter := .you) (color? : Option Color := none)
   /-- CR 702.34a: If this card would leave the stack, exile it instead of putting it anywhere else. -/
@@ -310,6 +311,9 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a / 701.40 (Topography Tracker): if a matching creature would explore, instead it
   explores, then it explores again. -/
   | replaceExploreDouble (subject : StaticSubject := .self)
+  /-- CR 614.1a / 701.40 (Twists and Turns): if a matching creature would explore, instead its
+  controller scries `scryCount`, then that creature explores. -/
+  | replaceExploreScry (subject : StaticSubject := .self) (scryCount : Nat := 1)
   /-- CR 614.1c / 702.167c (Dinosaur Headdress): as this Equipment becomes attached to a creature,
   choose a matching exiled card used to craft this permanent (stored in `status.chosenCraftCard`). -/
   | asAttachedChooseCraftCard (cardPred : ObjectPred := .hasType .creature)
@@ -525,6 +529,10 @@ inductive ContinuousModification where
   | grantStatic (abilities : Array StaticAbility)
   | copyActivatedFrom (source : ObjectFilter) (includeTriggered : Bool := false)
       (loyaltyOnly : Bool := false)
+  /-- CR 613.1f / 702.167c (Locus of Enlightenment): affected permanent has each activated ability
+  of every object evaluated from `source` (e.g. `.craftedWith .this`). When `onceEachTurn := true`,
+  each copied ability instance carries `turnLimit? := some 1`. -/
+  | copyActivatedFromExpr (source : ObjectExpr) (onceEachTurn : Bool := false)
   /-- CR 613.1f: Affected permanent(s) gain all printed abilities of `source` other than the
   resolving ability that created this effect (e.g. Symbiote Spider-Man). -/
   | gainOtherAbilitiesOf (source : ObjectExpr)

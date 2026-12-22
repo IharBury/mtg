@@ -1257,6 +1257,13 @@ def parseNatWord? (raw : String) : Option Nat :=
   | "one hundred" | "a hundred" => some 100
   | s =>
     if !s.isEmpty && s.all Char.isDigit then s.toNat?
+    else if s.contains ',' && s.all (fun c => c.isDigit || c == ',') then
+      match s.splitOn "," with
+      | head :: rest =>
+        if !rest.isEmpty && !head.isEmpty && head.length ≤ 3 && rest.all (fun g => g.length == 3) then
+          (String.join (head :: rest)).toNat?
+        else none
+      | [] => none
     else
       match s.splitOn "-" with
       | [tensStr, onesStr] =>

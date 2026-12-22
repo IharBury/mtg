@@ -825,6 +825,8 @@ private def rebindManaTriggerTr : AstTransform := {
         return some (.player (.fateseal .you v), false, ctx)
     return none
   | "discover" =>
+    if sl.low == "discover again for the same value" then
+      return some (.player (.discover .you .eventAmount), true, ctx)
     if let some nStr := sl.dropPrefixLow? "discover " then
       if let some v := parseValueWithCtx ctx nStr then
         return some (.player (.discover .you v), true, ctx)
@@ -1742,6 +1744,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.surveil who v), true, ctx1)
+  if let some (whoStr, tail) := (sl.splitFirstLow? " discovers ").orElse (fun _ => sl.splitFirstLow? " discover ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some v := parseValueWithCtx ctx1 tail then
+        return some (.player (.discover who v), true, ctx1)
   if let some (whoStr, tail) := (sl.splitFirstLow? " fateseals ").orElse (fun _ => sl.splitFirstLow? " fateseal ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then

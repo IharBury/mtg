@@ -83,11 +83,16 @@ inductive PlayerPred where
   | beingAttacked
   /-- Player is the opponent secretly chosen on the source permanent (Stalking Leonin). -/
   | isSecretChosenPlayer
+  /-- Player declared one or more attackers targeting you or a planeswalker you control this turn
+  (Sandswirl Wanderglyph; excludes battles and creatures entering attacking without being declared). -/
+  | attackedYouOrPlaneswalkerThisTurn
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
   | you
   | activePlayer
+  /-- The attacking player during combat (in 2HG, any player on the attacking team; Contested Game Ball). -/
+  | attackingPlayer
   | defendingPlayer
   | monarch
   | target (slot : Nat := 0)
@@ -263,6 +268,9 @@ inductive ObjectPred where
   if it left the stack); when `otherOpponentOnly := true`, also requires its controller to be an
   opponent other than the controller of the triggering spell's original target (Exterminator Magmarch). -/
   | couldBeTargetedByTriggerSpell (otherOpponentOnly : Bool := true)
+  /-- This object has one or more activated abilities (including mana abilities and keyword
+  activated abilities in its current zone; CR 602.1 / The Enigma Jewel). -/
+  | hasActivatedAbility
 
 /-- Zone-scoped object predicate (used by continuous effects, filters, and noun phrases). -/
 structure ObjectFilter where
@@ -281,6 +289,8 @@ inductive ObjectExpr where
   (e.g. Eriette, the Beguiler: "for as long as that Aura is attached to it"). -/
   | triggerAttachment
   | targetsOf (stackObj : ObjectExpr)
+  /-- Source object(s) of stack ability object(s) in `objs` (CR 113.7, e.g. Tishana's Tidebinder). -/
+  | sourceOf (objs : ObjectExpr)
   | stepObjects (v : VarId)
   | linkedExile (source : ObjectExpr)
   | linkedObjects (source : ObjectExpr)
@@ -314,6 +324,9 @@ inductive ValueExpr where
   | aggregate (op : AggOp) (metric : ObjectMetric) (objs : ObjectExpr)
   | basicLandTypeCount (objs : ObjectExpr)
   | cardTypeCount (objs : ObjectExpr)
+  /-- Number of distinct permanent types (artifact, battle, creature, enchantment, land,
+  planeswalker) among objects in `objs` (CR 205.2a / 110.4a, e.g. Matzalantli, the Great Door). -/
+  | permanentTypeCount (objs : ObjectExpr)
   | subtypeCount (category : SubtypeCategory) (objs : ObjectExpr)
   /-- Distinct subtypes other than creature types among `objs` (MB2 Subgoyf). -/
   | noncreatureSubtypeCount (objs : ObjectExpr)
@@ -359,6 +372,10 @@ inductive ValueExpr where
   | distinctExactTwoColorPairs (objs : ObjectExpr)
   /-- Number of colors chosen on the source permanent that `obj` has (e.g. Seal of the Guildpact). -/
   | chosenColorsMatchingCount (obj : ObjectExpr)
+  /-- Total damage dealt to any recipient this turn by sources controlled by a player matching `who`
+  at the time the damage was dealt whose LKI characteristics matched `sourcePred` (CR 120 / Temple of Power). -/
+  | damageDealtBySourcesThisTurn (who : PlayerFilter) (sourcePred : ObjectPred)
+      (combatOnly : Bool := false) (noncombatOnly : Bool := false)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end

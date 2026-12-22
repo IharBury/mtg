@@ -404,6 +404,11 @@ structure ProposedSpell where
   /-- If `some ck`, this spell was cast via a static `.mayPlayFrom` permission that causes the
   resulting permanent to enter with a `ck` counter (e.g. Leonardo, Sewer Samurai; Mikey & Don). -/
   staticEnterCounter? : Option CounterKind := none
+  /-- If `some sub`, this spell was cast via a graveyard permission that makes the spell and resulting
+  permanent `sub` in addition to its other types (e.g. The Tomb of Aclazotz). -/
+  staticEnterAddSubtype? : Option CardSubtype := none
+  /-- EffectId of a one-shot active `PlayerRule.mayPlayFromGraveyard` permission consumed by casting this spell. -/
+  consumedGyRuleEffectId? : Option EffectId := none
   /-- Chosen `(muldrothaId, cardType)` slot when casting a permanent spell from graveyard via
   a per-permanent-type permission (`Muldrotha, the Gravetide`). -/
   muldrothaSlot? : Option (ObjectId × CardType) := none

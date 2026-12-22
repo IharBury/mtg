@@ -413,6 +413,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
         | other => other
       return some #[.ruleModifying none (.player (.cantCastSpells .opponent sp))]
+  if let some whoStr := sl.dropSuffixLow? " can't cast spells" then
+    if let some pf := parsePlayerFilter? whoStr then
+      return some #[.ruleModifying none (.player (.cantCastSpells pf .anyObject))]
   if sl.startsWithLow "each " && selfLow.contains "you own that isn't on the battlefield has madness" then
     if let some (cardPart, afterMad) := splitFirstCI? cleaned " you own that isn't on the battlefield has madness" then
       let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
@@ -634,6 +637,22 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         if aLow.isEmpty || enterCtr?.isSome then
           return some #[.ruleModifying (some cond) (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false
             (enterCounter? := enterCtr?) (thisCardOnly := true)))]
+  if let some castExRest := sl.dropPrefixLow? "you may cast " then
+    if let some (spPart, afterEx) := splitFirstCI? castExRest " from among cards you own exiled with " then
+      let afterExClean := (afterEx.splitOn ".").headD afterEx |>.trimAscii.copy
+      if isSelfObjectPhrase afterExClean then
+        let enterCtr? : Option CounterKind :=
+          if selfLow.contains "enters with a finality counter on it" then some .finality
+          else none
+        let spPred? : Option ObjectPred :=
+          (parseNounPhrase spPart).map fun np =>
+            match np.filter.pred with
+            | .isKind .spell | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
+            | other => other
+        if let some spPred := spPred? then
+          return some #[.ruleModifying none (.play (.mayPlayFrom .you .exile spPred false
+            (linkedExile := true) (enterCounter? := enterCtr?) (zoneOwner? := some .you)))]
   if sl.startsWithLow "once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard." then
     if selfLow.contains "exile it and you gain 2 life" then
       let pred : ObjectPred := .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]]

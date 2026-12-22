@@ -563,8 +563,11 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
           if obj.zone == .battlefield && !obj.phasedOut &&
               pids.contains (obj.controller.getD ctrl) && matchesPred i obj then
             n := n + 1
-        | .died, .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
+        | .died, .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) =>
           if !before.phasedOut && matchesCtrl before.controller && matchesPred i before then
+            n := n + 1
+        | .leftBattlefield, .rules (.zone (.moved before _ .battlefield toZ _ _ _ _ false)) =>
+          if toZ != .battlefield && !before.phasedOut && matchesCtrl before.controller && matchesPred i before then
             n := n + 1
         | .attacked, .rules (.combat (.attackersDeclared _ decls)) =>
           for (eo, _) in decls do
@@ -686,6 +689,21 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .hasFullParty =>
     -- CR 700.8c: A player has a full party iff there are four creatures in that player's party.
     st.hasFullParty p
+  | .attackedYouOrPlaneswalkerThisTurn =>
+    -- CR 508.1k (Sandswirl Wanderglyph): only creatures declared as attackers targeting you or a
+    -- planeswalker you controlled (NOT battles, NOT creatures that entered attacking).
+    let (lo, hi) := st.turnEventRange st.turnNumber
+    GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+      match e.change with
+      | .rules (.combat (.attackersDeclared atkP decls)) =>
+        atkP == p && decls.any fun (_, tgt) =>
+          match tgt with
+          | .player q => q == env.controller
+          | .planeswalker pwId =>
+            (st.findObject? pwId).any (fun pw => st.controllerOf pw == some env.controller) ||
+              (st.lastKnownBefore? pwId).any (fun eo => eo.controller == some env.controller)
+          | .battle _ => false
+      | _ => false) lo hi
   | .notAttackedByThisLastCombat =>
     match (sourceViewWith? ops g env).bind ObjectView.id? with
     | none => true
@@ -745,6 +763,12 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   match expr with
   | .you => if st.stillInGame env.controller then #[env.controller] else #[]
   | .activePlayer => if st.stillInGame st.activePlayer then #[st.activePlayer] else #[]
+  | .attackingPlayer =>
+    let team := st.players.filterMap fun pl =>
+      if st.stillInGame pl.id && st.isOnActiveTeam pl.id then some pl.id else none
+    if !team.isEmpty then team
+    else if st.stillInGame st.activePlayer then #[st.activePlayer]
+    else #[]
   | .defendingPlayer => evalDefendingPlayer ops g env
   | .monarch =>
     let ordered := st.playersInOrderFrom st.activePlayer (fun pl => st.stillInGame pl.id)
@@ -1206,6 +1230,20 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
                 ((viewTypes st attV).contains .enchantment && viewHasSubtype st attV .aura &&
                   oCtrl.isSome && st.controllerOf att == oCtrl))
     | .lki eo => eo.modified || !eo.counters.isEmpty
+  | .hasActivatedAbility =>
+    match v with
+    | .live o =>
+      match ops.hasActivatedAbility? with
+      | some f => f st o
+      | none =>
+        !Game.isFaceDownMasked o &&
+          (!(st.baseCard o).allActivatedAbilities.isEmpty ||
+            (st.baseCard o).subtypes.any (fun s => s.basicLandManaColor?.isSome) ||
+            (o.isOnBattlefield && (st.subtypes o).any (fun s => s.basicLandManaColor?.isSome)))
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc => !bc.allActivatedAbilities.isEmpty || bc.subtypes.any (fun s => s.basicLandManaColor?.isSome)
+      | none => false
   | .sameAs ref =>
     match v.id? with
     | some oid =>
@@ -1885,6 +1923,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .matchingManaValueCount => Int.ofNat out.matchingManaValueCount
       | .movedFromHandCount => Int.ofNat out.movedFromHandCount
       | .movedToGraveyardCount => Int.ofNat out.movedToGraveyardCount
+      | .putOnTopCount => Int.ofNat out.putOnTopCount
       | .headsCount => Int.ofNat out.headsCount
       | .clashWon => if out.clashWon then 1 else 0
       | .controllerLifeLost => out.controllerLifeLost
@@ -2009,6 +2048,11 @@ private def evalMaxSharingCreatureType (st : Game) (views : Array ObjectView) : 
 
 private def evalCardTypeCount (st : Game) (views : Array ObjectView) : Int :=
   let seen := views.foldl (fun acc v => (viewTypes st v).foldl pushUnique acc) #[]
+  Int.ofNat seen.size
+
+private def evalPermanentTypeCount (st : Game) (views : Array ObjectView) : Int :=
+  let seen := views.foldl (fun acc v =>
+    (viewTypes st v).foldl (fun a ct => if ct.isPermanentType then pushUnique a ct else a) acc) #[]
   Int.ofNat seen.size
 
 private def evalSubtypeCount (st : Game) (cat : SubtypeCategory) (views : Array ObjectView) : Int :=
@@ -2167,7 +2211,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e | .counterKindCount e
   | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
-  | .cardTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
+  | .cardTypeCount e | .permanentTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
   | .chosenColorsMatchingCount e
   | .distinctExactTwoColorPairs e
   | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
@@ -2255,6 +2299,7 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
   | .maxSameNameCount _ => evalMaxSameNameCount st views
   | .maxSharingCreatureType _ => evalMaxSharingCreatureType st views
   | .cardTypeCount _ => evalCardTypeCount st views
+  | .permanentTypeCount _ => evalPermanentTypeCount st views
   | .subtypeCount cat _ => evalSubtypeCount st cat views
   | .noncreatureSubtypeCount _ => evalNoncreatureSubtypeCount st views
   | .colorCountAmong _ => evalColorCountAmong ops st views
@@ -2801,6 +2846,37 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         else
           st.battlefield.filterMap fun o =>
             if o.status.attacking && o.status.bandingGroup.any bandIds.contains then some (.live o) else none
+      | .sourceOf subExpr =>
+        -- CR 113.7a / Tishana's Tidebinder: resolve a stack ability object (even after it has
+        -- just been countered and ceased to exist) to its source permanent currently on the battlefield.
+        let stackIds : Array ObjectId :=
+          let raw := (evalObjectsFuel ops g env subExpr fuel).filterMap ObjectView.id?
+          if !raw.isEmpty then raw
+          else
+            match subExpr with
+            | .target slot =>
+              (env.targetSlots[slot]?.getD #[]).filterMap fun
+                | .permanent oid | .card oid => some oid
+                | .player _ => none
+            | .triggerSubject => match env.triggerSubjectId with | some sid => #[sid] | none => #[]
+            | _ => #[]
+        let srcIds : Array ObjectId := stackIds.foldl (fun acc abId =>
+          let sid? : Option ObjectId :=
+            ((st.findObject? abId).bind (·.sourceId)).orElse fun _ =>
+              st.events.findSomeRev? fun e =>
+                match e.change with
+                | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
+                  if aid == abId then srcSnap.id else none
+                | .rules (.triggerQueue (.putOnStack aid srcSnap _ spec)) =>
+                  if aid == abId then spec.sourceId.orElse (fun _ => srcSnap.id) else none
+                | _ => none
+          match sid? with
+          | some sid => pushUnique acc sid
+          | none => acc) #[]
+        srcIds.filterMap fun sid =>
+          match st.findObject? sid with
+          | some o => if ops.ok o && o.isOnBattlefield then some (.live o) else none
+          | none => none
       | .union es =>
         dedupViews (es.foldl (fun acc e => acc ++ evalObjectsFuel ops g env e fuel) #[])
       | .diff lhs rhs =>
@@ -2973,6 +3049,39 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                   | .player _ => false
                 if pkt.excess > 0 && recOk then a + pkt.excess else a) acc
             | _ => acc) lo hi
+          Int.ofNat total
+      | .damageDealtBySourcesThisTurn who sourcePred combatOnly noncombatOnly =>
+        let pids : Array PlayerId :=
+          if who.pred == .any then
+            st.players.filterMap fun pl =>
+              let relOk :=
+                match who.relation with
+                | .you => pl.id == env.controller
+                | .opponent => pl.id != env.controller && !st.areTeammates env.controller pl.id
+                | .teammate => st.areTeammates env.controller pl.id
+                | .yourTeam => pl.id == env.controller || st.areTeammates env.controller pl.id
+                | .anyPlayer => true
+              if relOk then some pl.id else none
+          else evalPlayerFilterFuel ops g env who fuel
+        if pids.isEmpty then 0
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let total : Nat := Id.run do
+            let mut sum : Nat := 0
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.damage (.dealt pkts)) =>
+                  for pkt in pkts do
+                    let modeOk := (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat)
+                    let srcCtrl := pkt.source.controller.getD pkt.source.owner
+                    if pkt.amount > 0 && modeOk && pids.contains srcCtrl &&
+                        evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki pkt.source) sourcePred {} fuel then
+                      sum := sum + pkt.amount
+                | _ => pure ()
+            return sum
           Int.ofNat total
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other

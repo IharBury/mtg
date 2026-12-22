@@ -269,9 +269,22 @@ def nonBfPeerAddedLandSubtypes (g : Game) (o : GameObject) : Array CardSubtype :
           | _ => pure ()
   return out
 
+/-- True when an active additive-only Layer 4 subtype continuous effect targets stack object `o`
+(CR 400.7a / 613.1d, e.g. The Tomb of Aclazotz adding Vampire to a cast creature spell). -/
+def hasActiveStackSubtypeAddEffect (g : Game) (o : GameObject) (ls : LayerSummary := g.layerSummary) : Bool :=
+  o.zone == .stack && ls.hasType &&
+    g.activeEffects.any fun (_, s) =>
+      match s with
+      | .layered (.objects ids) (.types .add mTs subs mSups remTs remSubs remSups remAllCr remAllLand) d =>
+        mTs.isEmpty && !subs.isEmpty && mSups.isEmpty &&
+          remTs.isEmpty && remSubs.isEmpty && remSups.isEmpty &&
+          !remAllCr && !remAllLand && ids.contains o.id && g.durationActive d
+      | _ => false
+
 /-- Non-battlefield Layer 4 evaluation extended with battlefield static abilities that grant
 all creature types, a chosen creature type, extra land subtypes, or extra non-creature spell card types
-(e.g. Maskwood Nexus, Leyline of Transformation, Conspiracy, Roshan, Secret Arcade, Dune Chanter). -/
+(e.g. Maskwood Nexus, Leyline of Transformation, Conspiracy, Roshan, Secret Arcade, Dune Chanter),
+plus active additive Layer 4 subtype continuous effects targeting spells on the stack. -/
 def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result :=
   let base := g.evalLayer4NonBattlefield o
   let isCr := base.types.contains .creature
@@ -285,7 +298,21 @@ def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result
       let extraLandSubs := g.nonBfPeerAddedLandSubtypes o
       if extraLandSubs.isEmpty then subs1 else pushDedup subs1 extraLandSubs
     else subs1
-  { base with types := types1, subtypes := subs2 }
+  let subs3 :=
+    if o.zone == .stack && g.layerSummary.hasType then
+      g.activeEffects.foldl (fun subs (_, eff) =>
+        match eff with
+        | .layered (.objects ids) (.types .add mTs mSubs mSups remTs remSubs remSups remAllCr remAllLand) d =>
+          if mTs.isEmpty && mSups.isEmpty && remTs.isEmpty && remSubs.isEmpty && remSups.isEmpty &&
+              !remAllCr && !remAllLand && ids.contains o.id && g.durationActive d then
+            let corr :=
+              if types1.contains .creature || types1.contains .kindred then mSubs
+              else mSubs.filter CardSubtype.isNoncreature
+            pushDedup subs corr
+          else subs
+        | _ => subs) subs2
+    else subs2
+  { base with types := types1, subtypes := subs3 }
 
 /-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/
 def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
@@ -1943,6 +1970,7 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
                 mod.flatten.any (fun | .modifyTypes tm => !tm.subtypes.isEmpty | _ => false)
             | _ => false
       if bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling && !hasSubCda &&
+          !g.hasActiveStackSubtypeAddEffect o ls &&
           !(bc.types.contains .creature && !(g.nonBfPeerCreatureSubtypeEntries o).isEmpty) &&
           !(bc.types.contains .land && !(g.nonBfPeerAddedLandSubtypes o).isEmpty) then false
       else (g.subtypes o).contains s

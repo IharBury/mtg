@@ -2102,6 +2102,15 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
         return some #[.continuous none scope (.copyActivatedFrom { zones := .exile, pred := .isKind .lastChosenBySource } true)]
       if let some np := parseNounPhrase srcClean then
         return some #[.continuous none scope (.copyActivatedFrom np.filter true)]
+  if let some (subjStr, srcStr0) := (normSl.splitFirstLow? " has each activated ability of ").orElse
+      (fun _ => normSl.splitFirstLow? " have each activated ability of ") then
+    if let some scope := parseStaticScope? subjStr cardName then
+      let (srcStr, onceEachTurn) : String × Bool :=
+        match splitFirstCI? srcStr0 ". you may activate each of those abilities only once each turn" with
+        | some (pre, _) => (pre, true)
+        | none => (srcStr0, false)
+      if let some srcObj := parseObjectExpr? srcStr then
+        return some #[.continuous cond? scope (.copyActivatedFromExpr srcObj onceEachTurn)]
   if let some (subjStr, srcStr) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
       (fun _ => normSl.splitFirstLow? " have all activated abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then
@@ -2526,9 +2535,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
         if let some np := (parseNounPhrase fromStr).orElse fun _ => parseNounPhrase ("a " ++ fromStr) then
           if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
             return some #[.replacement none (.extraTokenWith .you np.filter.pred tokSpec 1 (perEvent := true))]
-  -- Two-sentence `"As long as <cond>, <s1>. Otherwise, <s2>"` static abilities (e.g. `Dog Umbra`)
-  if let some (s1, s2) := normSl.splitFirstLow? ". otherwise, " then
-    if !s1.contains '.' && !s2.contains '.' then
+  -- Two-sentence `"As long as <cond>, <s1>. Otherwise, <s2>"` static abilities (e.g. `Dog Umbra`, `Hunter's Blowgun`)
+  if let some (s1, s2Raw) := normSl.splitFirstLow? ". otherwise, " then
+    if !s1.contains '.' && !s2Raw.contains '.' then
+      let s1Low := lower s1
+      let s2 :=
+        let hostPrefix? : Option String :=
+          if s1Low.startsWith "equipped creature " then some "equipped creature "
+          else if s1Low.startsWith "enchanted creature " then some "enchanted creature "
+          else if s1Low.startsWith "enchanted permanent " then some "enchanted permanent "
+          else if s1Low.startsWith "fortified land " then some "fortified land "
+          else none
+        match hostPrefix? with
+        | some hp =>
+          if let some r := dropPrefixCI? s2Raw "it's " then hp ++ "is " ++ r
+          else if let some r := dropPrefixCI? s2Raw "it " then hp ++ r
+          else s2Raw
+        | none => s2Raw
       let (cond1?, _) := peelStaticCond s1 cardName
       if let some c1 := cond1? then
         if let (some sas1, some sas2) :=

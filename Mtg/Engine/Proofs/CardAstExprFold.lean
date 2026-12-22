@@ -151,7 +151,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
-  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked =>
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouOrPlaneswalkerThisTurn =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
@@ -194,7 +194,7 @@ theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldPlayerExpr
   apply step_if h.trans (h.onPlayerExpr pe acc)
   match pe with
-  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .allTargets | .targetOrController _ | .triggerPlayer _
+  | .you | .activePlayer | .attackingPlayer | .defendingPlayer | .monarch | .target _ | .allTargets | .targetOrController _ | .triggerPlayer _
   | .enchantedPlayer => exact h.refl _
   | .stepPlayers v | .stepSecondaryPlayers v => exact h.onVar v _
   | .controllerOf obj | .ownerOf obj => exact foldObjectExpr_rel h _ obj
@@ -314,7 +314,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
     | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
     | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasNonbasicLandType
-    | .couldBeTargetedByTriggerSpell _ => exact h.refl _
+    | .couldBeTargetedByTriggerSpell _ | .hasActivatedAbility => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasCardTypeFromStep v => exact h.onVar v _
     | .hasColor cr => exact foldColorRef_rel h _ cr
@@ -349,7 +349,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf
   | .stepObjects v => exact h.onVar v _
-  | .targetsOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
+  | .targetsOf o | .sourceOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
     exact foldObjectExpr_rel h _ o
   | .inZones zs pred =>
     exact step_if h.trans (foldZoneSetSpec_rel h _ zs) (foldObjectPred_rel h _ pred)
@@ -384,6 +384,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i recObj byP _ _; exact step_if h.trans (foldObjectExpr_rel h _ recObj) (foldPlayerExpr_rel h _ byP)
+    · rename_i pf sp _ _ _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ sp)
     · rename_i _ a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
     · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve

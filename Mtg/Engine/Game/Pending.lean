@@ -258,6 +258,12 @@ def count : CostPick → Nat
     | .removeCounters (.countSharingCardType n) _ _ _ | .tapObjects (.countSharingCardType n) _
     | .untapObjects (.countSharingCardType n) _ | .returnToHand (.countSharingCardType n) _
     | .unattach (.countSharingCardType n) _ _ => max 1 n
+    | .sacrifice (.oneOfEach preds) _ | .discard (.oneOfEach preds) _
+    | .exile (.oneOfEach preds) _ _ _ | .putOnLibrary (.oneOfEach preds) _ _ _
+    | .putIntoGraveyard (.oneOfEach preds) _ _
+    | .removeCounters (.oneOfEach preds) _ _ _ | .tapObjects (.oneOfEach preds) _
+    | .untapObjects (.oneOfEach preds) _ | .returnToHand (.oneOfEach preds) _
+    | .unattach (.oneOfEach preds) _ _ => max 1 preds.size
     | _ => 1
 
 /-- Whether `pick` requires pairwise different names among chosen objects
@@ -288,6 +294,22 @@ def isOneOrMore : CostPick → Bool
 def collectEvidenceMinMv? : CostPick → Option Nat
   | .custom (.exile (.totalManaValueAtLeast (.const n)) _ _ _) =>
     some (if n > 0 then n.toNat else 0)
+  | _ => none
+
+/-- Required exact total mana value `(targetMv, nonEmpty)` when `pick` requires exiling objects
+with exact total mana value `targetMv` (e.g. Fabrication Foundry). -/
+def exactTotalMv? : CostPick → Option (Nat × Bool)
+  | .custom (.exile (.totalManaValueExact (.const n) nonEmpty) _ _ _) =>
+    some (if n > 0 then n.toNat else 0, nonEmpty)
+  | _ => none
+
+/-- Required per-slot predicates when `pick` requires distinct objects matching each predicate
+(e.g. Throne of the Grim Captain: Dinosaur, Merfolk, Pirate, Vampire; ruling 12715). -/
+def oneOfEachPreds? : CostPick → Option (Array ObjectPred)
+  | .custom (.exile (.oneOfEach preds) _ _ _) => some preds
+  | .custom (.sacrifice (.oneOfEach preds) _) => some preds
+  | .custom (.discard (.oneOfEach preds) _) => some preds
+  | .custom (.tapObjects (.oneOfEach preds) _) => some preds
   | _ => none
 
 /-- Required minimum distinct card types when `pick` is a distinct-card-types exile cost
@@ -321,7 +343,8 @@ def requiresSharedCardType : CostPick → Bool
 /-- Whether `pick` accepts a variable-sized subset of candidates (`.oneOrMore`, `.atLeast`, Collect Evidence,
 or distinct-card-types exile). -/
 def isVariableCount (p : CostPick) : Bool :=
-  p.isOneOrMore || p.atLeastMin?.isSome || p.collectEvidenceMinMv?.isSome || p.distinctCardTypesMin?.isSome
+  p.isOneOrMore || p.atLeastMin?.isSome || p.collectEvidenceMinMv?.isSome ||
+    p.exactTotalMv?.isSome || p.distinctCardTypesMin?.isSome
 
 end CostPick
 
@@ -348,6 +371,9 @@ def instantiateCostItemX (x : Nat) : CostItem → CostItem
   | .exile (.count v) zs tgt fd =>
     if v.usesChosenX then .exile (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt fd
     else .exile (.count v) zs tgt fd
+  | .exile (.totalManaValueExact v nonEmpty) zs tgt fd =>
+    if v.usesChosenX then .exile (.totalManaValueExact (.const (v.evalConst? x |>.getD (Int.ofNat x))) nonEmpty) zs tgt fd
+    else .exile (.totalManaValueExact v nonEmpty) zs tgt fd
   | .exile (.countDistinctNames v) zs tgt fd =>
     if v.usesChosenX then .exile (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt fd
     else .exile (.countDistinctNames v) zs tgt fd
@@ -405,6 +431,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | .sacrifice (.count .chosenX) _ | .sacrifice (.countDistinctNames .chosenX) _
   | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
   | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
+  | .exile (.totalManaValueExact .chosenX _) _ _ _
   | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _
   | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _
   | .untapObjects (.count .chosenX) _ | .untapObjects (.countDistinctNames .chosenX) _

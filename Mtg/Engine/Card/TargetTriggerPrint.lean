@@ -678,7 +678,23 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let base := if yt then s!"{base} during your turn" else base
     if ft then s!"{base}, if it's the first time that creature has become tapped this turn"
     else base
-  | .becomesUntapped subj => s!"{subjPhrase ctx subj} becomes untapped"
+  | .becomesUntapped subj duringYourUntapStep =>
+    if duringYourUntapStep && grouping == .oncePerBatch then
+      match subj with
+      | .controlledBy { relation := .you, pred := .any } =>
+        "you untap one or more permanents during your untap step"
+      | _ =>
+        s!"you untap one or more {subjPhrase ctx subj (plural := true)} during your untap step"
+    else if duringYourUntapStep then
+      s!"{subjPhrase ctx subj} becomes untapped during your untap step"
+    else s!"{subjPhrase ctx subj} becomes untapped"
+  | .exiledWhileActivating subj fromZ ck =>
+    let fromS :=
+      if fromZ.isBattlefieldOnly then " from the battlefield"
+      else if fromZ.isGraveyardOnly then " from a graveyard"
+      else ""
+    let kindS := match ck with | .craft => "a craft ability" | _ => "an ability"
+    s!"{subjPhrase ctx subj} is exiled{fromS} while you're activating {kindS}"
   | .phasesOut subj => s!"{subjPhrase ctx subj} phases out"
   | .becomesUnattached att _ => s!"{subjPhrase ctx att} becomes unattached"
   | .becomesAttached att host mvLe =>
@@ -865,6 +881,17 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     s!"{playerClause ctx who} {pluralVerb who "turns" "turn"} {subjPhrase ctx s} face up"
   | .turnedFaceUp s none => s!"{subjPhrase ctx s} is turned face up"
   | .connives s => s!"{subjPhrase ctx s} connives"
+  | .explores s rev? =>
+    let base :=
+      if grouping == .oncePerBatch then s!"one or more {subjPhrase ctx s (plural := true)} explore"
+      else s!"{subjPhrase ctx s} explores"
+    match rev? with
+    | none => base
+    | some (.hasType .land) => s!"{base} a land card"
+    | some (.not (.hasType .land)) => s!"{base} a nonland card"
+    | some p =>
+      let pS := ToOracle.toOracle { ctx with plural := false, capitalize := false } p
+      s!"{base} {indefinite pS} {pS} card"
   | .evolves s =>
     if grouping == .oncePerBatch then
       s!"one or more {subjPhrase ctx s (plural := true)} evolve"
@@ -963,6 +990,17 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .playerOrObject pf f =>
       s!"damage that would be dealt to {playerClause ctx pf} or {subjPhrase ctx f.pred (zone := f.zones)} is prevented"
     | .any => "damage is prevented"
+  | .excessDamageDealt _ rec noncombatOnly =>
+    let dmgW := if noncombatOnly then "excess noncombat damage" else "excess damage"
+    let batch := grouping == .oncePerBatch
+    match rec with
+    | .object f =>
+      if batch then s!"one or more {subjPhrase ctx f.pred (plural := true) (zone := f.zones)} are dealt {dmgW}"
+      else s!"{subjPhrase ctx f.pred (zone := f.zones)} is dealt {dmgW}"
+    | .player pf =>
+      if batch then s!"one or more {playerClause ctx pf} are dealt {dmgW}"
+      else s!"{playerClause ctx pf} is dealt {dmgW}"
+    | _ => s!"a creature is dealt {dmgW}"
   | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
   | .loseLife who exactAmt? (some fromCtrl) duringTheirTurn firstTime =>
     let amtS := match exactAmt? with | some n => s!"exactly {n} life" | none => "life"
@@ -1280,6 +1318,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"{w} {pluralVerb who "investigates" "investigate"}"
       | .winClash =>
         s!"{w} {pluralVerb who "wins" "win"} a clash"
+      | .discover =>
+        s!"{w} {pluralVerb who "discovers" "discover"}"
     s!"{base}{dytS}{ftS}"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
@@ -1405,7 +1445,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.becomesUntapped ..) | pat@(.phasesOut ..) | pat@(.becomesUnattached ..)
   | pat@(.becomesAttached ..) | pat@(.becomesPlotted ..)
   | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
-  | pat@(.counterRemoved ..) | pat@(.championed ..) =>
+  | pat@(.counterRemoved ..) | pat@(.championed ..) | pat@(.exiledWhileActivating ..) =>
     renderZoneAndCardClause ctx grouping limit pat
   | .gainLife who =>
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
@@ -1416,7 +1456,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.blocksCreature ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
-  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.mentors ..) | pat@(.mutates ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.damagePrevented ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.explores ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.mentors ..) | pat@(.mutates ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.excessDamageDealt ..) | pat@(.damagePrevented ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)

@@ -265,6 +265,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
   else
     let countOk :=
       if pick.collectEvidenceMinMv? == some 0 then true
+      else if let some (_, nonEmpty) := pick.exactTotalMv? then !nonEmpty || ids.size ≥ 1
       else if let some minN := pick.atLeastMin? then ids.size ≥ minN
       else if pick.isVariableCount then ids.size ≥ 1
       else ids.size == pick.count
@@ -287,6 +288,13 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       let totalMv := ids.foldl (fun s id => s + ((g.findObject? id).map g.objectManaValue).getD 0) 0
       if totalMv < minMv then
         throw s!"Collect evidence {minMv} requires cards with total mana value {minMv} or greater (got {totalMv}; CR 701.59a)"
+    if let some (targetMv, nonEmpty) := pick.exactTotalMv? then
+      let totalMv := ids.foldl (fun s id => s + ((g.findObject? id).map g.objectManaValue).getD 0) 0
+      if (nonEmpty && ids.isEmpty) || totalMv != targetMv then
+        throw s!"Choose {if nonEmpty then "one or more " else ""}objects with total mana value {targetMv} (got {totalMv})"
+    if let some preds := pick.oneOfEachPreds? then
+      if !g.matchesOneOfEachPreds { controller := p, sourceId } preds ids then
+        throw s!"Choose {preds.size} distinct objects matching each required type to {pick.phrase}"
     if let some minTypes := pick.distinctCardTypesMin? then
       let distinctTys := ids.foldl (fun acc id =>
         match g.findObject? id with
@@ -963,6 +971,10 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.grantDieExileGainLife? else none)
     let staticEnterCounter? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticEnterCounter? else none)
+    let staticEnterAddSubtype? :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticEnterAddSubtype? else none)
+    let consumedGyRuleEffectId? :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.consumedGyRuleEffectId? else none)
     let muldrothaSlot? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.muldrothaSlot? else none)
     let paidWaterbend :=
@@ -992,6 +1004,10 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber p srcId)
       | none => g
     let g :=
+      match consumedGyRuleEffectId? with
+      | some eid => g.expireEffectById eid (cause := some (.gameRule .spellCast))
+      | none => g
+    let g :=
       match muldrothaSlot? with
       | some (mId, ct) => g.record (GameEvent.muldrothaTypeUsed g.turnNumber p mId ct)
       | none => g
@@ -1013,6 +1029,14 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
               source := some spell.id
               affectedPlayer := p
               kind := .entersWithExtraCounters (some spell.id) ck 1 }
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      | none => g
+    let g :=
+      match staticEnterAddSubtype? with
+      | some sub =>
+        g.createEffect
+          (.layered (.objects #[spell.id]) (.types .add #[] #[sub] #[])
             (.whileInZone spell.id .stack))
           (cause := some (.gameRule .spellCast))
       | none => g

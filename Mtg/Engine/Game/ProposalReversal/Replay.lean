@@ -664,6 +664,8 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .exploited exp sac c => .exploited (remapProposalEventObj ro exp) (remapProposalEventObj ro sac) c
       | .protectorChanged b prot? => .protectorChanged (remapProposalEventObj ro b) prot?
       | .becamePlotted eo actor => .becamePlotted (remapProposalEventObj ro eo) actor
+      | .explored eo p rev? => .explored (remapProposalEventObj ro eo) p (rev?.map (remapProposalEventObj ro))
+      | .exiledWhileActivating eo fz ck p => .exiledWhileActivating (remapProposalEventObj ro eo) fz ck p
     (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
   | .damage de =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause

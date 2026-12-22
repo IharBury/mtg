@@ -445,11 +445,21 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       if let some np := parseNounPhrase whatStr then
         let obj := match opts.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .costPaidObjects
         return some (.exists (.filter obj np.filter.pred))
+  if let some exRest := slI.dropPrefixLow? "you exiled " then
+    if let some whatStr := dropSuffixCI? exRest " this way" then
+      if let some np := parseNounPhrase whatStr then
+        let pred := match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        if pred == .anyObject then return some (.stepSucceeded stepVar)
+        else return some (.exists (.filter (.stepObjects stepVar) pred))
   if let some putRest := (slI.dropPrefixLow? "you put ").orElse
       (fun _ => (slI.dropPrefixLow? "you returned ").orElse (fun _ => slI.dropPrefixLow? "returned ")) then
     if let some whatStr := (dropSuffixCI? putRest " into your graveyard this way").orElse
         (fun _ => (dropSuffixCI? putRest " into your hand this way").orElse
-          (fun _ => dropSuffixCI? putRest " to your hand this way")) then
+          (fun _ => (dropSuffixCI? putRest " to your hand this way").orElse
+            (fun _ => dropSuffixCI? putRest " onto the battlefield this way"))) then
       if let some np := parseNounPhrase whatStr then
         let pred := match np.filter.pred with
           | .isKind .card => .anyObject

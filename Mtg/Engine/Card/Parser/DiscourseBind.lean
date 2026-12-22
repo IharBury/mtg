@@ -406,6 +406,10 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
         l == "card put into your graveyard this way" || l == "cards put into your graveyard this way" ||
         l == "for each card put into your graveyard this way" then
       some (.stepMetric .movedToGraveyardCount v)
+    else if l == "the number of cards you put on top of your library this way" ||
+        l == "card you put on top of your library this way" ||
+        l == "cards you put on top of your library this way" then
+      some (.stepMetric .putOnTopCount v)
     else if l == "the number of cards moved this way" then
       some (.stepMetric .movedCount v)
     else if l == "their total power" || (l.contains "total power" && l.contains "this way") then

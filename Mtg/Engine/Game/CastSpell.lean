@@ -38,6 +38,8 @@ private structure CastSpellPermResolution where
   staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  staticEnterAddSubtype? : Option CardSubtype := none
+  consumedGyRuleEffectId? : Option EffectId := none
   staticGyEntersTapped : Bool := false
   muldrothaSlot? : Option (ObjectId × CardType) := none
   muldrothaSlotAnnounced : Bool := true
@@ -107,6 +109,8 @@ private structure GyCastPermCheck where
   staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  staticEnterAddSubtype? : Option CardSubtype := none
+  consumedGyRuleEffectId? : Option EffectId := none
   staticGyEntersTapped : Bool := false
   muldrothaSlot? : Option (ObjectId × CardType) := none
   muldrothaSlotAnnounced : Bool := true
@@ -238,17 +242,28 @@ private structure GyCastPermCheck where
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
       g.staticPlayFromZoneExtraCost? p effCheckGyObj .graveyard
     else none
-  let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?) :
-      Option ObjectId × Option Nat × Option CounterKind :=
+  let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?,
+       staticEnterAddSubtype?, consumedGyRuleEffectId?) :
+      Option ObjectId × Option Nat × Option CounterKind × Option CardSubtype × Option EffectId :=
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
       match g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard with
-      | some hit => hit
-      | none => (staticGyExtraPair?.bind Prod.snd, none, none)
-    else (none, none, none)
+      | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?, none, none)
+      | none =>
+        match g.activeGyOneShotGrant? p effCheckGyObj with
+        | some (eid, ck?, sub?) =>
+          if (g.availableMuldrothaSlotsFor p effCheckGyObj (g.types effCheckGyObj)).isEmpty &&
+              staticGyExtraPair?.isNone &&
+              !g.hasSelfStaticPlayFromZone p card rawFace .graveyard then
+            (none, none, ck?, sub?, some eid)
+          else
+            (staticGyExtraPair?.bind Prod.snd, none, none, none, none)
+        | none => (staticGyExtraPair?.bind Prod.snd, none, none, none, none)
+    else (none, none, none, none, none)
   let staticGyExtraCost? : Option CostSpec := staticGyExtraPair?.map Prod.fst
   let muldrothaSlots : Array (ObjectId × CardType) :=
     if (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
         (g.staticPlayFromZoneGrants? p effCheckGyObj .graveyard).isNone &&
+        consumedGyRuleEffectId?.isNone &&
         staticGyExtraPair?.isNone &&
         !g.hasSelfStaticPlayFromZone p card rawFace .graveyard then
       g.availableMuldrothaSlotsFor p effCheckGyObj (g.types effCheckGyObj)
@@ -277,7 +292,8 @@ private structure GyCastPermCheck where
     isMayhemCast := singleMayhemSpec?.isSome,
     isJumpStartCast,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?, singleBestowSpec?, singleDisturbSpec?,
-    staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?, staticGyEntersTapped,
+    staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?,
+    staticEnterAddSubtype?, consumedGyRuleEffectId?, staticGyEntersTapped,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
 
@@ -388,6 +404,8 @@ private structure GyCastPermCheck where
     staticGyExtraCost? := gy.staticGyExtraCost?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
     staticEnterCounter? := gy.staticEnterCounter?,
+    staticEnterAddSubtype? := gy.staticEnterAddSubtype?,
+    consumedGyRuleEffectId? := gy.consumedGyRuleEffectId?,
     staticGyEntersTapped := gy.staticGyEntersTapped,
     muldrothaSlot? := gy.muldrothaSlot?,
     muldrothaSlotAnnounced := gy.muldrothaSlotAnnounced,
@@ -610,6 +628,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     staticGyOnceSourceId?
     grantDieExileGainLife?
     staticEnterCounter?
+    staticEnterAddSubtype? := res.staticEnterAddSubtype?
+    consumedGyRuleEffectId? := res.consumedGyRuleEffectId?
     permEntersTapped := res.staticGyEntersTapped || effOrigPerm.any (·.entersTapped)
     staticGrantHaste
     grantCreatureHasteAndEndStepSacrifice := effOrigPerm.any (·.grantCreatureHasteAndEndStepSacrifice)

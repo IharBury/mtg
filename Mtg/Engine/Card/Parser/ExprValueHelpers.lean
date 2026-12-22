@@ -451,6 +451,27 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   if let some rest := (sl.dropPrefixLow? "the number of card types among ").orElse
       (fun _ => sl.dropPrefixLow? "for each card type among ") then
     return (parseObj rest).map ValueExpr.cardTypeCount
+  if let some rest := (sl.dropPrefixLow? "the number of permanent types among ").orElse
+      (fun _ => sl.dropPrefixLow? "for each permanent type among ") then
+    return (parseObj rest).map ValueExpr.permanentTypeCount
+  if let some rest := (sl.dropPrefixLow? "the amount of noncombat damage ").orElse
+      (fun _ => (sl.dropPrefixLow? "the amount of combat damage ").orElse
+        (fun _ => sl.dropPrefixLow? "the amount of damage ")) then
+    let noncombatOnly := sl.startsWithLow "the amount of noncombat damage "
+    let combatOnly := sl.startsWithLow "the amount of combat damage "
+    if let some preDealt := dropSuffixCI? rest " dealt this turn" then
+      let (srcPart, who) : String × PlayerFilter :=
+        match (dropSuffixCI? preDealt " you controlled").orElse (fun _ => dropSuffixCI? preDealt " you control") with
+        | some s => (s, .you)
+        | none =>
+          match (dropSuffixCI? preDealt " opponents controlled").orElse (fun _ => dropSuffixCI? preDealt " an opponent controlled") with
+          | some s => (s, .opponent)
+          | none => (preDealt, .any)
+      let spLow := lower (cleanClause srcPart)
+      if spLow == "sources" || spLow == "source" then
+        return some (.damageDealtBySourcesThisTurn who .anyObject combatOnly noncombatOnly)
+      else if let some (.inZones _ pred) := parseObj srcPart then
+        return some (.damageDealtBySourcesThisTurn who pred combatOnly noncombatOnly)
   if let some rest := (sl.dropPrefixLow? "the number of noncreature subtypes among ").orElse
       (fun _ => (sl.dropPrefixLow? "the number of different subtypes other than creature types among ").orElse
         (fun _ => sl.dropPrefixLow? "the number of subtypes other than creature types among ")) then
@@ -617,6 +638,17 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       match parseObj preEnt with
       | some (.inZones _ pred) =>
         return some (.countTurnEvents .enteredBattlefield .any pred)
+      | _ => pure ()
+    if let some preLeft := (dropSuffixCI? rest " that left the battlefield under your control this turn").orElse
+        (fun _ => dropSuffixCI? rest " that left under your control this turn") then
+      match parseObj preLeft with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .leftBattlefield .you pred)
+      | _ => pure ()
+    if let some preLeft := dropSuffixCI? rest " that left the battlefield this turn" then
+      match parseObj preLeft with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .leftBattlefield .any pred)
       | _ => pure ()
     if let some preDied := (dropSuffixCI? rest " that died under your control this turn").orElse
         (fun _ => dropSuffixCI? rest " you controlled that died this turn") then

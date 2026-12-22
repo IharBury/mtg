@@ -834,6 +834,10 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       ([s!"{haveVerb} {kindS} of the exiled card"], [])
     | _ =>
       ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
+  | .copyActivatedFromExpr src onceEachTurn =>
+    let srcS := toOracleStr src { ctx with plural := true, capitalize := false }
+    let extra := if onceEachTurn then ["You may activate each of those abilities only once each turn."] else []
+    ([s!"{haveVerb} each activated ability of {srcS}"], extra)
   | .gainOtherAbilitiesOf src =>
     ([s!"{haveVerb} {toOracleStr src { ctx with plural := false, capitalize := false }}'s other abilities"], [])
   | .setName name => ([s!"{isVerb} named {name}"], [])

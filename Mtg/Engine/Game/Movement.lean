@@ -1844,8 +1844,19 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           returnedAsArtifact onlyFoodArtifact enterMods exileInstead finalDiscarded arr
       -- The object that arrives has a new id (CR 400.7). `applyZoneEvent` updates
       -- `g.objects`, zone lists, `nextObjectId`, and `timestamp`.
+      let emitCraftExile : Option PlayerId :=
+        if old.zone == .battlefield && dest == .exile then
+          g.proposedSpell.bind fun pr =>
+            if pr.activation.any (·.tag? == some .craft) then some pr.caster else none
+        else none
       let preMove := g
-      let g := g.record happened
+      let g :=
+        match emitCraftExile with
+        | some actP =>
+          g.withBatchCore (some resolvedFinalCause) fun g =>
+            (g.record happened).record
+              (GameEvent.exiledWhileActivating g.turnNumber beforeSnap old.zone .craft actP resolvedFinalCause)
+        | none => g.record happened
       -- CR 708.9: Reveal a face-down permanent moving from the battlefield to any other zone,
       -- or a face-down spell moving from the stack to any zone other than the battlefield.
       let g :=

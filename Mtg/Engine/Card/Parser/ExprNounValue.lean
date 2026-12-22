@@ -610,6 +610,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .noAbilities)
   else if low == "mana abilities" || low == "a mana ability" then
     some (.isKind .hasManaAbility)
+  else if low == "activated abilities" || low == "an activated ability" then
+    some .hasActivatedAbility
   else if low == "an activated ability that isn't a mana ability" then
     some (.isKind .hasNonManaActivatedAbility)
   else if low == "an ability that isn't a keyword ability" || low == "any abilities other than keywords" then
@@ -703,7 +705,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "power less than this creature's" ||
       low == "power less than this permanent's" then
     some (.stat .power .lt (.objectStat .power .this))
-  else if low == "power greater than its base power" then
+  else if low == "power greater than its base power" ||
+      low == "power greater than that creature's base power" then
     some (.stat .power .gt (.objectBaseStat .power .candidate))
   else if low == "toughness greater than its power" then
     some (.stat .toughness .gt (.objectStat .power .candidate))
@@ -824,6 +827,8 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
   let s := sl.orig
   if let some obj := parseSimpleObjectExpr? s then
     some obj
+  else if let some srcOfStr := sl.dropPrefixLow? "the source of " then
+    (parseObjectExpr? srcOfStr).map ObjectExpr.sourceOf
   else if sl.low == "creatures that convoked this spell" || sl.low == "each creature that convoked this spell" ||
       sl.low == "creatures that convoked this permanent" || sl.low == "creatures that convoked it" then
     some .convokedByThis
@@ -1054,6 +1059,27 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
           filter := { zones := np2.filter.zones, pred := .all #[.any #[p1, p2], .isKind .card] }
         }
     | _, _ => pure ()
+  if let some (lhsRaw, rhsPre, modPfx) :=
+      (sl0.splitFirstLow? ", or nonbasic " false).map (fun (a, b) => (a, b, "nonbasic "))
+      |>.orElse (fun _ => (sl0.splitFirstLow? ", or basic " false).map (fun (a, b) => (a, b, "basic ")))
+      |>.orElse (fun _ => (sl0.splitFirstLow? ", or legendary " false).map (fun (a, b) => (a, b, "legendary "))) then
+    let lhsRawToks := splitWords lhsRaw
+    let (lhsIdx, quant0, hasExplicitQuant0, _, sawPluralLead0, isTarget0) := parseNounLeadingQuant lhsRawToks
+    let lhsTail := String.intercalate " " (lhsRawToks.extract lhsIdx lhsRawToks.size).toList
+    let lhsParts := (lhsTail.splitOn ",").map cleanClause |>.filter (!·.isEmpty)
+    let lhsPreds := lhsParts.filterMap fun p => (parseNounPhrase p).map (fun np => stripPlainCard np.filter.pred)
+    if lhsParts.length ≥ 2 && lhsPreds.length == lhsParts.length then
+      if let some rhsNp := parseNounPhrase (modPfx ++ rhsPre) then
+        let p2 := stripPlainCard rhsNp.filter.pred
+        let hasCard := (lower rhsPre).contains " card"
+        let anyP := ObjectPred.any (lhsPreds.toArray.push p2)
+        let pred := if hasCard then ObjectPred.all #[anyP, .isKind .card] else anyP
+        let finalQuant := if !hasExplicitQuant0 && sawPluralLead0 then .plural else quant0
+        return some {
+          quantifier := finalQuant
+          isTarget := isTarget0
+          filter := { zones := rhsNp.filter.zones, pred }
+        }
   if let some (lhs, rhs) :=
       (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r))
       |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))

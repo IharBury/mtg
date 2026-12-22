@@ -437,20 +437,23 @@ private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
   | .countDistinctNames e => .countDistinctNames (scaleValueByNat e n)
   | .totalPowerAtLeast e => .totalPowerAtLeast (scaleValueByNat e n)
   | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
+  | .totalManaValueExact e nonEmpty => .totalManaValueExact (scaleValueByNat e n) nonEmpty
   | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)
   | .distinctCardTypesAtLeast k => .distinctCardTypesAtLeast k
   | .atLeast k => .atLeast (k * n)
   | .countSharingCardType k => .countSharingCardType (k * n)
+  | .oneOfEach preds => .oneOfEach preds
   | .anyNumber => .anyNumber
   | .oneOrMore => .oneOrMore
 
-/-- Scale a `CostCountSpec`-bearing `CostItem` by `n` age counters: `.oneOrMore` repeats the item
-`n` times so one object cannot pay multiple age counters (CR 702.24a); counted/threshold specs
-scale their quantity by `n`. -/
+/-- Scale a `CostCountSpec`-bearing `CostItem` by `n` age counters: `.oneOrMore` and `.oneOfEach`
+repeat the item `n` times so one object cannot pay multiple age counters (CR 702.24a); counted/threshold
+specs scale their quantity by `n`. -/
 private def scaleCountedItem (c : CostCountSpec) (n : Nat)
     (mk : CostCountSpec → CostItem) : Array CostItem :=
   match c with
   | .oneOrMore => Array.replicate n (mk .oneOrMore)
+  | .oneOfEach preds => Array.replicate n (mk (.oneOfEach preds))
   | other => #[mk (scaleCountByNat other n)]
 
 /-- Scale a single `CostItem` by a positive natural factor `n` for CR 702.24a cumulative upkeep,

@@ -101,6 +101,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this permanent isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
     ("you have the initiative", .playerPred .you (.hasDesignation .initiative)),
     ("you has the initiative", .playerPred .you (.hasDesignation .initiative)),
+    ("you have the most life or are tied for most life", .playerPred .you .mostLife),
+    ("you has the most life or is tied for most life", .playerPred .you .mostLife),
+    ("you have the most life", .playerPred .you .mostLife),
     ("the number of energy counters you have is 1 or greater", .cmp .ge (.playerMetric (.counterCount .energy) .you) (.const 1)),
     ("you have an {e}, control a blood, a clue, a food, a map, a powerstone, and a treasure, are the monarch, and have the city's blessing and the initiative",
       .all #[
@@ -1168,6 +1171,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         | some v, some objs =>
           return some (.cmp .ge (.cardTypeCount objs) v)
         | _, _ => pure ()
+      if let some objsStr := dropPrefixCI? tail "permanent types among " then
+        match parseValueExpr cntStr, parseObjectExpr? objsStr with
+        | some v, some objs =>
+          return some (.cmp .ge (.permanentTypeCount objs) v)
+        | _, _ => pure ()
       if let some objStr := dropPrefixCI? tail "counters on " then
         let ol := lower objStr
         let obj? := if ol == "it" || ol == "this" || ol.startsWith "this " then some ObjectExpr.this else parseObjectExpr? objStr
@@ -1432,6 +1440,37 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some v := parseValueExpr pre then
       return some (.isPrime v)
   -- General numeric comparison (`<lhs> is/was <cmpBound>`).
+  if let some (srcWho, dmgRest) := sl.splitFirstLow? " dealt " false then
+    if let some dmgCore := dropSuffixCI? dmgRest " this turn" then
+      let (amtPart?, combatOnly, noncombatOnly) : Option String × Bool × Bool :=
+        match dropSuffixCI? dmgCore " or more noncombat damage" with
+        | some a => (some a, false, true)
+        | none =>
+          match dropSuffixCI? dmgCore " or more combat damage" with
+          | some a => (some a, true, false)
+          | none =>
+            match dropSuffixCI? dmgCore " or more damage" with
+            | some a => (some a, false, false)
+            | none => (none, false, false)
+      if let some amtStr := amtPart? then
+        if let some v := parseValueExpr amtStr then
+          let (srcPart, who) : String × PlayerFilter :=
+            match (dropSuffixCI? srcWho " you controlled").orElse (fun _ => dropSuffixCI? srcWho " you control") with
+            | some sp => (sp, .you)
+            | none =>
+              match (dropSuffixCI? srcWho " opponents controlled").orElse (fun _ => dropSuffixCI? srcWho " an opponent controlled") with
+              | some sp => (sp, .opponent)
+              | none => (srcWho, .any)
+          let spLow := lower (cleanClause srcPart)
+          if spLow == "sources" || spLow == "source" then
+            return some (.cmp .ge (.damageDealtBySourcesThisTurn who .anyObject combatOnly noncombatOnly) v)
+          else if let some np := parseNounPhrase srcPart then
+            return some (.cmp .ge (.damageDealtBySourcesThisTurn who np.filter.pred combatOnly noncombatOnly) v)
+  if let some preEnt := (sl.dropSuffixLow? " entered the battlefield under your control this turn").orElse
+      (fun _ => sl.dropSuffixLow? " entered under your control this turn") then
+    if let some (_, rhsStr) := splitFirstCI? preEnt " or another " then
+      if let some np := parseNounPhrase rhsStr then
+        return some (.turnHistory (.eventOccurredThisTurn .you (.permanentEntered np.filter.pred 1)))
   if let some (lhs, rhs) := (sl.splitFirstLow? " is " false).orElse (fun _ => sl.splitFirstLow? " was " false) then
     match parseValueExpr lhs, parseCmpBound? rhs with
     | some vl, some (op, vr) => return some (.cmp op vl vr)

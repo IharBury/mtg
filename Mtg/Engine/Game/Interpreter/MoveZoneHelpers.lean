@@ -1341,5 +1341,48 @@ def stepOnePerTypeMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       execMoveLoopStep g env ctx picked dest verb { mods with choice? := none } cause
     return (g1, cs)
 
+/-- Unstable Glyphbridge: iterate `remainingPlayers` in APNAP order; for each player who controls
+matching creatures in `allPoolIds`, choose one to keep (auto-keeping when exactly 1 matches,
+prompting `chooser` when ≥2 match); then destroy all unchosen live creatures in `allPoolIds`
+simultaneously in a single batch. -/
+def stepOnePerPlayerKeepDestroyRest (g : Game) (env : EvalEnv) (_ctx : InterpCtx)
+    (chooser : PlayerId) (remainingPlayers : Array PlayerId) (allPoolIds : Array ObjectId)
+    (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause) :
+    Game × Array InterpCont := Id.run do
+  let mut kept := kept
+  for h : i in [0:remainingPlayers.size] do
+    let pl := remainingPlayers[i]'h.upper
+    if g.stillInGame pl then
+      let eligible : Array ObjectId := allPoolIds.filter fun oid =>
+        (g.findObject? oid).any fun o =>
+          o.isOnBattlefield && g.controlledBy o pl &&
+            filter?.all (fun fp => EvalExpr.evalObjectPred g env (.live o) fp)
+      if eligible.size == 1 then
+        if let some onlyId := eligible[0]? then
+          if !kept.contains onlyId then kept := kept.push onlyId
+      else if eligible.size > 1 then
+        let restPlayers := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := eligible
+            prompt := s!"choose a creature {g.playerName pl} controls to keep"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName chooser} chooses a creature {g.playerName pl} controls to keep"
+        return (g1, #[.onObjectsChoice (.onePerPlayerKeepDestroyRest chooser restPlayers allPoolIds kept filter? cause)])
+  let doomed := allPoolIds.filter fun oid =>
+    !kept.contains oid && (g.findObject? oid).any (·.isOnBattlefield)
+  if doomed.isEmpty then
+    return (g, #[])
+  let preBf := g.battlefield
+  let g1 := g.withBatch (some cause) fun g =>
+    g.destroyPermanentsLoop doomed
+      (logMsgAfter := some "Chosen creatures are kept; the rest are destroyed")
+      (preBattlefield := some preBf) (cause := some cause)
+  return (g1, #[])
+
 end Game
 end Mtg.Engine

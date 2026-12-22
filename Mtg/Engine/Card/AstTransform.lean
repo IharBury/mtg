@@ -73,10 +73,12 @@ def mapCostCountSpec (tr : AstTransform) : CostCountSpec → CostCountSpec
   | .oneOrMore => .oneOrMore
   | .totalPowerAtLeast n => .totalPowerAtLeast (tr.expr.mapValueExpr n)
   | .totalManaValueAtLeast n => .totalManaValueAtLeast (tr.expr.mapValueExpr n)
+  | .totalManaValueExact n ne => .totalManaValueExact (tr.expr.mapValueExpr n) ne
   | .totalManaSymbolsAtLeast col? n => .totalManaSymbolsAtLeast col? (tr.expr.mapValueExpr n)
   | .distinctCardTypesAtLeast n => .distinctCardTypesAtLeast n
   | .atLeast n => .atLeast n
   | .countSharingCardType n => .countSharingCardType n
+  | .oneOfEach preds => .oneOfEach (preds.map tr.expr.mapObjectPred)
 
 def mapSelfOrFilter (tr : AstTransform) : SelfOrFilter → SelfOrFilter
   | .self => .self
@@ -369,7 +371,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .discard who cp cyc =>
     .discard (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred cp) cyc
   | .becomesTapped subj yt ft ck => .becomesTapped (tr.expr.mapObjectPred subj) yt ft ck
-  | .becomesUntapped subj => .becomesUntapped (tr.expr.mapObjectPred subj)
+  | .becomesUntapped subj dyu => .becomesUntapped (tr.expr.mapObjectPred subj) dyu
   | .phasesOut subj => .phasesOut (tr.expr.mapObjectPred subj)
   | .becomesUnattached att host =>
     .becomesUnattached (tr.expr.mapObjectPred att) (tr.expr.mapObjectPred host)
@@ -403,12 +405,17 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .turnedFaceUp s actor? =>
     .turnedFaceUp (tr.expr.mapObjectPred s) (actor?.map tr.expr.mapPlayerFilter)
   | .connives s => .connives (tr.expr.mapObjectPred s)
+  | .explores s rev? => .explores (tr.expr.mapObjectPred s) (rev?.map tr.expr.mapObjectPred)
   | .evolves s => .evolves (tr.expr.mapObjectPred s)
   | .trains s => .trains (tr.expr.mapObjectPred s)
   | .mentors m t => .mentors (tr.expr.mapObjectPred m) (tr.expr.mapObjectPred t)
   | .mutates s => .mutates (tr.expr.mapObjectPred s)
   | .damageDealt src rec co nco yt exact? minAmt? eqTough =>
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact? minAmt? eqTough
+  | .excessDamageDealt src rec nco =>
+    .excessDamageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) nco
+  | .exiledWhileActivating subj fromZ ck =>
+    .exiledWhileActivating (tr.expr.mapObjectPred subj) (tr.mapZoneEndpointSpec fromZ) ck
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
   | .loseLife who exact? fromCtrl? dtt ftet =>
     .loseLife (tr.expr.mapPlayerFilter who) exact? (fromCtrl?.map tr.expr.mapPlayerFilter) dtt ftet
@@ -555,10 +562,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe addSub? =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap gHaste oll olos asBe addSub?
   | .castAsThoughFlash w p ts nth no ec? sacClean =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no (ec?.map tr.mapCostSpec) sacClean
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
@@ -1048,7 +1055,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .timeTravel w t => .timeTravel (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
   | .learn w t => .learn (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
   | .temptWithRing w => .temptWithRing (tr.expr.mapPlayerExpr w)
-  | .explore o => .explore (tr.expr.mapObjectExpr o)
+  | .explore o times => .explore (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr times)
   | .amass w sub a => .amass (tr.expr.mapPlayerExpr w) sub (tr.expr.mapValueExpr a)
   | .connive o a => .connive (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr a)
   | .empowerPlaneswalker sub a => .empowerPlaneswalker sub (tr.expr.mapValueExpr a)
@@ -1207,7 +1214,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .asEntersChoosePtAndKeyword (opts.map fun (p, t, kw) => (p, t, tr.mapKeywordAbility kw))
   | .saveFromDestroyRemoveCounters sc k =>
     .saveFromDestroyRemoveCounters (tr.expr.mapObjectFilter sc) k
-  | .multiplyTokens w n d => .multiplyTokens (tr.expr.mapPlayerFilter w) n d
+  | .multiplyTokens w n d tp? => .multiplyTokens (tr.expr.mapPlayerFilter w) n d (tp?.map tr.expr.mapObjectPred)
   | .extraDraw w n ex oet ba => .extraDraw (tr.expr.mapPlayerFilter w) n ex oet ba
   | .redirectDraw fw tw ex =>
     .redirectDraw (tr.expr.mapPlayerFilter fw) (tr.expr.mapPlayerFilter tw) ex
@@ -1232,9 +1239,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
       (srcPred?.map tr.expr.mapObjectPred) ab? db pcs? nto dbc meo
   | .redirectDamage fromRec toObj amt? =>
     .redirectDamage (tr.expr.mapRecipientFilter fromRec) (tr.expr.mapObjectExpr toObj) (amt?.map tr.expr.mapValueExpr)
-  | .modifyDamage sc nc rec mult addAmt =>
+  | .modifyDamage sc nc rec mult addAmt minAmt? =>
     .modifyDamage (tr.expr.mapObjectFilter sc) nc (tr.expr.mapRecipientFilter rec) mult
-      (tr.expr.mapValueExpr addAmt)
+      (tr.expr.mapValueExpr addAmt) (minAmt?.map tr.expr.mapValueExpr)
   | .healOtherDamageWhenDealt subj => .healOtherDamageWhenDealt (tr.mapStaticSubject subj)
   | .unspentManaBecomesColorless w c? => .unspentManaBecomesColorless (tr.expr.mapPlayerFilter w) c?
   | .shuffleIntoLibraryInsteadOfGraveyard subj rev =>
@@ -1273,6 +1280,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .replaceCoinFlipWithD20 w => .replaceCoinFlipWithD20 (tr.expr.mapPlayerFilter w)
   | .replaceD20WithCoinFlip w => .replaceD20WithCoinFlip (tr.expr.mapPlayerFilter w)
   | .replaceExploreDouble subj => .replaceExploreDouble (tr.mapStaticSubject subj)
+  | .replaceExploreScry subj sc => .replaceExploreScry (tr.mapStaticSubject subj) sc
   | .asAttachedChooseCraftCard pred => .asAttachedChooseCraftCard (tr.expr.mapObjectPred pred)
   | other => other
 
@@ -1292,6 +1300,7 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .grantEscapeEqualManaCost ec => .grantEscapeEqualManaCost (tr.mapCostSpec ec)
   | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
   | .copyActivatedFrom src it lo => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo
+  | .copyActivatedFromExpr src oet => .copyActivatedFromExpr (tr.expr.mapObjectExpr src) oet
   | .gainOtherAbilitiesOf src => .gainOtherAbilitiesOf (tr.expr.mapObjectExpr src)
   | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
   | .modifyPT p t => .modifyPT (tr.expr.mapValueExpr p) (tr.expr.mapValueExpr t)

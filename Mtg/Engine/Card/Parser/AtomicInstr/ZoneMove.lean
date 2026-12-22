@@ -331,7 +331,8 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           let ol := lower objPart
           let isLinkedObj : Bool :=
             match obj with
-            | .linkedExile .this | .filter (.linkedExile .this) _ => true
+            | .linkedExile .this | .filter (.linkedExile .this) _
+            | .craftedWith .this | .filter (.craftedWith .this) _ => true
             | _ => false
           let mods :=
             if isLinkedObj && mods0.choice?.isNone &&
@@ -1219,7 +1220,8 @@ private def extractLibDest (restOwn : String) : Option String :=
     if let some (objRaw, shufTail) := splitFirstUnquotedCI? afterTheOwn " shuffles " then
       if (lower shufTail).contains " into their librar" then
         if let some (obj, ctx1) := parseObjWithCtx ctx objRaw then
-          return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx1)
+          return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true,
+            { ctx1 with lastSubject? := some obj, lastPlayer? := some (.ownerOf obj) })
     if let some (objRaw, drawTail) := splitFirstUnquotedCI? afterTheOwn " draws " then
       if let some nStr := (dropSuffixCI? drawTail " cards").orElse (fun _ => dropSuffixCI? drawTail " card") then
         if let some (obj, ctx1) := parseObjWithCtx ctx objRaw then
