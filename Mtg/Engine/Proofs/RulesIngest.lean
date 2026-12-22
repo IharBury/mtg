@@ -324,7 +324,7 @@ private theorem forIn_array_foldl_id_ing {α β : Type} (xs : Array α) (init : 
   rw [← Array.forIn_toList, ← Array.foldl_toList]
   exact forIn_list_foldl_id_ing xs.toList init f
 
-private abbrev IngMatchedRow := Nat × GameObject × Option GameObject × Option PlayerId × Nat
+private abbrev IngMatchedRow := Nat × GameObject × Option GameObject × Option PlayerId × DamagePacket
 
 private def ingestPktStep (pre : GameSnapshot) (post : Game) (src : GameObject) (eIdx : Nat)
     (matched : Array IngMatchedRow) (pkt : DamagePacket) : Array IngMatchedRow :=
@@ -333,7 +333,7 @@ private def ingestPktStep (pre : GameSnapshot) (post : Game) (src : GameObject) 
     if src.id == dmgSrc.id then
       match pkt.recipient with
       | .player d =>
-        if post.stillInGame d then matched.push (eIdx, dmgSrc, none, some d, pkt.amount)
+        if post.stillInGame d then matched.push (eIdx, dmgSrc, none, some d, pkt)
         else matched
       | _ => matched
     else matched
@@ -360,7 +360,7 @@ private def ingestGroupStep (matched : Array IngMatchedRow)
     if !st.1.contains d then
       let players' := st.1.push d
       let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
-      let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
+      let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
       let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
         if acc.contains ds.id then acc else acc.push ds.id) #[]
       let out' :=
@@ -369,7 +369,8 @@ private def ingestGroupStep (matched : Array IngMatchedRow)
           st.2.push {
             eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
             causeController := some d,
-            lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
+            lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+            matchedDamagePackets := grp.map (·.2.2.2.2) }
         | none => st.2
       (players', out')
     else st
@@ -418,7 +419,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
                 let ro := findTriggerEventObj post eo
                 (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
               | _, _ => (false, none, none)
-            if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
+            if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
             else pure (ForInStep.yield matched)
           else pure (ForInStep.yield matched)
         else pure (ForInStep.yield matched)) =
@@ -474,7 +475,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
                         let ro := findTriggerEventObj post eo
                         (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
                       | _, _ => (false, none, none)
-                    if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt.amount)))
+                    if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
                     else pure (ForInStep.yield matched)
                   else pure (ForInStep.yield matched)
                 else pure (ForInStep.yield matched)
@@ -510,7 +511,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
             if (!st.1.contains d) = true then
               let players := st.1.push d
               let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
-              let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
+              let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
               if (none : Option Nat).all (· ≤ tot) = true then
                 let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
                   if acc.contains ds.id then acc else acc.push ds.id) #[]
@@ -519,7 +520,8 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
                   pure (ForInStep.yield (players, st.2.push {
                     eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
                     causeController := some d,
-                    lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }))
+                    lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+                    matchedDamagePackets := grp.map (·.2.2.2.2) }))
                 | _ => pure (ForInStep.yield (players, st.2))
               else pure (ForInStep.yield (players, st.2))
             else pure (ForInStep.yield (st.1, st.2))
@@ -567,7 +569,8 @@ private theorem ingestCollectMatches_singleton_damagedPlayer (pre : GameSnapshot
     ingestCollectMatches pre post #[GameEvent.damagedPlayer turn eo d amt combat cause] src =
       let dmgSrc := resolveTriggerDamageSrc pre post eo
       if amt > 0 && combat && (src.id == dmgSrc.id) && post.stillInGame d then
-        #[(0, dmgSrc, none, some d, amt)]
+        #[(0, dmgSrc, none, some d,
+          { source := eo, recipient := .player d, amount := amt, combat := combat })]
       else #[] := by
   unfold ingestCollectMatches ingestEventStep ingestPktStep
   have hrange : List.range' 0 (#[GameEvent.damagedPlayer turn eo d amt combat cause]).size 1 = [0] := rfl
@@ -606,7 +609,8 @@ theorem matchDamageAndLifePattern_ingest_singleton_combat_hit (pre : GameSnapsho
           causeIds := #[(resolveTriggerDamageSrc pre post eo).id]
           causeController := some d
           lastKnownPower := some (Int.ofNat amt)
-          groupPlayer? := some d }] := by
+          groupPlayer? := some d
+          matchedDamagePackets := #[{ source := eo, recipient := .player d, amount := amt, combat := true }] }] := by
   rw [matchDamageAndLifePattern_ingest_eq_spec, ingestCollectMatches_singleton_damagedPlayer]
   have hcond : (decide (amt > 0) && true &&
       (src.id == (resolveTriggerDamageSrc pre post eo).id) && post.stillInGame d) = true := by
@@ -615,7 +619,8 @@ theorem matchDamageAndLifePattern_ingest_singleton_combat_hit (pre : GameSnapsho
   rw [hcond]
   simp only [↓reduceIte]
   unfold ingestGroupPerPlayer
-  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo, (none : Option GameObject), some d, amt)]).isEmpty = false := rfl
+  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo, (none : Option GameObject), some d,
+      ({ source := eo, recipient := .player d, amount := amt, combat := true } : DamagePacket))]).isEmpty = false := rfl
   rw [hemp]
   simp only [Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
     List.foldl_cons, List.foldl_nil]
@@ -765,8 +770,8 @@ theorem matchDamageAndLifePattern_ingest_same_player_coalesces (pre : GameSnapsh
     matchDamageAndLifePattern_ingest_eq_spec pre post _ src srcCtrl limit matchCtx?
   have hcoll : ingestCollectMatches pre post
       #[GameEvent.rules turn (.damage (.dealt #[pkt1, pkt2])) cause] src =
-      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d, amt1),
-        (0, resolveTriggerDamageSrc pre post eo2, none, some d, amt2)] := by
+      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d, pkt1),
+        (0, resolveTriggerDamageSrc pre post eo2, none, some d, pkt2)] := by
     unfold ingestCollectMatches ingestEventStep ingestPktStep
     have hrange : List.range' 0 (#[GameEvent.rules turn (.damage (.dealt #[pkt1, pkt2])) cause]).size 1 = [0] := rfl
     rw [hrange]
@@ -780,8 +785,8 @@ theorem matchDamageAndLifePattern_ingest_same_player_coalesces (pre : GameSnapsh
     simp [pkt1, pkt2, hamt1, hamt2, hsrc1, hsrc2, hlive]
   rw [hspec, hcoll]
   unfold ingestGroupPerPlayer
-  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo1, (none : Option GameObject), some d, amt1),
-      (0, resolveTriggerDamageSrc pre post eo2, none, some d, amt2)]).isEmpty = false := rfl
+  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo1, (none : Option GameObject), some d, pkt1),
+      (0, resolveTriggerDamageSrc pre post eo2, none, some d, pkt2)]).isEmpty = false := rfl
   rw [hemp]
   simp only [Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
     List.foldl_cons, List.foldl_nil]
@@ -818,8 +823,8 @@ theorem matchDamageAndLifePattern_ingest_distinct_players (pre : GameSnapshot) (
     matchDamageAndLifePattern_ingest_eq_spec pre post _ src srcCtrl limit matchCtx?
   have hcoll : ingestCollectMatches pre post
       #[GameEvent.rules turn (.damage (.dealt #[pkt1, pkt2])) cause] src =
-      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d1, amt1),
-        (0, resolveTriggerDamageSrc pre post eo2, none, some d2, amt2)] := by
+      #[(0, resolveTriggerDamageSrc pre post eo1, none, some d1, pkt1),
+        (0, resolveTriggerDamageSrc pre post eo2, none, some d2, pkt2)] := by
     unfold ingestCollectMatches ingestEventStep ingestPktStep
     have hrange : List.range' 0 (#[GameEvent.rules turn (.damage (.dealt #[pkt1, pkt2])) cause]).size 1 = [0] := rfl
     rw [hrange]
@@ -833,8 +838,8 @@ theorem matchDamageAndLifePattern_ingest_distinct_players (pre : GameSnapshot) (
     simp [pkt1, pkt2, hamt1, hamt2, hsrc1, hsrc2, hlive1, hlive2]
   rw [hspec, hcoll]
   unfold ingestGroupPerPlayer
-  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo1, (none : Option GameObject), some d1, amt1),
-      (0, resolveTriggerDamageSrc pre post eo2, none, some d2, amt2)]).isEmpty = false := rfl
+  have hemp : (#[(0, resolveTriggerDamageSrc pre post eo1, (none : Option GameObject), some d1, pkt1),
+      (0, resolveTriggerDamageSrc pre post eo2, none, some d2, pkt2)]).isEmpty = false := rfl
   rw [hemp]
   simp only [Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
     List.foldl_cons, List.foldl_nil]
@@ -858,7 +863,7 @@ private theorem mem_ingestPktStep_sound (pre : GameSnapshot) (post : Game) (src 
         pkt.amount > 0 ∧ pkt.combat = true ∧
         (resolveTriggerDamageSrc pre post pkt.source).id = src.id ∧
         ∃ d, pkt.recipient = .player d ∧ post.stillInGame d = true ∧
-          row = (eIdx, resolveTriggerDamageSrc pre post pkt.source, none, some d, pkt.amount) := by
+          row = (eIdx, resolveTriggerDamageSrc pre post pkt.source, none, some d, pkt) := by
   rw [← Array.foldl_toList] at hmem
   suffices ∀ (xs : List DamagePacket) (acc : Array IngMatchedRow),
       row ∈ xs.foldl (ingestPktStep pre post src eIdx) acc →
@@ -867,7 +872,7 @@ private theorem mem_ingestPktStep_sound (pre : GameSnapshot) (post : Game) (src 
             pkt.amount > 0 ∧ pkt.combat = true ∧
             (resolveTriggerDamageSrc pre post pkt.source).id = src.id ∧
             ∃ d, pkt.recipient = .player d ∧ post.stillInGame d = true ∧
-              row = (eIdx, resolveTriggerDamageSrc pre post pkt.source, none, some d, pkt.amount) by
+              row = (eIdx, resolveTriggerDamageSrc pre post pkt.source, none, some d, pkt) by
     rcases this pkts.toList init hmem with h0 | ⟨pkt, hpkt, rest⟩
     · exact Or.inl h0
     · exact Or.inr ⟨pkt, Array.mem_toList_iff.mp hpkt, rest⟩

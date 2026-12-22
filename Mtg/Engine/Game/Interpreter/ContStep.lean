@@ -1245,8 +1245,8 @@ namespace Game
       g := g.logMsg s!"{g.playerName controller} explores and puts {cardName} into {destDesc}"
   | .exploreOfferGraveyard controller cardId cause? =>
     g := g.offerExploreMayGraveyard controller cardId (cause := cause?)
-  | .afterExploreLoop remainingIds cause =>
-    let (g1, cs) := execExploreLoopStep g ctx remainingIds cause
+  | .afterExploreLoop cur? pool cause =>
+    let (g1, cs) := execExploreLoopStep g ctx cur? pool cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterAddManaLoop remainingPids out mp cause =>

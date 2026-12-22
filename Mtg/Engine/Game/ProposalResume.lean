@@ -2062,7 +2062,7 @@ private def ProposalStage.rank : ProposalStage → Nat
       else g.playableHarmonizeCosts prop.original face (g.hasHarmonizePermission spell || prop.hadHarmonizePerm)
     openP (.resolutionChoice p (.chooseOption (.harmonizeCost harmOpts)))
       s!"{pName} must choose a harmonize cost (CR 702.180a)"
-  else if r ≤ 1 && (prop.cost.containsX ||
+  else if r ≤ 1 && !g.proposalCanChooseAltCostSpec prop && (prop.cost.containsX ||
       (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX | .blight .chosenX => true | _ => false)) &&
         (g.chosenXOf? prop.spellId).isNone)) then
     openP (.chooseX p)

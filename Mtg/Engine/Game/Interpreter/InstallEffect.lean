@@ -1024,7 +1024,10 @@ termination_by p => sizeOf p
         | .hasSupertype sup => pids.foldl (fun g p => g.grantSupertypeCostLessThisTurn p sup n) g
         | _ => g
     | .spells who pred _ _ _, .alternativeFree =>
-      let chosenTy? := ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCardType)
+      let chosenTy? :=
+        (ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCardType))
+          <|> (ctx.sourceId.bind g.lastKnownBefore? |>.bind (·.chosenCardType))
+          <|> (ctx.sourceSnapshot.bind (·.chosenCardType))
       let resolvedPred? : Option ObjectPred :=
         match pred with
         | .isKind .ofChosenCardType => chosenTy?.map ObjectPred.hasType

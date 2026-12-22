@@ -3502,11 +3502,13 @@ private def gMultiExp0 :=
 
 private def multiExpSrcId := (gMultiExp0.permanentsOf p0)[0]!.id
 
-private def gMultiExpP1 := gMultiExp0.applyAbilityEffect p0
+private def gMultiExpOrder := gMultiExp0.applyAbilityEffect p0
   { body := .bind ⟨0⟩
       (.player (.explore (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))))
       .noop }
   #[] (some multiExpSrcId)
+
+private def gMultiExpP1 := mustApply gMultiExpOrder p0 (.choosePermanents #[multiExpSrcId])
 
 private def gMultiExpP2 := mustApply gMultiExpP1 p0 .accept
 

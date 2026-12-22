@@ -447,8 +447,11 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.afterPopulateLoop rem ..)
       | some (.afterCreateTokensLoop rem ..) =>
         rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
-      | some (.afterExploreLoop rem _) =>
-        rem.any fun oid =>
+      | some (.afterExploreLoop cur? rem _) =>
+        let allIds := match cur? with
+          | some (oid, _) => #[oid] ++ rem
+          | none => rem
+        allIds.any fun oid =>
           (g.findObject? oid).any fun o =>
             let ctrl := (g.controllerOf o).getD o.owner
             departingPlayer? != some ctrl && g.stillInGame ctrl

@@ -875,6 +875,9 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return g.finishResolutionChoice
   | .chooseCraftCard _ _ _ =>
     return g.finishResolutionChoice
+  | .chooseNextExplorer pool cause =>
+    let g := if pool.isEmpty then g else g.pushTopInterpCont (.afterExploreLoop none pool cause) p
+    return g.finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1419,6 +1422,22 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
           g.logMsg s!"{g.playerName p} chooses {g.name chosen} for {g.effectSourceName (some eqId)}"
         else g
       | none => g
+    return g.finishResolutionChoice
+  | .chooseNextExplorer pool cause =>
+    let g :=
+      match ids[0]? with
+      | some chosenId =>
+        let restPool := pool.filter (· != chosenId)
+        let reps :=
+          match (g.findObject? chosenId).filter GameObject.isOnBattlefield with
+          | some o => g.exploreDoubleCount o
+          | none =>
+            match g.lastKnownBefore? chosenId with
+            | some eo => g.exploreDoubleCount (lkiEventObjectAsGameObject eo)
+            | none => 1
+        g.pushTopInterpCont (.afterExploreLoop (some (chosenId, reps)) restPool cause) p
+      | none =>
+        if pool.isEmpty then g else g.pushTopInterpCont (.afterExploreLoop none pool cause) p
     return g.finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem (chosen ++ ids) cause).finishResolutionChoice

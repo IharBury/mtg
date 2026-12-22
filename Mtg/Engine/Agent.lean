@@ -635,15 +635,21 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
       | some prop =>
         if prop.spellId != spell.id then none
         else
+          let already := (g.stackEntry? spell.id).map (·.targets) |>.getD #[]
           let affordable : Array Target :=
             match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
             | .activatedAbility, some ab, some src =>
-              if !g.hasAnyAbilityTargetCostIncrease then #[]
+              let hasActTargetMod :=
+                g.hasAnyAbilityTargetCostIncrease ||
+                  !(ab.costReductions.filter (·.mentionsTarget)).isEmpty ||
+                  g.hasAnyAbilityTargetCostReduction
+              if !hasActTargetMod then #[]
               else
                 let excl := if ab.cost.tap then #[src.id] else #[]
                 legal.filter fun tgt =>
-                  let inc := g.abilityTargetGenericIncreaseFor abilityCtrl src ab tgt
-                  let red := g.abilityTargetGenericReductionFor abilityCtrl src ab tgt
+                  let tgts := already.push tgt
+                  let inc := g.abilityTargetGenericIncreaseForGroup abilityCtrl src ab tgts
+                  let red := g.abilityTargetGenericReductionForGroup abilityCtrl src ab tgts
                   let mc := (g.activationManaCost abilityCtrl ab (some src)
                     (chosenX := spell.chosenX) (extraIncrease := inc)).reduceGeneric red
                   g.canPayAbilityCostFromSources abilityCtrl src ab mc (excludeIds := excl)
@@ -657,7 +663,6 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
             | _, _, _ => #[]
           if affordable.isEmpty || affordable.size == legal.size then none
           else
-            let already := (g.stackEntry? spell.id).map (·.targets) |>.getD #[]
             let fresh := affordable.filter (fun t => !already.contains t)
             let pool := if fresh.isEmpty then affordable else fresh
             match g.preferredTarget abilityCtrl (g.targetPreferenceOf spell) pool with
@@ -721,10 +726,21 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
     let rawFace := g.playBaseCard o
     let mv := g.faceManaValue o (some rawFace)
     let perm? := selectBestPerm o rawFace
-    g.canCastFrontFace p o &&
+    let normalManaOk :=
       (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p mv) &&
       (g.spellCandidateManaCosts p evalO rawFace (origPerm := perm?) (useImplicitPermissions := false)).any
-        (fun mc => g.canPaySpellCostFromSources p evalO mc) &&
+        (fun mc => g.canPaySpellCostFromSources p evalO mc)
+    let staticAltOk :=
+      match g.spellStaticAltCostSpec? p evalO rawFace (origZoneKind := o.zone.kind) with
+      | none => false
+      | some cs =>
+        g.canPayStaticAltCostNonMana p evalO.id cs &&
+          let altFace := { rawFace with manaCost := cs.mana }
+          let altCost := g.playManaCost { evalO with controller := some p } altFace
+            (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+          g.canPaySpellCostFromSources p evalO altCost
+    g.canCastFrontFace p o &&
+      (normalManaOk || staticAltOk) &&
       g.canPayAnnouncedAdditionalFromSources p evalO (origPerm := perm?)
         (useImplicitPermissions := false))
   let morphOnlyPlayable := candidates.filter (fun o =>

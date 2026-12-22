@@ -373,13 +373,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
         caster == p && faceTypes.contains .creature &&
           (faceCols.contains .red || faceCols.contains .green)
       | none => false
-  let freeNext :=
-    !usedAltCost && !freeRG &&
-      (g.nextSpellFreeThisTurn caster).any fun pred =>
-        let spellObj : GameObject :=
-          { cardForCaster with printed := face, zone := .stack, controller := some caster }
-        EvalExpr.evalObjectPred g { controller := caster } (.live spellObj) pred
-  let checkFreeAlt := !usedAltCost && !freeRG && !freeNext
+  let checkFreeAlt := !usedAltCost && !freeRG
   let checkOmni :=
     checkFreeAlt && card.zone == .hand caster && printedMc?.any (fun mc => !mc.containsX)
   let mods := evalSpellCostMods g cardForCaster face caster checkFreeAlt checkOmni
@@ -408,7 +402,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
       !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell || usePermAltCost)
   let omnipresent := checkOmni && mods.omnipresent
   let freeSelf := checkFreeAlt && !omnipresent && mods.freeSelf
-  let useFreeAlt := freeRG || freeNext || usePermFree || omnipresent || freeSelf
+  let useFreeAlt := freeRG || usePermFree || omnipresent || freeSelf
   let baseStart :=
     if useFreeAlt then ManaCost.empty
     else if usePermForetell then (permForetell?.map (·.mana)).getD ManaCost.empty

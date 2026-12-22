@@ -187,11 +187,14 @@ private def testHasteImpLccR : CardDef :=
   let obsUntapped := namedPermanent gNextMain "Apex Observatory"
   -- Activate Apex Observatory's `{T}` ability (index 0)
   let gFree := Idle.settle (mustApply gNextMain ⟨0⟩ (.activate obsUntapped.id 0)) 40
-  -- Cast Craw Wurm ({4}{G}{G}) with 0 mana in pool for free!
+  -- Cast Craw Wurm ({4}{G}{G}) with 0 mana in pool via Apex Observatory's optional free alternative!
   let wurm := handCardNamed gFree ⟨0⟩ "Craw Wurm"
-  let gCast := Idle.settle (mustApply gFree ⟨0⟩ (.cast wurm.id)) 40
+  let gCastPrompt := mustApply gFree ⟨0⟩ (.cast wurm.id)
+  let altOffered := gCastPrompt.pending == .chooseAlternativeCast ⟨0⟩ .costSpec
+  let agentPicksFree := match Agent.choose gCastPrompt ⟨0⟩ with | some (.announceAlternativeCast true) => true | _ => false
+  let gCast := Idle.settle (mustApply gCastPrompt ⟨0⟩ (.announceAlternativeCast true)) 40
   let gRep := g0.replayEvents (gCast.events.extract g0.events.size gCast.events.size)
-  agentCraftOk && badPairRejected && agentEtbOk && enteredTapped &&
+  agentCraftOk && badPairRejected && agentEtbOk && enteredTapped && altOffered && agentPicksFree &&
     obs.status.chosenCardType == some .creature &&
     hasPermanentLccR gCast ⟨0⟩ "Craw Wurm" &&
     hasPermanentLccR gRep ⟨0⟩ "Craw Wurm" &&
@@ -597,7 +600,7 @@ private def runAgentUntilPassLccR (g : Game) (p : PlayerId) (limit : Nat := 24) 
 
 #guard
   -- 1. Wayta, Trainer Prodigy (from LCC) as P0's only creature with 3 mana ({2}{G}) vs Kopala:
-  --    Agent tries Wayta's fight ability, reverses once on Kopala's {2} tax, does NOT retry, and passes cleanly!
+  --    Target-group cost evaluation sees only #[Wayta, Kopala] ({4}{G}), so Agent passes upfront without looping!
   let gWaytaKopala :=
     readyBfLccR
       (withGreenMana
@@ -607,12 +610,7 @@ private def runAgentUntilPassLccR (g : Game) (p : PlayerId) (limit : Nat := 24) 
           kopalaWardenOfWaves ⟨1⟩ ⟨1⟩)
         ⟨0⟩ 1)
   let (gWKDone, wkPassed, wkSteps) := runAgentUntilPassLccR gWaytaKopala ⟨0⟩ 24
-  let wkReversals :=
-    (gWKDone.events.filter fun
-      | .engine _ (.proposalReversed ⟨0⟩ (.activatedAbility ..)) _ => true
-      | _ => false).size
-  let wkReplay := gWaytaKopala.replayEvents (gWKDone.events.extract gWaytaKopala.events.size gWKDone.events.size)
-  -- After a new rules event gives P0 2 more mana (5 mana total), the priority window resets and Wayta activates!
+  -- After gaining 2 more mana (5 mana total), Wayta activates and fights Kopala!
   let gWKRicher := gWKDone.addMana ⟨0⟩ .colorless 2
   let (gWKRicherDone, wkRicherPassed, _) := runAgentUntilPassLccR gWKRicher ⟨0⟩ 24
   let gWKRicherSettle := Idle.settle gWKRicherDone 40
@@ -668,6 +666,19 @@ private def runAgentUntilPassLccR (g : Game) (p : PlayerId) (limit : Nat := 24) 
           testFightSorceryLccR ⟨0⟩)
         ⟨0⟩ 1)
   let (gFSDone, fsPassed, fsSteps) := runAgentUntilPassLccR gFightSorc ⟨0⟩ 24
+  let fsReversals :=
+    (gFSDone.events.filter fun
+      | .engine _ (.proposalReversed ⟨0⟩ (.spell _ false false)) _ => true
+      | _ => false).size
+  let fsReplay := gFightSorc.replayEvents (gFSDone.events.extract gFightSorc.events.size gFSDone.events.size)
+  -- Priority window reset: adding {2} mana lets the agent retry and cast the reversed fight sorcery!
+  -- Grizzly Bears (2/2) fights Kopala (2/2), so both die to lethal damage.
+  let (gFSRicherDone, fsRicherPassed, _) := runAgentUntilPassLccR (gFSDone.addMana ⟨0⟩ .colorless 2) ⟨0⟩ 24
+  let gFSRicherSettle := Idle.settle gFSRicherDone 40
+  let fsRicherOk := fsRicherPassed &&
+    !hasPermanentLccR gFSRicherSettle ⟨1⟩ "Kopala, Warden of Waves" &&
+    (gFSRicherSettle.player ⟨1⟩).graveyard.any (fun id =>
+      (gFSRicherSettle.findObject? id).any (fun o => gFSRicherSettle.name o == "Kopala, Warden of Waves"))
   -- 5. {R} Modal instant (destroy target creature / destroy target artifact) vs Kopala with 1 mana -> passes immediately!
   let gModalKopala :=
     withRedMana
@@ -691,13 +702,13 @@ private def runAgentUntilPassLccR (g : Game) (p : PlayerId) (limit : Nat := 24) 
         testOmenBurnLccR ⟨0⟩)
       ⟨0⟩ 1
   let (gOKDone, okPassed, okSteps) := runAgentUntilPassLccR gOmenKopala ⟨0⟩ 24
-  wkPassed && wkSteps < 10 && wkReversals == 1 &&
-    wkReplay.events.size == gWKDone.events.size &&
+  wkPassed && wkSteps == 0 &&
     waytaRicherOk && waytaBearsOk &&
     ftPassed && ftSteps < 10 && gFTDone.stack.isEmpty &&
     dkPassed && dkSteps < 10 && gDKDone.stack.isEmpty &&
     dbPassed && dualUntaxedDamaged == 2 && dualKopalaUntouched &&
-    fsPassed && fsSteps < 10 && gFSDone.stack.isEmpty &&
+    fsPassed && fsSteps < 10 && fsReversals == 1 && fsReplay.events.size == gFSDone.events.size &&
+    fsRicherOk && gFSDone.stack.isEmpty &&
     mkPassed && mkSteps == 0 && gMKDone.stack.isEmpty &&
     akPassed && akSteps == 0 && gAKDone.stack.isEmpty &&
     okPassed && okSteps == 0 && gOKDone.stack.isEmpty

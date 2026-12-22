@@ -774,6 +774,11 @@ inductive ObjectChoiceAction where
   choose an exiled creature card used to craft `eqId`; `hostId` becomes a Layer 1a copy of it
   while `eqId` remains attached to `hostId`. -/
   | chooseCraftCard (eqId hostId : ObjectId) (cause : EventCause)
+  /-- CR 701.44 / LCC ruling 12416 (*Hakbal of the Surging Soul*): choose which
+  remaining creature explores next, preserving `remainingPool` for subsequent
+  explores after this creature finishes all of its explores (including
+  *Topography Tracker* repeats). -/
+  | chooseNextExplorer (remainingPool : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/

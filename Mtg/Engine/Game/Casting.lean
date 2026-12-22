@@ -1015,6 +1015,13 @@ def spellStaticAltCostInfo? (g : Game) (p : PlayerId) (spell : GameObject) (face
                | _ => EvalExpr.evalObjectPred g ruleEnv spellView spellPred) then
             some (CostSpec.ofItem (.payLife (.const (Int.ofNat mv))), none, false)
           else none
+        | .playerRule q (.nextSpellFree spellPred) d =>
+          if q == p && g.durationActive d &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g ruleEnv spellView spellPred) then
+            some (CostSpec.ofMana ManaCost.zero, none, false)
+          else none
         | _ => none
 
 def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
@@ -1672,13 +1679,13 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell && !spell.isOmenSpell &&
-        let rawFace := g.baseCard spell
-        match g.spellStaticAltCostSpec? prop.caster spell rawFace (origZoneKind := prop.original.zone.kind) with
-        | some cs =>
+      let rawFace := g.baseCard spell
+      match g.spellStaticAltCostInfo? prop.caster spell rawFace (origZoneKind := prop.original.zone.kind) with
+      | some (cs, _, isSelfAlt) =>
+        ((!spell.isAdventureSpell && !spell.isOmenSpell) || !isSelfAlt) &&
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
-        | none => false
+      | none => false
 
 /-- Legal Warp costs offered for `prop` casting `spell` (`rawFace`) from hand (CR 702.185a). -/
 def proposalWarpCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :

@@ -1422,4 +1422,216 @@ private def testGyDrawCreatureLcc : CardDef :=
   cycNoTrig && gyNoTrig && manaNoTrig && bfTrig &&
     (gDone.player ⟨0⟩).hand.size == handBefore + 1
 
+/-! ### Wayta + Seafloor Oracle: unrelated damage packet in same combat event does not double Oracle -/
+
+#guard
+  -- Attack with two Merfolk while controlling Wayta and Seafloor Oracle.
+  -- One Merfolk is blocked by Grizzly Bears (taking 2 damage) while the other hits P1 unblocked.
+  -- Seafloor Oracle triggers ONLY ONCE (draws 1 card), not twice!
+  let g0 :=
+    readyBfLcc
+      (addToLibraryTop
+        (addToLibraryTop
+          (addPermanent
+            (addPermanent
+              (addPermanent
+                (addPermanent
+                  (addPermanent lccMain waytaTrainerProdigy ⟨0⟩ ⟨0⟩)
+                  seafloorOracle ⟨0⟩ ⟨0⟩)
+                merfolkMistbinder ⟨0⟩ ⟨0⟩)
+              kiorasFollower ⟨0⟩ ⟨0⟩)
+            grizzlyBears ⟨1⟩ ⟨1⟩)
+          forest ⟨0⟩)
+        island ⟨0⟩)
+  let gDecl := skipToPending g0 .declareAttackers 40
+  let mist := namedPermanent gDecl "Merfolk Mistbinder"
+  let follower := namedPermanent gDecl "Kiora's Follower"
+  let handBefore := (gDecl.player ⟨0⟩).hand.size
+  let gBlk := skipToPending (mustApply gDecl ⟨0⟩ (.declareAttackers #[mist.id, follower.id])) .declareBlockers 40
+  let bears := namedPermanent gBlk "Grizzly Bears"
+  -- Block Kiora's Follower (takes 2 damage from Bears) while Merfolk Mistbinder hits P1 unblocked!
+  let gPost := skipTo (mustApply gBlk ⟨1⟩ (.declareBlockers #[(bears.id, follower.id)])) .postcombatMain 80
+  (gPost.player ⟨0⟩).hand.size == handBefore + 1
+
+/-! ### Wayta {2} discount for targeting two creatures you control: priority action & Agent with only {G} -/
+
+#guard
+  let g0 :=
+    readyBfLcc
+      (withGreenMana
+        (addPermanent
+          (addPermanent
+            (addPermanent (emptyHand lccMain ⟨0⟩) waytaTrainerProdigy ⟨0⟩ ⟨0⟩)
+            grizzlyBears ⟨0⟩ ⟨0⟩)
+          hillGiant ⟨1⟩ ⟨1⟩)
+        ⟨0⟩ 1)
+  let hasAction := g0.hasGameStatePriorityAction ⟨0⟩
+  let rec stepWayta (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.actor with
+      | some ⟨0⟩ =>
+        match Agent.choose g ⟨0⟩ with
+        | some .pass => g
+        | some a =>
+          match g.apply ⟨0⟩ a with
+          | .ok g' => stepWayta g' n
+          | .error _ => g
+        | none => g
+      | _ => g
+  let gAfter := Idle.settle (stepWayta g0 16) 40
+  let wayta := namedPermanent gAfter "Wayta, Trainer Prodigy"
+  let bears := namedPermanent gAfter "Grizzly Bears"
+  let giant := namedPermanent gAfter "Hill Giant"
+  hasAction &&
+    wayta.status.tapped &&
+    wayta.status.damage == 2 &&
+    bears.status.damage == 1 &&
+    giant.status.damage == 0
+
+/-! ### Apex Observatory: LKI chosenCardType if destroyed in response; optional free alt cost & X = 0 only on free -/
+
+#guard
+  -- Build a board with Apex Observatory (chosenCardType = .creature), Disenchant for P1,
+  -- and Walking Ballista + Craw Wurm for P0.
+  let apexCard :=
+    match eyeOfOjerTaq.otherFace with
+    | some f => { f with otherFace := some { eyeOfOjerTaq with otherFace := none } }
+    | none => eyeOfOjerTaq
+  let gBase :=
+    addPermanent
+      (addToHand
+        (addToHand
+          (addToHand (emptyHand lccMain ⟨0⟩) walkingBallista ⟨0⟩)
+          crawWurm ⟨0⟩)
+        disenchant ⟨1⟩)
+      apexCard ⟨0⟩ ⟨0⟩
+  let obsRaw := namedPermanent gBase "Apex Observatory"
+  let gBase :=
+    { gBase with
+      objects := gBase.objects.map fun (o : GameObject) =>
+        if o.id == obsRaw.id then
+          { o with status := { o.status with transformed := true, chosenCardType := some .creature } }
+        else o }
+  let gBase := withWhiteMana (gBase.addMana ⟨1⟩ .colorless 1) ⟨1⟩ 1
+  -- Case 1: Activate Apex Observatory, P1 destroys it with Disenchant in response -> LKI still grants free next creature!
+  let gAct := mustApply gBase ⟨0⟩ (.activate obsRaw.id 0)
+  let gP1 := mustApply gAct ⟨0⟩ .pass
+  let dis := handCardNamed gP1 ⟨1⟩ "Disenchant"
+  let gResolved := Idle.settle
+    (mustApply (proposeTargeted gP1 ⟨1⟩ dis.id (.permanent obsRaw.id)) ⟨1⟩ .pay) 40
+  let obsGone := !hasPermanentLcc gResolved ⟨0⟩ "Apex Observatory"
+  let wurm1 := handCardNamed gResolved ⟨0⟩ "Craw Wurm"
+  let gWurmPrompt := mustApply gResolved ⟨0⟩ (.cast wurm1.id)
+  let lkiFreeOffered := gWurmPrompt.pending == .chooseAlternativeCast ⟨0⟩ .costSpec
+  let gWurmFree := Idle.settle (mustApply gWurmPrompt ⟨0⟩ (.announceAlternativeCast true)) 40
+  let lkiFreeWorked := obsGone && lkiFreeOffered && hasPermanentLcc gWurmFree ⟨0⟩ "Craw Wurm"
+  -- Case 2a: Walking Ballista cast using the free alternative -> X forced to 0 (no .chooseX prompt), dies as 0/0!
+  let gFree0 := Idle.settle (mustApply gBase ⟨0⟩ (.activate obsRaw.id 0)) 40
+  let ballA := handCardNamed gFree0 ⟨0⟩ "Walking Ballista"
+  let gBallAPrompt := mustApply gFree0 ⟨0⟩ (.cast ballA.id)
+  let ballAFreeFirst := gBallAPrompt.pending == .chooseAlternativeCast ⟨0⟩ .costSpec
+  let gBallACast := mustApply gBallAPrompt ⟨0⟩ (.announceAlternativeCast true)
+  let ballANoChooseX := gBallACast.pending != .chooseX ⟨0⟩
+  let gBallADone := Idle.settle gBallACast 40
+  let ballADiedZero := !hasPermanentLcc gBallADone ⟨0⟩ "Walking Ballista"
+  -- Case 2b: Walking Ballista declining the free alternative -> chooses X = 3, pays {6}, enters with 3 +1/+1 counters,
+  -- AND the next creature spell (Craw Wurm) gets NO free-cast alternative because the effect was consumed!
+  let gFree6 := gFree0.addMana ⟨0⟩ .colorless 6
+  let ballB := handCardNamed gFree6 ⟨0⟩ "Walking Ballista"
+  let gBallBPrompt := mustApply gFree6 ⟨0⟩ (.cast ballB.id)
+  let gBallBX := mustApply gBallBPrompt ⟨0⟩ (.announceAlternativeCast false)
+  let ballBChooseX := gBallBX.pending == .chooseX ⟨0⟩
+  let gBallBPaid := Idle.settle (mustApply (mustApply gBallBX ⟨0⟩ (.chooseX 3)) ⟨0⟩ .pay) 40
+  let ballBOnBf := hasPermanentLcc gBallBPaid ⟨0⟩ "Walking Ballista"
+  let ballBCounters := if ballBOnBf then (namedPermanent gBallBPaid "Walking Ballista").status.counterCount .plusOnePlusOne else 0
+  let wurm2 := handCardNamed gBallBPaid ⟨0⟩ "Craw Wurm"
+  let consumedOnNormalPay :=
+    match gBallBPaid.apply ⟨0⟩ (.cast wurm2.id) with
+    | .ok gTry => gTry.pending != .chooseAlternativeCast ⟨0⟩ .costSpec
+    | .error _ => true
+  lkiFreeWorked && ballAFreeFirst && ballANoChooseX && ballADiedZero &&
+    ballBChooseX && ballBOnBf && ballBCounters == 3 && consumedOnNormalPay
+
+/-! ### Hakbal of the Surging Soul: controller chooses explore order; Topography Tracker repeats stay together (ruling 12416) -/
+
+#guard
+  -- Case A: Control Hakbal + Merfolk Mistbinder; library top = Forest, underneath = Shock.
+  -- Controller chooses which Merfolk explores first, determining which one receives the +1/+1 counter!
+  let clearLib (g : Game) (p : PlayerId) : Game :=
+    { g with players := g.players.map fun pl => if pl.id == p then { pl with library := #[] } else pl }
+  let gBase :=
+    addToLibraryTop
+      (addToLibraryTop
+        (addPermanent
+          (addPermanent (clearLib lccMain ⟨0⟩) hakbalOfTheSurgingSoul ⟨0⟩ ⟨0⟩)
+          merfolkMistbinder ⟨0⟩ ⟨0⟩)
+        shock ⟨0⟩)
+      forest ⟨0⟩
+  let gTrig := skipTo gBase .beginningOfCombat 40
+  let gChoice := passBoth gTrig
+  let hak := namedPermanent gChoice "Hakbal of the Surging Soul"
+  let mist := namedPermanent gChoice "Merfolk Mistbinder"
+  let promptedOrder := match gChoice.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      spec.candidates.contains hak.id && spec.candidates.contains mist.id
+    | _ => false
+  -- Subcase 1: Choose Hakbal first -> Hakbal reveals Forest (no counter), Mistbinder reveals Shock (+1/+1 counter)!
+  let gSub1Gy := mustApply gChoice ⟨0⟩ (.choosePermanents #[hak.id])
+  let gSub1Done := Idle.settle (mustApply gSub1Gy ⟨0⟩ .decline) 40
+  let sub1Ok :=
+    (gSub1Done.object! hak.id).status.counterCount .plusOnePlusOne == 0 &&
+    (gSub1Done.object! mist.id).status.counterCount .plusOnePlusOne == 1
+  -- Subcase 2: Choose Mistbinder first -> Mistbinder reveals Forest (no counter), Hakbal reveals Shock (+1/+1 counter)!
+  let gSub2Gy := mustApply gChoice ⟨0⟩ (.choosePermanents #[mist.id])
+  let gSub2Done := Idle.settle (mustApply gSub2Gy ⟨0⟩ .decline) 40
+  let sub2Ok :=
+    (gSub2Done.object! mist.id).status.counterCount .plusOnePlusOne == 0 &&
+    (gSub2Done.object! hak.id).status.counterCount .plusOnePlusOne == 1
+  -- Case B: With Topography Tracker (also a Merfolk), choosing Mistbinder runs BOTH of Mistbinder's
+  -- explores consecutively (Forest to hand, then Shock -> +1/+1 counter on Mistbinder) BEFORE prompting for Hakbal/Tracker!
+  let gBaseT :=
+    addToLibraryTop
+      (addToLibraryTop
+        (addPermanent
+          (addPermanent
+            (addPermanent (clearLib lccMain ⟨0⟩) hakbalOfTheSurgingSoul ⟨0⟩ ⟨0⟩)
+            merfolkMistbinder ⟨0⟩ ⟨0⟩)
+          topographyTracker ⟨0⟩ ⟨0⟩)
+        shock ⟨0⟩)
+      forest ⟨0⟩
+  let gChoiceT := passBoth (skipTo gBaseT .beginningOfCombat 40)
+  let mistT := namedPermanent gChoiceT "Merfolk Mistbinder"
+  let hakT := namedPermanent gChoiceT "Hakbal of the Surging Soul"
+  let gMistGy := mustApply gChoiceT ⟨0⟩ (.choosePermanents #[mistT.id])
+  let mistGotCounterBeforeNextPrompt :=
+    (gMistGy.object! mistT.id).status.counterCount .plusOnePlusOne == 1 &&
+    (gMistGy.object! hakT.id).status.counterCount .plusOnePlusOne == 0
+  let gNextChoice := mustApply gMistGy ⟨0⟩ .accept -- put Shock in graveyard -> now prompts for Hakbal vs Tracker!
+  let promptedRemaining := match gNextChoice.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      spec.candidates.size == 2 && spec.candidates.contains hakT.id && !spec.candidates.contains mistT.id
+    | _ => false
+  promptedOrder && sub1Ok && sub2Ok && mistGotCounterBeforeNextPrompt && promptedRemaining
+
+/-! ### Topography Tracker: 11 copies with empty library gives 2,048 +1/+1 counters (no 1,024 silent cap) -/
+
+#guard
+  let clearLib (g : Game) (p : PlayerId) : Game :=
+    { g with players := g.players.map fun pl => if pl.id == p then { pl with library := #[] } else pl }
+  let gTrackers := (List.range 11).foldl (fun g _ => addPermanent g topographyTracker ⟨0⟩ ⟨0⟩)
+    (addPermanent (clearLib lccMain ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+  let bears := namedPermanent gTrackers "Grizzly Bears"
+  let testExploreSpell : CardDef :=
+    fromOracle [
+      "Survey Step LCC",
+      "{G}",
+      "Sorcery",
+      "Target creature you control explores."
+    ]
+  let g0 := withGreenMana (addToHand gTrackers testExploreSpell ⟨0⟩) ⟨0⟩ 1
+  let sp := handCardNamed g0 ⟨0⟩ "Survey Step LCC"
+  let gDone := Idle.settle (mustApply (proposeTargeted g0 ⟨0⟩ sp.id (.permanent bears.id)) ⟨0⟩ .pay) 40
+  (gDone.object! bears.id).status.counterCount .plusOnePlusOne == 2048
+
 end Mtg.Engine.LccRulingTests.Part2
