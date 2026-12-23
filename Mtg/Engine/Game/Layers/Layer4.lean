@@ -983,6 +983,13 @@ structure Layer4Prepared where
   pending : Array (L4TsSource × Layer4Entry)
 deriving Inhabited
 
+/-- True when `o` is a battlefield permanent currently designated as its controller's
+Ring-bearer while that player's emblem named The Ring has its first ability (CR 701.54c). -/
+@[inline] def isLegendaryRingBearer (g : Game) (o : GameObject) : Bool :=
+  o.isOnBattlefield &&
+    g.players.any fun pl =>
+      pl.theRingAbilities ≥ 1 && pl.ringBearerId == some o.id && g.controlledBy o pl.id
+
 /-- Collect Layer 4 initial types/subtypes/supertypes and pending continuous entries for
 battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer-4 party queries. -/
 @[noinline] def evalLayer4PrepareWith (g : Game) (partyOf : PartySizeOracle) (o : GameObject)
@@ -1014,11 +1021,15 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
     else if oTcs.isEmpty then bc.staticAbilities
     else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
   -- CR 613.3 / 702.73a: Changeling and type/subtype CDAs apply first in Layer 4 before non-CDA effects.
-  let (initTypes1, initSubs0, initSups) :=
+  let (initTypes1, initSubs0, initSups0) :=
     mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
       match ab with
       | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
       | _ => (ts, subs, sups)) (initTypes0, textSubs, bc.supertypes)
+  let initSups :=
+    if g.isLegendaryRingBearer o && !initSups0.contains .legendary then
+      initSups0.push .legendary
+    else initSups0
   -- CR 702.103b: A bestowed permanent attached to a creature is an Enchantment — Aura, not a creature.
   let (initTypes, initSubs1) :=
     if isBestowAura o then
@@ -1502,11 +1513,15 @@ with post-Layer-4 `Game.partySize`. -/
       if o.status.faceDown || bc.staticAbilities.isEmpty then #[]
       else if oTcs.isEmpty then bc.staticAbilities
       else bc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
-    let (initTypes1, initSubs0, initSups) :=
+    let (initTypes1, initSubs0, initSups0) :=
       mappedOwnL4.foldl (fun (ts, subs, sups) ab =>
         match ab with
         | .characteristicDefining (.setTypes tm) => tm.apply ts subs sups
         | _ => (ts, subs, sups)) (initTypes0, textSubs, bc.supertypes)
+    let initSups :=
+      if g.isLegendaryRingBearer o && !initSups0.contains .legendary then
+        initSups0.push .legendary
+      else initSups0
     let (initTypes, initSubs1) :=
       if isBestowAura o then
         let ts' := initTypes1.filter (· != .creature)
@@ -1931,7 +1946,10 @@ def supertypes (g : Game) (o : GameObject) : Array Supertype :=
           | .modifyTypes tm => !tm.supertypes.isEmpty || !tm.removeSupertypes.isEmpty
           | _ => false
       if !g.hasAnyL4StaticMatching o modChangesSups ls.hasCopy then
-        (g.fastBaseCard ls.hasCopy o).supertypes
+        let baseSups := (g.fastBaseCard ls.hasCopy o).supertypes
+        if g.isLegendaryRingBearer o && !baseSups.contains .legendary then
+          baseSups.push .legendary
+        else baseSups
       else (g.evalLayer4Full o (some ls)).supertypes
 
 def hasSupertype (g : Game) (o : GameObject) (st : Supertype) : Bool :=

@@ -297,6 +297,20 @@ def serraParagonDieTrigger (gainLife : Nat) : TriggeredAbility :=
       ]
     } }
 
+/-- Evaluate additional enter-the-battlefield counters carried by `spellCopyEnterMods?`
+(CR 614.1c, e.g. `Long List of the Ents`, `Communal Brewing`). -/
+def evalSpellCopyEnterCounters (g : Game) (controller : PlayerId) (obj : GameObject)
+    (mods? : Option EnterMods) : CounterBag :=
+  match mods? with
+  | none => #[]
+  | some em =>
+    if em.counters.isEmpty then #[]
+    else
+      let raw := em.counters.filterMap fun (k, ve) =>
+        let n := (EvalExpr.evalValue g { controller, sourceId := some obj.id } ve).toNat
+        if n > 0 then some (k, n) else none
+      CounterBag.canonical raw
+
 /-- Resolve an Aura spell, attaching it (CR 303.4 / 608.3c) or putting it into
 the graveyard when its target is illegal (CR 608.2b / 608.3b / 702.103e). -/
 def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :=
@@ -306,7 +320,10 @@ def resolveAuraSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :
       -- CR 702.103e: If a bestowed Aura spell's target is illegal on resolution, it stops being
       -- an Aura and enters the battlefield as an enchantment creature instead of going to graveyard.
       let g := g.change (.object obj.id (.bestowed false))
+      let copyMods? := obj.spellCopyEnterMods?
+      let copyCounters := g.evalSpellCopyEnterCounters entry.controller obj copyMods?
       let (g, newId) := g.putOntoBattlefield obj.id entry.controller
+        (extraEntersWith := copyCounters)
         (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
       if let .chooseReplacement .. := g.pending then
         g.chainWork (.afterLastPermanentEnters (some obj.id))
@@ -442,9 +459,11 @@ def resolveMutateSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game
       s!"{g.playerName entry.controller} chooses whether to put {g.name obj} on top of (0) or under (1) {g.name tgt} (CR 702.140c)"
   | none =>
     let copyMods? := obj.spellCopyEnterMods?
+    let copyCounters := g.evalSpellCopyEnterCounters entry.controller obj copyMods?
     let g := g.logMsg s!"{g.name obj}'s mutate target is illegal; it resolves onto the battlefield as a creature (CR 702.140b)"
     let (g, newId) := g.putOntoBattlefield obj.id entry.controller
       (tapped := copyMods?.any (·.tapped))
+      (extraEntersWith := copyCounters)
       (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.afterLastPermanentEnters (some obj.id) (copyMods? := copyMods?))
@@ -628,6 +647,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
             g.resolveMutateSpell entry obj
           else if g.isPermanentCard obj && !g.isLand obj && !g.isInstantOrSorcery obj then
             let copyMods? := obj.spellCopyEnterMods?
+            let copyCounters := g.evalSpellCopyEnterCounters entry.controller obj copyMods?
             let sneak := g.sneakPaid obj.id
             let sneakWhom := g.sneakAttackWhom? obj.id
             let sneakTarget :=
@@ -638,6 +658,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
               (tapped := sneak || copyMods?.any (·.tapped))
               (attacking := sneak)
               (attackingTarget := sneakTarget)
+              (extraEntersWith := copyCounters)
               (verb := some .resolve)
               (actor := some entry.controller)
               (cause := some finishCause)

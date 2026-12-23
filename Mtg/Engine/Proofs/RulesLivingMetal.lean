@@ -1790,14 +1790,18 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
       else match o.status.chosenCardType with
         | some t => if bc.types.contains t then bc.types else bc.types.push t
         | none => bc.types
+    let initSups :=
+      if g.isLegendaryRingBearer o && !bc.supertypes.contains .legendary then
+        bc.supertypes.push .legendary
+      else bc.supertypes
     let res := g.evalLayer4Full o
     (g.isOnActiveTeam ctrl = true →
-      res.types = (KeywordAbility.livingMetalTypeMod.apply initTypes res.subtypes bc.supertypes).1 ∧
-      res.supertypes = bc.supertypes ∧
+      res.types = (KeywordAbility.livingMetalTypeMod.apply initTypes res.subtypes initSups).1 ∧
+      res.supertypes = initSups ∧
       res.strippedRulesTextByBasicLandSet = false) ∧
     (g.isOnActiveTeam ctrl = false →
       res.types = initTypes ∧
-      res.supertypes = bc.supertypes ∧
+      res.supertypes = initSups ∧
       res.strippedRulesTextByBasicLandSet = false) := by
   let bc := g.fastBaseCard g.layerSummary.hasCopy o
   let ctrl := (g.controllerOf o).getD o.owner
@@ -1806,6 +1810,10 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     else match o.status.chosenCardType with
       | some t => if bc.types.contains t then bc.types else bc.types.push t
       | none => bc.types
+  let initSups :=
+    if g.isLegendaryRingBearer o && !bc.supertypes.contains .legendary then
+      bc.supertypes.push .legendary
+    else bc.supertypes
   let lmEntry : Layer4Entry := {
     idx := 0
     ts := (0, 0)
@@ -1824,9 +1832,9 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
           else textSubs
         let (cur, stripped) :=
           if g.isOnActiveTeam ctrl then
-            let next := KeywordAbility.livingMetalTypeMod.apply initTypes initSubs bc.supertypes
+            let next := KeywordAbility.livingMetalTypeMod.apply initTypes initSubs initSups
             (next, stepLayer4Stripped KeywordAbility.livingMetalTypeMod next false)
-          else ((initTypes, initSubs, bc.supertypes), false)
+          else ((initTypes, initSubs, initSups), false)
         { types := cur.1
           subtypes :=
             if cur.1.contains .creature || cur.1.contains .kindred then cur.2.1
@@ -1927,11 +1935,11 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
            if bc.hasSimpleKeyword .changeling && (initTypes.contains .creature || initTypes.contains .kindred) then
              CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x) textSubs
            else textSubs) ∧
-        (g.evalLayer4Prepare o none).initSups = bc.supertypes := by
+        (g.evalLayer4Prepare o none).initSups = initSups := by
       unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfd, Bool.false_eq_true, ↓reduceIte,
         hnotBestow, hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Array.foldl_empty,
-        Bool.or_false, Bool.false_or, bc, initTypes]
+        Bool.or_false, Bool.false_or, bc, initTypes, initSups]
       exact ⟨rfl, rfl, trivial⟩
     rw [hprepFields.1, hprepFields.2.1, hprepFields.2.2]
     dsimp only [lmEntry]
@@ -1946,7 +1954,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     simp only [StaticAbility.scopeSelf, ZoneSetSpec.battlefield, hzp, evalObjPredL4_sameAs_this,
       evalCondL4_isYourTurn, Option.all_some, Bool.true_and]
   rw [hresEq]
-  dsimp only [bc, ctrl, initTypes]
+  dsimp only [bc, ctrl, initTypes, initSups]
   constructor
   · intro hyour
     rw [hyour]
@@ -2253,7 +2261,15 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     unfold controllerOf effectiveController? effectiveControllerWithApplied
     simp only [hlki, hnoControl, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte,
       initialControllerOf, oExp]
+  have hrbExp : g.isLegendaryRingBearer oExp = g.isLegendaryRingBearer o := by
+    unfold isLegendaryRingBearer controlledBy
+    simp only [hctrlExp, oExp]
+    rfl
   let ctrl := (g.controllerOf o).getD o.owner
+  let initSups :=
+    if g.isLegendaryRingBearer o && !o.printed.supertypes.contains .legendary then
+      o.printed.supertypes.push .legendary
+    else o.printed.supertypes
   let lmEntry : Layer4Entry := {
     idx := 0
     ts := (0, 0)
@@ -2279,9 +2295,9 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
           else o.printed.subtypes
         let (cur, stripped) :=
           if g.isOnActiveTeam ctrl then
-            let next := KeywordAbility.livingMetalTypeMod.apply initTypes initSubs o.printed.supertypes
+            let next := KeywordAbility.livingMetalTypeMod.apply initTypes initSubs initSups
             (next, stepLayer4Stripped KeywordAbility.livingMetalTypeMod next false)
-          else ((initTypes, initSubs, o.printed.supertypes), false)
+          else ((initTypes, initSubs, initSups), false)
         { types := cur.1
           subtypes :=
             if cur.1.contains .creature || cur.1.contains .kindred then cur.2.1
@@ -2340,11 +2356,11 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
            if o.printed.hasSimpleKeyword .changeling && (initTypes.contains .creature || initTypes.contains .kindred) then
              CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x) o.printed.subtypes
            else o.printed.subtypes) ∧
-        (g.evalLayer4Prepare o none).initSups = o.printed.supertypes := by
+        (g.evalLayer4Prepare o none).initSups = initSups := by
       unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfd, hnoCopy, hfbO, hnoText, Bool.false_eq_true,
         ↓reduceIte, hnotBestow, hnoOwnStat, Array.any_empty, Array.isEmpty_empty, Array.foldl_empty,
-        Bool.or_false, Bool.false_or]
+        Bool.or_false, Bool.false_or, initSups]
       exact ⟨rfl, rfl, trivial⟩
     rw [hprepFields.1, hprepFields.2.1, hprepFields.2.2]
     dsimp only [lmEntry]
@@ -2371,9 +2387,9 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
           else o.printed.subtypes
         let (cur, stripped) :=
           if g.isOnActiveTeam ctrl then
-            let next := KeywordAbility.livingMetalTypeMod.apply initTypes initSubs o.printed.supertypes
+            let next := KeywordAbility.livingMetalTypeMod.apply initTypes initSubs initSups
             (next, stepLayer4Stripped KeywordAbility.livingMetalTypeMod next false)
-          else ((initTypes, initSubs, o.printed.supertypes), false)
+          else ((initTypes, initSubs, initSups), false)
         { types := cur.1
           subtypes :=
             if cur.1.contains .creature || cur.1.contains .kindred then cur.2.1
@@ -2455,12 +2471,13 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
            if o.printed.hasSimpleKeyword .changeling && (initTypes.contains .creature || initTypes.contains .kindred) then
              CardSubtype.allCreatureSubtypes.foldl (fun a x => if a.contains x then a else a.push x) o.printed.subtypes
            else o.printed.subtypes) ∧
-        (g.evalLayer4Prepare oExp none).initSups = o.printed.supertypes := by
+        (g.evalLayer4Prepare oExp none).initSups = initSups := by
       unfold evalLayer4Prepare evalLayer4PrepareWith
       simp only [Option.getD_none, hfdExp, hnoCopy, hfbExp, hnoText, Bool.false_eq_true,
         ↓reduceIte, hnotBestowExp, hprotExp, hchExp, htypesExp, hsubsExp, hsupsExp, hchosenExp,
-        hstExpEq, Array.isEmpty_empty, hnotEmpty1, ← Array.any_toList, ← Array.foldl_toList,
-        List.any_cons, List.any_nil, List.foldl_cons, List.foldl_nil, Bool.or_false, Bool.false_or]
+        hrbExp, hstExpEq, Array.isEmpty_empty, hnotEmpty1, ← Array.any_toList, ← Array.foldl_toList,
+        List.any_cons, List.any_nil, List.foldl_cons, List.foldl_nil, Bool.or_false, Bool.false_or,
+        initSups]
       exact ⟨rfl, rfl, trivial⟩
     rw [hprepFields.1, hprepFields.2.1, hprepFields.2.2]
     dsimp only [lmEntryExp]

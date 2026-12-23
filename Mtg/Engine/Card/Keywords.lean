@@ -89,6 +89,10 @@ inductive ProtectionQuality where
   | opponents
   /-- Protection from colorless or from the color chosen in step `v` (Giver of Runes). -/
   | colorOrColorlessFromStep (v : VarId)
+  /-- Protection from the card type chosen in step `v` (Pippin, Guard of the Citadel). -/
+  | cardTypeFromStep (v : VarId)
+  /-- Protection from each color of `obj` (evaluated via LKI if departed; Éowyn, Fearless Knight). -/
+  | eachColorOf (obj : ObjectExpr)
   /-- Protection from spells and from permanents that were cast this turn (CR 702.16, e.g. Emrakul, the World Anew). -/
   | spellsAndPermanentsCastThisTurn
   /-- Wildcard matching any protection ability (used only in `loseKeywords`, e.g. Shay Cormac). -/

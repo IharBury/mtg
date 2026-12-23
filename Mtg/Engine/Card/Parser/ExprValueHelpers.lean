@@ -626,6 +626,19 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       | some (.inZones _ pred) =>
         return some (.countSacrificedThisTurn .you pred exclCost)
       | _ => pure ()
+    if let some preSac := (dropSuffixCI? rest " each player has sacrificed this turn").orElse
+        (fun _ => (dropSuffixCI? rest " each player sacrificed this turn").orElse
+          (fun _ => dropSuffixCI? rest " sacrificed this turn")) then
+      match parseObj preSac with
+      | some (.inZones _ pred) =>
+        return some (.countSacrificedThisTurn (.matching .anyPlayer .any) pred false)
+      | _ => pure ()
+    let rLowScry := lower (cleanClause rest)
+    if rLowScry == "cards looked at while scrying this way" ||
+        rLowScry == "cards you looked at while scrying this way" then
+      return some .eventAmount
+    if rLowScry == "times the ring has tempted you this game" then
+      return some (.playerMetric .timesRingTemptedThisGame .you)
     if let some preEnt := (dropSuffixCI? rest " you had enter the battlefield under your control this turn").orElse
         (fun _ => (dropSuffixCI? rest " that entered the battlefield under your control this turn").orElse
           (fun _ => dropSuffixCI? rest " that entered under your control this turn")) then

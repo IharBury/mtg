@@ -60,6 +60,8 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
     match holder.status.chosenCardType with
     | some t => g.hasType src t
     | none => false
+  | .cardTypeFromStep _ => false
+  | .eachColorOf _ => false
   | .subtype (.literal s) => g.hasSubtype src s
   | .subtype .chosenOnSource =>
     match holder.status.chosenCreatureType with
@@ -1243,6 +1245,9 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
   (!g.hasIntimidate attacker || g.isArtifact blocker || (g.colors blocker).sharesColor (g.colors attacker)) &&
   (!g.hasHorsemanship attacker || g.hasHorsemanship blocker) &&
   (!g.hasSkulk attacker || g.snapshotPower blocker ≤ g.snapshotPower attacker) &&
+  !(g.players.any fun pl =>
+      pl.theRingAbilities ≥ 1 && pl.ringBearerId == some attacker.id &&
+        g.controlledBy attacker pl.id && g.snapshotPower blocker > g.snapshotPower attacker) &&
   !(g.hasFlying blocker &&
     match g.controllerOf attacker with
     | some p => g.leftoverFlyingRestriction p
@@ -1597,6 +1602,27 @@ def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
           | .player (.spendManaAsAnyColor pf fromColor? forAbilitiesOfThisOnly none false) =>
             g.matchStaticPlayerFilterFull src srcCtrl pf p &&
               fromColor?.all (fun c => manaColor == some c) &&
+              (!forAbilitiesOfThisOnly || forSource? == some src.id)
+          | _ => false
+
+/-- Whether player `p` may spend mana as though it were mana of any type when paying
+for `forSource?` (CR 609.4b, e.g. Sharkey, Tyrant of the Shire). -/
+def playerCanSpendManaAsAnyType (g : Game) (p : PlayerId)
+    (forSource? : Option ObjectId := none) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q (.spendManaAsAnyColor none forSrc? none true) d =>
+      q == p && g.durationActive d &&
+        forSrc?.all (fun sid => forSource? == some sid)
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.spendManaAsAnyColor pf none forAbilitiesOfThisOnly none true) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p &&
               (!forAbilitiesOfThisOnly || forSource? == some src.id)
           | _ => false
 

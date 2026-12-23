@@ -3675,7 +3675,8 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       if learnQueue.isEmpty then (g, some { succeeded := false }, #[])
       else (g, none, #[.ext (.learnStep learnQueue 0 0 0 false cause none)])
   | .temptWithRing whoExpr =>
-    ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.temptWithTheRing p) g, none, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    (g.stepTemptWithRingPlayers pids, none, #[])
   | .explore objsExpr timesExpr =>
     execPlayerExplore g env ctx objsExpr timesExpr cause
   | .amass whoExpr subtype amtExpr =>
@@ -4422,6 +4423,35 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
     (g.stepSecretBinaryChoiceDamage ctx.controller ctx.sourceId
       optA optB dmgAllA dmgAllB dmgMixedA opps #[] cause, none, #[])
+  | .noteUnusedCreatureType srcExpr =>
+    if !g.stillInGame ctx.controller then
+      (g, some { succeeded := false }, #[])
+    else
+      let src? :=
+        (resolveLiveObjects g env srcExpr)[0]?.orElse (fun _ => ctx.sourceId.bind g.findObject?)
+      let noted := (src?.map (·.status.notedCreatureTypes)).getD #[]
+      let avail := CardSubtype.allCreatureSubtypes.filter (!noted.contains ·)
+      if avail.isEmpty then
+        (g, some { succeeded := false }, #[])
+      else
+        (g.beginResolutionChoice ctx.controller
+          (.chooseOption (.subtype avail true
+            "note a creature type that hasn't been noted for this Saga" false none (src?.map (·.id))))
+          s!"{g.playerName ctx.controller} notes an unnoted creature type",
+         none, #[])
+  | .opponentGuessesTopCardKind whoExpr =>
+    let owner := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    if !g.stillInGame owner then
+      (g, some { succeeded := false }, #[])
+    else
+      let opps := g.apnapOrder.filter (g.isLivingOpponentOf owner)
+      if opps.isEmpty then
+        (g, some { succeeded := false }, #[])
+      else
+        (g.beginResolutionChoice owner
+          (.chooseOption (.gollumChooseKind owner opps))
+          s!"{g.playerName owner} chooses land (0) or nonland (1)",
+         none, #[])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .flipCoinForEach .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

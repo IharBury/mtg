@@ -739,6 +739,8 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .notInCommanderIdentity => "each color that's not in your commander's color identity"
   | .opponents => "each of your opponents"
   | .colorOrColorlessFromStep _ => "the chosen color or colorless"
+  | .cardTypeFromStep _ => "the chosen card type"
+  | .eachColorOf obj => s!"each of {ToOracle.toOracle { ctx with capitalize := false } obj}'s colors"
   | .spellsAndPermanentsCastThisTurn => "spells and from permanents that were cast this turn"
   | .any => ""
 

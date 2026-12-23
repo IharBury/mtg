@@ -535,7 +535,6 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
           exertedForAp ||
           g.hostCantBecomeUntapped o
         if o.status.tapped && !skipUntap then
-          let untap := GameEvent.untapped g.turnNumber (g.snapshot o) (cause := baseCause)
           -- CR 122.1d: a stun counter is removed instead of untapping via the CR 616.1 loop.
           let (stunned, applied, cause', choice?) := g.replaceUntap o (cause := some baseCause)
           match choice? with
@@ -558,16 +557,56 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
                   g := g.chainWork (.untapStepPermanents rest)
                   return g
             else
-              let ctrlName := (g.playerName ((g.controllerOf o).getD ap))
-              g := g.logMsg s!"{ctrlName} untaps {g.name o}"
-              if untap.watches .wouldUntap then
-                let preUntap := g
-                g := g.record untap
-                g := g.expireWhileTappedEffects o.id (cause := some baseCause) (preState? := some preUntap)
-                if g.sbaPaused then
-                  let rest := ids.extract (i + 1) ids.size
-                  g := g.chainWork (.untapStepPermanents rest)
-                  return g
+              -- *Bewitching Leechcraft* (CR 614.1a): "If this creature would untap during your untap step,
+              -- remove a <kind> counter from it instead. If you do, untap it."
+              let removeInsteadKinds : Array CounterKind :=
+                if !isOwn then #[]
+                else
+                  (g.staticAbilities o).foldl (fun acc ab =>
+                    match ab with
+                    | .replacement cond? sp =>
+                      if cond?.all (fun c => g.evalStaticCondFull o ap c) then
+                        sp.flatten.foldl (fun a r =>
+                          match r with
+                          | .untapStepRemoveCounterInstead .self k =>
+                            if a.contains k then a else a.push k
+                          | _ => a) acc
+                      else acc
+                    | _ => acc) #[]
+              let mut removedAll := true
+              let mut pausedMid := false
+              for rk in removeInsteadKinds do
+                if let some oCur := g.findObject? o.id then
+                  if oCur.status.counterCount rk > 0 && !g.cantRemoveCounterFrom oCur rk then
+                    g := g.logMsg s!"A {rk.oracleName} counter is removed from {g.name oCur} during untap step"
+                    g := g.recordRemoveCounters oCur.id rk 1 (byPlayer := some ap) (cause := some baseCause)
+                    if g.sbaPaused then
+                      let rest := ids.extract (i + 1) ids.size
+                      g := g.chainWork (.untapStepPermanents rest)
+                      pausedMid := true
+                      break
+                  else
+                    g := g.logMsg s!"{g.name oCur} has no removable {rk.oracleName} counter and does not untap"
+                    removedAll := false
+                    break
+                else
+                  removedAll := false
+                  break
+              if pausedMid then return g
+              if removedAll then
+                if let some oCur := g.findObject? o.id then
+                  if oCur.isOnBattlefield && oCur.status.tapped then
+                    let untapCur := GameEvent.untapped g.turnNumber (g.snapshot oCur) (cause := baseCause)
+                    let ctrlName := (g.playerName ((g.controllerOf oCur).getD ap))
+                    g := g.logMsg s!"{ctrlName} untaps {g.name oCur}"
+                    if untapCur.watches .wouldUntap then
+                      let preUntap := g
+                      g := g.record untapCur
+                      g := g.expireWhileTappedEffects oCur.id (cause := some baseCause) (preState? := some preUntap)
+                      if g.sbaPaused then
+                        let rest := ids.extract (i + 1) ids.size
+                        g := g.chainWork (.untapStepPermanents rest)
+                        return g
     -- CR 701.43a: exert's skip-next-untap effect for `ap` expires at the end of `ap`'s untap step
     -- (even for creatures that were already untapped or changed controllers).
     for o in g.battlefield do

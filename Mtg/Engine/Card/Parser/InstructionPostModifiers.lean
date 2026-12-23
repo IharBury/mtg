@@ -184,6 +184,11 @@ open Mtg.Engine.OracleNorm
       sLow == "at the beginning of the next end step, destroy them" ||
       sLow == "at the beginning of the next end step, exile it" ||
       sLow == "at the beginning of the next end step, exile them" ||
+      sl.startsWithLow "at the beginning of the next end step, exile it unless " ||
+      sl.startsWithLow "at the beginning of the next end step, exile them unless " ||
+      sl.startsWithLow "at the beginning of the next end step, exile that token unless " ||
+      sl.startsWithLow "at the beginning of the next end step, exile the token unless " ||
+      sl.startsWithLow "at the beginning of the next end step, exile those tokens unless " ||
       sLow == "at the beginning of your next end step, exile it" ||
       sLow == "at the beginning of your next end step, exile them" ||
       sLow == "at the beginning of your next end step, sacrifice it" ||
@@ -203,7 +208,10 @@ open Mtg.Engine.OracleNorm
     else if isUpk && isSac then some .sacrificeAtNextUpkeep
     else if isDest && !isEoc then some .destroyAtEndStep
     else if isEoc && !isSac then some .exileAtEndOfCombat
-    else if !isSac then some .exileAtEndStep
+    else if !isSac then
+      if let some (_, uStr) := sl.splitFirstLow? " unless " then
+        (parseInstrCondition? uStr cardName (some ctx)).map .exileAtEndStepUnless
+      else some .exileAtEndStep
     else if let some (_, uStr) := sl.splitFirstLow? " unless " then
       (parseInstrCondition? uStr cardName (some ctx)).map .sacrificeAtEndStepUnless
     else if !isEoc then some .sacrificeAtEndStep
@@ -1452,6 +1460,24 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         | _ => none
       if let some pInstr := pInstr? then
         return some { st with steps := steps.set (steps.size - 1) (v?, pInstr) (by omega), idx := idx + 1 }
+
+    -- `"When you play a card this way, <self> deals N damage to each player."` (`Fires of Mount Doom`)
+    if let some playDmgRest := sl.dropPrefixLow? "when you play a card this way, " then
+      if let some (srcS, dmgTail) := splitFirstUnquotedCI? playDmgRest " deals " then
+        let srcNorm := cleanClause (replaceCardNameOutsideQuotes srcS cardName "this permanent")
+        if isSelfObjectPhrase srcNorm then
+          if let some nStr := dropSuffixCI? dmgTail " damage to each player" then
+            if let some n := parseNatWord? nStr then
+              let patchPlayDmg (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+                { gpp with dealDamageToEachPlayerOnPlay := n }
+              let pInstr? : Option Instruction :=
+                match prev with
+                | .stack (.mayCastOrPlay o gpp) => some (.stack (.mayCastOrPlay o (patchPlayDmg gpp)))
+                | .moveZone obj .exile .exile mods =>
+                  mods.grantPlayPerm?.map fun gpp => .moveZone obj .exile .exile { mods with grantPlayPerm? := some (patchPlayDmg gpp) }
+                | _ => none
+              if let some pInstr := pInstr? then
+                return some { st with steps := steps.set (steps.size - 1) (v?, pInstr) (by omega), idx := idx + 1 }
 
     -- `"If you can't, <fallback>."` / `"If not (you do), <fallback>."` / `"If you don't, <fallback>."` (after conditional optional, e.g. Fishing Gear)
     let cantRest? :=

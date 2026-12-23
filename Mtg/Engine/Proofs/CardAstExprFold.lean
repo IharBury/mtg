@@ -151,7 +151,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
-  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouOrPlaneswalkerThisTurn =>
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
@@ -285,7 +285,9 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .crewedThisTurn v | .saddledThisTurn v | .wasCrewedByThisTurn v =>
     unfold foldObjectHistoryPred
     exact foldObjectExpr_rel h acc v
-  | .wasCrewedByMatchingThisTurn p =>
+  | .wasCrewedByMatchingThisTurn p
+  | .wasDealtDamageByMatchingThisTurn p
+  | .blockedOrBlockedByMatchingThisTurn p =>
     unfold foldObjectHistoryPred
     exact foldObjectPred_rel h acc p
 termination_by sizeOf hp
@@ -404,7 +406,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
   | permanentReturnedToHand p | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
-  | playedLand p _ | permanentDealtDamage p
+  | playedLand p _ | permanentDealtDamage p | permanentEnteredOrLeft p
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
   | putCounter p | turnedFaceUp p =>
     exact foldObjectPred_rel h acc p

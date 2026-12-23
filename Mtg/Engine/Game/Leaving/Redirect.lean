@@ -1102,7 +1102,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
               kinds.filter fun k => o.status.counterCount k > 0
             | .putChoice _ =>
               kinds
-            | .moveCountersTo destId kind _ _ _ _ _ =>
+            | .moveCountersTo destId kind _ _ _ _ _ _ _ =>
               if (g.findObject? destId).any (·.isOnBattlefield) && o.status.counterCount kind > 0 then
                 kinds.filter (· == kind)
               else #[]
@@ -1536,6 +1536,17 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .extraSurveil player _ _ _ =>
     if q == p || player == p then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
+  | .gollumChooseKind owner opps =>
+    if q == p || owner == p then declineAndClearLocal g p q clearProp none
+    else
+      let opps' := opps.filter (· != p)
+      if opps'.isEmpty then declineAndClearLocal g p q clearProp none
+      else if opps' != opps then
+        (g, .resolutionChoice q (.chooseOption (.gollumChooseKind owner opps')))
+      else (g, pending)
+  | .gollumOppGuess owner _ =>
+    if q == p || owner == p then declineAndClearLocal g p q clearProp none
+    else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
@@ -1560,7 +1571,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector ..
   | .mutateCost .. | .mutateOverOrUnder ..
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer ..
-  | .secretBinaryChoiceDamage .. | .extraSurveil .. =>
+  | .secretBinaryChoiceDamage .. | .extraSurveil ..
+  | .gollumChooseKind .. | .gollumOppGuess .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

@@ -847,7 +847,7 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
               addActivated := acc.addActivated ++ abs
               addMana := acc.addMana ++ mAdd
               addLantern := acc.addLantern || lAdd }
-        | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
+        | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
           if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
               !o.isOnBattlefield || (!isFull && !trackKw) then acc
           else
@@ -862,14 +862,18 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                   (aAct ++ acts, aMana, aTrig, aKw)
                 else
                   let bc := g.baseCard card
-                  let baseActs := bc.allActivatedAbilities
+                  let baseActs0 := bc.allActivatedAbilities
+                  let baseActs :=
+                    if excludeMana then baseActs0.filter (!·.isManaAbility) else baseActs0
                   let intrinsicLandMana : Array ActivatedAbility :=
-                    bc.subtypes.filterMap fun sub =>
-                      sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                    if excludeMana then #[]
+                    else
+                      bc.subtypes.filterMap fun sub =>
+                        sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
                   let acts := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
                   let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
                   let aMana' :=
-                    if !isFull then aMana
+                    if !isFull || excludeMana then aMana
                     else
                       acts.foldl (fun ms act =>
                         if act.cost.items != #[.tapSelf] then ms

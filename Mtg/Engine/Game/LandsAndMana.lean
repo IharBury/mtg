@@ -82,6 +82,13 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
     let ownerDrawPerm : Bool :=
       card.zone == .exile &&
         (g.playPermissionsFor p card).any (fun pm => pm.landsAllowed && pm.ownerDrawsOnPlay)
+    let dealDamageEachPlayerPerm? : Option (Nat × Option ObjectId) :=
+      if card.zone == .exile then
+        (g.playPermissionsFor p card).findSome? fun pm =>
+          if pm.landsAllowed && pm.dealDamageToEachPlayerOnPlay > 0 then
+            some (pm.dealDamageToEachPlayerOnPlay, pm.dealDamageSourceId?)
+          else none
+      else none
     let (g, newId) := g.putOntoBattlefield id p
       (tapped := tapped || permLandTapped)
       (nightBack := asBackFace)
@@ -120,6 +127,27 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
           isReflexive := true
           checked := true }
       else g
+    let g :=
+      match dealDamageEachPlayerPerm? with
+      | some (dmgAmt, srcId?) =>
+        if g.stillInGame p then
+          let srcObj := (srcId?.bind g.damageSourceById?).getD card
+          let dmgEff : Effect := { body := .damage (.deal .this (.players .eachPlayer) (.const (Int.ofNat dmgAmt))) }
+          let dmgAb : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters dmgEff.body (word := .when)
+          g.recordReflexiveTrigger {
+            controller := p
+            source := srcObj
+            ability := dmgAb
+            pattern := dmgAb.pattern
+            causeId := some card.id
+            cause := some card
+            causeController := some p
+            eventCause := some (.specialAction .playLand p)
+            abilityEffect := some dmgEff
+            isReflexive := true
+            checked := true }
+        else g
+      | none => g
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.afterLastPermanentEnters (some id) (isPlayLand := true))
     else

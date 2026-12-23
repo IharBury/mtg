@@ -220,6 +220,101 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               pattern := .combatDamageToYou,
               causeId := sid?, cause := srcObj?, causeController := some attCtrl,
               checked := true }
+  -- CR 701.54c: The Ring emblem triggered abilities (stages 2, 3, and 4).
+  -- Stage 2: "Whenever your Ring-bearer attacks, draw a card, then discard a card."
+  if mask.hasAttack then
+    for pl in post.players do
+      if post.stillInGame pl.id && pl.theRingAbilities ≥ 2 then
+        if let some rbId := pl.ringBearerId then
+          let attacked := batch.any fun e =>
+            match e.change with
+            | .rules (.combat (.attackersDeclared _ decls)) =>
+              decls.any (fun (eo, _) => eo.id == some rbId)
+            | _ => false
+          if attacked then
+            let ringSrc : GameObject :=
+              { printed := { name := "The Ring", types := #[] }
+                id := noSourceSentinelId, owner := pl.id,
+                controller := some pl.id, zone := .command }
+            let lootBody : Instruction := .seq #[
+              .player (.drawCards .you (.const 1)),
+              .moveZone (.inZones .yourHand .anyObject) .graveyard .discard
+                { choice? := some { chooser := .player .you, count := .exact (.const 1) } }
+            ]
+            let ab : TriggeredAbility := TriggeredAbility.ofPattern (.attacks (.sameAs .this)) lootBody
+            waiting := waiting.push
+              { controller := pl.id, source := ringSrc, ability := ab,
+                pattern := ab.pattern, causeId := some rbId,
+                cause := post.findObject? rbId, causeController := some pl.id,
+                checked := true }
+  -- Stage 3: "Whenever your Ring-bearer becomes blocked by a creature, that creature's controller sacrifices it at end of combat."
+  if mask.hasBecameBlocked || mask.hasAddedBlockers then
+    for pl in post.players do
+      if post.stillInGame pl.id && pl.theRingAbilities ≥ 3 then
+        let preRbId? := (pre.findPlayer? pl.id).bind (·.ringBearerId)
+        let isPlRingBearer (atkId? : Option ObjectId) : Bool :=
+          atkId?.isSome && (atkId? == pl.ringBearerId || atkId? == preRbId?)
+        let blockerIds : Array ObjectId := batch.foldl (fun acc e =>
+          match e.change with
+          | .rules (.combat (.becameBlocked atk blks)) =>
+            if isPlRingBearer atk.id then acc ++ blks else acc
+          | .rules (.combat (.addedBlockers atk blks _ _)) =>
+            if isPlRingBearer atk.id then acc ++ blks else acc
+          | _ => acc) #[]
+        if !blockerIds.isEmpty then
+          let ringSrc : GameObject :=
+            { printed := { name := "The Ring", types := #[] }
+              id := noSourceSentinelId, owner := pl.id,
+              controller := some pl.id, zone := .command }
+          let sacDelayedBody : Instruction :=
+            .installEffect (.createDelayedTrigger {
+              pattern := .stepBegins .endOfCombat (.player .any)
+              duration := .untilEndOfCombat
+              oneShot := true
+              effect := {
+                body := .moveZone (.stepObjects ⟨0⟩) .graveyard .sacrifice
+                  { choice? := some { chooser := .player (.controllerOf (.stepObjects ⟨0⟩)), count := .exact (.const 1) } }
+              }
+            })
+          let ab : TriggeredAbility :=
+            TriggeredAbility.ofPattern (.becomesBlockedBy (.sameAs .this) (.hasType .creature)) sacDelayedBody
+          for blkId in blockerIds do
+            waiting := waiting.push
+              { controller := pl.id, source := ringSrc, ability := ab,
+                pattern := ab.pattern, causeId := some blkId,
+                cause := post.findObject? blkId,
+                delayedStepEnv := #[(⟨0⟩, { objects := #[blkId] })],
+                checked := true }
+  -- Stage 4: "Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life."
+  if mask.hasDamage then
+    for pl in post.players do
+      if post.stillInGame pl.id && pl.theRingAbilities ≥ 4 then
+        let preRbId? := (pre.findPlayer? pl.id).bind (·.ringBearerId)
+        let isPlRingBearer (srcId? : Option ObjectId) : Bool :=
+          srcId?.isSome && (srcId? == pl.ringBearerId || srcId? == preRbId?)
+        let damagedPlayers : Array PlayerId := batch.foldl (fun acc e =>
+          match e.change with
+          | .rules (.damage (.dealt pkts)) =>
+            pkts.foldl (fun a pkt =>
+              if pkt.combat && pkt.amount > 0 && isPlRingBearer pkt.source.id then
+                match pkt.recipient with
+                | .player q => if a.contains q then a else a.push q
+                | _ => a
+              else a) acc
+          | _ => acc) #[]
+        if !damagedPlayers.isEmpty then
+          let ringSrc : GameObject :=
+            { printed := { name := "The Ring", types := #[] }
+              id := noSourceSentinelId, owner := pl.id,
+              controller := some pl.id, zone := .command }
+          let ab : TriggeredAbility :=
+            TriggeredAbility.ofPattern (.damageDealt (.sameAs .this) (.player .any) true)
+              (.life (.lose .opponents (.const 3)))
+          for q in damagedPlayers do
+            waiting := waiting.push
+              { controller := pl.id, source := ringSrc, ability := ab,
+                pattern := ab.pattern, causeController := some q,
+                checked := true }
   -- Inherent Start your engines! speed-increase trigger (CR 702.179d):
   -- "Whenever one or more opponents lose life during your turn, if your speed is less
   -- than 4, your speed increases by 1. This ability triggers only once each turn."
@@ -369,13 +464,13 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               match dt.kind with
               | .endStepReturn .. | .endStepReturnUnlessPays ..
               | .endStepExile _ | .warpExile _ | .dashReturnToHand _ | .endStepDestroy _ | .endStepSacrifice _
-              | .endStepSacrificeUnless _ _
+              | .endStepSacrificeUnless _ _ | .endStepExileUnless _ _ _
               | .endStepGraveReturn _ _ | .atNextStep .end _ =>
                 let obj? : Option GameObject :=
                   match dt.kind with
                   | .endStepReturn oid _ _ _ _ _ _ | .endStepReturnUnlessPays oid _ _ _
                   | .endStepExile oid | .warpExile oid | .dashReturnToHand oid | .endStepDestroy oid | .endStepSacrifice oid
-                  | .endStepSacrificeUnless oid _
+                  | .endStepSacrificeUnless oid _ | .endStepExileUnless oid _ _
                   | .endStepGraveReturn oid _ => post.findObject? oid
                   | _ => none
                 let src := (dt.source.orElse (fun _ => obj?)).getD

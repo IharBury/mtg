@@ -86,6 +86,9 @@ inductive PlayerPred where
   /-- Player declared one or more attackers targeting you or a planeswalker you control this turn
   (Sandswirl Wanderglyph; excludes battles and creatures entering attacking without being declared). -/
   | attackedYouOrPlaneswalkerThisTurn
+  /-- Player declared one or more attackers targeting you directly this turn
+  (Faramir, Prince of Ithilien; excludes planeswalkers and battles per ruling 12829). -/
+  | attackedYouThisTurn
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -192,6 +195,12 @@ inductive ObjectHistoryPred where
   /-- This card in your graveyard was put there by you while surveilling this turn
   (CR 701.25 / Eye of Duskmantle ruling 1: excludes cards left on top and moved later). -/
   | surveilledIntoGraveyardThisTurn
+  /-- This creature was dealt damage this turn by a source matching `sourcePred` (by the source's
+  LKI characteristics at the time damage was dealt; e.g. Shelob, Child of Ungoliant). -/
+  | wasDealtDamageByMatchingThisTurn (sourcePred : ObjectPred)
+  /-- This creature blocked or was blocked by a creature matching `pred` this turn (by that other
+  creature's LKI characteristics at the time of blocking; e.g. You Cannot Pass!). -/
+  | blockedOrBlockedByMatchingThisTurn (pred : ObjectPred)
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/
@@ -468,6 +477,8 @@ inductive EventPattern where
   | searchedLibrary
   /-- A permanent matching `pred` was dealt damage (e.g. Wayta, Trainer Prodigy). -/
   | permanentDealtDamage (pred : ObjectPred)
+  /-- A permanent matching `pred` entered or left the battlefield (e.g. Gandalf the White). -/
+  | permanentEnteredOrLeft (pred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

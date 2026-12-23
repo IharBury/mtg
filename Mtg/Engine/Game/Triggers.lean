@@ -281,7 +281,17 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
 /-- True when this trigger would be put on the stack with no legal target (CR 603.3d). -/
 def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAbility)
     (sourceId : ObjectId) (abilityEffectOverride : Option Effect := none)
-    (srcMonX? : Option Nat := none) : Bool :=
+    (srcMonX? : Option Nat := none)
+    (delayedStepEnv : Array (VarId × StepOutcome) := #[])
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[]) : Bool :=
+  let g :=
+    if delayedStepEnv.isEmpty && triggerLkiObjects.isEmpty then g
+    else
+      let frame : ContinuationFrame :=
+        { g.topFrame with
+          stepEnv := if delayedStepEnv.isEmpty then g.topFrame.stepEnv else delayedStepEnv
+          triggerLkiObjects := if triggerLkiObjects.isEmpty then g.topFrame.triggerLkiObjects else triggerLkiObjects }
+      { g with continuations := g.continuations.push frame }
   let srcIdOpt :=
     if sourceId == noSourceSentinelId then none
     else some sourceId
@@ -334,7 +344,8 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
   let srcMonX? : Option Nat :=
     (if source.id == noSourceSentinelId then none else g.monstrosityXOf? source.id).orElse
       (fun _ => source.status.monstrosityX)
-  if g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX? then
+  if g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX?
+      delayedStepEnv triggerLkiObjects then
     let isRefl := isReflexive || abilityEffectOverride.isSome
     let srcLabel :=
       if source.id == noSourceSentinelId then source.name

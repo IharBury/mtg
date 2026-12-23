@@ -156,6 +156,20 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed" (cause := some cause)
       else g
     | none => g
+  | .endStepExileUnless id cond srcId? =>
+    match g.findObject? id with
+    | some o =>
+      let env : EvalEnv := { controller, sourceId := srcId?.orElse (fun _ => some o.id) }
+      if o.isOnBattlefield && !EvalExpr.evalCondition g env cond then
+        let msg := s!"{g.name o} is exiled"
+        let (g', _) := g.move id .exile none (cause := some cause)
+        if g'.sbaPaused then
+          g'.chainWork (.finishPostStep (.logExiledIfInExile id msg))
+        else if (g'.followMovedToZone? id (· == .exile)).isSome then
+          g'.logMsg msg
+        else g'
+      else g
+    | none => g
   | .endOfCombatExile id =>
     match g.findObject? id with
     | some o =>
@@ -486,7 +500,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             g.applyUnifiedAbility controller eff #[] sourceId
         if g.currentBatch.isSome then run g
         else g.withBatch (some cause) run
-  | .endStepExile .. | .warpExile .. | .dashReturnToHand .. | .endStepDestroy .. | .endStepSacrifice .. | .cleanupSacrifice .. | .endStepSacrificeUnless ..
+  | .endStepExile .. | .warpExile .. | .dashReturnToHand .. | .endStepDestroy .. | .endStepSacrifice .. | .cleanupSacrifice .. | .endStepSacrificeUnless .. | .endStepExileUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause
   | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast ..

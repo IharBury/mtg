@@ -851,6 +851,11 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
   | .subtype types .. =>
     s!"choose a creature type: {String.intercalate ", " (renderIndexed types toString)}"
+  | .gollumChooseKind _ _ =>
+    "choose land (mode 0) or nonland (mode 1)"
+  | .gollumOppGuess owner chosenIsLand =>
+    let kW := if chosenIsLand then "land" else "nonland"
+    s!"guess whether the top card of {g.playerName owner}'s library is {kW}: 0 yes, 1 no"
   | .cardType opts prompt =>
     s!"{prompt}: {String.intercalate ", " (renderIndexed opts CardType.oracleWord)}"
   | .parity prompt => prompt
@@ -888,9 +893,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"choose a counter kind on {objName} to put another of: {opts}"
     | .putChoice _ =>
       s!"choose a counter kind to put on {objName}: {opts}"
-    | .moveCountersTo destId kind maxCount _ _ _ _ =>
+    | .moveCountersTo destId kind maxCount _ _ _ _ minTotal movedSoFar =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
-      s!"choose 0–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
+      let loS := if minTotal > movedSoFar then s!"{minTotal - movedSoFar}" else "0"
+      s!"choose {loS}–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
     | .moveOneAnyTo destId _ =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
       s!"choose a counter to move from {objName} onto {dstName}: {opts}"

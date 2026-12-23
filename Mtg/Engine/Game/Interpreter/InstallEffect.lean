@@ -47,6 +47,10 @@ def resolveFromStepProtectionQuality (env : EvalEnv) (q : ProtectionQuality) : P
     match (env.stepOutcome? sv).bind (·.chosenColor?) with
     | some col => .color (.literal col)
     | none => .colorless
+  | .cardTypeFromStep sv =>
+    match (env.stepOutcome? sv).bind (·.chosenCardType?) with
+    | some ct => .cardType ct
+    | none => .any
   | other => (resolveFromStepTransform env).mapProtectionQuality other
 
 def resolveFromStepQualityFilter (env : EvalEnv) (q : QualityFilter) : QualityFilter :=
@@ -175,9 +179,19 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
-    let ks := ks.map fun
-      | .protection q => .protection (resolveFromStepProtectionQuality env q)
-      | k => tr.mapKeywordAbility k
+    let ks := ks.foldl (fun acc k =>
+      match k with
+      | .protection (.eachColorOf objExpr) =>
+        let views := EvalExpr.evalObjects g env objExpr
+        let cols := views.foldl (fun cs v =>
+          let vcs := match v with
+            | .live fo => g.colors fo
+            | .lki eo => eo.colors
+          cs.union vcs) ColorSet.empty
+        Color.all.foldl (fun a c =>
+          if cols.contains c then a.push (.protection (.color (.literal c))) else a) acc
+      | .protection q => acc.push (.protection (resolveFromStepProtectionQuality env q))
+      | k => acc.push (tr.mapKeywordAbility k)) #[]
     let srcObj? : Option GameObject :=
       (ctx.sourceId.bind g.damageSourceById?).orElse (fun _ =>
         ctx.sourceSnapshot.map Game.damageSourceObjectFromLki)

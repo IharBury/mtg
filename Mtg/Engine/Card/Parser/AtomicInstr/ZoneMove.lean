@@ -191,7 +191,14 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               some (poolObj, cntR, ctx0)
             | none => none
           else
-          match parseObjWithCtx ctx0 poolPart with
+          let chLow := lower choicePart
+          let isBareChoiceCount :=
+            chLow == "any number of" || chLow == "any number" || chLow == "a" || chLow == "an" ||
+            (parseCountVal? choicePart).isSome ||
+            (match parseExprCountRange? (choicePart ++ " card") with
+             | some (_, rem) => lower (cleanClause rem) == "card"
+             | none => false)
+          match (if isBareChoiceCount then parseObjWithCtx ctx0 poolPart else none) with
           | some (poolObj0, ctx1) =>
             let poolObj := match poolObj0 with
               | .inZones zs (.isKind .card) => .inZones zs .anyObject
@@ -1207,6 +1214,8 @@ private def extractLibDest (restOwn : String) : Option String :=
   (splitFirstUnquotedCI? restOwn " into ").map (fun (_, r) => "into " ++ r)
     |>.orElse fun _ => (splitFirstUnquotedCI? restOwn " second from the top").map (fun (_, r) => ("second from the top " ++ r).trimAscii.copy)
     |>.orElse fun _ => (splitFirstUnquotedCI? restOwn " third from the top").map (fun (_, r) => ("third from the top " ++ r).trimAscii.copy)
+    |>.orElse fun _ => (splitFirstUnquotedCI? restOwn " fourth from the top").map (fun (_, r) => ("fourth from the top " ++ r).trimAscii.copy)
+    |>.orElse fun _ => (splitFirstUnquotedCI? restOwn " fifth from the top").map (fun (_, r) => ("fifth from the top " ++ r).trimAscii.copy)
     |>.orElse fun _ => (splitFirstUnquotedCI? restOwn " on ").map (fun (_, r) => "on " ++ r)
 
 @[noinline] private def parseOwnerZoneMove? (ctx : DiscourseCtx) (sl : LowerSlice) :
@@ -1248,8 +1257,12 @@ private def extractLibDest (restOwn : String) : Option String :=
         return some (.moveZone obj (.library .owner .top false) .put { shuffleAfter := true }, true, ctx1)
   if let some shufTail := sl.dropPrefixLow? "its owner shuffles " then
     if (lower shufTail).contains " into their library" then
-      let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
-      return some (.moveZone obj (.library .owner .top false) .put { shuffleAfter := true }, true, ctx)
+      let obj :=
+        match ctx.lastSubject?, ctx.lastTargetSlot? with
+        | some s, _ => s
+        | none, some i => .target i
+        | none, none => .this
+      return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx)
   return none
 
 @[noinline] private def parsePlayerZoneMove? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)

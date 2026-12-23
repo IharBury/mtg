@@ -960,6 +960,14 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
     let ownerDrawPerm :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
         prop.origPerm.any (·.ownerDrawsOnPlay))
+    let dealDamageEachPlayerPerm? : Option (Nat × Option ObjectId) :=
+      g.proposedSpell.bind fun prop =>
+        if prop.spellId == spell.id then
+          prop.origPerm.bind fun pm =>
+            if pm.dealDamageToEachPlayerOnPlay > 0 then
+              some (pm.dealDamageToEachPlayerOnPlay, pm.dealDamageSourceId?)
+            else none
+        else none
     let permEntersTapped :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
         (prop.permEntersTapped || prop.origPerm.any (·.entersTapped)))
@@ -1072,6 +1080,27 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
           isReflexive := true
           checked := true }
       else g
+    let g :=
+      match dealDamageEachPlayerPerm? with
+      | some (dmgAmt, srcId?) =>
+        if g.stillInGame p then
+          let srcObj := (srcId?.bind g.damageSourceById?).getD spell
+          let dmgEff : Effect := { body := .damage (.deal .this (.players .eachPlayer) (.const (Int.ofNat dmgAmt))) }
+          let dmgAb : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters dmgEff.body (word := .when)
+          g.recordReflexiveTrigger {
+            controller := p
+            source := srcObj
+            ability := dmgAb
+            pattern := dmgAb.pattern
+            causeId := some spell.id
+            cause := some spell
+            causeController := some p
+            eventCause := some (.gameRule .spellCast)
+            abilityEffect := some dmgEff
+            isReflexive := true
+            checked := true }
+        else g
+      | none => g
     let g :=
       if staticGrantHaste && g.isCreature spell then
         g.createEffect

@@ -189,6 +189,8 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
             return some (some #[.costModifier none (.spells .you pred) (.alternativeCost altCost)])
   if sl.low == "you may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns" then
     return some (some #[.costModifier none (.abilities .you (some .powerUp) { zones := .battlefield, pred := .anyObject } none (some 1) true) .alternativeFree])
+  if sl.low == "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns" then
+    return some (some #[.costModifier none (.abilities .you (some (.equip none)) { zones := .battlefield, pred := .anyObject } none (some 1) true) .alternativeFree])
   if let some restAct := sl.dropPrefixLow? "the first activated ability you activate during your turn that targets " then
     if let some (tgtPart, costPart) := splitFirstCI? restAct " costs " then
       if (lower costPart).endsWith " less to activate" then
@@ -911,11 +913,20 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       selfLow == "you may look at face-down creatures you don't control any time" then
     return some #[.ruleModifying none (.play (.lookAtOpponentsFaceDown .you))]
 
+  -- Forge Anew: `"You may activate equip abilities any time you could cast an instant."`
+  if selfLow == "you may activate equip abilities any time you could cast an instant" then
+    return some #[.ruleModifying none (.play (.activateEquipAsInstant .you))]
+
   -- Darksteel Monolith: `"Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."`
   if selfLow == "once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand" then
     return some #[.costModifier none (.spells .you (.colorCount .eq 0) none none #[.battlefield] (some .hand) false true) .alternativeFree]
 
-  -- Chromatic Orrery, Quicksilver Elemental & Vizier of the Menagerie: spend mana as any color/type.
+  -- Chromatic Orrery, Quicksilver Elemental, Sharkey & Vizier of the Menagerie: spend mana as any color/type.
+  if selfLow == "mana of any type can be spent to activate this permanent's abilities" ||
+      selfLow == "mana of any type can be spent to activate this creature's abilities" ||
+      selfLow == "you may spend mana as though it were mana of any type to pay the activation costs of this permanent's abilities" ||
+      selfLow == "you may spend mana as though it were mana of any type to pay the activation costs of this creature's abilities" then
+    return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none true none true))]
   if selfLow == "you may spend mana as though it were mana of any color" then
     return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false))]
   if let some spTail := (sl.dropPrefixLow? "you can spend mana of any type to cast ").orElse

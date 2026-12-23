@@ -46,6 +46,8 @@ inductive CopyModification where
   /-- CR 707.9b: Replace all card types with `types` (losing all other card types, e.g. Espers to Magicite). -/
   | setTypes (types : Array CardType)
   | addSubtypes (subtypes : Array CardSubtype)
+  /-- CR 707.9b: Replace all subtypes (creature and noncreature) with `subtypes` (e.g. Shelob Food token, Sauron the Necromancer Wraith token). -/
+  | setSubtypes (subtypes : Array CardSubtype)
   | replaceCreatureSubtypes (subtypes : Array CardSubtype)
   | addColors (colors : ColorSet)
   /-- CR 707.9b: Replace the copy's colors with `colors` (e.g. Ardyn: "except it's a 5/5 black Demon"). -/
@@ -324,6 +326,11 @@ inductive StaticReplacementSpec where
   /-- CR 614.1c / 702.167c (Dinosaur Headdress): as this Equipment becomes attached to a creature,
   choose a matching exiled card used to craft this permanent (stored in `status.chosenCraftCard`). -/
   | asAttachedChooseCraftCard (cardPred : ObjectPred := .hasType .creature)
+  /-- CR 614.1a / 502.3 (Bewitching Leechcraft): if `subject` would untap during its controller's
+  untap step, remove a `kind` counter from it instead; if a counter is removed this way, untap it
+  (otherwise it stays tapped). -/
+  | untapStepRemoveCounterInstead (subject : StaticSubject := .self)
+      (kind : CounterKind := .plusOnePlusOne)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -535,7 +542,7 @@ inductive ContinuousModification where
   | grantTriggered (abilities : Array TriggeredAbility)
   | grantStatic (abilities : Array StaticAbility)
   | copyActivatedFrom (source : ObjectFilter) (includeTriggered : Bool := false)
-      (loyaltyOnly : Bool := false)
+      (loyaltyOnly : Bool := false) (excludeMana : Bool := false)
   /-- CR 613.1f / 702.167c (Locus of Enlightenment): affected permanent has each activated ability
   of every object evaluated from `source` (e.g. `.craftedWith .this`). When `onceEachTurn := true`,
   each copied ability instance carries `turnLimit? := some 1`. -/

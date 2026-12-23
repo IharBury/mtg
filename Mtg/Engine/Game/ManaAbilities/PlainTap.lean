@@ -120,7 +120,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     | some x => cost.substituteX x
     | none => cost
   let firstEquipFree :=
-    ab.isEquip && g.loggedEquipActivations p == 0 &&
+    ab.isEquip && !ab.isReconfigure && g.loggedEquipActivations p == 0 &&
       g.battlefieldAndEmblems.any (fun o =>
         let srcCtrl := (g.controllerOf o).getD o.owner
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
@@ -158,7 +158,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
               | none => true
               | some t => ab.tag? == some t ||
                   (match t with
-                    | .equip _ => ab.isEquip
+                    | .equip _ => ab.isEquip && !ab.isReconfigure
                     | .reinforce _ => ab.isReinforce
                     | .exhaust => ab.isExhaust
                     | _ => false)
@@ -820,7 +820,18 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         throw s!"{oname}'s ability can be activated only once"
   match ab.timing with
   | .sorcery =>
-    if !g.asSorcery? p then
+    let equipAsInstant :=
+      ab.isEquip && !ab.isReconfigure &&
+        g.battlefieldAndEmblems.any fun src =>
+          let srcCtrl := g.you src
+          (g.staticAbilities src).any fun sa =>
+            sa.anyRule fun cond? r =>
+              cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+                match r with
+                | .play (.activateEquipAsInstant who) =>
+                  (EvalExpr.evalPlayerFilter g { controller := srcCtrl, sourceId := some src.id } who).contains p
+                | _ => false
+    if !g.asSorcery? p && !equipAsInstant then
       throw s!"{oname}'s ability can be activated only as a sorcery"
   | .loyalty =>
     if isMana && !g.asSorcery? p then

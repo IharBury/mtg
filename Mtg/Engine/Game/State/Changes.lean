@@ -78,11 +78,17 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .hauntingId v => { o with status := { o.status with hauntingId := v } }
   | .mergedUnder v => { o with mergedUnder := v }
   | .enlistedThisCombat v => { o with status := { o.status with enlistedThisCombat := v } }
+  | .addNotedCreatureType sub =>
+    if o.status.notedCreatureTypes.contains sub then o
+    else { o with status := { o.status with notedCreatureTypes := o.status.notedCreatureTypes.push sub } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
   cases c with
   | pushLinkedObject id =>
+    simp only [applyChange]
+    split <;> rfl
+  | addNotedCreatureType sub =>
     simp only [applyChange]
     split <;> rfl
   | _ => rfl
@@ -91,6 +97,9 @@ theorem applyChange_zone (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).zone = o.zone := by
   cases c with
   | pushLinkedObject id =>
+    simp only [applyChange]
+    split <;> rfl
+  | addNotedCreatureType sub =>
     simp only [applyChange]
     split <;> rfl
   | _ => rfl

@@ -878,6 +878,10 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .chooseNextExplorer pool cause =>
     let g := if pool.isEmpty then g else g.pushTopInterpCont (.afterExploreLoop none pool cause) p
     return g.finishResolutionChoice
+  | .chooseRingBearer rem =>
+    let pick := spec.candidates[0]?
+    let g := (g.temptWithTheRing p pick).finishResolutionChoice
+    return g.stepTemptWithRingPlayers rem
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1439,6 +1443,10 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       | none =>
         if pool.isEmpty then g else g.pushTopInterpCont (.afterExploreLoop none pool cause) p
     return g.finishResolutionChoice
+  | .chooseRingBearer rem =>
+    let pick := ids[0]?.orElse (fun _ => spec.candidates[0]?)
+    let g := (g.temptWithTheRing p pick).finishResolutionChoice
+    return g.stepTemptWithRingPlayers rem
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem (chosen ++ ids) cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>

@@ -386,6 +386,7 @@ private def maskAddRuleSpecBc (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .mentored _ _ _ => { m with hasMentor := true }
     | .exploited _ _ _ => { m with hasExploit := true }
     | .phasedOut _ _ => { m with hasPhaseOut := true }
+    | .phasedIn _ _ => { m with hasPhaseIn := true }
     | .unattached _ _ => { m with hasUnattach := true }
     | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
     | .attached _ _ none => { m with hasAttach := true }

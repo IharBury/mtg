@@ -186,7 +186,8 @@ theorem foldProtectionQuality_rel {α : Type} {f : AstFold α} {R : α → α �
   | color c => exact ExprFold.foldColorRef_rel h.expr acc c
   | subtype s => exact ExprFold.foldSubtypeRef_rel h.expr acc s
   | quality p => exact ExprFold.foldObjectPred_rel h.expr acc p
-  | colorOrColorlessFromStep v => exact h.expr.onVar v acc
+  | colorOrColorlessFromStep v | cardTypeFromStep v => exact h.expr.onVar v acc
+  | eachColorOf o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | cardType _ | chosenCardType | everything | allColors | notInCommanderIdentity | colorless | opponents | any | spellsAndPermanentsCastThisTurn => exact h.expr.refl acc
 
 theorem foldPlaytestParamKeyword_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -360,7 +361,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | loseLife who _ fromCtrl? _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc who)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ fromCtrl?)
-  | becomesTapped subj _ _ _ | becomesUntapped subj _ | phasesOut subj | becomesDesignation subj _ _ | becomesPlotted subj
+  | becomesTapped subj _ _ _ | becomesUntapped subj _ | phasesOut subj | phasesIn subj | becomesDesignation subj _ _ | becomesPlotted subj
   | blocks subj | becomesBlocked subj _ | connives subj | evolves subj | trains subj | mutates subj
   | attacksWithGreaterPower subj | exerts subj
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj _
@@ -501,7 +502,8 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     (h : f.Preserves R) (acc : α) (r : StaticPlayRule) :
     R acc (f.foldStaticPlayRule acc r) := by
   cases r with
-  | lookAtTopOfLibrary w _ | lookAtOpponentsFaceDown w | cascadeMayPutLandTapped w | grantPlotTopOfLibrary w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | lookAtTopOfLibrary w _ | lookAtOpponentsFaceDown w | cascadeMayPutLandTapped w
+  | activateEquipAsInstant w | grantPlotTopOfLibrary w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | mayPlotFrom w _ p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
   | mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
@@ -793,7 +795,7 @@ theorem foldDelayedTokenAction_rel {α : Type} {f : AstFold α} {R : α → α �
   cases d with
   | sacrificeAtEndStep | sacrificeAtNextUpkeep | destroyAtEndStep | exileAtEndStep | exileAtEndOfCombat | sacrificeAtEndOfCombat
   | exileWhenSourceLeaves => exact h.expr.refl acc
-  | sacrificeAtEndStepUnless c => exact ExprFold.foldCondition_rel h.expr acc c
+  | sacrificeAtEndStepUnless c | exileAtEndStepUnless c => exact ExprFold.foldCondition_rel h.expr acc c
 
 theorem foldEnterMods_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (m : EnterMods) :
@@ -855,13 +857,14 @@ theorem foldCounterModifyMode_rel {α : Type} {f : AstFold α} {R : α → α �
   cases m with
   | put _ c _ | distribute _ c => exact ExprFold.foldValueExpr_rel h.expr acc c
   | remove _ c => exact foldExprCountRange_rel h acc c
-  | moveAll src _ | moveOne src _ | moveAnyOne src | moveAnyNumber src _ | copyFromLki src | copyMissingKeywords src =>
+  | moveAll src _ | moveOne src _ | moveAnyOne src | moveAnyNumber src _ _
+  | moveOneOfEachMissingKind src | copyFromLki src | copyMissingKeywords src =>
     exact ExprFold.foldObjectExpr_rel h.expr acc src
   | moveCount src _ c =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldValueExpr_rel h.expr _ c)
   | removeAnyAmong _ maxC? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) acc maxC?
-  | double _ | putAnotherOfChosen | putEventCounters | putChoiceOf _ => exact h.expr.refl acc
+  | double _ | putAnotherOfChosen | putEventCounters _ | putChoiceOf _ => exact h.expr.refl acc
 
 theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PermanentOp) :
@@ -1134,6 +1137,8 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | collectEvidence who amt? _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerExpr_rel h.expr acc who)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
+  | noteUnusedCreatureType src => exact ExprFold.foldObjectExpr_rel h.expr acc src
+  | opponentGuessesTopCardKind who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
 
 theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : TurnOp) :
@@ -1281,6 +1286,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | asTurnedFaceUpWithCounters _ cnt _ => exact ExprFold.foldValueExpr_rel h.expr acc cnt
   | replaceExploreDouble subj | replaceExploreScry subj _ => exact foldStaticSubject_rel h acc subj
   | asAttachedChooseCraftCard pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
+  | untapStepRemoveCounterInstead subj _ => exact foldStaticSubject_rel h acc subj
   | _ => exact h.expr.refl acc
 
 private theorem foldInstructionLeaf_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

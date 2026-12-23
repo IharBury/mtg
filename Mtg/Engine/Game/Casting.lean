@@ -491,10 +491,11 @@ def graveyardCastThresholdMet (g : Game) (p : PlayerId) (cardId : ObjectId) (fac
 /-- Error message when `face`'s `castRestriction` prevents `p` from casting `cardId`. -/
 def castRestrictionError? (g : Game) (p : PlayerId) (cardId : ObjectId) (face : CardDef) :
     Option String :=
-  if face.isLegendarySorcery &&
+  if (face.isLegendarySorcery || face.isLegendaryInstant) &&
       !(g.permanentsOf p).any (fun x =>
         g.treatedAsLegendary x && (g.isCreature x || g.isPlaneswalker x)) then
-    some s!"{face.name} is a legendary sorcery and can be cast only if you control a legendary creature or planeswalker (CR 205.4e)"
+    let kind := if face.isLegendaryInstant then "legendary instant" else "legendary sorcery"
+    some s!"{face.name} is a {kind} and can be cast only if you control a legendary creature or planeswalker (CR 205.4e)"
   else if g.graveyardCastThresholdMet p cardId face then none
   else
     match castOnlyIfGraveyardAtLeast? face with

@@ -44,6 +44,7 @@ def remapProposalPlayPerm (ro : ObjectId → ObjectId) (p : PlayPermission) : Pl
   { p with
     prepareSource := p.prepareSource.map ro
     onceSourceId? := p.onceSourceId?.map ro
+    dealDamageSourceId? := p.dealDamageSourceId?.map ro
     requireCondition? := p.requireCondition?.map fun (c, sid?) => (c, sid?.map ro) }
 
 def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
@@ -297,6 +298,7 @@ def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endStepSacrifice oid => .endStepSacrifice (ro oid)
   | .cleanupSacrifice oid => .cleanupSacrifice (ro oid)
   | .endStepSacrificeUnless oid cond => .endStepSacrificeUnless (ro oid) cond
+  | .endStepExileUnless oid cond srcId? => .endStepExileUnless (ro oid) cond (srcId?.map ro)
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)
   | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c

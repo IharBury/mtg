@@ -356,7 +356,7 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addActivated := acc.addActivated ++ abs
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
-          | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
+          | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
             if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
                 !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
@@ -375,14 +375,18 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     (aAct ++ acts, aMana, aTrig, aKw)
                   else
                     let bc := g.baseCard card
-                    let baseActs := bc.allActivatedAbilities
+                    let baseActs0 := bc.allActivatedAbilities
+                    let baseActs :=
+                      if excludeMana then baseActs0.filter (!·.isManaAbility) else baseActs0
                     let intrinsicLandMana : Array ActivatedAbility :=
-                      bc.subtypes.filterMap fun sub =>
-                        sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                      if excludeMana then #[]
+                      else
+                        bc.subtypes.filterMap fun sub =>
+                          sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
                     let acts := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
                     let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
                     let aMana' :=
-                      if !isFull then aMana
+                      if !isFull || excludeMana then aMana
                       else
                         acts.foldl (fun ms act =>
                           if act.cost.items != #[.tapSelf] then ms
@@ -497,7 +501,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
-      | .copyActivatedFrom _ _ _ | .copyActivatedFromExpr _ _ => true
+      | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
@@ -518,7 +522,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
-      | .copyActivatedFrom _ _ _ | .copyActivatedFromExpr _ _ => true
+      | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
       | .setEnchantRestriction _ => true
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod

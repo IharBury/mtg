@@ -59,6 +59,7 @@ inductive ObjectChange where
   | hauntingId (v : Option ObjectId)
   | mergedUnder (v : Array MergedComponent)
   | enlistedThisCombat (v : Bool)
+  | addNotedCreatureType (sub : CardSubtype)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/

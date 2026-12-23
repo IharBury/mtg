@@ -429,6 +429,13 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot (.anyOf #[.object .stack .isSpell, .object .battlefield .anyObject]) qCount qXBound?)
     if atLow == "spell or nonland permanent" || atLow == "spells or nonland permanents" then
       return some (mkSlot (.anyOf #[.object .stack .isSpell, .object .battlefield (.not (.hasType .land))]) qCount qXBound?)
+    if atLow == "spell or nonland permanent an opponent controls" ||
+        atLow == "spells or nonland permanents an opponent controls" ||
+        atLow == "spell an opponent controls or nonland permanent an opponent controls" then
+      return some (mkSlot (.anyOf #[
+        .object .stack (.all #[.isSpell, .controlledBy .opponent]),
+        .object .battlefield (.all #[.not (.hasType .land), .controlledBy .opponent])
+      ]) qCount qXBound?)
     if atLow == "creature or spell" || atLow == "creatures or spells" then
       return some (mkSlot (.anyOf #[.object .battlefield (.hasType .creature), .object .stack .isSpell]) qCount qXBound?)
     if atLow == "permanent or player" || atLow == "permanents or players" then

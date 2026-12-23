@@ -146,6 +146,8 @@ theorem remapProposalDelayedKind_id (k : DelayedTriggerKind) :
   | generic pat grp intIf? eff oneShot expiry capTgts capSlots =>
     have h1 : remapProposalTarget id = id := funext remapProposalTarget_id
     simp [remapProposalDelayedKind, h1]
+  | endStepExileUnless oid cond srcId? =>
+    simp [remapProposalDelayedKind]
   | _ => rfl
 
 theorem remapProposalStackEntry_id (se : StackEntry) :

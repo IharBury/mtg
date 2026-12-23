@@ -689,6 +689,21 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .hasFullParty =>
     -- CR 700.8c: A player has a full party iff there are four creatures in that player's party.
     st.hasFullParty p
+  | .attackedYouThisTurn =>
+    -- CR 508.1k / LTR ruling 12829 (*Faramir, Prince of Ithilien*): only creatures declared as
+    -- attackers targeting YOU directly (NOT planeswalkers you control, NOT battles, NOT entered attacking).
+    let (lo, hi) := st.turnEventRange st.turnNumber
+    let hi' := min hi st.events.size
+    Id.run do
+      for h : i in [lo:hi'] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+        if e.turn == st.turnNumber then
+          match e.change with
+          | .rules (.combat (.attackersDeclared atkP decls)) =>
+            if atkP == p && decls.any (fun (_, tgt) => tgt == .player env.controller) then
+              return true
+          | _ => pure ()
+      return false
   | .attackedYouOrPlaneswalkerThisTurn =>
     -- CR 508.1k (Sandswirl Wanderglyph): only creatures declared as attackers targeting you or a
     -- planeswalker you controlled at declaration time (NOT battles, NOT creatures that entered attacking).
@@ -1119,6 +1134,8 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
             | .endStepGraveReturn id _ | .atOwnersNextDeclareAttackers id .. | .reboundCast id | .suspendCast id | .miracleCast id _
             | .madnessCast id _ | .siegeDefeated id =>
               refersTo id
+            | .endStepExileUnless id _ srcId? =>
+              refersTo id || srcId?.any refersTo
             | .generic _ _ _ _ _ _ capTgts _ =>
               capTgts.any fun | .permanent tid | .card tid => refersTo tid | _ => false
             | _ => false
@@ -2687,6 +2704,64 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             | .rules (.permanent (.tapped eo _)), some (.costPayment .saddle _ (some forObj)) =>
               eo.id == some oid && (mountIds.contains forObj || saddleAbilityIds.contains forObj)
             | _, _ => false) lo hi
+    | .wasDealtDamageByMatchingThisTurn srcPred =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        let hi' := min hi st.events.size
+        Id.run do
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == st.turnNumber then
+              match e.change with
+              | .rules (.damage (.dealt pkts)) =>
+                if pkts.any (fun pkt =>
+                    pkt.amount > 0 &&
+                      (match pkt.recipient with
+                       | .permanent eo | .battle eo => eo.id == some oid
+                       | _ => false) &&
+                      evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki pkt.source) srcPred {} fuel) then
+                  return true
+              | _ => pure ()
+          return false
+    | .blockedOrBlockedByMatchingThisTurn otherPred =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        let hi' := min hi st.events.size
+        let matchOtherAt (otherId : ObjectId) (evIdx : Nat) : Bool :=
+          let otherView : ObjectView :=
+            match st.findObject? otherId with
+            | some o =>
+              if o.isOnBattlefield then .live o
+              else match st.lastKnownBefore? otherId with | some eo => .lki eo | none => .live o
+            | none =>
+              match st.lastKnownBefore? otherId with | some eo => .lki eo | none => .lki { id := some otherId }
+          evalObjectPredFuel ops g { env with eventIdx? := some evIdx } otherView otherPred {} fuel
+        Id.run do
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == st.turnNumber then
+              match e.change with
+              | .rules (.combat (.blockersDeclared _ decls)) =>
+                -- Check blocker's block-time LKI snapshot (`blkEo`) when `oid` was the blocked attacker
+                -- (LTR ruling 12995: only cares about characteristics at the moment of blocking).
+                if decls.any (fun (blkEo, atkId) =>
+                    atkId == oid && evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki blkEo) otherPred {} fuel) then
+                  return true
+              | .rules (.combat (.becameBlocked atkEo blkIds)) =>
+                -- Check attacker's block-time LKI snapshot (`atkEo`) when `oid` was a blocker
+                -- (LTR ruling 12995: only cares about characteristics at the moment of blocking).
+                if blkIds.contains oid && evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki atkEo) otherPred {} fuel then
+                  return true
+              | .rules (.combat (.addedBlockers atkEo blkIds _ _)) =>
+                if (atkEo.id == some oid && blkIds.any (fun bid => matchOtherAt bid i)) ||
+                   (blkIds.contains oid && evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki atkEo) otherPred {} fuel) then
+                  return true
+              | _ => pure ()
+          return false
     | other => evalObjectHistoryPredLeaf ops env st v other
 
 def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

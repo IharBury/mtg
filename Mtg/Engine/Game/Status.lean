@@ -185,6 +185,8 @@ structure Status where
   enlistedThisCombat : Bool := false
   /-- CR 702.167c Craft: exiled cards used to craft this permanent (non-copiable; cleared on leaving). -/
   craftedWith : Array ObjectId := #[]
+  /-- Creature types already noted on this permanent (e.g. *Long List of the Ents*). -/
+  notedCreatureTypes : Array CardSubtype := #[]
 deriving Inhabited, BEq
 
 namespace Status

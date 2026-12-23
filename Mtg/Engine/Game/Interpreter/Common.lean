@@ -460,6 +460,8 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     mayLookAt := spec.mayLookAt
     faceDown := spec.mayLookAt
     ownerDrawsOnPlay := spec.ownerDrawsOnPlay
+    dealDamageToEachPlayerOnPlay := spec.dealDamageToEachPlayerOnPlay
+    dealDamageSourceId? := env.sourceId
   }
   (perm, dur)
 
@@ -661,6 +663,9 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepSacrifice tid, cause }
           | some (.sacrificeAtEndStepUnless cond) =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepSacrificeUnless tid cond, cause }
+          | some (.exileAtEndStepUnless cond) =>
+            let trigSrc := (env.sourceId.bind g.findObject?).orElse (fun _ => some tok)
+            g.registerDelayedTrigger { controller := p, source := trigSrc, kind := .endStepExileUnless tid cond env.sourceId, cause }
           | some .exileAtEndStep =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepExile tid, cause }
           | some .destroyAtEndStep =>

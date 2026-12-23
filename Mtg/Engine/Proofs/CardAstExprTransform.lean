@@ -55,7 +55,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
-  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouOrPlaneswalkerThisTurn => unfold mapPlayerPred; rfl
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? _ =>
     unfold mapPlayerPred
@@ -173,6 +173,10 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
     unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
   | .wasCrewedByThisTurn v =>
     unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
+  | .wasDealtDamageByMatchingThisTurn p =>
+    unfold mapObjectHistoryPred; rw [id_mapObjectPred p]
+  | .blockedOrBlockedByMatchingThisTurn p =>
+    unfold mapObjectHistoryPred; rw [id_mapObjectPred p]
   | .wasCrewedByMatchingThisTurn p =>
     unfold mapObjectHistoryPred; rw [id_mapObjectPred p]
 termination_by sizeOf h

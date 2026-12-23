@@ -126,7 +126,8 @@ theorem id_mapQualityFilter (qf : QualityFilter) :
 theorem id_mapProtectionQuality (pq : ProtectionQuality) :
     ({} : AstTransform).mapProtectionQuality pq = pq := by
   cases pq <;> simp [mapProtectionQuality, ExprTransform.id_mapColorRef,
-    ExprTransform.id_mapSubtypeRef, ExprTransform.id_mapObjectPred]
+    ExprTransform.id_mapSubtypeRef, ExprTransform.id_mapObjectPred,
+    ExprTransform.id_mapObjectExpr]
 
 theorem id_mapPlaytestParamKeyword (kw : PlaytestParamKeyword) :
     ({} : AstTransform).mapPlaytestParamKeyword kw = kw := by

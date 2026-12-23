@@ -806,6 +806,9 @@ inductive ObjectChoiceAction where
   explores after this creature finishes all of its explores (including
   *Topography Tracker* repeats). -/
   | chooseNextExplorer (remainingPool : Array ObjectId) (cause : EventCause)
+  /-- CR 701.54a: Player chooses a creature they control to become their Ring-bearer
+  (resuming for any `remainingPlayers` in APNAP order). -/
+  | chooseRingBearer (remainingPlayers : Array PlayerId := #[])
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -927,6 +930,7 @@ inductive CounterChoiceMode where
       (remainingKinds : Array CounterKind := #[])
       (remainingSources : Array ObjectId := #[])
       (sourceKindFilter? : Option CounterKind := none)
+      (minTotal : Nat := 0) (movedSoFar : Nat := 0)
   /-- Choose one counter kind on `targetId` and move one counter of that kind onto `destId` (`Nesting Grounds`, CR 122.5). -/
   | moveOneAnyTo (destId : ObjectId) (cause : EventCause)
   /-- Choose `0..maxCount` counters of `kind` to put on `targetId` (e.g. Esper Terra `"put up to three lore counters on it"`). -/
@@ -940,6 +944,13 @@ inductive OptionChoiceKind where
   | subtype (types : Array CardSubtype) (mustBeInList : Bool := false)
       (prompt : String := "choose a creature type") (writeToBuddyList : Bool := false)
       (secretOnSource? : Option (ObjectId × PlayerId) := none)
+      (noteOnSource? : Option ObjectId := none)
+  /-- *Gollum, Scheming Guide*: `owner` chooses land (0) or nonland (1); then an opponent
+  from `opponents` guesses whether the top card of `owner`'s library is that kind. -/
+  | gollumChooseKind (owner : PlayerId) (opponents : Array PlayerId)
+  /-- *Gollum, Scheming Guide*: opponent guesses whether the top card of `owner`'s library
+  is the chosen kind (`0` = yes, `1` = no). -/
+  | gollumOppGuess (owner : PlayerId) (chosenIsLand : Bool)
   /-- Choose a card type from `options` (CR 205.2a / Winding Way). -/
   | cardType (options : Array CardType) (prompt : String := "choose a card type")
   | parity (prompt : String := "choose even (0) or odd (1)")

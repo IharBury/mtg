@@ -259,7 +259,9 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
     | none => acc
     | some p => if f.shortCircuit acc then acc else foldPlayerFilter f acc p
   | .crewedThisTurn v | .saddledThisTurn v | .wasCrewedByThisTurn v => foldObjectExpr f acc v
-  | .wasCrewedByMatchingThisTurn pred => foldObjectPred f acc pred
+  | .wasCrewedByMatchingThisTurn pred
+  | .wasDealtDamageByMatchingThisTurn pred
+  | .blockedOrBlockedByMatchingThisTurn pred => foldObjectPred f acc pred
   | other => f.foldObjectHistoryPredLeaf acc other
 termination_by sizeOf h
 
@@ -362,7 +364,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ _ | .castOrCopySpell p
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p
-  | .turnedFaceUp p | .permanentDealtDamage p => f.foldObjectPred acc p
+  | .turnedFaceUp p | .permanentDealtDamage p | .permanentEnteredOrLeft p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? _ => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _
@@ -631,6 +633,8 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
   | .saddledThisTurn v => .saddledThisTurn (mapObjectExpr tr v)
   | .wasCrewedByThisTurn v => .wasCrewedByThisTurn (mapObjectExpr tr v)
   | .wasCrewedByMatchingThisTurn pred => .wasCrewedByMatchingThisTurn (mapObjectPred tr pred)
+  | .wasDealtDamageByMatchingThisTurn pred => .wasDealtDamageByMatchingThisTurn (mapObjectPred tr pred)
+  | .blockedOrBlockedByMatchingThisTurn pred => .blockedOrBlockedByMatchingThisTurn (mapObjectPred tr pred)
   | other => other
 termination_by sizeOf h
 
@@ -748,6 +752,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .committedCrime => .committedCrime
   | .searchedLibrary => .searchedLibrary
   | .permanentDealtDamage p => .permanentDealtDamage (tr.mapObjectPred p)
+  | .permanentEnteredOrLeft p => .permanentEnteredOrLeft (tr.mapObjectPred p)
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)

@@ -63,6 +63,7 @@ import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
 import Mtg.Engine.Catalog.LostCavernsOfIxalan
 import Mtg.Engine.Catalog.JurassicWorldCollection
+import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 
 /-!
 # Supported catalog
@@ -144,5 +145,6 @@ open Catalog
     ++ Catalog.lostCavernsOfIxalanCommanderCards
     ++ Catalog.lostCavernsOfIxalanCards
     ++ Catalog.jurassicWorldCollectionCards
+    ++ Catalog.lordOfTheRingsTalesOfMiddleEarthCards
 
 end Mtg.Engine

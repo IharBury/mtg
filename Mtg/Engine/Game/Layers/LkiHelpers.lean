@@ -850,6 +850,8 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     let merged := subtypes.foldl (fun acc s =>
       if acc.contains s then acc else acc.push s) c.subtypes
     { c with subtypes := merged }
+  | .setSubtypes subtypes =>
+    { c with subtypes }
   | .replaceCreatureSubtypes subtypes =>
     let kept := c.subtypes.filter (!·.isCreatureType)
     let merged := subtypes.foldl (fun acc s =>

@@ -568,6 +568,12 @@ namespace PrintOracle
   | .asAttachedChooseCraftCard pred =>
     let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
     fin s!"as {ctx.selfRef} becomes attached to a creature, choose {indefinite pS} {pS} card used to craft {ctx.selfRef}"
+  | .untapStepRemoveCounterInstead subj k =>
+    let subjS :=
+      match subj with
+      | .self => if isStatic then "this creature" else ctx.selfRef
+      | .matching flt => toOracleStr flt { ctx with plural := false, capitalize := false }
+    fin s!"if {subjS} would untap during your untap step, remove {k.countersPhrase 1} from it instead. If you do, untap it"
   | _ => ""
 
 @[noinline] private def printReplPreventDamage (ctx : PrintCtx) (targets : TargetSpec)
@@ -1006,7 +1012,8 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .replaceLoseGame .. | .asEntersExileAsBackFace ..
   | .replaceCoinFlipWithD20 .. | .replaceD20WithCoinFlip .. | .setSchemeMultiple ..
   | .replaceTokensWithChosenCreatureCopy .. | .extraSurveil ..
-  | .replaceExploreDouble .. | .replaceExploreScry .. | .asAttachedChooseCraftCard .. =>
+  | .replaceExploreDouble .. | .replaceExploreScry .. | .asAttachedChooseCraftCard ..
+  | .untapStepRemoveCounterInstead .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageToPlayerReflexive ..
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
@@ -1360,9 +1367,12 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
           | some n => k.countersPhrase n
           | none => s!"{printVal ctx cnt} {k.oracleName} counters"
         s!"move {cntS} from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
-      | .moveAnyNumber fromObj k? =>
+      | .moveAnyNumber fromObj k? minOne =>
         let kindS := match k? with | some k => s!"{k.oracleName} " | none => ""
-        s!"move any number of {kindS}counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
+        let quant := if minOne then "one or more" else "any number of"
+        s!"move {quant} {kindS}counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
+      | .moveOneOfEachMissingKind fromObj =>
+        s!"move a counter of each kind not on {subj} from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .removeAnyAmong k? maxC? exactCount =>
         let kindS := match k? with | some k => s!"{k.oracleName} " | none => ""
         match maxC? with
@@ -1384,8 +1394,9 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"double the number of {kindS}counters on {subj}"
       | .putAnotherOfChosen =>
         s!"choose a counter on {subj}. Put another counter of that kind on it"
-      | .putEventCounters =>
-        s!"put the same number and kind of counters on {subj}"
+      | .putEventCounters onePerKind =>
+        if onePerKind then s!"put one of each of those kinds of counters on {subj}"
+        else s!"put the same number and kind of counters on {subj}"
       | .putChoiceOf kinds =>
         let names := kinds.toList.map CounterKind.oracleName
         let choiceS := orJoin names
@@ -1904,9 +1915,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .explore objs times =>
     applyCap ctx s!"{printObjRef ctx targets objs anaphor0} explores {printVal ctx times} times"
   | .amass who sub amt =>
+    let amtS0 := printVal ctx amt
+    let amtS :=
+      if anaphor0.contains 0 then
+        amtS0.replace "target player" "that player" |>.replace "target opponent" "that opponent"
+      else amtS0
     let base := match who with
-      | .you => s!"amass {pluralizeName sub.englishName} {printVal ctx amt}"
-      | p => s!"{printPlayerRef ctx targets p anaphor0} amasses {pluralizeName sub.englishName} {printVal ctx amt}"
+      | .you => s!"amass {pluralizeName sub.englishName} {amtS}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} amasses {pluralizeName sub.englishName} {amtS}"
     applyCap ctx base
   | .connive objs amt =>
     if amt == .const 1 then
@@ -2381,6 +2397,12 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
         let p := toOracleStr permPred { ctx with plural := false, capitalize := false }
         s!"{indefinite p} {p}"
     applyCap ctx s!"{whoS} exiles {cardS} from their hand or {permS} they control"
+  | .noteUnusedCreatureType src =>
+    let srcS := if src == .this then "this Saga" else printObjRef ctx targets src anaphor0
+    applyCap ctx s!"note a creature type that hasn't been noted for {srcS}"
+  | .opponentGuessesTopCardKind who =>
+    let poss := if who == .you then "your" else printPossessivePlayer ctx targets who anaphor0
+    applyCap ctx s!"choose land or nonland. An opponent guesses whether the top card of {poss} library is the chosen kind. Reveal that card"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2634,20 +2656,21 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"\"{sDot.replace "\"" "'"}\""
     let parts := sas.toList.map renderGrantedStatic
     s!"{if isPlural then "gain" else "gains"} {String.intercalate " and " parts}"
-  | .copyActivatedFrom src includeTriggered loyaltyOnly =>
+  | .copyActivatedFrom src includeTriggered loyaltyOnly excludeMana =>
     let kindS :=
       if loyaltyOnly then "all loyalty abilities"
       else if includeTriggered then "all activated and triggered abilities"
       else "all activated abilities"
+    let exclS := if excludeMana then " except mana abilities" else ""
     match src.pred with
     | .sameAs (.target i) =>
-      s!"{if isPlural then "gain" else "gains"} {kindS} of {printObjRef ctx targets (.target i) anaphor0}"
+      s!"{if isPlural then "gain" else "gains"} {kindS} of {printObjRef ctx targets (.target i) anaphor0}{exclS}"
     | .isKind .lastChosenBySource =>
-      s!"{if isPlural then "have" else "has"} {kindS} of the last chosen card"
+      s!"{if isPlural then "have" else "has"} {kindS} of the last chosen card{exclS}"
     | .isKind .exiledWithSource =>
-      s!"{if isPlural then "have" else "has"} {kindS} of the exiled card"
+      s!"{if isPlural then "have" else "has"} {kindS} of the exiled card{exclS}"
     | _ =>
-      s!"{if isPlural then "have" else "has"} {kindS} of {toOracleStr src { ctx with capitalize := false }}"
+      s!"{if isPlural then "have" else "has"} {kindS} of {toOracleStr src { ctx with capitalize := false }}{exclS}"
   | .copyActivatedFromExpr src onceEachTurn =>
     let srcS := toOracleStr src { ctx with capitalize := false }
     let tail := if onceEachTurn then ". You may activate each of those abilities only once each turn" else ""
@@ -2732,6 +2755,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"can't block {toOracleStr ap { ctx with plural := true, capitalize := false }}"
   | .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)]) => "can't attack or block"
   | .applyRule (.combat (.mustBeBlockedIfAble .self)) => "must be blocked if able"
+  | .applyRule (.combat (.maxBlockers .self n)) =>
+    s!"can't be blocked by more than {englishNumber n} creature(s)"
   | .applyRule (.combat (.mustBlockIfAble .self)) =>
     if dur == .untilEndOfTurn then s!"{if isPlural then "block" else "blocks"} this turn if able"
     else s!"{if isPlural then "block" else "blocks"} if able"

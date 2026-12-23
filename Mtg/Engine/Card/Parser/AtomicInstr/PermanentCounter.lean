@@ -139,7 +139,10 @@ open Mtg.Engine.OracleNorm
       | _, _ => pure ()
   if ctr0Low == "the same number and kind of counters" || ctr0Low == "the same number and kinds of counters" then
     if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
-      return some (.permanent (.modifyCounters .putEventCounters dstObj), true, ctx1)
+      return some (.permanent (.modifyCounters (.putEventCounters false) dstObj), true, ctx1)
+  if ctr0Low == "one of each of those kinds of counters" then
+    if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
+      return some (.permanent (.modifyCounters (.putEventCounters true) dstObj), true, ctx1)
   if ctr0Low == "its counters" || ctr0Low == "those counters" ||
       ctr0Low == "this creature's counters" || ctr0Low == "this permanent's counters" then
     if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
@@ -284,8 +287,26 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     | none => (onRest1, none)
   if let some res := parsePutCountersCompound? hooks ctx ctrPart0 onRest0 onRest then
     return some res
-  -- `"put [your choice of ]a <k1>, <k2>, or <k3> counter on <obj>"` (`Reluctant Role Model`, `Assaultron Dominator`, `T-45 Power Armor`)
+  -- `"put [your choice of ]a counter from among <k1>, <k2>, ..., and <kn> on <obj>"` (`Aragorn, Company Leader`)
   let ctrChoiceStr := (dropPrefixCI? ctrPart0 "your choice of ").getD ctrPart0
+  if let some listStr := dropPrefixCI? ctrChoiceStr "a counter from among " then
+    let normList := listStr.replace ", and " ", " |>.replace " and " ", " |>.replace ", or " ", " |>.replace " or " ", "
+    let items := (normList.splitOn ",").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    if items.length >= 2 then
+      let kinds := items.filterMap fun it =>
+        let ws := (splitWordsRaw it).toList.map lower
+        match CounterKind.ofPrefix ws with
+        | some (k, consumed) => if consumed == ws.length then some k else none
+        | none => none
+      if kinds.length == items.length then
+        let onTarget0 := (dropPrefixCI? onRest "each of ").getD onRest
+        if let some (obj, ctx1) := parseObjWithCtx ctx onTarget0 then
+          let lastSubj' :=
+            match obj with
+            | .this | .target _ | .attachedHost => some obj
+            | _ => ctx1.lastSubject?
+          return some (.permanent (.modifyCounters (.putChoiceOf kinds.toArray) obj), true, { ctx1 with lastSubject? := lastSubj' })
+  -- `"put [your choice of ]a <k1>, <k2>, or <k3> counter on <obj>"` (`Reluctant Role Model`, `Assaultron Dominator`, `T-45 Power Armor`)
   if let some afterArt := (dropPrefixCI? ctrChoiceStr "an ").orElse (fun _ => dropPrefixCI? ctrChoiceStr "a ") then
     if let some ctrListStr := dropSuffixCI? afterArt " counter" then
       if (lower ctrListStr).contains " or " then
@@ -403,7 +424,18 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           | _, _ => parseObjWithCtx c1 ontoPart1
         if let some (dstObj, c2) := dstRes? then
           let cl := lower ctrPart
-          if cl.startsWith "any number of " then
+          if cl.startsWith "a counter of each kind not on " then
+            return some (.permanent (.modifyCounters (.moveOneOfEachMissingKind srcObj) dstObj), true, c2)
+          else if cl.startsWith "one or more " then
+            let rem := (dropPrefixCI? ctrPart "one or more ").getD "" |>.trimAscii.copy
+            let kCore :=
+              if lower rem == "counters" || lower rem == "counter" then ""
+              else ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem |>.trimAscii.copy
+            if kCore.isEmpty then
+              return some (.permanent (.modifyCounters (.moveAnyNumber srcObj none true) dstObj), true, c2)
+            else if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
+              return some (.permanent (.modifyCounters (.moveAnyNumber srcObj (some k) true) dstObj), true, c2)
+          else if cl.startsWith "any number of " then
             let rem := (dropPrefixCI? ctrPart "any number of ").getD "" |>.trimAscii.copy
             let kCore :=
               if lower rem == "counters" || lower rem == "counter" then ""

@@ -387,6 +387,8 @@ def printDestZone (ctx : PrintCtx) (targets : TargetSpec) (dest : DestZoneSpec)
       match pos with
       | .fromTop (.const 1) => s!"second from the top or on the bottom of {ownerP} library"
       | .fromTop (.const 2) => s!"third from the top or on the bottom of {ownerP} library"
+      | .fromTop (.const 3) => s!"fourth from the top or on the bottom of {ownerP} library"
+      | .fromTop (.const 4) => s!"fifth from the top or on the bottom of {ownerP} library"
       | _ => s!"on {ownerP} choice of the top or bottom of {ownerP} library"
     else
       match pos with
@@ -395,6 +397,8 @@ def printDestZone (ctx : PrintCtx) (targets : TargetSpec) (dest : DestZoneSpec)
       | .bottomRandom => s!"on the bottom of {ownerP} library in a random order"
       | .fromTop (.const 1) => s!"into {ownerP} library second from the top"
       | .fromTop (.const 2) => s!"into {ownerP} library third from the top"
+      | .fromTop (.const 3) => s!"into {ownerP} library fourth from the top"
+      | .fromTop (.const 4) => s!"into {ownerP} library fifth from the top"
       | .fromTop v => s!"{printVal ctx v} from the top of {ownerP} library"
       | .shuffledIn => s!"into {ownerP} library, then shuffle"
 
@@ -462,6 +466,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     else ""
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let ownerDrawS := if perm.ownerDrawsOnPlay then ". Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card" else ""
+  let playDmgS := if perm.dealDamageToEachPlayerOnPlay > 0 then s!". When you play a card this way, {ctx.selfRef} deals {perm.dealDamageToEachPlayerOnPlay} damage to each player" else ""
   let condS :=
     match perm.condition? with
     | some c => s!" if {toOracleStr c { ctx with capitalize := false }}"
@@ -505,7 +510,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     s!"during any turn you attacked with {englishNumber n} or more creatures, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
     let lookVerb := if perm.mayLookAt && perm.landsAllowed then "look at and play" else verb
-    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}"
+    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -1199,6 +1204,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
       | .sacrificeAtEndOfCombat => ". Sacrifice them at end of combat"
       | .sacrificeAtEndStepUnless c =>
         s!". Sacrifice them at the beginning of the next end step unless {toOracleStr c { ctx with capitalize := false }}"
+      | .exileAtEndStepUnless c =>
+        s!". Exile them at the beginning of the next end step unless {toOracleStr c { ctx with capitalize := false }}"
       | .exileWhenSourceLeaves =>
         s!". Exile those tokens when {ctx.selfRef} leaves the battlefield"
     parts := parts ++ [daS]

@@ -173,6 +173,11 @@ structure PlayPermission where
   onePerNonlandCardTypeGroup? : Option Nat := none
   /-- Beneficiary may look at this face-down exiled card (CR 406.3, e.g. Arvinox, the Mind Flail). -/
   mayLookAt : Bool := false
+  /-- When > 0, playing or casting this card via this permission triggers `dealDamageSourceId?`
+  to deal this much damage to each player (*Fires of Mount Doom*, LTR ruling 12908). -/
+  dealDamageToEachPlayerOnPlay : Nat := 0
+  /-- Source permanent ID for `dealDamageToEachPlayerOnPlay`. -/
+  dealDamageSourceId? : Option ObjectId := none
   /-- When a land is played or spell is cast via this permission, queue a trigger for the card's owner to draw a card (Apple of Eden, Isu Relic). -/
   ownerDrawsOnPlay : Bool := false
   /-- If `some ck`, a permanent spell cast via this permission enters with a `ck` counter on it (e.g. Intrepid Paleontologist finality counter). -/
@@ -725,6 +730,8 @@ inductive DelayedTriggerKind where
   | cleanupSacrifice (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step unless `cond` holds. -/
   | endStepSacrificeUnless (objectId : ObjectId) (cond : Condition)
+  /-- Exile `objectId` at the beginning of the next end step unless `cond` holds (*Sauron, the Necromancer*). -/
+  | endStepExileUnless (objectId : ObjectId) (cond : Condition) (sourceId? : Option ObjectId := none)
   /-- Exile `objectId` from the battlefield at the beginning of the end of combat step (CR 702.116a). -/
   | endOfCombatExile (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the end of combat step (CR 702.147a / 511.2). -/
