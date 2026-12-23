@@ -868,11 +868,17 @@ private def testCopyAsArtifactCreatureLosesTypesRex : CardDef :=
   let poolSnowCantGen : ManaPool :=
     (ManaPool.empty.add (.colored .blue) 1 (restriction := some .cantPayGeneric) (fromSnow := true)).add
       (.colored .blue) 1
+  let poolOneSnowU : ManaPool := ManaPool.empty.add (.colored .blue) 1 (fromSnow := true)
+  let poolOneSnowR : ManaPool := ManaPool.empty.add (.colored .red) 1 (fromSnow := true)
   let suOk :=
     poolSnowFirst.canPay costSU {} && poolSnowFirst.coveredMana costSU {} == 2 &&
     poolOrdFirst.canPay costSU {} && poolOrdFirst.coveredMana costSU {} == 2 &&
     poolSnowCantGen.canPay costSU {} && poolSnowCantGen.coveredMana costSU {} == 2 &&
-    (ManaPool.empty.add (.colored .blue) 1 (fromSnow := true)).coveredMana costSTwobrid {} == 2
+    poolOneSnowU.coveredMana costSTwobrid {} == 2 &&
+    poolOneSnowU.coveredMana costSTwobrid anySpend == 2 &&
+    poolOneSnowU.coveredMana costSTwobrid anyColSpend == 2 &&
+    poolOneSnowR.coveredMana costSTwobrid anySpend == 2 &&
+    poolOneSnowR.coveredMana costSTwobrid anyColSpend == 2
   -- 2) Both pool orders for `{S}{C}` under `spendAsAnyColor`
   let poolSC1 : ManaPool := (ManaPool.empty.add .colorless 1 (fromSnow := true)).add .colorless 1
   let poolSC2 : ManaPool := (ManaPool.empty.add .colorless 1).add .colorless 1 (fromSnow := true)

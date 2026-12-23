@@ -2174,12 +2174,8 @@ def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
     (pool, fixedPaid)
 termination_by syms.size - idx
 
-/-- Coverage helper for `spend.spendAsAnyType`: optimally covers `{S}`/`{L}` with snow/legendary mana,
-then covers twobrid symbols (+2 MV per mana) and non-generic colored/colorless/hybrid/Phyrexian
-symbols (permitting `.cantPayGeneric`), then generic symbols (excluding `.cantPayGeneric`). -/
-private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
-  let (snowNeed, legNeed) := snowAndLegendaryCounts cost.symbols
-  let (pool, paid) := coverSnowAndLegendaryCounts snowNeed legNeed spend p
+/-- Coverage helper for `spend.spendAsAnyType` on a snow/legendary-free cost. -/
+private def coveredManaAnyTypeNoSL (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
   let mut twobridCnt : Nat := 0
   let mut nonGenCnt : Nat := 0
   let mut genCnt : Nat := 0
@@ -2191,8 +2187,8 @@ private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
       nonGenCnt := nonGenCnt + 1
     | .generic n => genCnt := genCnt + n
     | .landDrop | .x => pure ()
-  let (_, totalRem) := usableColorCounts pool spend
-  let (_, genRem) := usableColorCounts pool { spend with forGeneric := true }
+  let (_, totalRem) := usableColorCounts p spend
+  let (_, genRem) := usableColorCounts p { spend with forGeneric := true }
   let nonGenOnly := totalRem - genRem
   let tbPaid := Nat.min twobridCnt totalRem
   let usedNonGen1 := Nat.min tbPaid nonGenOnly
@@ -2202,7 +2198,19 @@ private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
   let usedNonGen2 := Nat.min nonGenPaid remNonGenOnly1
   let remGen2 := remGen1 - (nonGenPaid - usedNonGen2)
   let genPaid := Nat.min genCnt remGen2
-  return paid + 2 * tbPaid + nonGenPaid + genPaid
+  return 2 * tbPaid + nonGenPaid + genPaid
+
+/-- Coverage helper for `spend.spendAsAnyType`: maximizes `{S}`/`{L}` coverage together
+with twobrid (+2 MV per mana), non-generic colored/colorless/hybrid/Phyrexian (permitting
+`.cantPayGeneric`), and generic (excluding `.cantPayGeneric`) coverage. -/
+private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat :=
+  let (snowNeed, legNeed) := snowAndLegendaryCounts cost.symbols
+  if snowNeed == 0 && legNeed == 0 then
+    coveredManaAnyTypeNoSL p cost spend
+  else
+    let remCost := cost.withoutSnowAndLegendary
+    coverSnowLegMax snowNeed legNeed remCost cost.manaValue spend p fun pRem =>
+      coveredManaAnyTypeNoSL pRem remCost spend
 
 /-- Coverage helper for `spend.spendAsAnyColor` on a snow/legendary-free cost. -/
 private def coveredManaAnyColorNoSL (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
