@@ -162,8 +162,12 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw "A spell with split second is on the stack (CR 702.61a)"
   g.validateActivationZone p o ab (isMana := false)
   g.validateActivationRules p o ab resolvedIdx? (isMana := false)
+  -- CR 118.9 / *Forge Anew* / *Kíli the Resourceful*: when `p` may pay `{0}` rather than the
+  -- entire equip cost of their first equip activation this turn, unpayable printed nonmana
+  -- equip costs (e.g. energy or sacrifice) do not prevent beginning activation.
+  let freeEquipAlt := g.hasFirstEquipFree p ab (some o)
   let grantorId? := resolvedIdx?.bind (g.activatedAbilityGrantor? o)
-  if !g.canPayActivationNonManaCost p o ab (grantorId? := grantorId?) then
+  if !freeEquipAlt && !g.canPayActivationNonManaCost p o ab (grantorId? := grantorId?) then
     throw s!"{g.name o}'s ability has a cost that can't be paid"
   if g.combatLocksNonManaAbilities && !isManaActivation ab then
     throw "During combat, players can't activate abilities that aren't mana abilities (Yuriko)"
@@ -188,61 +192,62 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
         if k < 0 && g.cantRemoveCounterFrom o .loyalty then
           throw s!"loyalty counters can't be removed from {g.name o}"
   g.validateActivationTapUntapCosts p o ab
-  g.validateActivationHandCostConflicts o ab
-  g.validateActivationBattlefieldCostConflicts o ab
-  g.validateActivationGraveyardCostConflicts o ab
-  if ab.cost.sacrificeAnotherCreatureOrArtifact &&
-      (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
-    throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"
-  if ab.cost.removeStoryCounter && (o.status.story == 0 || g.cantRemoveCounterFrom o .story) then
-    throw s!"{g.name o} doesn't have a removable story counter"
-  if ab.cost.removeIndestructibleCounter && (o.status.indestructibleCounters == 0 || g.cantRemoveCounterFrom o .indestructible) then
-    throw s!"{g.name o} doesn't have a removable indestructible counter"
-  if ab.cost.removesCounterFromSelf .charge && (o.status.charge == 0 || g.cantRemoveCounterFrom o .charge) then
-    throw s!"{g.name o} doesn't have a removable charge counter"
-  for (k, n) in ab.cost.otherSelfCounterRemovals do
-    if o.status.counterCount k < n then
-      throw s!"{g.name o} doesn't have {k.countersPhrase n} to remove"
-    if n > 0 && g.cantRemoveCounterFrom o k then
-      throw s!"{k.oracleName} counters can't be removed from {g.name o}"
-  if let some k := ab.cost.putSelfCounterOnSource? then
-    if g.cantPutCountersOn o k 1 then
-      throw s!"{k.oracleName} counters can't be put on {g.name o} (CR 118.3 / 122.4)"
-  let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
-    match item with
-    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ => acc + n.toNat
-    | _ => acc) 0
-  if fixedPlusOnes > 0 && (o.status.plusOnePlusOne < fixedPlusOnes || g.cantRemoveCounterFrom o .plusOnePlusOne) then
-    throw s!"{g.name o} doesn't have {fixedPlusOnes} removable +1/+1 counters"
-  if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && !ab.cost.untap && o.status.tapped then
-    throw s!"{g.name o} is already tapped"
-  if !g.canPayLife p ab.cost.payLife then
-    throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
-  for (k, n) in ab.cost.fixedPlayerCounterCosts do
-    if !g.canPayPlayerCounters p k n then
-      throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
-  let millReq : Nat := ab.cost.items.foldl (fun acc item =>
-    match item with
-    | .mill (.const n) => acc + n.toNat
-    | _ => acc) 0
-  if millReq > 0 && ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
-    throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
-  if ab.effect.targets.slots[0]?.any (fun sl =>
-      sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
-    if let some pred := ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) then
-      let minT := (ab.effect.targets.slots[0]?.map (·.minCount)).getD 1
-      let env : EvalEnv := { controller := p, sourceId := some o.id }
-      let validEqs := (g.permanentsOf p).filter fun eq =>
-        eq.attachedTo == some o.id && EvalExpr.evalObjectPred g env (.live eq) pred &&
-          g.objectManaValue eq ≥ minT
-      if validEqs.isEmpty then
-        throw s!"{g.name o}'s ability requires an attached Equipment with mana value at least {minT} (CR 601.2b / 601.2d)"
-  if ab.cost.items.contains .revealSecretChoice then
-    if o.status.secretChooser != some p || o.status.chosenCreatureType.isNone then
-      throw s!"{g.playerName p} did not secretly choose a creature type for {g.name o}"
-  if ab.cost.items.contains .revealSecretPlayer then
-    if o.status.secretChooser != some p || o.status.chosenPlayer.isNone then
-      throw s!"{g.playerName p} did not secretly choose an opponent for {g.name o}"
+  if !freeEquipAlt then
+    g.validateActivationHandCostConflicts o ab
+    g.validateActivationBattlefieldCostConflicts o ab
+    g.validateActivationGraveyardCostConflicts o ab
+    if ab.cost.sacrificeAnotherCreatureOrArtifact &&
+        (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
+      throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"
+    if ab.cost.removeStoryCounter && (o.status.story == 0 || g.cantRemoveCounterFrom o .story) then
+      throw s!"{g.name o} doesn't have a removable story counter"
+    if ab.cost.removeIndestructibleCounter && (o.status.indestructibleCounters == 0 || g.cantRemoveCounterFrom o .indestructible) then
+      throw s!"{g.name o} doesn't have a removable indestructible counter"
+    if ab.cost.removesCounterFromSelf .charge && (o.status.charge == 0 || g.cantRemoveCounterFrom o .charge) then
+      throw s!"{g.name o} doesn't have a removable charge counter"
+    for (k, n) in ab.cost.otherSelfCounterRemovals do
+      if o.status.counterCount k < n then
+        throw s!"{g.name o} doesn't have {k.countersPhrase n} to remove"
+      if n > 0 && g.cantRemoveCounterFrom o k then
+        throw s!"{k.oracleName} counters can't be removed from {g.name o}"
+    if let some k := ab.cost.putSelfCounterOnSource? then
+      if g.cantPutCountersOn o k 1 then
+        throw s!"{k.oracleName} counters can't be put on {g.name o} (CR 118.3 / 122.4)"
+    let fixedPlusOnes : Nat := ab.cost.items.foldl (fun acc item =>
+      match item with
+      | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ => acc + n.toNat
+      | _ => acc) 0
+    if fixedPlusOnes > 0 && (o.status.plusOnePlusOne < fixedPlusOnes || g.cantRemoveCounterFrom o .plusOnePlusOne) then
+      throw s!"{g.name o} doesn't have {fixedPlusOnes} removable +1/+1 counters"
+    if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && !ab.cost.untap && o.status.tapped then
+      throw s!"{g.name o} is already tapped"
+    if !g.canPayLife p ab.cost.payLife then
+      throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
+    for (k, n) in ab.cost.fixedPlayerCounterCosts do
+      if !g.canPayPlayerCounters p k n then
+        throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
+    let millReq : Nat := ab.cost.items.foldl (fun acc item =>
+      match item with
+      | .mill (.const n) => acc + n.toNat
+      | _ => acc) 0
+    if millReq > 0 && ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
+      throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
+    if ab.effect.targets.slots[0]?.any (fun sl =>
+        sl.division? == some (.damage, .objectStat .manaValue .costPaidObjects)) then
+      if let some pred := ab.cost.items.findSome? (fun | .unattach _ pred .self => some pred | _ => none) then
+        let minT := (ab.effect.targets.slots[0]?.map (·.minCount)).getD 1
+        let env : EvalEnv := { controller := p, sourceId := some o.id }
+        let validEqs := (g.permanentsOf p).filter fun eq =>
+          eq.attachedTo == some o.id && EvalExpr.evalObjectPred g env (.live eq) pred &&
+            g.objectManaValue eq ≥ minT
+        if validEqs.isEmpty then
+          throw s!"{g.name o}'s ability requires an attached Equipment with mana value at least {minT} (CR 601.2b / 601.2d)"
+    if ab.cost.items.contains .revealSecretChoice then
+      if o.status.secretChooser != some p || o.status.chosenCreatureType.isNone then
+        throw s!"{g.playerName p} did not secretly choose a creature type for {g.name o}"
+    if ab.cost.items.contains .revealSecretPlayer then
+      if o.status.secretChooser != some p || o.status.chosenPlayer.isNone then
+        throw s!"{g.playerName p} did not secretly choose an opponent for {g.name o}"
   if !g.abilityCanChooseTarget p ab (sourceId := some o.id) then
     throw s!"{g.name o}'s ability requires a target"
 

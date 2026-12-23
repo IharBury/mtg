@@ -1901,27 +1901,36 @@ namespace Game
   | _ => throw "Choose an alternative cost (mode)"
 
 @[noinline] private def answerChooseOptionEquipFreeAlt (g : Game) (p : PlayerId)
-    (normalCost freeCost : ManaCost) (answer : ChoiceAnswer) : Except String Game := do
+    (normalCost freeCost : ManaCost) (printedCost : CostSpec) (answer : ChoiceAnswer) :
+    Except String Game := do
+  let printedStr :=
+    if printedCost.items.any (fun | .mana _ => false | _ => true) then
+      printedCost.toNotation
+    else s!"{normalCost}"
   let useFree? : Option Bool :=
     match answer with
     | .mode 0 | .accept => some true
     | .mode 1 | .decline => some false
     | _ => none
   match useFree? with
-  | none => throw s!"Choose {freeCost} (mode 0 / accept) or {normalCost} (mode 1 / decline)"
+  | none => throw s!"Choose {freeCost} (mode 0 / accept) or {printedStr} (mode 1 / decline)"
   | some useFree =>
     let some _ := g.proposedSpell | return g.change (.pending .none)
     let chosenCost := if useFree then freeCost else normalCost
-    let g := g.changes #[
+    let baseChanges : Array EngineChange := #[
       .pending .none,
       .proposal (.altCostAnnounced true),
       .proposal (.alternativeCost useFree),
       .proposal (.cost chosenCost)]
+    let changes :=
+      if useFree then baseChanges.push (.proposal .clearActivationNonManaCosts)
+      else baseChanges
+    let g := g.changes changes
     let g :=
       if useFree then
         g.logMsg s!"{g.playerName p} chooses alternative equip cost {freeCost} (CR 118.9a)"
       else
-        g.logMsg s!"{g.playerName p} chooses printed equip cost {normalCost}"
+        g.logMsg s!"{g.playerName p} chooses printed equip cost {printedStr}"
     return g.advanceProposalWindow .afterMorph
 
 @[noinline] private def answerChooseOptionWarpCost (g : Game) (p : PlayerId)
@@ -2053,8 +2062,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionWarpCost g p options answer
   | .staticAltCost options =>
     answerChooseOptionStaticAltCost g p options answer
-  | .equipFreeAlt normalCost freeCost =>
-    answerChooseOptionEquipFreeAlt g p normalCost freeCost answer
+  | .equipFreeAlt normalCost freeCost printedCost =>
+    answerChooseOptionEquipFreeAlt g p normalCost freeCost printedCost answer
   | .blitzCost options =>
     answerChooseOptionBlitzCost g p options answer
   | .dashCost options =>

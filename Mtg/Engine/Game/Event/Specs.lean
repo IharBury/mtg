@@ -192,6 +192,7 @@ inductive ProposalChange where
   | warpCost (v : Option CostSpec)
   | warpCostOptions (opts : Array CostSpec)
   | staticAltCostOptions (opts : Array StaticAltCostOption)
+  | clearActivationNonManaCosts
   | blitzAnnounced (v : Bool)
   | blitzCost (v : Option CostSpec)
   | blitzCostOptions (opts : Array CostSpec)

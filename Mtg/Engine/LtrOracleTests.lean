@@ -606,6 +606,24 @@ private def testCallLegendaryBlockerLtr : CardDef :=
     "Create Haldir, a legendary 1/1 white Soldier creature token that's blocking target attacking creature."
   ]
 
+private def testInventorsAxeLtr : CardDef :=
+  fromOracle [
+    "Inventor's Axe LTR",
+    "{R}",
+    "Artifact — Equipment",
+    "Equipped creature gets +2/+0.",
+    "Equip—Pay {E}{E}."
+  ]
+
+private def testDissectionToolsLtr : CardDef :=
+  fromOracle [
+    "Dissection Tools LTR",
+    "{5}",
+    "Artifact — Equipment",
+    "Equipped creature gets +2/+2.",
+    "Equip—Sacrifice a creature."
+  ]
+
 private def advanceToReplacementChoiceLtr (g : Game) (fuel : Nat) : Game :=
   match fuel with
   | 0 => g
@@ -854,8 +872,27 @@ private def passAllThree (g : Game) : Game :=
           bStun.status.tapped && bStun.status.stun == 0
       | _, _ => false
     | _ => false
+  -- 16 copies of Bewitching Leechcraft + 16 +1/+1 counters: candidate-derived fuel bound
+  -- removes all 16 counters and still records the final untap (15 counters stays tapped).
+  let gSixteen0 := addPermanent ltrMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let bear16 := namedPermanent gSixteen0 "Grizzly Bears"
+  let gSixteen0 := (List.range 16).foldl (fun g _ => addPermanent g bewitchingLeechcraft ⟨1⟩ ⟨1⟩) gSixteen0
+  let auras16Ids := ((gSixteen0.permanentsOf ⟨1⟩).filter (fun o => gSixteen0.name o == "Bewitching Leechcraft")).map (·.id)
+  let gSixteen0 := { gSixteen0 with objects := gSixteen0.objects.map (fun (o : GameObject) =>
+    if (auras16Ids.contains o.id) then { o with attachedTo := some bear16.id }
+    else if o.id == bear16.id then { o with status := { o.status with tapped := true } }
+    else o) }
+  let gSixteenUntap := advanceToPlayerMainLtr (gSixteen0.addCounters bear16 .plusOnePlusOne 16) ⟨0⟩ 200
+  let bear16After := namedPermanent gSixteenUntap "Grizzly Bears"
+  let sixteenWith16Untaps :=
+    !bear16After.status.tapped && bear16After.status.counterCount .plusOnePlusOne == 0
+  let gSixteenShort := advanceToPlayerMainLtr (gSixteen0.addCounters bear16 .plusOnePlusOne 15) ⟨0⟩ 200
+  let bear15After := namedPermanent gSixteenShort "Grizzly Bears"
+  let sixteenWith15StaysTapped :=
+    bear15After.status.tapped && bear15After.status.counterCount .plusOnePlusOne == 0
   untappedWithCounter && bearAfter2.status.tapped && resumeUntapped &&
-    twoWithOneStaysTapped && twoWithTwoUntaps && stunOrderingOk
+    twoWithOneStaysTapped && twoWithTwoUntaps && stunOrderingOk &&
+    sixteenWith16Untaps && sixteenWith15StaysTapped
 
 /-! ### 4. Faramir, Prince of Ithilien (12829) -/
 
@@ -927,7 +964,7 @@ private def passAllThree (g : Game) : Game :=
   let gActA := mustApply g1 ⟨0⟩ (.activate sword.id 0)
   let offeredAltA :=
     match gActA.pending with
-    | .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt normalCost freeCost)) =>
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt normalCost freeCost _)) =>
       normalCost == ManaCost.ofGeneric 2 && freeCost == ManaCost.zero
     | _ => false
   let g2 := Idle.settle (mustApply (mustApply gActA ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.target (.permanent bear.id))) 20
@@ -954,6 +991,62 @@ private def passAllThree (g : Game) : Game :=
   let secondPaidOk :=
     secondNoFreeOffer && (gBPaid2.player ⟨0⟩).manaPool.total == 0 &&
     (gBPaid2.findObject? swB2.id).any (·.attachedTo == some bearB.id)
+  -- Case C: Nonmana equip cost (*Inventor's Axe* `Equip—Pay {E}{E}`) with 0 energy:
+  -- Forge Anew allows beginning activation (`canActivate` + `hasGameStatePriorityAction`),
+  -- offers `{0}` vs printed `Pay {E}{E}`, and choosing `{0}` attaches with 0 energy spent;
+  -- choosing printed cost with 0 energy reverses cleanly; 2nd equip with 0 energy is illegal;
+  -- choosing printed cost with 2 energy spends `{E}{E}` and still counts as the 1st equip.
+  let gInv0 := addPermanent (addPermanent (addPermanent (addPermanent ltrMain
+    forgeAnew ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) testInventorsAxeLtr ⟨0⟩ ⟨0⟩) testInventorsAxeLtr ⟨0⟩ ⟨0⟩
+  let bearInv := namedPermanent gInv0 "Grizzly Bears"
+  let axesInv := (gInv0.permanentsOf ⟨0⟩).filter (fun o => gInv0.name o == "Inventor's Axe LTR")
+  let axe1 := axesInv[0]!
+  let axe2 := axesInv[1]!
+  let axeAb := (gInv0.activatedAbilitiesOf axe1)[0]!
+  let invCanActivateZeroE :=
+    gInv0.canActivate ⟨0⟩ axe1 axeAb (idx? := some 0) && gInv0.hasGameStatePriorityAction ⟨0⟩
+  let gInvAct := mustApply gInv0 ⟨0⟩ (.activate axe1.id 0)
+  let invOfferedAlt :=
+    match gInvAct.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt _ freeCost printedCost)) =>
+      freeCost == ManaCost.zero && !printedCost.fixedPlayerCounterCosts.isEmpty
+    | _ => false
+  let gInvFree := Idle.settle
+    (mustApply (mustApply gInvAct ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.target (.permanent bearInv.id))) 20
+  let invFreeAttached :=
+    (gInvFree.findObject? axe1.id).any (·.attachedTo == some bearInv.id) &&
+    (gInvFree.player ⟨0⟩).counterCount .energy == 0 &&
+    isErrLtr (gInvFree.apply ⟨0⟩ (.activate axe2.id 0))
+  let invPrintedZeroReverted :=
+    match (gInvAct.apply ⟨0⟩ (.chooseMode 1)).bind fun g' =>
+        g'.apply ⟨0⟩ (.target (.permanent bearInv.id)) with
+    | .ok gRev => gRev.stack.isEmpty && !(gRev.findObject? axe1.id).any (·.attachedTo == some bearInv.id)
+    | .error _ => true
+  let gInv2E := gInv0.record (GameEvent.playerCounters gInv0.turnNumber ⟨0⟩ .energy (.put 2)
+    (cause := .gameRule .continuousEffect))
+  let gInvAct2E := mustApply gInv2E ⟨0⟩ (.activate axe1.id 0)
+  let gInvPaid2E := Idle.settle
+    (mustApply (mustApply gInvAct2E ⟨0⟩ (.chooseMode 1)) ⟨0⟩ (.target (.permanent bearInv.id))) 20
+  let invPrinted2EOk :=
+    (gInvPaid2E.findObject? axe1.id).any (·.attachedTo == some bearInv.id) &&
+    (gInvPaid2E.player ⟨0⟩).counterCount .energy == 0 &&
+    isErrLtr (gInvPaid2E.apply ⟨0⟩ (.activate axe2.id 0))
+  -- Case D: Nonmana sacrifice equip cost (*Dissection Tools* `Equip—Sacrifice a creature`)
+  -- with Forge Anew and only 1 creature: choosing `{0}` attaches without sacrificing the creature!
+  let gDis0 := addPermanent (addPermanent (addPermanent ltrMain
+    forgeAnew ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) testDissectionToolsLtr ⟨0⟩ ⟨0⟩
+  let bearDis := namedPermanent gDis0 "Grizzly Bears"
+  let toolsDis := namedPermanent gDis0 "Dissection Tools LTR"
+  let gDisAct := mustApply gDis0 ⟨0⟩ (.activate toolsDis.id 0)
+  let disOfferedAlt :=
+    match gDisAct.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt _ freeCost _)) => freeCost == ManaCost.zero
+    | _ => false
+  let gDisFree := Idle.settle
+    (mustApply (mustApply gDisAct ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.target (.permanent bearDis.id))) 20
+  let disFreeOk :=
+    disOfferedAlt && onBattlefield gDisFree "Grizzly Bears" &&
+    (gDisFree.findObject? toolsDis.id).any (·.attachedTo == some bearDis.id)
   -- Reconfigure CANNOT be activated at instant speed with Forge Anew (12959), nor made free {0}
   let reconfErr := isErrLtr (g1.apply ⟨0⟩ (.activate kirin.id 0))
   let reconfAb := (g0.activatedAbilitiesOf kirin)[0]!
@@ -981,7 +1074,9 @@ private def passAllThree (g : Game) : Game :=
         (g'.apply ⟨0⟩ (.target (.permanent bearE.id))).bind fun g'' => g''.apply ⟨0⟩ .pay with
     | .ok gRev => gRev.stack.isEmpty
     | .error _ => true
-  offeredAltA && swordAttached && paidPrintedOk && secondPaidOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
+  offeredAltA && swordAttached && paidPrintedOk && secondPaidOk &&
+    invCanActivateZeroE && invOfferedAlt && invFreeAttached && invPrintedZeroReverted &&
+    invPrinted2EOk && disFreeOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
     (gE1.findObject? swE.id).any (·.attachedTo == some bearE.id) &&
     cloakReverted && kirinReverted
 

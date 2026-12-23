@@ -2669,22 +2669,30 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
               else none
             | none => none
           | _, _ => none
-      let equipFreeAltCosts? : Option (ManaCost × ManaCost) :=
+      let equipFreeAltCosts? : Option (ManaCost × ManaCost × CostSpec) :=
         if r == 0 && !prop.altCostAnnounced then
           match prop.activation with
           | some ab =>
             let src := prop.sourceId.bind g.findObject?
             if g.hasFirstEquipFree p ab src then
               let normalCost := g.activationManaCost p ab src (useFirstEquipFree := false)
-              let freeCost := g.activationManaCost p ab src (useFirstEquipFree := true)
-              if freeCost != normalCost then some (normalCost, freeCost) else none
+              let freeCostRaw := g.activationManaCost p ab src (useFirstEquipFree := true)
+              let freeCost := if freeCostRaw.symbols.isEmpty then ManaCost.zero else freeCostRaw
+              let hasNonManaCost := ab.cost.items.any fun | .mana _ => false | _ => true
+              if freeCost != normalCost || hasNonManaCost then
+                some (normalCost, freeCost, ab.cost)
+              else none
             else none
           | none => none
         else none
-      if let some (normalCost, freeCost) := equipFreeAltCosts? then
+      if let some (normalCost, freeCost, printedCost) := equipFreeAltCosts? then
+        let printedStr :=
+          if printedCost.items.any (fun | .mana _ => false | _ => true) then
+            printedCost.toNotation
+          else s!"{normalCost}"
         openProposalWindowPrompt g prop? beginCastingLog?
-          (.resolutionChoice p (.chooseOption (.equipFreeAlt normalCost freeCost)))
-          s!"{pName} may pay {freeCost} (mode 0) rather than pay the equip cost {normalCost} (mode 1) (CR 118.9 / 601.2b)"
+          (.resolutionChoice p (.chooseOption (.equipFreeAlt normalCost freeCost printedCost)))
+          s!"{pName} may pay {freeCost} (mode 0) rather than pay the equip cost {printedStr} (mode 1) (CR 118.9 / 601.2b)"
       else if r ≤ 1 && needsX then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseX p)
           s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"

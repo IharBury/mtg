@@ -962,12 +962,14 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
           reversed.contains (.activatedAbility o.id none)
     if wasReversed then false
     else
+    let freeEquipAlt := !isTurnFaceUp && g.hasFirstEquipFree p ab (some o)
+    let effAb := if freeEquipAlt then { ab with cost := CostSpec.ofMana ManaCost.zero } else ab
     let selfExcl : Array ObjectId :=
-      if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
+      if !isTurnFaceUp && effAb.cost.tap then #[o.id] else #[]
     let allPicks :=
-      costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
-    let sacSrc := ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield
-    let discSrc := ab.cost.discardSource || ab.cost.exileSourceFromHand
+      costPicksWithSacrificeOther (costPicksOf effAb) effAb.cost.sacrificeAnotherCreatureOrArtifact
+    let sacSrc := effAb.cost.sacrificeSource || effAb.cost.exileSourceFromBattlefield
+    let discSrc := effAb.cost.discardSource || effAb.cost.exileSourceFromHand
     let chosenMode? : Option Effect :=
       let ms := ab.allModes
       if ms.size <= 1 then none
@@ -984,7 +986,7 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
       else g.activationManaCost p ab (some o) (chosenX := some x)
     let manaOkForExcl (excludeIds : Array ObjectId) : Bool :=
       candidateCosts.any (fun mc =>
-        g.canPayAbilityCostFromSources p o ab mc
+        g.canPayAbilityCostFromSources p o effAb mc
           (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) &&
       !(ab.effect == Effect.plusOneX &&
         g.maxAffordableX p manaCost
@@ -996,33 +998,33 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
         manaOkForExcl selfExcl
       else
         let checkWithCrew (crewExcl : Array ObjectId) : Bool :=
-          (match greedyTapExclForPicks g p (some o.id) allPicks ab.cost.tap sacSrc discSrc crewExcl
-              (untapSource := ab.cost.untap) with
+          (match greedyTapExclForPicks g p (some o.id) allPicks effAb.cost.tap sacSrc discSrc crewExcl
+              (untapSource := effAb.cost.untap) with
            | some tapExcl => manaOkForExcl (selfExcl ++ crewExcl ++ tapExcl)
            | none => false) ||
             g.searchDisjointPicks p allPicks
               { sourceId := some o.id
-                tapSource := ab.cost.tap
-                untapSource := ab.cost.untap
+                tapSource := effAb.cost.tap
+                untapSource := effAb.cost.untap
                 sacrificeOrExileSource := sacSrc
                 discardOrExileHandSource := discSrc
                 preTappedIds := crewExcl
                 stopWhenNoRemainingTapPicks := true }
               false id
               (fun _ tapExcl _ _ => manaOkForExcl (selfExcl ++ crewExcl ++ tapExcl))
-        match ab.cost.crewPower? with
+        match effAb.cost.crewPower? with
         | some n =>
-          let exclSelf := crewExcludesSelf ab.cost
-          let cands := orderedCrewCands g p o.id exclSelf ab.cost.tap
+          let exclSelf := crewExcludesSelf effAb.cost
+          let cands := orderedCrewCands g p o.id exclSelf effAb.cost.tap
           let fastOk :=
             match g.firstPayableCrewSelection? p o.id n allPicks
-                (tapSource := ab.cost.tap)
+                (tapSource := effAb.cost.tap)
                 (sacrificeOrExileSource := sacSrc)
                 (discardOrExileHandSource := discSrc)
                 (orderedCands? := some cands)
                 (disjointFromAllPicks := false)
                 (excludeSelf := exclSelf)
-                (untapSource := ab.cost.untap) with
+                (untapSource := effAb.cost.untap) with
             | some picked => checkWithCrew picked
             | none => false
           if fastOk then true
@@ -1031,11 +1033,11 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
               (fun picked _ => checkWithCrew picked)
               (orderedCands? := some cands)
               (excludeSelf := exclSelf)
-              (tapSource := ab.cost.tap)
+              (tapSource := effAb.cost.tap)
         | none => checkWithCrew #[]
     g.canActivate p o ab (idx? := some idx) &&
     -- Don't pay life that would reduce the player to 0 or less.
-    (ab.cost.payLife == 0 || (g.findPlayer? p).any (·.life > (ab.cost.payLife : Int))) &&
+    (effAb.cost.payLife == 0 || (g.findPlayer? p).any (·.life > (effAb.cost.payLife : Int))) &&
     -- Don't spend mana re-equipping or re-fortifying an already-attached permanent.
     !((ab.isEquip || ab.isFortify) && o.attachedTo.isSome) &&
     -- Spend {4}{T} on Rogue's Passage only after attackers are declared.

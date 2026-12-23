@@ -564,7 +564,10 @@ to `restIds`, or `(g', false)` when paused (resume work has already been chained
 def untapStepContinueObjectStep (g : Game) (targetId : ObjectId)
     (applied : Array ReplacementId) (cause : EventCause) (restIds : Array ObjectId) :
     Nat → Game × Bool
-  | 0 => (g, true)
+  | 0 =>
+    -- Never drop the remaining untap / replacements on fuel exhaustion: resume on the
+    -- trampoline with `applied` preserved and a freshly computed candidate-derived bound.
+    (g.chainWork (.untapStepContinueObject targetId applied cause restIds), false)
   | fuel + 1 =>
     if g.sbaPaused then
       (g.chainWork (.untapStepContinueObject targetId applied cause restIds), false)
@@ -678,7 +681,7 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
           let specs := g.untapStepReplacementSpecs o isOwn
           if !specs.isEmpty then
             let rest := ids.extract (i + 1) ids.size
-            let (g', done) := untapStepContinueObjectStep g o.id #[] baseCause rest 16
+            let (g', done) := untapStepContinueObjectStep g o.id #[] baseCause rest (specs.size + 1)
             g := g'
             if !done then return g
           else
@@ -711,7 +714,11 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
 preserving `applied` instance IDs and continuing `untapStepPermanents restIds`. -/
 def untapStepContinueObject (g : Game) (targetId : ObjectId)
     (applied : Array ReplacementId) (cause : EventCause) (restIds : Array ObjectId) : Game :=
-  let (g', done) := untapStepContinueObjectStep g targetId applied cause restIds 16
+  let fuel :=
+    match g.findObject? targetId with
+    | some o => (g.untapStepReplacementSpecs o (g.controlledBy o g.activePlayer)).size + 1
+    | none => 1
+  let (g', done) := untapStepContinueObjectStep g targetId applied cause restIds fuel
   if done then g'.untapStepPermanents restIds else g'
 
 def expireFinishedNextTurnPlayerControl (g : Game) : Game :=

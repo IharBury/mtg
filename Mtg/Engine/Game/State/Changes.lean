@@ -371,6 +371,19 @@ namespace ProposedSpell
   | .mutateCost v => { p with mutateCost? := v }
   | .mutateCostOptions opts => { p with mutateCostOptions := opts }
   | .staticAltCostOptions opts => { p with staticAltCostOptions := opts }
+  | .clearActivationNonManaCosts =>
+    { p with
+      activation := p.activation.map fun ab => { ab with cost := CostSpec.ofMana ManaCost.zero }
+      tapSource := false
+      untapSource := false
+      sacrificeSource := false
+      needsSacrificeOther := false
+      payLife := 0
+      discardSource := false
+      removePlusOneX := false
+      waterbendActive := false
+      waterbendGenericCap := 0
+      announcedUnattachId := none }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -462,7 +475,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .buybackAnnounced _ | .buybackPaid _ | .buybackNextIdx _
   | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _
   | .mutateAnnounced _ | .mutateCost _ | .mutateCostOptions _
-  | .staticAltCostOptions _ =>
+  | .staticAltCostOptions _ | .clearActivationNonManaCosts =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

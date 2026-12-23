@@ -859,8 +859,14 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .gollumOppGuess owner chosenIsLand =>
     let kW := if chosenIsLand then "land" else "nonland"
     s!"guess whether the top card of {g.playerName owner}'s library is {kW}: 0 yes, 1 no"
-  | .equipFreeAlt normalCost freeCost =>
-    s!"choose equip cost: 0 {freeCost} (alternative cost), 1 {normalCost} (printed cost)"
+  | .equipFreeAlt normalCost freeCost printedCost =>
+    let printedStr :=
+      if printedCost.items.any (fun | .mana _ => false | _ => true) then
+        if normalCost.includesManaPayment && !printedCost.mana.includesManaPayment then
+          s!"{normalCost}, {printedCost.toNotation}"
+        else printedCost.toNotation
+      else s!"{normalCost}"
+    s!"choose equip cost: 0 {freeCost} (alternative cost), 1 {printedStr} (printed cost)"
   | .cardType opts prompt =>
     s!"{prompt}: {String.intercalate ", " (renderIndexed opts CardType.oracleWord)}"
   | .parity prompt => prompt
