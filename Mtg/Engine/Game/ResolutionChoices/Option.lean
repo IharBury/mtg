@@ -1903,10 +1903,7 @@ namespace Game
 @[noinline] private def answerChooseOptionEquipFreeAlt (g : Game) (p : PlayerId)
     (normalCost freeCost : ManaCost) (printedCost : CostSpec) (answer : ChoiceAnswer) :
     Except String Game := do
-  let printedStr :=
-    if printedCost.items.any (fun | .mana _ => false | _ => true) then
-      printedCost.toNotation
-    else s!"{normalCost}"
+  let printedStr := OptionChoiceKind.formatEquipCost normalCost printedCost
   let useFree? : Option Bool :=
     match answer with
     | .mode 0 | .accept => some true

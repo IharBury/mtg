@@ -624,6 +624,18 @@ private def testDissectionToolsLtr : CardDef :=
     "Equip—Sacrifice a creature."
   ]
 
+private def testSkyseersChariotLtr : CardDef :=
+  fromOracle [
+    "Skyseer's Chariot LTR",
+    "{1}{W}",
+    "Artifact — Vehicle",
+    "3/3",
+    "Flying",
+    "As this Vehicle enters, choose a nonland card name.",
+    "Activated abilities of sources with the chosen name cost {2} more to activate.",
+    "Crew 2"
+  ]
+
 private def advanceToReplacementChoiceLtr (g : Game) (fuel : Nat) : Game :=
   match fuel with
   | 0 => g
@@ -1047,6 +1059,56 @@ private def passAllThree (g : Game) : Game :=
   let disFreeOk :=
     disOfferedAlt && onBattlefield gDisFree "Grizzly Bears" &&
     (gDisFree.findObject? toolsDis.id).any (·.attachedTo == some bearDis.id)
+  -- Case E: Mana surcharge (*Skyseer's Chariot* naming *Inventor's Axe*) combined with
+  -- Forge Anew and a nonmana equip cost (`Equip—Pay {E}{E}`):
+  -- The prompt, error, and log show `{2}` vs `{2}, Pay {E}{E}`; mode 0 pays `{2}` with 0 energy;
+  -- mode 1 logs `{2}, Pay {E}{E}` and pays both `{2}` and `{E}{E}`.
+  let gSurSetup := addPermanent (addPermanent (addPermanent ltrMain
+    forgeAnew ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) testInventorsAxeLtr ⟨0⟩ ⟨0⟩
+  let gSurSetup := withWhiteMana (addToHand gSurSetup testSkyseersChariotLtr ⟨0⟩) ⟨0⟩ 2
+  let chariotCard := handCardNamed gSurSetup ⟨0⟩ "Skyseer's Chariot LTR"
+  let gSurCast := mustApply (mustApply gSurSetup ⟨0⟩ (.cast chariotCard.id)) ⟨0⟩ .pay
+  let gSurName := mustApply (mustApply gSurCast ⟨0⟩ .pass) ⟨1⟩ .pass
+  let gSur0 := Idle.settle (mustApply gSurName ⟨0⟩ (.chooseName "Inventor's Axe LTR")) 40
+  let gSur0 := gSur0.addMana ⟨0⟩ .colorless 2
+  let gSur0 := gSur0.record (GameEvent.playerCounters gSur0.turnNumber ⟨0⟩ .energy (.put 2)
+    (cause := .gameRule .continuousEffect))
+  let bearSur := namedPermanent gSur0 "Grizzly Bears"
+  let axeSur := namedPermanent gSur0 "Inventor's Axe LTR"
+  let gSurAct := mustApply gSur0 ⟨0⟩ (.activate axeSur.id 0)
+  let surPromptOk :=
+    match gSurAct.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt normalCost freeCost printedCost)) =>
+      let fmt := OptionChoiceKind.formatEquipCost normalCost printedCost
+      let promptLog := gSurAct.log.back?.getD ""
+      let errMsg := match gSurAct.apply ⟨0⟩ (.chooseMode 9) with | .error e => e | .ok _ => ""
+      let hybridCost : CostSpec :=
+        { items := #[.mana (ManaCost.ofGeneric 1), .payPlayerCounters (.count (.const 2)) .energy] }
+      let xHybridCost : CostSpec :=
+        { items := #[.mana { symbols := #[.x] }, .payPlayerCounters (.count (.const 2)) .energy] }
+      normalCost == ManaCost.ofGeneric 2 && freeCost == ManaCost.ofGeneric 2 &&
+        fmt == "{2}, Pay {E}{E}" &&
+        OptionChoiceKind.formatEquipCost (ManaCost.ofGeneric 3) hybridCost == "{3}, Pay {E}{E}" &&
+        OptionChoiceKind.formatEquipCost ManaCost.zero hybridCost == "Pay {E}{E}" &&
+        OptionChoiceKind.formatEquipCost { symbols := #[.x] } xHybridCost == "{X}, Pay {E}{E}" &&
+        promptLog.contains "{2} (mode 0)" && promptLog.contains "{2}, Pay {E}{E} (mode 1)" &&
+        errMsg.contains "{2} (mode 0 / accept) or {2}, Pay {E}{E} (mode 1 / decline)"
+    | _ => false
+  let gSurFree := Idle.settle
+    (mustApply (mustApply (mustApply gSurAct ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.target (.permanent bearSur.id))) ⟨0⟩ .pay) 20
+  let surFreeOk :=
+    (gSurFree.findObject? axeSur.id).any (·.attachedTo == some bearSur.id) &&
+    (gSurFree.player ⟨0⟩).manaPool.total == 0 &&
+    (gSurFree.player ⟨0⟩).counterCount .energy == 2
+  let gSurChoosePrinted := mustApply gSurAct ⟨0⟩ (.chooseMode 1)
+  let surPrintedLogOk := gSurChoosePrinted.log.any (fun s => s.contains "chooses printed equip cost {2}, Pay {E}{E}")
+  let gSurPrinted := Idle.settle
+    (mustApply (mustApply gSurChoosePrinted ⟨0⟩ (.target (.permanent bearSur.id))) ⟨0⟩ .pay) 20
+  let surPrintedOk :=
+    surPrintedLogOk &&
+    (gSurPrinted.findObject? axeSur.id).any (·.attachedTo == some bearSur.id) &&
+    (gSurPrinted.player ⟨0⟩).manaPool.total == 0 &&
+    (gSurPrinted.player ⟨0⟩).counterCount .energy == 0
   -- Reconfigure CANNOT be activated at instant speed with Forge Anew (12959), nor made free {0}
   let reconfErr := isErrLtr (g1.apply ⟨0⟩ (.activate kirin.id 0))
   let reconfAb := (g0.activatedAbilitiesOf kirin)[0]!
@@ -1076,7 +1138,7 @@ private def passAllThree (g : Game) : Game :=
     | .error _ => true
   offeredAltA && swordAttached && paidPrintedOk && secondPaidOk &&
     invCanActivateZeroE && invOfferedAlt && invFreeAttached && invPrintedZeroReverted &&
-    invPrinted2EOk && disFreeOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
+    invPrinted2EOk && disFreeOk && surPromptOk && surFreeOk && surPrintedOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
     (gE1.findObject? swE.id).any (·.attachedTo == some bearE.id) &&
     cloakReverted && kirinReverted
 

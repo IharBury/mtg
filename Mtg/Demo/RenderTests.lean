@@ -2259,6 +2259,18 @@ def freeCloudAfterDeath : Game :=
     (.chooseOption (.buyback (CostSpec.ofGeneric 3)))))
   mentions (header gBuyback) "pay buyback {3} to return this spell to its owner's hand as it resolves (CR 702.27a, accept/mode 0, or decline/mode 1)"
 
+-- CR 118.9 / Forge Anew + Skyseer's Chariot: equip alternative-cost prompt includes
+-- adjusted mana surcharges alongside nonmana items (both pure-nonmana and mixed printed costs).
+#guard
+  let energyOnly : CostSpec := { items := #[.payPlayerCounters (.count (.const 2)) .energy] }
+  let mixedCost : CostSpec := { items := #[.mana (ManaCost.ofGeneric 1), .payPlayerCounters (.count (.const 2)) .energy] }
+  let gSurOnly : Game := afterDraw.change (.pending (.resolutionChoice ⟨0⟩
+    (.chooseOption (.equipFreeAlt (ManaCost.ofGeneric 2) (ManaCost.ofGeneric 2) energyOnly))))
+  let gSurMixed : Game := afterDraw.change (.pending (.resolutionChoice ⟨0⟩
+    (.chooseOption (.equipFreeAlt (ManaCost.ofGeneric 3) (ManaCost.ofGeneric 2) mixedCost))))
+  mentions (header gSurOnly) "choose equip cost: 0 {2} (alternative cost), 1 {2}, Pay {E}{E} (printed cost)" &&
+    mentions (header gSurMixed) "choose equip cost: 0 {2} (alternative cost), 1 {3}, Pay {E}{E} (printed cost)"
+
 -- CR 702.170a / Fblthp ruling 10618: demo `plot <id>` handles both auto-selected library plot and dual-cost prompt,
 -- plus explicit `plot <id> library` / `plot <id> printed` selection.
 #guard
