@@ -318,8 +318,8 @@ structure BatchEventMask where
   | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
   | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
-  | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
-  | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
+  | .combat (.becameBlocked _ _ _) => { m with hasBecameBlocked := true }
+  | .combat (.addedBlockers _ _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
   | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
@@ -1520,7 +1520,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                   eventIdx := eIdx, cause := some a,
                   causeController := (post.controllerOf b).orElse (fun _ => blockerSnap.controller),
                   groupSourceId? := some a.id }
-    | .becomesBlocked attPred minBlockers, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+    | .becomesBlocked attPred minBlockers, .rules (.combat (.becameBlocked attackerSnap blockerIds _)) =>
       if blockerIds.size ≥ minBlockers then
         let a := findTriggerEventObj post attackerSnap
         if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
@@ -1529,7 +1529,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
             causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
             groupSourceId? := some a.id }
     | .becomesBlocked attPred minBlockers,
-        .rules (.combat (.addedBlockers attackerSnap _ prevCount totalCount)) =>
+        .rules (.combat (.addedBlockers attackerSnap _ prevCount totalCount _)) =>
       -- CR 509.3c vs 509.3e: adding blockers to an already-blocked attacker does NOT re-trigger
       -- plain "becomes blocked" (`minBlockers ≤ 1`), but DOES trigger "becomes blocked by N or
       -- more creatures" (`minBlockers ≥ 2`) when the total newly reaches N.
@@ -1540,8 +1540,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
             eventIdx := eIdx, cause := some a,
             causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
             groupSourceId? := some a.id }
-    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds))
-    | .becomesBlockedBy attPred blkPred, .rules (.combat (.addedBlockers attackerSnap blockerIds _ _)) =>
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds _))
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.addedBlockers attackerSnap blockerIds _ _ _)) =>
       let a := findTriggerEventObj post attackerSnap
       if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
         let mut seenBlockers : Array ObjectId := #[]

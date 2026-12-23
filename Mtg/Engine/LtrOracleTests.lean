@@ -565,6 +565,63 @@ private def testDamageBatchWatcherLtr : CardDef :=
     "Whenever one or more creatures you control are dealt damage, draw a card."
   ]
 
+private def testBloodMoonLtr : CardDef :=
+  fromOracle [
+    "Blood Moon LTR",
+    "{2}{R}",
+    "Enchantment",
+    "Nonbasic lands are Mountains."
+  ]
+
+private def testLandGrantNonManaLtr : CardDef :=
+  fromOracle [
+    "Land Blessing LTR",
+    "{1}{G}",
+    "Enchantment",
+    "Lands have \"{1}, {T}: You gain 3 life.\""
+  ]
+
+private def testTarmogoyfLtr : CardDef :=
+  fromOracle [
+    "Tarmogoyf LTR",
+    "{1}{G}",
+    "Creature — Lhurgoyf",
+    "*/1+*",
+    "Tarmogoyf LTR's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1."
+  ]
+
+private def testCallBlockerLtr : CardDef :=
+  fromOracle [
+    "Call Blocker LTR",
+    "{W}",
+    "Instant",
+    "Create a 1/1 green Saproling creature token that's blocking target attacking creature."
+  ]
+
+private def testCallLegendaryBlockerLtr : CardDef :=
+  fromOracle [
+    "Call Legendary Blocker LTR",
+    "{W}",
+    "Instant",
+    "Create Haldir, a legendary 1/1 white Soldier creature token that's blocking target attacking creature."
+  ]
+
+private def advanceToReplacementChoiceLtr (g : Game) (fuel : Nat) : Game :=
+  match fuel with
+  | 0 => g
+  | n + 1 =>
+    if g.over then g
+    else match g.pending with
+      | .chooseReplacement .. => g
+      | .declareAttackers =>
+        advanceToReplacementChoiceLtr (mustApply g g.activePlayer (.declareAttackers #[])) n
+      | .declareBlockers =>
+        advanceToReplacementChoiceLtr (mustApply g ⟨1 - g.activePlayer.idx⟩ (.declareBlockers #[])) n
+      | _ =>
+        match g.apply g.priority .pass with
+        | .ok g' => advanceToReplacementChoiceLtr g' n
+        | .error _ => g
+
 private def ltrThreePlayerMain : Game :=
   emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
 
@@ -731,21 +788,74 @@ private def passAllThree (g : Game) : Game :=
     if o.id == bearAfter1.id then { o with status := { o.status with tapped := true } } else o }
   let g4 := advanceToPlayerMainLtr g3 ⟨0⟩ 200
   let bearAfter2 := namedPermanent g4 "Grizzly Bears"
-  -- Verify `untapStepFinishRemoveCounters` finishes remaining counter removals, untaps the
-  -- creature, and still untaps `restIds` when resuming after an `sbaPaused` counter removal.
+  -- Verify `untapStepContinueObject` preserves already-applied Leechcraft instances across
+  -- pauses, applies remaining instances, and still untaps `restIds`.
   let gR0 := addPermanent (addPermanent ltrMain grizzlyBears ⟨0⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨0⟩ ⟨0⟩
   let rBear := namedPermanent gR0 "Grizzly Bears"
   let rGuard := namedPermanent gR0 "Bree Guard LTR"
+  let gR0 := addPermanent (addPermanent gR0 bewitchingLeechcraft ⟨1⟩ ⟨1⟩) bewitchingLeechcraft ⟨1⟩ ⟨1⟩
+  let rAuras := (gR0.permanentsOf ⟨1⟩).filter (fun o => gR0.name o == "Bewitching Leechcraft")
+  let rAuraIds := rAuras.map (·.id)
+  let gR0 := { gR0 with objects := gR0.objects.map (fun (o : GameObject) =>
+    if (rAuraIds.contains o.id) then { o with attachedTo := some rBear.id }
+    else if o.id == rBear.id || o.id == rGuard.id then { o with status := { o.status with tapped := true } }
+    else o) }
   let gR0 := gR0.addCounters rBear .plusOnePlusOne 1
-  let gR0 := { gR0 with objects := gR0.objects.map fun (o : GameObject) =>
-    if o.id == rBear.id || o.id == rGuard.id then { o with status := { o.status with tapped := true } } else o }
-  let gR1 := gR0.untapStepFinishRemoveCounters rBear.id #[.plusOnePlusOne] #[rGuard.id]
+  let rBearLive := (gR0.findObject? rBear.id).get!
+  let rSpecs := gR0.untapStepReplacementSpecs rBearLive true
+  let twoDistinctSpecs := rSpecs.size == 2 && rSpecs[0]!.id != rSpecs[1]!.id
+  -- Resuming with instance #0 already applied and 1 remaining +1/+1 counter removes that counter
+  -- for instance #1, untaps `rBear`, and untaps `rGuard`.
+  let gR1 := gR0.untapStepContinueObject rBear.id #[rSpecs[0]!.id] (.turnBased .untapAll) #[rGuard.id]
   let rBearAfter := namedPermanent gR1 "Grizzly Bears"
   let rGuardAfter := namedPermanent gR1 "Bree Guard LTR"
   let resumeUntapped :=
-    !rBearAfter.status.tapped && rBearAfter.status.counterCount .plusOnePlusOne == 0 &&
-    !rGuardAfter.status.tapped
-  untappedWithCounter && bearAfter2.status.tapped && resumeUntapped
+    twoDistinctSpecs && !rBearAfter.status.tapped &&
+    rBearAfter.status.counterCount .plusOnePlusOne == 0 && !rGuardAfter.status.tapped
+  -- Two separate Bewitching Leechcraft copies + 1 +1/+1 counter: 1st removes it, 2nd fails -> stays tapped!
+  let gTwo1 := addPermanent ltrMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let twoBear := namedPermanent gTwo1 "Grizzly Bears"
+  let gTwo1 := addPermanent (addPermanent gTwo1 bewitchingLeechcraft ⟨1⟩ ⟨1⟩) bewitchingLeechcraft ⟨1⟩ ⟨1⟩
+  let twoAuras := (gTwo1.permanentsOf ⟨1⟩).filter (fun o => gTwo1.name o == "Bewitching Leechcraft")
+  let twoAuraIds := twoAuras.map (·.id)
+  let gTwo1 := { gTwo1 with objects := gTwo1.objects.map (fun (o : GameObject) =>
+    if (twoAuraIds.contains o.id) then { o with attachedTo := some twoBear.id }
+    else if o.id == twoBear.id then { o with status := { o.status with tapped := true } }
+    else o) }
+  let gTwo1One := advanceToPlayerMainLtr (gTwo1.addCounters twoBear .plusOnePlusOne 1) ⟨0⟩ 200
+  let bearTwoOne := namedPermanent gTwo1One "Grizzly Bears"
+  let twoWithOneStaysTapped :=
+    bearTwoOne.status.tapped && bearTwoOne.status.counterCount .plusOnePlusOne == 0
+  -- Two separate Bewitching Leechcraft copies + 2 +1/+1 counters -> removes both and untaps!
+  let gTwo2 := advanceToPlayerMainLtr (gTwo1.addCounters twoBear .plusOnePlusOne 2) ⟨0⟩ 200
+  let bearTwoTwo := namedPermanent gTwo2 "Grizzly Bears"
+  let twoWithTwoUntaps :=
+    !bearTwoTwo.status.tapped && bearTwoTwo.status.counterCount .plusOnePlusOne == 0
+  -- CR 616.1 ordering between Stun counter and Bewitching Leechcraft (0 +1/+1 counters):
+  -- Controller gets `Pending.chooseReplacement` and can apply either first:
+  -- Order A (Leechcraft first): stays tapped AND keeps the stun counter (no untap event left).
+  -- Order B (Stun first): stays tapped AND removes the stun counter.
+  let gStun0 := g0.addCounters bear .stun 1
+  let gStun0 := { gStun0 with objects := gStun0.objects.map fun (o : GameObject) =>
+    if o.id == bear.id then { o with status := { o.status with tapped := true } } else o }
+  let gStunChoice := advanceToReplacementChoiceLtr gStun0 200
+  let stunOrderingOk :=
+    match gStunChoice.pending with
+    | .chooseReplacement ⟨0⟩ choices =>
+      let stunId? := choices.find? (fun c => c.kind == .stunCounterUntap)
+      let leechId? := choices.find? (fun c => match c.kind with | .untapStepRemoveCounterInstead .. => true | _ => false)
+      match stunId?, leechId? with
+      | some stunId, some leechId =>
+        let gLeechFirst := skipTo (mustApply gStunChoice ⟨0⟩ (.chooseReplacement leechId)) .precombatMain 60
+        let bLeech := namedPermanent gLeechFirst "Grizzly Bears"
+        let gStunFirst := skipTo (mustApply gStunChoice ⟨0⟩ (.chooseReplacement stunId)) .precombatMain 60
+        let bStun := namedPermanent gStunFirst "Grizzly Bears"
+        bLeech.status.tapped && bLeech.status.stun == 1 &&
+          bStun.status.tapped && bStun.status.stun == 0
+      | _, _ => false
+    | _ => false
+  untappedWithCounter && bearAfter2.status.tapped && resumeUntapped &&
+    twoWithOneStaysTapped && twoWithTwoUntaps && stunOrderingOk
 
 /-! ### 4. Faramir, Prince of Ithilien (12829) -/
 
@@ -813,9 +923,37 @@ private def passAllThree (g : Game) : Game :=
   let sh := handCardNamed g0 ⟨0⟩ "Shock"
   -- Put Shock on the stack (non-empty stack -> sorcery speed illegal)
   let g1 := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast sh.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay
-  -- Equip Iron Sword LTR at instant speed for {0}!
-  let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.activate sword.id 0)) ⟨0⟩ (.target (.permanent bear.id))) 20
+  -- Case A: Equip Iron Sword LTR at instant speed, offered optional {0} vs {2}; choose {0} (mode 0)!
+  let gActA := mustApply g1 ⟨0⟩ (.activate sword.id 0)
+  let offeredAltA :=
+    match gActA.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt normalCost freeCost)) =>
+      normalCost == ManaCost.ofGeneric 2 && freeCost == ManaCost.zero
+    | _ => false
+  let g2 := Idle.settle (mustApply (mustApply gActA ⟨0⟩ (.chooseMode 0)) ⟨0⟩ (.target (.permanent bear.id))) 20
   let swordAttached := (g2.findObject? sword.id).any (·.attachedTo == some bear.id)
+  -- Case B: Controller may instead choose to pay the printed {2} equip cost (mode 1), and that
+  -- activation STILL counts as the first equip activation this turn (2nd equip does NOT offer {0}).
+  let gB0 := addPermanent (addPermanent (addPermanent (addPermanent ltrMain
+    forgeAnew ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) testEquipTwoLtr ⟨0⟩ ⟨0⟩) testEquipTwoLtr ⟨0⟩ ⟨0⟩
+  let gB0 := gB0.addMana ⟨0⟩ .colorless 4
+  let bearB := namedPermanent gB0 "Grizzly Bears"
+  let swordsB := (gB0.permanentsOf ⟨0⟩).filter (fun o => gB0.name o == "Iron Sword LTR")
+  let swB1 := swordsB[0]!
+  let swB2 := swordsB[1]!
+  let gBAct1 := mustApply gB0 ⟨0⟩ (.activate swB1.id 0)
+  let gBPaid1 := Idle.settle
+    (mustApply (mustApply (mustApply gBAct1 ⟨0⟩ (.chooseMode 1)) ⟨0⟩ (.target (.permanent bearB.id))) ⟨0⟩ .pay) 20
+  let paidPrintedOk :=
+    (gBPaid1.player ⟨0⟩).manaPool.total == 2 &&
+    (gBPaid1.findObject? swB1.id).any (·.attachedTo == some bearB.id)
+  -- Second equip activation this turn goes straight to chooseTargets (no {0} offer) and costs {2}
+  let gBAct2 := mustApply gBPaid1 ⟨0⟩ (.activate swB2.id 0)
+  let secondNoFreeOffer := gBAct2.pending == .chooseTargets ⟨0⟩
+  let gBPaid2 := Idle.settle (mustApply (mustApply gBAct2 ⟨0⟩ (.target (.permanent bearB.id))) ⟨0⟩ .pay) 20
+  let secondPaidOk :=
+    secondNoFreeOffer && (gBPaid2.player ⟨0⟩).manaPool.total == 0 &&
+    (gBPaid2.findObject? swB2.id).any (·.attachedTo == some bearB.id)
   -- Reconfigure CANNOT be activated at instant speed with Forge Anew (12959), nor made free {0}
   let reconfErr := isErrLtr (g1.apply ⟨0⟩ (.activate kirin.id 0))
   let reconfAb := (g0.activatedAbilitiesOf kirin)[0]!
@@ -843,7 +981,7 @@ private def passAllThree (g : Game) : Game :=
         (g'.apply ⟨0⟩ (.target (.permanent bearE.id))).bind fun g'' => g''.apply ⟨0⟩ .pay with
     | .ok gRev => gRev.stack.isEmpty
     | .error _ => true
-  swordAttached && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
+  offeredAltA && swordAttached && paidPrintedOk && secondPaidOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
     (gE1.findObject? swE.id).any (·.attachedTo == some bearE.id) &&
     cloakReverted && kirinReverted
 
@@ -1243,7 +1381,23 @@ private def passAllThree (g : Game) : Game :=
   -- 12951: Activate Sharkey's copied {1}{W} ability using {B}{B} (any type of mana!) -> gain 2 life
   let g1 := withBlackMana g0 ⟨0⟩ 2
   let gDone := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.activate sharkey.id 0)) ⟨0⟩ .pay) 20
-  hasNonMana && oppNonManaBlocked && (gDone.player ⟨0⟩).life == 22
+  -- Case B: Blood Moon turns opponent's nonbasic utility land into a Mountain in Layer 4,
+  -- stripping its printed nonmana ability -> Sharkey does NOT copy that removed ability!
+  let gBm := addPermanent g0 testBloodMoonLtr ⟨1⟩ ⟨1⟩
+  let sharkeyBm := namedPermanent gBm "Sharkey, Tyrant of the Shire"
+  let bloodMoonStrippedOk := (gBm.activatedAbilitiesOf sharkeyBm).isEmpty
+  -- Case C: A Layer-6 effect grants a nonmana activated ability to an opponent's basic land ->
+  -- Sharkey DOES copy and activate that granted nonmana ability!
+  let gGr0 := readyBfLtr (addPermanent (addPermanent (addPermanent ltrMain
+    sharkeyTyrantOfTheShire ⟨0⟩ ⟨0⟩) forest ⟨1⟩ ⟨1⟩) testLandGrantNonManaLtr ⟨1⟩ ⟨1⟩)
+  let sharkeyGr := namedPermanent gGr0 "Sharkey, Tyrant of the Shire"
+  let grantedActs := gGr0.activatedAbilitiesOf sharkeyGr
+  let gGr1 := gGr0.addMana ⟨0⟩ .colorless 1
+  let gGrDone := Idle.settle (mustApply (mustApply gGr1 ⟨0⟩ (.activate sharkeyGr.id 0)) ⟨0⟩ .pay) 20
+  let grantedNonManaOk :=
+    grantedActs.size == 1 && !grantedActs[0]!.isManaAbility && (gGrDone.player ⟨0⟩).life == 23
+  hasNonMana && oppNonManaBlocked && (gDone.player ⟨0⟩).life == 22 &&
+    bloodMoonStrippedOk && grantedNonManaOk
 
 /-! ### 22. Sméagol, Helpful Guide (12955, 12956) -/
 
@@ -1297,7 +1451,66 @@ private def passAllThree (g : Game) : Game :=
   let ycpB := handCardNamed gB4 ⟨0⟩ "You Cannot Pass!"
   let rejectedAfter := isErrLtr ((gB4.apply ⟨0⟩ (.cast ycpB.id)).bind fun g' =>
     g'.apply ⟨0⟩ (.target (.permanent blkB.id)))
-  !hasPermLtr gADone ⟨1⟩ "Troll Brute LTR" && rejectedAfter
+  -- Case C (12994 + 12995): Legendary token enters blocking an UNBLOCKED nonlegendary attacker
+  -- (emits only `becameBlocked`, not `blockersDeclared`), then dies before You Cannot Pass! is
+  -- cast -> You Cannot Pass! STILL targets & destroys the nonlegendary attacker!
+  let gC0 := addToHand (readyBfLtr (addPermanent ltrMain testVanillaThreeThreeLtr ⟨0⟩ ⟨0⟩)) testCallLegendaryBlockerLtr ⟨1⟩
+  let atkC := namedPermanent gC0 "Troll Brute LTR"
+  let gC1 := mustApply (skipToPending gC0 .declareAttackers 20) ⟨0⟩ (.declareAttackers #[atkC.id])
+  let gC2 := mustApply (skipToPending gC1 .declareBlockers 20) ⟨1⟩ (.declareBlockers #[])
+  -- Defending player casts Call Legendary Blocker LTR during declare blockers step
+  let gC3 := withWhiteMana (mustApply gC2 ⟨0⟩ .pass) ⟨1⟩ 1
+  let callLeg := handCardNamed gC3 ⟨1⟩ "Call Legendary Blocker LTR"
+  let gC4Cast := mustApply (mustApply (mustApply gC3 ⟨1⟩ (.cast callLeg.id)) ⟨1⟩ (.target (.permanent atkC.id))) ⟨1⟩ .pay
+  let gC4 := mustApply (mustApply gC4Cast ⟨1⟩ .pass) ⟨0⟩ .pass
+  -- Kill the legendary Haldir token before casting You Cannot Pass! at atkC
+  let legTok := namedPermanent gC4 "Haldir"
+  let gC5 := withRedMana (addToHand gC4 shock ⟨0⟩) ⟨0⟩ 1
+  let shC := handCardNamed gC5 ⟨0⟩ "Shock"
+  let gC6 := passBoth (mustApply (mustApply (mustApply gC5 ⟨0⟩ (.cast shC.id)) ⟨0⟩ (.target (.permanent legTok.id))) ⟨0⟩ .pay)
+  let gC7 := withWhiteMana (addToHand gC6 youCannotPass ⟨0⟩) ⟨0⟩ 1
+  let ycpC := handCardNamed gC7 ⟨0⟩ "You Cannot Pass!"
+  let gCDone := passBoth (mustApply (mustApply (mustApply gC7 ⟨0⟩ (.cast ycpC.id)) ⟨0⟩ (.target (.permanent atkC.id))) ⟨0⟩ .pay)
+  let unblockedAddedLegOk := !onBattlefield gC6 "Haldir" && !onBattlefield gCDone "Troll Brute LTR"
+  -- Case D (12995): Nonlegendary token enters blocking an ALREADY-blocked nonlegendary attacker
+  -- (`addedBlockers`), then becomes legendary later -> attacker is NOT retroactively legal!
+  let gD0 := addToHand (readyBfLtr (addPermanent (addPermanent ltrMain testVanillaThreeThreeLtr ⟨0⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨1⟩ ⟨1⟩)) testCallBlockerLtr ⟨1⟩
+  let atkD := namedPermanent gD0 "Troll Brute LTR"
+  let blkD := namedPermanent gD0 "Bree Guard LTR"
+  let gD1 := mustApply (skipToPending gD0 .declareAttackers 20) ⟨0⟩ (.declareAttackers #[atkD.id])
+  let gD2 := mustApply (skipToPending gD1 .declareBlockers 20) ⟨1⟩ (.declareBlockers #[(blkD.id, atkD.id)])
+  let gD3 := withWhiteMana (mustApply gD2 ⟨0⟩ .pass) ⟨1⟩ 1
+  let callSap := handCardNamed gD3 ⟨1⟩ "Call Blocker LTR"
+  let gD4Cast := mustApply (mustApply (mustApply gD3 ⟨1⟩ (.cast callSap.id)) ⟨1⟩ (.target (.permanent atkD.id))) ⟨1⟩ .pay
+  let gD4 := mustApply (mustApply gD4Cast ⟨1⟩ .pass) ⟨0⟩ .pass
+  let sapTok := namedPermanent gD4 "Saproling"
+  -- Make the added Saproling token legendary AFTER it entered blocking
+  let gD5 := setRingStageLtr gD4 ⟨1⟩ 1 (some sapTok.id)
+  let gD5 := withWhiteMana (addToHand gD5 youCannotPass ⟨0⟩) ⟨0⟩ 1
+  let ycpD := handCardNamed gD5 ⟨0⟩ "You Cannot Pass!"
+  let addedLaterLegRejected := isErrLtr ((gD5.apply ⟨0⟩ (.cast ycpD.id)).bind fun g' =>
+    g'.apply ⟨0⟩ (.target (.permanent atkD.id)))
+  -- Case E (12994 + 12995): Already-legendary token enters blocking an ALREADY-blocked nonlegendary
+  -- attacker (`addedBlockers`), then dies -> attacker IS legal and destroyed!
+  let gE0 := addToHand (readyBfLtr (addPermanent (addPermanent ltrMain testVanillaThreeThreeLtr ⟨0⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨1⟩ ⟨1⟩)) testCallLegendaryBlockerLtr ⟨1⟩
+  let atkE := namedPermanent gE0 "Troll Brute LTR"
+  let blkE := namedPermanent gE0 "Bree Guard LTR"
+  let gE1 := mustApply (skipToPending gE0 .declareAttackers 20) ⟨0⟩ (.declareAttackers #[atkE.id])
+  let gE2 := mustApply (skipToPending gE1 .declareBlockers 20) ⟨1⟩ (.declareBlockers #[(blkE.id, atkE.id)])
+  let gE3 := withWhiteMana (mustApply gE2 ⟨0⟩ .pass) ⟨1⟩ 1
+  let callLegE := handCardNamed gE3 ⟨1⟩ "Call Legendary Blocker LTR"
+  let gE4Cast := mustApply (mustApply (mustApply gE3 ⟨1⟩ (.cast callLegE.id)) ⟨1⟩ (.target (.permanent atkE.id))) ⟨1⟩ .pay
+  let gE4 := mustApply (mustApply gE4Cast ⟨1⟩ .pass) ⟨0⟩ .pass
+  let legTokE := namedPermanent gE4 "Haldir"
+  let gE5 := withRedMana (addToHand gE4 shock ⟨0⟩) ⟨0⟩ 1
+  let shE := handCardNamed gE5 ⟨0⟩ "Shock"
+  let gE6 := passBoth (mustApply (mustApply (mustApply gE5 ⟨0⟩ (.cast shE.id)) ⟨0⟩ (.target (.permanent legTokE.id))) ⟨0⟩ .pay)
+  let gE7 := withWhiteMana (addToHand gE6 youCannotPass ⟨0⟩) ⟨0⟩ 1
+  let ycpE := handCardNamed gE7 ⟨0⟩ "You Cannot Pass!"
+  let gEDone := passBoth (mustApply (mustApply (mustApply gE7 ⟨0⟩ (.cast ycpE.id)) ⟨0⟩ (.target (.permanent atkE.id))) ⟨0⟩ .pay)
+  let addedPreLegOk := !onBattlefield gE6 "Haldir" && !onBattlefield gEDone "Troll Brute LTR"
+  !hasPermLtr gADone ⟨1⟩ "Troll Brute LTR" && rejectedAfter &&
+    unblockedAddedLegOk && addedLaterLegRejected && addedPreLegOk
 
 /-! ### 24. Fear, Fire, Foes! (simultaneous single-batch damage) -/
 
@@ -1315,5 +1528,30 @@ private def passAllThree (g : Game) : Game :=
   let trollAfter := namedPermanent gDone "Troll Brute LTR"
   let bearAfter := namedPermanent gDone "Grizzly Bears"
   trollAfter.status.damage == 2 && bearAfter.status.damage == 1 && (gDone.player ⟨1⟩).hand.size == 1
+
+/-! ### 25. One Ring to Rule Them All (simultaneous mill evaluated once) -/
+
+#guard
+  -- Tarmogoyf LTR starts as a 1/2 (1 card type in graveyards: Creature).
+  -- Top of player 0's library is an Artifact (new card type!), followed by 2 Forests;
+  -- top of player 1's library is 3 Forests.
+  -- Chapter I chooses Tarmogoyf LTR as Ring-bearer (power = 1), evaluates power ONCE, and mills
+  -- BOTH players 1 card simultaneously (NOT 1 for player 0 and 2 for player 1 after the Artifact
+  -- raises Tarmogoyf's power to 2).
+  let g0 := clearLibLtr (clearLibLtr (addPermanent ltrMain testTarmogoyfLtr ⟨0⟩ ⟨0⟩) ⟨0⟩) ⟨1⟩
+  let g0 := addToGraveyard g0 grizzlyBears ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 forest ⟨0⟩) forest ⟨0⟩) testColorlessArtLtr ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 forest ⟨1⟩) forest ⟨1⟩) forest ⟨1⟩
+  let g0 := withBlackMana (addToHand (g0.addMana ⟨0⟩ .colorless 2) oneRingToRuleThemAll ⟨0⟩) ⟨0⟩ 2
+  let saga := handCardNamed g0 ⟨0⟩ "One Ring to Rule Them All"
+  let gDone := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast saga.id)) ⟨0⟩ .pay) 30
+  let goyfAfter := namedPermanent gDone "Tarmogoyf LTR"
+  -- Player 0 had 1 card in graveyard + 1 milled (Artifact) = 2; player 1 had 0 + 1 milled (Land) = 1;
+  -- Tarmogoyf LTR is now 3/4 (Creature + Artifact + Land).
+  (gDone.player ⟨0⟩).graveyard.size == 2 &&
+    (gDone.player ⟨1⟩).graveyard.size == 1 &&
+    (gDone.player ⟨0⟩).library.size == 2 &&
+    (gDone.player ⟨1⟩).library.size == 2 &&
+    gDone.snapshotPower goyfAfter == 3
 
 end Mtg.Engine.LtrRulingTests.Part2

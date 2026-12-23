@@ -2731,15 +2731,6 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | some oid =>
         let (lo, hi) := st.turnEventRange st.turnNumber
         let hi' := min hi st.events.size
-        let matchOtherAt (otherId : ObjectId) (evIdx : Nat) : Bool :=
-          let otherView : ObjectView :=
-            match st.findObject? otherId with
-            | some o =>
-              if o.isOnBattlefield then .live o
-              else match st.lastKnownBefore? otherId with | some eo => .lki eo | none => .live o
-            | none =>
-              match st.lastKnownBefore? otherId with | some eo => .lki eo | none => .lki { id := some otherId }
-          evalObjectPredFuel ops g { env with eventIdx? := some evIdx } otherView otherPred {} fuel
         Id.run do
           for h : i in [lo:hi'] do
             let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
@@ -2747,18 +2738,20 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
               match e.change with
               | .rules (.combat (.blockersDeclared _ decls)) =>
                 -- Check blocker's block-time LKI snapshot (`blkEo`) when `oid` was the blocked attacker
-                -- (LTR ruling 12995: only cares about characteristics at the moment of blocking).
+                -- (LTR rulings 12994–12995: only cares about characteristics at the moment of blocking).
                 if decls.any (fun (blkEo, atkId) =>
                     atkId == oid && evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki blkEo) otherPred {} fuel) then
                   return true
-              | .rules (.combat (.becameBlocked atkEo blkIds)) =>
-                -- Check attacker's block-time LKI snapshot (`atkEo`) when `oid` was a blocker
-                -- (LTR ruling 12995: only cares about characteristics at the moment of blocking).
-                if blkIds.contains oid && evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki atkEo) otherPred {} fuel then
-                  return true
-              | .rules (.combat (.addedBlockers atkEo blkIds _ _)) =>
-                if (atkEo.id == some oid && blkIds.any (fun bid => matchOtherAt bid i)) ||
-                   (blkIds.contains oid && evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki atkEo) otherPred {} fuel) then
+              | .rules (.combat (.becameBlocked atkEo blkIds blkSnaps))
+              | .rules (.combat (.addedBlockers atkEo blkIds _ _ blkSnaps)) =>
+                -- Check BOTH directions against block-time LKI snapshots (`atkEo` and `blkSnaps`),
+                -- covering both declared blockers and effects that put blockers onto the battlefield
+                -- blocking an unblocked (`becameBlocked`) or already-blocked (`addedBlockers`) attacker
+                -- (LTR rulings 12994–12995).
+                if (atkEo.id == some oid &&
+                    blkSnaps.any (fun blkEo => evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki blkEo) otherPred {} fuel)) ||
+                   (blkIds.contains oid &&
+                    evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki atkEo) otherPred {} fuel) then
                   return true
               | _ => pure ()
           return false

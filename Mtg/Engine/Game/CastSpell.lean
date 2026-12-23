@@ -852,6 +852,7 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
       | .activatedAbility, some ab, src =>
         g.activationManaCost p ab (source := src) (chosenX := some x)
+          (useFirstEquipFree := if prop.altCostAnnounced then prop.alternativeCost else true)
       | .spell, _, _ =>
         let spell := (g.findObject? prop.spellId).getD obj
         (prop.effectiveFaceAndCost g spell (chosenX? := some x)).2

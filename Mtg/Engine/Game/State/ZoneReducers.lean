@@ -642,7 +642,7 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
               else o.status.blocking.push attackerId }
         acc.setObjectAt i { o with status := st } hi rfl rfl
       | none => acc) g
-  | .becameBlocked attacker _ =>
+  | .becameBlocked attacker _ _ =>
     match h : attacker.id.bind g.findObjectIdx? with
     | some i =>
       have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt attacker.id i h
@@ -650,7 +650,7 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
       g.setObjectAt i { o with status :=
         { o.status with blocked := true } } hi rfl rfl
     | none => g
-  | .addedBlockers _ _ _ _ => g
+  | .addedBlockers _ _ _ _ _ => g
   | .remainedUnblocked _ => g
   | .damageAssigned _ forAttackers batch =>
     if forAttackers then

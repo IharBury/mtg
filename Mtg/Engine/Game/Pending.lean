@@ -954,6 +954,9 @@ inductive OptionChoiceKind where
   /-- *Gollum, Scheming Guide*: opponent guesses whether the top card of `owner`'s library
   is the chosen kind (`0` = yes, `1` = no). -/
   | gollumOppGuess (owner : PlayerId) (chosenIsLand : Bool)
+  /-- Optional `{0}` first-equip alternative cost (*Forge Anew*, *Kíli the Resourceful*,
+  CR 118.9 / 601.2b): `0` / accept chooses `freeCost`, `1` / decline chooses `normalCost`. -/
+  | equipFreeAlt (normalCost : ManaCost) (freeCost : ManaCost)
   /-- Choose a card type from `options` (CR 205.2a / Winding Way). -/
   | cardType (options : Array CardType) (prompt : String := "choose a card type")
   | parity (prompt : String := "choose even (0) or odd (1)")

@@ -7624,14 +7624,15 @@ round-trip renderings (`Elven Farsight`, `Doors of Durin`, `Ent's Fury`, `Farami
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 12. `One Ring to Rule Them All` (Chapter I)
+  -- Evaluate your Ring-bearer's power once after Ring-bearer selection and mill every player
+  -- that exact same number of cards in a single simultaneous mill batch (CR 701.13 / 608.2h).
   if sLow == "the ring tempts you, then each player mills cards equal to your ring-bearer's power" then
-    let (vP, ctx1) := ctx.allocVar
     let rbPow : ValueExpr := .objectStat .power (.inZones .battlefield (.all #[.controlledBy .you, .hasDesignation .ringBearer]))
     let body : Instruction := .seq #[
       .player (.temptWithRing .you),
-      .forEach (.eachPlayer .any) vP (.moveZone (.topOfLibrary (.stepPlayers vP) rbPow) .graveyard .mill {})
+      .moveZone (.topOfLibrary .eachPlayer rbPow) .graveyard .mill {}
     ]
-    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+    return some { ctx, steps := steps.push (none, body), idx := idx + 1 }
 
   -- 13. `Rise of the Witch-king`
   if sLow == "each player sacrifices a creature of their choice" ||

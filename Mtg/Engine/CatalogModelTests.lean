@@ -438,10 +438,11 @@ turn costs {0}; the next one costs its equip cost. -/
     (cause := some (.gameRule .staticAbility)))
   let axes := ((g.permanentsOf me).filter (·.name == "Hunter's Axe")).map (·.id)
   let idx := abIdx g (g.object! axes[0]!) "Attach"
-  let first := manaSpent g axes[0]! idx [tgt g "Grizzly Bears"]
-  let g := resolved (activateId g axes[0]! idx [tgt g "Grizzly Bears"])
+  let first := manaSpent g axes[0]! idx [.chooseMode 0, tgt g "Grizzly Bears"]
+  let firstPaid := manaSpent g axes[0]! idx [.chooseMode 1, tgt g "Grizzly Bears"]
+  let g := resolved (activateId g axes[0]! idx [.chooseMode 0, tgt g "Grizzly Bears"])
   let second := manaSpent g axes[1]! idx [tgt g "Grizzly Bears"]
-  first == 0 && second == 2
+  first == 0 && firstPaid == 2 && second == 2
 #guard
   let g := addPermanent (addPermanent afterDraw kiliTheResourceful me me) grizzlyBears me me
   let g := addPermanent g huntersAxe me me

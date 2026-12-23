@@ -1485,7 +1485,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if liveOpps != opps then
       (g, .resolutionChoice q (.chooseOption (.siegeProtector battleId liveOpps cause)))
     else (g, pending)
-  | .mutateCost .. =>
+  | .mutateCost .. | .equipFreeAlt .. =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
@@ -1584,7 +1584,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .mutateCost .. | .mutateOverOrUnder ..
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer ..
   | .secretBinaryChoiceDamage .. | .extraSurveil ..
-  | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. =>
+  | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

@@ -2888,6 +2888,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
               let recomputed :=
                 g.activationManaCost prop.caster ab (prop.sourceId.bind g.findObject?)
                   (chosenX := spell.chosenX) (extraIncrease := nBfTargetActInc)
+                  (useFirstEquipFree := if prop.altCostAnnounced then prop.alternativeCost else true)
               g.changeProposal (.cost recomputed)
             | none =>
               g.changeProposal (.cost (prop.cost.addCost (ManaCost.ofGeneric nBfTargetActInc)))

@@ -256,9 +256,9 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           atkId?.isSome && (atkId? == pl.ringBearerId || atkId? == preRbId?)
         let blockerIds : Array ObjectId := batch.foldl (fun acc e =>
           match e.change with
-          | .rules (.combat (.becameBlocked atk blks)) =>
+          | .rules (.combat (.becameBlocked atk blks _)) =>
             if isPlRingBearer atk.id then acc ++ blks else acc
-          | .rules (.combat (.addedBlockers atk blks _ _)) =>
+          | .rules (.combat (.addedBlockers atk blks _ _ _)) =>
             if isPlRingBearer atk.id then acc ++ blks else acc
           | _ => acc) #[]
         if !blockerIds.isEmpty then

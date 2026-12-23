@@ -521,6 +521,7 @@ namespace Game
   | .gollumChooseKind .. => .chooseMode 0
   | .gollumChooseOpponent _ _ opps => if opps.isEmpty then .decline else .chooseMode 0
   | .gollumOppGuess .. => .chooseMode 0
+  | .equipFreeAlt .. => .chooseMode 0
   | .eachMayDiscardHandAndDraw .. => .decline
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)

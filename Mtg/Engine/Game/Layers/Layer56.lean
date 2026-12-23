@@ -14,6 +14,10 @@ namespace Game
 def staticAbilities (g : Game) (o : GameObject) : Array StaticAbility :=
   (evalLayer6Aux g false .statics 2 o).staticsWithTs.map Prod.fst
 
+/-- Evaluated static abilities of `o` in Layer 6 paired with their CR 613.7a/e timestamps. -/
+def staticAbilitiesWithTs (g : Game) (o : GameObject) : Array (StaticAbility × (Nat × Nat)) :=
+  (evalLayer6Aux g true .statics 2 o).staticsWithTs
+
 /-- Whether `o` currently has hexproof and indestructible from a Saga lore-threshold
 static ability (Tom Bombadil, CR 604.2 / 613.1f). -/
 def loreThresholdProtection (g : Game) (o : GameObject) : Bool :=

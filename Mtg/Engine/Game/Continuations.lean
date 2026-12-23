@@ -910,8 +910,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     | none => g
   | .untapStepPermanents ids =>
     g.untapStepPermanents ids
-  | .untapStepFinishRemoveCounters targetId remainingKinds restIds =>
-    g.untapStepFinishRemoveCounters targetId remainingKinds restIds
+  | .untapStepContinueObject targetId applied cause restIds =>
+    g.untapStepContinueObject targetId applied cause restIds
   | .addLoreAfterDrawStep sagaIds =>
     g.addLoreAfterDrawStepIds sagaIds
   | .copyNontokenCreatures controller snapshots cause =>
@@ -1182,7 +1182,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .addExtraCombatDamageStep | .draw .. | .drawOne .. | .drawSubDraws .. | .runDrawReplacement ..
   | .popIsolatedContinuationFrame
   | .connive .. | .finishSbaSweep .. | .untapPermanent .. | .untapStepPermanents ..
-  | .untapStepFinishRemoveCounters ..
+  | .untapStepContinueObject ..
   | .addLoreAfterDrawStep .. | .copyNontokenCreatures .. | .finishManaAbilityMountainTrigger .. =>
     stepWorkStepTokensDrawUntap g step
   | .restorePending .. | .closeBatch .. | .restorePausedBatch .. | .completeActivation

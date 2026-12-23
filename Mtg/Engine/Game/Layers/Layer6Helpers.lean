@@ -357,7 +357,8 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
           | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
-            if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
+            let usePeerLayered := loyaltyOnly || (excludeMana && !includeTriggered)
+            if (skipLoyaltyCopy && usePeerLayered) || (usePeerLayered && !isFull) ||
                 !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
               let objs := g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
@@ -372,6 +373,17 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                       match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
                       | some peerFn => (peerFn card).filter (·.isLoyaltyAbility)
                       | none => (g.baseCard card).allActivatedAbilities.filter (·.isLoyaltyAbility)
+                    (aAct ++ acts, aMana, aTrig, aKw)
+                  else if excludeMana && !includeTriggered then
+                    -- CR 613.1f / 613.8 (*Sharkey, Tyrant of the Shire*): Copy the nonmana
+                    -- activated abilities each matching battlefield permanent actually has in
+                    -- Layer 6 (respecting Layer 4 overrides such as Blood Moon, Layer 6 ability
+                    -- removal, and abilities granted to the land), skipping recursive copy
+                    -- evaluation via `skipLoyaltyCopy`.
+                    let acts :=
+                      match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
+                      | some peerFn => (peerFn card).filter (!·.isManaAbility)
+                      | none => (g.baseCard card).allActivatedAbilities.filter (!·.isManaAbility)
                     (aAct ++ acts, aMana, aTrig, aKw)
                   else
                     let bc := g.baseCard card

@@ -120,6 +120,7 @@ private theorem replClassCommutes_symm (x y : ReplCommClass) :
     rw [nat_beq_comm, bool_beq_comm]
   · exact Bool.and_comm _ _
   · exact Bool.and_comm _ _
+  · exact counterKind_beq_comm _ _
 
 theorem replacementPairCommutes_symm (a b : ReplacementOrPrevention) :
     replacementPairCommutes a b = replacementPairCommutes b a := by

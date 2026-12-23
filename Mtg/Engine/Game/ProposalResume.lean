@@ -2669,7 +2669,23 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
               else none
             | none => none
           | _, _ => none
-      if r ≤ 1 && needsX then
+      let equipFreeAltCosts? : Option (ManaCost × ManaCost) :=
+        if r == 0 && !prop.altCostAnnounced then
+          match prop.activation with
+          | some ab =>
+            let src := prop.sourceId.bind g.findObject?
+            if g.hasFirstEquipFree p ab src then
+              let normalCost := g.activationManaCost p ab src (useFirstEquipFree := false)
+              let freeCost := g.activationManaCost p ab src (useFirstEquipFree := true)
+              if freeCost != normalCost then some (normalCost, freeCost) else none
+            else none
+          | none => none
+        else none
+      if let some (normalCost, freeCost) := equipFreeAltCosts? then
+        openProposalWindowPrompt g prop? beginCastingLog?
+          (.resolutionChoice p (.chooseOption (.equipFreeAlt normalCost freeCost)))
+          s!"{pName} may pay {freeCost} (mode 0) rather than pay the equip cost {normalCost} (mode 1) (CR 118.9 / 601.2b)"
+      else if r ≤ 1 && needsX then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseX p)
           s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
       else if r ≤ 2 && needsMode then

@@ -158,7 +158,7 @@ private def andurilCreatedTargets := gAnduril2.events.filterMap (fun e =>
     | _ => false)
   let hasBecameBlocked := gBlk.events.any (fun e =>
     match e.change with
-    | .rules (.combat (.becameBlocked a bids)) =>
+    | .rules (.combat (.becameBlocked a bids _)) =>
       a.id == some bMe.id && bids == #[bOpp.id]
     | _ => false)
   let hasRemainedUnblocked := gBlk.events.any (fun e =>

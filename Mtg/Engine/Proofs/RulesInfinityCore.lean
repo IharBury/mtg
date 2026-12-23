@@ -848,7 +848,8 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
               addMana := acc.addMana ++ mAdd
               addLantern := acc.addLantern || lAdd }
         | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
-          if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
+          let usePeerLayered := loyaltyOnly || (excludeMana && !includeTriggered)
+          if (skipLoyaltyCopy && usePeerLayered) || (usePeerLayered && !isFull) ||
               !o.isOnBattlefield || (!isFull && !trackKw) then acc
           else
             let objs := g.evalStaticObjsL5 o oCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
@@ -859,6 +860,12 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                     match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
                     | some peerFn => (peerFn card).filter (·.isLoyaltyAbility)
                     | none => (g.baseCard card).allActivatedAbilities.filter (·.isLoyaltyAbility)
+                  (aAct ++ acts, aMana, aTrig, aKw)
+                else if excludeMana && !includeTriggered then
+                  let acts :=
+                    match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
+                    | some peerFn => (peerFn card).filter (!·.isManaAbility)
+                    | none => (g.baseCard card).allActivatedAbilities.filter (!·.isManaAbility)
                   (aAct ++ acts, aMana, aTrig, aKw)
                 else
                   let bc := g.baseCard card

@@ -365,6 +365,10 @@ inductive ReplacementKind where
   | multiplyTokenCreation (player : PlayerId) (factor : Nat := 2) (tokenPred? : Option ObjectPred := none)
   /-- CR 616.1e / 122.1d: Removes a stun counter from `object` instead of untapping it. -/
   | stunCounterUntap (object : ObjectId)
+  /-- CR 616.1e / 614.1a: If `object` would untap during its controller's untap step, remove
+  a `kind` counter from it instead; if you do, untap it (*Bewitching Leechcraft*). Each
+  separate instance is keyed by `(sourceTs, occ)` so multiple Auras apply separately. -/
+  | untapStepRemoveCounterInstead (object : ObjectId) (sourceTs : Nat × Nat) (occ : Nat) (kind : CounterKind)
   /-- CR 616.1e / 121.6: Redirects `player`'s card draw to `receiver` instead (Notion Thief). -/
   | redirectDraw (player receiver : PlayerId) (exceptFirstDrawStep : Bool := true)
   /-- CR 616.1e / 614.1a: Reveals `object` and shuffles it into its owner's library instead of putting it into a graveyard (Nexus of Fate). -/

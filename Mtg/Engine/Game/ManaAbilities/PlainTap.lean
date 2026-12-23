@@ -112,26 +112,32 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := 
                 EvalExpr.evalObjectPred g env (.live o) sc.pred
         | _ => false)
 
+/-- Whether `p` currently has an active optional `{0}` alternative-cost permission for the
+first equip ability they activate this turn (e.g. *Forge Anew*, *Kíli the Resourceful*). -/
+def hasFirstEquipFree (g : Game) (p : PlayerId) (ab : ActivatedAbility)
+    (source : Option GameObject := none) : Bool :=
+  ab.isEquip && !ab.isReconfigure && g.loggedEquipActivations p == 0 &&
+    g.battlefieldAndEmblems.any (fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun sab =>
+        match sab with
+        | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly) .alternativeFree =>
+          EvalExpr.matchesPlayerFilter g env act p &&
+            (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+            cond?.all (EvalExpr.evalCondition g env) &&
+            source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
+        | _ => false)
+
 def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (source : Option GameObject := none) (chosenX : Option Nat := none)
-    (targets : Array Target := #[]) (extraIncrease : Nat := 0) : ManaCost :=
+    (targets : Array Target := #[]) (extraIncrease : Nat := 0)
+    (useFirstEquipFree : Bool := true) : ManaCost :=
   let withX (cost : ManaCost) : ManaCost :=
     match chosenX with
     | some x => cost.substituteX x
     | none => cost
-  let firstEquipFree :=
-    ab.isEquip && !ab.isReconfigure && g.loggedEquipActivations p == 0 &&
-      g.battlefieldAndEmblems.any (fun o =>
-        let srcCtrl := (g.controllerOf o).getD o.owner
-        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).any fun sab =>
-          match sab with
-          | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly) .alternativeFree =>
-            EvalExpr.matchesPlayerFilter g env act p &&
-              (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
-              cond?.all (EvalExpr.evalCondition g env) &&
-              source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
-          | _ => false)
+  let firstEquipFree := useFirstEquipFree && g.hasFirstEquipFree p ab source
   let firstPowerUpFree :=
     ab.isPowerUp && g.powerUpActivationsThisTurn p == 0 &&
       g.battlefieldAndEmblems.any (fun o =>

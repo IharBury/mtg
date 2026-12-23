@@ -570,6 +570,7 @@ inductive ReplacementEffectKind where
   | addMill                              -- 701.17 / 614.1a
   | multiplyMill                         -- 701.17 / 614.1a
   | stunCounterUntap                     -- 122.1d
+  | untapStepRemoveCounterInstead (sourceTs : Nat × Nat) (occ : Nat) (kind : CounterKind) -- 614.1a (Bewitching Leechcraft)
   | redirectDraw                         -- 614.1a / 121.6 (Notion Thief)
   | shuffleIntoLibraryInsteadOfGraveyard -- 614.1a (Nexus of Fate)
   | exileAllGraveyard                    -- 614.1a (Necrodominance)

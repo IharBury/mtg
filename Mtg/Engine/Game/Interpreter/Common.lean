@@ -721,14 +721,17 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   s!"{g.name tok} enters blocking {g.name atk}") g
               let totalBlockerCount := (g.blockersOf atk.id).size
               let newIds := blockingToks.map (·.id)
+              let blkSnaps := newIds.filterMap fun tid => (g.findObject? tid).map g.snapshot
               if !atk.status.blocked then
                 g.withBatch (some cause) fun g =>
                   g.record (GameEvent.becameBlocked g.turnNumber
-                    { (g.snapshot atk) with blocked := true } newIds (cause := some cause))
+                    { (g.snapshot atk) with blocked := true } newIds (cause := some cause)
+                    (blockerSnapshots := blkSnaps))
               else
                 g.withBatch (some cause) fun g =>
                   g.record (GameEvent.addedBlockers g.turnNumber
-                    (g.snapshot atk) newIds prevBlockerCount totalBlockerCount (cause := some cause))
+                    (g.snapshot atk) newIds prevBlockerCount totalBlockerCount (cause := some cause)
+                    (blockerSnapshots := blkSnaps))
         | none => g
       else g
     | none => g
