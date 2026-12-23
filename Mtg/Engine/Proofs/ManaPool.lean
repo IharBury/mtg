@@ -881,6 +881,72 @@ private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : N
     exact ⟨rfl, hunits⟩
 termination_by syms.size - idx
 
+private theorem paySnowAndLegendaryPass_conservation (syms : Array ManaSymbol) (idx : Nat)
+    (spend : ManaSpend) (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units' : Array ManaUnit)
+    (h : paySnowAndLegendaryPass syms idx spend pool units = some (p', units')) :
+    p'.total + units'.size = pool.total + units.size ∧
+    ∀ u ∈ units', (u.spendPriorityTier spend).isSome = true := by
+  unfold paySnowAndLegendaryPass at h
+  split at h
+  · next hidx =>
+    cases hsym : syms[idx]'hidx with
+    | snow =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromSnow) spend p1 u hsp
+        have hrec := paySnowAndLegendaryPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | legendary =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromLegendary) spend p1 u hsp
+        have hrec := paySnowAndLegendaryPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | _ =>
+      rw [hsym] at h; dsimp only at h
+      exact paySnowAndLegendaryPass_conservation syms (idx + 1) spend pool units hunits p' units' h
+  · cases h
+    exact ⟨rfl, hunits⟩
+termination_by syms.size - idx
+
+private theorem payUnitsWithAnyType?_conservation (p : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
+    (h : payUnitsWithAnyType? p cost spend = some (p', units)) :
+    p'.total + units.size = p.total ∧
+    ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  unfold payUnitsWithAnyType? at h
+  simp only [bind, Option.bind] at h
+  cases hc : paySnowAndLegendaryPass cost.symbols 0 spend p #[] with
+  | none => rw [hc] at h; cases h
+  | some r1 =>
+    rcases r1 with ⟨pool1, units1⟩
+    rw [hc] at h; dsimp only at h
+    have h1 := paySnowAndLegendaryPass_conservation cost.symbols 0 spend p #[]
+      (fun _ hm => by simp at hm) pool1 units1 hc
+    simp only [Array.size_empty, Nat.add_zero] at h1
+    cases hng : payAnyNonGenericPass (anyTypeNonGenericCount cost) spend pool1 units1 with
+    | none => rw [hng] at h; cases h
+    | some r2 =>
+      rcases r2 with ⟨pool2, units2⟩
+      rw [hng] at h; dsimp only at h
+      have h2 := payAnyNonGenericPass_conservation _ spend pool1 units1 h1.2 pool2 units2 hng
+      have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+      exact ⟨by omega, h3.2⟩
+
 private theorem payUnitsWithAnyColor?_conservation (p : ManaPool) (cost : ManaCost)
     (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
     (h : payUnitsWithAnyColor? p cost spend = some (p', units)) :
@@ -954,33 +1020,35 @@ theorem payUnits?_conservation (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
     ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
   unfold payUnits? at h
   split at h
-  · exact payUnitsWithAnyColor?_conservation p cost spend p' units h
+  · exact payUnitsWithAnyType?_conservation p cost spend p' units h
   · split at h
-    · exact payUnitsWithWild?_conservation p cost spend p' units h
-    · simp only [bind, Option.bind] at h
-      cases hfixed : payFixedPass cost.symbols 0 spend p #[] with
-      | none =>
-        rw [hfixed] at h
-        cases h
-      | some r1 =>
-        rcases r1 with ⟨pool1, units1⟩
-        rw [hfixed] at h
-        dsimp only at h
-        have h1 := payFixedPass_conservation cost.symbols 0 spend p #[]
-          (fun _ hm => by simp at hm) pool1 units1 hfixed
-        simp only [Array.size_empty, Nat.add_zero] at h1
-        split at h
-        · have h3 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
-          exact ⟨by omega, h3.2⟩
-        · split at h
-          · cases h
+    · exact payUnitsWithAnyColor?_conservation p cost spend p' units h
+    · split at h
+      · exact payUnitsWithWild?_conservation p cost spend p' units h
+      · simp only [bind, Option.bind] at h
+        cases hfixed : payFixedPass cost.symbols 0 spend p #[] with
+        | none =>
+          rw [hfixed] at h
+          cases h
+        | some r1 =>
+          rcases r1 with ⟨pool1, units1⟩
+          rw [hfixed] at h
+          dsimp only at h
+          have h1 := payFixedPass_conservation cost.symbols 0 spend p #[]
+            (fun _ hm => by simp at hm) pool1 units1 hfixed
+          simp only [Array.size_empty, Nat.add_zero] at h1
+          split at h
+          · have h3 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
+            exact ⟨by omega, h3.2⟩
           · split at h
             · cases h
-            · next pool2 units2 hflex =>
-              have h2 := payFlexiblePass_conservation cost.symbols 0 _ _ spend pool1 units1
-                _ _ _ _ _ _ h1.2 pool2 units2 hflex
-              have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
-              exact ⟨by omega, h3.2⟩
+            · split at h
+              · cases h
+              · next pool2 units2 hflex =>
+                have h2 := payFlexiblePass_conservation cost.symbols 0 _ _ spend pool1 units1
+                  _ _ _ _ _ _ h1.2 pool2 units2 hflex
+                have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+                exact ⟨by omega, h3.2⟩
 
 theorem pay?_eq_map_fst (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     p.pay? cost spend = (p.payUnits? cost spend).map Prod.fst := rfl
@@ -1417,44 +1485,46 @@ theorem coveredMana_le_manaValue (p : ManaPool) (cost : ManaCost) (spend : ManaS
   · exact Nat.min_le_right _ _
   · split
     · exact Nat.min_le_right _ _
-    · dsimp only
-      have hfixed := coverFixedPass_le cost.symbols 0 spend p 0
-      simp only [List.drop_zero, Nat.zero_add] at hfixed
-      have hflex := groupFlexibleSymbols_sum cost
-      have hsplit := listSum_fixed_add_flex cost.symbols.toList
-      have hmv := ManaCost.manaValue_eq_listSum cost
-      rcases hgrp : groupFlexibleSymbols cost with ⟨twobrids, hybrids, baseGeneric⟩
-      rw [hgrp] at hflex
-      dsimp only at hflex ⊢
-      split
-      · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
-        omega
-      · split
-        · apply solveTwobridsCover_le
-          · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-              foldl_add_eq_listSum, Nat.zero_add]
-            exact Nat.le_refl _
-          · omega
-          · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-              foldl_add_eq_listSum, Nat.zero_add]
-            omega
-        · refine Nat.le_trans (Nat.min_le_left _ _) ?_
-          apply solveTwobridsCover_le
-          · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-              foldl_add_eq_listSum, Nat.zero_add]
-            exact Nat.le_refl _
-          · omega
-          · rw [← Array.foldl_toList,
-              list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-              foldl_add_eq_listSum, Nat.zero_add]
-            omega
+    · split
+      · exact Nat.min_le_right _ _
+      · dsimp only
+        have hfixed := coverFixedPass_le cost.symbols 0 spend p 0
+        simp only [List.drop_zero, Nat.zero_add] at hfixed
+        have hflex := groupFlexibleSymbols_sum cost
+        have hsplit := listSum_fixed_add_flex cost.symbols.toList
+        have hmv := ManaCost.manaValue_eq_listSum cost
+        rcases hgrp : groupFlexibleSymbols cost with ⟨twobrids, hybrids, baseGeneric⟩
+        rw [hgrp] at hflex
+        dsimp only at hflex ⊢
+        split
+        · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
+          omega
+        · split
+          · apply solveTwobridsCover_le
+            · rw [← Array.foldl_toList,
+                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+                foldl_add_eq_listSum, Nat.zero_add]
+              exact Nat.le_refl _
+            · omega
+            · rw [← Array.foldl_toList,
+                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+                foldl_add_eq_listSum, Nat.zero_add]
+              omega
+          · refine Nat.le_trans (Nat.min_le_left _ _) ?_
+            apply solveTwobridsCover_le
+            · rw [← Array.foldl_toList,
+                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+                foldl_add_eq_listSum, Nat.zero_add]
+              exact Nat.le_refl _
+            · omega
+            · rw [← Array.foldl_toList,
+                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+                foldl_add_eq_listSum, Nat.zero_add]
+              omega
 
 end ManaPool
 

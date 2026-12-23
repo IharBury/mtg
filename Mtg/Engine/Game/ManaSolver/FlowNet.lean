@@ -204,7 +204,7 @@ def ParsedManaCost.Valid (pc : ParsedManaCost) : Prop :=
 private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
     (fixed : ManaVec) (hfixed : fixed.Valid)
     (hybs : Array (Nat × Nat × Nat)) (tbs : Array (Nat × Nat))
-    (gen minU : Nat) :
+    (gen minU : Nat) (anyType : Bool := false) :
     ManaVec × Array (Nat × Nat × Nat) × Array (Nat × Nat) × Nat × Nat :=
   if h : idx < syms.size then
     match syms[idx]'h with
@@ -212,11 +212,13 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
       let i := manaTypeIdx (.colored c)
       let fixed' := manaVecAddAt fixed hfixed i (manaTypeIdx_lt_six _) 1
       parseManaCostLoop syms (idx + 1) fixed' (manaVecAddAt_valid fixed hfixed i (manaTypeIdx_lt_six _) 1)
-        hybs tbs gen (minU + 1)
+        hybs tbs gen (minU + 1) anyType
     | .colorless | .phyrexianColorless =>
-      let fixed' := manaVecAddAt fixed hfixed 5 (by decide) 1
-      parseManaCostLoop syms (idx + 1) fixed' (manaVecAddAt_valid fixed hfixed 5 (by decide) 1)
-        hybs tbs gen (minU + 1)
+      let i := if anyType then 0 else 5
+      have hi : i < 6 := by dsimp [i]; split <;> decide
+      let fixed' := manaVecAddAt fixed hfixed i hi 1
+      parseManaCostLoop syms (idx + 1) fixed' (manaVecAddAt_valid fixed hfixed i hi 1)
+        hybs tbs gen (minU + 1) anyType
     | .hybrid a b =>
       let ia := manaTypeIdx (.colored a)
       let ib := manaTypeIdx (.colored b)
@@ -229,7 +231,7 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
           let (_, _, cnt) := hybs[j]'hj
           hybs.set j (lo, hi, cnt + 1) hj
         | none => hybs.push (lo, hi, 1)
-      parseManaCostLoop syms (idx + 1) fixed hfixed hybs' tbs gen (minU + 1)
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs' tbs gen (minU + 1) anyType
     | .colorlessHybrid c =>
       let ia := manaTypeIdx (.colored c)
       let lo := ia
@@ -241,7 +243,7 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
           let (_, _, cnt) := hybs[j]'hj
           hybs.set j (lo, hi, cnt + 1) hj
         | none => hybs.push (lo, hi, 1)
-      parseManaCostLoop syms (idx + 1) fixed hfixed hybs' tbs gen (minU + 1)
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs' tbs gen (minU + 1) anyType
     | .twobrid c =>
       let ic := manaTypeIdx (.colored c)
       let tbs' :=
@@ -251,23 +253,23 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
           let (_, cnt) := tbs[j]'hj
           tbs.set j (ic, cnt + 1) hj
         | none => tbs.push (ic, 1)
-      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs' gen (minU + 1)
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs' gen (minU + 1) anyType
     | .generic n =>
-      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs (gen + n) (minU + n)
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs (gen + n) (minU + n) anyType
     | .snow | .legendary =>
-      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1)
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) anyType
     | .x | .landDrop =>
-      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs gen minU
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs gen minU anyType
   else (fixed, hybs, tbs, gen, minU)
 termination_by syms.size - idx
 
 private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
     (fixed : ManaVec) (hfixed : fixed.Valid)
     (hybs : Array (Nat × Nat × Nat)) (tbs : Array (Nat × Nat))
-    (gen minU : Nat)
+    (gen minU : Nat) (anyType : Bool)
     (hhybs : ∀ h ∈ hybs, h.1 < 6 ∧ h.2.1 < 6)
     (htbs : ∀ tb ∈ tbs, tb.1 < 6) :
-    let res := parseManaCostLoop syms idx fixed hfixed hybs tbs gen minU
+    let res := parseManaCostLoop syms idx fixed hfixed hybs tbs gen minU anyType
     res.1.Valid ∧
     (∀ h ∈ res.2.1, h.1 < 6 ∧ h.2.1 < 6) ∧
     (∀ tb ∈ res.2.2.1, tb.1 < 6) := by
@@ -276,12 +278,12 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
   · rename_i h
     dsimp only
     cases syms[idx]'h with
-    | colored c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
-    | phyrexian c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
-    | colorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
-    | phyrexianColorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
+    | colored c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
+    | phyrexian c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
+    | colorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
+    | phyrexianColorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
     | hybrid a b =>
-      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) _ htbs
+      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) anyType _ htbs
       intro hmem hm
       have ha : manaTypeIdx (.colored a) < 6 := manaTypeIdx_lt_six _
       have hb : manaTypeIdx (.colored b) < 6 := manaTypeIdx_lt_six _
@@ -296,7 +298,7 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
         · exact hhybs hmem h1
         · exact hpair
     | colorlessHybrid c =>
-      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) _ htbs
+      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) anyType _ htbs
       intro hmem hm
       have ha : manaTypeIdx (.colored c) < 6 := manaTypeIdx_lt_six _
       have hpair : manaTypeIdx (.colored c) < 6 ∧ (5 : Nat) < 6 := ⟨ha, by decide⟩
@@ -308,7 +310,7 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
         · exact hhybs hmem h1
         · exact hpair
     | twobrid c =>
-      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs _ gen (minU + 1) hhybs _
+      apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs _ gen (minU + 1) anyType hhybs _
       intro tb htb
       have hc : manaTypeIdx (.colored c) < 6 := manaTypeIdx_lt_six _
       split at htb
@@ -318,27 +320,28 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
       · rcases Array.mem_push.mp htb with h1 | rfl
         · exact htbs tb h1
         · exact hc
-    | generic n => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + n) (minU + n) hhybs htbs
-    | snow => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) hhybs htbs
-    | legendary => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) hhybs htbs
-    | x => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs gen minU hhybs htbs
-    | landDrop => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs gen minU hhybs htbs
+    | generic n => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + n) (minU + n) anyType hhybs htbs
+    | snow => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) anyType hhybs htbs
+    | legendary => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) anyType hhybs htbs
+    | x => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs gen minU anyType hhybs htbs
+    | landDrop => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs gen minU anyType hhybs htbs
   · exact ⟨hfixed, hhybs, htbs⟩
 termination_by syms.size - idx
 
 def parseManaCost (cost : ManaCost) (spend : ManaSpend := {}) : ParsedManaCost :=
-  let res := parseManaCostLoop cost.symbols 0 manaVecZero manaVecZero_valid #[] #[] 0 0
+  let res := parseManaCostLoop cost.symbols 0 manaVecZero manaVecZero_valid #[] #[] 0 0 spend.spendAsAnyType
+  let anyTypeOrColor := spend.spendAsAnyType || spend.spendAsAnyColor
   let wildMask : Nat :=
-    if spend.spendAsAnyColor || spend.spendColorAsAny.isColorless then 0
+    if anyTypeOrColor || spend.spendColorAsAny.isColorless then 0
     else Color.all.foldl (fun m c =>
       if spend.spendColorAsAny.contains c then m ||| (1 <<< manaTypeIdx (.colored c)) else m) 0
   { fixedNeed := res.1, hybrids := res.2.1, twobrids := res.2.2.1,
     genericNeed := res.2.2.2.1, minUnits := res.2.2.2.2
-    anyColor := spend.spendAsAnyColor, wildMask }
+    anyColor := anyTypeOrColor, wildMask }
 
 theorem parseManaCost_valid (cost : ManaCost) (spend : ManaSpend := {}) :
     (parseManaCost cost spend).Valid :=
-  parseManaCostLoop_valid cost.symbols 0 manaVecZero manaVecZero_valid #[] #[] 0 0
+  parseManaCostLoop_valid cost.symbols 0 manaVecZero manaVecZero_valid #[] #[] 0 0 spend.spendAsAnyType
     (fun _ h => by simp at h) (fun _ h => by simp at h)
 
 /-! ### Min-Cost Max-Flow Core (`solveSingleUnitFlow`) -/

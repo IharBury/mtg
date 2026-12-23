@@ -986,7 +986,7 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
             !pc.hybrids.isEmpty || !pc.twobrids.isEmpty
         let meetsRequiredColor (ch : TapManaChoice) : Bool :=
           match ch.primaryType with
-          | .colorless => spend.spendAsAnyColor && anyColorNeed
+          | .colorless => (spend.spendAsAnyType || spend.spendAsAnyColor) && anyColorNeed
           | .colored c =>
             let i := manaTypeIdx (.colored c)
             have hi : i < 6 := manaTypeIdx_lt_six _
@@ -994,7 +994,7 @@ def preferredManaTapChoice (g : Game) (p : PlayerId) (prop : ProposedSpell) :
                 poolVec[i]'(by unfold ManaVec.Valid at hpool; omega) ||
               pc.hybrids.any (fun (a, b, _) => a == i || b == i) ||
               pc.twobrids.any (fun (ci, _) => ci == i) ||
-              ((spend.spendAsAnyColor || spend.spendColorAsAny.contains c) && anyColorNeed)
+              ((spend.spendAsAnyType || spend.spendAsAnyColor || spend.spendColorAsAny.contains c) && anyColorNeed)
         cands.foldl (fun acc (src, ch) =>
           match acc with
           | none => some (src, ch)

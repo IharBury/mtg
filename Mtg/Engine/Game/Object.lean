@@ -177,6 +177,9 @@ structure PlayPermission where
   ownerDrawsOnPlay : Bool := false
   /-- If `some ck`, a permanent spell cast via this permission enters with a `ck` counter on it (e.g. Intrepid Paleontologist finality counter). -/
   enterCounter? : Option CounterKind := none
+  /-- When true alongside `onceSourceId?`, track the once-per-turn cap per `(player, sourceId)`
+  rather than globally per `sourceId` (CR 810 shared team turns, e.g. Ian Malcolm, Chaotician). -/
+  oncePerPlayer : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried

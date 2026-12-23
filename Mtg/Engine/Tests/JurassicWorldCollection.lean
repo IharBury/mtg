@@ -1,5 +1,6 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.JurassicWorldCollection
+import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
 import Mtg.Engine.Tests.Common
@@ -146,6 +147,33 @@ private def testBlueSorceryRexR : CardDef :=
   agentOk &&
     p.status.counterCount .flying == 1 && p.status.counterCount .trample == 1 &&
     (gDone.player ⟨0⟩).hand.size == 2 &&
+    replayMatchesRex g0 gDone
+
+#guard
+  -- Indominus Rex, Alpha + Library of Leng (CR 701.9c): replay determinism across
+  -- paused discard-to-library-top replacement -> 0 counters, 0 draws.
+  let g0 := addPermanent rexReplayMain libraryOfLeng ⟨0⟩ ⟨0⟩
+  let g0 :=
+    withGreenMana
+      (withBlueMana
+        (addToHand (addToHand (g0.addMana ⟨0⟩ .colorless 1) indominusRexAlpha ⟨0⟩) testFlyTrampleRexR ⟨0⟩)
+        ⟨0⟩ 2)
+      ⟨0⟩ 2
+  let rex := handCardNamed g0 ⟨0⟩ "Indominus Rex, Alpha"
+  let beast := handCardNamed g0 ⟨0⟩ "Sky Beast REXR"
+  let g1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast rex.id)) ⟨0⟩ .pay)
+  let g2 := mustApply g1 ⟨0⟩ (.choosePermanents #[beast.id])
+  let g3 :=
+    match g2.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      match cs.find? (fun r => r.kind == .discardToLibraryTop) with
+      | some rid => mustApply g2 ⟨0⟩ (.chooseReplacement rid)
+      | none => g2
+    | _ => g2
+  let gDone := Idle.settle g3 40
+  let p := namedPermanent gDone "Indominus Rex, Alpha"
+  p.status.counterCount .flying == 0 && p.status.counterCount .trample == 0 &&
+    (gDone.player ⟨0⟩).hand.isEmpty &&
     replayMatchesRex g0 gDone
 
 /-! ### Blue, Loyal Raptor & Owen Grady: replay determinism -/

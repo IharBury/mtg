@@ -6603,6 +6603,7 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
         | none => g1
       let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       etb.choice? = none ∧
+      etb.needsPreEnterDiscards = false ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorcery = false ∧
       (etb.tempCopyUntilEot.isSome = true →
@@ -6649,10 +6650,11 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
     rw [hopenEq] at hopenMeta ⊢
     rw [hcb] at hetb
     dsimp only at hetb ⊢
-    rw [hetb.1]
+    rw [hetb.1, hetb.2.1]
+    simp only [Bool.false_eq_true, ↓reduceIte]
     exact createOneTokenCommit_attacking_and_qle
       _ g controller _ _ _ recordRecent tgt curObj hopenMeta rfl rfl hqle
-      hetb.2.1 hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2
+      hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2.1 hetb.2.2.2.2.2.2
   | none =>
     have hopenEq : withBatchOpenState g cause false =
         { g with
@@ -6663,10 +6665,11 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
     rw [hopenEq] at hopenMeta ⊢
     rw [hcb] at hetb
     dsimp only at hetb ⊢
-    rw [hetb.1]
+    rw [hetb.1, hetb.2.1]
+    simp only [Bool.false_eq_true, ↓reduceIte]
     exact createOneTokenCommit_attacking_and_qle
       _ g controller _ _ _ recordRecent tgt curObj hopenMeta rfl rfl hqle
-      hetb.2.1 hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2
+      hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2.1 hetb.2.2.2.2.2.2
 
 /-- CR 508.8 / 508.4 (Runtime Put-Onto-Battlefield-Attacking Path 3 — Outermost
 Temporary-Copy Token Specialization):
@@ -6727,6 +6730,7 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
       let g2 := g1.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
       let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       etb.choice? = none ∧
+      etb.needsPreEnterDiscards = false ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorcery = false ∧
       etb.tempCopyUntilEot = some (origCard, copyCard) ∧
@@ -6740,9 +6744,9 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
     attackingTarget extraCounters recordRecent cause attachToPlayer isEmbalmed tgt curObj hsba halive hnotProhib hqle
   rw [hbatch]
   dsimp only at hetb ⊢
-  refine ⟨hetb.1, hetb.2.1, hetb.2.2.1, fun _ => ⟨hnoLeft, hnoWhile⟩, hetb.2.2.2.2.1, ?_⟩
-  rw [hetb.2.2.2.1]
-  exact hetb.2.2.2.2.2
+  refine ⟨hetb.1, hetb.2.1, hetb.2.2.1, hetb.2.2.2.1, fun _ => ⟨hnoLeft, hnoWhile⟩, hetb.2.2.2.2.2.1, ?_⟩
+  rw [hetb.2.2.2.2.1]
+  exact hetb.2.2.2.2.2.2
 
 /-- CR 508.8 / 508.4 (Runtime Put-Onto-Battlefield-Attacking Path 3 — `Tokens.lean` Open-Batch Variant):
 When `Game.createOneToken` runs inside an already-open event batch
@@ -6797,6 +6801,7 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
         | none => g1
       let g3 := createTokenEtbPersistentEffects g2 newId etb baseHappenedCause
       etb.choice? = none ∧
+      etb.needsPreEnterDiscards = false ∧
       etb.stayInOriginNoAuraHost = false ∧
       etb.stayInOriginInstantOrSorcery = false ∧
       (createOneTokenProbeAndSnap gCons controller newId etb.candidate etb).2.1 = some tgt ∧
@@ -6831,9 +6836,10 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
     unfold withBatchOpenState; rw [hbatch]; rfl
   rw [hopenEq]
   dsimp only
-  rw [hetb.1]
+  rw [hetb.1, hetb.2.1]
+  simp only [Bool.false_eq_true, ↓reduceIte]
   exact (createOneTokenCommit_attacking_makes_hadAttackersThisCombat
-    _ controller _ _ _ recordRecent tgt curObj hetb.2.1 hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2).1
+    _ controller _ _ _ recordRecent tgt curObj hetb.2.2.1 hetb.2.2.2.1 hetb.2.2.2.2.1 hetb.2.2.2.2.2).1
 
 /-- CR 508.8 / 508.4 (Runtime Put-Onto-Battlefield-Attacking Path 4 — `ResolutionChoices/Option.lean`):
 When `Game.answerChooseOption` handles `.attackTarget remaining optional cause`

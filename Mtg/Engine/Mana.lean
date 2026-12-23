@@ -1490,6 +1490,35 @@ def anyColorNonColorlessCount (cost : ManaCost) : Nat :=
     | .colored _ | .hybrid _ _ | .colorlessHybrid _ | .twobrid _ | .phyrexian _ => acc + 1
     | .colorless | .phyrexianColorless | .snow | .legendary | .landDrop | .x => acc) 0
 
+/-- Non-generic, non-snow, non-legendary mana unit count needed when mana of any type may
+be spent (CR 106.1b / 118.14 / 609.4b: colored, colorless, hybrid, twobrid, and Phyrexian
+pips each take 1 mana of any type without becoming generic). -/
+def anyTypeNonGenericCount (cost : ManaCost) : Nat :=
+  cost.symbols.foldl (fun acc s =>
+    match s with
+    | .colored _ | .colorless | .hybrid _ _ | .colorlessHybrid _ | .twobrid _
+    | .phyrexian _ | .phyrexianColorless => acc + 1
+    | .generic _ | .snow | .legendary | .landDrop | .x => acc) 0
+
+/-- Pay every `{S}` and `{L}` symbol in `syms` (CR 107.4h: snow and legendary mana are not
+mana types, so any-type spending still requires snow/legendary sources). -/
+def paySnowAndLegendaryPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  if hidx : idx < syms.size then
+    match syms[idx]'hidx with
+    | .snow =>
+      match pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | some (p', u) => paySnowAndLegendaryPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .legendary =>
+      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | some (p', u) => paySnowAndLegendaryPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | _ => paySnowAndLegendaryPass syms (idx + 1) spend pool units
+  else
+    some (pool, units)
+termination_by syms.size - idx
+
 /-- Pay every `{C}`, `{C/P}`, `{S}`, and `{L}` symbol in `syms` (CR 107.4c / 107.4h). -/
 def payColorlessPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
     (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
@@ -1656,6 +1685,17 @@ private def solveWildTwobrids (twobrids : List (Color × Nat))
               return some sol
       return none
 
+/-- Pay `cost` when `spend.spendAsAnyType` is true (CR 106.1b / 118.14 / 609.4b,
+e.g. Ian Malcolm, Chaotician): `{S}`/`{L}` still require snow/legendary sources, every
+colored/colorless/hybrid/twobrid/Phyrexian pip is paid as a non-generic cost via
+`payAnyNonGenericPass` (so `.cantPayGeneric` mana can pay `{U}`/`{C}`), and only actual
+`.generic` symbols go through `payGenericPass` (rejecting `.cantPayGeneric`). -/
+def payUnitsWithAnyType? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
+    Option (ManaPool × Array ManaUnit) := do
+  let (pool, units) ← paySnowAndLegendaryPass cost.symbols 0 spend p #[]
+  let (pool, units) ← payAnyNonGenericPass (anyTypeNonGenericCount cost) spend pool units
+  payGenericPass cost.genericCount spend pool units
+
 /-- Pay `cost` when `spend.spendAsAnyColor` is true (Chromatic Orrery, CR 609.4b):
 `{C}` requires actual colorless mana (CR 107.4c), while every other symbol may be paid
 with 1 mana of any type (including `{2/C}`'s colored half). -/
@@ -1708,7 +1748,9 @@ honoring CR 609.4b any-color mana spending on `spend`, returning the updated poo
 the `ManaUnit`s spent. -/
 def payUnits? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) :
     Option (ManaPool × Array ManaUnit) :=
-  if spend.spendAsAnyColor then
+  if spend.spendAsAnyType then
+    payUnitsWithAnyType? p cost spend
+  else if spend.spendAsAnyColor then
     payUnitsWithAnyColor? p cost spend
   else if !spend.spendColorAsAny.isColorless then
     payUnitsWithWild? p cost spend
@@ -1791,6 +1833,43 @@ def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
   else
     (pool, fixedPaid)
 termination_by syms.size - idx
+
+/-- Coverage helper for `spend.spendAsAnyType`: covers `{S}`/`{L}` with snow/legendary mana,
+then covers twobrid symbols (+2 MV per mana) and non-generic colored/colorless/hybrid/Phyrexian
+symbols (permitting `.cantPayGeneric`), then generic symbols (excluding `.cantPayGeneric`). -/
+private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
+  let mut pool := p
+  let mut paid : Nat := 0
+  let mut twobridCnt : Nat := 0
+  let mut nonGenCnt : Nat := 0
+  let mut genCnt : Nat := 0
+  for s in cost.symbols do
+    match s with
+    | .snow =>
+      if let some (p', _) := pool.spendOneWhereUnit? (·.fromSnow) spend then
+        pool := p'
+        paid := paid + 1
+    | .legendary =>
+      if let some (p', _) := pool.spendOneWhereUnit? (·.fromLegendary) spend then
+        pool := p'
+        paid := paid + 1
+    | .twobrid _ => twobridCnt := twobridCnt + 1
+    | .colored _ | .colorless | .hybrid _ _ | .colorlessHybrid _ | .phyrexian _ | .phyrexianColorless =>
+      nonGenCnt := nonGenCnt + 1
+    | .generic n => genCnt := genCnt + n
+    | .landDrop | .x => pure ()
+  let (_, totalRem) := usableColorCounts pool spend
+  let (_, genRem) := usableColorCounts pool { spend with forGeneric := true }
+  let nonGenOnly := totalRem - genRem
+  let tbPaid := Nat.min twobridCnt totalRem
+  let usedNonGen1 := Nat.min tbPaid nonGenOnly
+  let remGen1 := genRem - (tbPaid - usedNonGen1)
+  let remNonGenOnly1 := nonGenOnly - usedNonGen1
+  let nonGenPaid := Nat.min nonGenCnt (remGen1 + remNonGenOnly1)
+  let usedNonGen2 := Nat.min nonGenPaid remNonGenOnly1
+  let remGen2 := remGen1 - (nonGenPaid - usedNonGen2)
+  let genPaid := Nat.min genCnt remGen2
+  return paid + 2 * tbPaid + nonGenPaid + genPaid
 
 /-- Coverage helper for `spend.spendAsAnyColor`: covers `{C}` with actual colorless mana,
 then covers twobrid symbols (+2 MV per mana) and remaining symbols (+1 MV per mana). -/
@@ -1910,7 +1989,9 @@ colored/colorless symbols are covered first, then hybrid/twobrid symbols are
 matched via backtracking before generic slots, honoring CR 609.4b any-color
 mana spending on `spend`. -/
 def coveredMana (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) : Nat :=
-  if spend.spendAsAnyColor then
+  if spend.spendAsAnyType then
+    Nat.min (coveredManaAnyType p cost spend) cost.manaValue
+  else if spend.spendAsAnyColor then
     Nat.min (coveredManaAnyColor p cost spend) cost.manaValue
   else if !spend.spendColorAsAny.isColorless then
     Nat.min (coveredManaWild p cost spend) cost.manaValue

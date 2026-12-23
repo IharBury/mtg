@@ -540,7 +540,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       match cPool.spendOneUnit? (.colored c) spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
       | none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -552,7 +552,12 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
     | .colorless | .phyrexianColorless =>
       match cPool.spendOneUnit? .colorless spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
-      | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+      | none =>
+        if spend.spendAsAnyType then
+          match cPool.spendAnyUnit? spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+        else reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
     | .hybrid a b =>
       let tryA := (cPool.spendOneUnit? (.colored a) spend).map Prod.fst
       let tryB := (cPool.spendOneUnit? (.colored b) spend).map Prod.fst
@@ -564,7 +569,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       | some pA, none => reduceCostByNonGenPoolAux spend rest pA acc
       | none, some pB => reduceCostByNonGenPoolAux spend rest pB acc
       | none, none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -580,7 +585,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       | some pC, none => reduceCostByNonGenPoolAux spend rest pC acc
       | none, some pCl => reduceCostByNonGenPoolAux spend rest pCl acc
       | none, none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -593,7 +598,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       match cPool.spendOneUnit? (.colored c) spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
       | none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -685,10 +690,23 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
     (cost : ManaCost) (fromHand : Bool := spellObj.zone == .hand p)
     (excludeIds : Array ObjectId := #[])
     (prop? : Option ProposedSpell := none)
-    (castFromZone : Option ZoneKind := none) : Bool :=
+    (castFromZone : Option ZoneKind := none)
+    (origPerm : Option PlayPermission := none)
+    (useImplicitPermissions : Bool := true) : Bool :=
   let originZone : ZoneKind :=
     castFromZone.getD (match prop? with | some pr => pr.original.zone.kind | none => spellObj.zone.kind)
   let hasX := (g.baseCard spellObj).manaCost.containsX
+  let anyType : Bool :=
+    match prop? with
+    | some pr =>
+      pr.origPerm.any (·.anyMana) ||
+        (pr.origPerm.isNone && pr.original.zone == .exile &&
+          (g.exiledBySourcePlayPermission? p pr.original).any (·.anyMana)) ||
+        g.playerCanSpendAnyTypeManaForSpell p
+          { pr.original with controller := some p } (g.baseCard spellObj)
+    | none =>
+      g.spellCanSpendAnyTypeMana { spellObj with controller := some p } (g.baseCard spellObj)
+        (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       { spell := true, fromHand := fromHand
@@ -702,7 +720,8 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords spellObj)
         spellNotOwnedByCaster := spellObj.owner != p
         hasXInManaCost := hasX
-        costContainsX := hasX || cost.containsX } none
+        costContainsX := hasX || cost.containsX
+        spendAsAnyType := anyType } none
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
   g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
@@ -721,7 +740,8 @@ def canPayAnnouncedAdditionalFromSources (g : Game) (p : PlayerId) (o : GameObje
   g.canPayAnnouncedAdditionalWith p o
     (fun payObj _ cost =>
       g.canPaySpellCostFromSources p payObj cost
-        (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone))
+        (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone)
+        (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions))
     (origPerm := origPerm) (explicitAltCost := explicitAltCost)
     (flashback := flashback) (useImplicitPermissions := useImplicitPermissions)
     (faceOverride? := faceOverride?)

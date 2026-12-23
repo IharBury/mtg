@@ -659,8 +659,12 @@ private def p1 : PlayerId := ⟨1⟩
   let computedNullCost := gNull0.playManaCost nullExiledObj twobridCard
   let asAnyManaOk :=
     xTwobridCost.asAnyMana == ⟨#[.x, .generic 2]⟩ &&
-    computedAnyCost == ⟨#[.x, .generic 2]⟩ &&
-    computedNullCost == ⟨#[.x, .generic 2]⟩
+    computedAnyCost == xTwobridCost &&
+    computedNullCost == xTwobridCost &&
+    gAny0.spellCanSpendAnyTypeMana { (gAny0.object! exTwobridId) with controller := some p0 } twobridCard
+      (origPerm := some anyPerm) &&
+    gNull0.spellCanSpendAnyTypeMana nullExiledObj twobridCard &&
+    (ManaPool.empty.add (.colored .red) 2).canPay computedAnyCost { spendAsAnyType := true }
   -- 2b. CR 118.9a: `.castWithSneak` cannot combine with `origPerm` (`withoutManaCost`) or `Flashback`:
   let sneakFlashDef : CardDef := {
     name := "P26i2 Sneak Creature"

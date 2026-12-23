@@ -300,6 +300,30 @@ def applyCastCostReductions (g : Game) (card : GameObject) (face : CardDef)
   let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
   afterManaReds.reduceGeneric (mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some cardForCaster))
 
+/-- True when `caster` may spend mana of any type to cast `card` as `face` via
+`origPerm`, a linked-exile static permission, or a static any-type mana ability
+(CR 106.1b / 118.14 / 609.4b, e.g. Ian Malcolm, Chaotician). -/
+def spellCanSpendAnyTypeMana (g : Game) (card : GameObject)
+    (face : CardDef := g.baseCard card)
+    (origPerm : Option PlayPermission := none)
+    (useImplicitPermissions : Bool := true)
+    (allowAnyTypeStatic : Bool := true) : Bool :=
+  let effPerm :=
+    origPerm <|>
+      (if !useImplicitPermissions then none
+       else
+         match card.controller with
+         | some c => g.playPermissionFor? c card (face? := some face)
+         | none => g.bestActivePlayPermission? card (face? := some face))
+  let caster := card.controller.getD ((effPerm.map (·.player)).getD card.owner)
+  let cardForCaster :=
+    if card.controller.isSome then card else { card with controller := some caster }
+  (match effPerm with
+   | some perm => perm.anyMana
+   | none => useImplicitPermissions && card.zone == .exile &&
+       (g.exiledBySourcePlayPermission? caster card).any (·.anyMana)) ||
+  (allowAnyTypeStatic && g.playerCanSpendAnyTypeManaForSpell caster cardForCaster face)
+
 /-- Mana to pay for `face` after alternative costs and pre-target reductions
 (CR 118.7 / 118.9a,c / 601.2f). `withoutManaCost` and a reduction that removes
 every mana symbol become `{0}`, not an unpayable empty cost (CR 107.4d / 202.1b).
@@ -312,8 +336,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     (explicitAltCost : Bool := false)
     (useImplicitPermissions : Bool := true)
     (harmonize : Option Bool := none)
-    (extraGenericReduction : Nat := 0)
-    (allowAnyTypeStatic : Bool := true) : ManaCost :=
+    (extraGenericReduction : Nat := 0) : ManaCost :=
   let effPerm :=
     origPerm <|>
       (if !useImplicitPermissions then none
@@ -324,12 +347,6 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let caster := card.controller.getD ((effPerm.map (·.player)).getD card.owner)
   let cardForCaster :=
     if card.controller.isSome then card else { card with controller := some caster }
-  let hasAnyMana : Bool :=
-    (match effPerm with
-     | some perm => perm.anyMana
-     | none => useImplicitPermissions && card.zone == .exile &&
-         (g.exiledBySourcePlayPermission? caster card).any (·.anyMana)) ||
-    (allowAnyTypeStatic && g.playerCanSpendAnyTypeManaForSpell caster cardForCaster face)
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   let kwFlashback? := ({ face with keywords := g.currentKeywords card }).flashback
   let attemptingFlashback :=
@@ -417,8 +434,10 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     | some x => withIncrease.substituteX x
   let afterColOnly := mods.coloredOnlyManaReds.foldl (fun acc r => acc.reduceColoredOnly r) withX
   let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
-  let reduced := afterManaReds.reduceGeneric totalRed
-  let cost := if hasAnyMana then reduced.asAnyMana else reduced
+  -- Preserve generic `{n}` vs non-generic pips (CR 106.6 / 107.4h / 609.4b);
+  -- any-type spending is enforced via `ManaSpend.spendAsAnyType` so `.cantPayGeneric` mana can pay
+  -- `{U}`/`{C}` pips without paying `{1}` and `{S}`/`{L}` still require snow/legendary sources.
+  let cost := afterManaReds.reduceGeneric totalRed
   let hasPlayableAlt := usedAltCost || freeRG || omnipresent || freeSelf
   if face.manaCost.symbols.isEmpty && !hasPlayableAlt then
     ManaCost.empty

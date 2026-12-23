@@ -1,5 +1,7 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.JurassicWorldCollection
+import Mtg.Engine.Catalog.SpecialGuests
+import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
 import Mtg.Engine.Deck
@@ -363,6 +365,55 @@ private def testMassReanimateRex : CardDef :=
     "Return all creature cards from your graveyard to the battlefield."
   ]
 
+private def testCantPayGenericDorkRex : CardDef :=
+  fromOracle [
+    "Restricted Conduit REX",
+    "{G}",
+    "Creature — Elf",
+    "1/1",
+    "{T}: Add {R}. This mana can't be spent to pay generic mana costs."
+  ]
+
+private def testGenericSorceryRex : CardDef :=
+  fromOracle [
+    "Generic Study REX",
+    "{1}",
+    "Sorcery",
+    "Draw a card."
+  ]
+
+private def testColorlessSorceryRex : CardDef :=
+  fromOracle [
+    "Colorless Study REX",
+    "{C}",
+    "Sorcery",
+    "Draw a card."
+  ]
+
+private def testEnchCreatureRex : CardDef :=
+  fromOracle [
+    "Sylvan Nymph REX",
+    "{1}{G}",
+    "Enchantment Creature — Nymph",
+    "2/2"
+  ]
+
+private def testCopyAsArtifactCreatureRex : CardDef :=
+  fromOracle [
+    "Artisan Copy REX",
+    "{2}{U}",
+    "Sorcery",
+    "Create a token that's a copy of target creature you control, except it's an artifact creature."
+  ]
+
+private def testCopyAsArtifactCreatureLosesTypesRex : CardDef :=
+  fromOracle [
+    "Pure Construct Copy REX",
+    "{2}{U}",
+    "Sorcery",
+    "Create a token that's a copy of target creature you control, except it's an artifact creature and it loses all other card types."
+  ]
+
 /-! ### 1. Indominus Rex, Alpha (12804, 12810, 12812) -/
 
 #guard
@@ -467,6 +518,120 @@ private def testMassReanimateRex : CardDef :=
   let g4 := mustApply (mustApply (mustApply g3 ⟨0⟩ (.cast doom.id)) ⟨0⟩ (.target (.permanent p.id))) ⟨0⟩ .pay
   let gDone := Idle.settle g4 40
   !hasPermanentRex gDone ⟨0⟩ "Indominus Rex, Alpha" && (gDone.player ⟨0⟩).hand.size == 2
+
+#guard
+  -- CR 701.9c + Library of Leng: putting Indominus Rex onto the battlefield with a resolving effect
+  -- while controlling Library of Leng pauses the discard replacement before finalizing counters.
+  -- Accepting Library of Leng puts the discarded flyer on top of library unrevealed (characteristics
+  -- undefined -> 0 flying/hexproof counters & 0 ETB draws); declining puts it in the graveyard
+  -- (grants flying & hexproof counters -> 2 ETB draws).
+  let g0 := clearLibRex (addPermanent rexMain libraryOfLeng ⟨0⟩ ⟨0⟩) ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop g0 forest ⟨0⟩) plains ⟨0⟩
+  let g0 :=
+    withBlackMana
+      (addToHand
+        (addToHand
+          (addToGraveyard (g0.addMana ⟨0⟩ .colorless 1) indominusRexAlpha ⟨0⟩)
+          testFlyHexBlueRex ⟨0⟩)
+        testMassReanimateRex ⟨0⟩)
+      ⟨0⟩ 1
+  let rev := handCardNamed g0 ⟨0⟩ "Mass Revival REX"
+  let bird := handCardNamed g0 ⟨0⟩ "Sky Shielder REX"
+  let g1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast rev.id)) ⟨0⟩ .pay)
+  let g2 := mustApply g1 ⟨0⟩ (.choosePermanents #[bird.id])
+  let gLengPrompt :=
+    match g2.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      if cs.any (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToLibraryTop) then g2
+      else mustApply g2 ⟨0⟩ .decline
+    | _ => g2
+  let lengPromptOk :=
+    match gLengPrompt.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      cs.any (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToLibraryTop) &&
+        cs.any (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToGraveyardDeclineLeng)
+    | _ => false
+  -- Branch A: accept Library of Leng -> bird goes to top of library unrevealed -> 0 counters, 0 draws!
+  let gTop :=
+    match gLengPrompt.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      match cs.find? (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToLibraryTop) with
+      | some rid => Idle.settle (mustApply gLengPrompt ⟨0⟩ (.chooseReplacement rid)) 40
+      | none => gLengPrompt
+    | _ => gLengPrompt
+  let rexTop := namedPermanent gTop "Indominus Rex, Alpha"
+  let topLibName? := (gTop.player ⟨0⟩).library.back?.bind gTop.findObject? |>.map gTop.name
+  let topBranchOk :=
+    hasPermanentRex gTop ⟨0⟩ "Indominus Rex, Alpha" &&
+      rexTop.status.counterCount .flying == 0 &&
+      rexTop.status.counterCount .hexproof == 0 &&
+      totalCountersRex rexTop.status == 0 &&
+      (gTop.player ⟨0⟩).hand.isEmpty &&
+      topLibName? == some "Sky Shielder REX"
+  -- Branch B: decline Library of Leng -> bird goes to graveyard -> flying + hexproof counters & 2 draws!
+  let gGy :=
+    match gLengPrompt.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      match cs.find? (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToGraveyardDeclineLeng) with
+      | some rid => Idle.settle (mustApply gLengPrompt ⟨0⟩ (.chooseReplacement rid)) 40
+      | none => gLengPrompt
+    | _ => gLengPrompt
+  let rexGy := namedPermanent gGy "Indominus Rex, Alpha"
+  let gyBranchOk :=
+    hasPermanentRex gGy ⟨0⟩ "Indominus Rex, Alpha" &&
+      rexGy.status.counterCount .flying == 1 &&
+      rexGy.status.counterCount .hexproof == 1 &&
+      totalCountersRex rexGy.status == 2 &&
+      (gGy.player ⟨0⟩).hand.size == 2 &&
+      (gGy.player ⟨0⟩).graveyard.any (fun id => (gGy.findObject? id).any (fun o => gGy.name o == "Sky Shielder REX"))
+  lengPromptOk && topBranchOk && gyBranchOk
+
+#guard
+  -- CR 701.9c + CR 616.1g: mixed 2-card discard with Library of Leng and Doubling Season.
+  -- First card (flying, hexproof from blue) goes to top of library via Library of Leng -> contributes
+  -- NO counters (not even hexproof). Second card (flying, trample, vigilance) goes to graveyard ->
+  -- finalized into rawCounters BEFORE Doubling Season doubles each (1 -> 2), yielding 6 counters & 6 draws.
+  let g0 := addPermanent (addPermanent rexMain libraryOfLeng ⟨0⟩ ⟨0⟩) doublingSeason ⟨0⟩ ⟨0⟩
+  let g0 :=
+    withGreenMana
+      (withBlueMana
+        (addToHand
+          (addToHand
+            (addToHand (g0.addMana ⟨0⟩ .colorless 1) indominusRexAlpha ⟨0⟩)
+            testFlyHexBlueRex ⟨0⟩)
+          testFlyTrampleVigRex ⟨0⟩)
+        ⟨0⟩ 2)
+      ⟨0⟩ 2
+  let rex := handCardNamed g0 ⟨0⟩ "Indominus Rex, Alpha"
+  let bird := handCardNamed g0 ⟨0⟩ "Sky Shielder REX"
+  let beast := handCardNamed g0 ⟨0⟩ "Horizon Charger REX"
+  let g1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast rex.id)) ⟨0⟩ .pay)
+  let g2 := mustApply g1 ⟨0⟩ (.choosePermanents #[bird.id])
+  let g3 := mustApply g2 ⟨0⟩ (.choosePermanents #[beast.id])
+  -- First discard (Sky Shielder REX): accept Library of Leng -> top of library unrevealed.
+  let g4 :=
+    match g3.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      match cs.find? (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToLibraryTop) with
+      | some rid => mustApply g3 ⟨0⟩ (.chooseReplacement rid)
+      | none => g3
+    | _ => g3
+  -- Second discard (Horizon Charger REX): decline Library of Leng -> graveyard.
+  let g5 :=
+    match g4.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      match cs.find? (fun (r : ReplacementId) => r.kind == ReplacementEffectKind.discardToGraveyardDeclineLeng) with
+      | some rid => mustApply g4 ⟨0⟩ (.chooseReplacement rid)
+      | none => g4
+    | _ => g4
+  let gDone := Idle.settle g5 40
+  let p := namedPermanent gDone "Indominus Rex, Alpha"
+  p.status.counterCount .hexproof == 0 &&
+    p.status.counterCount .flying == 2 &&
+    p.status.counterCount .trample == 2 &&
+    p.status.counterCount .vigilance == 2 &&
+    totalCountersRex p.status == 6 &&
+    (gDone.player ⟨0⟩).hand.size == 6
 
 /-! ### 2. Blue, Loyal Raptor (12802, 12811) & Owen Grady, Raptor Trainer (12811) -/
 
@@ -605,6 +770,73 @@ private def testMassReanimateRex : CardDef :=
   let gDone := Idle.settle (mustApply (mustApply gSnow ⟨0⟩ (.cast snowEx.id)) ⟨0⟩ .pay) 30
   nonSnowRejected && (gDone.player ⟨0⟩).hand.size == handBefore + 1
 
+#guard
+  -- Two-Headed Giant shared team turn (CR 805.4 / 810.2): Ian Malcolm's "once during each of their turns"
+  -- permission tracks usage per player + Ian, so BOTH teammates on the active team can each cast one
+  -- non-owned exiled spell on the same shared turn, and neither can cast a second.
+  let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 60
+  let h0 := g2h0.activePlayer
+  let mate := (g2h0.livingPlayers.find? fun pl => pl.id != h0 && g2h0.areTeammates h0 pl.id).get!.id
+  let opp0 := (g2h0.livingPlayers.find? fun pl => pl.id != h0 && !g2h0.areTeammates h0 pl.id).get!.id
+  let g2h0 := addPermanent g2h0 ianMalcolmChaotician opp0 opp0
+  let ian := namedPermanent g2h0 "Ian Malcolm, Chaotician"
+  let (g2h0, ex1) := addExiledByRex g2h0 testBlueSorceryRex opp0 ian.id
+  let (g2h0, ex2) := addExiledByRex g2h0 testBlueSorceryRex opp0 ian.id
+  let (g2h0, ex3) := addExiledByRex g2h0 testBlueSorceryRex opp0 ian.id
+  let g2h0 := withRedMana (withRedMana g2h0 h0 3) mate 3
+  let g2h0 := addToLibraryTop (addToLibraryTop g2h0 forest h0) mountain mate
+  let turn0 := g2h0.turnNumber
+  let h0Hand0 := (g2h0.player h0).hand.size
+  -- Head 0 casts first exiled spell (succeeds) and cannot cast a second on the same turn.
+  let gAfterH0 := Idle.settle (mustApply (mustApply g2h0 h0 (.cast ex1.id)) h0 .pay) 40
+  let h0CastOk := (gAfterH0.player h0).hand.size == h0Hand0 + 1
+  let h0SecondRejected := isErrRex (gAfterH0.apply h0 (.cast ex2.id))
+  -- Advance to teammate's active seat within the SAME shared turn (`turnNumber == turn0`):
+  -- teammate casts one exiled spell (succeeds) and cannot cast a second on the same turn.
+  let gMateTurn := withRedMana (skipTo (gAfterH0.beginStep .cleanup) .precombatMain 40) mate 3
+  let mateHand0 := (gMateTurn.player mate).hand.size
+  let gAfterMate := Idle.settle (mustApply (mustApply gMateTurn mate (.cast ex2.id)) mate .pay) 40
+  let mateCastOk :=
+    gMateTurn.activePlayer == mate &&
+      gMateTurn.turnNumber == turn0 &&
+      gAfterMate.turnNumber == turn0 &&
+      (gAfterMate.player mate).hand.size == mateHand0 + 1
+  let mateSecondRejected := isErrRex (gAfterMate.apply mate (.cast ex3.id))
+  h0CastOk && h0SecondRejected && mateCastOk && mateSecondRejected
+
+#guard
+  -- CR 106.6 / 609.4b (`spendAsAnyType` preserves generic vs non-generic pips):
+  -- The exact same red mana unit with `.cantPayGeneric` CAN pay for an exiled `{U}` spell
+  -- (and an exiled `{C}` spell) under Ian Malcolm, yet CANNOT pay for an exiled `{1}` spell!
+  let g0 := readyBfRex (addPermanent (addPermanent rexMain ianMalcolmChaotician ⟨0⟩ ⟨0⟩) testCantPayGenericDorkRex ⟨0⟩ ⟨0⟩)
+  let ian := namedPermanent g0 "Ian Malcolm, Chaotician"
+  let dork := namedPermanent g0 "Restricted Conduit REX"
+  let g0 := addToLibraryTop g0 forest ⟨0⟩
+  let gWithUnit := mustApply g0 ⟨0⟩ (.tapForMana dork.id (.colored .red))
+  let hasRestrictedUnit :=
+    (gWithUnit.player ⟨0⟩).manaPool.units.any (fun u => u.mana == .colored .red && u.restriction == some .cantPayGeneric)
+  -- Case A: exiled `{U}` spell paid with the restricted `{R}` unit -> succeeds!
+  let (gU0, exU) := addExiledByRex gWithUnit testBlueSorceryRex ⟨1⟩ ian.id
+  let gUDone := Idle.settle (mustApply (mustApply gU0 ⟨0⟩ (.cast exU.id)) ⟨0⟩ .pay) 30
+  let blueOk := (gUDone.player ⟨0⟩).hand.size == 1 && (gUDone.player ⟨0⟩).manaPool.isEmpty
+  -- Case B: exiled `{C}` spell paid with the same restricted `{R}` unit -> succeeds!
+  let (gC0, exC) := addExiledByRex gWithUnit testColorlessSorceryRex ⟨1⟩ ian.id
+  let gCDone := Idle.settle (mustApply (mustApply gC0 ⟨0⟩ (.cast exC.id)) ⟨0⟩ .pay) 30
+  let colorlessOk := (gCDone.player ⟨0⟩).hand.size == 1 && (gCDone.player ⟨0⟩).manaPool.isEmpty
+  -- Case C: exiled `{1}` spell with the same restricted `{R}` unit -> rejected or reversed under CR 734.1!
+  let (gGen0, exGen) := addExiledByRex gWithUnit testGenericSorceryRex ⟨1⟩ ian.id
+  let genericRejected :=
+    match gGen0.apply ⟨0⟩ (.cast exGen.id) with
+    | .error _ => true
+    | .ok gProp =>
+      match gProp.apply ⟨0⟩ .pay with
+      | .error _ => true
+      | .ok gRev =>
+        gRev.stack.isEmpty &&
+          (gRev.findObject? exGen.id).any (·.zone == .exile) &&
+          (gRev.player ⟨0⟩).hand.isEmpty
+  hasRestrictedUnit && blueOk && colorlessOk && genericRejected
+
 /-! ### 4. Swooping Pteranodon (12817) -/
 
 #guard
@@ -736,6 +968,33 @@ private def testMassReanimateRex : CardDef :=
     g2.power tok == 6 && g2.toughness tok == 6 &&
     g2.hasSimpleKeyword tok .trample &&
     (g2.player ⟨0⟩).life == 23
+
+#guard
+  -- CR 205.1b artifact creature copy exception:
+  -- Copying an Enchantment Creature with "except it's an artifact creature" preserves Enchantment,
+  -- whereas explicit "and it loses all other card types" removes Enchantment (matching Dino DNA's
+  -- Dinosaur creature wording removing Artifact above).
+  let g0 := addPermanent rexMain testEnchCreatureRex ⟨0⟩ ⟨0⟩
+  let nymph := namedPermanent g0 "Sylvan Nymph REX"
+  -- Case A: "except it's an artifact creature" -> Artifact Enchantment Creature!
+  let gA0 := withBlueMana (addToHand (g0.addMana ⟨0⟩ .colorless 2) testCopyAsArtifactCreatureRex ⟨0⟩) ⟨0⟩ 1
+  let spA := handCardNamed gA0 ⟨0⟩ "Artisan Copy REX"
+  let gADone := Idle.settle (mustApply (mustApply (mustApply gA0 ⟨0⟩ (.cast spA.id)) ⟨0⟩ (.target (.permanent nymph.id))) ⟨0⟩ .pay) 30
+  let tokA? := (gADone.permanentsOf ⟨0⟩).find? (fun o => o.printed.isToken && gADone.name o == "Sylvan Nymph REX")
+  let keepEnchOk :=
+    match tokA? with
+    | some t => gADone.isArtifact t && gADone.isEnchantment t && gADone.isCreature t
+    | none => false
+  -- Case B: "except it's an artifact creature and it loses all other card types" -> Artifact Creature only!
+  let gB0 := withBlueMana (addToHand (g0.addMana ⟨0⟩ .colorless 2) testCopyAsArtifactCreatureLosesTypesRex ⟨0⟩) ⟨0⟩ 1
+  let spB := handCardNamed gB0 ⟨0⟩ "Pure Construct Copy REX"
+  let gBDone := Idle.settle (mustApply (mustApply (mustApply gB0 ⟨0⟩ (.cast spB.id)) ⟨0⟩ (.target (.permanent nymph.id))) ⟨0⟩ .pay) 30
+  let tokB? := (gBDone.permanentsOf ⟨0⟩).find? (fun o => o.printed.isToken && gBDone.name o == "Sylvan Nymph REX")
+  let stripEnchOk :=
+    match tokB? with
+    | some t => gBDone.isArtifact t && !gBDone.isEnchantment t && gBDone.isCreature t
+    | none => false
+  keepEnchOk && stripEnchOk
 
 /-! ### 8. Welcome to . . . // Jurassic Park (12806) -/
 

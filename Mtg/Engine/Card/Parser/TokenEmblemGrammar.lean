@@ -389,7 +389,11 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if !sups.isEmpty then mods := mods.push (.addSupertypes sups)
       if let some (p, t) := pt? then mods := mods.push (.setBasePT p t)
       if !cols.isColorless then mods := mods.push (if inAddColors then .addColors cols else .setColors cols)
-      if !tys.isEmpty then mods := mods.push (if losesOtherTypes || !inAddTypes then .setTypes tys else .addTypes tys)
+      -- CR 205.1b: "except it's [an] ... artifact creature" retains prior card types even without
+      -- "in addition to its other types", unless the clause explicitly removes other card types.
+      let isCr205_1bArtifactCreature := tys.contains .artifact && tys.contains .creature
+      if !tys.isEmpty then
+        mods := mods.push (if losesOtherTypes || (!inAddTypes && !isCr205_1bArtifactCreature) then .setTypes tys else .addTypes tys)
       if !subs.isEmpty then
         if inAddTypes then mods := mods.push (.addSubtypes subs)
         else mods := mods.push (.replaceCreatureSubtypes subs)

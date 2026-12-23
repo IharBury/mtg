@@ -163,6 +163,10 @@ structure EtbReplacementResult where
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   /-- Cards discarded as this permanent enters (CR 614.1c, e.g. Indominus Rex, Alpha). -/
   discardCardsOnEnter : Array ObjectId := #[]
+  /-- Candidate keyword counter kinds checked against each discarded card's known characteristics (CR 701.9c). -/
+  discardKeywordPool : Array CounterKind := #[]
+  /-- True when chosen as-enters discards must execute before finalizing `rawCounters` and battlefield arrival. -/
+  needsPreEnterDiscards : Bool := false
   /-- Creature type chosen as this permanent enters for MB2 playtest Buddy list (CR 614.1c / 616.1e). -/
   buddyListSub? : Option CardSubtype := none
   /-- Indefinite Layer-6 keywords granted on entry (e.g. Voidpouncer kicked haste, Corrupted Shapeshifter). -/
@@ -2070,25 +2074,14 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
           exileCardsCount := st.exileCardsCount + chosen.size }, #[], false)
   | .entersDiscardingForKeywordCounters _ keywordCounters chosen =>
     if chosen.isEmpty then
-      let nextCounters := st.discardKeywordCounters.foldl (fun bag k => bag.add k 1) st.rawCounters
-      ({ st with rawCounters := nextCounters }, #[], false)
+      if st.discardCardsOnEnter.isEmpty then
+        ({ st with discardsExecuted := true }, #[], false)
+      else
+        ({ st with discardKeywordPool := keywordCounters }, #[], false)
     else
-      let cardHasCounterKeyword (o : GameObject) (k : CounterKind) : Bool :=
-        let kws := board.currentKeywords o
-        match k.grantedKeyword? with
-        | some (.simple sk) => kws.any (fun | .simple s => s == sk | _ => false)
-        | some (.hexproof none) => kws.any (fun | .hexproof _ => true | _ => false)
-        | some kw => kws.contains kw
-        | none => false
-      let gained := chosen.foldl (fun acc cid =>
-        match board.findObject? cid with
-        | some o =>
-          keywordCounters.foldl (fun a k =>
-            if !a.contains k && cardHasCounterKeyword o k then a.push k else a) acc
-        | none => acc) st.discardKeywordCounters
       ({ st with
           discardCardsOnEnter := st.discardCardsOnEnter ++ chosen
-          discardKeywordCounters := gained }, #[], false)
+          discardKeywordPool := keywordCounters }, #[], false)
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
@@ -2255,9 +2248,12 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let mut choice? := loop.choice?
   let mut bag : CounterBag := #[]
   let mut weaverBonus : Nat := 0
+  let needsPreEnterDiscards : Bool :=
+    choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc &&
+      !loop.state.discardCardsOnEnter.isEmpty && !loop.state.discardsExecuted
   -- CR 616.1g / 122.6: evaluate contained counter-putting replacements once per
   -- `CounterKind` on the combined entering counter bag after CR 616.1a–f.
-  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc && !rawCounters.isEmpty then
+  if choice?.isNone && !needsPreEnterDiscards && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc && !rawCounters.isEmpty then
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
@@ -2290,7 +2286,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   -- non-Aura permanent onto the battlefield attached to an object it can't legally be attached to,
   -- an undefined object, or a player, it enters the battlefield unattached.
   let curBase :=
-    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery &&
+    if choice?.isNone && !needsPreEnterDiscards && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery &&
         !stayInOriginNotDfc && (curBase0.attachedTo.isSome || curBase0.attachedToPlayer.isSome) then
       let effCtrl := cur.controller.getD cur.owner
       let enterTarget : GameObject :=
@@ -2338,12 +2334,14 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     removeAllCountersTargets := loop.state.removeAllCountersTargets
     exileCardsOnEnter := loop.state.exileCardsOnEnter
     discardCardsOnEnter := loop.state.discardCardsOnEnter
+    discardKeywordPool := loop.state.discardKeywordPool
+    needsPreEnterDiscards := needsPreEnterDiscards
     buddyListSub? := loop.state.buddyListSub?
     entersKeywords := loop.state.entersKeywords
     entersSubtypes := loop.state.entersSubtypes
     entersBasePt? := loop.state.entersBasePt?
     playerCountersOnEnter := loop.state.playerCountersOnEnter
-    etbResume? := if choice?.isSome then some (loop.state, loop.applied) else none
+    etbResume? := if choice?.isSome || needsPreEnterDiscards then some (loop.state, loop.applied) else none
   }
 
 end Game

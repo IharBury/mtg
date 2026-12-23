@@ -384,6 +384,11 @@ structure ManaSpend where
   /-- Whether any mana (colored or colorless) may be spent as though it were mana of
   any color (CR 609.4b, e.g. Chromatic Orrery; `{C}` still requires `{C}`, CR 107.4c). -/
   spendAsAnyColor : Bool := false
+  /-- Whether mana of any type (colored or colorless) may be spent as though it were mana of
+  any type (CR 106.1b / 118.14 / 609.4b, e.g. Ian Malcolm, Chaotician; `{S}` snow and `{L}`
+  legendary still require snow/legendary sources, while generic `{n}` costs stay generic so
+  `.cantPayGeneric` mana can pay `{U}`/`{C}` pips without paying `{1}`). -/
+  spendAsAnyType : Bool := false
   /-- Colors of mana that may be spent as though they were mana of any color
   (CR 609.4b, e.g. Quicksilver Elemental's `{U}` for its activated abilities). -/
   spendColorAsAny : ColorSet := ColorSet.empty
