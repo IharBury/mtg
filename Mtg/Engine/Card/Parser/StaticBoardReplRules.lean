@@ -1523,6 +1523,48 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
 @[noinline] private partial def parseEtbCountersAndAsEntersStatic? (sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  -- `Blue, Loyal Raptor`: `"For each kind of counter on <self>, each <scope> enters with a counter of that kind on it"`
+  if let some afterFor := sl.dropPrefixLow? "for each kind of counter on " then
+    if let some (selfPart, afterComma) := splitFirstCI? afterFor ", each " then
+      if isSelfObjectPhrase selfPart then
+        if let some scopeStr := dropSuffixCI? afterComma " enters with a counter of that kind on it" then
+          if let some np := parseNounPhrase scopeStr then
+            return some #[.replacement none (.entersWithEachCounterKindOf np.filter)]
+  -- `Indominus Rex, Alpha`: `"As <self> enters, discard any number of <pred>. It enters with <a/an> <k0> counter on it if a card discarded this way has <k0>[. The same is true for <k1>, ..., and <kn>]"`
+  if let some afterAs := sl.dropPrefixLow? "as " then
+    if let some (head, afterDisc) := splitFirstCI? afterAs " enters, discard any number of " then
+      if isSelfObjectPhrase head then
+        if let some (cardPart, rest1) := splitFirstCI? afterDisc ". " then
+          if let some np := parseNounPhrase cardPart then
+            let (firstSent, extraPart?) : String × Option String :=
+              match splitFirstCI? rest1 ". the same is true for " with
+              | some (a, b) => (a, some b)
+              | none => (rest1, none)
+            let firstClean := cleanClause firstSent
+            if let some afterWith := (dropPrefixCI? firstClean "it enters with ").orElse
+                (fun _ => dropPrefixCI? firstClean "this permanent enters with ") then
+              if let some (ctrPhrase, kw0Str) := splitFirstCI? afterWith " on it if a card discarded this way has " then
+                let ws0 := (splitWords ctrPhrase).toList.map lower
+                match CounterKind.matchPhrase ws0 with
+                | some (1, k0, consumed) =>
+                  if consumed == ws0.length && k0.grantedKeyword?.isSome &&
+                      lower (cleanClause kw0Str) == k0.oracleName then
+                    let lookupKwCtr (name : String) : Option CounterKind :=
+                      let low := lower (cleanClause name)
+                      (CounterKind.keywordCounters.find? (fun (k, _) => k.oracleName == low)).map Prod.fst
+                    let extraKws? : Option (Array CounterKind) :=
+                      match extraPart? with
+                      | none => some #[]
+                      | some extra =>
+                        let parts := splitTopLevelList extra
+                        let parsed := parts.filterMap lookupKwCtr
+                        if parsed.size == parts.size && !parsed.isEmpty then some parsed else none
+                    if let some extraKws := extraKws? then
+                      let pred := match np.filter.pred with
+                        | .all ps => if ps.contains (.isKind .card) then np.filter.pred else ObjectPred.andAll (rankObjectPreds (ps.push (.isKind .card)))
+                        | p => if p == .isKind .card then p else ObjectPred.andAll (rankObjectPreds #[p, .isKind .card])
+                      return some #[.replacement none (.asEntersDiscardForKeywordCounters pred (#[k0] ++ extraKws))]
+                | _ => pure ()
   -- `Mimeoplasm, Revered One`: `"As <self> enters, exile up to X <pred> from your graveyard. It enters with <N> <k> counters on it for each <pred> exiled this way"`
   if let some afterAs := sl.dropPrefixLow? "as " then
     if let some (head, afterEnt) := splitFirstCI? afterAs " enters, exile up to " then

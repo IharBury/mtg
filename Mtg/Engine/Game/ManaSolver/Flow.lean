@@ -540,7 +540,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       match cPool.spendOneUnit? (.colored c) spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
       | none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -552,7 +552,12 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
     | .colorless | .phyrexianColorless =>
       match cPool.spendOneUnit? .colorless spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
-      | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+      | none =>
+        if spend.spendAsAnyType then
+          match cPool.spendAnyUnit? spend with
+          | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
+          | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
+        else reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
     | .hybrid a b =>
       let tryA := (cPool.spendOneUnit? (.colored a) spend).map Prod.fst
       let tryB := (cPool.spendOneUnit? (.colored b) spend).map Prod.fst
@@ -564,7 +569,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       | some pA, none => reduceCostByNonGenPoolAux spend rest pA acc
       | none, some pB => reduceCostByNonGenPoolAux spend rest pB acc
       | none, none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -580,7 +585,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       | some pC, none => reduceCostByNonGenPoolAux spend rest pC acc
       | none, some pCl => reduceCostByNonGenPoolAux spend rest pCl acc
       | none, none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -593,7 +598,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
       match cPool.spendOneUnit? (.colored c) spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
       | none =>
-        if spend.spendAsAnyColor then
+        if spend.spendAsAnyType || spend.spendAsAnyColor then
           match cPool.spendAnyUnit? spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -634,22 +639,135 @@ def nonGenSourceSubsets (cSources : Array (GameObject × TapManaChoice)) :
       (p', chosen.push (obj, ch)))
     #[(ManaPool.empty, #[])]
 
-/-- Whether `pool` plus `rawSources` can pay `cost` when `.cantPayGeneric` mana
-is present and `cost` has generic or twobrid symbols (`Jegantha, the Wellspring`). -/
-def canPayWithCantPayGeneric (g : Game) (pool : ManaPool)
-    (rawSources : Array (GameObject × Array ManaType))
-    (cost : ManaCost) (spend : ManaSpend) (prop? : Option ProposedSpell) : Bool :=
+/-- Whether `cost` contains any `{S}` (snow) or `{L}` (legendary) mana symbol (CR 107.4h). -/
+def costHasSnowOrLegendary (cost : ManaCost) : Bool :=
+  cost.symbols.any fun | .snow | .legendary => true | _ => false
+
+/-- One concrete `TapManaChoice` that contributes at least one snow or legendary mana unit. -/
+structure QualManaChoice where
+  ch : TapManaChoice
+  sCnt : Nat
+  lCnt : Nat
+  eCnt : Nat
+deriving Inhabited
+
+/-- Equivalence class of prepared sources with identical qualifying snow/legendary choice profiles
+and identical residual spendable choice vectors. -/
+structure SnowLegGroup where
+  members : Array PreparedManaSource
+  choices : Array QualManaChoice
+  maxS : Nat
+  maxL : Nat
+  maxE : Nat
+deriving Inhabited
+
+private def tapChoiceSnowLegProfile (ch : TapManaChoice) (remCost : ManaCost) (spend : ManaSpend) :
+    Nat × Nat × Nat × Array (Option ManaType × Bool × Bool × Bool) :=
+  let added := ch.applyToPool ManaPool.empty
+  let sCnt := added.countUsableWhere (·.fromSnow) spend
+  let lCnt := added.countUsableWhere (·.fromLegendary) spend
+  let eCnt := added.countUsableWhere (fun u => u.fromSnow || u.fromLegendary) spend
+  let key :=
+    added.units.filterMap fun u =>
+      if (u.spendPriorityTier spend).isSome then
+        let tKey : Option ManaType :=
+          if ManaPool.remCostDemandsType remCost spend u.mana then some u.mana else none
+        some (tKey, u.fromSnow, u.fromLegendary, u.restriction == some .cantPayGeneric)
+      else none
+  (sCnt, lCnt, eCnt, key)
+
+def extractQualChoices (ps : PreparedManaSource) (remCost : ManaCost) (spend : ManaSpend) :
+    Array QualManaChoice × Array (Array (Option ManaType × Bool × Bool × Bool)) :=
+  ps.choices.foldl (fun (acc, keys) ch =>
+    let (sCnt, lCnt, eCnt, key) := tapChoiceSnowLegProfile ch remCost spend
+    if eCnt == 0 || keys.contains key then (acc, keys)
+    else (acc.push { ch, sCnt, lCnt, eCnt }, keys.push key)) (#[], #[])
+
+/-- Partition `prepared` into grouped snow/legendary sources and non-qualifying other sources. -/
+def partitionSnowLegGroups (prepared : Array PreparedManaSource) (remCost : ManaCost) (spend : ManaSpend)
+    (idx : Nat := 0)
+    (groups : Array (SnowLegGroup × Array (Array (Option ManaType × Bool × Bool × Bool)) × Array ManaVec) := #[])
+    (others : Array PreparedManaSource := #[]) :
+    Array SnowLegGroup × Array PreparedManaSource :=
+  if h : idx < prepared.size then
+    let ps := prepared[idx]'h
+    let (qChoices, qKeys) := extractQualChoices ps remCost spend
+    if qChoices.isEmpty then
+      partitionSnowLegGroups prepared remCost spend (idx + 1) groups (others.push ps)
+    else
+      let spVecs := ps.spendableChoices.map Prod.fst
+      let groups' :=
+        match hf : groups.findIdx? (fun (_, ks, vs) => ks == qKeys && vs == spVecs) with
+        | some j =>
+          have hj : j < groups.size := (Array.findIdx?_eq_some_iff_getElem.mp hf).1
+          let (gr, ks, vs) := groups[j]'hj
+          groups.set j ({ gr with members := gr.members.push ps }, ks, vs) hj
+        | none =>
+          let maxS := qChoices.foldl (fun m q => max m q.sCnt) 0
+          let maxL := qChoices.foldl (fun m q => max m q.lCnt) 0
+          let maxE := qChoices.foldl (fun m q => max m q.eCnt) 0
+          groups.push ({ members := #[ps], choices := qChoices, maxS, maxL, maxE }, qKeys, spVecs)
+      partitionSnowLegGroups prepared remCost spend (idx + 1) groups' others
+  else (groups.map Prod.fst, others)
+termination_by prepared.size - idx
+
+theorem partitionSnowLegGroups_valid (prepared : Array PreparedManaSource)
+    (hprep : ∀ s ∈ prepared, s.Valid) (remCost : ManaCost) (spend : ManaSpend)
+    (idx : Nat)
+    (groups : Array (SnowLegGroup × Array (Array (Option ManaType × Bool × Bool × Bool)) × Array ManaVec))
+    (others : Array PreparedManaSource)
+    (hgroups : ∀ entry ∈ groups, ∀ s ∈ entry.1.members, s.Valid)
+    (hothers : ∀ s ∈ others, s.Valid) :
+    let res := partitionSnowLegGroups prepared remCost spend idx groups others
+    (∀ gr ∈ res.1, ∀ s ∈ gr.members, s.Valid) ∧ ∀ s ∈ res.2, s.Valid := by
+  unfold partitionSnowLegGroups
+  split
+  · rename_i h
+    dsimp only
+    have hps : (prepared[idx]'h).Valid := hprep _ (Array.getElem_mem h)
+    split
+    · apply partitionSnowLegGroups_valid prepared hprep remCost spend (idx + 1) groups _ hgroups
+      intro s hs
+      rcases Array.mem_push.mp hs with h1 | rfl
+      · exact hothers s h1
+      · exact hps
+    · apply partitionSnowLegGroups_valid prepared hprep remCost spend (idx + 1) _ others _ hothers
+      intro entry hentry
+      split at hentry
+      · rcases Array.mem_or_eq_of_mem_set hentry with h1 | rfl
+        · exact hgroups entry h1
+        · rename_i j hf
+          have hj : j < groups.size := (Array.findIdx?_eq_some_iff_getElem.mp hf).1
+          intro s hs
+          rcases Array.mem_push.mp hs with h1 | rfl
+          · exact hgroups (groups[j]'hj) (Array.getElem_mem hj) s h1
+          · exact hps
+      · rcases Array.mem_push.mp hentry with h1 | rfl
+        · exact hgroups entry h1
+        · intro s hs
+          simp only [Array.mem_singleton] at hs
+          subst hs
+          exact hps
+  · refine ⟨?_, hothers⟩
+    intro gr hgr
+    rcases Array.mem_map.mp hgr with ⟨entry, hentry, rfl⟩
+    exact hgroups entry hentry
+termination_by prepared.size - idx
+
+/-- Whether `pool` plus already-prepared `prepared` sources can pay a snow/legendary-free `cost`
+when `.cantPayGeneric` mana is present and `cost` has generic or twobrid symbols. -/
+def canPayWithCantPayGenericPrepared (pool : ManaPool)
+    (prepared : Array PreparedManaSource) (hprep : ∀ s ∈ prepared, s.Valid)
+    (cost : ManaCost) (spend : ManaSpend) : Bool :=
   let genPool : ManaPool := { units := pool.units.filter (·.restriction != some .cantPayGeneric) }
   let cPool0 : ManaPool := { units := pool.units.filter (·.restriction == some .cantPayGeneric) }
-  let allPrepared := prepareSourcesValid g rawSources cost spend prop? false
   let cSources : Array (GameObject × TapManaChoice) :=
-    allPrepared.filterMap fun ps =>
+    prepared.filterMap fun ps =>
       (ps.choices.find? (·.restriction == some .cantPayGeneric)).map (ps.obj, ·)
   let cObjIds := cSources.map (·.1.id)
-  let genRaw := rawSources.filter fun (o, _) => !cObjIds.contains o.id
-  let genPrepared := prepareSourcesValid g genRaw cost spend prop? false
-  have hgenPrepared : ∀ s ∈ genPrepared, s.Valid :=
-    prepareSourcesValid_valid g genRaw cost spend prop? false
+  let genPrepared := prepared.filter fun ps => !cObjIds.contains ps.obj.id
+  have hgenPrepared : ∀ s ∈ genPrepared, s.Valid := by
+    intro s hs; exact hprep s (Array.mem_of_mem_filter hs)
   let genPoolVec := genPool.spendableVec spend
   have hgenPoolVec : genPoolVec.Valid := genPool.spendableVec_valid spend
   (nonGenSourceSubsets cSources).any fun (extraC, _) =>
@@ -660,6 +778,159 @@ def canPayWithCantPayGeneric (g : Game) (pool : ManaPool)
         canPayPrepared genPoolVec hgenPoolVec genPrepared hgenPrepared remPc
           (parseManaCost_valid remCost spend)
 
+/-- Feasibility check for `(pool, prepared)` paying a `cost` that has NO `.snow` or `.legendary`
+symbols (dispatches `.cantPayGeneric` guard or `canPayPrepared`). -/
+def canPayNoSnowLegPrepared (pool : ManaPool)
+    (prepared : Array PreparedManaSource) (hprep : ∀ s ∈ prepared, s.Valid)
+    (cost : ManaCost) (spend : ManaSpend) : Bool :=
+  if pool.canPay cost spend then true
+  else
+    let pc := parseManaCost cost spend
+    if costNeedsGenericGuard pc && (poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared) then
+      canPayWithCantPayGenericPrepared pool prepared hprep cost spend
+    else
+      let poolVec := pool.spendableVec spend
+      canPayPrepared poolVec (pool.spendableVec_valid spend)
+        prepared hprep pc (parseManaCost_valid cost spend)
+
+private def forQualChoiceMultiset (choices : Array QualManaChoice)
+    (cIdx remK : Nat) (curPool : ManaPool) (k : ManaPool → Bool) : Bool :=
+  match remK with
+  | 0 => k curPool
+  | remK' + 1 =>
+    if h : cIdx < choices.size then
+      let ch := (choices[cIdx]'h).ch
+      forQualChoiceMultiset choices cIdx remK' (ch.applyToPool curPool) k ||
+        forQualChoiceMultiset choices (cIdx + 1) (remK' + 1) curPool k
+    else false
+termination_by (choices.size - cIdx, remK)
+
+private def appendTailGroupMembers (groups : Array SnowLegGroup)
+    (gIdx : Nat) (acc : Array PreparedManaSource) : Array PreparedManaSource :=
+  if h : gIdx < groups.size then
+    appendTailGroupMembers groups (gIdx + 1) (acc ++ (groups[gIdx]'h).members)
+  else acc
+termination_by groups.size - gIdx
+
+private theorem appendTailGroupMembers_valid (groups : Array SnowLegGroup)
+    (hgroups : ∀ gr ∈ groups, ∀ s ∈ gr.members, s.Valid)
+    (gIdx : Nat) (acc : Array PreparedManaSource) (hacc : ∀ s ∈ acc, s.Valid) :
+    ∀ s ∈ appendTailGroupMembers groups gIdx acc, s.Valid := by
+  unfold appendTailGroupMembers
+  split
+  · rename_i h
+    apply appendTailGroupMembers_valid groups hgroups (gIdx + 1)
+    intro s hs
+    rcases Array.mem_append.mp hs with h1 | h2
+    · exact hacc s h1
+    · exact hgroups (groups[gIdx]'h) (Array.getElem_mem h) s h2
+  · exact hacc
+termination_by groups.size - gIdx
+
+private def forQualTakeCount (maxTake take : Nat) (k : Nat → Bool) : Bool :=
+  if take ≤ maxTake then
+    k take || forQualTakeCount maxTake (take + 1) k
+  else false
+termination_by maxTake + 1 - take
+
+private def searchSnowLegGroups
+    (groups : Array SnowLegGroup) (hgroups : ∀ gr ∈ groups, ∀ s ∈ gr.members, s.Valid)
+    (sufS sufL sufE : Array Nat)
+    (hsufS : sufS.size = groups.size + 1) (hsufL : sufL.size = groups.size + 1)
+    (hsufE : sufE.size = groups.size + 1)
+    (cost remCost : ManaCost) (snowNeed legNeed : Nat) (spend : ManaSpend)
+    (gIdx : Nat) (hgIdx : gIdx ≤ groups.size)
+    (curPool : ManaPool) (remPrepared : Array PreparedManaSource)
+    (hrem : ∀ s ∈ remPrepared, s.Valid) : Bool :=
+  have hS : gIdx < sufS.size := by omega
+  have hL : gIdx < sufL.size := by omega
+  have hE : gIdx < sufE.size := by omega
+  let sHave := curPool.countUsableWhere (·.fromSnow) spend
+  let lHave := curPool.countUsableWhere (·.fromLegendary) spend
+  let eHave := curPool.countUsableWhere (fun u => u.fromSnow || u.fromLegendary) spend
+  if sHave + sufS[gIdx]'hS < snowNeed || lHave + sufL[gIdx]'hL < legNeed ||
+      eHave + sufE[gIdx]'hE < snowNeed + legNeed then
+    false
+  else
+    let tryPay (p : ManaPool) (rem : Array PreparedManaSource) (hr : ∀ s ∈ rem, s.Valid) : Bool :=
+      if p.canPay cost spend then true
+      else if remCost.symbols.isEmpty then false
+      else
+        (ManaPool.findSnowLegExactPayment? snowNeed legNeed remCost spend p #[] fun poolAfterSL _ =>
+          if canPayNoSnowLegPrepared poolAfterSL rem hr remCost spend then some () else none).isSome
+    if hg : gIdx < groups.size then
+      let fastOk : Bool :=
+        if sHave ≥ snowNeed && lHave ≥ legNeed && eHave ≥ snowNeed + legNeed then
+          let allRem := appendTailGroupMembers groups gIdx remPrepared
+          have hallRem : ∀ s ∈ allRem, s.Valid :=
+            appendTailGroupMembers_valid groups hgroups gIdx remPrepared hrem
+          tryPay curPool allRem hallRem
+        else false
+      if fastOk then true
+      else
+        let gr := groups[gIdx]'hg
+        have hgr : ∀ s ∈ gr.members, s.Valid := hgroups gr (Array.getElem_mem hg)
+        let maxTake := Nat.min gr.members.size (snowNeed + legNeed)
+        forQualTakeCount maxTake 0 fun take =>
+          let nextRem := remPrepared ++ gr.members.extract take gr.members.size
+          have hnextRem : ∀ s ∈ nextRem, s.Valid := by
+            intro s hs
+            rcases Array.mem_append.mp hs with h1 | h2
+            · exact hrem s h1
+            · have hm : s ∈ gr.members := by
+                rw [Array.mem_def] at h2 ⊢
+                rw [Array.toList_extract] at h2
+                exact List.mem_of_mem_drop (List.mem_of_mem_take h2)
+              exact hgr s hm
+          forQualChoiceMultiset gr.choices 0 take curPool fun nextPool =>
+            searchSnowLegGroups groups hgroups sufS sufL sufE hsufS hsufL hsufE
+              cost remCost snowNeed legNeed spend (gIdx + 1) (by omega)
+              nextPool nextRem hnextRem
+    else
+      tryPay curPool remPrepared hrem
+termination_by groups.size - gIdx
+
+/-- Exact feasibility check for `(pool, prepared)` paying a `cost` containing `{S}` and/or `{L}`
+symbols (CR 107.4h / 106.6), preserving snow/legendary source requirements even under
+`spend.spendAsAnyType` / `spend.spendAsAnyColor`. -/
+def canPayWithSnowOrLegendary (pool : ManaPool)
+    (prepared : Array PreparedManaSource) (hprep : ∀ s ∈ prepared, s.Valid)
+    (cost : ManaCost) (spend : ManaSpend) : Bool :=
+  let (snowNeed, legNeed) := ManaPool.snowAndLegendaryCounts cost.symbols
+  let remCost := cost.withoutSnowAndLegendary
+  let part := partitionSnowLegGroups prepared remCost spend
+  have hPart := partitionSnowLegGroups_valid prepared hprep remCost spend 0 #[] #[]
+    (fun _ h => by simp at h) (fun _ h => by simp at h)
+  let groups := part.1
+  let others := part.2
+  let sufS := buildSuffixSums groups.size fun i hi => (groups[i]'hi).members.size * (groups[i]'hi).maxS
+  let sufL := buildSuffixSums groups.size fun i hi => (groups[i]'hi).members.size * (groups[i]'hi).maxL
+  let sufE := buildSuffixSums groups.size fun i hi => (groups[i]'hi).members.size * (groups[i]'hi).maxE
+  searchSnowLegGroups groups hPart.1 sufS sufL sufE
+    (buildSuffixSums_size _ _) (buildSuffixSums_size _ _) (buildSuffixSums_size _ _)
+    cost remCost snowNeed legNeed spend 0 (Nat.zero_le _) pool others hPart.2
+
+/-- Exact feasibility check for `(pool, prepared)` paying `cost` under `spend`,
+honoring `{S}`/`{L}` source requirements (CR 107.4h) and `.cantPayGeneric` restrictions (CR 106.6)
+before delegating to `canPayPrepared`. -/
+def canPayPreparedExact (pool : ManaPool)
+    (prepared : Array PreparedManaSource) (hprep : ∀ s ∈ prepared, s.Valid)
+    (cost : ManaCost) (spend : ManaSpend) : Bool :=
+  if pool.canPay cost spend then true
+  else if costHasSnowOrLegendary cost then
+    canPayWithSnowOrLegendary pool prepared hprep cost spend
+  else
+    canPayNoSnowLegPrepared pool prepared hprep cost spend
+
+/-- Whether `pool` plus `rawSources` can pay `cost` when `.cantPayGeneric` mana
+is present and `cost` has generic or twobrid symbols (`Jegantha, the Wellspring`). -/
+def canPayWithCantPayGeneric (g : Game) (pool : ManaPool)
+    (rawSources : Array (GameObject × Array ManaType))
+    (cost : ManaCost) (spend : ManaSpend) (prop? : Option ProposedSpell) : Bool :=
+  let allPrepared := prepareSourcesValid g rawSources cost spend prop? false
+  canPayWithCantPayGenericPrepared pool allPrepared
+    (prepareSourcesValid_valid g rawSources cost spend prop? false) cost spend
+
 /-- Whether some assignment of tap choices (including mixed-color
 `ManaOutput.combination` tuples) from `sources` pays `cost`. -/
 def canPayFromSources (g : Game) (pool : ManaPool) (cost : ManaCost)
@@ -667,16 +938,10 @@ def canPayFromSources (g : Game) (pool : ManaPool) (cost : ManaCost)
     (spend : ManaSpend := {}) (prop? : Option ProposedSpell := none) : Bool :=
   if pool.canPay cost spend then true
   else
-    let pc := parseManaCost cost spend
     let rawArr := sources.toArray
     let prepared := prepareSourcesValid g rawArr cost spend prop? false
-    if costNeedsGenericGuard pc && (poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared) then
-      g.canPayWithCantPayGeneric pool rawArr cost spend prop?
-    else
-      let poolVec := pool.spendableVec spend
-      canPayPrepared poolVec (pool.spendableVec_valid spend)
-        prepared (prepareSourcesValid_valid g rawArr cost spend prop? false)
-        pc (parseManaCost_valid cost spend)
+    canPayPreparedExact pool prepared
+      (prepareSourcesValid_valid g rawArr cost spend prop? false) cost spend
 
 /-- Whether `p` can pay `cost` for spell `spellObj` from their current mana pool
 plus plain tap mana sources (including multi-color `ManaOutput.combination`
@@ -685,10 +950,23 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
     (cost : ManaCost) (fromHand : Bool := spellObj.zone == .hand p)
     (excludeIds : Array ObjectId := #[])
     (prop? : Option ProposedSpell := none)
-    (castFromZone : Option ZoneKind := none) : Bool :=
+    (castFromZone : Option ZoneKind := none)
+    (origPerm : Option PlayPermission := none)
+    (useImplicitPermissions : Bool := true) : Bool :=
   let originZone : ZoneKind :=
     castFromZone.getD (match prop? with | some pr => pr.original.zone.kind | none => spellObj.zone.kind)
   let hasX := (g.baseCard spellObj).manaCost.containsX
+  let anyType : Bool :=
+    match prop? with
+    | some pr =>
+      pr.origPerm.any (·.anyMana) ||
+        (pr.origPerm.isNone && pr.original.zone == .exile &&
+          (g.exiledBySourcePlayPermission? p pr.original).any (·.anyMana)) ||
+        g.playerCanSpendAnyTypeManaForSpell p
+          { pr.original with controller := some p } (g.baseCard spellObj)
+    | none =>
+      g.spellCanSpendAnyTypeMana { spellObj with controller := some p } (g.baseCard spellObj)
+        (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       { spell := true, fromHand := fromHand
@@ -702,7 +980,8 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords spellObj)
         spellNotOwnedByCaster := spellObj.owner != p
         hasXInManaCost := hasX
-        costContainsX := hasX || cost.containsX } none
+        costContainsX := hasX || cost.containsX
+        spendAsAnyType := anyType } none
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
   g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
@@ -721,7 +1000,8 @@ def canPayAnnouncedAdditionalFromSources (g : Game) (p : PlayerId) (o : GameObje
   g.canPayAnnouncedAdditionalWith p o
     (fun payObj _ cost =>
       g.canPaySpellCostFromSources p payObj cost
-        (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone))
+        (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone)
+        (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions))
     (origPerm := origPerm) (explicitAltCost := explicitAltCost)
     (flashback := flashback) (useImplicitPermissions := useImplicitPermissions)
     (faceOverride? := faceOverride?)
@@ -896,17 +1176,11 @@ def maxAffordableXFrom (g : Game) (pool : ManaPool)
   let maxPossibleMana : Nat :=
     prepared.foldl (fun acc s => acc + s.maxSpendable) (manaVecTotal poolVec hpoolVec)
   let probeCap : Nat := maxPossibleMana + 4096
-  let hasNonGen := poolHasCantPayGeneric pool || preparedHasCantPayGeneric prepared
   let canPayAt (x : Nat) : Bool :=
     let cx := costAt x
     let pc := parseManaCost cx effSpend
     pc.minUnits ≤ maxPossibleMana &&
-      (pool.canPay cx effSpend ||
-        if hasNonGen && costNeedsGenericGuard pc then
-          g.canPayWithCantPayGeneric pool rawSources cx effSpend prop?
-        else
-          canPayPrepared poolVec hpoolVec prepared hprepared pc
-            (parseManaCost_valid cx effSpend))
+      canPayPreparedExact pool prepared hprepared cx effSpend
   if (costForX?.isNone && !cost.containsX) ||
       minManaUnitsForCost (costAt probeCap) ≤ minManaUnitsForCost c0 then
     0

@@ -419,6 +419,9 @@ inductive ReplacementKind where
   /-- CR 614.1c: As `object` enters, exile `chosen` cards and enter with `perCard * count` counters of `addKind` (Mimeoplasm, Revered One). -/
   | entersExilingCardsForCounters (object : ObjectId) (addKind : CounterKind)
       (perCard : Nat) (linkToSource : Bool) (chosen : Array ObjectId)
+  /-- CR 614.1c: As `object` enters, discard `chosen` cards and enter with one counter of each kind in `keywordCounters` matching a keyword on a discarded card (Indominus Rex, Alpha). -/
+  | entersDiscardingForKeywordCounters (object : ObjectId) (keywordCounters : Array CounterKind)
+      (chosen : Array ObjectId)
   /-- CR 702.35a Madness: discard `object` into exile instead of graveyard and queue madness cast trigger. -/
   | madnessDiscard (object : ObjectId)
   /-- CR 310.9a / 310.12a Battle: choose `protector` as `object` enters the battlefield. -/

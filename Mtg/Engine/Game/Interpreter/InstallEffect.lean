@@ -1624,6 +1624,36 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       if eff' == eff then (eff, stepEnv)
       else (eff', stepEnv.push (freshVar, { objects := resolvedIds, succeeded := !resolvedIds.isEmpty }))
     | _, _ => (eff, stepEnv)
+  -- Capture outer-scope target references (`ObjectExpr.outerTarget s`) into fresh `stepEnv`
+  -- variables so delayed triggers that define their own inner target slots (e.g. Swooping
+  -- Pteranodon: inner `target land` deals 3 damage to the outer targeted creature) resolve
+  -- both their inner target and the previously targeted permanent accurately (CR 603.7 / 400.7).
+  let (eff, stepEnv) : Effect × Array (VarId × StepOutcome) := Id.run do
+    let mut curEff := eff
+    let mut curEnv := stepEnv
+    let mut nextIdx : Nat := curEnv.foldl (fun acc (v, _) => max acc (v.idx + 1)) 100
+    let maxSlots := max ctx.targetSlots.size (if ctx.targets.isEmpty then 0 else 1)
+    for s in [0:maxSlots] do
+      let slotTgts : Array Target :=
+        if h : s < ctx.targetSlots.size then ctx.targetSlots[s]
+        else if s == 0 then ctx.targets else #[]
+      let objIds : Array ObjectId := slotTgts.filterMap fun
+        | .permanent oid | .card oid => some oid
+        | .player _ => none
+      let freshVar : VarId := ⟨nextIdx⟩
+      let tr : AstTransform := {
+        expr := {
+          onObjectExpr := fun
+            | .outerTarget slot => if slot == s then .stepObjects freshVar else .outerTarget slot
+            | o => o
+        }
+      }
+      let mapped := tr.mapEffect curEff
+      if mapped != curEff then
+        curEff := mapped
+        curEnv := curEnv.push (freshVar, { objects := objIds, succeeded := !objIds.isEmpty })
+        nextIdx := nextIdx + 1
+    return (curEff, curEnv)
   -- Freeze stack/resolution-time stat references in delayed mana-adding triggers
   -- (e.g. Mana Drain: "At the beginning of your next main phase, add an amount of {C}
   -- equal to that spell's mana value", CR 608.2h).

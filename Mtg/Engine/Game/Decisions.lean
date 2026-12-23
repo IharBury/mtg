@@ -1481,6 +1481,12 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     else
       let names := chosen.map fun tid => ((g.findObject? tid).map g.name).getD "a card"
       g.logMsg s!"{g.playerName chooser} chooses {String.intercalate ", " names.toList} to exile"
+  | .entersDiscardingForKeywordCounters chosen =>
+    if chosen.isEmpty then
+      g.logMsg s!"{g.playerName chooser} finishes discarding cards"
+    else
+      let names := chosen.map fun tid => ((g.findObject? tid).map g.name).getD "a card"
+      g.logMsg s!"{g.playerName chooser} chooses {String.intercalate ", " names.toList} to discard"
   | _ => g
 
 /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/

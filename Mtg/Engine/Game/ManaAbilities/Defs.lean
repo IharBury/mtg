@@ -257,6 +257,12 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
       match g.findObject? prop.spellId with
       | some o =>
         let hasX := (g.baseCard o).manaCost.containsX
+        let anyType :=
+          prop.origPerm.any (·.anyMana) ||
+            (prop.origPerm.isNone && prop.original.zone == .exile &&
+              (g.exiledBySourcePlayPermission? prop.caster prop.original).any (·.anyMana)) ||
+            g.playerCanSpendAnyTypeManaForSpell prop.caster
+              { prop.original with controller := some prop.caster } (g.baseCard o)
         { spell := true, fromHand := prop.original.zone == .hand prop.caster
           castFromZone := some prop.original.zone.kind
           supertypes := g.supertypes o
@@ -270,7 +276,8 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           spellHasFreerunning := !(g.freerunningCosts o).isEmpty
           spellIsFaceDown := o.status.faceDown || prop.morphAnnounced
           hasXInManaCost := hasX
-          costContainsX := hasX || prop.cost.containsX }
+          costContainsX := hasX || prop.cost.containsX
+          spendAsAnyType := anyType }
       | none => {}
   g.withSpendAsAnyColor prop.caster base
     (forSource? := if prop.kind == .activatedAbility then prop.sourceId else none)

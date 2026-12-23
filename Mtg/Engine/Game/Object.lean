@@ -177,6 +177,9 @@ structure PlayPermission where
   ownerDrawsOnPlay : Bool := false
   /-- If `some ck`, a permanent spell cast via this permission enters with a `ck` counter on it (e.g. Intrepid Paleontologist finality counter). -/
   enterCounter? : Option CounterKind := none
+  /-- When true alongside `onceSourceId?`, track the once-per-turn cap per `(player, sourceId)`
+  rather than globally per `sourceId` (CR 810 shared team turns, e.g. Ian Malcolm, Chaotician). -/
+  oncePerPlayer : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -603,6 +606,7 @@ inductive ReplacementEffectKind where
   | preventStaticDamageAmount (instIdx : Nat) (amount : Nat) -- 615.10 (static "prevent N of that damage")
   | entersRemovingAllCounters (chosen : Array ObjectId) -- 614.1c (Sin, Unending Cataclysm)
   | entersExilingCardsForCounters (chosen : Array ObjectId) -- 614.1c (Mimeoplasm, Revered One)
+  | entersDiscardingForKeywordCounters (chosen : Array ObjectId) -- 614.1c (Indominus Rex, Alpha)
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)

@@ -62,6 +62,7 @@ import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
 import Mtg.Engine.Catalog.LostCavernsOfIxalan
+import Mtg.Engine.Catalog.JurassicWorldCollection
 
 /-!
 # Supported catalog
@@ -142,5 +143,6 @@ open Catalog
     ++ Catalog.ravnicaRemasteredCards
     ++ Catalog.lostCavernsOfIxalanCommanderCards
     ++ Catalog.lostCavernsOfIxalanCards
+    ++ Catalog.jurassicWorldCollectionCards
 
 end Mtg.Engine

@@ -1435,6 +1435,9 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
   -- Villain, and artifact-spell mana may pay; creature-source mana pays only
   -- activated abilities, never a spell (MSH 75).
   let hasX := (g.baseCard o).manaCost.containsX
+  let anyType :=
+    g.spellCanSpendAnyTypeMana { o with controller := some p } (g.baseCard o)
+      (origPerm := origPerm) (useImplicitPermissions := useImplicitPermissions)
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
       { spell := true, fromHand := o.zone == .hand p
@@ -1446,7 +1449,8 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
         spellNotOwnedByCaster := o.owner != p
         hasXInManaCost := hasX
-        costContainsX := hasX }
+        costContainsX := hasX
+        spendAsAnyType := anyType }
   g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)
     (origPerm := origPerm) (explicitAltCost := explicitAltCost)
     (flashback := flashback) (useImplicitPermissions := useImplicitPermissions)
@@ -2104,8 +2108,7 @@ squad, replicate, plus any `extraIncrease`). -/
 def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
     (prop : ProposedSpell) (g : Game) (spell : GameObject)
     (extraIncrease : ManaCost := ManaCost.empty)
-    (chosenX? : Option Nat := none)
-    (allowAnyTypeStatic : Bool := true) : CardDef × ManaCost :=
+    (chosenX? : Option Nat := none) : CardDef × ManaCost :=
   let rawFace := g.baseCard spell
   let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
   let isFb := GameEvent.castWithFlashback g.events prop.spellId
@@ -2176,7 +2179,6 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (morphSpellFace, cost)
   | some .impending =>
     let impFace : CardDef :=
@@ -2189,7 +2191,6 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (impFace, cost)
   | some .bestow =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
@@ -2202,7 +2203,6 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .emerge =>
     let emCs? := (prop.emergeCost?.map (·.cost)).orElse (fun _ => prop.altCostSpec?)
@@ -2217,7 +2217,6 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
         (extraGenericReduction := sacMv)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .freerunning | some .surge | some .prowl =>
     let altMana :=
@@ -2229,7 +2228,6 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb | some .mutate =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
@@ -2240,7 +2238,6 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | none =>
     let isHarm := GameEvent.castWithHarmonize g.events prop.spellId
@@ -2265,29 +2262,13 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := hasExplicitAlt)
         (useImplicitPermissions := false)
         (harmonize := some harmFlag)
-        (allowAnyTypeStatic := allowAnyTypeStatic)
     (costFace, cost)
 
 /-- Maximum generic mana another player may pay toward `prop` via Assist (CR 702.132a).
-If an effect lets mana of any type be spent to cast the spell (Ruling 1813), the
-non-generic symbols in the spell's cost do not become generic for Assist. -/
-def assistMaxGeneric (g : Game) (prop : ProposedSpell) (spell : GameObject) : Nat :=
-  let hasAnyMana :=
-    prop.origPerm.any (·.anyMana) ||
-      (prop.origPerm.isNone && prop.original.zone == .exile &&
-        g.mayCastExiledBySource prop.caster prop.original) ||
-      g.playerCanSpendAnyTypeManaForSpell prop.caster prop.original (g.baseCard spell)
-  if !hasAnyMana then
-    prop.cost.genericCount
-  else
-    let nonAnyProp : ProposedSpell :=
-      { prop with origPerm := some { (prop.origPerm.getD { player := prop.caster }) with anyMana := false } }
-    let (_, nonAnyCost) := nonAnyProp.effectiveFaceAndCost g spell (allowAnyTypeStatic := false)
-    let nonGenCount := nonAnyCost.symbols.foldl (fun acc s =>
-      match s with
-      | .generic _ | .x => acc
-      | _ => acc + 1) 0
-    prop.cost.genericCount - nonGenCount
+Since `playManaCost` preserves non-generic pips under `ManaSpend.spendAsAnyType`,
+non-generic symbols never become generic for Assist (Ruling 1813). -/
+def assistMaxGeneric (_g : Game) (prop : ProposedSpell) (_spell : GameObject) : Nat :=
+  prop.cost.genericCount
 
 
 /-- Validate front-face timing, prohibitions, targets, and mandatory additional

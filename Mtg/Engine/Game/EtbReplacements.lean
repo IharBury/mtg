@@ -161,6 +161,12 @@ structure EtbReplacementResult where
   /-- Cards exiled as this permanent enters, paired with whether to link them via `exiledBy`
   (CR 614.1c, e.g. Mimeoplasm, Revered One). -/
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  /-- Cards discarded as this permanent enters (CR 614.1c, e.g. Indominus Rex, Alpha). -/
+  discardCardsOnEnter : Array ObjectId := #[]
+  /-- Candidate keyword counter kinds checked against each discarded card's known characteristics (CR 701.9c). -/
+  discardKeywordPool : Array CounterKind := #[]
+  /-- True when chosen as-enters discards must execute before finalizing `rawCounters` and battlefield arrival. -/
+  needsPreEnterDiscards : Bool := false
   /-- Creature type chosen as this permanent enters for MB2 playtest Buddy list (CR 614.1c / 616.1e). -/
   buddyListSub? : Option CardSubtype := none
   /-- Indefinite Layer-6 keywords granted on entry (e.g. Voidpouncer kicked haste, Corrupted Shapeshifter). -/
@@ -1007,6 +1013,44 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
                 affectedPlayer := ctrl
                 kind := .entersExilingCardsForCounters cur.id addKind perCard linkToSource #[]
               }
+      | .asEntersDiscardForKeywordCounters pred keywordCounters =>
+        let idDone : ReplacementId :=
+          { kind := .entersDiscardingForKeywordCounters #[], object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let alreadyPicked : Array ObjectId := curApplied.foldl (fun acc rid =>
+            if rid.object == some cur.id then
+              match rid.kind with
+              | .entersDiscardingForKeywordCounters ids => acc ++ ids
+              | _ => acc
+            else acc) #[]
+          let eligible : Array GameObject :=
+            (((g.findPlayer? ctrl).map (·.hand)).getD #[]).filterMap fun hid =>
+              if hid == cur.id || originStackId? == some hid ||
+                  coEnteringIds.contains hid || alreadyPicked.contains hid then
+                none
+              else
+                match g.findObject? hid with
+                | some ho =>
+                  if isDiscardableCard ho && board.evalStaticPredFull curBf ctrl ho pred then some ho
+                  else none
+                | none => none
+          if !eligible.isEmpty || !alreadyPicked.isEmpty then
+            pushedInteractive616e := true
+            for o in eligible do
+              specs := specs.push {
+                id := { kind := .entersDiscardingForKeywordCounters #[o.id], object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersDiscardingForKeywordCounters cur.id keywordCounters #[o.id]
+              }
+            specs := specs.push {
+              id := idDone
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersDiscardingForKeywordCounters cur.id keywordCounters #[]
+            }
       | _ => pure ()
   -- MB2 playtest Buddy list (CR 614.1c / 616.1e): "As this creature enters, if any of its
   -- creature types isn't on your buddy list, write one of them on your buddy list."
@@ -1568,6 +1612,19 @@ selection (CR 303.4f–g). -/
                         affectedPlayer := ctrl
                         kind := .entersWithExtraCounters (some cur.id) k bonus
                       }
+                | .entersWithEachCounterKindOf sc =>
+                  if applyHope && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                    let kinds : Array CounterKind :=
+                      src.status.counters.foldl (fun acc (k, n) =>
+                        if n > 0 && !acc.contains k then acc.push k else acc) #[]
+                    for k in kinds do
+                      specs := specs.push {
+                        id := { kind := .entersWithExtraCounters, object := some cur.id, grantor := some src.id, counterKind := some k }
+                        source := some src.id
+                        controller := some srcCtrl
+                        affectedPlayer := ctrl
+                        kind := .entersWithExtraCounters (some cur.id) k 1
+                      }
                 | .entersWithAddedSubtypes sc subs counters? =>
                   if (!subs.isEmpty || counters?.isSome) && board.matchesStaticScopeFull src srcCtrl curBf sc then
                     let ctrPair? : Option (CounterKind × Nat) :=
@@ -2015,6 +2072,16 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
       ({ st with
           exileCardsOnEnter := st.exileCardsOnEnter ++ chosen.map (·, linkToSource)
           exileCardsCount := st.exileCardsCount + chosen.size }, #[], false)
+  | .entersDiscardingForKeywordCounters _ keywordCounters chosen =>
+    if chosen.isEmpty then
+      if st.discardCardsOnEnter.isEmpty then
+        ({ st with discardsExecuted := true }, #[], false)
+      else
+        ({ st with discardKeywordPool := keywordCounters }, #[], false)
+    else
+      ({ st with
+          discardCardsOnEnter := st.discardCardsOnEnter ++ chosen
+          discardKeywordPool := keywordCounters }, #[], false)
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
@@ -2181,9 +2248,12 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let mut choice? := loop.choice?
   let mut bag : CounterBag := #[]
   let mut weaverBonus : Nat := 0
+  let needsPreEnterDiscards : Bool :=
+    choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc &&
+      !loop.state.discardCardsOnEnter.isEmpty && !loop.state.discardsExecuted
   -- CR 616.1g / 122.6: evaluate contained counter-putting replacements once per
   -- `CounterKind` on the combined entering counter bag after CR 616.1a–f.
-  if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc && !rawCounters.isEmpty then
+  if choice?.isNone && !needsPreEnterDiscards && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery && !stayInOriginNotDfc && !rawCounters.isEmpty then
     let effCtrl := cur.controller.getD cur.owner
     let enterTarget : GameObject :=
       { cur with zone := .battlefield, controller := some effCtrl, defaultController := some effCtrl }
@@ -2216,7 +2286,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   -- non-Aura permanent onto the battlefield attached to an object it can't legally be attached to,
   -- an undefined object, or a player, it enters the battlefield unattached.
   let curBase :=
-    if choice?.isNone && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery &&
+    if choice?.isNone && !needsPreEnterDiscards && !stayInOriginNoAuraHost && !stayInOriginInstantOrSorcery &&
         !stayInOriginNotDfc && (curBase0.attachedTo.isSome || curBase0.attachedToPlayer.isSome) then
       let effCtrl := cur.controller.getD cur.owner
       let enterTarget : GameObject :=
@@ -2263,12 +2333,15 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     exileCopiedTarget := exileCopiedTarget
     removeAllCountersTargets := loop.state.removeAllCountersTargets
     exileCardsOnEnter := loop.state.exileCardsOnEnter
+    discardCardsOnEnter := loop.state.discardCardsOnEnter
+    discardKeywordPool := loop.state.discardKeywordPool
+    needsPreEnterDiscards := needsPreEnterDiscards
     buddyListSub? := loop.state.buddyListSub?
     entersKeywords := loop.state.entersKeywords
     entersSubtypes := loop.state.entersSubtypes
     entersBasePt? := loop.state.entersBasePt?
     playerCountersOnEnter := loop.state.playerCountersOnEnter
-    etbResume? := if choice?.isSome then some (loop.state, loop.applied) else none
+    etbResume? := if choice?.isSome || needsPreEnterDiscards then some (loop.state, loop.applied) else none
   }
 
 end Game

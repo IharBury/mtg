@@ -319,8 +319,33 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
           (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed etb.etbResume?),
          noTokenCreated controller printed)
       | none =>
-        let g := g.consumeReplacementOrder etb.applied
-        createOneTokenCommit g controller printed newId etb recordRecent
+        if etb.needsPreEnterDiscards then
+          let g := g.consumeReplacementOrder etb.applied
+          let resumeTok : WorkStep :=
+            .createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed etb.etbResume?
+          let discCause := etb.cause.getD (cause.getD (.gameRule .spellCast))
+          match g.runAsEntersDiscardsCore controller none etb.discardCardsOnEnter etb.discardKeywordPool #[] discCause resumeTok with
+          | (gPaused, none) => (gPaused, noTokenCreated controller printed)
+          | (gAfter, some gained) =>
+            let newId2 : ObjectId := ⟨gAfter.nextObjectId⟩
+            let asOf2 := gAfter.timestamp
+            let ts2 := asOf2 + 1
+            let baseObj2 := { baseObj with id := newId2, timestamp := ts2 }
+            let finalEtbResume? := finalizeEtbResumeWithDiscards etb.etbResume? gained
+            let etb2 :=
+              gAfter.applyEtbReplacements baseObj2 (asOf := asOf2) (extraCounters := extraCounters)
+                (cause := cause) (nonCastBattlefield := true) (resumeState? := finalEtbResume?)
+            match etb2.choice? with
+            | some (chooser, choices) =>
+              (gAfter.promptChooseReplacement chooser choices
+                (.createToken controller printed tapped isAttacking resolvedAttackTarget false extraCounters recordRecent cause 1 attachToPlayer attachToHost isEmbalmed etb2.etbResume?),
+               noTokenCreated controller printed)
+            | none =>
+              let gAfter := gAfter.consumeReplacementOrder etb2.applied
+              createOneTokenCommit gAfter controller printed newId2 etb2 recordRecent
+        else
+          let g := g.consumeReplacementOrder etb.applied
+          createOneTokenCommit g controller printed newId etb recordRecent
     if !hadOpenBatch && g.currentBatch.isNone && !g.queuedLinkedExile.isEmpty then
       (g.flushQueuedLinkedExile, tok)
     else (g, tok)

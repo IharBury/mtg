@@ -142,6 +142,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           | .declineAsEntersBounceForCounters => true
           | .entersRemovingAllCounters ids => ids.isEmpty
           | .entersExilingCardsForCounters ids => ids.isEmpty
+          | .entersDiscardingForKeywordCounters ids => ids.isEmpty
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => g.decline p
@@ -193,6 +194,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
             | .amplifyReveal _ cid => cid == tid
             | .entersRemovingAllCounters #[sid] => sid == tid
             | .entersExilingCardsForCounters #[sid] => sid == tid
+            | .entersDiscardingForKeywordCounters #[sid] => sid == tid
             | .asEntersBounceForCounters bid => bid == tid
             | _ => false) with
         | some id => g.chooseReplacement p id

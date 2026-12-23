@@ -971,8 +971,7 @@ def bestActivePlayPermission? (g : Game) (o : GameObject)
   let perms0 :=
     g.activePlayPermissions o ++
       (if o.zone == .exile then
-        g.livingPlayers.filterMap (fun pl =>
-          if g.mayCastExiledBySource pl.id o then some { player := pl.id, anyMana := true } else none)
+        g.livingPlayers.filterMap (fun pl => g.exiledBySourcePlayPermission? pl.id o)
        else #[])
   let perms :=
     if g.isAdventureFace o face? then perms0.filter (!·.fromAdventure) else perms0

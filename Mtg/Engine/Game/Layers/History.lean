@@ -1429,6 +1429,15 @@ def optionalOnceUsedThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
     | .rules (.player (.optionalOnceActed _ sid)) => sid == sourceId
     | _ => false) lo hi
 
+/-- True when `player` already used the optional once-each-turn action of `sourceId` this turn
+(used for per-player allowances on shared 2HG team turns, e.g. Ian Malcolm, Chaotician). -/
+def optionalOnceUsedByPlayerThisTurn (g : Game) (player : PlayerId) (sourceId : ObjectId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.player (.optionalOnceActed q sid)) => q == player && sid == sourceId
+    | _ => false) lo hi
+
 /-- Permanent card types `player` has already played or cast this turn using `muldrothaId`'s
 per-permanent-type graveyard permission (`Muldrotha, the Gravetide`). -/
 def muldrothaUsedTypesThisTurn (g : Game) (player : PlayerId) (muldrothaId : ObjectId) :

@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, and LCI against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, and REX against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 14534),
+    ("supportedCatalogCards", supportedCatalogCards.size, 14560),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -186,7 +186,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("murdersAtKarlovManorCommanderCards", murdersAtKarlovManorCommanderCards.size, 304),
     ("ravnicaRemasteredCards", ravnicaRemasteredCards.size, 313),
     ("lostCavernsOfIxalanCommanderCards", lostCavernsOfIxalanCommanderCards.size, 313),
-    ("lostCavernsOfIxalanCards", lostCavernsOfIxalanCards.size, 291)
+    ("lostCavernsOfIxalanCards", lostCavernsOfIxalanCards.size, 291),
+    ("jurassicWorldCollectionCards", jurassicWorldCollectionCards.size, 26)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -603,7 +604,15 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Overseer of Vault 76", "Screeching Scorchbeast", "Strong Back",
     "Strong, the Brutish Thespian", "Survivor's Med Kit", "The Wise Mothman",
     "Three Dog, Galaxy News DJ", "V.A.T.S.", "Vault 11: Voter's Dilemma",
-    "Vault 21: House Gambit", "Wear", "Yes Man, Personal Securitron"
+    "Vault 21: House Gambit", "Wear", "Yes Man, Personal Securitron",
+    "Blue, Loyal Raptor", "Compy Swarm", "Cresting Mosasaurus", "Dino DNA",
+    "Ellie and Alan, Paleontologists", "Grim Giganotosaurus",
+    "Henry Wu, InGen Geneticist", "Hunting Velociraptor",
+    "Ian Malcolm, Chaotician", "Indominus Rex, Alpha",
+    "Indoraptor, the Perfect Hybrid", "Life Finds a Way",
+    "Owen Grady, Raptor Trainer", "Permission Denied",
+    "Savage Order", "Spitting Dilophosaurus",
+    "Swooping Pteranodon", "Welcome to . . ."
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -786,6 +795,24 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Unstable Glyphbridge").isSome &&
       (supportedCard? "Matzalantli, the Great Door").isSome &&
       (supportedCard? "Market Gnome").isSome &&
+      (supportedCard? "Blue, Loyal Raptor").isSome &&
+      (supportedCard? "Compy Swarm").isSome &&
+      (supportedCard? "Cresting Mosasaurus").isSome &&
+      (supportedCard? "Dino DNA").isSome &&
+      (supportedCard? "Ellie and Alan, Paleontologists").isSome &&
+      (supportedCard? "Grim Giganotosaurus").isSome &&
+      (supportedCard? "Henry Wu, InGen Geneticist").isSome &&
+      (supportedCard? "Hunting Velociraptor").isSome &&
+      (supportedCard? "Ian Malcolm, Chaotician").isSome &&
+      (supportedCard? "Indominus Rex, Alpha").isSome &&
+      (supportedCard? "Indoraptor, the Perfect Hybrid").isSome &&
+      (supportedCard? "Life Finds a Way").isSome &&
+      (supportedCard? "Owen Grady, Raptor Trainer").isSome &&
+      (supportedCard? "Permission Denied").isSome &&
+      (supportedCard? "Savage Order").isSome &&
+      (supportedCard? "Spitting Dilophosaurus").isSome &&
+      (supportedCard? "Swooping Pteranodon").isSome &&
+      (supportedCard? "Welcome to . . .").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -858,7 +885,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("MKC", murdersAtKarlovManorCommanderCards),
     ("RVR", ravnicaRemasteredCards),
     ("LCC", lostCavernsOfIxalanCommanderCards),
-    ("LCI", lostCavernsOfIxalanCards)
+    ("LCI", lostCavernsOfIxalanCards),
+    ("REX", jurassicWorldCollectionCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -958,7 +986,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "mkc", setLabel := "MKC", catalogLabel := "murdersAtKarlovManorCommanderCards", rulings := uniqueMkcOracleRulings, cards := murdersAtKarlovManorCommanderCards, expCards := 217, expAssocs := 1005, splitSlash := true },
     { setCode := "rvr", setLabel := "RVR", catalogLabel := "ravnicaRemasteredCards", rulings := uniqueRvrOracleRulings, cards := ravnicaRemasteredCards, expCards := 227, expAssocs := 821, splitSlash := true },
     { setCode := "lcc", setLabel := "LCC", catalogLabel := "lostCavernsOfIxalanCommanderCards", rulings := uniqueLccOracleRulings, cards := lostCavernsOfIxalanCommanderCards, expCards := 252, expAssocs := 991, splitSlash := true },
-    { setCode := "lci", setLabel := "LCI", catalogLabel := "lostCavernsOfIxalanCards", rulings := uniqueLciOracleRulings, cards := lostCavernsOfIxalanCards, expCards := 201, expAssocs := 916, splitSlash := true }
+    { setCode := "lci", setLabel := "LCI", catalogLabel := "lostCavernsOfIxalanCards", rulings := uniqueLciOracleRulings, cards := lostCavernsOfIxalanCards, expCards := 201, expAssocs := 916, splitSlash := true },
+    { setCode := "rex", setLabel := "REX", catalogLabel := "jurassicWorldCollectionCards", rulings := uniqueRexOracleRulings, cards := jurassicWorldCollectionCards, expCards := 19, expAssocs := 94, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

@@ -510,7 +510,7 @@ theorem controlsStaticPlayFromZone_library_morphFaceDownProbe_historic_false (g 
         z2? enterCounter? asBeamMeUp cantReturnSource zo? extraCost? altCost? thisCardOnly
         grantDieExileGainLife? asSneak enterCounterCreaturesOnly exiledThisTurnOnly perPermType
         asFlash duringYourTurn castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz
-        entersTapped grantHaste onlyLifeLossMana onceLandAndSpell asBestow enterAddSubtype? =>
+        entersTapped grantHaste onlyLifeLossMana onceLandAndSpell asBestow enterAddSubtype? notOwnedByCaster =>
       cases linkedExile with
       | true => exact Bool.noConfusion hr2
       | false =>

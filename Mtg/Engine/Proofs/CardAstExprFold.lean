@@ -344,7 +344,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldObjectExpr
   apply step_if h.trans (h.onObjectExpr oe acc)
   match oe with
-  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .costPaidObjects
+  | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .costPaidObjects
   | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard =>
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf

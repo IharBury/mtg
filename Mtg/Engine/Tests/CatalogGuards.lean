@@ -60,6 +60,7 @@ import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
 import Mtg.Engine.Catalog.LostCavernsOfIxalan
+import Mtg.Engine.Catalog.JurassicWorldCollection
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1958,7 +1959,25 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (throneOfTheGrimCaptain, "Throne of the Grim Captain"),
   (tishanasTidebinder, "Tishana's Tidebinder"),
   (twistsAndTurns, "Twists and Turns"),
-  (unstableGlyphbridge, "Unstable Glyphbridge")
+  (unstableGlyphbridge, "Unstable Glyphbridge"),
+  (blueLoyalRaptor, "Blue, Loyal Raptor"),
+  (compySwarm, "Compy Swarm"),
+  (crestingMosasaurus, "Cresting Mosasaurus"),
+  (dinoDna, "Dino DNA"),
+  (ellieAndAlanPaleontologists, "Ellie and Alan, Paleontologists"),
+  (grimGiganotosaurus, "Grim Giganotosaurus"),
+  (henryWuInGenGeneticist, "Henry Wu, InGen Geneticist"),
+  (huntingVelociraptor, "Hunting Velociraptor"),
+  (ianMalcolmChaotician, "Ian Malcolm, Chaotician"),
+  (indominusRexAlpha, "Indominus Rex, Alpha"),
+  (indoraptorThePerfectHybrid, "Indoraptor, the Perfect Hybrid"),
+  (lifeFindsAWay, "Life Finds a Way"),
+  (owenGradyRaptorTrainer, "Owen Grady, Raptor Trainer"),
+  (permissionDenied, "Permission Denied"),
+  (savageOrder, "Savage Order"),
+  (spittingDilophosaurus, "Spitting Dilophosaurus"),
+  (swoopingPteranodon, "Swooping Pteranodon"),
+  (welcomeTo, "Welcome to . . .")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -1974,6 +1993,13 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := unstableGlyphbridge; c.keywords.any (fun | .craft .. => true | _ => false) && c.otherFace.any (fun b => b.name == "Sandswirl Wanderglyph") && c.modellingError?.isNone) &&
   (let c := theMillenniumCalendar; c.triggeredAbilities.size == 2 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := tishanasTidebinder; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
-  (let c := twistsAndTurns; !c.staticAbilities.isEmpty && c.otherFace.any (fun b => b.name == "Mycoid Maze") && c.modellingError?.isNone)
+  (let c := twistsAndTurns; !c.staticAbilities.isEmpty && c.otherFace.any (fun b => b.name == "Mycoid Maze") && c.modellingError?.isNone) &&
+  (let c := welcomeTo; c.hasSubtype .saga && c.otherFace.any (fun b => b.name == "Jurassic Park") && c.modellingError?.isNone) &&
+  (let c := blueLoyalRaptor; c.keywords.any (fun | .partnerWith _ => true | _ => false) && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := indominusRexAlpha; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ianMalcolmChaotician; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := henryWuInGenGeneticist; c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := crestingMosasaurus; c.keywords.any (fun | .emerge .. => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := indoraptorThePerfectHybrid; KeywordAbility.hasBloodthirstX c.keywords && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

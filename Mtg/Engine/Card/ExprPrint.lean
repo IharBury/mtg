@@ -1092,6 +1092,8 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .this => ctx.selfRef
   | .grantor => "the permanent that granted this ability"
   | .target _ => "target"
+  | .outerTarget 0 => "that previously targeted permanent"
+  | .outerTarget i => s!"outer target {i + 1}"
   | .allTargets => "each target"
   | .attachedHost => "enchanted or equipped permanent"
   | .triggerSubject => "that object"

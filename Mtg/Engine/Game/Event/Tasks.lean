@@ -250,6 +250,10 @@ structure EtbLoopState where
   removeAllCountersCount : Nat := 0
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   exileCardsCount : Nat := 0
+  discardCardsOnEnter : Array ObjectId := #[]
+  discardKeywordPool : Array CounterKind := #[]
+  discardKeywordCounters : Array CounterKind := #[]
+  discardsExecuted : Bool := false
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersSubtypes : Array CardSubtype := #[]
@@ -596,7 +600,34 @@ inductive WorkStep where
   | returnExiledOnOpponentMonarchLoop (remaining : Array (EffectId × ObjectId))
       (cause : Option EventCause := none)
       (pendingReturn : Option (ObjectId × String) := none)
+  /-- CR 614.1c / 701.9c (Indominus Rex, Alpha): finish resolving chosen as-enters discards
+  (including across Library of Leng / Madness replacement pauses) before finalizing
+  entering counters and resuming `resumeStep`. -/
+  | finishAsEntersDiscards (discP : PlayerId)
+      (pendingCard : Option (ObjectId × Nat × PlayerId × String))
+      (remainingCards : Array ObjectId)
+      (keywordPool : Array CounterKind)
+      (gainedKeywords : Array CounterKind)
+      (cause : EventCause)
+      (resumeStep : WorkStep)
 deriving Inhabited, BEq
+
+/-- Replace the saved `etbResume?` state on a paused entering `WorkStep`. -/
+def WorkStep.withEtbResume (etbResume? : Option (EtbLoopState × Array ReplacementId)) : WorkStep → WorkStep
+  | .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co _ =>
+    .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co etbResume?
+  | .createToken ctrl card tapped atk atkTgt afb extra rec c cnt atp ath emb _ =>
+    .createToken ctrl card tapped atk atkTgt afb extra rec c cnt atp ath emb etbResume?
+  | .conjureCards owner cards dz ec tapped extra ath atp c _ =>
+    .conjureCards owner cards dz ec tapped extra ath atp c etbResume?
+  | other => other
+
+/-- Extract the saved `etbResume?` state from a paused entering `WorkStep`. -/
+def WorkStep.etbResume? : WorkStep → Option (EtbLoopState × Array ReplacementId)
+  | .move _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r => r
+  | .createToken _ _ _ _ _ _ _ _ _ _ _ _ _ r => r
+  | .conjureCards _ _ _ _ _ _ _ _ _ r => r
+  | _ => none
 
 /-- One frame on the unified LIFO `Game.tasks` stack stepped by
 `Trampoline.runUntilIdleOrPrompt`. Strictly separates atomic work, suspended

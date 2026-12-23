@@ -264,6 +264,13 @@ inductive StaticReplacementSpec where
   | entersExilingCardsForCounters (zones : ZoneSetSpec) (cardPred : ObjectPred)
       (maxCount : ValueExpr) (counterKind : CounterKind) (perCard : Nat := 1)
       (linkToSource : Bool := true)
+  /-- CR 614.1c (Blue, Loyal Raptor): For each kind of counter on this permanent, each permanent
+  matching `scope` enters with a counter of that kind on it. -/
+  | entersWithEachCounterKindOf (scope : ObjectFilter)
+  /-- CR 614.1c (Indominus Rex, Alpha): As this permanent enters, discard any number of cards
+  matching `cardPred`; it enters with one counter of each kind in `keywordCounters` for which
+  at least one card discarded this way has the corresponding keyword ability. -/
+  | asEntersDiscardForKeywordCounters (cardPred : ObjectPred) (keywordCounters : Array CounterKind)
   /-- CR 106.12b / 614.1a: If `who` taps a permanent for mana, it produces `factor` times as
   much of that mana instead (e.g. Nyxbloom Ancient). -/
   | multiplyTappedMana (who : PlayerFilter := .you) (factor : Nat := 3)

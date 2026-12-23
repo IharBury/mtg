@@ -940,7 +940,7 @@ def activationTagWord : ActivationMechanicTag → String
     else fin s!"{pRef w} gains life rather than loses life from radiation"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
-    (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
+    (anaphor0 : Array Nat) (isStatic : Bool) (who : PlayerFilter) (z : ZoneKind) (p : ObjectPred)
     (lands linked anyC free once : Bool) (z2? : Option ZoneKind)
     (enterCtr? : Option CounterKind) (asBeam cantRetSrc : Bool)
     (zo? : Option PlayerFilter) (extraCost? : Option CostSpec)
@@ -953,10 +953,14 @@ def activationTagWord : ActivationMechanicTag → String
     (asWarp : Bool := false) (asBlitz : Bool := false) (entersTapped : Bool := false)
     (grantHaste : Bool := false) (onlyLifeLossMana : Bool := false)
     (onceLandAndOnceSpellEachTurn : Bool := false) (asBestow : Bool := false)
-    (enterAddSubtype? : Option CardSubtype := none) : String :=
+    (enterAddSubtype? : Option CardSubtype := none)
+    (notOwnedByCaster : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  if onceLandAndOnceSpellEachTurn && z == .graveyard && lands && duringYourTurnOnly &&
+  if notOwnedByCaster && who == .any && z == .exile && !lands && linked && once && duringYourTurnOnly && p == .anyObject then
+    let anyS := if castAnyTypeMana || anyC then ", and mana of any type can be spent to cast it" else ""
+    fin s!"during each player's turn, that player may cast a spell from among the cards they don't own exiled with {ctx.selfRef}{anyS}"
+  else if onceLandAndOnceSpellEachTurn && z == .graveyard && lands && duringYourTurnOnly &&
       zo? == some .any && p == .history .putIntoGraveyardFromLibraryThisTurn then
     fin "during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn"
   else if once && z == .graveyard && !lands && p == .history .milledThisTurn && zo?.isNone && !free && z2?.isNone && enterCtr?.isNone then
@@ -1007,7 +1011,7 @@ def activationTagWord : ActivationMechanicTag → String
   else if payLifeInsteadOfMana && z == .graveyard && lands && p == .history .surveilledIntoGraveyardThisTurn && !linked && !once && z2?.isNone && zo?.isNone then
     fin "you may play lands and cast spells from among cards in your graveyard you've surveilled this turn. If you cast a spell this way, you pay life equal to its mana value rather than paying its mana cost"
   else
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !asBestow && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn && enterAddSubtype?.isNone
+  let plainFlags := who == .you && !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !asBestow && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn && enterAddSubtype?.isNone && !notOwnedByCaster
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .graveyard && lands && (match p with | .hasSubtype (.literal _) => true | _ => false) then
@@ -1284,8 +1288,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow enterAddSub? =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow enterAddSub?
+  | .mayPlayFrom who z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow enterAddSub? notOwned =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic who z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow enterAddSub? notOwned
   | .castAsThoughFlash _ p ts nth nextOnly extraCost? sacAtCleanup =>
     if ts && sacAtCleanup then
       fin "you may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step"

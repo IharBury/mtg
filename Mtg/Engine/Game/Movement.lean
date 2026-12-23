@@ -471,10 +471,15 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
         -- (never costs or cleanup discard when `effectsOnly := true`).
         if verb == some .discard then
           if let (.hand handOwner, .graveyard _) := (old.zone, curDest) then
+            let rec hasAsEntersDiscardRepl : EventCause → Bool
+              | .replaced rid orig =>
+                (match rid.kind with | .entersDiscardingForKeywordCounters _ => true | _ => false) ||
+                  hasAsEntersDiscardRepl orig
+              | _ => false
             let isEffectDiscard : Bool :=
               match proposedCause.unreplaced with
               | .oneShotEffect .. => true
-              | _ => false
+              | _ => hasAsEntersDiscardRepl proposedCause
             for src in bf do
               if !st.declinedLengSources.contains src.id then
                 let srcCtrl := (board.controllerOf src).getD src.owner
@@ -862,6 +867,9 @@ private structure MoveArrivalResult where
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  discardCardsOnEnter : Array ObjectId := #[]
+  discardKeywordPool : Array CounterKind := #[]
+  needsPreEnterDiscards : Bool := false
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersSubtypes : Array CardSubtype := #[]
@@ -1145,6 +1153,9 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
       exileCopiedTarget := etb.exileCopiedTarget
       removeAllCountersTargets := etb.removeAllCountersTargets
       exileCardsOnEnter := etb.exileCardsOnEnter
+      discardCardsOnEnter := etb.discardCardsOnEnter
+      discardKeywordPool := etb.discardKeywordPool
+      needsPreEnterDiscards := etb.needsPreEnterDiscards
       buddyListSub? := etb.buddyListSub?
       entersKeywords := etb.entersKeywords
       entersSubtypes := etb.entersSubtypes
@@ -1545,6 +1556,65 @@ def finishMoveArrivalBecameAttacking (preMove g : Game) (old fresh : GameObject)
     else g
   reconcileControlAfterTransitionWith preMove g localHooks (cause := some baseHappenedCause)
 
+/-- CR 701.9c: Inspect the keywords of a card discarded since `startEventIdx` only if its
+characteristics are defined (it moved to a public zone face-up, or was revealed). When a
+replacement effect such as *Library of Leng* puts the card into a hidden zone (library)
+without revealing it, its characteristics are undefined (`none`). -/
+def discardedCardKnownKeywords (g : Game) (preId : ObjectId) (startEventIdx : Nat) :
+    Option (Array KeywordAbility) :=
+  let slice := g.events.extract startEventIdx g.events.size
+  match slice.reverse.findSome? (fun e =>
+    match e.change with
+    | .rules (.zone (.moved before after _ toZone .discard _ _ _)) =>
+      if before.id == some preId then some (before, after, toZone) else none
+    | _ => none) with
+  | none => none
+  | some (before, after, toZone) =>
+    let inPublicFaceUp : Bool :=
+      match toZone with
+      | .graveyard _ => true
+      | _ => isPublicZone toZone && !after.faceDown
+    let revealed : Bool :=
+      slice.any fun e =>
+        match e.change with
+        | .rules (.player (.revealed _ ids)) =>
+          ids.contains preId || after.id.any ids.contains
+        | _ => false
+    if !inPublicFaceUp && !revealed then none
+    else
+      match after.id.bind g.findObject? with
+      | some o =>
+        if o.zone == toZone then some (g.currentKeywords o)
+        else (after.printed.orElse fun _ => before.printed).map (·.keywords)
+      | none =>
+        (after.printed.orElse fun _ => before.printed).map (·.keywords)
+
+/-- Deduplicate and accumulate keyword counter kinds matched by `kws` (including CR 702.11f
+hexproof-from-quality matching `.hexproof none`). -/
+def mergeDiscardKeywordCounters (kws : Array KeywordAbility)
+    (keywordPool gained : Array CounterKind) : Array CounterKind :=
+  let cardHasCounterKeyword (k : CounterKind) : Bool :=
+    match k.grantedKeyword? with
+    | some (.simple sk) => kws.any (fun | .simple s => s == sk | _ => false)
+    | some (.hexproof none) => kws.any (fun | .hexproof _ => true | _ => false)
+    | some kw => kws.contains kw
+    | none => false
+  keywordPool.foldl (fun acc k =>
+    if !acc.contains k && cardHasCounterKeyword k then acc.push k else acc) gained
+
+/-- Finalize a saved `etbResume?` state after pre-entry as-enters discards have resolved,
+writing the deduplicated keyword counters from public/revealed discards into `rawCounters`
+before CR 616.1g counter-modification replacements and battlefield arrival run. -/
+def finalizeEtbResumeWithDiscards (etbResume? : Option (EtbLoopState × Array ReplacementId))
+    (gained : Array CounterKind) : Option (EtbLoopState × Array ReplacementId) :=
+  etbResume?.map fun (st, app) =>
+    let nextCounters := gained.foldl (fun bag k => bag.add k 1) st.rawCounters
+    ({ st with
+        rawCounters := nextCounters
+        discardCardsOnEnter := #[]
+        discardKeywordCounters := gained
+        discardsExecuted := true }, app)
+
 mutual
 
 /-- `partial` because linked-exile returns recurse into `move` (CR 610.3). -/
@@ -1697,6 +1767,42 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
             lkiController? skipUnattachIds coEnteringIds savedEtbResume?),
          (id, none, false))
+      | none =>
+      let preDiscardArr? :=
+        if quietMove then none else preCheckArrival?.filter (·.needsPreEnterDiscards)
+      match preDiscardArr? with
+      | some arr =>
+        let g := g.consumeReplacementOrder arr.allApplied
+        let fromStackTime :=
+          fromStackTime?.getD (if origDest == .battlefield && old.zone == .stack then old.status.time else 0)
+        let resumeMove : WorkStep :=
+          .move id origDest controller verb actor faceDown? tapped
+            isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
+            extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
+            isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
+            lkiController? skipUnattachIds coEnteringIds arr.etbResume?
+        let discP := (arr.fresh.controller.orElse fun _ => controller).getD old.owner
+        let discCause := arr.finalCause.getD (cause.getD (.gameRule .spellCast))
+        match g.runAsEntersDiscardsCore discP none arr.discardCardsOnEnter arr.discardKeywordPool #[] discCause resumeMove with
+        | (gPaused, none) => (gPaused, (id, none, false))
+        | (gAfter, some gained) =>
+          let finalEtbResume? := finalizeEtbResumeWithDiscards arr.etbResume? gained
+          let (gFinal, finalId) :=
+            gAfter.move id origDest controller (tapped := tapped) (summoningSick := summoningSick)
+              (attachedTo := attachedTo) (applyHope := applyHope)
+              (attacking := isAttacking) (attackingTarget := resolvedAttackTarget)
+              (returnedAsArtifact := returnedAsArtifact) (onlyFoodArtifact := onlyFoodArtifact)
+              (nightBack := nightBack) (extraEntersWith := extraEntersWith)
+              (verb := verb) (actor := actor) (libraryPosition := libraryPosition)
+              (preBattlefield := preBattlefield) (isCopy := isCopy)
+              (overridePrinted := overridePrinted) (adventurerCard := adventurerCard)
+              (faceDown? := faceDown?) (fromStackTime? := some fromStackTime)
+              (enterMods := enterMods) (cause := cause)
+              (suppressInteractive := suppressInteractive)
+              (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
+              (attachedToPlayer := attachedToPlayer) (coEnteringIds := coEnteringIds)
+              (etbResume? := finalEtbResume?)
+          (gFinal, (finalId, none, false))
       | none =>
       if preCheckStayNotDfc then
         let g := g.consumeReplacementOrder preCheckAllApplied
@@ -2221,6 +2327,43 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       | none => g
     | none => g
   (g, newId)
+
+/-- Execute chosen as-enters discards (CR 614.1c / 701.9c, e.g. Indominus Rex, Alpha) before
+finalizing `rawCounters` and resuming `resumeStep`. Returns `(gPaused, none)` if any discard
+opens a CR 616.1 replacement choice (such as *Library of Leng*), or `(gAfter, some gained)`
+once every discard destination has resolved. -/
+partial def runAsEntersDiscardsCore (g : Game) (discP : PlayerId)
+    (pending : Option (ObjectId × Nat × PlayerId × String))
+    (remaining : Array ObjectId) (keywordPool gained0 : Array CounterKind)
+    (cause : EventCause) (resumeStep : WorkStep) : Game × Option (Array CounterKind) := Id.run do
+  let mut g := g
+  let mut gained := gained0
+  if let some (prevId, evStart, owner, msg) := pending then
+    if let some kws := g.discardedCardKnownKeywords prevId evStart then
+      gained := mergeDiscardKeywordCounters kws keywordPool gained
+    if (g.followMovedToZone? prevId (· == .graveyard owner)).isSome then
+      g := g.logMsg msg
+  for i in [0:remaining.size] do
+    let some cid := remaining[i]? | continue
+    match g.findObject? cid with
+    | none => pure ()
+    | some cObj =>
+      if g.stillInGame discP && cObj.zone == .hand discP && isDiscardableCard cObj then
+        let evStart := g.events.size
+        let owner := cObj.owner
+        let msg := s!"{g.playerName discP} discards {g.name cObj}"
+        g := (g.move cid (.graveyard owner) none (verb := some .discard)
+          (actor := some discP) (cause := some cause)).1
+        if g.sbaPaused then
+          let rem := remaining.extract (i + 1) remaining.size
+          let nextStep : WorkStep :=
+            .finishAsEntersDiscards discP (some (cid, evStart, owner, msg)) rem keywordPool gained cause resumeStep
+          return (g.chainWork nextStep, none)
+        if let some kws := g.discardedCardKnownKeywords cid evStart then
+          gained := mergeDiscardKeywordCounters kws keywordPool gained
+        if (g.followMovedToZone? cid (· == .graveyard owner)).isSome then
+          g := g.logMsg msg
+  return (g, some gained)
 
 /-- Emit the return log for a CR 610.3 `linkedExile` object once its zone change
 has actually placed it in `dest`. -/

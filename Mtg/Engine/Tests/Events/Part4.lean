@@ -404,7 +404,11 @@ private def gSacAbRev : Game := mustApply gSacAbNoCreature me .decline
     gBehReversed.stack.isEmpty && gBehReversed.proposedSpell.isNone
   let morphCostOk : Bool :=
     gMorphProp.proposedSpell.map (·.cost) == some (ManaCost.ofGeneric 3) &&
-    gImpAnyProp.proposedSpell.map (·.cost) == some (ManaCost.ofGeneric 2)
+    gImpAnyProp.proposedSpell.map (·.cost) == some ({ symbols := #[.colored .blue, .colored .blue] } : ManaCost) &&
+    gImpAnyProp.proposedSpell.any (fun pr =>
+      let sp := gImpAnyProp.proposedManaSpend pr
+      sp.spendAsAnyType &&
+        (ManaPool.empty.add (.colored .green) 2).canPay pr.cost (spend := sp))
   mustHold "4c.beholdTimingOk" beholdTimingOk &&
   mustHold "4d.morphCostOk" morphCostOk
 

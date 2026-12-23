@@ -504,7 +504,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | lookAtTopOfLibrary w _ | lookAtOpponentsFaceDown w | cascadeMayPutLandTapped w | grantPlotTopOfLibrary w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | mayPlotFrom w _ p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
-  | mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  | mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ zo?)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ ec?)
@@ -1263,7 +1263,8 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | healOtherDamageWhenDealt subj | preventCombatDamageToPlayerDrawHalf subj =>
     exact foldStaticSubject_rel h acc subj
   | exileSpellOnResolve spell _ => exact ExprFold.foldObjectExpr_rel h.expr acc spell
-  | entersRemovingAllCounters sc _ _ => exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | entersRemovingAllCounters sc _ _ | entersWithEachCounterKindOf sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | asEntersDiscardForKeywordCounters pred _ => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
     have h1 := step_sc h (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ maxCnt)

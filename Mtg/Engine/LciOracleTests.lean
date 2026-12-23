@@ -51,7 +51,7 @@ Live `Game` checks in `Part2` exercise official Gatherer LCI rulings and mechani
 namespace Mtg.Engine.LciRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12798
+#guard uniqueOracleRulingCount == 12823
 #guard uniqueLciOracleRulingCount == 353
 #guard uniqueLciOracleRulings.all (fun r => (lciRuling r.id).id == r.id)
 #guard uniqueLciOracleRulings.all (fun r => r.sets.any (· == "lci"))

@@ -59,7 +59,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                   (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
                   (castAnyTypeMana := castAnyTypeMana) (thisCardOnly := false)
                   (payLifeInsteadOfMana := payLifeInsteadOfMana)
-                  (enterCounter? := enterCtr?) ..) =>
+                  (enterCounter? := enterCtr?)
+                  (notOwnedByCaster := notOwnedByCaster) ..) =>
                 if linkedExile != wantLinked then none
                 else
                   let turnOk :=
@@ -72,12 +73,16 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                           fromZ != .exile && after.id == some o.id
                         | _ => false) lo hi
                   let yourTurnOk := !duringYourTurnOnly || g.isOnActiveTeam p
+                  let perPlayerOnce := onceEachTurn && who != .you
                   let onceOk :=
-                    !onceEachTurn || !g.optionalOnceUsedThisTurn src.id
+                    !onceEachTurn ||
+                      if perPlayerOnce then !g.optionalOnceUsedByPlayerThisTurn p src.id
+                      else !g.optionalOnceUsedThisTurn src.id
                   let ownerOk :=
                     zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src srcCtrl zf o.owner)
+                  let notOwnedOk := !notOwnedByCaster || o.owner != p
                   let evalO := if linkedExile then unmaskExiledForPlay o else o
-                  if turnOk && yourTurnOk && onceOk && ownerOk &&
+                  if turnOk && yourTurnOk && onceOk && ownerOk && notOwnedOk &&
                       g.matchStaticPlayerFilterFull src srcCtrl who p &&
                       g.evalStaticPredFull src srcCtrl evalO pred then
                     some ({ player := p
@@ -88,6 +93,7 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                             asFlash := asFlash
                             extraCost? := extraCost?
                             onceSourceId? := if onceEachTurn then some src.id else none
+                            oncePerPlayer := perPlayerOnce
                             enterCounter? := enterCtr? }, extraCost?)
                   else none
               | _ => none
@@ -95,7 +101,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
     let linked? : Option (PlayPermission × Option CostSpec) :=
       match o.exiledBy.bind g.findObject? with
       | some src =>
-        if src.isOnBattlefield && g.controlledBy src p then matchSource src p true else none
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        if src.isOnBattlefield && g.stillInGame srcCtrl then matchSource src srcCtrl true else none
       | none => none
     linked?.orElse fun _ =>
       g.battlefieldAndEmblems.findSome? fun src =>
@@ -166,7 +173,9 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
   let turnOk := !perm.duringYourTurnOnly || !liveInExile || g.isOnActiveTeam perm.player
   let afterTurnOk := !liveInExile || perm.afterTurn.all (· < g.turnNumber)
   let onStackNow := (g.findObject? o.id).any (·.zone == .stack)
-  let onceOk := onStackNow || perm.onceSourceId?.all (fun sid => !g.optionalOnceUsedThisTurn sid)
+  let onceOk := onStackNow || perm.onceSourceId?.all fun sid =>
+    if perm.oncePerPlayer then !g.optionalOnceUsedByPlayerThisTurn perm.player sid
+    else !g.optionalOnceUsedThisTurn sid
   let filterOk :=
     onStackNow || !liveInExile ||
       perm.filter?.all (fun pred =>

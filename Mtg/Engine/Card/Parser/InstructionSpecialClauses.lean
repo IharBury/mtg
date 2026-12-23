@@ -474,14 +474,20 @@ def parseDelayedTriggerClause?
       let refsOuterStep := effLow.contains "this way" || effLow.contains "the objects from step "
       let subSubj? :=
         if boundSubj?.isSome || (isObjEventPat && !refsOuterStep) then some .triggerSubject
-        else ctx.lastSubject?
+        else match ctx.lastSubject? with
+          | some (.target slotIdx) => some (.outerTarget slotIdx)
+          | other => other
       let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := subSubj?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
       if let some (effBody0, _, subCtx') := parseSubClause subCtx hdr.effectText then
+        let effBody1 :=
+          if subCtx'.slots.isEmpty then
+            ({ expr := { onObjectExpr := fun | .outerTarget s => .target s | o => o } } : AstTransform).mapInstruction effBody0
+          else effBody0
         let effBody :=
-          match pat, effBody0 with
+          match pat, effBody1 with
           | .activateAbility .., .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe false gks) =>
             .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe true gks)
-          | _, _ => effBody0
+          | _, _ => effBody1
         let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
         return some (.installEffect (.createDelayedTrigger {
           pattern := pat

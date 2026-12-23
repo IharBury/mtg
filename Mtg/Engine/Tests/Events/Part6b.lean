@@ -3406,7 +3406,10 @@ private def gySorcDef : CardDef := {
   let nullOffTurnPaidPerm := gNullOffTurn.paidResolutionOrigPerm? p0 (gNullOffTurn.object! nullExId)
   mustHold "2a_noImplicitHijackColoredTaxAnyManaAndAgent"
     (costNoImplicit == rrSorcDef.manaCost &&
-     (ManaPool.empty.add (.colored .green) 1).canPay costFreeAnyWithColoredTax &&
+     gNullUnpayableLife.spellCanSpendAnyTypeMana { nullExObj with controller := some p0 } rrSorcDef
+       (origPerm := some { player := p0, withoutManaCost := true, anyMana := true })
+       (useImplicitPermissions := false) &&
+     (ManaPool.empty.add (.colored .green) 1).canPay costFreeAnyWithColoredTax { spendAsAnyType := true } &&
      agentPicksNullCast &&
      gNullAgentCast.stack.size == 1 &&
      (gNullAgentCast.player p0).life == 1) &&
@@ -4484,12 +4487,16 @@ private def gRgEx1 :=
 
 #guard
   -- 2a(iii). `Costs.playManaCost` `freeRG` + `mayCastExiledBySource` & Adventure face mana-value parity:
+  let nullObjWithCtrl := { gRgEx1.object! rgByNullId with controller := some p0 }
+  let cageObjWithCtrl := { gRgEx1.object! rgByCageId with controller := some p0 }
   let costByNullWithBlueTax :=
-    gRgEx1.playManaCost { gRgEx1.object! rgByNullId with controller := some p0 } rgCreatureDef
+    gRgEx1.playManaCost nullObjWithCtrl rgCreatureDef
       (increase := { symbols := #[.colored .blue] })
   let costByCageWithBlueTax :=
-    gRgEx1.playManaCost { gRgEx1.object! rgByCageId with controller := some p0 } rgCreatureDef
+    gRgEx1.playManaCost cageObjWithCtrl rgCreatureDef
       (increase := { symbols := #[.colored .blue] })
+  let nullAnyType := gRgEx1.spellCanSpendAnyTypeMana nullObjWithCtrl rgCreatureDef
+  let cageAnyType := gRgEx1.spellCanSpendAnyTypeMana cageObjWithCtrl rgCreatureDef
   let gNullWithUnpayableLife :=
     gRgNoFree.createEffect
       (.permission (some p0) (.playFromExile rgByNullId { player := p0, payLifeEqualManaValue := true }) .untilEndOfTurn)
@@ -4519,8 +4526,9 @@ private def gRgEx1 :=
     gAdvLife1.playPermissionFor? p0 (gAdvLife1.object! advLifeExId)
       (face? := some (bigAdvDef.adventure.get!.toCardDef))
   mustHold "2a_freeRGAnyManaMayCastExiledAndAdvFaceLife"
-    ((ManaPool.empty.add (.colored .green) 1).canPay costByNullWithBlueTax &&
-     !(ManaPool.empty.add (.colored .green) 1).canPay costByCageWithBlueTax &&
+    (nullAnyType && !cageAnyType &&
+     (ManaPool.empty.add (.colored .green) 1).canPay costByNullWithBlueTax (spend := { spendAsAnyType := nullAnyType }) &&
+     !(ManaPool.empty.add (.colored .green) 1).canPay costByCageWithBlueTax (spend := { spendAsAnyType := cageAnyType }) &&
      !gNullWithUnpayableLife.playsWithoutPayingManaCost (gNullWithUnpayableLife.object! rgByNullId) &&
      permCreatureAt2Life.any (!·.payLifeEqualManaValue) &&
      permAdvAt2Life.any (·.payLifeEqualManaValue))

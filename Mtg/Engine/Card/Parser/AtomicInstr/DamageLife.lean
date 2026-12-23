@@ -699,6 +699,7 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
         match src, ctx.lastSubject? with
         | .inZones .., some (.target _) => { ctx1 with lastSubject? := ctx.lastSubject? }
         | .inZones .., some .allTargets => { ctx1 with lastSubject? := ctx.lastSubject? }
+        | _, some (.outerTarget _) => { ctx1 with lastSubject? := ctx.lastSubject? }
         | _, _ => ctxForVal
       if let some amt := parseValueWithCtx ctxForVal amtStr then
         if let some (rec0, ctx2) := parseRecipientWithCtx ctxForRec recStr then

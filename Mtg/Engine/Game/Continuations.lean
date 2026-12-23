@@ -1157,6 +1157,12 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (preStateSnap := preStateSnap)
   | .returnExiledOnOpponentMonarchLoop remaining cause pendingReturn =>
     g.returnExiledOnOpponentMonarchLoop remaining cause pendingReturn
+  | .finishAsEntersDiscards discP pendingCard remainingCards keywordPool gainedKeywords cause resumeStep =>
+    match g.runAsEntersDiscardsCore discP pendingCard remainingCards keywordPool gainedKeywords cause resumeStep with
+    | (gPaused, none) => gPaused
+    | (gDone, some finalGained) =>
+      let updatedResume := resumeStep.withEtbResume (finalizeEtbResumeWithDiscards resumeStep.etbResume? finalGained)
+      gDone.chainWork updatedResume
   | _ => g
 
 /-- Single-step executor for `TaskFrame.work step` on the trampoline. -/

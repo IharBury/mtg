@@ -1148,7 +1148,11 @@ def shadowResolved : Game :=
     match shadowResolved.apply ⟨0⟩ (.cast ogre.id) with
     | .ok g' =>
       match g'.proposedSpell with
-      | some prop => prop.cost == ManaCost.ofGeneric 3
+      | some prop =>
+        let sp := g'.proposedManaSpend prop
+        prop.cost == grayOgre.manaCost &&
+          sp.spendAsAnyType &&
+          (ManaPool.empty.add (.colored .green) 3).canPay prop.cost (spend := sp)
       | none => false
     | .error _ => false
 
