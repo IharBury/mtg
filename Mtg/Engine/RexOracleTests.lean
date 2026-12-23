@@ -844,6 +844,114 @@ private def testCopyAsArtifactCreatureLosesTypesRex : CardDef :=
     cantGenOk && solverSLOk
 
 #guard
+  -- Mixed `{S}` + colored/colorless/twobrid costs in `ManaPool` and `ManaSolver`:
+  -- 1) `{S}{U}` with `[snow U, ordinary U]` vs `[ordinary U, snow U]` (both pool orders):
+  --    payment, `coveredMana == 2`, and empty-plan consistency with `planStandaloneManaPayment`.
+  -- 2) `{S}{C}` under `spendAsAnyColor` with `[snow C, ordinary C]` vs `[ordinary C, snow C]`.
+  -- 3) `{S}{U}{G}` with floating `[snow U, snow G]` and 1 untapped ordinary Forest (or Island):
+  --    `canPayFromSources` and `planStandaloneManaPayment` search alternative residual pools
+  --    instead of getting stuck on the `{U}` tie-break, and prefer tapping a land over a creature.
+  -- 4) `{S}` with Snow-Covered Forest + ready snow creature producing `{U}` (or `{G}`), in BOTH
+  --    source orders: `planStandaloneManaPayment` preserves creature-avoidance and taps the land.
+  let costSU : ManaCost := { symbols := #[.snow, .colored .blue] }
+  let costSC : ManaCost := { symbols := #[.snow, .colorless] }
+  let costSUG : ManaCost := { symbols := #[.snow, .colored .blue, .colored .green] }
+  let costS : ManaCost := { symbols := #[.snow] }
+  let costSTwobrid : ManaCost := { symbols := #[.snow, .twobrid .blue] }
+  let anySpend : ManaSpend := { spendAsAnyType := true }
+  let anyColSpend : ManaSpend := { spendAsAnyColor := true }
+  -- 1) Both pool orders for `{S}{U}`
+  let poolSnowFirst : ManaPool :=
+    (ManaPool.empty.add (.colored .blue) 1 (fromSnow := true)).add (.colored .blue) 1
+  let poolOrdFirst : ManaPool :=
+    (ManaPool.empty.add (.colored .blue) 1).add (.colored .blue) 1 (fromSnow := true)
+  let poolSnowCantGen : ManaPool :=
+    (ManaPool.empty.add (.colored .blue) 1 (restriction := some .cantPayGeneric) (fromSnow := true)).add
+      (.colored .blue) 1
+  let suOk :=
+    poolSnowFirst.canPay costSU {} && poolSnowFirst.coveredMana costSU {} == 2 &&
+    poolOrdFirst.canPay costSU {} && poolOrdFirst.coveredMana costSU {} == 2 &&
+    poolSnowCantGen.canPay costSU {} && poolSnowCantGen.coveredMana costSU {} == 2 &&
+    (ManaPool.empty.add (.colored .blue) 1 (fromSnow := true)).coveredMana costSTwobrid {} == 2
+  -- 2) Both pool orders for `{S}{C}` under `spendAsAnyColor`
+  let poolSC1 : ManaPool := (ManaPool.empty.add .colorless 1 (fromSnow := true)).add .colorless 1
+  let poolSC2 : ManaPool := (ManaPool.empty.add .colorless 1).add .colorless 1 (fromSnow := true)
+  let scOk :=
+    poolSC1.canPay costSC anyColSpend && poolSC1.coveredMana costSC anyColSpend == 2 &&
+    poolSC2.canPay costSC anyColSpend && poolSC2.coveredMana costSC anyColSpend == 2
+  -- 3) `{S}{U}{G}` with floating `[snow U, snow G]` and 1 ordinary Forest (or Island), plus pool-only `[snow U, snow G, ord G]`
+  let poolSUG : ManaPool :=
+    (ManaPool.empty.add (.colored .blue) 1 (fromSnow := true)).add (.colored .green) 1 (fromSnow := true)
+  let poolSUGPlusG : ManaPool := poolSUG.add (.colored .green) 1
+  let gBaseForest := addPermanent rexMain forest ⟨0⟩ ⟨0⟩
+  let gForestWithPool : Game :=
+    { gBaseForest with players := gBaseForest.players.map fun pl =>
+        if pl.id == ⟨0⟩ then { pl with manaPool := poolSUG } else pl }
+  let ordForest := namedPermanent gForestWithPool "Forest"
+  let gBaseIsland := addPermanent rexMain island ⟨0⟩ ⟨0⟩
+  let gIslandWithPool : Game :=
+    { gBaseIsland with players := gBaseIsland.players.map fun pl =>
+        if pl.id == ⟨0⟩ then { pl with manaPool := poolSUG } else pl }
+  let ordIsland := namedPermanent gIslandWithPool "Island"
+  let ordBlueDork : CardDef := fromOracle [
+    "Blue Dork REX",
+    "{U}",
+    "Creature — Wizard",
+    "1/1",
+    "{T}: Add {U}."
+  ]
+  let gDorkAndForest0 := readyBfRex (addPermanent (addPermanent rexMain ordBlueDork ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩)
+  let gDorkAndForest : Game :=
+    { gDorkAndForest0 with players := gDorkAndForest0.players.map fun pl =>
+        if pl.id == ⟨0⟩ then { pl with manaPool := poolSUG } else pl }
+  let ordForest2 := namedPermanent gDorkAndForest "Forest"
+  let sugOk :=
+    poolSUGPlusG.canPay costSUG {} && poolSUGPlusG.coveredMana costSUG {} == 3 &&
+    gForestWithPool.canPayFromSources poolSUG costSUG (gForestWithPool.manaSources ⟨0⟩).toList {} &&
+    (match gForestWithPool.planStandaloneManaPayment ⟨0⟩ costSUG {} with
+     | some pl => pl.steps.size == 1 && pl.steps.all (fun (o, _) => o.id == ordForest.id)
+     | none => false) &&
+    gIslandWithPool.canPayFromSources poolSUG costSUG (gIslandWithPool.manaSources ⟨0⟩).toList {} &&
+    (match gIslandWithPool.planStandaloneManaPayment ⟨0⟩ costSUG {} with
+     | some pl => pl.steps.size == 1 && pl.steps.all (fun (o, _) => o.id == ordIsland.id)
+     | none => false) &&
+    (gDorkAndForest.manaSources ⟨0⟩).size == 2 &&
+    (match gDorkAndForest.planStandaloneManaPayment ⟨0⟩ costSUG {} with
+     | some pl => pl.steps.size == 1 && pl.steps.all (fun (o, _) => o.id == ordForest2.id)
+     | none => false)
+  -- 4) Creature-avoidance preference in BOTH source orders for `{S}` (different colors AND same color)
+  let snowBlueDork : CardDef := fromOracle [
+    "Frost Mystic REX",
+    "{U}",
+    "Snow Creature — Wizard",
+    "1/1",
+    "{T}: Add {U}."
+  ]
+  let snowGreenDork : CardDef := fromOracle [
+    "Boreal Druid REX",
+    "{G}",
+    "Snow Creature — Elf Druid",
+    "1/1",
+    "{T}: Add {G}."
+  ]
+  let gLandFirst := readyBfRex (addPermanent (addPermanent rexMain testSnowForestRex ⟨0⟩ ⟨0⟩) snowBlueDork ⟨0⟩ ⟨0⟩)
+  let sf1 := namedPermanent gLandFirst "Snow-Covered Forest REX"
+  let gCreatFirst := readyBfRex (addPermanent (addPermanent rexMain snowBlueDork ⟨0⟩ ⟨0⟩) testSnowForestRex ⟨0⟩ ⟨0⟩)
+  let sf2 := namedPermanent gCreatFirst "Snow-Covered Forest REX"
+  let gSameColorCreatFirst := readyBfRex (addPermanent (addPermanent rexMain snowGreenDork ⟨0⟩ ⟨0⟩) testSnowForestRex ⟨0⟩ ⟨0⟩)
+  let sf3 := namedPermanent gSameColorCreatFirst "Snow-Covered Forest REX"
+  let tapsOnly (g : Game) (targetId : ObjectId) (sp : ManaSpend) : Bool :=
+    (g.manaSources ⟨0⟩).size == 2 &&
+    match g.planStandaloneManaPayment ⟨0⟩ costS sp with
+    | some pl => pl.steps.size == 1 && pl.steps.all (fun (o, _) => o.id == targetId)
+    | none => false
+  let prefOk :=
+    tapsOnly gLandFirst sf1.id {} && tapsOnly gLandFirst sf1.id anySpend &&
+    tapsOnly gCreatFirst sf2.id {} && tapsOnly gCreatFirst sf2.id anySpend &&
+    tapsOnly gSameColorCreatFirst sf3.id {} && tapsOnly gSameColorCreatFirst sf3.id anySpend
+  suOk && scOk && sugOk && prefOk
+
+#guard
   -- Two-Headed Giant shared team turn (CR 805.4 / 810.2): Ian Malcolm's "once during each of their turns"
   -- permission tracks usage per player + Ian, so BOTH teammates on the active team can each cast one
   -- non-owned exiled spell on the same shared turn, and neither can cast a second.

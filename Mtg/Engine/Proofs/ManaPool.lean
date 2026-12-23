@@ -980,89 +980,299 @@ private theorem payUnitsWithAnyType?_conservation (p : ManaPool) (cost : ManaCos
       have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
       exact ⟨by omega, h3.2⟩
 
+private theorem stepSnowLegBucketExact_inv {α : Type} {P : α → Prop}
+    (pred : ManaUnit → Bool) (isS isL : Bool) (spend : ManaSpend) (total0 : Nat)
+    (stop : α → Bool) (cont : ManaPool → Array ManaUnit → Nat → Nat → Nat → α → α)
+    (hcont : ∀ p us rt rs rl acc,
+      p.total + us.size = total0 →
+      (∀ u ∈ us, (u.spendPriorityTier spend).isSome = true) →
+      P acc → P (cont p us rt rs rl acc))
+    (maxRem : Nat) (curPool : ManaPool) (curUnits : Array ManaUnit)
+    (remTot remS remL : Nat) (acc : α)
+    (htot : curPool.total + curUnits.size = total0)
+    (hunits : ∀ u ∈ curUnits, (u.spendPriorityTier spend).isSome = true)
+    (hacc : P acc) :
+    P (stepSnowLegBucketExact pred isS isL spend maxRem curPool curUnits remTot remS remL acc stop cont) := by
+  induction maxRem generalizing curPool curUnits remTot remS remL acc with
+  | zero =>
+    unfold stepSnowLegBucketExact
+    split
+    · exact hacc
+    · dsimp only
+      have h1 := hcont curPool curUnits remTot remS remL acc htot hunits hacc
+      split
+      · exact h1
+      · exact h1
+  | succ maxRem' ih =>
+    unfold stepSnowLegBucketExact
+    split
+    · exact hacc
+    · dsimp only
+      have h1 := hcont curPool curUnits remTot remS remL acc htot hunits hacc
+      split
+      · exact h1
+      · split
+        · exact h1
+        · cases hsp : curPool.spendOneWhereUnit? pred spend with
+          | none => exact h1
+          | some r =>
+            rcases r with ⟨p', u⟩
+            have hsound := spendOneWhereUnit?_sound curPool pred spend p' u hsp
+            exact ih p' (curUnits.push u) _ _ _ _
+              (by simp only [Array.size_push]; omega)
+              (all_push_usable hunits hsound.2.1) h1
+
+private theorem foldSnowLegExactGo_inv {α : Type} {P : α → Prop}
+    (buckets : Array (SnowLegBucketKey × Nat)) (sufTot sufS sufL : Array Nat)
+    (remCost : ManaCost) (spend : ManaSpend) (total0 : Nat) (stop : α → Bool)
+    (f : ManaPool → Array ManaUnit → α → α)
+    (hf : ∀ p us acc,
+      p.total + us.size = total0 →
+      (∀ u ∈ us, (u.spendPriorityTier spend).isSome = true) →
+      P acc → P (f p us acc))
+    (idx : Nat) (curPool : ManaPool) (curUnits : Array ManaUnit)
+    (remTot remS remL : Nat) (acc : α)
+    (htot : curPool.total + curUnits.size = total0)
+    (hunits : ∀ u ∈ curUnits, (u.spendPriorityTier spend).isSome = true)
+    (hacc : P acc) :
+    P (foldSnowLegExactGo buckets sufTot sufS sufL remCost spend stop f
+      idx curPool curUnits remTot remS remL acc) := by
+  unfold foldSnowLegExactGo
+  split
+  · exact hacc
+  · split
+    · exact hacc
+    · split
+      · split
+        · exact hf curPool curUnits acc htot hunits hacc
+        · exact hacc
+      · split
+        · rename_i h
+          dsimp only
+          apply stepSnowLegBucketExact_inv (P := P) _ _ _ spend total0 stop _ _ _ _ _ _ _ _ _ htot hunits hacc
+          intro p1 u1 rt1 rs1 rl1 acc' htot1 hunits1 hacc'
+          exact foldSnowLegExactGo_inv buckets sufTot sufS sufL remCost spend total0 stop f hf
+            (idx + 1) p1 u1 rt1 rs1 rl1 acc' htot1 hunits1 hacc'
+        · exact hacc
+termination_by buckets.size - idx
+
+private theorem foldSnowLegExactPayments_inv {α : Type} {P : α → Prop}
+    (snowNeed legNeed : Nat) (remCost : ManaCost) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (init : α) (stop : α → Bool) (f : ManaPool → Array ManaUnit → α → α)
+    (hinit : P init)
+    (hf : ∀ p us acc,
+      p.total + us.size = pool.total + units.size →
+      (∀ u ∈ us, (u.spendPriorityTier spend).isSome = true) →
+      P acc → P (f p us acc)) :
+    P (foldSnowLegExactPayments snowNeed legNeed remCost spend pool units init stop f) := by
+  unfold foldSnowLegExactPayments
+  split
+  · exact hf pool units init rfl hunits hinit
+  · dsimp only
+    exact foldSnowLegExactGo_inv (P := P) _ _ _ _ remCost spend (pool.total + units.size) stop f hf
+      0 pool units (snowNeed + legNeed) snowNeed legNeed init rfl hunits hinit
+
+private theorem findSnowLegExactPayment?_spec {α : Type} {P : α → Prop}
+    (snowNeed legNeed : Nat) (remCost : ManaCost) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (hunits : ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true)
+    (k : ManaPool → Array ManaUnit → Option α)
+    (hk : ∀ pSL uSL res,
+      pSL.total + uSL.size = pool.total + units.size →
+      (∀ u ∈ uSL, (u.spendPriorityTier spend).isSome = true) →
+      k pSL uSL = some res → P res)
+    (res : α)
+    (h : findSnowLegExactPayment? snowNeed legNeed remCost spend pool units k = some res) :
+    P res := by
+  have hfold : ∀ h' : foldSnowLegExactPayments snowNeed legNeed remCost spend pool units none Option.isSome
+      (fun pSL uSL acc => match acc with | some _ => acc | none => k pSL uSL) = some res, P res := fun h' => by
+    have hInv := foldSnowLegExactPayments_inv (P := fun opt => ∀ x, opt = some x → P x)
+      snowNeed legNeed remCost spend pool units hunits none Option.isSome
+      (fun pSL uSL acc => match acc with | some _ => acc | none => k pSL uSL)
+      (fun _ hnone => by cases hnone)
+      (fun pSL uSL acc htotSL huSL hacc x hx => by
+        cases acc with
+        | some _ => exact hacc x hx
+        | none => exact hk pSL uSL x htotSL huSL hx)
+    exact hInv res h'
+  unfold findSnowLegExactPayment? at h
+  dsimp only at h
+  cases hfast : paySnowAndLegendaryCounts snowNeed legNeed spend pool units
+      (prefer := fun u => !remCostDemandsType remCost spend u.mana) with
+  | some pair =>
+    rcases pair with ⟨pFast, uFast⟩
+    rw [hfast] at h
+    dsimp only at h
+    have hcons := paySnowAndLegendaryCounts_conservation snowNeed legNeed spend pool units _ hunits pFast uFast hfast
+    cases hkfast : k pFast uFast with
+    | some r =>
+      rw [hkfast] at h
+      cases h
+      exact hk pFast uFast res hcons.1 hcons.2 hkfast
+    | none =>
+      rw [hkfast] at h
+      dsimp only at h
+      exact hfold h
+  | none =>
+    rw [hfast] at h
+    dsimp only at h
+    exact hfold h
+
+private theorem payUnitsWithAnyColorNoSL?_conservation (p : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (units0 : Array ManaUnit)
+    (hunits0 : ∀ u ∈ units0, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units : Array ManaUnit)
+    (h : payUnitsWithAnyColorNoSL? p cost spend units0 = some (p', units)) :
+    p'.total + units.size = p.total + units0.size ∧
+    ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  unfold payUnitsWithAnyColorNoSL? at h
+  simp only [bind, Option.bind] at h
+  cases hc : payColorlessPass cost.symbols 0 spend p units0 with
+  | none => rw [hc] at h; cases h
+  | some r1 =>
+    rcases r1 with ⟨pool1, units1⟩
+    rw [hc] at h; dsimp only at h
+    have h1 := payColorlessPass_conservation cost.symbols 0 spend p units0 hunits0 pool1 units1 hc
+    cases hng : payAnyNonGenericPass (anyColorNonGenericNonColorlessCount cost) spend pool1 units1 with
+    | none => rw [hng] at h; cases h
+    | some r2 =>
+      rcases r2 with ⟨pool2, units2⟩
+      rw [hng] at h; dsimp only at h
+      have h2 := payAnyNonGenericPass_conservation _ spend pool1 units1 h1.2 pool2 units2 hng
+      have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+      exact ⟨by omega, h3.2⟩
+
 private theorem payUnitsWithAnyColor?_conservation (p : ManaPool) (cost : ManaCost)
     (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
     (h : payUnitsWithAnyColor? p cost spend = some (p', units)) :
     p'.total + units.size = p.total ∧
     ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  have hempty : ∀ u ∈ (#[] : Array ManaUnit), (u.spendPriorityTier spend).isSome = true :=
+    fun _ hm => by simp at hm
   unfold payUnitsWithAnyColor? at h
+  dsimp only at h
+  split at h
+  · have h1 := payUnitsWithAnyColorNoSL?_conservation p cost spend #[] hempty p' units h
+    simpa using h1
+  · have h1 := findSnowLegExactPayment?_spec
+      (P := fun res => res.1.total + res.2.size = p.total ∧ ∀ u ∈ res.2, (u.spendPriorityTier spend).isSome = true)
+      _ _ _ spend p #[] hempty _
+      (fun pSL uSL res htot hu hk => by
+        rcases res with ⟨rp, ru⟩
+        dsimp only
+        have hno := payUnitsWithAnyColorNoSL?_conservation pSL cost.withoutSnowAndLegendary spend uSL hu rp ru hk
+        simp only [Array.size_empty, Nat.add_zero] at htot
+        exact ⟨by omega, hno.2⟩)
+      (p', units) h
+    exact h1
+
+private theorem payUnitsWithWildNoSL?_conservation (p : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (units0 : Array ManaUnit)
+    (hunits0 : ∀ u ∈ units0, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units : Array ManaUnit)
+    (h : payUnitsWithWildNoSL? p cost spend units0 = some (p', units)) :
+    p'.total + units.size = p.total + units0.size ∧
+    ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  unfold payUnitsWithWildNoSL? at h
   simp only [bind, Option.bind] at h
-  cases hc : payColorlessPass cost.symbols 0 spend p #[] with
-  | none => rw [hc] at h; cases h
+  cases hf : payWildFixedPass cost.symbols 0 spend.spendColorAsAny spend p units0 0 with
+  | none => rw [hf] at h; cases h
   | some r1 =>
-    rcases r1 with ⟨pool1, units1⟩
-    rw [hc] at h; dsimp only at h
-    have h1 := payColorlessPass_conservation cost.symbols 0 spend p #[]
-      (fun _ hm => by simp at hm) pool1 units1 hc
-    simp only [Array.size_empty, Nat.add_zero] at h1
-    cases hsl : paySnowAndLegendaryPass cost.symbols spend pool1 units1 with
-    | none => rw [hsl] at h; cases h
-    | some r1b =>
-      rcases r1b with ⟨pool1b, units1b⟩
-      rw [hsl] at h; dsimp only at h
-      have h1b := paySnowAndLegendaryPass_conservation cost.symbols spend pool1 units1 h1.2 pool1b units1b hsl
-      cases hng : payAnyNonGenericPass (anyColorNonGenericNonColorlessCount cost) spend pool1b units1b with
-      | none => rw [hng] at h; cases h
-      | some r2 =>
-        rcases r2 with ⟨pool2, units2⟩
-        rw [hng] at h; dsimp only at h
-        have h2 := payAnyNonGenericPass_conservation _ spend pool1b units1b h1b.2 pool2 units2 hng
-        have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+    rcases r1 with ⟨pool1, units1, wildNeed⟩
+    rw [hf] at h; dsimp only at h
+    have h1 := payWildFixedPass_conservation cost.symbols 0 spend.spendColorAsAny spend p units0 0
+      hunits0 pool1 units1 wildNeed hf
+    cases hw1 : payWildPass wildNeed spend.spendColorAsAny spend pool1 units1 with
+    | none => rw [hw1] at h; cases h
+    | some r2 =>
+      rcases r2 with ⟨pool2, units2⟩
+      rw [hw1] at h; dsimp only at h
+      have h2 := payWildPass_conservation wildNeed spend.spendColorAsAny spend pool1 units1 h1.2 pool2 units2 hw1
+      split at h
+      · have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
         exact ⟨by omega, h3.2⟩
+      · split at h
+        · cases h
+        · next natCounts wildFlex genNeed _ =>
+          cases hnc : payManaTypeCountsPass natCounts spend pool2 units2 with
+          | none => rw [hnc] at h; cases h
+          | some r3 =>
+            rcases r3 with ⟨pool3, units3⟩
+            rw [hnc] at h; dsimp only at h
+            have h3 := payManaTypeCountsPass_conservation natCounts spend pool2 units2 h2.2 pool3 units3 hnc
+            cases hw2 : payWildPass wildFlex spend.spendColorAsAny spend pool3 units3 with
+            | none => rw [hw2] at h; cases h
+            | some r4 =>
+              rcases r4 with ⟨pool4, units4⟩
+              rw [hw2] at h; dsimp only at h
+              have h4 := payWildPass_conservation wildFlex spend.spendColorAsAny spend pool3 units3 h3.2 pool4 units4 hw2
+              have h5 := payGenericPass_conservation genNeed spend pool4 units4 h4.2 p' units h
+              exact ⟨by omega, h5.2⟩
 
 private theorem payUnitsWithWild?_conservation (p : ManaPool) (cost : ManaCost)
     (spend : ManaSpend) (p' : ManaPool) (units : Array ManaUnit)
     (h : payUnitsWithWild? p cost spend = some (p', units)) :
     p'.total + units.size = p.total ∧
     ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  have hempty : ∀ u ∈ (#[] : Array ManaUnit), (u.spendPriorityTier spend).isSome = true :=
+    fun _ hm => by simp at hm
   unfold payUnitsWithWild? at h
+  dsimp only at h
+  split at h
+  · have h1 := payUnitsWithWildNoSL?_conservation p cost spend #[] hempty p' units h
+    simpa using h1
+  · have h1 := findSnowLegExactPayment?_spec
+      (P := fun res => res.1.total + res.2.size = p.total ∧ ∀ u ∈ res.2, (u.spendPriorityTier spend).isSome = true)
+      _ _ _ spend p #[] hempty _
+      (fun pSL uSL res htot hu hk => by
+        rcases res with ⟨rp, ru⟩
+        dsimp only
+        have hno := payUnitsWithWildNoSL?_conservation pSL cost.withoutSnowAndLegendary spend uSL hu rp ru hk
+        simp only [Array.size_empty, Nat.add_zero] at htot
+        exact ⟨by omega, hno.2⟩)
+      (p', units) h
+    exact h1
+
+private theorem payUnitsNormalNoSL?_conservation (p : ManaPool) (cost : ManaCost)
+    (spend : ManaSpend) (units0 : Array ManaUnit)
+    (hunits0 : ∀ u ∈ units0, (u.spendPriorityTier spend).isSome = true)
+    (p' : ManaPool) (units : Array ManaUnit)
+    (h : payUnitsNormalNoSL? p cost spend units0 = some (p', units)) :
+    p'.total + units.size = p.total + units0.size ∧
+    ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  unfold payUnitsNormalNoSL? at h
   simp only [bind, Option.bind] at h
-  cases hf : payWildFixedPass cost.symbols 0 spend.spendColorAsAny spend p #[] 0 with
-  | none => rw [hf] at h; cases h
+  cases hfixed : payFixedPass cost.symbols 0 spend p units0 with
+  | none =>
+    rw [hfixed] at h
+    cases h
   | some r1 =>
-    rcases r1 with ⟨pool1, units1, wildNeed⟩
-    rw [hf] at h; dsimp only at h
-    have h1 := payWildFixedPass_conservation cost.symbols 0 spend.spendColorAsAny spend p #[] 0
-      (fun _ hm => by simp at hm) pool1 units1 wildNeed hf
-    simp only [Array.size_empty, Nat.add_zero] at h1
-    cases hsl : paySnowAndLegendaryPass cost.symbols spend pool1 units1 with
-    | none => rw [hsl] at h; cases h
-    | some r1b =>
-      rcases r1b with ⟨pool1b, units1b⟩
-      rw [hsl] at h; dsimp only at h
-      have h1b := paySnowAndLegendaryPass_conservation cost.symbols spend pool1 units1 h1.2 pool1b units1b hsl
-      cases hw1 : payWildPass wildNeed spend.spendColorAsAny spend pool1b units1b with
-      | none => rw [hw1] at h; cases h
-      | some r2 =>
-        rcases r2 with ⟨pool2, units2⟩
-        rw [hw1] at h; dsimp only at h
-        have h2 := payWildPass_conservation wildNeed spend.spendColorAsAny spend pool1b units1b h1b.2 pool2 units2 hw1
-        split at h
-        · have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
+    rcases r1 with ⟨pool1, units1⟩
+    rw [hfixed] at h
+    dsimp only at h
+    have h1 := payFixedPass_conservation cost.symbols 0 spend p units0 hunits0 pool1 units1 hfixed
+    split at h
+    · have h3 := payGenericPass_conservation _ spend pool1 units1 h1.2 p' units h
+      exact ⟨by omega, h3.2⟩
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · next pool2 units2 hflex =>
+          have h2 := payFlexiblePass_conservation cost.symbols 0 _ _ spend pool1 units1
+            _ _ _ _ _ _ h1.2 pool2 units2 hflex
+          have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
           exact ⟨by omega, h3.2⟩
-        · split at h
-          · cases h
-          · next natCounts wildFlex genNeed _ =>
-            cases hnc : payManaTypeCountsPass natCounts spend pool2 units2 with
-            | none => rw [hnc] at h; cases h
-            | some r3 =>
-              rcases r3 with ⟨pool3, units3⟩
-              rw [hnc] at h; dsimp only at h
-              have h3 := payManaTypeCountsPass_conservation natCounts spend pool2 units2 h2.2 pool3 units3 hnc
-              cases hw2 : payWildPass wildFlex spend.spendColorAsAny spend pool3 units3 with
-              | none => rw [hw2] at h; cases h
-              | some r4 =>
-                rcases r4 with ⟨pool4, units4⟩
-                rw [hw2] at h; dsimp only at h
-                have h4 := payWildPass_conservation wildFlex spend.spendColorAsAny spend pool3 units3 h3.2 pool4 units4 hw2
-                have h5 := payGenericPass_conservation genNeed spend pool4 units4 h4.2 p' units h
-                exact ⟨by omega, h5.2⟩
 
 theorem payUnits?_conservation (p : ManaPool) (cost : ManaCost) (spend : ManaSpend)
     (p' : ManaPool) (units : Array ManaUnit)
     (h : p.payUnits? cost spend = some (p', units)) :
     p'.total + units.size = p.total ∧
     ∀ u ∈ units, (u.spendPriorityTier spend).isSome = true := by
+  have hempty : ∀ u ∈ (#[] : Array ManaUnit), (u.spendPriorityTier spend).isSome = true :=
+    fun _ hm => by simp at hm
   unfold payUnits? at h
   split at h
   · exact payUnitsWithAnyType?_conservation p cost spend p' units h
@@ -1070,39 +1280,20 @@ theorem payUnits?_conservation (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
     · exact payUnitsWithAnyColor?_conservation p cost spend p' units h
     · split at h
       · exact payUnitsWithWild?_conservation p cost spend p' units h
-      · simp only [bind, Option.bind] at h
-        cases hfixed : payFixedPass cost.symbols 0 spend p #[] with
-        | none =>
-          rw [hfixed] at h
-          cases h
-        | some r1 =>
-          rcases r1 with ⟨pool1, units1⟩
-          rw [hfixed] at h
-          dsimp only at h
-          have h1 := payFixedPass_conservation cost.symbols 0 spend p #[]
-            (fun _ hm => by simp at hm) pool1 units1 hfixed
-          simp only [Array.size_empty, Nat.add_zero] at h1
-          cases hsl : paySnowAndLegendaryPass cost.symbols spend pool1 units1 with
-          | none =>
-            rw [hsl] at h
-            cases h
-          | some r1b =>
-            rcases r1b with ⟨pool1b, units1b⟩
-            rw [hsl] at h
-            dsimp only at h
-            have h1b := paySnowAndLegendaryPass_conservation cost.symbols spend pool1 units1 h1.2 pool1b units1b hsl
-            split at h
-            · have h3 := payGenericPass_conservation _ spend pool1b units1b h1b.2 p' units h
-              exact ⟨by omega, h3.2⟩
-            · split at h
-              · cases h
-              · split at h
-                · cases h
-                · next pool2 units2 hflex =>
-                  have h2 := payFlexiblePass_conservation cost.symbols 0 _ _ spend pool1b units1b
-                    _ _ _ _ _ _ h1b.2 pool2 units2 hflex
-                  have h3 := payGenericPass_conservation _ spend pool2 units2 h2.2 p' units h
-                  exact ⟨by omega, h3.2⟩
+      · dsimp only at h
+        split at h
+        · have h1 := payUnitsNormalNoSL?_conservation p cost spend #[] hempty p' units h
+          simpa using h1
+        · exact findSnowLegExactPayment?_spec
+            (P := fun res => res.1.total + res.2.size = p.total ∧ ∀ u ∈ res.2, (u.spendPriorityTier spend).isSome = true)
+            _ _ _ spend p #[] hempty _
+            (fun pSL uSL res htot hu hk => by
+              rcases res with ⟨rp, ru⟩
+              dsimp only
+              have hno := payUnitsNormalNoSL?_conservation pSL cost.withoutSnowAndLegendary spend uSL hu rp ru hk
+              simp only [Array.size_empty, Nat.add_zero] at htot
+              exact ⟨by omega, hno.2⟩)
+            (p', units) h
 
 theorem pay?_eq_map_fst (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     p.pay? cost spend = (p.payUnits? cost spend).map Prod.fst := rfl
@@ -1202,8 +1393,8 @@ private theorem snowAndLegendaryCounts_sum (syms : Array ManaSymbol) :
   simpa using snowAndLegendaryCounts_fold_sum syms.toList 0 0
 
 private theorem coverSnowAndLegendaryCounts_le (snowNeed legNeed : Nat) (spend : ManaSpend)
-    (pool : ManaPool) :
-    (coverSnowAndLegendaryCounts snowNeed legNeed spend pool).2 ≤ snowNeed + legNeed := by
+    (pool : ManaPool) (prefer : ManaUnit → Bool) :
+    (coverSnowAndLegendaryCounts snowNeed legNeed spend pool prefer).2 ≤ snowNeed + legNeed := by
   have hempty : ∀ u ∈ (#[] : Array ManaUnit), (u.spendPriorityTier spend).isSome = true :=
     fun _ hm => by simp at hm
   unfold coverSnowAndLegendaryCounts
@@ -1211,62 +1402,183 @@ private theorem coverSnowAndLegendaryCounts_le (snowNeed legNeed : Nat) (spend :
   · exact Nat.zero_le _
   · split
     · dsimp only
-      have h := payWhereUpTo_conservation (·.fromSnow) snowNeed spend pool #[] hempty
-      rcases heq : payWhereUpTo (·.fromSnow) snowNeed spend pool #[] with ⟨p', u', n⟩
+      have h := payWhereUpToPrefer_conservation prefer (·.fromSnow) snowNeed spend pool #[] hempty
+      rcases heq : payWhereUpToPrefer prefer (·.fromSnow) snowNeed spend pool #[] with ⟨p', u', n⟩
       rw [heq] at h; dsimp only at h ⊢; omega
     · split
       · dsimp only
-        have h := payWhereUpTo_conservation (·.fromLegendary) legNeed spend pool #[] hempty
-        rcases heq : payWhereUpTo (·.fromLegendary) legNeed spend pool #[] with ⟨p', u', n⟩
+        have h := payWhereUpToPrefer_conservation prefer (·.fromLegendary) legNeed spend pool #[] hempty
+        rcases heq : payWhereUpToPrefer prefer (·.fromLegendary) legNeed spend pool #[] with ⟨p', u', n⟩
         rw [heq] at h; dsimp only at h ⊢; omega
       · dsimp only
         let isSnowOnly (u : ManaUnit) : Bool := u.fromSnow && !u.fromLegendary
         let isLegOnly (u : ManaUnit) : Bool := u.fromLegendary && !u.fromSnow
         let isBoth (u : ManaUnit) : Bool := u.fromSnow && u.fromLegendary
         let isNonGenOnly (u : ManaUnit) : Bool := u.restriction == some .cantPayGeneric && !spend.forGeneric
-        have h1 := payWhereUpTo_conservation (fun u => isNonGenOnly u && isSnowOnly u) snowNeed spend pool #[] hempty
-        rcases h1eq : payWhereUpTo (fun u => isNonGenOnly u && isSnowOnly u) snowNeed spend pool #[] with ⟨p1, _, csPaid⟩
+        have h1 := payWhereUpToPrefer_conservation prefer (fun u => isNonGenOnly u && isSnowOnly u) snowNeed spend pool #[] hempty
+        rcases h1eq : payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isSnowOnly u) snowNeed spend pool #[] with ⟨p1, _, csPaid⟩
         rw [h1eq] at h1
         dsimp only at h1 ⊢
-        have h2 := payWhereUpTo_conservation (fun u => isNonGenOnly u && isLegOnly u) legNeed spend p1 #[] hempty
-        rcases h2eq : payWhereUpTo (fun u => isNonGenOnly u && isLegOnly u) legNeed spend p1 #[] with ⟨p2, _, clPaid⟩
+        have h2 := payWhereUpToPrefer_conservation prefer (fun u => isNonGenOnly u && isLegOnly u) legNeed spend p1 #[] hempty
+        rcases h2eq : payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isLegOnly u) legNeed spend p1 #[] with ⟨p2, _, clPaid⟩
         rw [h2eq] at h2
         dsimp only at h2 ⊢
         let s1 := snowNeed - csPaid
         let l1 := legNeed - clPaid
         let uS := countUsableWhere p2 (fun u => !isNonGenOnly u && isSnowOnly u) spend
         let uL := countUsableWhere p2 (fun u => !isNonGenOnly u && isLegOnly u) spend
-        have h3a := payWhereUpTo_conservation (fun u => isNonGenOnly u && isBoth u) (s1 - uS) spend p2 #[] hempty
-        rcases h3aeq : payWhereUpTo (fun u => isNonGenOnly u && isBoth u) (s1 - uS) spend p2 #[] with ⟨p3a, _, cb1⟩
+        have h3a := payWhereUpToPrefer_conservation prefer (fun u => isNonGenOnly u && isBoth u) (s1 - uS) spend p2 #[] hempty
+        rcases h3aeq : payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) (s1 - uS) spend p2 #[] with ⟨p3a, _, cb1⟩
         rw [h3aeq] at h3a
         dsimp only at h3a ⊢
-        have h3b := payWhereUpTo_conservation (fun u => isNonGenOnly u && isBoth u) (l1 - uL) spend p3a #[] hempty
-        rcases h3beq : payWhereUpTo (fun u => isNonGenOnly u && isBoth u) (l1 - uL) spend p3a #[] with ⟨p3b, _, cb2⟩
+        have h3b := payWhereUpToPrefer_conservation prefer (fun u => isNonGenOnly u && isBoth u) (l1 - uL) spend p3a #[] hempty
+        rcases h3beq : payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) (l1 - uL) spend p3a #[] with ⟨p3b, _, cb2⟩
         rw [h3beq] at h3b
         dsimp only at h3b ⊢
-        have h3c := payWhereUpTo_conservation (fun u => isNonGenOnly u && isBoth u) (s1 - cb1) spend p3b #[] hempty
-        rcases h3ceq : payWhereUpTo (fun u => isNonGenOnly u && isBoth u) (s1 - cb1) spend p3b #[] with ⟨p3c, _, cb3⟩
+        have h3c := payWhereUpToPrefer_conservation prefer (fun u => isNonGenOnly u && isBoth u) (s1 - cb1) spend p3b #[] hempty
+        rcases h3ceq : payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) (s1 - cb1) spend p3b #[] with ⟨p3c, _, cb3⟩
         rw [h3ceq] at h3c
         dsimp only at h3c ⊢
-        have h3d := payWhereUpTo_conservation (fun u => isNonGenOnly u && isBoth u) (l1 - cb2) spend p3c #[] hempty
-        rcases h3deq : payWhereUpTo (fun u => isNonGenOnly u && isBoth u) (l1 - cb2) spend p3c #[] with ⟨p3d, _, cb4⟩
+        have h3d := payWhereUpToPrefer_conservation prefer (fun u => isNonGenOnly u && isBoth u) (l1 - cb2) spend p3c #[] hempty
+        rcases h3deq : payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) (l1 - cb2) spend p3c #[] with ⟨p3d, _, cb4⟩
         rw [h3deq] at h3d
         dsimp only at h3d ⊢
-        have h4 := payWhereUpTo_conservation isSnowOnly (s1 - cb1 - cb3) spend p3d #[] hempty
-        rcases h4eq : payWhereUpTo isSnowOnly (s1 - cb1 - cb3) spend p3d #[] with ⟨p4, _, usPaid⟩
+        have h4 := payWhereUpToPrefer_conservation prefer isSnowOnly (s1 - cb1 - cb3) spend p3d #[] hempty
+        rcases h4eq : payWhereUpToPrefer prefer isSnowOnly (s1 - cb1 - cb3) spend p3d #[] with ⟨p4, _, usPaid⟩
         rw [h4eq] at h4
         dsimp only at h4 ⊢
-        have h5 := payWhereUpTo_conservation isLegOnly (l1 - cb2 - cb4) spend p4 #[] hempty
-        rcases h5eq : payWhereUpTo isLegOnly (l1 - cb2 - cb4) spend p4 #[] with ⟨p5, _, ulPaid⟩
+        have h5 := payWhereUpToPrefer_conservation prefer isLegOnly (l1 - cb2 - cb4) spend p4 #[] hempty
+        rcases h5eq : payWhereUpToPrefer prefer isLegOnly (l1 - cb2 - cb4) spend p4 #[] with ⟨p5, _, ulPaid⟩
         rw [h5eq] at h5
         dsimp only at h5 ⊢
-        have h6 := payWhereUpTo_conservation isBoth
+        have h6 := payWhereUpToPrefer_conservation prefer isBoth
           ((s1 - cb1 - cb3 - usPaid) + (l1 - cb2 - cb4 - ulPaid)) spend p5 #[] hempty
-        rcases h6eq : payWhereUpTo isBoth
+        rcases h6eq : payWhereUpToPrefer prefer isBoth
           ((s1 - cb1 - cb3 - usPaid) + (l1 - cb2 - cb4 - ulPaid)) spend p5 #[] with ⟨p6, _, ubPaid⟩
         rw [h6eq] at h6
         dsimp only at h6 ⊢
         omega
+
+private theorem stepSnowLegBucketCover_le (pred : ManaUnit → Bool) (isS isL : Bool)
+    (spend : ManaSpend) (fullMV totalCap bound : Nat)
+    (cont : ManaPool → Nat → Nat → Nat → Nat → Nat → Nat)
+    (hcont : ∀ p pk cs cl ct b, pk + ct = totalCap → b ≤ bound → cont p pk cs cl ct b ≤ bound)
+    (maxRem : Nat) (curPool : ManaPool) (picked capS capL capTot best : Nat)
+    (hcap : picked + capTot = totalCap) (hbest : best ≤ bound) :
+    stepSnowLegBucketCover pred isS isL spend fullMV maxRem curPool picked capS capL capTot best cont ≤ bound := by
+  induction maxRem generalizing curPool picked capS capL capTot best with
+  | zero =>
+    unfold stepSnowLegBucketCover
+    split
+    · exact hbest
+    · dsimp only
+      have h1 := hcont curPool picked capS capL capTot best hcap hbest
+      split
+      · exact h1
+      · exact h1
+  | succ maxRem' ih =>
+    unfold stepSnowLegBucketCover
+    split
+    · exact hbest
+    · dsimp only
+      have h1 := hcont curPool picked capS capL capTot best hcap hbest
+      split
+      · exact h1
+      · split
+        · exact h1
+        · rename_i hne0
+          have hctPos : 0 < capTot := by
+            cases capTot with
+            | zero => simp at hne0
+            | succ _ => exact Nat.succ_pos _
+          split
+          · split
+            · exact h1
+            · cases curPool.spendOneWhereUnit? pred spend with
+              | none => exact h1
+              | some r => exact ih r.1 (picked + 1) (capS - 1) capL (capTot - 1) _ (by omega) h1
+          · split
+            · split
+              · exact h1
+              · cases curPool.spendOneWhereUnit? pred spend with
+                | none => exact h1
+                | some r => exact ih r.1 (picked + 1) capS (capL - 1) (capTot - 1) _ (by omega) h1
+            · split
+              · cases curPool.spendOneWhereUnit? pred spend with
+                | none => exact h1
+                | some r => exact ih r.1 (picked + 1) capS capL (capTot - 1) _ (by omega) h1
+              · exact h1
+
+private theorem coverSnowLegMaxGo_le (buckets : Array (SnowLegBucketKey × Nat))
+    (remCost : ManaCost) (spend : ManaSpend) (fullMV : Nat)
+    (coverRem : ManaPool → Nat) (totalCap remBound : Nat)
+    (hrem : ∀ p', coverRem p' ≤ remBound)
+    (idx : Nat) (curPool : ManaPool) (picked capS capL capTot best : Nat)
+    (hcap : picked + capTot = totalCap) (hbest : best ≤ totalCap + remBound) :
+    coverSnowLegMaxGo buckets remCost spend fullMV coverRem idx curPool picked capS capL capTot best ≤
+      totalCap + remBound := by
+  unfold coverSnowLegMaxGo
+  split
+  · exact hbest
+  · split
+    · have hcur := hrem curPool
+      exact Nat.max_le.mpr ⟨hbest, by omega⟩
+    · split
+      · rename_i h
+        dsimp only
+        apply stepSnowLegBucketCover_le _ _ _ spend fullMV totalCap (totalCap + remBound) _ _ _ _ _ _ _ _ _ hcap hbest
+        intro p1 pk1 cs1 cl1 ct1 b1 hcap1 hb1
+        exact coverSnowLegMaxGo_le buckets remCost spend fullMV coverRem totalCap remBound hrem
+          (idx + 1) p1 pk1 cs1 cl1 ct1 b1 hcap1 hb1
+      · have hcur := hrem curPool
+        exact Nat.max_le.mpr ⟨hbest, by omega⟩
+termination_by buckets.size - idx
+
+private theorem coverSnowLegMax_le (snowNeed legNeed : Nat) (remCost : ManaCost) (fullMV : Nat)
+    (spend : ManaSpend) (pool : ManaPool) (coverRem : ManaPool → Nat) (remBound : Nat)
+    (hrem : ∀ p', coverRem p' ≤ remBound) :
+    coverSnowLegMax snowNeed legNeed remCost fullMV spend pool coverRem ≤
+      snowNeed + legNeed + remBound := by
+  unfold coverSnowLegMax
+  dsimp only
+  have hfastSL := coverSnowAndLegendaryCounts_le snowNeed legNeed spend pool
+    (fun u => !remCostDemandsType remCost spend u.mana)
+  rcases hfast : coverSnowAndLegendaryCounts snowNeed legNeed spend pool
+      (fun u => !remCostDemandsType remCost spend u.mana) with ⟨pFast, slFast⟩
+  rw [hfast] at hfastSL
+  dsimp only at hfastSL ⊢
+  have hfastRem := hrem pFast
+  have hfastBound : slFast + coverRem pFast ≤ snowNeed + legNeed + remBound := by omega
+  split
+  · exact hfastBound
+  · exact coverSnowLegMaxGo_le _ remCost spend fullMV coverRem (snowNeed + legNeed) remBound hrem
+      0 pool 0 snowNeed legNeed (snowNeed + legNeed) (slFast + coverRem pFast) (by omega) hfastBound
+
+private theorem listSum_filter_nonSl_add_sl (syms : List ManaSymbol) :
+    listSum ManaCost.symbolManaValue (syms.filter fun | .snow | .legendary => false | _ => true) +
+    listSum slSymbolValue syms = listSum ManaCost.symbolManaValue syms := by
+  induction syms with
+  | nil => rfl
+  | cons s rest ih =>
+    cases s <;> simp only [List.filter, listSum, slSymbolValue, ManaCost.symbolManaValue] at ih ⊢ <;> omega
+
+private theorem manaValue_withoutSnowAndLegendary_add (cost : ManaCost) :
+    cost.withoutSnowAndLegendary.manaValue +
+      (snowAndLegendaryCounts cost.symbols).1 + (snowAndLegendaryCounts cost.symbols).2 =
+    cost.manaValue := by
+  have hmv := ManaCost.manaValue_eq_listSum cost
+  have hmvRem := ManaCost.manaValue_eq_listSum cost.withoutSnowAndLegendary
+  have hsl := snowAndLegendaryCounts_sum cost.symbols
+  have hfilt : cost.withoutSnowAndLegendary.symbols.toList =
+      cost.symbols.toList.filter fun | .snow | .legendary => false | _ => true := by
+    unfold ManaCost.withoutSnowAndLegendary
+    rw [Array.toList_filter]
+    apply List.filter_congr
+    intro s _
+    cases s <;> rfl
+  have hsum := listSum_filter_nonSl_add_sl cost.symbols.toList
+  rw [hfilt] at hmvRem
+  omega
 
 private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
     (pool : ManaPool) (fixedPaid : Nat) :
@@ -1628,6 +1940,51 @@ private theorem solveTwobridsCover_le (twobrids : List (Color × Nat))
       exact ih (cc.sub c j) (totalRem - j) (paidSoFar + 2 * j)
         (genericNeed + 2 * (k - j)) cur hcur (by omega)
 
+private theorem coveredManaNormalNoSL_le (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
+    coveredManaNormalNoSL p cost spend ≤ cost.manaValue := by
+  unfold coveredManaNormalNoSL
+  dsimp only
+  have hfixed0 := coverFixedPass_le cost.symbols 0 spend p 0
+  simp only [List.drop_zero, Nat.zero_add] at hfixed0
+  have hfixedSplit := listSum_fixedNonSl_add_sl cost.symbols.toList
+  have hfixed : (coverFixedPass cost.symbols 0 spend p 0).2 ≤
+      listSum fixedSymbolValue cost.symbols.toList := by omega
+  have hflex := groupFlexibleSymbols_sum cost
+  have hsplit := listSum_fixed_add_flex cost.symbols.toList
+  have hmv := ManaCost.manaValue_eq_listSum cost
+  rcases hgrp : groupFlexibleSymbols cost with ⟨twobrids, hybrids, baseGeneric⟩
+  rw [hgrp] at hflex
+  dsimp only at hflex ⊢
+  split
+  · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
+    omega
+  · split
+    · apply solveTwobridsCover_le
+      · rw [← Array.foldl_toList,
+          list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+            (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+          foldl_add_eq_listSum, Nat.zero_add]
+        exact Nat.le_refl _
+      · omega
+      · rw [← Array.foldl_toList,
+          list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+            (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+          foldl_add_eq_listSum, Nat.zero_add]
+        omega
+    · refine Nat.le_trans (Nat.min_le_left _ _) ?_
+      apply solveTwobridsCover_le
+      · rw [← Array.foldl_toList,
+          list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+            (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+          foldl_add_eq_listSum, Nat.zero_add]
+        exact Nat.le_refl _
+      · omega
+      · rw [← Array.foldl_toList,
+          list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
+            (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
+          foldl_add_eq_listSum, Nat.zero_add]
+        omega
+
 theorem coveredMana_le_manaValue (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     p.coveredMana cost spend ≤ cost.manaValue := by
   unfold coveredMana
@@ -1638,51 +1995,15 @@ theorem coveredMana_le_manaValue (p : ManaPool) (cost : ManaCost) (spend : ManaS
     · split
       · exact Nat.min_le_right _ _
       · dsimp only
-        have hfixed0 := coverFixedPass_le cost.symbols 0 spend p 0
-        simp only [List.drop_zero, Nat.zero_add] at hfixed0
-        have hslSum := snowAndLegendaryCounts_sum cost.symbols
-        have hslCov := coverSnowAndLegendaryCounts_le (snowAndLegendaryCounts cost.symbols).1
-          (snowAndLegendaryCounts cost.symbols).2 spend (coverFixedPass cost.symbols 0 spend p 0).1
-        have hfixedSplit := listSum_fixedNonSl_add_sl cost.symbols.toList
-        have hfixed : (coverFixedPass cost.symbols 0 spend p 0).2 +
-            (coverSnowAndLegendaryCounts (snowAndLegendaryCounts cost.symbols).1
-              (snowAndLegendaryCounts cost.symbols).2 spend (coverFixedPass cost.symbols 0 spend p 0).1).2 ≤
-            listSum fixedSymbolValue cost.symbols.toList := by omega
-        have hflex := groupFlexibleSymbols_sum cost
-        have hsplit := listSum_fixed_add_flex cost.symbols.toList
-        have hmv := ManaCost.manaValue_eq_listSum cost
-        rcases hgrp : groupFlexibleSymbols cost with ⟨twobrids, hybrids, baseGeneric⟩
-        rw [hgrp] at hflex
-        dsimp only at hflex ⊢
         split
-        · refine Nat.le_trans (Nat.add_le_add_left (Nat.min_le_right _ _) _) ?_
+        · exact coveredManaNormalNoSL_le p cost spend
+        · have hcov := coverSnowLegMax_le (snowAndLegendaryCounts cost.symbols).1
+            (snowAndLegendaryCounts cost.symbols).2 cost.withoutSnowAndLegendary cost.manaValue
+            spend p (fun pRem => coveredManaNormalNoSL pRem cost.withoutSnowAndLegendary spend)
+            cost.withoutSnowAndLegendary.manaValue
+            (fun pRem => coveredManaNormalNoSL_le pRem cost.withoutSnowAndLegendary spend)
+          have hmv := manaValue_withoutSnowAndLegendary_add cost
           omega
-        · split
-          · apply solveTwobridsCover_le
-            · rw [← Array.foldl_toList,
-                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-                foldl_add_eq_listSum, Nat.zero_add]
-              exact Nat.le_refl _
-            · omega
-            · rw [← Array.foldl_toList,
-                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-                foldl_add_eq_listSum, Nat.zero_add]
-              omega
-          · refine Nat.le_trans (Nat.min_le_left _ _) ?_
-            apply solveTwobridsCover_le
-            · rw [← Array.foldl_toList,
-                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-                foldl_add_eq_listSum, Nat.zero_add]
-              exact Nat.le_refl _
-            · omega
-            · rw [← Array.foldl_toList,
-                list_foldl_congr (fun acc (x : ManaType × ManaType × Nat) => acc + x.2.2) hybrids.toList 0
-                  (fun acc x => by rcases x with ⟨_, _, k⟩; rfl),
-                foldl_add_eq_listSum, Nat.zero_add]
-              omega
 
 end ManaPool
 

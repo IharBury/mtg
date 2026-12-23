@@ -643,34 +643,6 @@ def nonGenSourceSubsets (cSources : Array (GameObject × TapManaChoice)) :
 def costHasSnowOrLegendary (cost : ManaCost) : Bool :=
   cost.symbols.any fun | .snow | .legendary => true | _ => false
 
-/-- Copy of `cost` with all `{S}` and `{L}` symbols removed. -/
-def costWithoutSnowAndLegendary (cost : ManaCost) : ManaCost :=
-  { symbols := cost.symbols.filter fun | .snow | .legendary => false | _ => true }
-
-/-- Whether a non-snow/non-legendary residual cost `remCost` specifically demands mana type `t`
-under `spend` (so `{S}`/`{L}` payments prefer spending mana types not needed by `remCost`). -/
-def remCostDemandsType (remCost : ManaCost) (spend : ManaSpend) (t : ManaType) : Bool :=
-  if spend.spendAsAnyType || spend.spendAsAnyColor then false
-  else
-    match t with
-    | .colorless =>
-      remCost.symbols.any fun
-        | .colorless | .phyrexianColorless | .colorlessHybrid _ => true
-        | _ => false
-    | .colored c =>
-      spend.spendColorAsAny.contains c ||
-        remCost.symbols.any fun
-          | .colored d | .phyrexian d | .twobrid d | .colorlessHybrid d => d == c
-          | .hybrid a b => a == c || b == c
-          | _ => false
-
-/-- Pay `snowNeed` `{S}` and `legNeed` `{L}` symbols from `pool`, preferring mana types not
-specifically demanded by `remCost`. -/
-def paySnowAndLegendaryForRem (snowNeed legNeed : Nat) (remCost : ManaCost)
-    (spend : ManaSpend) (pool : ManaPool) : Option ManaPool :=
-  (ManaPool.paySnowAndLegendaryCounts snowNeed legNeed spend pool #[]
-    (prefer := fun u => !remCostDemandsType remCost spend u.mana)).map Prod.fst
-
 /-- One concrete `TapManaChoice` that contributes at least one snow or legendary mana unit. -/
 structure QualManaChoice where
   ch : TapManaChoice
@@ -699,12 +671,12 @@ private def tapChoiceSnowLegProfile (ch : TapManaChoice) (remCost : ManaCost) (s
     added.units.filterMap fun u =>
       if (u.spendPriorityTier spend).isSome then
         let tKey : Option ManaType :=
-          if remCostDemandsType remCost spend u.mana then some u.mana else none
+          if ManaPool.remCostDemandsType remCost spend u.mana then some u.mana else none
         some (tKey, u.fromSnow, u.fromLegendary, u.restriction == some .cantPayGeneric)
       else none
   (sCnt, lCnt, eCnt, key)
 
-private def extractQualChoices (ps : PreparedManaSource) (remCost : ManaCost) (spend : ManaSpend) :
+def extractQualChoices (ps : PreparedManaSource) (remCost : ManaCost) (spend : ManaSpend) :
     Array QualManaChoice × Array (Array (Option ManaType × Bool × Bool × Bool)) :=
   ps.choices.foldl (fun (acc, keys) ch =>
     let (sCnt, lCnt, eCnt, key) := tapChoiceSnowLegProfile ch remCost spend
@@ -882,12 +854,10 @@ private def searchSnowLegGroups
   else
     let tryPay (p : ManaPool) (rem : Array PreparedManaSource) (hr : ∀ s ∈ rem, s.Valid) : Bool :=
       if p.canPay cost spend then true
+      else if remCost.symbols.isEmpty then false
       else
-        match paySnowAndLegendaryForRem snowNeed legNeed remCost spend p with
-        | none => false
-        | some poolAfterSL =>
-          if remCost.symbols.isEmpty then true
-          else canPayNoSnowLegPrepared poolAfterSL rem hr remCost spend
+        (ManaPool.findSnowLegExactPayment? snowNeed legNeed remCost spend p #[] fun poolAfterSL _ =>
+          if canPayNoSnowLegPrepared poolAfterSL rem hr remCost spend then some () else none).isSome
     if hg : gIdx < groups.size then
       let fastOk : Bool :=
         if sHave ≥ snowNeed && lHave ≥ legNeed && eHave ≥ snowNeed + legNeed then
@@ -927,7 +897,7 @@ def canPayWithSnowOrLegendary (pool : ManaPool)
     (prepared : Array PreparedManaSource) (hprep : ∀ s ∈ prepared, s.Valid)
     (cost : ManaCost) (spend : ManaSpend) : Bool :=
   let (snowNeed, legNeed) := ManaPool.snowAndLegendaryCounts cost.symbols
-  let remCost := costWithoutSnowAndLegendary cost
+  let remCost := cost.withoutSnowAndLegendary
   let part := partitionSnowLegGroups prepared remCost spend
   have hPart := partitionSnowLegGroups_valid prepared hprep remCost spend 0 #[] #[]
     (fun _ h => by simp at h) (fun _ h => by simp at h)
