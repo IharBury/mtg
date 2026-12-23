@@ -770,6 +770,61 @@ private def passAllThree (g : Game) : Game :=
   stage2Looted && !onBattlefield g6 "Bree Guard LTR" && stage3Sacrificed && stage4Ok &&
     (gCDone.player ⟨0⟩).ringBearerId == none
 
+#guard
+  -- Multiplayer CR 701.54a / CR 800.4: `.chooseRingBearer` redirect when players leave mid-prompt.
+  let ringWatcher : CardDef :=
+    fromOracle [
+      "Ring Tempt Watcher LTR",
+      "{1}{U}",
+      "Enchantment",
+      "Whenever the Ring tempts you, draw a card."
+    ]
+  -- Case A: P0 controls only 2 creatures owned by P2; P2 concedes while P0 is choosing a Ring-bearer
+  -- during Birthday Escape -> P0 is STILL tempted (stage 1, no Ring-bearer), `ringTempted` event is
+  -- recorded, and "Whenever the Ring tempts you" triggers!
+  let gA0 := addPermanent (addPermanent (addPermanent ltrThreePlayerMain
+    ringWatcher ⟨0⟩ ⟨0⟩) testVanillaOneOneLtr ⟨2⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨2⟩ ⟨0⟩
+  let gA0 := withBlueMana (addToHand gA0 birthdayEscape ⟨0⟩) ⟨0⟩ 1
+  let escA := handCardNamed gA0 ⟨0⟩ "Birthday Escape"
+  let gA1 := passAllThree (mustApply (mustApply gA0 ⟨0⟩ (.cast escA.id)) ⟨0⟩ .pay)
+  let promptA :=
+    match gA1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects { action := .chooseRingBearer _, .. }) => true
+    | _ => false
+  let gA2 := Idle.settle (mustApply gA1 ⟨2⟩ .concede) 30
+  let evRecordedA := gA2.events.any fun ev =>
+    match ev.change with
+    | .rules (.player (.ringTempted ⟨0⟩ none 1)) => true
+    | _ => false
+  let caseAOk :=
+    promptA && (gA2.player ⟨0⟩).theRingAbilities == 1 && (gA2.player ⟨0⟩).ringBearerId == none &&
+    evRecordedA && (gA2.player ⟨0⟩).hand.size == 2
+  -- Case B: multi-player queue `#[⟨0⟩, ⟨1⟩]`: P0 controls 2 creatures owned by P2, P1 has 0 creatures;
+  -- P2 concedes -> P0 is tempted with no Ring-bearer AND remaining player P1 is also tempted!
+  let gB0 := addPermanent (addPermanent ltrThreePlayerMain
+    testVanillaOneOneLtr ⟨2⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨2⟩ ⟨0⟩
+  let gB1 := gB0.stepTemptWithRingPlayers #[⟨0⟩, ⟨1⟩]
+  let gB2 := Idle.settle (mustApply gB1 ⟨2⟩ .concede) 30
+  let caseBOk :=
+    (gB2.player ⟨0⟩).theRingAbilities == 1 && (gB2.player ⟨0⟩).ringBearerId == none &&
+    (gB2.player ⟨1⟩).theRingAbilities == 1 && (gB2.player ⟨1⟩).ringBearerId == none
+  -- Case C: 1 candidate remains (owned by P0) after P2 concedes -> auto-selects P0's creature & continues to P1
+  let gC0 := addPermanent (addPermanent ltrThreePlayerMain
+    testVanillaOneOneLtr ⟨0⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨2⟩ ⟨0⟩
+  let p0Scout := namedPermanent gC0 "Shire Scout LTR"
+  let gC1 := gC0.stepTemptWithRingPlayers #[⟨0⟩, ⟨1⟩]
+  let gC2 := Idle.settle (mustApply gC1 ⟨2⟩ .concede) 30
+  let caseCOk :=
+    (gC2.player ⟨0⟩).theRingAbilities == 1 && (gC2.player ⟨0⟩).ringBearerId == some p0Scout.id &&
+    (gC2.player ⟨1⟩).theRingAbilities == 1
+  -- Case D: choosing player P0 concedes during `stepTemptWithRingPlayers #[⟨0⟩, ⟨1⟩]` -> P1 is still tempted!
+  let gD0 := addPermanent (addPermanent ltrThreePlayerMain
+    testVanillaOneOneLtr ⟨0⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨0⟩ ⟨0⟩
+  let gD1 := gD0.stepTemptWithRingPlayers #[⟨0⟩, ⟨1⟩]
+  let gD2 := Idle.settle (mustApply gD1 ⟨0⟩ .concede) 30
+  let caseDOk := (gD2.player ⟨1⟩).theRingAbilities == 1
+  caseAOk && caseBOk && caseCOk && caseDOk
+
 /-! ### 2. Aragorn, Company Leader -/
 
 #guard
@@ -1109,6 +1164,20 @@ private def passAllThree (g : Game) : Game :=
     (gSurPrinted.findObject? axeSur.id).any (·.attachedTo == some bearSur.id) &&
     (gSurPrinted.player ⟨0⟩).manaPool.total == 0 &&
     (gSurPrinted.player ⟨0⟩).counterCount .energy == 0
+  -- Case F: `isProposalPromptFor` / `clearAbortedProposalPromptInFrame` recognize `.equipFreeAlt`
+  -- (and `.mutateCost`) so saved proposal prompts are dropped when a departing player aborts them.
+  let equipPend0 : Pending :=
+    .resolutionChoice ⟨0⟩ (.chooseOption (.equipFreeAlt (ManaCost.ofGeneric 2) ManaCost.zero {}))
+  let equipPend1 : Pending :=
+    .resolutionChoice ⟨1⟩ (.chooseOption (.equipFreeAlt (ManaCost.ofGeneric 2) ManaCost.zero {}))
+  let mutatePend0 : Pending :=
+    .resolutionChoice ⟨0⟩ (.chooseOption (.mutateCost #[]))
+  let proposalPromptCleanOk :=
+    Game.isProposalPromptFor ⟨0⟩ equipPend0 &&
+    !Game.isProposalPromptFor ⟨0⟩ equipPend1 &&
+    Game.isProposalPromptFor ⟨0⟩ mutatePend0 &&
+    (Game.clearAbortedProposalPromptInFrame ⟨0⟩ (.work (.restorePending equipPend0 none #[] false)) ==
+      .work (.restorePending .none none #[] false))
   -- Reconfigure CANNOT be activated at instant speed with Forge Anew (12959), nor made free {0}
   let reconfErr := isErrLtr (g1.apply ⟨0⟩ (.activate kirin.id 0))
   let reconfAb := (g0.activatedAbilitiesOf kirin)[0]!
@@ -1138,7 +1207,7 @@ private def passAllThree (g : Game) : Game :=
     | .error _ => true
   offeredAltA && swordAttached && paidPrintedOk && secondPaidOk &&
     invCanActivateZeroE && invOfferedAlt && invFreeAttached && invPrintedZeroReverted &&
-    invPrinted2EOk && disFreeOk && surPromptOk && surFreeOk && surPrintedOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
+    invPrinted2EOk && disFreeOk && surPromptOk && surFreeOk && surPrintedOk && proposalPromptCleanOk && reconfErr && forgeReconfCostOk && swCostOk && clCostOk && kiCostOk &&
     (gE1.findObject? swE.id).any (·.attachedTo == some bearE.id) &&
     cloakReverted && kirinReverted
 
@@ -1372,8 +1441,44 @@ private def passAllThree (g : Game) : Game :=
   let lkiGobPerm := namedPermanent gLki5 "Moria Goblin LTR"
   let lkiOk := !onBattlefield gLki2 "Long List of the Ents" && lkiElfExcluded &&
     lkiGobPerm.status.counterCount .plusOnePlusOne == 1
+  -- Two-chapter post-departure edge case: both Chapter II and Chapter III are on the stack when
+  -- Long List of the Ents is destroyed! The first resolving chapter excludes Elf (noted while live)
+  -- and notes Goblin; the second resolving chapter (still after the Saga left) MUST exclude BOTH
+  -- Elf and Goblin so the same type can't be noted twice for the same Saga!
+  let gTwo0 := (g4.addLoreCounters saga4 1).receivePriority ⟨0⟩
+  let sagaTwo := namedPermanent gTwo0 "Long List of the Ents"
+  let gTwo0 := (gTwo0.addLoreCounters sagaTwo 1).receivePriority ⟨0⟩
+  let gTwo0 := withWhiteMana (addToHand (gTwo0.addMana ⟨0⟩ .colorless 1) testDestroyEnchLtr ⟨0⟩) ⟨0⟩ 1
+  let disTwo := handCardNamed gTwo0 ⟨0⟩ "Disenchant Helper LTR"
+  let gTwo1 := passBoth (mustApply (mustApply (mustApply gTwo0 ⟨0⟩ (.cast disTwo.id)) ⟨0⟩ (.target (.permanent saga4.id))) ⟨0⟩ .pay)
+  -- Resolve the top chapter (Chapter III) after Saga left: Elf excluded, choose Goblin
+  let gTwo2 := passBoth gTwo1
+  let (twoFirstElfExcl, twoGobIdx) :=
+    match gTwo2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.subtype types ..)) =>
+      (!types.contains CardSubtype.elf, (types.findIdx? (· == CardSubtype.goblin)).getD 0)
+    | _ => (false, 0)
+  let gTwo3 := mustApply gTwo2 ⟨0⟩ (.chooseMode twoGobIdx)
+  -- Resolve the second chapter (Chapter II) still on the stack: BOTH Elf and Goblin excluded!
+  let gTwo4 := passBoth gTwo3
+  let (twoSecondBothExcl, twoHumanIdx) :=
+    match gTwo4.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.subtype types ..)) =>
+      (!types.contains CardSubtype.elf && !types.contains CardSubtype.goblin,
+       (types.findIdx? (· == CardSubtype.human)).getD 0)
+    | _ => (false, 0)
+  let twoRejectGoblin := isErrLtr (gTwo4.apply ⟨0⟩ (.chooseName "Goblin"))
+  let gTwo5 := Idle.settle (mustApply gTwo4 ⟨0⟩ (.chooseMode twoHumanIdx)) 20
+  let gTwo6 := withWhiteMana (addToHand (gTwo5.addMana ⟨0⟩ .colorless 1) testVanillaTwoTwoLtr ⟨0⟩) ⟨0⟩ 1
+  let humCard := handCardNamed gTwo6 ⟨0⟩ "Bree Guard LTR"
+  let gTwo7 := Idle.settle (mustApply (mustApply gTwo6 ⟨0⟩ (.cast humCard.id)) ⟨0⟩ .pay) 20
+  let twoHumPerm := namedPermanent gTwo7 "Bree Guard LTR"
+  let twoPostLeaveOk :=
+    !onBattlefield gTwo2 "Long List of the Ents" && twoFirstElfExcl &&
+    twoSecondBothExcl && twoRejectGoblin &&
+    twoHumPerm.status.counterCount .plusOnePlusOne == 1
   elfPerm.status.counterCount .plusOnePlusOne == 1 && elfExcluded &&
-    saga6.status.notedCreatureTypes == #[CardSubtype.elf, CardSubtype.goblin] && lkiOk
+    saga6.status.notedCreatureTypes == #[CardSubtype.elf, CardSubtype.goblin] && lkiOk && twoPostLeaveOk
 
 /-! ### 15. Merry, Esquire of Rohan (12936) -/
 

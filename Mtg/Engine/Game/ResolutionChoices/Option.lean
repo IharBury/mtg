@@ -180,9 +180,7 @@ namespace Game
       | none =>
       let g :=
         match noteOnSource? with
-        | some sid =>
-          if (g.findObject? sid).isSome then g.changeObject sid (.addNotedCreatureType sub)
-          else g
+        | some sid => g.changeObject sid (.addNotedCreatureType sub)
         | none => g
       if writeToBuddyList then
         ((g.changePlayer p (.addBuddyListType sub)).logMsg

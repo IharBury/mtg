@@ -927,6 +927,26 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveCands
           action := .chooseNextExplorer livePool cause }))
       else (g, pending)
+  | .chooseRingBearer rem =>
+    let liveRem := rem.filter fun pl => pl != p && g.stillInGame pl
+    if q == p || !g.stillInGame q then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepTemptWithRingPlayers liveRem
+      (g, g.pending)
+    else
+      let liveCands := (g.ringBearerChoices q).map (·.id)
+      if liveCands.size ≤ 1 then
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          ((clearPendingLocal g).temptWithTheRing q liveCands[0]?).stepTemptWithRingPlayers liveRem
+        (g, g.pending)
+      else if liveCands != spec.candidates || liveRem != rem then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveCands
+          action := .chooseRingBearer liveRem }))
+      else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseObjectsDefault (g : Game) (p q : PlayerId)
@@ -1001,7 +1021,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
   | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty ..
   | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .eachExilesCardOrPermanent .. | .finishSearch ..
-  | .chooseNextExplorer .. =>
+  | .chooseNextExplorer .. | .chooseRingBearer .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec
