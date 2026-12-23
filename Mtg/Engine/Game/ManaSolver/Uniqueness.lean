@@ -926,10 +926,6 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
   if sources.isEmpty then none
   else
     let activeProp? := prop?.map (·.2)
-    let pc := parseManaCost cost spend
-    have hpc : pc.Valid := parseManaCost_valid cost spend
-    let poolVec := pool.spendableVec spend
-    have hpoolVec : poolVec.Valid := ManaPool.spendableVec_valid pool spend
     let indexedPrepared : Array (Option PreparedManaSource) :=
       sources.map fun (src, types) =>
         g.prepareManaSource src types cost spend activeProp? (needSingleTapResolution := false)
@@ -949,8 +945,7 @@ def uniquePayingSourceSet (g : Game) (pool : ManaPool) (cost : ManaCost)
     let subOkIndices (indices : Array (Fin sources.size)) : Bool :=
       let ids := indices.map (fun i => (sources[i.val]'i.isLt).1.id)
       prop?.all (fun (p, prop) => g.tapPreservesPostManaCosts p prop ids) &&
-        (pool.canPay cost spend ||
-          canPayPrepared poolVec hpoolVec (preparedAt indices) (preparedAt_valid indices) pc hpc)
+        canPayPreparedExact pool (preparedAt indices) (preparedAt_valid indices) cost spend
     let anySubsetOkIndices (indices : Array (Fin sources.size)) : Bool :=
       (findCostPreservingPrepared? g pool cost (preparedAt indices) (preparedAt_valid indices)
         spend prop? #[] (needPlan := false)).isSome

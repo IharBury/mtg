@@ -586,10 +586,9 @@ private def planBranchSearch
       | some (bc, _) => if tc < bc then some sol else best?
 termination_by groups.size - gIdx
 
-/-- Compute an optimal concrete `ManaPlan` over `sources` paying `cost` from
-`pool`, minimizing creature/artifact taps and dropping redundant multi-unit
-sources. -/
-def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedManaSource)
+/-- Compute an optimal concrete `ManaPlan` over `sources` paying a snow/legendary-free `cost`
+from `pool`, minimizing creature/artifact taps and dropping redundant multi-unit sources. -/
+private def planPreparedNoSnowLeg (g : Game) (pool : ManaPool) (sources : Array PreparedManaSource)
     (hsrc : ∀ s ∈ sources, s.Valid)
     (cost : ManaCost) (spend : ManaSpend := {}) (avoidArtifacts : Bool := false) :
     Option ManaPlan :=
@@ -705,6 +704,145 @@ def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedManaSourc
       -- Order steps greedily by `betterManaTap` so step 0 matches preferred interactive order.
       some { steps := orderPlanSteps g avoidArtifacts rawSteps #[] }
 
+private def planQualChoiceMultiset (choices : Array QualManaChoice)
+    (members : Array PreparedManaSource)
+    (mIdx cIdx remK : Nat) (curPool : ManaPool)
+    (steps : Array (GameObject × TapManaChoice))
+    (k : ManaPool → Array (GameObject × TapManaChoice) → Option ManaPlan) : Option ManaPlan :=
+  match remK with
+  | 0 => k curPool steps
+  | remK' + 1 =>
+    if hc : cIdx < choices.size then
+      if hm : mIdx < members.size then
+        let ch := (choices[cIdx]'hc).ch
+        let obj := (members[mIdx]'hm).obj
+        (planQualChoiceMultiset choices members (mIdx + 1) cIdx remK'
+            (ch.applyToPool curPool) (steps.push (obj, ch)) k).orElse fun _ =>
+          planQualChoiceMultiset choices members mIdx (cIdx + 1) (remK' + 1) curPool steps k
+      else none
+    else none
+termination_by (choices.size - cIdx, remK)
+
+private def planAppendTailGroupMembers (groups : Array SnowLegGroup)
+    (gIdx : Nat) (acc : Array PreparedManaSource) : Array PreparedManaSource :=
+  if h : gIdx < groups.size then
+    planAppendTailGroupMembers groups (gIdx + 1) (acc ++ (groups[gIdx]'h).members)
+  else acc
+termination_by groups.size - gIdx
+
+private theorem planAppendTailGroupMembers_valid (groups : Array SnowLegGroup)
+    (hgroups : ∀ gr ∈ groups, ∀ s ∈ gr.members, s.Valid)
+    (gIdx : Nat) (acc : Array PreparedManaSource) (hacc : ∀ s ∈ acc, s.Valid) :
+    ∀ s ∈ planAppendTailGroupMembers groups gIdx acc, s.Valid := by
+  unfold planAppendTailGroupMembers
+  split
+  · rename_i h
+    apply planAppendTailGroupMembers_valid groups hgroups (gIdx + 1)
+    intro s hs
+    rcases Array.mem_append.mp hs with h1 | h2
+    · exact hacc s h1
+    · exact hgroups (groups[gIdx]'h) (Array.getElem_mem h) s h2
+  · exact hacc
+termination_by groups.size - gIdx
+
+private def planQualTakeCount (maxTake take : Nat) (k : Nat → Option ManaPlan) : Option ManaPlan :=
+  if take ≤ maxTake then
+    (k take).orElse fun _ => planQualTakeCount maxTake (take + 1) k
+  else none
+termination_by maxTake + 1 - take
+
+private def planSnowLegGroups (g : Game) (avoidArtifacts : Bool)
+    (groups : Array SnowLegGroup) (hgroups : ∀ gr ∈ groups, ∀ s ∈ gr.members, s.Valid)
+    (sufS sufL sufE : Array Nat)
+    (hsufS : sufS.size = groups.size + 1) (hsufL : sufL.size = groups.size + 1)
+    (hsufE : sufE.size = groups.size + 1)
+    (cost remCost : ManaCost) (snowNeed legNeed : Nat) (spend : ManaSpend)
+    (gIdx : Nat) (hgIdx : gIdx ≤ groups.size)
+    (curPool : ManaPool) (steps : Array (GameObject × TapManaChoice))
+    (remPrepared : Array PreparedManaSource) (hrem : ∀ s ∈ remPrepared, s.Valid) :
+    Option ManaPlan :=
+  have hS : gIdx < sufS.size := by omega
+  have hL : gIdx < sufL.size := by omega
+  have hE : gIdx < sufE.size := by omega
+  let sHave := curPool.countUsableWhere (·.fromSnow) spend
+  let lHave := curPool.countUsableWhere (·.fromLegendary) spend
+  let eHave := curPool.countUsableWhere (fun u => u.fromSnow || u.fromLegendary) spend
+  if sHave + sufS[gIdx]'hS < snowNeed || lHave + sufL[gIdx]'hL < legNeed ||
+      eHave + sufE[gIdx]'hE < snowNeed + legNeed then
+    none
+  else
+    let tryPlan (p : ManaPool) (st : Array (GameObject × TapManaChoice))
+        (rem : Array PreparedManaSource) (hr : ∀ s ∈ rem, s.Valid) : Option ManaPlan :=
+      if p.canPay cost spend then
+        some { steps := orderPlanSteps g avoidArtifacts st #[] }
+      else
+        match paySnowAndLegendaryForRem snowNeed legNeed remCost spend p with
+        | none => none
+        | some poolAfterSL =>
+          if remCost.symbols.isEmpty then
+            some { steps := orderPlanSteps g avoidArtifacts st #[] }
+          else
+            (g.planPreparedNoSnowLeg poolAfterSL rem hr remCost spend (avoidArtifacts := avoidArtifacts)).map fun remPl =>
+              { steps := orderPlanSteps g avoidArtifacts (st ++ remPl.steps) #[] }
+    if hg : gIdx < groups.size then
+      let fast? : Option ManaPlan :=
+        if sHave ≥ snowNeed && lHave ≥ legNeed && eHave ≥ snowNeed + legNeed then
+          let allRem := planAppendTailGroupMembers groups gIdx remPrepared
+          have hallRem : ∀ s ∈ allRem, s.Valid :=
+            planAppendTailGroupMembers_valid groups hgroups gIdx remPrepared hrem
+          tryPlan curPool steps allRem hallRem
+        else none
+      match fast? with
+      | some pl => some pl
+      | none =>
+        let gr := groups[gIdx]'hg
+        have hgr : ∀ s ∈ gr.members, s.Valid := hgroups gr (Array.getElem_mem hg)
+        let maxTake := Nat.min gr.members.size (snowNeed + legNeed)
+        planQualTakeCount maxTake 0 fun take =>
+          let nextRem := remPrepared ++ gr.members.extract take gr.members.size
+          have hnextRem : ∀ s ∈ nextRem, s.Valid := by
+            intro s hs
+            rcases Array.mem_append.mp hs with h1 | h2
+            · exact hrem s h1
+            · have hm : s ∈ gr.members := by
+                rw [Array.mem_def] at h2 ⊢
+                rw [Array.toList_extract] at h2
+                exact List.mem_of_mem_drop (List.mem_of_mem_take h2)
+              exact hgr s hm
+          planQualChoiceMultiset gr.choices gr.members 0 0 take curPool steps fun nextPool nextSteps =>
+            planSnowLegGroups g avoidArtifacts groups hgroups sufS sufL sufE hsufS hsufL hsufE
+              cost remCost snowNeed legNeed spend (gIdx + 1) (by omega)
+              nextPool nextSteps nextRem hnextRem
+    else
+      tryPlan curPool steps remPrepared hrem
+termination_by groups.size - gIdx
+
+/-- Compute an optimal concrete `ManaPlan` over `sources` paying `cost` from
+`pool`, preserving `{S}`/`{L}` source requirements (CR 107.4h) and minimizing
+creature/artifact taps while dropping redundant multi-unit sources. -/
+def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedManaSource)
+    (hsrc : ∀ s ∈ sources, s.Valid)
+    (cost : ManaCost) (spend : ManaSpend := {}) (avoidArtifacts : Bool := false) :
+    Option ManaPlan :=
+  if pool.canPay cost spend then
+    some { steps := #[] }
+  else if costHasSnowOrLegendary cost then
+    let (snowNeed, legNeed) := ManaPool.snowAndLegendaryCounts cost.symbols
+    let remCost := costWithoutSnowAndLegendary cost
+    let part := partitionSnowLegGroups sources remCost spend
+    have hPart := partitionSnowLegGroups_valid sources hsrc remCost spend 0 #[] #[]
+      (fun _ h => by simp at h) (fun _ h => by simp at h)
+    let groups := part.1
+    let others := part.2
+    let sufS := buildSuffixSums groups.size fun i hi => (groups[i]'hi).members.size * (groups[i]'hi).maxS
+    let sufL := buildSuffixSums groups.size fun i hi => (groups[i]'hi).members.size * (groups[i]'hi).maxL
+    let sufE := buildSuffixSums groups.size fun i hi => (groups[i]'hi).members.size * (groups[i]'hi).maxE
+    planSnowLegGroups g avoidArtifacts groups hPart.1 sufS sufL sufE
+      (buildSuffixSums_size _ _) (buildSuffixSums_size _ _) (buildSuffixSums_size _ _)
+      cost remCost snowNeed legNeed spend 0 (Nat.zero_le _) pool #[] others hPart.2
+  else
+    g.planPreparedNoSnowLeg pool sources hsrc cost spend (avoidArtifacts := avoidArtifacts)
+
 /-- Equivalence-class signature for critical mana sources when checking/planning
 post-mana cost preservation (uses `effectiveCrewPowerInt`, CR 601.2g–h / 702.122a). -/
 abbrev PostManaSourceKey :=
@@ -809,7 +947,7 @@ private def findChoiceTapPlan (s : PreparedManaSource) (hs : s.Valid)
     let entry := s.spendableChoices[j]'hj
     have hentry := hs.2.1 entry (Array.getElem_mem hj)
     let ch := s.choices[entry.2.2]'hentry.2.2
-    let nextPool := if needPlan then ch.applyToPool curPool else curPool
+    let nextPool := ch.applyToPool curPool
     let nextSteps := if needPlan then chosenSteps.push (s.obj, ch) else chosenSteps
     match cont nextPool (manaVecAdd curVec entry.1 hcur hentry.1)
         (manaVecAdd_valid curVec entry.1 hcur hentry.1) (chosenIds.push s.obj.id) nextSteps with
@@ -828,7 +966,7 @@ private def findCostPreservingGo (g : Game) (p : PlayerId) (prop : ProposedSpell
     (chosenIds : Array ObjectId) (chosenSteps : Array (GameObject × TapManaChoice))
     (skippedKeys : Array PostManaSourceKey) (idx : Nat) : Option ManaPlan :=
   if !g.tapPreservesPostManaCosts p prop chosenIds then none
-  else if canPayPrepared curVec hcur freeArr hfree pc hpc then
+  else if canPayPreparedExact curPool freeArr hfree cost spend then
     if !needPlan then some { steps := #[] }
     else
       match g.planPrepared curPool freeArr hfree cost spend (avoidArtifacts := avoidArtifacts) with
@@ -846,7 +984,7 @@ private def findCostPreservingGo (g : Game) (p : PlayerId) (prop : ProposedSpell
           exact List.mem_of_mem_drop (List.mem_of_mem_take hentry)
         exact hcrit entry hmem
       · exact hfree s h2
-    if !canPayPrepared curVec hcur (remPrepared ++ freeArr) hrem pc hpc then none
+    if !canPayPreparedExact curPool (remPrepared ++ freeArr) hrem cost spend then none
     else if hidx : idx < keyedCrit.size then
       let entry := keyedCrit[idx]'hidx
       let s := entry.1
@@ -886,13 +1024,13 @@ def findCostPreservingPrepared? (g : Game) (pool : ManaPool) (cost : ManaCost)
   match prop? with
   | none =>
     if needPlan then g.planPrepared pool prepared hprep cost spend (avoidArtifacts := avoidArtifacts)
-    else if canPayPrepared poolVec hpool prepared hprep pc hpc then some { steps := #[] }
+    else if canPayPreparedExact pool prepared hprep cost spend then some { steps := #[] }
     else none
   | some (p, prop) =>
     if !g.tapPreservesPostManaCosts p prop preTappedIds then none
     else if g.tapPreservesPostManaCosts p prop (preTappedIds ++ prepared.map (·.obj.id)) then
       if needPlan then g.planPrepared pool prepared hprep cost spend (avoidArtifacts := avoidArtifacts)
-      else if canPayPrepared poolVec hpool prepared hprep pc hpc then some { steps := #[] }
+      else if canPayPreparedExact pool prepared hprep cost spend then some { steps := #[] }
       else none
     else
       let (allPicks, sacSrc, discSrc) := proposalPostManaCritInfo prop

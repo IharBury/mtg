@@ -158,27 +158,27 @@ private def zeroOutputManaAbilityChangesState (o : GameObject) (d : ManaAbilityD
     (d.removeAnyNumberPlusOne && o.status.plusOnePlusOne > 0)
 
 private def searchNonPlainEffChoices (s : PreparedManaSource) (hs : s.Valid)
-    (curVec : ManaVec) (hcur : curVec.Valid) (tappedIds : Array ObjectId)
-    (cont : (v : ManaVec) → v.Valid → Array ObjectId → Bool) (j : Nat) : Bool :=
+    (curPool : ManaPool) (tappedIds : Array ObjectId)
+    (cont : ManaPool → Array ObjectId → Bool) (j : Nat) : Bool :=
   if hj : j < s.spendableChoices.size then
     let entry := s.spendableChoices[j]'hj
     have hentry := hs.2.1 entry (Array.getElem_mem hj)
-    if cont (manaVecAdd curVec entry.1 hcur hentry.1)
-        (manaVecAdd_valid curVec entry.1 hcur hentry.1) (tappedIds.push s.obj.id) then
+    let ch := s.choices[entry.2.2]'hentry.2.2
+    if cont (ch.applyToPool curPool) (tappedIds.push s.obj.id) then
       true
     else
-      searchNonPlainEffChoices s hs curVec hcur tappedIds cont (j + 1)
+      searchNonPlainEffChoices s hs curPool tappedIds cont (j + 1)
   else false
 termination_by s.spendableChoices.size - j
 
 private def searchNonPlainEffCost (picksOkWith : Array ObjectId → Bool)
-    (pcEff : ParsedManaCost) (hpcEff : pcEff.Valid)
+    (effCost : ManaCost) (spendEff : ManaSpend)
     (freeArr : Array PreparedManaSource) (hfree : ∀ s ∈ freeArr, s.Valid)
     (critArr : Array PreparedManaSource) (hcrit : ∀ s ∈ critArr, s.Valid)
-    (idx : Nat) (curVec : ManaVec) (hcur : curVec.Valid)
+    (idx : Nat) (curPool : ManaPool)
     (tappedIds : Array ObjectId) : Bool :=
   if !picksOkWith tappedIds then false
-  else if canPayPrepared curVec hcur freeArr hfree pcEff hpcEff then true
+  else if canPayPreparedExact curPool freeArr hfree effCost spendEff then true
   else
     let rem := critArr.extract idx critArr.size
     have hrem : ∀ s ∈ rem ++ freeArr, s.Valid := by
@@ -190,16 +190,16 @@ private def searchNonPlainEffCost (picksOkWith : Array ObjectId → Bool)
           exact List.mem_of_mem_drop (List.mem_of_mem_take h1)
         exact hcrit s hmem
       · exact hfree s h2
-    if !canPayPrepared curVec hcur (rem ++ freeArr) hrem pcEff hpcEff then false
+    if !canPayPreparedExact curPool (rem ++ freeArr) hrem effCost spendEff then false
     else if hidx : idx < critArr.size then
       let s := critArr[idx]'hidx
       have hs : s.Valid := hcrit s (Array.getElem_mem hidx)
-      searchNonPlainEffChoices s hs curVec hcur tappedIds
-        (fun nextVec hnextVec nextTapped =>
-          searchNonPlainEffCost picksOkWith pcEff hpcEff freeArr hfree critArr hcrit
-            (idx + 1) nextVec hnextVec nextTapped) 0 ||
-        searchNonPlainEffCost picksOkWith pcEff hpcEff freeArr hfree critArr hcrit
-          (idx + 1) curVec hcur tappedIds
+      searchNonPlainEffChoices s hs curPool tappedIds
+        (fun nextPool nextTapped =>
+          searchNonPlainEffCost picksOkWith effCost spendEff freeArr hfree critArr hcrit
+            (idx + 1) nextPool nextTapped) 0 ||
+        searchNonPlainEffCost picksOkWith effCost spendEff freeArr hfree critArr hcrit
+          (idx + 1) curPool tappedIds
     else false
 termination_by critArr.size - idx
 
@@ -209,17 +209,12 @@ private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option Prop
     (picksOkWith : Array ObjectId → Bool) : Bool :=
   let spendEff := g.withSpendAsAnyColor p
     (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)) (forSource? := some o.id)
-  let pcEff := parseManaCost effCost spendEff
-  have hpcEff : pcEff.Valid := parseManaCost_valid effCost spendEff
   let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
-  let poolEffVec := pool.spendableVec spendEff
-  have hpoolEff : poolEffVec.Valid := ManaPool.spendableVec_valid pool spendEff
   let preparedEff := prepareSourcesValid g effSrcs effCost spendEff none false
   have hprepEff : ∀ s ∈ preparedEff, s.Valid :=
     prepareSourcesValid_valid g effSrcs effCost spendEff none false
   if picksOkWith (preparedEff.map (·.obj.id)) then
-    pool.canPay effCost spendEff ||
-      canPayPrepared poolEffVec hpoolEff preparedEff hprepEff pcEff hpcEff
+    canPayPreparedExact pool preparedEff hprepEff effCost spendEff
   else
     let (propAllPicks, propSacSrc, propDiscSrc) :=
       match prop? with
@@ -242,8 +237,8 @@ private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option Prop
     let part := partitionPrepared (fun (s : PreparedManaSource) => isCrit s.obj) preparedEff 0 #[] #[]
     have hpart := partitionPrepared_valid (fun (s : PreparedManaSource) => isCrit s.obj)
       preparedEff hprepEff 0 #[] #[] (by intro _ h; simp at h) (by intro _ h; simp at h)
-    searchNonPlainEffCost picksOkWith pcEff hpcEff part.2 hpart.2 part.1 hpart.1
-      0 poolEffVec hpoolEff #[]
+    searchNonPlainEffCost picksOkWith effCost spendEff part.2 hpart.2 part.1 hpart.1
+      0 pool #[]
 
 /-- Whether `p` currently controls a usable non-plain CR 605 mana ability
 (`!isPlainTapManaAbilityDef`, such as Treasures, life/mana filter lands, or

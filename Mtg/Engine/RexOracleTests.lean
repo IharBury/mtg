@@ -744,31 +744,104 @@ private def testCopyAsArtifactCreatureLosesTypesRex : CardDef :=
 
 #guard
   -- 12818: Snow mana {S} CANNOT be paid using nonsnow mana via Ian Malcolm,
-  -- while mana produced by a Snow Basic Land CAN pay {S}!
+  -- and the flow solver (`canPayFromSources` / `canPaySpellCostFromSources` / `planStandaloneManaPayment`)
+  -- itself rejects nonsnow mana & nonsnow lands rather than offering an impossible cast;
+  -- while a Snow Basic Land CAN pay {S} (both via solver plan and live cast)!
   let g0 := addPermanent rexMain ianMalcolmChaotician ⟨0⟩ ⟨0⟩
   let ian := namedPermanent g0 "Ian Malcolm, Chaotician"
   -- Exiled card owned by P1 so P0 can cast it on P0's turn
   let (g0, snowEx) := addExiledByRex g0 testSnowSpellRex ⟨1⟩ ian.id
   let g0 := addToLibraryTop g0 forest ⟨0⟩
-  -- Nonsnow red mana CANNOT pay {S}: proposal fails or reverses under CR 734.1 back to exile!
-  let gNonSnow := withRedMana g0 ⟨0⟩ 3
-  let nonSnowRejected :=
+  -- Nonsnow red mana (no tap sources) -> pool.canPay, canPayFromSources, canPaySpellCostFromSources,
+  -- planStandaloneManaPayment, and Agent ALL reject directly, and a forced cast+pay reverses to exile!
+  let gNonSnow := withRedMana g0 ⟨0⟩ 1
+  let redPool := (gNonSnow.player ⟨0⟩).manaPool
+  let anySpend : ManaSpend := { spendAsAnyType := true }
+  let nonSnowSolverRejected :=
+    !redPool.canPay testSnowSpellRex.manaCost anySpend &&
+    !gNonSnow.canPayFromSources redPool testSnowSpellRex.manaCost [] anySpend &&
+    !gNonSnow.canPayFromSources redPool { symbols := #[.legendary] } [] anySpend &&
+    !gNonSnow.canPaySpellCostFromSources ⟨0⟩ snowEx testSnowSpellRex.manaCost &&
+    (gNonSnow.planStandaloneManaPayment ⟨0⟩ testSnowSpellRex.manaCost anySpend).isNone &&
+    (match Agent.choose gNonSnow ⟨0⟩ with | some (.cast id) => id != snowEx.id | _ => true) &&
     match gNonSnow.apply ⟨0⟩ (.cast snowEx.id) with
     | .error _ => true
-    | .ok gProp =>
-      match gProp.apply ⟨0⟩ .pay with
+    | .ok gP =>
+      match gP.apply ⟨0⟩ .pay with
       | .error _ => true
-      | .ok gRev =>
-        gRev.stack.isEmpty &&
-          (gRev.findObject? snowEx.id).any (·.zone == .exile) &&
-          (gRev.player ⟨0⟩).hand.size == 0
-  -- Tapping a Snow Basic Land produces snow mana -> CAN pay {S}!
-  let gSnow := addPermanent g0 testSnowForestRex ⟨0⟩ ⟨0⟩
+      | .ok gRev => gRev.stack.isEmpty && (gRev.findObject? snowEx.id).map (·.zone) == some .exile
+  -- Adding an ordinary non-snow Mountain still fails `canPayFromSources` and `canPaySpellCostFromSources`!
+  let gNonSnowMtn := addPermanent gNonSnow mountain ⟨0⟩ ⟨0⟩
+  let nonSnowMtnRejected :=
+    !gNonSnowMtn.canPayFromSources (gNonSnowMtn.player ⟨0⟩).manaPool testSnowSpellRex.manaCost
+      (gNonSnowMtn.manaSources ⟨0⟩).toList anySpend &&
+    !gNonSnowMtn.canPaySpellCostFromSources ⟨0⟩ snowEx testSnowSpellRex.manaCost &&
+    (gNonSnowMtn.planStandaloneManaPayment ⟨0⟩ testSnowSpellRex.manaCost anySpend).isNone &&
+    (match Agent.choose gNonSnowMtn ⟨0⟩ with | some (.cast id) => id != snowEx.id | _ => true)
+  -- Adding a Snow Basic Land alongside an ordinary Mountain -> solver accepts and plans tapping ONLY the Snow land!
+  let gSnow := addPermanent (addPermanent g0 mountain ⟨0⟩ ⟨0⟩) testSnowForestRex ⟨0⟩ ⟨0⟩
   let sForest := namedPermanent gSnow "Snow-Covered Forest REX"
-  let gSnow := mustApply gSnow ⟨0⟩ (.tapForMana sForest.id (.colored .green))
-  let handBefore := (gSnow.player ⟨0⟩).hand.size
-  let gDone := Idle.settle (mustApply (mustApply gSnow ⟨0⟩ (.cast snowEx.id)) ⟨0⟩ .pay) 30
-  nonSnowRejected && (gDone.player ⟨0⟩).hand.size == handBefore + 1
+  let snowPlanOk :=
+    gSnow.canPayFromSources (gSnow.player ⟨0⟩).manaPool testSnowSpellRex.manaCost
+      (gSnow.manaSources ⟨0⟩).toList anySpend &&
+    gSnow.canPaySpellCostFromSources ⟨0⟩ snowEx testSnowSpellRex.manaCost &&
+    match gSnow.planStandaloneManaPayment ⟨0⟩ testSnowSpellRex.manaCost anySpend with
+    | some pl => pl.steps.size == 1 && pl.steps.all (fun (o, _) => o.id == sForest.id)
+    | none => false
+  -- Tapping the Snow Basic Land produces snow mana -> CAN pay {S}!
+  let gSnowTapped := mustApply gSnow ⟨0⟩ (.tapForMana sForest.id (.colored .green))
+  let handBefore := (gSnowTapped.player ⟨0⟩).hand.size
+  let gDone := Idle.settle (mustApply (mustApply gSnowTapped ⟨0⟩ (.cast snowEx.id)) ⟨0⟩ .pay) 30
+  nonSnowSolverRejected && nonSnowMtnRejected && snowPlanOk &&
+    (gDone.player ⟨0⟩).hand.size == handBefore + 1
+
+#guard
+  -- CR 107.4h optimal `{S}` + `{L}` allocation across single-qualification vs dual-qualification units:
+  -- Pool with 1 unrestricted `{C}` from a snow legendary source + 1 unrestricted `{G}` from a snow-only
+  -- source pays AND fully covers BOTH `{S}{L}` and `{L}{S}` (under both `spendAsAnyType` and default spend),
+  -- and symmetrically for `{C}` snow+legendary + `{G}` legendary-only, as well as `{S}{L}{1}` with `.cantPayGeneric`.
+  let costSL : ManaCost := { symbols := #[.snow, .legendary] }
+  let costLS : ManaCost := { symbols := #[.legendary, .snow] }
+  let anySpend : ManaSpend := { spendAsAnyType := true }
+  let anyColSpend : ManaSpend := { spendAsAnyColor := true }
+  let poolSnowOnly : ManaPool :=
+    ((ManaPool.empty.add .colorless 1 (fromSnow := true) (fromLegendary := true)).add
+      (.colored .green) 1 (fromSnow := true) (fromLegendary := false))
+  let poolLegOnly : ManaPool :=
+    ((ManaPool.empty.add .colorless 1 (fromSnow := true) (fromLegendary := true)).add
+      (.colored .green) 1 (fromSnow := false) (fromLegendary := true))
+  let bothOrdersOk (pl : ManaPool) (sp : ManaSpend) : Bool :=
+    pl.canPay costSL sp && pl.canPay costLS sp &&
+    pl.coveredMana costSL sp == 2 && pl.coveredMana costLS sp == 2
+  -- Also test `.cantPayGeneric` dual-qualified unit + two unrestricted single-qualified units paying `{S}{L}{1}` / `{L}{S}{1}`:
+  let costSL1 : ManaCost := { symbols := #[.snow, .legendary, .generic 1] }
+  let costLS1 : ManaCost := { symbols := #[.legendary, .snow, .generic 1] }
+  let poolCantGen : ManaPool :=
+    (((ManaPool.empty.add (.colored .red) 1 (restriction := some .cantPayGeneric) (fromSnow := true) (fromLegendary := true)).add
+      (.colored .green) 1 (fromSnow := true)).add
+      (.colored .white) 1 (fromLegendary := true))
+  let cantGenOk :=
+    poolCantGen.canPay costSL1 anySpend && poolCantGen.canPay costLS1 anySpend &&
+    poolCantGen.coveredMana costSL1 anySpend == 3 && poolCantGen.coveredMana costLS1 anySpend == 3 &&
+    poolCantGen.canPay costSL1 {} && poolCantGen.canPay costLS1 {} &&
+    poolCantGen.coveredMana costSL1 {} == 3 && poolCantGen.coveredMana costLS1 {} == 3
+  -- Also verify the flow/plan solver handles `{S}{L}` / `{L}{S}` with a Legendary Snow Land + Snow-Only Land:
+  let legSnowLand : CardDef := fromOracle [
+    "Frozen Shrine REX",
+    "Legendary Snow Land",
+    "{T}: Add {C}."
+  ]
+  let gSL := addPermanent (addPermanent rexMain legSnowLand ⟨0⟩ ⟨0⟩) testSnowForestRex ⟨0⟩ ⟨0⟩
+  let gSLSources := (gSL.manaSources ⟨0⟩).toList
+  let solverSLOk :=
+    gSL.canPayFromSources ManaPool.empty costSL gSLSources anySpend &&
+    gSL.canPayFromSources ManaPool.empty costLS gSLSources anySpend &&
+    (gSL.planStandaloneManaPayment ⟨0⟩ costSL anySpend).isSome &&
+    (gSL.planStandaloneManaPayment ⟨0⟩ costLS anySpend).isSome &&
+    !gSL.canPayFromSources ManaPool.empty { symbols := #[.legendary, .legendary] } gSLSources anySpend
+  bothOrdersOk poolSnowOnly anySpend && bothOrdersOk poolSnowOnly {} && bothOrdersOk poolSnowOnly anyColSpend &&
+    bothOrdersOk poolLegOnly anySpend && bothOrdersOk poolLegOnly {} && bothOrdersOk poolLegOnly anyColSpend &&
+    cantGenOk && solverSLOk
 
 #guard
   -- Two-Headed Giant shared team turn (CR 805.4 / 810.2): Ian Malcolm's "once during each of their turns"

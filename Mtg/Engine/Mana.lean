@@ -1356,14 +1356,6 @@ def payFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
       match pool.spendOneUnit? .colorless spend with
       | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
       | none => none
-    | .snow =>
-      match pool.spendOneWhereUnit? (·.fromSnow) spend with
-      | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
-      | none => none
-    | .legendary =>
-      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
-      | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
-      | none => none
     | .hybrid a b =>
       if a == b then
         match pool.spendOneUnit? (.colored a) spend with
@@ -1371,7 +1363,7 @@ def payFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
         | none => none
       else
         payFixedPass syms (idx + 1) spend pool units
-    | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x =>
+    | .snow | .legendary | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x =>
       payFixedPass syms (idx + 1) spend pool units
   else
     some (pool, units)
@@ -1500,40 +1492,146 @@ def anyTypeNonGenericCount (cost : ManaCost) : Nat :=
     | .phyrexian _ | .phyrexianColorless => acc + 1
     | .generic _ | .snow | .legendary | .landDrop | .x => acc) 0
 
-/-- Pay every `{S}` and `{L}` symbol in `syms` (CR 107.4h: snow and legendary mana are not
-mana types, so any-type spending still requires snow/legendary sources). -/
-def paySnowAndLegendaryPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
-    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
-  if hidx : idx < syms.size then
-    match syms[idx]'hidx with
-    | .snow =>
-      match pool.spendOneWhereUnit? (·.fromSnow) spend with
-      | some (p', u) => paySnowAndLegendaryPass syms (idx + 1) spend p' (units.push u)
-      | none => none
-    | .legendary =>
-      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
-      | some (p', u) => paySnowAndLegendaryPass syms (idx + 1) spend p' (units.push u)
-      | none => none
-    | _ => paySnowAndLegendaryPass syms (idx + 1) spend pool units
-  else
-    some (pool, units)
-termination_by syms.size - idx
+/-- Count `{S}` and `{L}` symbols in `syms` (CR 107.4h). -/
+def snowAndLegendaryCounts (syms : Array ManaSymbol) : Nat × Nat :=
+  syms.foldl (fun (s, l) sym =>
+    match sym with
+    | .snow => (s + 1, l)
+    | .legendary => (s, l + 1)
+    | _ => (s, l)) (0, 0)
 
-/-- Pay every `{C}`, `{C/P}`, `{S}`, and `{L}` symbol in `syms` (CR 107.4c / 107.4h). -/
+/-- Count usable units in `pool` satisfying `pred` under `spend`. -/
+def countUsableWhere (pool : ManaPool) (pred : ManaUnit → Bool) (spend : ManaSpend) : Nat :=
+  pool.units.foldl (fun acc u =>
+    if pred u && (u.spendPriorityTier spend).isSome then acc + 1 else acc) 0
+
+/-- Spend `rem` units satisfying `pred` under `spend`. -/
+def payWhereCountPass (pred : ManaUnit → Bool) (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  match rem with
+  | 0 => some (pool, units)
+  | rem' + 1 =>
+    match pool.spendOneWhereUnit? pred spend with
+    | some (p', u) => payWhereCountPass pred rem' spend p' (units.push u)
+    | none => none
+
+/-- Spend up to `rem` units satisfying `pred` under `spend`, returning `(pool', units', spent)`. -/
+def payWhereUpTo (pred : ManaUnit → Bool) (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : ManaPool × Array ManaUnit × Nat :=
+  match rem with
+  | 0 => (pool, units, 0)
+  | rem' + 1 =>
+    match pool.spendOneWhereUnit? pred spend with
+    | some (p', u) =>
+      let (p'', u'', n) := payWhereUpTo pred rem' spend p' (units.push u)
+      (p'', u'', n + 1)
+    | none => (pool, units, 0)
+
+/-- Spend up to `rem` units satisfying `pred`, preferring units that also satisfy `prefer`. -/
+def payWhereUpToPrefer (prefer pred : ManaUnit → Bool) (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : ManaPool × Array ManaUnit × Nat :=
+  let (p1, u1, n1) := payWhereUpTo (fun u => pred u && prefer u) rem spend pool units
+  let (p2, u2, n2) := payWhereUpTo pred (rem - n1) spend p1 u1
+  (p2, u2, n1 + n2)
+
+/-- Spend `rem` units satisfying `pred`, preferring units that also satisfy `prefer`. -/
+def payWhereCountPassPrefer (prefer pred : ManaUnit → Bool) (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  let (p1, u1, n1) := payWhereUpTo (fun u => pred u && prefer u) rem spend pool units
+  payWhereCountPass pred (rem - n1) spend p1 u1
+
+/-- Optimally pay `snowNeed` `{S}` and `legNeed` `{L}` symbols (CR 107.4h / 106.6),
+allocating single-qualification units (`fromSnow && !fromLegendary` / `fromLegendary && !fromSnow`)
+before dual-qualification (`fromSnow && fromLegendary`) units so symbol order never rejects a
+payable pool, while still spending `.cantPayGeneric` mana first without starving either requirement.
+When `prefer` is given, units matching `prefer` are chosen before non-matching units within each tier. -/
+def paySnowAndLegendaryCounts (snowNeed legNeed : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit)
+    (prefer : ManaUnit → Bool := fun _ => true) : Option (ManaPool × Array ManaUnit) :=
+  if snowNeed == 0 && legNeed == 0 then
+    some (pool, units)
+  else if legNeed == 0 then
+    payWhereCountPassPrefer prefer (·.fromSnow) snowNeed spend pool units
+  else if snowNeed == 0 then
+    payWhereCountPassPrefer prefer (·.fromLegendary) legNeed spend pool units
+  else
+    let isSnowOnly (u : ManaUnit) : Bool := u.fromSnow && !u.fromLegendary
+    let isLegOnly (u : ManaUnit) : Bool := u.fromLegendary && !u.fromSnow
+    let isBoth (u : ManaUnit) : Bool := u.fromSnow && u.fromLegendary
+    let isNonGenOnly (u : ManaUnit) : Bool := u.restriction == some .cantPayGeneric && !spend.forGeneric
+    let (p1, u1, csPaid) := payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isSnowOnly u) snowNeed spend pool units
+    let s1 := snowNeed - csPaid
+    let (p2, u2, clPaid) := payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isLegOnly u) legNeed spend p1 u1
+    let l1 := legNeed - clPaid
+    let uS := countUsableWhere p2 (fun u => !isNonGenOnly u && isSnowOnly u) spend
+    let uL := countUsableWhere p2 (fun u => !isNonGenOnly u && isLegOnly u) spend
+    let (p3a, u3a, cb1) := payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) (s1 - uS) spend p2 u2
+    let s2 := s1 - cb1
+    let (p3b, u3b, cb2) := payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) (l1 - uL) spend p3a u3a
+    let l2 := l1 - cb2
+    let (p3c, u3c, cb3) := payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) s2 spend p3b u3b
+    let s3 := s2 - cb3
+    let (p3d, u3d, cb4) := payWhereUpToPrefer prefer (fun u => isNonGenOnly u && isBoth u) l2 spend p3c u3c
+    let l3 := l2 - cb4
+    let (p4, u4, usPaid) := payWhereUpToPrefer prefer isSnowOnly s3 spend p3d u3d
+    let sRem := s3 - usPaid
+    let (p5, u5, ulPaid) := payWhereUpToPrefer prefer isLegOnly l3 spend p4 u4
+    let lRem := l3 - ulPaid
+    payWhereCountPassPrefer prefer isBoth (sRem + lRem) spend p5 u5
+
+/-- Pay every `{S}` and `{L}` symbol in `syms` (CR 107.4h: snow and legendary mana are not
+mana types, so any-type spending still requires snow/legendary sources, allocated optimally
+across single-qualification and dual-qualification units). -/
+def paySnowAndLegendaryPass (syms : Array ManaSymbol) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  let (snowNeed, legNeed) := snowAndLegendaryCounts syms
+  paySnowAndLegendaryCounts snowNeed legNeed spend pool units
+
+/-- Optimally cover up to `snowNeed` `{S}` and `legNeed` `{L}` symbols for `coveredMana`,
+matching `paySnowAndLegendaryCounts`'s single-qualification-first allocation. -/
+def coverSnowAndLegendaryCounts (snowNeed legNeed : Nat) (spend : ManaSpend)
+    (pool : ManaPool) : ManaPool × Nat :=
+  if snowNeed == 0 && legNeed == 0 then
+    (pool, 0)
+  else if legNeed == 0 then
+    let (p', _, n) := payWhereUpTo (·.fromSnow) snowNeed spend pool #[]
+    (p', n)
+  else if snowNeed == 0 then
+    let (p', _, n) := payWhereUpTo (·.fromLegendary) legNeed spend pool #[]
+    (p', n)
+  else
+    let isSnowOnly (u : ManaUnit) : Bool := u.fromSnow && !u.fromLegendary
+    let isLegOnly (u : ManaUnit) : Bool := u.fromLegendary && !u.fromSnow
+    let isBoth (u : ManaUnit) : Bool := u.fromSnow && u.fromLegendary
+    let isNonGenOnly (u : ManaUnit) : Bool := u.restriction == some .cantPayGeneric && !spend.forGeneric
+    let (p1, _, csPaid) := payWhereUpTo (fun u => isNonGenOnly u && isSnowOnly u) snowNeed spend pool #[]
+    let s1 := snowNeed - csPaid
+    let (p2, _, clPaid) := payWhereUpTo (fun u => isNonGenOnly u && isLegOnly u) legNeed spend p1 #[]
+    let l1 := legNeed - clPaid
+    let uS := countUsableWhere p2 (fun u => !isNonGenOnly u && isSnowOnly u) spend
+    let uL := countUsableWhere p2 (fun u => !isNonGenOnly u && isLegOnly u) spend
+    let (p3a, _, cb1) := payWhereUpTo (fun u => isNonGenOnly u && isBoth u) (s1 - uS) spend p2 #[]
+    let s2 := s1 - cb1
+    let (p3b, _, cb2) := payWhereUpTo (fun u => isNonGenOnly u && isBoth u) (l1 - uL) spend p3a #[]
+    let l2 := l1 - cb2
+    let (p3c, _, cb3) := payWhereUpTo (fun u => isNonGenOnly u && isBoth u) s2 spend p3b #[]
+    let s3 := s2 - cb3
+    let (p3d, _, cb4) := payWhereUpTo (fun u => isNonGenOnly u && isBoth u) l2 spend p3c #[]
+    let l3 := l2 - cb4
+    let (p4, _, usPaid) := payWhereUpTo isSnowOnly s3 spend p3d #[]
+    let sRem := s3 - usPaid
+    let (p5, _, ulPaid) := payWhereUpTo isLegOnly l3 spend p4 #[]
+    let lRem := l3 - ulPaid
+    let (p6, _, ubPaid) := payWhereUpTo isBoth (sRem + lRem) spend p5 #[]
+    (p6, csPaid + clPaid + cb1 + cb2 + cb3 + cb4 + usPaid + ulPaid + ubPaid)
+
+/-- Pay every `{C}` and `{C/P}` symbol in `syms` (CR 107.4c). -/
 def payColorlessPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
     (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
   if hidx : idx < syms.size then
     match syms[idx]'hidx with
     | .colorless | .phyrexianColorless =>
       match pool.spendOneUnit? .colorless spend with
-      | some (p', u) => payColorlessPass syms (idx + 1) spend p' (units.push u)
-      | none => none
-    | .snow =>
-      match pool.spendOneWhereUnit? (·.fromSnow) spend with
-      | some (p', u) => payColorlessPass syms (idx + 1) spend p' (units.push u)
-      | none => none
-    | .legendary =>
-      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
       | some (p', u) => payColorlessPass syms (idx + 1) spend p' (units.push u)
       | none => none
     | _ => payColorlessPass syms (idx + 1) spend pool units
@@ -1594,14 +1692,6 @@ def payWildFixedPass (syms : Array ManaSymbol) (idx : Nat) (wild : ColorSet) (sp
       match pool.spendOneUnit? .colorless spend with
       | some (p', u) => payWildFixedPass syms (idx + 1) wild spend p' (units.push u) wildNeed
       | none => none
-    | .snow =>
-      match pool.spendOneWhereUnit? (·.fromSnow) spend with
-      | some (p', u) => payWildFixedPass syms (idx + 1) wild spend p' (units.push u) wildNeed
-      | none => none
-    | .legendary =>
-      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
-      | some (p', u) => payWildFixedPass syms (idx + 1) wild spend p' (units.push u) wildNeed
-      | none => none
     | .colored d | .phyrexian d =>
       if wild.contains d then
         payWildFixedPass syms (idx + 1) wild spend pool units (wildNeed + 1)
@@ -1619,7 +1709,7 @@ def payWildFixedPass (syms : Array ManaSymbol) (idx : Nat) (wild : ColorSet) (sp
           | none => payWildFixedPass syms (idx + 1) wild spend pool units (wildNeed + 1)
       else
         payWildFixedPass syms (idx + 1) wild spend pool units wildNeed
-    | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x =>
+    | .snow | .legendary | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x =>
       payWildFixedPass syms (idx + 1) wild spend pool units wildNeed
   else
     some (pool, units, wildNeed)
@@ -1692,7 +1782,7 @@ colored/colorless/hybrid/twobrid/Phyrexian pip is paid as a non-generic cost via
 `.generic` symbols go through `payGenericPass` (rejecting `.cantPayGeneric`). -/
 def payUnitsWithAnyType? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     Option (ManaPool × Array ManaUnit) := do
-  let (pool, units) ← paySnowAndLegendaryPass cost.symbols 0 spend p #[]
+  let (pool, units) ← paySnowAndLegendaryPass cost.symbols spend p #[]
   let (pool, units) ← payAnyNonGenericPass (anyTypeNonGenericCount cost) spend pool units
   payGenericPass cost.genericCount spend pool units
 
@@ -1702,6 +1792,7 @@ with 1 mana of any type (including `{2/C}`'s colored half). -/
 def payUnitsWithAnyColor? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     Option (ManaPool × Array ManaUnit) := do
   let (pool, units) ← payColorlessPass cost.symbols 0 spend p #[]
+  let (pool, units) ← paySnowAndLegendaryPass cost.symbols spend pool units
   let (pool, units) ← payAnyNonGenericPass (anyColorNonGenericNonColorlessCount cost) spend pool units
   payGenericPass cost.genericCount spend pool units
 
@@ -1713,6 +1804,7 @@ def payUnitsWithWild? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     Option (ManaPool × Array ManaUnit) := do
   let wild := spend.spendColorAsAny
   let (pool, units, wildNeed) ← payWildFixedPass cost.symbols 0 wild spend p #[] 0
+  let (pool, units) ← paySnowAndLegendaryPass cost.symbols spend pool units
   let (pool, units) ← payWildPass wildNeed wild spend pool units
   let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
   if twobrids.isEmpty && hybrids.isEmpty then
@@ -1755,8 +1847,10 @@ def payUnits? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) :
   else if !spend.spendColorAsAny.isColorless then
     payUnitsWithWild? p cost spend
   else do
-    -- Pass 1: fixed colored/colorless/Phyrexian symbols (including degenerate `{c/c}` hybrids).
+    -- Pass 1: fixed colored/colorless/Phyrexian symbols (including degenerate `{c/c}` hybrids),
+    -- followed by optimal `{S}`/`{L}` allocation (CR 107.4h).
     let (pool, units) ← payFixedPass cost.symbols 0 spend p #[]
+    let (pool, units) ← paySnowAndLegendaryPass cost.symbols spend pool units
     -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
     let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
     let (pool, units, finalGeneric) ←
@@ -1813,14 +1907,6 @@ def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
       match pool.spendOne? .colorless spend with
       | some p' => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
       | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
-    | .snow =>
-      match pool.spendOneWhereUnit? (·.fromSnow) spend with
-      | some (p', _) => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
-      | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
-    | .legendary =>
-      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
-      | some (p', _) => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
-      | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
     | .hybrid a b =>
       if a == b then
         match pool.spendOne? (.colored a) spend with
@@ -1828,31 +1914,24 @@ def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
         | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
       else
         coverFixedPass syms (idx + 1) spend pool fixedPaid
-    | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x =>
+    | .snow | .legendary | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x =>
       coverFixedPass syms (idx + 1) spend pool fixedPaid
   else
     (pool, fixedPaid)
 termination_by syms.size - idx
 
-/-- Coverage helper for `spend.spendAsAnyType`: covers `{S}`/`{L}` with snow/legendary mana,
+/-- Coverage helper for `spend.spendAsAnyType`: optimally covers `{S}`/`{L}` with snow/legendary mana,
 then covers twobrid symbols (+2 MV per mana) and non-generic colored/colorless/hybrid/Phyrexian
 symbols (permitting `.cantPayGeneric`), then generic symbols (excluding `.cantPayGeneric`). -/
 private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
-  let mut pool := p
-  let mut paid : Nat := 0
+  let (snowNeed, legNeed) := snowAndLegendaryCounts cost.symbols
+  let (pool, paid) := coverSnowAndLegendaryCounts snowNeed legNeed spend p
   let mut twobridCnt : Nat := 0
   let mut nonGenCnt : Nat := 0
   let mut genCnt : Nat := 0
   for s in cost.symbols do
     match s with
-    | .snow =>
-      if let some (p', _) := pool.spendOneWhereUnit? (·.fromSnow) spend then
-        pool := p'
-        paid := paid + 1
-    | .legendary =>
-      if let some (p', _) := pool.spendOneWhereUnit? (·.fromLegendary) spend then
-        pool := p'
-        paid := paid + 1
+    | .snow | .legendary => pure ()
     | .twobrid _ => twobridCnt := twobridCnt + 1
     | .colored _ | .colorless | .hybrid _ _ | .colorlessHybrid _ | .phyrexian _ | .phyrexianColorless =>
       nonGenCnt := nonGenCnt + 1
@@ -1872,7 +1951,7 @@ private def coveredManaAnyType (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
   return paid + 2 * tbPaid + nonGenPaid + genPaid
 
 /-- Coverage helper for `spend.spendAsAnyColor`: covers `{C}` with actual colorless mana,
-then covers twobrid symbols (+2 MV per mana) and remaining symbols (+1 MV per mana). -/
+optimally covers `{S}`/`{L}`, then covers twobrid symbols (+2 MV per mana) and remaining symbols (+1 MV per mana). -/
 private def coveredManaAnyColor (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
   let mut pool := p
   let mut paid : Nat := 0
@@ -1885,18 +1964,15 @@ private def coveredManaAnyColor (p : ManaPool) (cost : ManaCost) (spend : ManaSp
       if let some p' := pool.spendOne? .colorless spend then
         pool := p'
         paid := paid + 1
-    | .snow =>
-      if let some (p', _) := pool.spendOneWhereUnit? (·.fromSnow) spend then
-        pool := p'
-        paid := paid + 1
-    | .legendary =>
-      if let some (p', _) := pool.spendOneWhereUnit? (·.fromLegendary) spend then
-        pool := p'
-        paid := paid + 1
+    | .snow | .legendary => pure ()
     | .twobrid _ => twobridCnt := twobridCnt + 1
     | .colored _ | .hybrid _ _ | .colorlessHybrid _ | .phyrexian _ => nonGenCnt := nonGenCnt + 1
     | .generic n => genCnt := genCnt + n
     | .landDrop | .x => pure ()
+  let (snowNeed, legNeed) := snowAndLegendaryCounts cost.symbols
+  let (poolSl, slPaid) := coverSnowAndLegendaryCounts snowNeed legNeed spend pool
+  pool := poolSl
+  paid := paid + slPaid
   let (_, totalRem) := usableColorCounts pool spend
   let (_, genRem) := usableColorCounts pool { spend with forGeneric := true }
   let nonGenOnly := totalRem - genRem
@@ -1911,8 +1987,8 @@ private def coveredManaAnyColor (p : ManaPool) (cost : ManaCost) (spend : ManaSp
   return paid + 2 * tbPaid + nonGenPaid + genPaid
 
 /-- Coverage helper for non-empty `spend.spendColorAsAny`: covers `{C}` with colorless,
-fixed symbols with natural then wild colors, then twobrids/hybrids/generic with remaining
-natural, wild, and total mana. -/
+fixed symbols with natural then wild colors, optimally covers `{S}`/`{L}`, then twobrids/hybrids/generic
+with remaining natural, wild, and total mana. -/
 private def coveredManaWild (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) : Nat := Id.run do
   let wild := spend.spendColorAsAny
   let mut pool := p
@@ -1923,12 +1999,7 @@ private def coveredManaWild (p : ManaPool) (cost : ManaCost) (spend : ManaSpend)
     | .colorless | .phyrexianColorless =>
       if let some p' := pool.spendOne? .colorless spend then
         pool := p'; paid := paid + 1
-    | .snow =>
-      if let some (p', _) := pool.spendOneWhereUnit? (·.fromSnow) spend then
-        pool := p'; paid := paid + 1
-    | .legendary =>
-      if let some (p', _) := pool.spendOneWhereUnit? (·.fromLegendary) spend then
-        pool := p'; paid := paid + 1
+    | .snow | .legendary => pure ()
     | .colored d | .phyrexian d =>
       if wild.contains d then wildNeed := wildNeed + 1
       else if let some p' := pool.spendOne? (.colored d) spend then
@@ -1941,6 +2012,10 @@ private def coveredManaWild (p : ManaPool) (cost : ManaCost) (spend : ManaSpend)
           pool := p'; paid := paid + 1
         else wildNeed := wildNeed + 1
     | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x => pure ()
+  let (snowNeed, legNeed) := snowAndLegendaryCounts cost.symbols
+  let (poolSl, slPaid) := coverSnowAndLegendaryCounts snowNeed legNeed spend pool
+  pool := poolSl
+  paid := paid + slPaid
   for _ in [0 : wildNeed] do
     if let some (p', _) := pool.spendOneOfColors? wild spend then
       pool := p'; paid := paid + 1
@@ -1996,8 +2071,11 @@ def coveredMana (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) : Nat
   else if !spend.spendColorAsAny.isColorless then
     Nat.min (coveredManaWild p cost spend) cost.manaValue
   else
-    -- Pass 1: cover fixed colored/colorless/Phyrexian symbols first.
-    let (pool, fixedPaid) := coverFixedPass cost.symbols 0 spend p 0
+    -- Pass 1: cover fixed colored/colorless/Phyrexian symbols, then optimal `{S}`/`{L}` coverage.
+    let (pool0, fixedPaid0) := coverFixedPass cost.symbols 0 spend p 0
+    let (snowNeed, legNeed) := snowAndLegendaryCounts cost.symbols
+    let (pool, slPaid) := coverSnowAndLegendaryCounts snowNeed legNeed spend pool0
+    let fixedPaid := fixedPaid0 + slPaid
     -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
     let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
     let (cc, totalRem) := usableColorCounts pool spend
