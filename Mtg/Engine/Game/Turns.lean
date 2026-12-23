@@ -575,14 +575,16 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
                     | _ => acc) #[]
               let mut removedAll := true
               let mut pausedMid := false
-              for rk in removeInsteadKinds do
+              for j in [0:removeInsteadKinds.size] do
+                let some rk := removeInsteadKinds[j]? | continue
                 if let some oCur := g.findObject? o.id then
                   if oCur.status.counterCount rk > 0 && !g.cantRemoveCounterFrom oCur rk then
                     g := g.logMsg s!"A {rk.oracleName} counter is removed from {g.name oCur} during untap step"
                     g := g.recordRemoveCounters oCur.id rk 1 (byPlayer := some ap) (cause := some baseCause)
                     if g.sbaPaused then
+                      let remKinds := removeInsteadKinds.extract (j + 1) removeInsteadKinds.size
                       let rest := ids.extract (i + 1) ids.size
-                      g := g.chainWork (.untapStepPermanents rest)
+                      g := g.chainWork (.untapStepFinishRemoveCounters o.id remKinds rest)
                       pausedMid := true
                       break
                   else
@@ -619,6 +621,54 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
         (g.findObject? oid).any (fun o => o.isOnBattlefield && g.controlledBy o ap)
       | _ => false) (some baseCause)
     return g
+
+/-- Resume the untap-step counter-removal replacement (e.g. *Bewitching Leechcraft*)
+for `targetId` after an interactive `sbaPaused` pause during `recordRemoveCounters`:
+finish any `remainingKinds`, untap `targetId` if all counters were removed, and then
+continue `untapStepPermanents restIds`. -/
+def untapStepFinishRemoveCounters (g : Game) (targetId : ObjectId)
+    (remainingKinds : Array CounterKind) (restIds : Array ObjectId) : Game :=
+  if g.sbaPaused then
+    g.chainWork (.untapStepFinishRemoveCounters targetId remainingKinds restIds)
+  else Id.run do
+    let ap := g.activePlayer
+    let baseCause := EventCause.turnBased .untapAll
+    let mut g := g
+    let mut removedAll := true
+    let mut pausedMid := false
+    for j in [0:remainingKinds.size] do
+      let some rk := remainingKinds[j]? | continue
+      if let some oCur := g.findObject? targetId then
+        if oCur.status.counterCount rk > 0 && !g.cantRemoveCounterFrom oCur rk then
+          g := g.logMsg s!"A {rk.oracleName} counter is removed from {g.name oCur} during untap step"
+          g := g.recordRemoveCounters oCur.id rk 1 (byPlayer := some ap) (cause := some baseCause)
+          if g.sbaPaused then
+            let remKinds := remainingKinds.extract (j + 1) remainingKinds.size
+            g := g.chainWork (.untapStepFinishRemoveCounters targetId remKinds restIds)
+            pausedMid := true
+            break
+        else
+          g := g.logMsg s!"{g.name oCur} has no removable {rk.oracleName} counter and does not untap"
+          removedAll := false
+          break
+      else
+        removedAll := false
+        break
+    if pausedMid then return g
+    if removedAll then
+      if let some oCur := g.findObject? targetId then
+        if oCur.isOnBattlefield && oCur.status.tapped then
+          let untapCur := GameEvent.untapped g.turnNumber (g.snapshot oCur) (cause := baseCause)
+          let ctrlName := g.playerName ((g.controllerOf oCur).getD ap)
+          g := g.logMsg s!"{ctrlName} untaps {g.name oCur}"
+          if untapCur.watches .wouldUntap then
+            let preUntap := g
+            g := g.record untapCur
+            g := g.expireWhileTappedEffects oCur.id (cause := some baseCause) (preState? := some preUntap)
+            if g.sbaPaused then
+              g := g.chainWork (.untapStepPermanents restIds)
+              return g
+    return g.untapStepPermanents restIds
 
 def expireFinishedNextTurnPlayerControl (g : Game) : Game :=
   let cause := some (EventCause.turnBased .expireAtStepBegin)

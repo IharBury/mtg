@@ -384,11 +384,38 @@ namespace Game
     | some chosenIsLand =>
       let kindWord := if chosenIsLand then "land" else "nonland"
       let g := g.logMsg s!"{g.playerName p} chooses {kindWord}"
-      match opps.find? g.stillInGame with
-      | none =>
+      let liveOpps := opps.filter g.stillInGame
+      match liveOpps.toList with
+      | [] =>
         let g := (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g
         return g.finishResolutionChoice
+      | [opp] =>
+        return g.beginResolutionChoice opp
+          (.chooseOption (.gollumOppGuess owner chosenIsLand))
+          s!"{g.playerName opp} guesses whether the top card of {g.playerName owner}'s library is {kindWord} (0 yes, 1 no)"
+      | _ =>
+        return g.beginResolutionChoice p
+          (.chooseOption (.gollumChooseOpponent owner chosenIsLand liveOpps))
+          s!"{g.playerName p} chooses an opponent to guess whether the top card of {g.playerName owner}'s library is {kindWord}"
+  | .gollumChooseOpponent owner chosenIsLand opps =>
+    let kindWord := if chosenIsLand then "land" else "nonland"
+    match answer with
+    | .decline =>
+      if opps.isEmpty then
+        let g := (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g
+        return g.finishResolutionChoice
+      else throw "Choose an opponent to guess"
+    | _ =>
+      let chosenOpp? : Option PlayerId :=
+        match answer with
+        | .mode idx => opps[idx]?
+        | .name s => opps.find? (fun pid => (g.playerName pid).toLower == s.trimAscii.copy.toLower)
+        | _ => none
+      match chosenOpp? with
+      | none => throw "Choose an opponent to guess"
       | some opp =>
+        if !g.stillInGame opp then throw "That opponent is no longer in the game"
+        let g := g.logMsg s!"{g.playerName p} chooses {g.playerName opp}"
         return g.beginResolutionChoice opp
           (.chooseOption (.gollumOppGuess owner chosenIsLand))
           s!"{g.playerName opp} guesses whether the top card of {g.playerName owner}'s library is {kindWord} (0 yes, 1 no)"
@@ -410,12 +437,13 @@ namespace Game
       let (g, guessedRight) : Game × Bool :=
         match topCard? with
         | none =>
-          -- LTR ruling 13021: if owner's library is empty, opponent's guess is never right.
+          -- LTR ruling 12919: if owner's library is empty, opponent's guess is never right.
           (g.logMsg s!"{g.playerName owner}'s library is empty; {g.playerName p}'s guess is wrong", false)
         | some top =>
           let topIsLand := g.isLand top
           let matchesKind := topIsLand == chosenIsLand
           let right := oppGuessedYes == matchesKind
+          -- LTR ruling 13021: reveal the top card even if the opponent guessed right.
           let g := g.record (GameEvent.revealed g.turnNumber owner #[top.id])
           let g := g.logMsg s!"{g.playerName owner} reveals {g.name top} from the top of their library ({if right then "guessed right" else "guessed wrong"})"
           (g, right)
@@ -1983,7 +2011,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
   match kind with
   | .mode target available _ => answerChooseOptionMode g p target available answer
   | .subtype .. | .cardType .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color ..
-  | .gollumChooseKind .. | .gollumOppGuess .. =>
+  | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. =>
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>
     answerChooseOptionCounters g p resolvingForObj kind answer

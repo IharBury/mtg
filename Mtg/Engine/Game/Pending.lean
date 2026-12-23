@@ -948,6 +948,9 @@ inductive OptionChoiceKind where
   /-- *Gollum, Scheming Guide*: `owner` chooses land (0) or nonland (1); then an opponent
   from `opponents` guesses whether the top card of `owner`'s library is that kind. -/
   | gollumChooseKind (owner : PlayerId) (opponents : Array PlayerId)
+  /-- *Gollum, Scheming Guide* (CR 608.2d multiplayer): when `owner` has multiple living
+  opponents, `owner` chooses which opponent from `opponents` guesses. -/
+  | gollumChooseOpponent (owner : PlayerId) (chosenIsLand : Bool) (opponents : Array PlayerId)
   /-- *Gollum, Scheming Guide*: opponent guesses whether the top card of `owner`'s library
   is the chosen kind (`0` = yes, `1` = no). -/
   | gollumOppGuess (owner : PlayerId) (chosenIsLand : Bool)

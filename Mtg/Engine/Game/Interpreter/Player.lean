@@ -4427,16 +4427,25 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if !g.stillInGame ctx.controller then
       (g, some { succeeded := false }, #[])
     else
-      let src? :=
-        (resolveLiveObjects g env srcExpr)[0]?.orElse (fun _ => ctx.sourceId.bind g.findObject?)
-      let noted := (src?.map (·.status.notedCreatureTypes)).getD #[]
+      -- Read noted types from the live permanent on the battlefield, falling back to LKI
+      -- (`lastKnownBefore?` / `sourceSnapshot`) if the Saga already left the battlefield.
+      let liveSrc? :=
+        ((resolveLiveObjects g env srcExpr).filter GameObject.isOnBattlefield)[0]?.orElse
+          (fun _ => ctx.sourceId.bind g.findLiveSourceObject?)
+      let noted : Array CardSubtype :=
+        match liveSrc? with
+        | some src => src.status.notedCreatureTypes
+        | none =>
+          match (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => env.sourceSnapshot) with
+          | some eo => eo.notedCreatureTypes
+          | none => #[]
       let avail := CardSubtype.allCreatureSubtypes.filter (!noted.contains ·)
       if avail.isEmpty then
         (g, some { succeeded := false }, #[])
       else
         (g.beginResolutionChoice ctx.controller
           (.chooseOption (.subtype avail true
-            "note a creature type that hasn't been noted for this Saga" false none (src?.map (·.id))))
+            "note a creature type that hasn't been noted for this Saga" false none (liveSrc?.map (·.id))))
           s!"{g.playerName ctx.controller} notes an unnoted creature type",
          none, #[])
   | .opponentGuessesTopCardKind whoExpr =>

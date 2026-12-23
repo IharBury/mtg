@@ -7420,32 +7420,32 @@ round-trip renderings (`Elven Farsight`, `Doors of Durin`, `Ent's Fury`, `Farami
   if sLow == "damage can't be prevented this turn" || sLow == "damage can't be prevented until end of turn" then
     if h1 : idx + 1 < sents.size then
       let s1 := normSent sents[idx + 1]
-      if s1 == "this permanent deals x damage to target creature and 1 damage to each other creature with the same controller" ||
-          s1 == "this spell deals x damage to target creature and 1 damage to each other creature with the same controller" then
+      let mkFearFireFoes (ctx : DiscourseCtx) : DiscourseCtx × Array (Option VarId × Instruction) :=
         let (slot0, ctx1) := ctx.pushTargetSlot {
           domain := .object .battlefield (.hasType .creature)
         }
         let i0 : Instruction := .installEffect (.applyRule .untilEndOfTurn (.game .damageCantBePrevented))
-        let i1 : Instruction := .damage (.deal .this (.targetSlot slot0) .chosenX)
-        let i2 : Instruction := .damage (.deal .this
-          (.objects (.inZones .battlefield (.all #[.hasType .creature, .otherThan (.target slot0),
-            .controlledBy (.ofExpr (.controllerOf (.target slot0)))])))
-          (.const 1))
-        return some { ctx := ctx1, steps := steps.push (none, i0) |>.push (none, i1) |>.push (none, i2), idx := idx + 2 }
+        let i1 : Instruction := .damage (.dealConditional .this #[
+          (.all #[], .targetSlot slot0, .chosenX),
+          (.all #[], .objects (.inZones .battlefield (.all #[.hasType .creature, .otherThan (.target slot0),
+            .controlledBy (.ofExpr (.controllerOf (.target slot0)))])), .const 1)
+        ])
+        (ctx1, #[(none, i0), (none, i1)])
+      let isFearSingleSent :=
+        s1 == "this permanent deals x damage to target creature and 1 damage to each other creature with the same controller" ||
+        s1 == "this spell deals x damage to target creature and 1 damage to each other creature with the same controller" ||
+        ((s1.startsWith "this permanent deals x damage to target creature and 1 damage to each " ||
+          s1.startsWith "this spell deals x damage to target creature and 1 damage to each ") &&
+          s1.contains "controller")
+      if isFearSingleSent then
+        let (ctx1, newSteps) := mkFearFireFoes ctx
+        return some { ctx := ctx1, steps := steps ++ newSteps, idx := idx + 2 }
       if h2 : idx + 2 < sents.size then
         let s2 := normSent (sents[idx + 2]'(by omega))
         if (s1 == "this permanent deals x damage to target creature" || s1 == "this spell deals x damage to target creature") &&
             s2.contains "deals 1 damage to " && s2.contains "controller" then
-          let (slot0, ctx1) := ctx.pushTargetSlot {
-            domain := .object .battlefield (.hasType .creature)
-          }
-          let i0 : Instruction := .installEffect (.applyRule .untilEndOfTurn (.game .damageCantBePrevented))
-          let i1 : Instruction := .damage (.deal .this (.targetSlot slot0) .chosenX)
-          let i2 : Instruction := .damage (.deal .this
-            (.objects (.inZones .battlefield (.all #[.hasType .creature, .otherThan (.target slot0),
-              .controlledBy (.ofExpr (.controllerOf (.target slot0)))])))
-            (.const 1))
-          return some { ctx := ctx1, steps := steps.push (none, i0) |>.push (none, i1) |>.push (none, i2), idx := idx + 3 }
+          let (ctx1, newSteps) := mkFearFireFoes ctx
+          return some { ctx := ctx1, steps := steps ++ newSteps, idx := idx + 3 }
 
   -- 6. `Gimli, Mournful Avenger`
   if sLow == "put a +1/+1 counter on this permanent" || sLow == "put a +1/+1 counter on this creature" then

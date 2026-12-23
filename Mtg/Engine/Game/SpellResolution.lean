@@ -159,8 +159,15 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
   | .endStepExileUnless id cond srcId? =>
     match g.findObject? id with
     | some o =>
-      let env : EvalEnv := { controller, sourceId := srcId?.orElse (fun _ => some o.id) }
-      if o.isOnBattlefield && !EvalExpr.evalCondition g env cond then
+      -- LTR ruling 12974: evaluate `cond` only while the referenced source is still live on
+      -- the battlefield; if the source already left (even as your Ring-bearer), exile the token.
+      let keepCond : Bool :=
+        match srcId?.bind g.findObject? with
+        | some src =>
+          src.isOnBattlefield &&
+            EvalExpr.evalCondition g { controller, sourceId := some src.id } cond
+        | none => false
+      if o.isOnBattlefield && !keepCond then
         let msg := s!"{g.name o} is exiled"
         let (g', _) := g.move id .exile none (cause := some cause)
         if g'.sbaPaused then

@@ -869,6 +869,7 @@ structure EventObject where
   changeling         : Bool                        := false
   chosenOdd          : Option Bool                 := none
   chosenCreatureType : Option CardSubtype          := none
+  notedCreatureTypes : Array CardSubtype           := #[]
   chosenColor        : Option Color                := none
   chosenColors       : ColorSet                    := ColorSet.empty
   hauntingId         : Option ObjectId             := none

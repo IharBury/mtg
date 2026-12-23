@@ -1657,8 +1657,10 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
           s!"the player or planeswalker {printObjRef ctx targets o seenAfterSrc} is attacking"
         | .allTargets => if !targets.isEmpty then targets.noun else "those targets"
         | .chosenCreatureOrPlayer => "a creature or player of your choice"
-      let condS := toOracleStr c { ctx with capitalize := false }
-      s!"{amtS} to {toS} if {condS}"
+      if c == .all #[] then s!"{amtS} to {toS}"
+      else
+        let condS := toOracleStr c { ctx with capitalize := false }
+        s!"{amtS} to {toS} if {condS}"
     let parts := branches.toList.map fun (c, to, amt) => renderBranch c to amt
     let base := s!"{printObjRef ctx targets src anaphor0} deals {String.intercalate " and " parts}"
     applyCap ctx base

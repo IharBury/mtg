@@ -519,6 +519,7 @@ namespace Game
   | .searchHandOrGraveyard .. => .chooseMode 0
   | .searchHandOrBattlefield .. => .chooseMode 1
   | .gollumChooseKind .. => .chooseMode 0
+  | .gollumChooseOpponent _ _ opps => if opps.isEmpty then .decline else .chooseMode 0
   | .gollumOppGuess .. => .chooseMode 0
   | .eachMayDiscardHandAndDraw .. => .decline
   | .drawUpTo maxCards _ _ _ =>

@@ -1544,6 +1544,18 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if opps' != opps then
         (g, .resolutionChoice q (.chooseOption (.gollumChooseKind owner opps')))
       else (g, pending)
+  | .gollumChooseOpponent owner chosenIsLand opps =>
+    if q == p || owner == p then declineAndClearLocal g p q clearProp none
+    else
+      let opps' := opps.filter (fun o => o != p && g.stillInGame o)
+      match opps'.toList with
+      | [] => declineAndClearLocal g p q clearProp none
+      | [opp] =>
+        (g, .resolutionChoice opp (.chooseOption (.gollumOppGuess owner chosenIsLand)))
+      | _ =>
+        if opps' != opps then
+          (g, .resolutionChoice q (.chooseOption (.gollumChooseOpponent owner chosenIsLand opps')))
+        else (g, pending)
   | .gollumOppGuess owner _ =>
     if q == p || owner == p then declineAndClearLocal g p q clearProp none
     else (g, pending)
@@ -1572,7 +1584,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .mutateCost .. | .mutateOverOrUnder ..
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer ..
   | .secretBinaryChoiceDamage .. | .extraSurveil ..
-  | .gollumChooseKind .. | .gollumOppGuess .. =>
+  | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

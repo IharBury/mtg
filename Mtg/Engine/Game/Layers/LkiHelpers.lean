@@ -645,6 +645,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       goadedUntilNextTurnOf := eo.goadedUntilNextTurnOf
       chosenOdd := eo.chosenOdd
       chosenCreatureType := eo.chosenCreatureType
+      notedCreatureTypes := eo.notedCreatureTypes
       chosenColor := eo.chosenColor
       chosenName := eo.chosenName
       chosenCardType := eo.chosenCardType

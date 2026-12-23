@@ -533,6 +533,46 @@ private def testDrawOneLtr : CardDef :=
     "Draw a card."
   ]
 
+private def testDestroyEnchLtr : CardDef :=
+  fromOracle [
+    "Disenchant Helper LTR",
+    "{1}{W}",
+    "Instant",
+    "Destroy target enchantment."
+  ]
+
+private def testDestroyCreatLtr : CardDef :=
+  fromOracle [
+    "Murder Helper LTR",
+    "{1}{B}",
+    "Instant",
+    "Destroy target creature."
+  ]
+
+private def testGoblinTwoTwoLtr : CardDef :=
+  fromOracle [
+    "Moria Goblin LTR",
+    "{1}{R}",
+    "Creature — Goblin",
+    "2/2"
+  ]
+
+private def testDamageBatchWatcherLtr : CardDef :=
+  fromOracle [
+    "Damage Batch Watcher LTR",
+    "{2}",
+    "Enchantment",
+    "Whenever one or more creatures you control are dealt damage, draw a card."
+  ]
+
+private def ltrThreePlayerMain : Game :=
+  emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+
+private def passAllThree (g : Game) : Game :=
+  let g1 := mustApply g g.priority .pass
+  let g2 := mustApply g1 g1.priority .pass
+  mustApply g2 g2.priority .pass
+
 /-! ### 1. CR 701.54 (*The Ring tempts you*) & Call of the Ring (12833, 12890) -/
 
 #guard
@@ -691,7 +731,21 @@ private def testDrawOneLtr : CardDef :=
     if o.id == bearAfter1.id then { o with status := { o.status with tapped := true } } else o }
   let g4 := advanceToPlayerMainLtr g3 ⟨0⟩ 200
   let bearAfter2 := namedPermanent g4 "Grizzly Bears"
-  untappedWithCounter && bearAfter2.status.tapped
+  -- Verify `untapStepFinishRemoveCounters` finishes remaining counter removals, untaps the
+  -- creature, and still untaps `restIds` when resuming after an `sbaPaused` counter removal.
+  let gR0 := addPermanent (addPermanent ltrMain grizzlyBears ⟨0⟩ ⟨0⟩) testVanillaTwoTwoLtr ⟨0⟩ ⟨0⟩
+  let rBear := namedPermanent gR0 "Grizzly Bears"
+  let rGuard := namedPermanent gR0 "Bree Guard LTR"
+  let gR0 := gR0.addCounters rBear .plusOnePlusOne 1
+  let gR0 := { gR0 with objects := gR0.objects.map fun (o : GameObject) =>
+    if o.id == rBear.id || o.id == rGuard.id then { o with status := { o.status with tapped := true } } else o }
+  let gR1 := gR0.untapStepFinishRemoveCounters rBear.id #[.plusOnePlusOne] #[rGuard.id]
+  let rBearAfter := namedPermanent gR1 "Grizzly Bears"
+  let rGuardAfter := namedPermanent gR1 "Bree Guard LTR"
+  let resumeUntapped :=
+    !rBearAfter.status.tapped && rBearAfter.status.counterCount .plusOnePlusOne == 0 &&
+    !rGuardAfter.status.tapped
+  untappedWithCounter && bearAfter2.status.tapped && resumeUntapped
 
 /-! ### 4. Faramir, Prince of Ithilien (12829) -/
 
@@ -887,7 +941,28 @@ private def testDrawOneLtr : CardDef :=
   let gE1 := passBoth (mustApply gE0 ⟨0⟩ (.declareAttackers #[gollumE.id]))
   let gE2 := mustApply gE1 ⟨0⟩ (.chooseMode 0)
   let gE := Idle.settle (mustApply gE2 ⟨1⟩ (.chooseMode 0)) 20
-  rightRemoved && wrongDrew && gE.over && (gE.player ⟨0⟩).lost
+  -- Case D (multiplayer CR 608.2d): with two opponents, Gollum's controller chooses WHICH opponent guesses
+  let gM0 := clearLibLtr (readyBfLtr (addPermanent ltrThreePlayerMain gollumSchemingGuide ⟨0⟩ ⟨0⟩)) ⟨0⟩
+  let gM0 := addToLibraryTop gM0 forest ⟨0⟩
+  let gM0 := skipToPending gM0 .declareAttackers 30
+  let gollumM := namedPermanent gM0 "Gollum, Scheming Guide"
+  let gM1 := passAllThree (mustApply gM0 ⟨0⟩ (.declareAttackers #[gollumM.id]))
+  -- Player 0 chooses "land" (0) -> prompted to choose which opponent guesses
+  let gM2 := mustApply gM1 ⟨0⟩ (.chooseMode 0)
+  let askedOppChoice :=
+    match gM2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.gollumChooseOpponent ⟨0⟩ true opps)) =>
+      opps.size == 2 && opps.contains ⟨1⟩ && opps.contains ⟨2⟩
+    | _ => false
+  -- Player 0 picks opponent ⟨2⟩ (second opponent, mode 1) -> opponent ⟨2⟩ (not ⟨1⟩) is prompted to guess!
+  let gM3 := mustApply gM2 ⟨0⟩ (.chooseMode 1)
+  let opp2Prompted :=
+    match gM3.pending with
+    | .resolutionChoice ⟨2⟩ (.chooseOption (.gollumOppGuess ⟨0⟩ true)) => true
+    | _ => false
+  let gM4 := Idle.settle (mustApply gM3 ⟨2⟩ (.chooseMode 1)) 20
+  let multiOk := askedOppChoice && opp2Prompted && (gM4.player ⟨0⟩).hand.size == 1
+  rightRemoved && wrongDrew && gE.over && (gE.player ⟨0⟩).lost && multiOk
 
 /-! ### 11. Grishnákh, Brash Instigator (13010) -/
 
@@ -982,8 +1057,28 @@ private def testDrawOneLtr : CardDef :=
     | _ => (false, 0)
   let g6 := Idle.settle (mustApply g5 ⟨0⟩ (.chooseMode gobIdx)) 20
   let saga6 := namedPermanent g6 "Long List of the Ents"
+  -- LKI edge case: if Long List of the Ents is destroyed while Chapter II is on the stack,
+  -- Chapter II still excludes previously noted Elf via LKI `notedCreatureTypes`!
+  let gLki0 := (g4.addLoreCounters saga4 1).receivePriority ⟨0⟩
+  let gLki0 := withWhiteMana (addToHand (gLki0.addMana ⟨0⟩ .colorless 1) testDestroyEnchLtr ⟨0⟩) ⟨0⟩ 1
+  let disench := handCardNamed gLki0 ⟨0⟩ "Disenchant Helper LTR"
+  let gLki1 := passBoth (mustApply (mustApply (mustApply gLki0 ⟨0⟩ (.cast disench.id)) ⟨0⟩ (.target (.permanent saga4.id))) ⟨0⟩ .pay)
+  -- Saga is now in the graveyard; resolve Chapter II on the stack
+  let gLki2 := passBoth gLki1
+  let (lkiElfExcluded, lkiGobIdx) :=
+    match gLki2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.subtype types ..)) =>
+      (!types.contains CardSubtype.elf, (types.findIdx? (· == CardSubtype.goblin)).getD 0)
+    | _ => (false, 0)
+  let gLki3 := Idle.settle (mustApply gLki2 ⟨0⟩ (.chooseMode lkiGobIdx)) 20
+  let gLki4 := withRedMana (addToHand (gLki3.addMana ⟨0⟩ .colorless 1) testGoblinTwoTwoLtr ⟨0⟩) ⟨0⟩ 1
+  let gobCard := handCardNamed gLki4 ⟨0⟩ "Moria Goblin LTR"
+  let gLki5 := Idle.settle (mustApply (mustApply gLki4 ⟨0⟩ (.cast gobCard.id)) ⟨0⟩ .pay) 20
+  let lkiGobPerm := namedPermanent gLki5 "Moria Goblin LTR"
+  let lkiOk := !onBattlefield gLki2 "Long List of the Ents" && lkiElfExcluded &&
+    lkiGobPerm.status.counterCount .plusOnePlusOne == 1
   elfPerm.status.counterCount .plusOnePlusOne == 1 && elfExcluded &&
-    saga6.status.notedCreatureTypes == #[CardSubtype.elf, CardSubtype.goblin]
+    saga6.status.notedCreatureTypes == #[CardSubtype.elf, CardSubtype.goblin] && lkiOk
 
 /-! ### 15. Merry, Esquire of Rohan (12936) -/
 
@@ -1126,7 +1221,13 @@ private def testDrawOneLtr : CardDef :=
   let newSauron := (g5.permanentsOf ⟨0⟩).find? (fun o => g5.name o == "Sauron, the Necromancer" && o.id != sauron.id) |>.get!
   let g5 := setRingStageLtr g5 ⟨0⟩ 1 (some newSauron.id)
   let gExiled := Idle.settle (skipTo g5 .end 60) 20
-  tokProps && hasPermLtr gKept ⟨0⟩ "Grizzly Bears" && !hasPermLtr gExiled ⟨0⟩ "Grizzly Bears"
+  -- Case C (12974): Sauron DIES while he is your Ring-bearer -> delayed trigger STILL exiles the Wraith token!
+  let gC0 := withBlackMana (addToHand (g4.addMana ⟨0⟩ .colorless 1) testDestroyCreatLtr ⟨0⟩) ⟨0⟩ 1
+  let killSpell := handCardNamed gC0 ⟨0⟩ "Murder Helper LTR"
+  let gC1 := Idle.settle (mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast killSpell.id)) ⟨0⟩ (.target (.permanent sauron.id))) ⟨0⟩ .pay) 20
+  let gCExiled := Idle.settle (skipTo gC1 .end 60) 20
+  tokProps && hasPermLtr gKept ⟨0⟩ "Grizzly Bears" && !hasPermLtr gExiled ⟨0⟩ "Grizzly Bears" &&
+    !onBattlefield gC1 "Sauron, the Necromancer" && !hasPermLtr gCExiled ⟨0⟩ "Grizzly Bears"
 
 /-! ### 21. Sharkey, Tyrant of the Shire (12885, 12950, 12951) -/
 
@@ -1197,5 +1298,22 @@ private def testDrawOneLtr : CardDef :=
   let rejectedAfter := isErrLtr ((gB4.apply ⟨0⟩ (.cast ycpB.id)).bind fun g' =>
     g'.apply ⟨0⟩ (.target (.permanent blkB.id)))
   !hasPermLtr gADone ⟨1⟩ "Troll Brute LTR" && rejectedAfter
+
+/-! ### 24. Fear, Fire, Foes! (simultaneous single-batch damage) -/
+
+#guard
+  -- Casting Fear, Fire, Foes! for X = 2 deals 2 damage to target creature and 1 damage to each
+  -- other creature with the same controller in ONE simultaneous damage batch, so a
+  -- "Whenever one or more creatures you control are dealt damage" trigger fires ONCE (not twice).
+  let g0 := addPermanent (addPermanent (addPermanent ltrMain
+    testVanillaThreeThreeLtr ⟨1⟩ ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩) testDamageBatchWatcherLtr ⟨1⟩ ⟨1⟩
+  let g0 := withRedMana (addToHand (g0.addMana ⟨0⟩ .colorless 2) fearFireFoes ⟨0⟩) ⟨0⟩ 1
+  let fff := handCardNamed g0 ⟨0⟩ "Fear, Fire, Foes!"
+  let troll := namedPermanent g0 "Troll Brute LTR"
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast fff.id)) ⟨0⟩ (.chooseX 2)) ⟨0⟩ (.target (.permanent troll.id))) ⟨0⟩ .pay
+  let gDone := Idle.settle g1 30
+  let trollAfter := namedPermanent gDone "Troll Brute LTR"
+  let bearAfter := namedPermanent gDone "Grizzly Bears"
+  trollAfter.status.damage == 2 && bearAfter.status.damage == 1 && (gDone.player ⟨1⟩).hand.size == 1
 
 end Mtg.Engine.LtrRulingTests.Part2

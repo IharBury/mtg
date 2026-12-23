@@ -853,6 +853,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose a creature type: {String.intercalate ", " (renderIndexed types toString)}"
   | .gollumChooseKind _ _ =>
     "choose land (mode 0) or nonland (mode 1)"
+  | .gollumChooseOpponent _ _ opponents =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to guess: {String.intercalate ", " names}"
   | .gollumOppGuess owner chosenIsLand =>
     let kW := if chosenIsLand then "land" else "nonland"
     s!"guess whether the top card of {g.playerName owner}'s library is {kW}: 0 yes, 1 no"
