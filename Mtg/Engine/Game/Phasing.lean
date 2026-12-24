@@ -10,7 +10,7 @@ phasing out and in, including phasing attachments with their host.
 namespace Mtg.Engine
 namespace Game
 
-private def sbaPausedOnPhasing (g : Game) : Bool :=
+def sbaPausedOnPhasing (g : Game) : Bool :=
   match g.pending with
   | .chooseReplacement .. | .chooseLegend .. => true
   | _ => false
@@ -71,7 +71,7 @@ private def indirectPhaseOutPairs (g : Game) (rootId : ObjectId) :
 /-- Attachment depth of `o` on `g`'s battlefield (`0` for unattached permanents,
 `1 + depth(host)` for attached permanents, bounded by `g.objects.size`), so hosts
 are processed before co-phasing attachments (CR 702.26g–h). -/
-private def attachmentDepth (g : Game) (o : GameObject) : Nat :=
+def attachmentDepth (g : Game) (o : GameObject) : Nat :=
   let rec go (fuel : Nat) (cur : GameObject) : Nat :=
     match fuel, cur.attachedTo.bind g.findObject? with
     | 0, _ | _, none => 0
@@ -192,7 +192,7 @@ def phaseOut (g : Game) (o : GameObject) (cause : Option EventCause := none)
 /-- Whether a phased-out permanent `o` may phase in directly rather than waiting
 for a host permanent (CR 702.26g–h): either `o` phased out directly (`phasedWith == none`),
 or its host left the battlefield / `o` became unattached while phased out (`CR 702.26h`). -/
-private def canPhaseInDirectly (g : Game) (o : GameObject) : Bool :=
+def canPhaseInDirectly (g : Game) (o : GameObject) : Bool :=
   match o.status.phasedWith with
   | none => true
   | some hostId =>
@@ -429,6 +429,77 @@ private def departedNextTurnWouldHaveBegunSince (g : Game) (dep : PlayerId)
     | _ => pure ()
   return false
 
+/-- Stable host-before-attachment ordering of `objs` returning their `ObjectId`s
+(total `List.mergeSort` by `attachmentDepth`), so hosts always precede attached
+permanents during simultaneous phase-out and phase-in (CR 702.26g–i). -/
+def sortByAttachmentDepthIds (g : Game) (objs : Array GameObject) : Array ObjectId :=
+  ((objs.toList.mergeSort fun a b => g.attachmentDepth a ≤ g.attachmentDepth b).map (·.id)).toArray
+
+/-- Phased-in permanents currently controlled by `p` (or `p`'s teammates when
+`includeTeammates` is true) that have the Phasing keyword ability in Layer 6,
+sorted in host-before-attachment order so any permanent that would simultaneously
+phase out directly and indirectly phases out indirectly (CR 502.1 / 702.26a,g–h,p /
+703.4a / 805.4a–b / 810.2). -/
+def untapPhaseOutTargetIds (g : Game) (p : PlayerId) (includeTeammates : Bool := false) :
+    Array ObjectId :=
+  let raw := g.battlefield.filter fun o =>
+    (g.controllerOf o).any (fun c => c == p || (includeTeammates && g.areTeammates c p)) &&
+      g.hasPhasing o
+  g.sortByAttachmentDepthIds raw
+
+/-- Phased-out permanents eligible to phase in during `p`'s untap step: permanents
+that phased out under `p`'s control (or a teammate's when `includeTeammates` is
+true), plus permanents whose phase-out controller left the game and whose next
+turn would have begun since phase-out (or since an indirectly phased-out
+attachment became orphaned), sorted in host-before-attachment order so directly
+phased-out attachments see simultaneously phasing-in hosts (CR 502.1 /
+702.26a,g–i,n / 703.4a / 805.4a–b / 810.2). -/
+def untapPhaseInTargetIds (g : Game) (p : PlayerId) (includeTeammates : Bool := false) :
+    Array ObjectId :=
+  let phaseOutControllerOf (o : GameObject) : Option PlayerId × Option Nat :=
+    let ctrl? :=
+      o.status.phasedOutController
+        |>.orElse (fun _ => g.controllerOf o)
+        |>.orElse (fun _ => some ((o.defaultController.orElse (fun _ => o.controller)).getD o.owner))
+    (ctrl?, o.status.phasedOutEventIdx.filter (· < g.events.size))
+  let raw :=
+    g.objects.filter fun o =>
+      if o.zone == .battlefield && o.status.phasedOut && g.canPhaseInDirectly o && !g.cantPhaseIn o then
+        let (ctrl?, rawSinceIdx?) := phaseOutControllerOf o
+        let sinceIdx? : Option Nat :=
+          match o.status.phasedWith with
+          | some hostId =>
+            -- CR 702.26h: Indirectly phased-out attachments phase in on their controller's
+            -- next untap step *after* becoming unattached or their host leaving the battlefield.
+            let startAt := match rawSinceIdx? with | some poIdx => poIdx + 1 | none => 0
+            Id.run do
+              let mut orphanIdx? : Option Nat := none
+              for i in [startAt:g.events.size] do
+                let some ev := g.events[i]? | continue
+                match ev.change with
+                | .rules (.permanent (.attached att newHost _)) =>
+                  if att.id == some o.id then
+                    if newHost == hostId then orphanIdx? := none
+                    else if orphanIdx?.isNone then orphanIdx? := some i
+                | .rules (.permanent (.unattached att fromHost)) =>
+                  if att.id == some o.id && fromHost == hostId && orphanIdx?.isNone then
+                    orphanIdx? := some i
+                | .rules (.zone (.moved before _ .battlefield toZ ..)) =>
+                  if toZ != .battlefield && before.id == some hostId && orphanIdx?.isNone then
+                    orphanIdx? := some i
+                | .rules (.zone (.ceasedToExist eo)) =>
+                  if eo.id == some hostId && orphanIdx?.isNone then
+                    orphanIdx? := some i
+                | _ => pure ()
+              return orphanIdx?.orElse fun _ => rawSinceIdx?
+          | none => rawSinceIdx?
+        ctrl?.any (fun c => c == p || (includeTeammates && g.areTeammates c p)) ||
+          match ctrl? with
+          | some dep => !(g.teamMembers dep).any g.stillInGame && departedNextTurnWouldHaveBegunSince g dep sinceIdx?
+          | none => false
+      else false
+  g.sortByAttachmentDepthIds raw
+
 /-- Phase in every phased-out permanent `p` controlled when it phased out, plus
 any phased-out permanent whose phase-out controller has left the game and whose
 next turn would have begun since it phased out (or since an indirectly
@@ -438,50 +509,7 @@ def phaseInControlled (g : Game) (p : PlayerId) (includeTeammates : Bool := fals
     g.chainWork (.phaseInControlled p includeTeammates)
   else
     let cause := some (EventCause.turnBased .phaseInOut)
-    let phaseOutControllerOf (o : GameObject) : Option PlayerId × Option Nat :=
-      let ctrl? :=
-        o.status.phasedOutController
-          |>.orElse (fun _ => g.controllerOf o)
-          |>.orElse (fun _ => some ((o.defaultController.orElse (fun _ => o.controller)).getD o.owner))
-      (ctrl?, o.status.phasedOutEventIdx.filter (· < g.events.size))
-    let targetIds :=
-      g.objects.filterMap fun o =>
-        if o.zone == .battlefield && o.status.phasedOut && g.canPhaseInDirectly o && !g.cantPhaseIn o then
-          let (ctrl?, rawSinceIdx?) := phaseOutControllerOf o
-          let sinceIdx? : Option Nat :=
-            match o.status.phasedWith with
-            | some hostId =>
-              -- CR 702.26h: Indirectly phased-out attachments phase in on their controller's
-              -- next untap step *after* becoming unattached or their host leaving the battlefield.
-              let startAt := match rawSinceIdx? with | some poIdx => poIdx + 1 | none => 0
-              Id.run do
-                let mut orphanIdx? : Option Nat := none
-                for i in [startAt:g.events.size] do
-                  let some ev := g.events[i]? | continue
-                  match ev.change with
-                  | .rules (.permanent (.attached att newHost _)) =>
-                    if att.id == some o.id then
-                      if newHost == hostId then orphanIdx? := none
-                      else if orphanIdx?.isNone then orphanIdx? := some i
-                  | .rules (.permanent (.unattached att fromHost)) =>
-                    if att.id == some o.id && fromHost == hostId && orphanIdx?.isNone then
-                      orphanIdx? := some i
-                  | .rules (.zone (.moved before _ .battlefield toZ ..)) =>
-                    if toZ != .battlefield && before.id == some hostId && orphanIdx?.isNone then
-                      orphanIdx? := some i
-                  | .rules (.zone (.ceasedToExist eo)) =>
-                    if eo.id == some hostId && orphanIdx?.isNone then
-                      orphanIdx? := some i
-                  | _ => pure ()
-                return orphanIdx?.orElse fun _ => rawSinceIdx?
-            | none => rawSinceIdx?
-          let shouldPhaseIn :=
-            ctrl?.any (fun c => c == p || (includeTeammates && g.areTeammates c p)) ||
-              match ctrl? with
-              | some dep => !(g.teamMembers dep).any g.stillInGame && departedNextTurnWouldHaveBegunSince g dep sinceIdx?
-              | none => false
-          if shouldPhaseIn then some o.id else none
-        else none
+    let targetIds := g.untapPhaseInTargetIds p (includeTeammates := includeTeammates)
     let startIdx := g.events.size
     let preCtrls := g.capturePreControlSnapshot
     g.withPhasingBatch cause true preCtrls
@@ -492,6 +520,108 @@ def phaseInControlled (g : Game) (p : PlayerId) (includeTeammates : Bool := fals
       fun inOpenBatch preSnap g =>
         g.phaseInControlledLoop targetIds (cause := cause)
           (preCtrls := some preCtrls) (reconcile := inOpenBatch) (preStateSnap := some preSnap)
+
+/-- Continue executing the simultaneous untap-step phase-out and phase-in batch
+(`phaseOutIds` followed by `phaseInIds`, both computed against the pre-phasing
+game state so neither set triggers or blocks the other, CR 502.1 / 702.26a,g–i /
+703.4a). Pauses and chains `.untapStepPhasingLoop` if a CR 616.1 / 800.4c
+replacement or legend choice opens. -/
+partial def untapStepPhasingLoop (g : Game) (phaseOutIds phaseInIds : Array ObjectId)
+    (cause : Option EventCause := none)
+    (preSnaps : Array (ObjectId × EventObject) := #[])
+    (preCtrls : Option (Array PreControlEntry) := none)
+    (reconcile : Bool := true)
+    (preStateSnap : Option OpenBatchSnapshot := none) : Game := Id.run do
+  if sbaPausedOnPhasing g then
+    if phaseOutIds.isEmpty && phaseInIds.isEmpty && !reconcile then return g
+    else
+      return g.chainWork
+        (.untapStepPhasingLoop phaseOutIds phaseInIds cause preSnaps preCtrls reconcile preStateSnap)
+  let entryEvLen := g.events.size
+  if (!phaseOutIds.isEmpty || !phaseInIds.isEmpty) && g.currentBatch.isNone then
+    let liveOut := phaseOutIds.filterMap fun id =>
+      (g.findObject? id).filter (·.isOnBattlefield)
+    let liveIn := phaseInIds.filterMap fun id =>
+      (g.findObject? id).filter (fun o =>
+        o.zone == .battlefield && o.status.phasedOut && g.canPhaseInDirectly o)
+    if liveOut.isEmpty && liveIn.isEmpty then
+      if !reconcile || preCtrls.isNone then return g
+    else
+      let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
+      let batchCause :=
+        g.resolveOptionalCause cause
+          (fallbackCtrl := (liveOut[0]?.orElse (fun _ => liveIn[0]?)).bind g.controllerOf)
+          (defaultCause := .turnBased .phaseInOut)
+      return g.withPhasingBatch (some batchCause) reconcile snapCtrls
+        (fun gPost => preCtrls.isSome || entryEvLen < gPost.events.size) true
+        (fun gPost preSnap =>
+          gPost.chainWork (.untapStepPhasingLoop #[] #[] cause preSnaps (some snapCtrls) true (some preSnap)))
+        (fun gPost => some (gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)))
+        (fun _ preSnap g =>
+          g.untapStepPhasingLoop phaseOutIds phaseInIds (cause := cause) (preSnaps := preSnaps)
+            (preCtrls := some snapCtrls) (reconcile := false) (preStateSnap := some preSnap))
+        (preStateSnap? := preStateSnap)
+  let snapCtrls := preCtrls.getD g.capturePreControlSnapshot
+  let snapState := preStateSnap.getD g.captureOpenBatchSnapshot
+  let preLoopGame := g
+  let mut g := g
+  for i in [0:phaseOutIds.size] do
+    let some id := phaseOutIds[i]? | continue
+    if let some o := g.findObject? id then
+      if o.isOnBattlefield then
+        g := g.phaseOut o (cause := cause) (preSnaps := preSnaps) (reconcile := false)
+        if sbaPausedOnPhasing g then
+          let remOut := phaseOutIds.extract (i + 1) phaseOutIds.size
+          g := g.chainWork (.untapStepPhasingLoop remOut phaseInIds cause preSnaps (some snapCtrls) reconcile (some snapState))
+          return g
+  for i in [0:phaseInIds.size] do
+    let some id := phaseInIds[i]? | continue
+    if let some o := g.findObject? id then
+      if o.zone == .battlefield && o.status.phasedOut && g.canPhaseInDirectly o then
+        g := g.phaseIn o (cause := cause) (reconcile := false)
+        if sbaPausedOnPhasing g then
+          let remIn := phaseInIds.extract (i + 1) phaseInIds.size
+          g := g.chainWork (.untapStepPhasingLoop #[] remIn cause preSnaps (some snapCtrls) reconcile (some snapState))
+          return g
+  if reconcile && (preCtrls.isSome || entryEvLen < g.events.size) then
+    let stepCause := g.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)
+    let preStateG : Game :=
+      match preStateSnap with
+      | some snap => g.withOpenBatchSnapshot snap snap.startIdx?
+      | none => preLoopGame
+    g := reconcileControlWithSnapshot snapCtrls g (cause := some stepCause) (preState? := some preStateG)
+    if g.currentBatch.isNone then
+      g := g.flushQueuedLinkedExile
+  return g
+
+/-- CR 502.1 / 702.26a,g–i,n,p / 703.4a / 805.4a–b / 810.2: Untap-step phasing
+turn-based action. Simultaneously phases out all phased-in permanents with
+phasing controlled by `p` (or `p`'s team when `includeTeammates` is true) and
+phases in all phased-out permanents that had phased out under their control
+(plus orphaned/departed-controller permanents per CR 702.26n) in one atomic
+`TurnBasedAction.phaseInOut` batch before untapping. -/
+def untapStepPhasing (g : Game) (p : PlayerId) (includeTeammates : Bool := false) : Game :=
+  if sbaPausedOnPhasing g then
+    g.chainWork (.untapStepPhasing p includeTeammates)
+  else
+    let phaseOutIds := g.untapPhaseOutTargetIds p (includeTeammates := includeTeammates)
+    let phaseInIds := g.untapPhaseInTargetIds p (includeTeammates := includeTeammates)
+    if phaseOutIds.isEmpty && phaseInIds.isEmpty then g
+    else
+      let cause := some (EventCause.turnBased .phaseInOut)
+      let preSnaps : Array (ObjectId × EventObject) :=
+        if phaseOutIds.isEmpty then #[]
+        else g.battlefield.map (fun obj => (obj.id, g.snapshot obj))
+      let startIdx := g.events.size
+      let preCtrls := g.capturePreControlSnapshot
+      g.withPhasingBatch cause true preCtrls
+        (fun gPost => startIdx < gPost.events.size) true
+        (fun gPost preSnap =>
+          gPost.chainWork (.untapStepPhasingLoop #[] #[] cause preSnaps (some preCtrls) true (some preSnap)))
+        (fun gPost => some (gPost.resolveOptionalCause cause (defaultCause := .turnBased .phaseInOut)))
+        fun inOpenBatch preSnap g =>
+          g.untapStepPhasingLoop phaseOutIds phaseInIds (cause := cause) (preSnaps := preSnaps)
+            (preCtrls := some preCtrls) (reconcile := inOpenBatch) (preStateSnap := some preSnap)
 
 end Game
 end Mtg.Engine

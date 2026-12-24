@@ -842,6 +842,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasJumpStart (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .jumpStart)
 @[inline] def hasProvoke (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .provoke)
 @[inline] def provokeCount (ks : Array KeywordAbility) : Nat := countSimple ks (.mechanic .provoke)
+@[inline] def hasPhasing (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .phasing)
 
 /-- All madness `CostSpec`s in `ks` (CR 702.35a). -/
 def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1283,6 +1284,7 @@ def readAhead : KeywordAbility := .simple (.mechanic .readAhead)
 def banding : KeywordAbility := .simple (.mechanic .banding)
 def jumpStart : KeywordAbility := .simple (.mechanic .jumpStart)
 def provoke : KeywordAbility := .simple (.mechanic .provoke)
+def phasing : KeywordAbility := .simple (.mechanic .phasing)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def amplify (n : Nat) : KeywordAbility := .counted .amplify n

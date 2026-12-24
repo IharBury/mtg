@@ -1063,6 +1063,8 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
           if !g.powerUpsForbidden then
             g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
           else g
+        | some (.player (.skipStep _ st)) =>
+          g.createEffect (.playerRule q (.skipStep st) .untilEndOfTurn) (cause := some extraCause)
         | some (.player (.loseAtEndOfTurn _)) =>
           if !sameShared then
             let loseEff : Effect := { targets := .none, body := .player (.setStatus .you .loseGame) }
@@ -1083,6 +1085,8 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
             | .player (.forbidAbilityActivation _ .powerUp) =>
               if !g.powerUpsForbidden then g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
               else g
+            | .player (.skipStep _ st) =>
+              g.createEffect (.playerRule q (.skipStep st) .untilEndOfTurn) (cause := some extraCause)
             | .player (.loseAtEndOfTurn _) =>
               if !sameShared then
                 let loseEff : Effect := { targets := .none, body := .player (.setStatus .you .loseGame) }
@@ -1221,6 +1225,14 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         let g := g.logMsg s!"{g.playerName g.activePlayer} skips their combat phase (CR 614.10)"
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont .postcombatMain)))
+      else if step == .untap && g.skipsStepByRule .untap then
+        -- CR 500.11 / 614.10 / 702.26m: skipping the untap step proceeds directly
+        -- past it as though it didn't exist — the beginning phase still begins for
+        -- upkeep/draw, but no untap step begins, no phasing occurs, and no
+        -- permanents untap.
+        let g := g.recordPhaseBegan .beginning
+        if g.over then g
+        else g.logMsg s!"{g.playerName g.activePlayer} skips their untap step (CR 614.10 / 702.26m)"
       else
       let skipsDraw := step == .draw && (g.skipsFirstDraw || g.skipsStepByRule .draw)
       let g :=
@@ -1251,9 +1263,10 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
       match step with
       | .untap =>
         let ap := g.activePlayer
-        -- CR 502.1 / 805.4a–b / 810.2: phased-out permanents controlled by the active
-        -- player (or their team on the shared turn's first seat) phase in before untapping.
-        let g := if g.isSharedTurnFirstSeat then g.phaseInControlled ap (includeTeammates := true) else g
+        -- CR 502.1 / 702.26a / 703.4a / 805.4a–b / 810.2: phased-in permanents with
+        -- phasing controlled by the active player (or their team on the shared turn's
+        -- first seat) phase out simultaneously as phased-out permanents phase in.
+        let g := if g.isSharedTurnFirstSeat then g.untapStepPhasing ap (includeTeammates := true) else g
         if g.over then g
         else g.chainTask (.driver (.turnStep .untapStepAfterPhaseIn))
       | .draw =>

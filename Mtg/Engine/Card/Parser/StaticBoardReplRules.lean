@@ -115,6 +115,28 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
   if let some restSkip := sl.dropPrefixLow? "skip your " then
     if let some (.step st) := parseStepOrPhase? restSkip then
       return some #[.ruleModifying none (.player (.skipStep .you st))]
+  if let some (whoStr, restSkip) := sl.splitFirstLow? " skips their " false then
+    if let some (.step st) := parseStepOrPhase? restSkip then
+      let who? : Option PlayerFilter :=
+        match lower whoStr with
+        | "each player" | "players" => some .any
+        | "each opponent" | "your opponents" => some .opponent
+        | "you" => some .you
+        | _ => parsePlayerFilter? whoStr
+      if let some who := who? then
+        return some #[.ruleModifying none (.player (.skipStep who st))]
+  if let some (whoStr, restSkip) := sl.splitFirstLow? " skip their " false then
+    let stepStr :=
+      if restSkip.endsWith "s" then (restSkip.dropEnd 1).copy else restSkip
+    if let some (.step st) := parseStepOrPhase? stepStr then
+      let who? : Option PlayerFilter :=
+        match lower whoStr with
+        | "each player" | "players" => some .any
+        | "each opponent" | "your opponents" => some .opponent
+        | "you" => some .you
+        | _ => parsePlayerFilter? whoStr
+      if let some who := who? then
+        return some #[.ruleModifying none (.player (.skipStep who st))]
   if let some (whoStr, maxDrawRest) := sl.splitFirstLow? " can't draw more than " false then
     if let some cardPart := dropSuffixCI? maxDrawRest " each turn" then
       let ws := splitWordsRaw cardPart

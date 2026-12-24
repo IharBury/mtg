@@ -45,10 +45,11 @@ def skipsFirstDraw (g : Game) : Bool :=
       ok && !seen.isEmpty
     else false
 
-/-- Whether a rule-modifying static ability on the battlefield causes the active
-player to skip `st` (CR 614.10, e.g. Necrodominance). -/
+/-- Whether a rule-modifying static ability on the battlefield/command zone or
+active `PlayerRule.skipStep` continuous effect causes the active player to skip
+`st` (CR 500.11 / 614.10 / 702.26m, e.g. Necrodominance, Stasis, Savor the Moment). -/
 def skipsStepByRule (g : Game) (st : Step) : Bool :=
-  g.battlefield.any fun o =>
+  g.battlefieldAndEmblems.any (fun o =>
     let oCtrl := (g.controllerOf o).getD o.owner
     let env : EvalEnv := { controller := oCtrl, sourceId := some o.id }
     (g.staticAbilities o).any fun ab =>
@@ -57,7 +58,12 @@ def skipsStepByRule (g : Game) (st : Step) : Bool :=
           match r with
           | .player (.skipStep pf step) =>
             step == st && EvalExpr.matchesPlayerFilter g env pf g.activePlayer
-          | _ => false
+          | _ => false) ||
+  g.activeEffects.any fun (_, eff) =>
+    match eff with
+    | .playerRule p (.skipStep step) d =>
+      p == g.activePlayer && step == st && g.durationActive d
+    | _ => false
 
 /-- Whether a player currently receives priority (CR 117.3a, 502.4, 514.3,
 103.8a / 500.11). A skipped draw step grants none. -/

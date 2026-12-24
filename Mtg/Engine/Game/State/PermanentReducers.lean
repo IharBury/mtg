@@ -60,16 +60,45 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
       let pw := if indirectly then o.attachedTo else none
       g.setObjectAt i { o with status := { o.status with phasedOut := true, phasedWith := pw } } hi rfl rfl
     | none => g
-  | .phasedIn object _ =>
+  | .phasedIn object indirectly =>
     match h : findEventObjectIdx? g object.id with
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
-      g.setObjectAt i { o with status := { o.status with
+      -- CR 702.26i / 702.26j / 702.103g: an Aura, Equipment, or Fortification that phased out
+      -- directly phases in attached to the object/player it was attached to iff that object is
+      -- still in the same zone (and not phased out, CR 702.26b) or that player is still in the
+      -- game; otherwise it phases in unattached without attach/unattach triggers, and a bestowed
+      -- Aura phasing in unattached ceases to be bestowed.
+      let keepObjAtt :=
+        indirectly ||
+          match o.attachedTo with
+          | none => false
+          | some hostId =>
+            match g.findObject? hostId with
+            | some host => !(host.zone == .battlefield && host.status.phasedOut)
+            | none => false
+      let keepPlayerAtt :=
+        indirectly ||
+          match o.attachedToPlayer with
+          | none => false
+          | some pid => g.stillInGame pid
+      let attachedTo' := if keepObjAtt then o.attachedTo else none
+      let attachedEventIdx' := if keepObjAtt then o.attachedEventIdx else none
+      let attachedToPlayer' := if keepPlayerAtt then o.attachedToPlayer else none
+      let bestowed' :=
+        if o.status.bestowed && attachedTo'.isNone && attachedToPlayer'.isNone then false
+        else o.status.bestowed
+      g.setObjectAt i { o with
+        attachedTo := attachedTo'
+        attachedEventIdx := attachedEventIdx'
+        attachedToPlayer := attachedToPlayer'
+        status := { o.status with
           phasedOut := false
           phasedWith := none
           phasedOutController := none
-          phasedOutEventIdx := none } } hi rfl rfl
+          phasedOutEventIdx := none
+          bestowed := bestowed' } } hi rfl rfl
     | none => g
   | _ => g
 

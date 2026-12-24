@@ -802,6 +802,8 @@ inductive PlayerRule where
   | gainLifeFromRadiation
   /-- CR 701.21a / Call for Aid: this player can't sacrifice any permanent whose `ObjectId` is in `ids`. -/
   | cantSacrificeObjects (ids : Array ObjectId)
+  /-- CR 500.11 / 614.10 / 702.26m: this player skips `step` (e.g., extra turn skipping its untap step). -/
+  | skipStep (step : Step)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/

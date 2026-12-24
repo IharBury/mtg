@@ -151,6 +151,10 @@ def hasIntimidate (g : Game) (o : GameObject) : Bool :=
 def hasHorsemanship (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .horsemanship)
 
+/-- True when `o` currently has Phasing in Layer 6 (CR 702.26a). -/
+def hasPhasing (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .phasing)
+
 /-- True when `o` currently has Provoke in Layer 6 (CR 702.39a). -/
 def hasProvoke (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .provoke)

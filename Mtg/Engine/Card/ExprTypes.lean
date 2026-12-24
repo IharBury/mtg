@@ -402,6 +402,8 @@ inductive MechanicKeyword where
   | enlist
   /-- CR 702.55a: Haunt — when this creature dies, exile it haunting target creature. -/
   | haunt
+  /-- CR 702.26a: Phasing — during your untap step before untapping, phased-in permanents with phasing you control phase out simultaneously as phased-out permanents phase in. -/
+  | phasing
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -454,13 +456,14 @@ def oracleName : MechanicKeyword → String
   | .cipher => "cipher"
   | .enlist => "enlist"
   | .haunt => "haunt"
+  | .phasing => "phasing"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .phasing
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -511,6 +514,7 @@ def ofName? : String → Option MechanicKeyword
   | "cipher" => some .cipher
   | "enlist" => some .enlist
   | "haunt" => some .haunt
+  | "phasing" => some .phasing
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -565,6 +569,7 @@ def displayOffset : MechanicKeyword → Nat
   | .cipher => 44
   | .enlist => 45
   | .haunt => 46
+  | .phasing => 47
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
