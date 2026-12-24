@@ -83,6 +83,8 @@ structure Player where
   skipAllCombatNextTurn : Bool := false
   /-- True when all combat phases (including extra combat phases) of this player's current turn are skipped (CR 614.10a). -/
   skipAllCombatThisTurn : Bool := false
+  /-- Named anchor last chosen by this player (Two Streams Facility: `"green anchor"` / `"red waterfall"`). -/
+  lastChosenAnchor : Option String := none
 deriving Inhabited, BEq
 
 namespace Player

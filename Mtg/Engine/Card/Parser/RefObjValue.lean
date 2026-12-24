@@ -201,7 +201,8 @@ def parseInstrCondition? (raw : String) (cardName : String := "") (ctx? : Option
 def stepWayCountSuffixes : Array String := #[
   " destroyed this way", " exiled this way", " revealed this way",
   " discarded this way", " milled this way", " sacrificed this way",
-  " returned this way", " tapped this way"
+  " returned this way", " tapped this way",
+  " that phased out this way", " phased out this way"
 ]
 
 /-- Parse a `"<noun> <verb> this way"` count expression (e.g. `"card exiled this way"`,
@@ -440,6 +441,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
     return some (.aggregate .sum (.stat .power) obj)
   if l == "the total mana value of those objects" || l == "the total mana value of those cards" ||
+      l == "the total mana value of those exiled cards" ||
       l == "the total mana value of the cards exiled this way" || l == "the total mana value of cards exiled this way" ||
       l == "the total mana value of the cards milled this way" || l == "the total mana value of cards milled this way" ||
       l == "the total mana value of permanents destroyed this way" || l == "the total mana value of the permanents destroyed this way" ||

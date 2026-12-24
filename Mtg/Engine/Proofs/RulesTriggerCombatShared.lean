@@ -111,7 +111,8 @@ private def maskAddPlayerSpec (m : BatchEventMask) : PlayerEvent → BatchEventM
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
-  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting .. =>
+  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting ..
+  | .planeswalked .. | .chaosEnsued .. | .rolledPlanarDie .. | .encounteredPhenomenon .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -236,7 +237,8 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
       | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
       | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
       | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..)
-      | .player (.finishedVoting ..) =>
+      | .player (.finishedVoting ..) | .player (.planeswalked ..) | .player (.chaosEnsued ..)
+      | .player (.rolledPlanarDie ..) | .player (.encounteredPhenomenon ..) =>
         { m with hasPlayerAction := true }
       | .player (.manaSpent ..) => { m with hasManaSpent := true }
       | .player (.dieRolled ..) => { m with hasDieRoll := true }

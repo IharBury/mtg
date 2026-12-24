@@ -409,6 +409,7 @@ inductive TriggerPattern where
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
       (permanentOnly : Bool := false) (fromZone? : Option ZoneKind := none)
       (targets? : Option RecipientFilter := none)
+      (onlySingleTarget : Bool := false)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2).
   When `firstTimeEachTurn := true` (Valiant, BLB), matches only the first time that
   permanent became the target of a spell or ability controlled by `byController` this turn. -/
@@ -426,8 +427,10 @@ inductive TriggerPattern where
   /-- A player performs one of the specified bending actions (CR 701.65–67 / 702.189). -/
   | bend (who : PlayerFilter) (kinds : Array BendingKind)
   /-- Beginning of a step on a matching player's turn (CR 500 / 603.1).
-  When `firstOnly := true`, matches only the first such step each turn (e.g. Paradox Haze). -/
+  When `firstOnly := true`, matches only the first such step each turn (e.g. Paradox Haze).
+  When `firstOfGame := true`, matches only the first such step of the game (Two Streams Facility). -/
   | stepBegins (step : Step) (whoseTurn : TurnOwnerSpec) (firstOnly : Bool := false)
+      (firstOfGame : Bool := false)
   /-- The final chapter ability of a matching Saga resolves (CR 715.2). -/
   | stackObjectResolves (pred : ObjectPred)
   /-- Another triggered ability triggers (CR 603.3b part 2). When `causeAttacking := true`,
@@ -457,6 +460,16 @@ inductive TriggerPattern where
   | setSchemeInMotion (thisScheme : Bool := true) (nonOngoingOnly : Bool := false)
   /-- CR 702.55c: The creature haunted by this exiled card dies. -/
   | hauntedCreatureDies
+  /-- CR 901.9: When a player planeswalks to this plane. -/
+  | planeswalkToThis
+  /-- CR 901.9: When a player planeswalks. -/
+  | planeswalk
+  /-- CR 901.9: Whenever chaos ensues. -/
+  | chaosEnsues
+  /-- CR 901.9 / 310: When a player encounters this phenomenon. -/
+  | encounterThis
+  /-- CR 901.9: Whenever `who` rolls the planar die (optionally only a blank face when `blankOnly`). -/
+  | rollPlanarDie (who : PlayerFilter := .you) (blankOnly : Bool := false)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
   occurs, NOT rechecked on resolution — e.g. `"while you control..."`,
   `"while you're the monarch"`, CR 702.186 `∞` harnessed). -/
@@ -511,8 +524,8 @@ def usesLookBack : TriggerPattern → Bool
 from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
-  | .activateAbility _ _ .manaAbility false _ none none => true
-  | .activateAbility _ _ (.tappedForMana _) false _ none none => true
+  | .activateAbility _ _ .manaAbility false _ none none false => true
+  | .activateAbility _ _ (.tappedForMana _) false _ none none false => true
   | .playerAction _ .manaAdded _ _ => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
@@ -559,7 +572,7 @@ def flattenOr : TriggerPattern → Array TriggerPattern
 
 /-- Default leading trigger word for canonical Oracle rendering (CR 603.1). -/
 def defaultWord : TriggerPattern → TriggerWord
-  | .stepBegins _ _ _ => .at
+  | .stepBegins _ _ _ _ => .at
   | .zoneChange (.sameAs .this) _ _ _ _ _ _
   | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _ _
   | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _ _
@@ -575,6 +588,9 @@ def defaultWord : TriggerPattern → TriggerWord
   | .unlockThisDoor
   | .setSchemeInMotion true _
   | .hauntedCreatureDies
+  | .planeswalkToThis
+  | .planeswalk
+  | .encounterThis
   | .exiledWhileActivating (.sameAs .this) _ _
   | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
@@ -674,8 +690,8 @@ def label : TriggerPattern → String
   | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
   | .playLand _ _ _ _ => "play-land trigger"
-  | .activateAbility _ _ (.loyalty _) _ _ _ _ => "loyalty trigger"
-  | .activateAbility _ _ _ _ _ _ _ => "activate-ability trigger"
+  | .activateAbility _ _ (.loyalty _) _ _ _ _ _ => "loyalty trigger"
+  | .activateAbility _ _ _ _ _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ _ => "you-target trigger"
   | .becomesTarget _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"
@@ -703,13 +719,13 @@ def label : TriggerPattern → String
   | .playerAction _ .collectEvidence _ _ => "collect-evidence trigger"
   | .playerAction _ .finishVoting _ _ => "vote trigger"
   | .bend _ _ => "bending trigger"
-  | .stepBegins .upkeep _ _ => "upkeep trigger"
-  | .stepBegins .draw _ _ => "draw-step trigger"
-  | .stepBegins .precombatMain _ _ => "main-phase trigger"
-  | .stepBegins .postcombatMain _ _ => "second-main-phase trigger"
-  | .stepBegins .beginningOfCombat _ _ => "begin-combat trigger"
-  | .stepBegins .end _ _ => "end-step trigger"
-  | .stepBegins _ _ _ => "step trigger"
+  | .stepBegins .upkeep _ _ _ => "upkeep trigger"
+  | .stepBegins .draw _ _ _ => "draw-step trigger"
+  | .stepBegins .precombatMain _ _ _ => "main-phase trigger"
+  | .stepBegins .postcombatMain _ _ _ => "second-main-phase trigger"
+  | .stepBegins .beginningOfCombat _ _ _ => "begin-combat trigger"
+  | .stepBegins .end _ _ _ => "end-step trigger"
+  | .stepBegins _ _ _ _ => "step trigger"
   | .stackObjectResolves _ => "saga-chapter trigger"
   | .abilityTriggers _ _ => "ability-trigger trigger"
   | .stateCondition _ => "state trigger"
@@ -722,6 +738,11 @@ def label : TriggerPattern → String
   | .fullyUnlockRoom _ => "eerie trigger"
   | .setSchemeInMotion _ _ => "scheme trigger"
   | .hauntedCreatureDies => "haunt trigger"
+  | .planeswalkToThis => "planeswalk-to trigger"
+  | .planeswalk => "planeswalk trigger"
+  | .chaosEnsues => "chaos trigger"
+  | .encounterThis => "encounter trigger"
+  | .rollPlanarDie _ _ => "planar-die trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
 

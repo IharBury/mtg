@@ -1185,6 +1185,7 @@ changeling completely. -/
 theorem evalLayer4NonBattlefield_faceDownMasked_subtypes (g : Game) (o : GameObject)
     (hfd : isFaceDownMasked o = true)
     (hnf : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnotBestow : isBestowAura o = false) :
     (g.evalLayer4NonBattlefield o).subtypes = #[] := by
   unfold evalLayer4NonBattlefield
@@ -1194,7 +1195,7 @@ theorem evalLayer4NonBattlefield_faceDownMasked_subtypes (g : Game) (o : GameObj
         power := some (.fixed 2), toughness := some (.fixed 2) } := by
     have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
     unfold baseCard copiableValues
-    simp [hfd, hfd', hnf]
+    simp [hfd, hfd', hnf, hnc]
   have htcs : g.evalLayer3 o = #[] := by
     unfold evalLayer3
     simp [hfd]
@@ -1499,6 +1500,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = true)
     (hnf : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnotBestow : isBestowAura o = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
@@ -1518,7 +1520,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
         power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask, hfd, hnf]
+    simp [hmask, hfd, hnf, hnc]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
       { name := "", types := #[.creature],
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],

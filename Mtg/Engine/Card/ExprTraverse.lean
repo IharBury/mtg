@@ -150,12 +150,13 @@ def foldObjectExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectExpr →
 
 def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → α
   | .stepMetric _ v => f.onVar v acc
+  | .manaSymbols _ _ (some v) => f.onVar v acc
   | _ => acc
 
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .permanentTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
-  | .manaSymbols _ o | .castCount _ o | .spellChosenX o
+  | .manaSymbols _ o _ | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
   | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o
   | .distinctExactTwoColorPairs o | .chosenColorsMatchingCount o => some o
@@ -201,7 +202,7 @@ def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : PlayerExpr) : 
   else
     match pe with
     | .controllerOf obj | .ownerOf obj => foldObjectExpr f acc obj
-    | .playerToRight who => foldPlayerExpr f acc who
+    | .playerToRight who | .playerToLeft who => foldPlayerExpr f acc who
     | .matching _ pred => foldPlayerPred f acc pred
     | .chosenBy ch _ flt =>
       let acc := foldPlayerExpr f acc ch
@@ -229,7 +230,7 @@ termination_by sizeOf e
 
 def foldRecipientFilter {α : Type} (f : ExprFold α) (acc : α) (rf : RecipientFilter) : α :=
   match rf with
-  | .any => acc
+  | .any | .ownerOfSource => acc
   | .player pf => foldPlayerFilter f acc pf
   | .object of => foldObjectFilter f acc of
   | .playerOrObject pf of =>
@@ -349,6 +350,7 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
       | .damageDealtBySourcesThisTurn pf sp _ _ =>
         let acc := foldPlayerFilter f acc pf
         if f.shortCircuit acc then acc else foldObjectPred f acc sp
+      | .sumPowerDiedThisTurn pred => foldObjectPred f acc pred
       | .binary _ a b =>
         let acc := foldValueExpr f acc a
         if f.shortCircuit acc then acc else foldValueExpr f acc b
@@ -424,7 +426,7 @@ def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr →
   | .whileControlledBy o w =>
     let acc := f.foldObjectExpr acc o
     if f.shortCircuit acc then acc else f.foldPlayerExpr acc w
-  | .untilLeavesBattlefield o | .whileHasCounter o _ | .whileInZone o _ | .whileTapped o
+  | .untilLeavesBattlefield o | .whileHasCounter o _ | .whileInZone o _ | .whileTapped o | .whileFaceUp o
   | .untilAnotherExiledWith o =>
     f.foldObjectExpr acc o
   | .whileAttached att host =>
@@ -531,7 +533,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .subtypeCount cat _ => .subtypeCount cat o'
   | .noncreatureSubtypeCount _ => .noncreatureSubtypeCount o'
   | .colorCountAmong _ => .colorCountAmong o'
-  | .manaSymbols col? _ => .manaSymbols col? o'
+  | .manaSymbols col? _ stepCol? => .manaSymbols col? o' stepCol?
   | .castCount k _ => .castCount k o'
   | .spellChosenX _ => .spellChosenX o'
   | .maxSameNameCount _ => .maxSameNameCount o'
@@ -584,6 +586,7 @@ def mapPlayerExpr (tr : ExprTransform) (pe : PlayerExpr) : PlayerExpr :=
     | .controllerOf obj => .controllerOf (mapObjectExpr tr obj)
     | .ownerOf obj => .ownerOf (mapObjectExpr tr obj)
     | .playerToRight who => .playerToRight (mapPlayerExpr tr who)
+    | .playerToLeft who => .playerToLeft (mapPlayerExpr tr who)
     | .matching rel pred => .matching rel (mapPlayerPred tr pred)
     | .chosenBy ch cnt flt => .chosenBy (mapPlayerExpr tr ch) cnt (mapPlayerFilter tr flt)
     | .randomPlayer flt => .randomPlayer (mapPlayerFilter tr flt)
@@ -612,6 +615,7 @@ def mapRecipientFilter (tr : ExprTransform) (rf : RecipientFilter) : RecipientFi
   | .player pf => .player (mapPlayerFilter tr pf)
   | .object of => .object (mapObjectFilter tr of)
   | .playerOrObject pf of => .playerOrObject (mapPlayerFilter tr pf) (mapObjectFilter tr of)
+  | .ownerOfSource => .ownerOfSource
   | .any => .any
 termination_by sizeOf rf
 
@@ -713,6 +717,7 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
         .damageDealtToByPlayerThisTurn (mapObjectExpr tr recObj) (mapPlayerExpr tr byP)
       | .damageDealtBySourcesThisTurn pf sp co nco =>
         .damageDealtBySourcesThisTurn (mapPlayerFilter tr pf) (mapObjectPred tr sp) co nco
+      | .sumPowerDiedThisTurn pred => .sumPowerDiedThisTurn (mapObjectPred tr pred)
       | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
       | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'
@@ -817,6 +822,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whilePlayerHasCounter w k => .whilePlayerHasCounter (tr.mapPlayerExpr w) k
   | .whileInZone o z => .whileInZone (tr.mapObjectExpr o) z
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
+  | .whileFaceUp o => .whileFaceUp (tr.mapObjectExpr o)
   | .untilAnotherExiledWith o => .untilAnotherExiledWith (tr.mapObjectExpr o)
   | .whilePlayerIsMonarch w => .whilePlayerIsMonarch (tr.mapPlayerExpr w)
   | .whileAttached att host => .whileAttached (tr.mapObjectExpr att) (tr.mapObjectExpr host)

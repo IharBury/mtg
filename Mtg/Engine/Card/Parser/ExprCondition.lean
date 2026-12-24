@@ -81,7 +81,8 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("this creature is suspected", Condition.thisMatches (.hasDesignation .suspected)),
     ("it's not suspected", .not (Condition.thisMatches (.hasDesignation .suspected))),
     ("this permanent isn't suspected", .not (Condition.thisMatches (.hasDesignation .suspected))),
-    ("this creature isn't suspected", .not (Condition.thisMatches (.hasDesignation .suspected)))
+    ("this creature isn't suspected", .not (Condition.thisMatches (.hasDesignation .suspected))),
+    ("it was attacking or blocking alone", .exists (.filter .this (.any #[.combatRole .attackingAlone, .combatRole .blockingAlone])))
   ]
 
 /-- Static-mode canonical shortcuts (preserving `StaticAbility.cond*` canonical shapes). -/
@@ -150,6 +151,16 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some nStr := rSl.dropSuffixLow? " or more lore counters among sagas you control" then
       if let some n := parseNatWord? nStr then
         return some (.cmp .ge (.aggregate .sum (.counterCount (some .lore)) (.inZones .battlefield (.all #[.hasSubtype (.literal .saga), .controlledBy .you]))) (.const n))
+    for exSfx in #[" or more cards exiled with this permanent", " or more cards exiled with this artifact",
+                   " or more cards exiled with this creature", " or more cards exiled with this enchantment",
+                   " or more cards exiled with this"] do
+      if let some nStr := rSl.dropSuffixLow? exSfx then
+        if let some n := parseNatWord? nStr then
+          return some (.cmp .ge (.aggregate .count .one (.linkedExile .this)) (.const (Int.ofNat n)))
+  if let some rest := slS.dropPrefixLow? "an opponent lost " then
+    if let some nStr := dropSuffixCI? rest " or more life this turn" then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .ge (.playerMetric .one (.matching .opponent (.metric .lifeLostThisTurn .ge (.const (Int.ofNat n))))) (.const 1))
   if let some rest := slS.dropPrefixLow? "an opponent has " then
     if let some nStr := dropSuffixCI? rest " or more poison counters" then
       if let some n := parseNatWord? nStr then
@@ -545,7 +556,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some np := parseNounPhrase whatStr then
       return some (.exists (.filter (.stepObjects stepVar) np.filter.pred))
   if let some (oStr, pStr) := slI.splitFirstLow? " was " then
-    if !(lower oStr).contains "mana value" then
+    if !(lower oStr).contains "mana value" && lower pStr != "foretold" then
       match opts.parseObj? oStr, parseNounPhrase pStr with
       | some obj, some np => return some (.exists (.filter obj np.filter.pred))
       | _, _ => pure ()

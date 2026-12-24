@@ -770,6 +770,13 @@ private def appendDepartedTeammates (g : Game) (sameShared : Bool)
       else acc) base
   else base
 
+/-- Advance `offset` seats from `base` in current turn order (reversed when
+`g.turnOrderReversed` is active, CR 901 / Temple of Atropos). -/
+@[inline] private def stepTurnIdx (g : Game) (base offset n : Nat) : Nat :=
+  if n == 0 then 0
+  else if g.turnOrderReversed then (base + n - (offset % n)) % n
+  else (base + offset) % n
+
 /-- Shared pure helper: compute `(targetP, targetExtra, sameShared)` for the next
 turn seat given `seats`, `seatsExtra`, `midRegularShared`, `regEnd`, and optional
 fallback regular scan starting point. -/
@@ -785,7 +792,7 @@ private def nextTurnTarget (g : Game) (seats : Array PlayerId)
       return (fallbackP, false)
     let n := g.players.size
     for k in [0:n] do
-      let q : PlayerId := ⟨(startIdx + startOffset + k) % n⟩
+      let q : PlayerId := ⟨stepTurnIdx g startIdx (startOffset + k) n⟩
       if g.stillInGame q then
         return (q, false)
     return (fallbackP, false)
@@ -839,7 +846,7 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
       let mut departed := extraDeparted
       let n := g.players.size
       for k in [1:n+1] do
-        let q : PlayerId := ⟨(regAnchor.idx + k) % n⟩
+        let q : PlayerId := ⟨stepTurnIdx g regAnchor.idx k n⟩
         if !g.stillInGame q then
           if !endingCurrentRegularShared q && !departed.contains q then
             departed := departed.push q
@@ -990,7 +997,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
               !newly.contains nextP then
             newly := newly.push nextP
           for k in [1:n+1] do
-            let q : PlayerId := ⟨(regEnd.idx + k) % n⟩
+            let q : PlayerId := ⟨stepTurnIdx g regEnd.idx k n⟩
             if !g.stillInGame q then
               if !endingCurrentRegularShared q && !alreadyExpired.contains q && !newly.contains q then
                 newly := newly.push q
@@ -999,7 +1006,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
           return (regEnd, newly)
         else
           for k in [0:n] do
-            let q : PlayerId := ⟨(nextP.idx + k) % n⟩
+            let q : PlayerId := ⟨stepTurnIdx g nextP.idx k n⟩
             if !g.stillInGame q then
               if !endingCurrentRegularShared q && !alreadyExpired.contains q && !newly.contains q then
                 newly := newly.push q
@@ -1037,7 +1044,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
         else
           match g.extraTurns.find? (fun e => g.stillInGame e.player) with
           | some e => e.player
-          | none => ⟨(regEnd.idx + 1) % n⟩
+          | none => ⟨stepTurnIdx g regEnd.idx 1 n⟩
       return g.chainTask (.driver (.turnStep (.continueStartNextTurn afterP #[] runBeginTurn alreadyExpired)))
   | none =>
     if g.stillInGame nextP then
@@ -1046,7 +1053,7 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
         g := g.change (.player nextP (.skippedTurns (sk - 1)))
         g := g.logMsg s!"{g.playerName nextP} skips their turn (CR 614.10a)"
         let n := g.players.size
-        let afterP : PlayerId := if n == 0 then nextP else ⟨(nextP.idx + 1) % n⟩
+        let afterP : PlayerId := if n == 0 then nextP else ⟨stepTurnIdx g nextP.idx 1 n⟩
         return g.chainTask (.driver (.turnStep (.continueStartNextTurn afterP #[] runBeginTurn alreadyExpired)))
   let (gNext, didBeginTurn) : Game × Bool :=
     match nextExtra? with

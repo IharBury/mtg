@@ -898,10 +898,14 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   cond?.all (fun c =>
                     g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra)) &&
                     rule.flatten.any fun
-                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly _ _ _) =>
+                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly _ _ _ _ costEqualManaCost) =>
                         (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
                           g.matchStaticPlayerFilterL5 src srcCtrl who caster (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra) &&
-                          add.keywords.contains kw
+                          (add.keywords.contains kw ||
+                            (costEqualManaCost &&
+                              match kw with
+                              | .replicate _ => add.keywords.any (fun | .replicate _ => true | _ => false)
+                              | _ => false))
                       | _ => false
                 | _ => false
       if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||

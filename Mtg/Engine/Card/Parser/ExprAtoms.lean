@@ -148,9 +148,8 @@ def parseStepOrPhase? (raw : String) : Option StepOrPhase :=
     | some st => some (.step st)
     | none => (parsePhase? s).map StepOrPhase.phase
 
-/-- Parse a `PlayerRelation` / simple `PlayerExpr` from a short Oracle phrase. -/
-def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
-  let s := lower (cleanClause raw)
+/-- Base non-recursive parser for a `PlayerRelation` / simple `PlayerExpr`. -/
+private def parseBasePlayerExpr? (s : String) : Option PlayerExpr :=
   match s with
   | "you" | "your" => some .you
   | "the active player" | "active player" => some .activePlayer
@@ -158,6 +157,8 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "the defending player" | "defending player" => some .defendingPlayer
   | "the monarch" | "monarch" => some .monarch
   | "the player to your right" => some (.playerToRight .you)
+  | "the player to your left" => some (.playerToLeft .you)
+  | "the player to their left" => some (.playerToLeft (.triggerPlayer .actor))
   | "the chosen player" => some (.matching .anyPlayer .isChosenPlayer)
   | "enchanted player" => some .enchantedPlayer
   | "an opponent of your choice" | "a player of your choice" =>
@@ -165,7 +166,7 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
     else some (.chosenBy .you (.exact 1) .any)
   | "target player" => some (.target 0)
   | "target opponent" => some (.target 0)
-  | "that player" | "they" | "their" => some (.triggerPlayer .actor)
+  | "that player" | "that opponent" | "they" | "their" => some (.triggerPlayer .actor)
   | "its controller" => some (.triggerPlayer .controllerOfSubject)
   | "each of its controller's opponents" | "each opponent of its controller"
   | "each player who is an opponent of that object's controller" =>
@@ -193,12 +194,22 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
         some (.ownerOf (.target 0))
       else if pre == "this permanent" || pre == "this creature" || pre == "it" then
         some (.ownerOf .this)
-      else if pre == "that object" || pre == "that creature" || pre == "that permanent" then
+      else if pre == "that object" || pre == "that creature" || pre == "that permanent" || pre == "that card" then
         some (.ownerOf .triggerSubject)
       else if pre == "the exiled card" || pre == "exiled card" then
         some (.ownerOf (.linkedExile .this))
       else none
     else none
+
+/-- Parse a `PlayerRelation` / simple `PlayerExpr` from a short Oracle phrase. -/
+def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
+  let s := lower (cleanClause raw)
+  if let some whoStr := dropPrefixCI? s "the player to the left of " then
+    (parseBasePlayerExpr? (lower (cleanClause whoStr))).map PlayerExpr.playerToLeft
+  else if let some whoStr := dropPrefixCI? s "the player to the right of " then
+    (parseBasePlayerExpr? (lower (cleanClause whoStr))).map PlayerExpr.playerToRight
+  else
+    parseBasePlayerExpr? s
 
 /-- Parse a `PlayerFilter` from a short Oracle phrase. -/
 def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
@@ -278,6 +289,16 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
           some { relation := rel, pred := .not .hasFullParty }
         else if predStr == "lost life this turn" || predStr == "has life lost this turn 1 or greater" then
           some { relation := rel, pred := .metric .lifeLostThisTurn .ge (.const 1) }
+        else if let some lifeTail := dropPrefixCI? predStr "lost " then
+          if let some nStr := dropSuffixCI? lifeTail " or more life this turn" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .lifeLostThisTurn .ge (.const (Int.ofNat n)) }
+          else none
+        else if let some lifeTail := dropPrefixCI? predStr "has life lost this turn " then
+          if let some nStr := dropSuffixCI? lifeTail " or greater" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .lifeLostThisTurn .ge (.const (Int.ofNat n)) }
+          else none
+        else if let some anc := dropPrefixCI? predStr "last chose " then
+          some { relation := rel, pred := .lastChoseAnchor (cleanClause anc) }
         else if predStr == "gained life this turn" || predStr == "has life gained this turn 1 or greater" then
           some { relation := rel, pred := .metric .lifeGainedThisTurn .ge (.const 1) }
         else if predStr == "descended this turn" || predStr == "has descended this turn" ||
@@ -513,6 +534,13 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" they controlled", #[.controlledBy .thatPlayer]),
   (" a teammate controls", #[.controlledBy .teammate]),
   (" your team controls", #[.controlledBy { relation := .yourTeam, pred := .any }]),
+  (" controlled by the player to your left", #[.controlledBy (.ofExpr (.playerToLeft .you))]),
+  (" controlled by the player to their left", #[.controlledBy (.ofExpr (.playerToLeft (.triggerPlayer .actor)))]),
+  (" controlled by the player to the left of that player", #[.controlledBy (.ofExpr (.playerToLeft (.triggerPlayer .actor)))]),
+  (" the player to your left controls", #[.controlledBy (.ofExpr (.playerToLeft .you))]),
+  (" the player to their left controls", #[.controlledBy (.ofExpr (.playerToLeft (.triggerPlayer .actor)))]),
+  (" the player to the left of that player controls", #[.controlledBy (.ofExpr (.playerToLeft (.triggerPlayer .actor)))]),
+  (" its controller controls", #[.controlledBy (.ofExpr (.triggerPlayer .controllerOfSubject))]),
   (" a player controls", #[.controlledBy .any]),
   (" you don't own", #[.not (.ownedBy .you)]),
   (" you own", #[.ownedBy .you]),
@@ -569,6 +597,8 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("storied", (ObjectPred.storied, false)),
     ("warped", (.isKind .warpedInExile, false)),
     ("double-faced", (.isKind .doubleFaced, false)),
+    ("suspended", (.isKind .suspended, false)),
+    ("foretold", (.isKind .foretold, false)),
     ("hosted", (.hostedAt .this, false)),
     ("familiar", (.isKind .familiar, false)),
     ("familiars", (.isKind .familiar, true)),
@@ -595,7 +625,9 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasDesignation .renowned | .not (.hasDesignation .renowned)
     | .not (.isKind .outlaw)
     | .isKind .warpedInExile
-    | .isKind .doubleFaced => 2
+    | .isKind .doubleFaced
+    | .isKind .suspended
+    | .isKind .foretold => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .any #[.hasDesignation .goaded, .hasDesignation .suspected]
     | .any #[.hasDesignation .suspected, .hasDesignation .goaded] => 2

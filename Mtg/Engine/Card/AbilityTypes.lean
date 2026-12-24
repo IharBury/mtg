@@ -228,6 +228,13 @@ inductive StaticPlayerRule where
   | loseAtEndOfTurn (who : PlayerFilter := .you)
   /-- Matching players gain life rather than lose life from radiation (CR 729.1, Strong, the Brutish Thespian). -/
   | gainLifeFromRadiation (who : PlayerFilter := .you)
+  /-- Matching players draw cards from the bottom of their libraries rather than the top (River Song). -/
+  | drawFromBottom (who : PlayerFilter := .you)
+  /-- While voting, matching players may (when `optional`) vote `extra` additional time(s) (CR 701.38 / The Valeyard). -/
+  | extraVote (who : PlayerFilter := .you) (extra : Nat := 1) (optional : Bool := true)
+  /-- Triggered abilities controlled by `who` can't cause `who` to sacrifice or exile permanents matching `pred`
+  (The Master, Multiplied). -/
+  | cantSacrificeOrExileFromOwnTriggers (who : PlayerFilter := .you) (pred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Special action available from hand any time a player could mulligan (CR 103.5 / 113.6m). -/
@@ -249,6 +256,8 @@ inductive RulebreakerSpec where
   | extraColorFor (cardPred : ObjectPred) (anyBasicLands : Bool := true)
   /-- A deck with this commander has no maximum deck size. -/
   | noMaxDeckSize
+  /-- If this card is your commander, choose a color before the game begins; this card is the chosen color (Clara Oswald). -/
+  | chooseCommanderColor
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting play permissions, timing,
@@ -295,6 +304,11 @@ inductive StaticPlayRule where
       (enterAddSubtype? : Option CardSubtype := none)
       -- Restricts casting to cards the caster doesn't own (Ian Malcolm, Chaotician).
       (notOwnedByCaster : Bool := false)
+      -- Permanents cast/played via this permission gain "If this permanent would leave the battlefield,
+      -- exile it instead of putting it anywhere else." (The Eighth Doctor).
+      (exileIfWouldLeaveBattlefield : Bool := false)
+      -- Reflexive trigger: "When you do, create a Food token." (The Fourth Doctor).
+      (reflexiveCreateFood : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost), or scheduling sacrifice
@@ -322,6 +336,11 @@ inductive StaticPlayRule where
       (manaSpentPred? : Option ManaSpentPred := none)
       (gainAsYouCast : Bool := false)
       (fromZone? : Option ZoneKind := none)
+      (notFromZone? : Option ZoneKind := none)
+      (costEqualManaCost : Bool := false)
+  /-- Each card matching `cardPred` in `who`'s hand without foretell has foretell; its foretell
+  cost is equal to its mana cost reduced by `{reduceGeneric}` (CR 702.143 / Singing Towers of Darillium). -/
+  | grantForetell (who : PlayerFilter := .you) (cardPred : ObjectPred) (reduceGeneric : Nat := 2)
   /-- Each card matching `cardPred` in `who`'s graveyard has escape with escape cost
   equal to the card's mana cost plus `extraCost` (CR 702.138a, e.g. Underworld Breach). -/
   | grantEscape (who : PlayerFilter := .you) (cardPred : ObjectPred) (extraCost : CostSpec)
@@ -503,6 +522,11 @@ inductive StaticCombatRule where
   | assignCombatDamageByManaValue (scope : ObjectFilter)
   /-- Matching creatures assign no combat damage (CR 510.1a; NOT damage prevention, e.g. Master of Cruelties). -/
   | assignsNoCombatDamage (subject : StaticSubject := .self)
+  /-- Matching creatures must be blocked by a creature matching `blockerPred` if able (CR 509.1c / Ace's Baseball Bat). -/
+  | mustBeBlockedByMatching (subject : StaticSubject := .self) (blockerPred : ObjectPred)
+  /-- Matching creatures can't be blocked unless attacking their owner or a permanent their owner controls
+  (CR 509.1b / Become the Pilot). -/
+  | cantBeBlockedUnlessAttackingOwner (subject : StaticSubject := .self)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
@@ -600,6 +624,12 @@ inductive StaticGameRule where
   | ignoreHexproofAndWard (scope : ObjectFilter)
   /-- Matching permanents can't become suspected (CR 701.60 / 101.2, e.g. Airtight Alibi). -/
   | cantBecomeSuspected (subject : StaticSubject := .self)
+  /-- Counters remain on matching objects as they move to any zone other than `excludedZones`
+  (CR 122.2 / Me, the Immortal). -/
+  | countersRemainAcrossZones (subject : StaticSubject := .self)
+      (excludedZones : Array ZoneKind := #[.hand, .library])
+  /-- Matching permanents can't become tapped unless they're being declared as attackers (Ood Sphere). -/
+  | cantBecomeTappedExceptAttacking (scope : ObjectFilter)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -756,6 +786,8 @@ inductive AsEntersChoiceKind where
   | anyNumber
   | opponent
   | player
+  /-- Choose both a creature card name and a creature type (Psychic Paper). -/
+  | creatureNameAndType
 deriving DecidableEq, Inhabited, BEq
 
 /-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum < 100 Ctors) -/
@@ -1087,11 +1119,15 @@ structure MoveMods where
   mayEnterFaceDown : Bool := false
   /-- Enters face down as a colorless Forest land with no other types or abilities (CR 708.2, e.g. Yedora, Grave Gardener). -/
   enterFaceDownAsForestLand : Bool := false
+  /-- Enters face down as a 2/2 colorless nameless Cyberman artifact creature with no abilities (CR 708.2 / WHO). -/
+  enterFaceDownAsCyberman : Bool := false
   /-- Exiling effect's controller may look at the face-down exiled card(s) any time (CR 406.3 / Ugin, the Ineffable). -/
   controllerMayLookAt : Bool := false
   /-- CR 702.170d: Cards exiled by this instruction become plotted (owner may cast them as a sorcery
   on a later turn without paying their mana cost; e.g. Aven Interrupter, Jace Reawakened, Kellan Joins Up, Make Your Own Luck). -/
   becomesPlotted : Bool := false
+  /-- CR 702.143: Cards exiled face down by this instruction become foretold (The Foretold Soldier). -/
+  becomesForetold : Bool := false
   /-- Returning/entering permanent enters as an Aura with `enchant <slot>` (CR 303.4f, e.g. Harold and Bob, First Numens).
   If no legal permanent matches `slot`, the card remains in its current zone instead of entering. -/
   enterAsEnchant? : Option TargetSlot := none
@@ -1274,9 +1310,20 @@ inductive PermanentOp where
   | transform (objs : ObjectExpr)
   | turnFaceUp (objs : ObjectExpr) (choice? : Option MoveChoiceSpec := none)
   /-- CR 708.2: Turn matching permanent(s) face down (each becomes a 2/2 colorless nameless
-  typeless creature with no abilities; e.g. Obscuring Aether). -/
-  | turnFaceDown (objs : ObjectExpr)
+  typeless creature with no abilities, or a 2/2 Cyberman artifact creature when `asCyberman := true`;
+  e.g. Obscuring Aether, Cyber Conversion). -/
+  | turnFaceDown (objs : ObjectExpr) (asCyberman : Bool := false)
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
+      (untilSourceLeaves : Bool := false)
+  /-- CR 702.26: Immediately phase in matching phased-out permanent(s) (The Pandorica, The Doctor's Childhood Barn). -/
+  | phaseIn (objs : ObjectExpr)
+  /-- Choose a counter on each matching permanent or suspended card; remove it and/or put another
+  of that kind on it (Clockspinning, The Caves of Androzani). -/
+  | chooseCounterModify (objs : ObjectExpr) (allowRemove : Bool := true)
+      (allowAdd : Bool := true) (optional : Bool := false)
+  /-- Put existing battlefield creature(s) into combat attacking `defending` (not declared as attackers;
+  CR 508.4 / Midnight Crusader Shuttle). -/
+  | setAttacking (objs : ObjectExpr) (defending : PlayerExpr)
   | setDesignation (objs : ObjectExpr) (tag : PermanentDesignationTag) (value : Bool := true)
   /-- CR 506.4: Remove matching permanents from combat. -/
   | removeFromCombat (objs : ObjectExpr)
@@ -1530,6 +1577,9 @@ inductive ResolutionChoiceKind where
   | opponent
   | player
   | opponentAtRandom (pred : PlayerPred := .any)
+  | playerAtRandom (pred : PlayerPred := .any)
+  /-- Choose a creature card name (recording it on the source permanent when `recordOnSource := true`, Day of the Moon). -/
+  | creatureCardName (recordOnSource : Bool := true)
   | numberRange (lo hi : Nat)
   | nonbasicLandType
   /-- Choose a card type (restricted to `options` when non-empty; e.g. Winding Way: creature or land). -/
@@ -1825,6 +1875,38 @@ inductive PlayerOp where
   `stepObjects` without changing control until all choices finish (e.g. Fell Beast's Shriek with
   `.matching .opponent .any`; Elrond of the White Council ruling 13037 with `.stepPlayers vVoter`). -/
   | eachOpponentChoosesPermanent (filter : ObjectPred) (who : PlayerExpr := .matching .opponent .any)
+  /-- The Face of Boe: controller may cast a spell with suspend from hand paying its suspend cost
+  rather than its mana cost. -/
+  | mayCastWithSuspendCostFromHand
+  /-- The Seventh Doctor: choose a card in hand; defending player guesses whether its mana value
+  is greater than the number of artifacts you control; if wrong, you may cast it free; if you
+  don't cast a spell this way, investigate. -/
+  | seventhDoctorGuess
+  /-- The Toymaker's Trap: secretly choose an unchosen number 1..5; an opponent guesses; if wrong
+  they lose that much life and you draw a card; if right, sacrifice this enchantment. -/
+  | toymakersTrapGuess
+  /-- `who` may (when `optional`) exile a card matching `cardPred` from their hand with a number of
+  time counters equal to its mana value; if it doesn't have suspend, it gains suspend
+  (The Eleventh Doctor, The Wedding of River Song, Amy's Home). -/
+  | exileHandWithMvSuspend (who : PlayerExpr) (cardPred : ObjectPred := .anyObject) (optional : Bool := true)
+  /-- The Second Doctor: each player may draw a card; each opponent who does can't attack you or
+  permanents you control during their next turn. -/
+  | eachPlayerMayDrawNoAttackNextTurn
+  /-- Secret council binary vote (CR 701.38 / Truth or Consequences): each player secretly votes
+  for `optA` or `optB`, then votes are revealed; binds `stepMetric .optACount` and `.optBCount`. -/
+  | secretVoteCount (optA optB : String)
+  /-- CR 901.9 / Missy: chaos ensues. -/
+  | chaosEnsues
+  /-- Two Streams Facility: each player in `who` chooses one of `options` (or swaps between them
+  when `swapExisting := true`). -/
+  | chooseNamedAnchor (who : PlayerExpr) (options : Array String) (swapExisting : Bool := false)
+  /-- Caught in a Parallel Universe: each player chooses a creature controlled by the player to
+  their left and creates a token copy of it (with menace when `grantMenace`). -/
+  | eachPlayerCopiesLeftCreature (grantMenace : Bool := true)
+  /-- Human–Time Lord Meta-Crisis: each player chooses 1 or 2 creatures they control, creates a
+  nonlegendary token copy of the first, and if a second was chosen puts +1/+1 counters on the
+  token equal to the second creature's power. -/
+  | humanTimeLordMetaCrisis
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1863,6 +1945,8 @@ inductive TurnOp where
   | skipTurns (who : PlayerExpr) (count : ValueExpr)
   /-- CR 614.10: `who` skips all `phase` phases of their next turn (e.g. Empty City Ruse). -/
   | skipPhaseNextTurn (who : PlayerExpr) (phase : Phase)
+  /-- CR 901 / Temple of Atropos: reverse the game's turn order. -/
+  | reverseTurnOrder
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /

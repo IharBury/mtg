@@ -286,7 +286,31 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
           dashIdx? := some i
           break
   match dashIdx? with
-  | none => return (none, stripAbilityWords s)
+  | none =>
+    -- Also strip short flavor words containing periods (e.g. `"I. AM. TALKING! — Whenever ..."`)
+    match s.splitOn " — " with
+    | headRaw :: restHead :: restTail =>
+      let head := headRaw.trimAscii.copy
+      let rest := (String.intercalate " — " (restHead :: restTail)).trimAscii.copy
+      let headLow := lowerAscii head
+      let restLow := lowerAscii rest
+      let headWords := head.splitOn " " |>.filter (!·.isEmpty)
+      let startsLikeRules :=
+        headLow.startsWith "when " || headLow.startsWith "whenever " || headLow.startsWith "at " ||
+        headLow.startsWith "if " || headLow.startsWith "as " || headLow.startsWith "during " ||
+        headLow.startsWith "for each " || headLow.startsWith "choose " || headLow.startsWith "while " ||
+        headLow.startsWith "until " || headLow.startsWith "each " || headLow.startsWith "you "
+      let restStartsAbility :=
+        restLow.startsWith "when " || restLow.startsWith "whenever " || restLow.startsWith "at " ||
+        rest.startsWith "{"
+      let firstAlphaUpper := (head.toList.find? Char.isAlpha).map Char.isUpper |>.getD false
+      if !head.isEmpty && !rest.isEmpty && !isRulesEmDashPrefix head &&
+          !head.contains ':' && !head.contains '"' && !head.contains '{' && !head.contains '•' &&
+          headWords.length <= 6 && !startsLikeRules && firstAlphaUpper && restStartsAbility then
+        return (none, stripAbilityWords rest)
+      else
+        return (none, stripAbilityWords s)
+    | _ => return (none, stripAbilityWords s)
   | some idx =>
     let head := (String.ofList (cs.extract 0 idx).toList).trimAscii.copy
     let rest := (String.ofList (cs.extract (idx + 1) cs.size).toList).trimAscii.copy

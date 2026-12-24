@@ -481,7 +481,7 @@ private def condUsesParty (cond : Condition) : Bool :=
   | .cmp _ (.playerMetric .partySize _) _ => true
   | .cmp _ (.aggregate _ _ (.inZones zs pred)) _ =>
     zoneOwnerUsesParty zs.owner || objPredUsesParty pred
-  | .cmp _ (.manaSymbols _ (.inZones zs pred)) _ =>
+  | .cmp _ (.manaSymbols _ (.inZones zs pred) _) _ =>
     zoneOwnerUsesParty zs.owner || objPredUsesParty pred
   | .forAll _ pred => objPredUsesParty pred
   | .exists (.inZones zs pred) => zoneOwnerUsesParty zs.owner || objPredUsesParty pred
@@ -579,6 +579,9 @@ def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
     match nref with
     | .literal s => !s.isEmpty && nms.contains s
     | .chosenOnSource => src.status.chosenName.any fun nm => !nm.isEmpty && nms.contains nm
+    | .anyChosenOnSource =>
+      src.status.chosenName.any (fun nm => !nm.isEmpty && nms.contains nm) ||
+        src.status.chosenNames.any (fun nm => !nm.isEmpty && nms.contains nm)
   | .isToken v => cand.printed.isToken == v
   | .isFaceDown v => cand.status.faceDown == v
   | .isCopy v => cand.isCopy == v
@@ -589,6 +592,11 @@ def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
   | .isKind .permanentCard => isDiscardableCard cand && candL4.1.any CardType.isPermanentType
   | .isKind .spell => cand.zone == .stack && !(g.baseCard cand).types.isEmpty
   | .isKind .modalSpell => false
+  | .isKind .suspended =>
+    cand.zone == .exile && cand.status.counterCount .time > 0 &&
+      (g.baseCard cand).keywords.any (fun | .suspend .. => true | _ => false)
+  | .isKind .foretold =>
+    cand.zone == .exile && cand.status.faceDown && cand.status.foretoldTurn.isSome
   | .hasDesignation .prepared => cand.status.prepared
   | .hasDesignation .harnessed => cand.status.harnessed
   | .hasDesignation .goaded => cand.status.goaded || cand.lkiLayer6.any (·.goaded)
@@ -601,6 +609,9 @@ def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
   | .hasDesignation .echoUnpaid => cand.status.echoUnpaid
   | .combatRole .attacking => cand.status.attacking || cand.lkiLayer6.any (·.attacking)
   | .combatRole .blocking => !cand.status.blocking.isEmpty
+  | .combatRole .blockingAlone =>
+    !cand.status.blocking.isEmpty &&
+      !(g.battlefield.any fun other => other.id != cand.id && !other.status.blocking.isEmpty)
   | .counterCount k? op (.const n) =>
     let cnt :=
       match k? with
@@ -682,7 +693,7 @@ def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
       | some k => src.status.counterCount k
       | none => src.status.toCounterBag.foldl (fun a (_, c) => a + c) 0
     cmpOpEvalL4 op (Int.ofNat cnt) n
-  | .cmp op (.manaSymbols cols (.inZones zs pred)) (.const n) =>
+  | .cmp op (.manaSymbols cols (.inZones zs pred) _) (.const n) =>
     if !zs.zones.isEmpty && !zs.zones.contains .battlefield then false
     else
       let total : Nat := g.battlefield.foldl (fun acc x =>
@@ -769,6 +780,9 @@ def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
         | .colorCount op n => cmpOpEvalL4 op (Int.ofNat eo.colors.count) (Int.ofNat n)
         | .named (.literal s) => !s.isEmpty && eo.effectiveNames.contains s
         | .named .chosenOnSource => src.status.chosenName.any fun nm => !nm.isEmpty && eo.effectiveNames.contains nm
+        | .named .anyChosenOnSource =>
+          src.status.chosenName.any (fun nm => !nm.isEmpty && eo.effectiveNames.contains nm) ||
+            src.status.chosenNames.any (fun nm => !nm.isEmpty && eo.effectiveNames.contains nm)
         | .isToken v => eo.token == v
         | .isFaceDown v => eo.faceDown == v
         | .isCopy v => eo.isCopy == v

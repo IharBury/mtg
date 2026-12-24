@@ -88,11 +88,14 @@ inductive StaticReplacementSpec where
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)
-  /-- CR 614.1c / 611.2a: Permanents matching `scope` enter as `subtypes` in addition to their
-  other types indefinitely, optionally bundled with entering counters as a single replacement
-  effect (e.g. Master Biomancer: additional +1/+1 counters equal to power and Mutant subtype). -/
+  /-- CR 614.1c / 611.2a: Permanents matching `scope` enter as `subtypes` (and `addTypes`, with
+  base P/T `basePT?`, e.g. Displaced Dinosaurs 7/7 Dinosaur creature) in addition to their other
+  types indefinitely, optionally bundled with entering counters as a single replacement effect
+  (e.g. Master Biomancer: additional +1/+1 counters equal to power and Mutant subtype). -/
   | entersWithAddedSubtypes (scope : ObjectFilter) (subtypes : Array CardSubtype)
       (counters? : Option (CounterKind × ValueExpr × Bool) := none)
+      (addTypes : Array CardType := #[])
+      (basePT? : Option (Int × Int) := none)
   /-- CR 614.1c: As this permanent enters, you may return a permanent matching `filter` already
   on the battlefield to its owner's hand; if you do, this permanent enters with `count` `kind`
   counters on it (e.g. Rescuer Sphinx). -/
@@ -122,7 +125,7 @@ inductive StaticReplacementSpec where
   number of additional +1/+1 counters equal to the power of the other (The Mimeoplasm). -/
   | asEntersExileTwoCopyAndCounters (cardFilter : ObjectFilter)
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec) (gainLife : Nat := 0)
-      (bonusTokenReflexive : Bool := true)
+      (bonusTokenReflexive : Bool := true) (controllerLosesLife : Nat := 0)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   /-- CR 702.89a: If enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura. -/
   | umbraArmor
@@ -194,6 +197,7 @@ inductive StaticReplacementSpec where
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
       (addAmount : ValueExpr := .const 0) (minAmount? : Option ValueExpr := none)
+      (combatOnly : Bool := false)
   | healOtherDamageWhenDealt (subject : StaticSubject := .self)
   | unspentManaBecomesColorless (who : PlayerFilter := .you) (color? : Option Color := none)
   /-- CR 702.34a: If this card would leave the stack, exile it instead of putting it anywhere else. -/
@@ -204,6 +208,7 @@ inductive StaticReplacementSpec where
   putting it into its owner's graveyard as it resolves (does not apply if countered or self-exiled). -/
   | exileSpellOnResolve (spell : ObjectExpr) (withCounter? : Option CounterKind := none)
       (becomesPlotted : Bool := false) (counterCount : Nat := 1) (grantSuspend : Bool := false)
+      (linkToSource : Bool := false)
   /-- CR 614.1a: If `subject` would be put into a graveyard from anywhere, reveal it (when `reveal`)
   and shuffle it into its owner's library instead (e.g. Nexus of Fate). -/
   | shuffleIntoLibraryInsteadOfGraveyard (subject : StaticSubject := .self) (reveal : Bool := true)
@@ -332,6 +337,24 @@ inductive StaticReplacementSpec where
   (otherwise it stays tapped). -/
   | untapStepRemoveCounterInstead (subject : StaticSubject := .self)
       (kind : CounterKind := .plusOnePlusOne)
+  /-- CR 701.55 / The Valeyard: If a player matching `who` would face a villainous choice,
+  they face that choice `extra` additional time(s). -/
+  | extraVillainousChoice (who : PlayerFilter := .opponent) (extra : Nat := 1)
+  /-- CR 614.1c / Don't Blink: If one or more permanents matching `scope` would enter the
+  battlefield from exile or after being cast from exile, their owners shuffle them into their
+  libraries instead. -/
+  | shuffleInsteadOfEnteringFromExile (scope : ObjectFilter)
+  /-- CR 614.1c / Psychic Paper: As this Equipment becomes attached to a creature, make `kind` choice. -/
+  | asAttachedChoose (kind : AsEntersChoiceKind)
+  /-- CR 615 / Weeping Angel: If `subject` would deal combat damage to a creature, prevent that
+  damage and that creature's owner shuffles it into their library. -/
+  | preventCombatDamageToCreatureShuffle (subject : StaticSubject := .self)
+  /-- CR 901 / Susan Foreman: If `who` would planeswalk, instead look at the top two cards of their
+  planar deck, put one on bottom and the other on top, then planeswalk. -/
+  | planeswalkLookTopTwo (who : PlayerFilter := .you)
+  /-- CR 901 / Fixed Point in Time: If a player would planeswalk as a result of rolling the planar
+  die, chaos ensues instead. -/
+  | planeswalkBecomesChaos
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -394,6 +417,9 @@ structure ModalSpec where
   /-- Player choosing the mode(s) when `chooseAtResolution := true` (`none` = controller;
   set for Villainous Choice CR 701.55, e.g. Damocles Base). -/
   chooser? : Option PlayerExpr := none
+  /-- True when this modal choice is a CR 701.55 villainous choice (subject to The Valeyard's
+  `extraVillainousChoice` replacement effect and CR 701.55b impossible-option rules). -/
+  isVillainousChoice : Bool := false
   /-- When `some cond`, mode is chosen at random unless `cond` holds (e.g. Typhoid Mary). -/
   randomUnless? : Option Condition := none
   /-- True when the mode(s) are always chosen at random (CR 700.2, e.g. Summon: Magus Sisters, Umaro). -/
@@ -555,6 +581,8 @@ inductive ContinuousModification where
   | gainOtherAbilitiesOf (source : ObjectExpr)
   /-- CR 613.1c: Set the affected object's name to `name` (e.g. Honest Work: "named Humble Merchant"). -/
   | setName (name : String)
+  /-- CR 613.1c: Set the affected object's name to the last card name chosen on the source permanent (Psychic Paper). -/
+  | setChosenCardName
   | loseAllAbilities
   | setBasePT (power? toughness? : Option ValueExpr)
   | modifyPT (power toughness : ValueExpr)

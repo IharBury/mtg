@@ -679,6 +679,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | .cmp _ (.counterCount (some k) obj) _ =>
               if obj == .this then { ctxPre with lastCounterKind? := some k, lastSubject? := some .this }
               else { ctxPre with lastCounterKind? := some k }
+            | .all #[.exists .this, .cmp _ (.counterCount (some k) .this) _]
+            | .all #[.cmp _ (.counterCount (some k) .this) _, .exists .this] =>
+              { ctxPre with lastCounterKind? := some k, lastSubject? := some .this }
             | .cmp .lt (.playerMetric .poisonCounters _) (.const cap) => { ctxPre with diffThreshold? := some cap }
             | .cmp _ v@(.manaSpent _ _ _ _) _ => { ctxPre with condValueRef? := some v }
             | .cmp _ v@(.stepMetric .excessDamage _) _ => { ctxPre with condValueRef? := some v }
@@ -854,6 +857,25 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           | none => ok := false; break
         if ok && instrs.size >= 2 then
           return some (.forEach (.eachPlayer pf) v (flattenInstrSeq instrs), anyBind, curCtx)
+  -- Single-player compound `"<who> <verb1> and <verb2>"` (`North Pole Research Base`, `The Matrix of Time`)
+  if let some (lhsP, rhsP) := sl0.splitFirstLow? " and " then
+    let rLow := lower rhsP
+    let is3rdSg :=
+      rLow.startsWith "discards " || rLow.startsWith "loses " || rLow.startsWith "gains " ||
+      rLow.startsWith "draws " || rLow.startsWith "sacrifices " || rLow.startsWith "mills " ||
+      rLow.startsWith "exiles " || rLow.startsWith "creates " || rLow.startsWith "puts "
+    if is3rdSg then
+      if let some (i1, b1, ctx1) := parseAtom ctx lhsP then
+        let lp? : Option PlayerExpr :=
+          ctx1.lastPlayer?.orElse fun _ =>
+            match i1 with
+            | .player (.drawCards w ..) | .life (.lose w ..) | .life (.gain w ..)
+            | .create (.tokens w ..) | .player (.scry w ..) | .player (.surveil w ..) =>
+              if w != .you then some w else none
+            | _ => none
+        if let some lp := lp? then
+          if let some (i2, b2, ctx2) := parseSub { ctx1 with lastPlayer? := some lp } ("that player " ++ rhsP) then
+            return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
   -- Compound `"<A>, <B>, and <C>"` / `"<A>, <B>, then <C>"`
   if let some (headA, restBC) := sl0.splitFirstLow? ", " then
     let splitBC? :=

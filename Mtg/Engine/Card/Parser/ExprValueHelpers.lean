@@ -237,6 +237,26 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of unlocked doors among rooms", .unlockedDoorCount .any),
     ("the number of different names among unlocked doors of rooms you control", .distinctUnlockedDoorNames .you),
     ("the number of unlocked doors with different names among rooms you control", .distinctUnlockedDoorNames .you),
+    ("the number of spells you've cast from anywhere other than your hand this turn",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.not (.castFrom .hand)))),
+    ("the number of spells you've cast this turn from anywhere other than your hand",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.not (.castFrom .hand)))),
+    ("for each spell you've cast from anywhere other than your hand this turn",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.not (.castFrom .hand)))),
+    ("for each spell you've cast this turn from anywhere other than your hand",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.not (.castFrom .hand)))),
+    ("the number of spells you've cast this turn matching that wasn't cast from your hand",
+      .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.not (.castFrom .hand)))),
+    ("your devotion to that color",
+      .manaSymbols ColorSet.empty (.inZones .battlefield (.controlledBy .you)) (some ⟨0⟩)),
+    ("the number of mana symbols of the chosen color in the mana costs of permanents you control",
+      .manaSymbols ColorSet.empty (.inZones .battlefield (.controlledBy .you)) (some ⟨0⟩)),
+    ("the number of option a votes", .stepMetric .optACount ⟨0⟩),
+    ("the number of option b votes", .stepMetric .optBCount ⟨0⟩),
+    ("the number of truth votes", .stepMetric .optACount ⟨0⟩),
+    ("for each truth vote", .stepMetric .optACount ⟨0⟩),
+    ("the number of consequences votes", .stepMetric .optBCount ⟨0⟩),
+    ("for each consequences vote", .stepMetric .optBCount ⟨0⟩),
     ("the number of those card types", .cardTypeCount (.inZones .yourGraveyard .isCard))
   ]
 
@@ -443,6 +463,9 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     (sl : LowerSlice) : Option ValueExpr := Id.run do
   -- Mana symbols (`the number of [<colors>] mana symbols in the mana costs of <objs>`).
   if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "the total number of ") then
+    if let some objStr := dropPrefixCI? rest "mana symbols of the chosen color in the mana costs of " then
+      if let some objs := parseObj objStr then
+        return some (.manaSymbols ColorSet.empty objs (some ⟨0⟩))
     if let some (pre, objStr) := splitFirstCI? rest "mana symbols in the mana costs of " then
       if let some objs := parseObj objStr then
         let preT := pre.trimAscii.copy
@@ -583,6 +606,10 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       | _, _ => pure ()
   -- Aggregates (`the total <stat> of`, `the greatest/least <stat> among`, `the number of`, `for each`).
   if let some rest := sl.dropPrefixLow? "the total " then
+    if let some powRest := dropPrefixCI? rest "power of " then
+      if let some diedStr := dropSuffixCI? powRest " that died this turn" then
+        if let some (.inZones _ pred) := parseObj diedStr then
+          return some (.sumPowerDiedThisTurn pred)
     if let some (statStr, objStr) := splitFirstCI? rest " of " then
       match parseStatKind? statStr, parseObj objStr with
       | some sk, some objs => return some (.aggregate .sum (.stat sk) objs)

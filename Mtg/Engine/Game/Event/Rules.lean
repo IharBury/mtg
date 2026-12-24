@@ -254,6 +254,14 @@ inductive PlayerEvent where
   | finishedVoting (votes : Array (PlayerId × VoteChoice))
   /-- `player` used or declined a once-each-turn token-creation replacement window of `source` (CR 614.5). -/
   | tokenReplacementUsed (player : PlayerId) (source : ObjectId)
+  /-- CR 901.9: `player` planeswalked (optionally to plane `toPlane?`). -/
+  | planeswalked (player : PlayerId) (toPlane? : Option ObjectId := none)
+  /-- CR 901.9: Chaos ensued under `player`'s control. -/
+  | chaosEnsued (player : PlayerId)
+  /-- CR 901.9: `player` rolled the planar die (`0` = blank, `1` = planeswalk, `2` = chaos). -/
+  | rolledPlanarDie (player : PlayerId) (outcome : Nat)
+  /-- CR 901.9 / 310: `player` encountered phenomenon `phenomenon`. -/
+  | encounteredPhenomenon (player : PlayerId) (phenomenon : ObjectId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/
@@ -281,6 +289,8 @@ inductive TurnEvent where
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)
+  /-- CR 901 / Temple of Atropos: The game's turn order reversed direction. -/
+  | turnOrderReversed
 deriving Inhabited, BEq
 
 /-- One queued extra turn entry on `Game.extraTurns` (CR 500.7 / 800.4a). -/

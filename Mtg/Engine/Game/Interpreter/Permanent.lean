@@ -277,7 +277,7 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     let n := (EvalExpr.evalValue g env countExpr).toNat
     if n == 0 then
       match countExpr with
-      | .manaSymbols cols _ =>
+      | .manaSymbols cols _ _ =>
         if cols == ColorSet.singleton .blue then (g.logMsg "No blue mana symbols", #[])
         else (g, #[])
       | _ => (g, #[])
@@ -1662,9 +1662,79 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
         (g2, #[.ext (.revealAndMayTurnFaceUp o.id cause)])
       else
         (g1, #[])
-  | .phaseOut objs _ =>
+  | .phaseOut objs _ untilSourceLeaves =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
-    (if live.isEmpty then g else g.phaseOutPermanents live (cause := some cause), #[])
+    if live.isEmpty then (g, #[])
+    else if untilSourceLeaves then
+      -- CR 610.4 / Out of Time / The Moment: if source is no longer on the battlefield, nothing phases out.
+      match ctx.sourceId with
+      | some sid =>
+        if !(g.findObject? sid).any (·.isOnBattlefield) then (g, #[])
+        else
+          let g1 := g.phaseOutPermanents live (cause := some cause)
+          let g2 := live.foldl (fun acc o =>
+            match acc.findObject? o.id with
+            | some cur =>
+              if cur.zone == .battlefield && cur.status.phasedOut then
+                acc.changeObject cur.id (.phasedOutUntilSourceLeaves (some sid))
+              else acc
+            | none => acc) g1
+          (g2, #[])
+      | none =>
+        (g.phaseOutPermanents live (cause := some cause), #[])
+    else
+      (g.phaseOutPermanents live (cause := some cause), #[])
+  | .phaseIn objs =>
+    let phased : Array GameObject :=
+      let fromExpr := resolveLiveObjects g env objs
+      let fromExprPhased := fromExpr.filter (fun o => o.zone == .battlefield && o.status.phasedOut)
+      if !fromExprPhased.isEmpty then fromExprPhased
+      else
+        match objs with
+        | .target slot =>
+          (ctx.targetSlots[slot]?.getD #[]).filterMap fun
+            | .permanent oid => (g.findObject? oid).filter (fun o => o.zone == .battlefield && o.status.phasedOut)
+            | _ => none
+        | .inZones _ pred =>
+          g.objects.filter fun o =>
+            o.zone == .battlefield && o.status.phasedOut &&
+              EvalExpr.evalObjectPred g env (.live o) pred
+        | _ => #[]
+    (phased.foldl (fun acc o => acc.phaseIn o (cause := some cause)) g, #[])
+  | .chooseCounterModify objs allowRemove allowAdd _optional =>
+    let targets := resolveLiveObjects g env objs
+    let g1 := targets.foldl (fun acc o =>
+      match acc.findObject? o.id with
+      | none => acc
+      | some cur =>
+        let kinds := cur.status.toCounterBag.filter (·.2 > 0)
+        match kinds[0]? with
+        | none => acc
+        | some (k, _) =>
+          let shouldAdd :=
+            if allowAdd && !allowRemove then true
+            else if allowRemove && !allowAdd then false
+            else cur.zone == .battlefield && acc.controlledBy cur ctx.controller
+          if cur.zone == .battlefield then
+            if shouldAdd then
+              acc.recordPutCounters cur.id k 1 (byPlayer := some ctx.controller) (cause := some cause)
+            else
+              acc.recordRemoveCounters cur.id k 1 (byPlayer := some ctx.controller) (cause := some cause)
+          else
+            let acc := acc.record (GameEvent.counters acc.turnNumber (some ctx.controller)
+              (acc.snapshot cur) k 1 (removed := !shouldAdd) (cause := cause))
+            let verb := if shouldAdd then "puts another" else "removes a"
+            acc.logMsg s!"{acc.playerName ctx.controller} {verb} {k.oracleName} counter on {acc.name cur}") g
+    (g1, #[])
+  | .setAttacking objs defending =>
+    match (EvalExpr.evalPlayer g env defending).find? g.stillInGame with
+    | none => (g, #[])
+    | some defP =>
+      let live := (resolveLiveObjects g env objs).filter fun o =>
+        o.isOnBattlefield && g.isCreature o && !o.status.attacking
+      (live.foldl (fun acc o =>
+        (acc.record (GameEvent.becameAttacking acc.turnNumber (acc.snapshot o) (.player defP) (cause := cause)))
+          |>.logMsg s!"{acc.name o} is attacking {acc.playerName defP} (CR 508.4)") g, #[])
   | .setDesignation objs tag value =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     (live.foldl (fun g o =>
@@ -1753,14 +1823,18 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (live.foldl (fun g o =>
       (g.record (GameEvent.removedFromCombat g.turnNumber (g.snapshot o) (cause := cause)))
         |>.logMsg s!"{g.name o} is removed from combat (CR 506.4)") g, #[])
-  | .turnFaceDown objs =>
+  | .turnFaceDown objs asCyberman =>
     -- CR 708.2 / 712.16 / Obscuring Aether ruling 124: double-faced permanents can't be turned face down.
     let live := (resolveLiveObjects g env objs).filter fun o =>
       o.isOnBattlefield && !o.status.faceDown && o.printed.otherFace.isNone
     (live.foldl (fun g o =>
       let nm := g.name o
-      (g.record (GameEvent.turnedFaceDown g.turnNumber (g.snapshot o) (cause := cause)))
-        |>.logMsg s!"{nm} is turned face down (CR 708.2)") g, #[])
+      let g := g.record (GameEvent.turnedFaceDown g.turnNumber (g.snapshot o) (cause := cause))
+      if asCyberman then
+        (g.changeObject o.id (.faceDownCyberman true)).logMsg
+          s!"{nm} is turned face down as a 2/2 Cyberman artifact creature (CR 708.2)"
+      else
+        g.logMsg s!"{nm} is turned face down (CR 708.2)") g, #[])
   | .tapOrUntap objs =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     if live.isEmpty || !g.stillInGame ctx.controller then (g, #[])

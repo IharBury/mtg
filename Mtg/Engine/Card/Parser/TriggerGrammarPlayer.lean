@@ -74,6 +74,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     return some (.sameAs .chosenObject, isBatch)
   if let some rhs := thisOrOtherPrefixes.findSome? (dropPrefixCI? rest ·) then
     let rhsLow := lower rhs
+    if rhsLow == "a creature it's paired with" || rhsLow == "a creature paired with it" ||
+        rhsLow == "a creature that's paired with it" || rhsLow == "a creature that's paired with this permanent" ||
+        rhsLow == "a creature that's paired with this creature" then
+      return some (.any #[.sameAs .this, .all #[.hasType .creature, .pairedWith .this]], isBatch)
     if rhsLow == "enchanted creature" || rhsLow == "enchanted permanent" || rhsLow == "enchanted land" || rhsLow == "equipped creature" then
       return some (.any #[.sameAs .this, .sameAs .attachedHost], isBatch)
     if rhsLow == "fortified land" then
@@ -111,6 +115,13 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   let cLow := cSl.low
   if cLow == "this spell" || cLow == "this card" || cLow == "this permanent" then
     return some (.castSpell who (.sameAs .this) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.stack])
+  if let some zStr := cSl.dropPrefixLow? "this spell from anywhere other than " then
+    let zClean := (dropPrefixCI? zStr "your ").orElse (fun _ => dropPrefixCI? zStr "their ") |>.getD zStr
+    if let some z := parseZoneKind? zClean then
+      return some (.castSpell who (.sameAs .this) (notFromZone? := some z) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.stack])
+  if let some zStr := cSl.dropPrefixLow? "this spell from " then
+    if let some z := parseZoneKind? zStr then
+      return some (.castSpell who (.sameAs .this) (fromZone? := some z) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.stack])
   if cLow == "enchanted card" then
     return some (.castSpell who (.sameAs .attachedHost), .perOccurrence, .unlimited, #[.battlefield])
   if let some (spellPart, tgtPart0) := cSl.splitFirstLow? " that targets " false then
@@ -201,7 +212,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         (fun _ => sSl.dropSuffixLow? " from anywhere other than their hand") with
     | some pre => (pre, none, some .hand, false)
     | none =>
-      match sSl.dropSuffixLow? " from your hand" with
+      match (sSl.dropSuffixLow? " from your hand").orElse
+          (fun _ => sSl.dropSuffixLow? " from their hand") with
       | some pre => (pre, some .hand, none, false)
       | none =>
         match sSl.dropSuffixLow? " from your graveyard" with
@@ -387,6 +399,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.discard who (.sameAs .this), .perOccurrence, .unlimited, #[.hand])
   | "cycle this card" | "cycle this permanent" =>
     some (.discard who (.sameAs .this) (mustBeCycle := true), .perOccurrence, .unlimited, #[.hand])
+  | "cycle a card" | "cycles a card" =>
+    some (.discard who .anyObject (mustBeCycle := true), .perOccurrence, .unlimited, #[.battlefield])
   | "cast or cycle this card" | "cast or cycle this permanent" | "cast or cycle this creature"
   | "casts or cycles this card" | "casts or cycles this permanent" | "casts or cycles this creature" =>
     some (.or (.castSpell who (.sameAs .this)) (.discard who (.sameAs .this) (mustBeCycle := true)),
@@ -644,6 +658,25 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (fun _ => rSl.dropPrefixLow? "activates a mana ability of ") then
     if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
       return some (.activateAbility who pred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
+  if let some tgtRest0 := (rSl.dropPrefixLow? "activate an ability that targets ").orElse
+      (fun _ => rSl.dropPrefixLow? "activates an ability that targets ") then
+    let (tgtRest, onlySingle) : String × Bool :=
+      match dropPrefixCI? tgtRest0 "only " with
+      | some r => (r, true)
+      | none => (tgtRest0, false)
+    let tgtNorm := cleanClause (replaceCardNameOutsideQuotes tgtRest cardName "this permanent")
+    let tLow := lower tgtNorm
+    let recip? : Option RecipientFilter :=
+      if isSelfObjectPhrase tLow then
+        some (.object { zones := .battlefield, pred := .sameAs .this })
+      else if let some pf := parsePlayerFilter? tgtNorm then
+        some (.player pf)
+      else if let some np := parseNounPhrase tgtNorm then
+        some (.object np.filter)
+      else none
+    if let some recip := recip? then
+      return some (.activateAbility who .anyObject .any false false none (some recip) onlySingle,
+        .perOccurrence, .unlimited, #[.battlefield])
   if let some srcStr00 := (rSl.dropPrefixLow? "activate an ability of ").orElse
       (fun _ => rSl.dropPrefixLow? "activates an ability of ") then
     let (srcStr0, actKind) : String × ActivatedTriggerKind :=
@@ -946,6 +979,28 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         let grp := if subjBatch then BatchGrouping.oncePerBatch else if isBatch then .perSourceInBatch else .perOccurrence
         return some (.putCounters none kind? pred, grp, patLim, #[.battlefield])
 
+  -- Passive counter removal (`"one or more <kind> counters are removed from <subj>"`, `"a <kind> counter is removed from <subj> [while it's exiled]"`)
+  if let some (ctrPart, subjRest0) := (sl.splitFirstLow? " are removed from " false).orElse
+      (fun _ => sl.splitFirstLow? " is removed from " false) then
+    let (subjPart, whileExiled) : String × Bool :=
+      match (dropSuffixCI? subjRest0 " while it's exiled").orElse (fun _ => dropSuffixCI? subjRest0 " while it is exiled") with
+      | some pre => (pre, true)
+      | none => (subjRest0, false)
+    let ctrLow := lower ctrPart
+    let isBatch := ctrLow.startsWith "one or more "
+    let ctrWords := (splitWords ctrLow).toList
+    let strippedWords :=
+      match ctrWords with
+      | "one" :: "or" :: "more" :: ws => ws
+      | "a" :: ws | "an" :: ws => ws
+      | ws => ws
+    let kind? : Option CounterKind := (CounterKind.ofPrefix strippedWords).map (·.1)
+    if ctrLow.contains "counter" && !ctrLow.startsWith "the last " then
+      if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
+        let grp := if subjBatch || isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+        let zs : Array ZoneKind := if whileExiled then #[.exile] else #[.battlefield]
+        return some (.counterRemoved none kind? pred, grp, .unlimited, zs)
+
   -- Player/permanent dealt damage
   let (sNoFirst, dmgLim) : String × TriggerLimit :=
     match sl.dropSuffixLow? " for the first time each turn" with
@@ -1050,6 +1105,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 
   -- Subject deals damage
   for (sfx, recip, combatOnly, noncombatOnly, forceOnceBatch) in [
+      (" deals combat damage to its owner", RecipientFilter.ownerOfSource, true, false, false),
+      (" deal combat damage to its owner", RecipientFilter.ownerOfSource, true, false, false),
+      (" deals damage to its owner", RecipientFilter.ownerOfSource, false, false, false),
+      (" deal damage to its owner", RecipientFilter.ownerOfSource, false, false, false),
       (" deals combat damage to a player or planeswalker",
         RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .planeswalker }, true, false, false),
       (" deal combat damage to a player or planeswalker",

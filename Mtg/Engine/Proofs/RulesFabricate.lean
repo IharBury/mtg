@@ -298,7 +298,14 @@ theorem commanderColorIdentity_withKeyword_fabricate (commanders : Array CardDef
         acc.union (cardFullColorIdentity c)) := by
     funext acc c
     rw [cardFullColorIdentity_withKeyword_fabricate]
+  have hnone : ∀ (a : ColorSet) (b : Bool),
+      (have base := a; have hasChooseColor := b;
+       match hasChooseColor, (none : Option Color) with
+       | true, some c => base.insert c
+       | _, _ => base) = a := by
+    intro a b; cases b <;> rfl
   rw [hstep]
+  exact (hnone _ _).trans (hnone _ _).symm
 
 namespace Game
 
@@ -382,7 +389,8 @@ private def maskAddPlayerSpecFab (m : BatchEventMask) : PlayerEvent → BatchEve
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
-  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting .. =>
+  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting ..
+  | .planeswalked .. | .chaosEnsued .. | .rolledPlanarDie .. | .encounteredPhenomenon .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }

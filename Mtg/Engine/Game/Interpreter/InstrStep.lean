@@ -878,7 +878,30 @@ private inductive ForEachPlayerBatchKind where
     match resolveLivingPlayerOpt g (interpEnv g ctx) spec.chooser? ctx.controller with
     | none => (g, { ctx, queue, pc, stack }, false)
     | some chooser =>
-      let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+      -- CR 701.55 / The Valeyard: check if any battlefield static replacement causes
+      -- `chooser` to face this villainous choice one or more additional times.
+      let extraTimes : Nat :=
+        if !spec.isVillainousChoice then 0
+        else
+          g.battlefieldAndEmblems.foldl (fun acc src =>
+            let srcCtrl := (g.controllerOf src).getD src.owner
+            let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+            (g.staticAbilities src).foldl (fun a ab =>
+              match ab with
+              | .replacement cond? rspec =>
+                if cond?.all (EvalExpr.evalCondition g sEnv) then
+                  rspec.flatten.foldl (fun b sp =>
+                    match sp with
+                    | .extraVillainousChoice who extra =>
+                      if EvalExpr.matchesPlayerFilter g sEnv who chooser then b + extra else b
+                    | _ => b) a
+                else a
+              | _ => a) acc) 0
+      let extraQueue : Array Instruction :=
+        if extraTimes == 0 then #[]
+        else Array.replicate extraTimes (.chooseModes { spec with isVillainousChoice := false })
+      let remQueue := extraQueue ++ queue.extract pc queue.size
+      let stack := (if !remQueue.isEmpty then stack.push (.seqRest remQueue 0) else stack).push
         (.chooseBranch (spec.modes.map (·.body)) false)
       let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
       let avail := (List.range spec.modes.size).toArray
@@ -1172,11 +1195,34 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       (g, { ctx, queue := #[step], pc := 0, stack }, false)
   | .councilsDilemma optA optB v onA onB batched votersFilter isVote secret =>
     let env := interpEnv g ctx
+    let extraVotesFor (p : PlayerId) : Nat :=
+      if !isVote then 0
+      else
+        let effExtra := g.activeEffects.foldl (fun acc (_, s) =>
+          match s with
+          | .playerRule q (.extraVote n _) d => if q == p && g.durationActive d then acc + n else acc
+          | _ => acc) 0
+        let statExtra := g.battlefieldAndEmblems.foldl (fun acc src =>
+          let srcCtrl := (g.controllerOf src).getD src.owner
+          let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+          (g.staticAbilities src).foldl (fun a ab =>
+            match ab with
+            | .ruleModifying cond? rm =>
+              if cond?.all (EvalExpr.evalCondition g sEnv) then
+                rm.flatten.foldl (fun b r =>
+                  match r with
+                  | .player (.extraVote who n _) =>
+                    if EvalExpr.matchesPlayerFilter g sEnv who p then b + n else b
+                  | _ => b) a
+              else a
+            | _ => a) acc) 0
+        effExtra + statExtra
     let n := g.players.size
-    let voters : Array PlayerId :=
+    let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q && EvalExpr.matchesPlayerFilter g env votersFilter q then some q else none
+    let voters : Array PlayerId := baseVoters.foldl (fun acc q => acc ++ Array.replicate (1 + extraVotesFor q) q) #[]
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
@@ -1184,11 +1230,32 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false secret)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
+    let extraVotesFor (p : PlayerId) : Nat :=
+      let effExtra := g.activeEffects.foldl (fun acc (_, s) =>
+        match s with
+        | .playerRule q (.extraVote n _) d => if q == p && g.durationActive d then acc + n else acc
+        | _ => acc) 0
+      let statExtra := g.battlefieldAndEmblems.foldl (fun acc src =>
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        (g.staticAbilities src).foldl (fun a ab =>
+          match ab with
+          | .ruleModifying cond? rm =>
+            if cond?.all (EvalExpr.evalCondition g sEnv) then
+              rm.flatten.foldl (fun b r =>
+                match r with
+                | .player (.extraVote who n _) =>
+                  if EvalExpr.matchesPlayerFilter g sEnv who p then b + n else b
+                | _ => b) a
+            else a
+          | _ => a) acc) 0
+      effExtra + statExtra
     let n := g.players.size
-    let voters : Array PlayerId :=
+    let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q then some q else none
+    let voters : Array PlayerId := baseVoters.foldl (fun acc q => acc ++ Array.replicate (1 + extraVotesFor q) q) #[]
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[onBOrTie], pc := 0, stack }, false)

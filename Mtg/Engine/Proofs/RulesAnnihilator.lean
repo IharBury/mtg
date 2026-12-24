@@ -1941,15 +1941,29 @@ theorem stepInterpCont_annihilator_sacrificeObjects_valid (g : Game) (ctx : Inte
   rw [hfilt, hne]
   rfl
 
-/-- CR 101.2 / CR 701.21a: When no battlefield permanent has static abilities, `cantSacrificeObject`
-is `false` for every player, permanent, and cause controller. -/
+/-- CR 101.2 / CR 701.21a: When no battlefield permanent has static abilities (and the command zone
+is empty), `cantSacrificeObject` is `false` for every player, permanent, and cause controller. -/
 theorem cantSacrificeObject_false_of_no_statics (g : Game) (p : PlayerId) (o : GameObject)
     (causeCtrl? : Option PlayerId)
     (hnoEff : g.activeEffects = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hnoStat : ∀ src ∈ g.battlefield, g.staticAbilities src = #[]) :
     g.cantSacrificeObject p o (causeCtrl? := causeCtrl?) = false := by
+  have hown : g.cantSacrificeOrExileFromOwnTriggers p o = false := by
+    unfold cantSacrificeOrExileFromOwnTriggers
+    have hbe : g.battlefieldAndEmblems = g.battlefield := by
+      unfold battlefieldAndEmblems; simp [hnoCmd]
+    rw [hnoEff, hbe]
+    simp only [Array.any_empty, Bool.false_or]
+    rw [← Array.any_toList]
+    apply Bool.eq_false_iff.mpr
+    intro h
+    simp only [Bool.and_eq_true] at h
+    rcases List.any_eq_true.mp h.2 with ⟨src, hmem, hsrc⟩
+    rw [hnoStat src (Array.mem_toList_iff.mp hmem)] at hsrc
+    simp at hsrc
   unfold cantSacrificeObject
-  rw [hnoEff]
+  rw [hown, hnoEff]
   simp only [Array.any_empty, Bool.false_or]
   rw [← Array.any_toList]
   apply Bool.eq_false_iff.mpr
@@ -1991,11 +2005,18 @@ player from sacrificing their own permanent when `causeCtrl? = some d` (self-cau
 theorem cantSacrificeObject_false_of_opponent_rule_self (g : Game) (d : PlayerId)
     (o src : GameObject) (pf : PlayerFilter) (pred : ObjectPred)
     (hnoEff : g.activeEffects = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hbf : g.battlefield = #[src])
     (hstat : g.staticAbilities src = #[.ruleModifying none (.player (.cantSacrifice pf pred true))]) :
     g.cantSacrificeObject d o (causeCtrl? := some d) = false := by
+  have hown : g.cantSacrificeOrExileFromOwnTriggers d o = false := by
+    unfold cantSacrificeOrExileFromOwnTriggers
+    have hbe : g.battlefieldAndEmblems = #[src] := by
+      unfold battlefieldAndEmblems; simp [hnoCmd, hbf]
+    rw [hnoEff, hbe]
+    simp [hstat, StaticAbility.anyRule, StaticAbility.anyRuleWithScope, RuleModification.flatten]
   unfold cantSacrificeObject
-  rw [hnoEff, hbf]
+  rw [hown, hnoEff, hbf]
   simp [hstat, StaticAbility.anyRule, StaticAbility.anyRuleWithScope, RuleModification.flatten]
 
 /-- CR 701.21a / CR 702.86a: `sacrificePermanentsLoop` on an empty pair array `#[]` (with

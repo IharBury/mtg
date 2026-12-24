@@ -1073,10 +1073,17 @@ theorem cardFullColorIdentity_withKeyword_devoid (c : CardDef) :
 
 /-- CR 903.4 / 702.114a: Adding `Keyword.devoid` to every commander leaves
 `commanderColorIdentity` unchanged. -/
-theorem commanderColorIdentity_withKeyword_devoid (commanders : Array CardDef) :
-    commanderColorIdentity (commanders.map (·.withKeyword Keyword.devoid)) =
-      commanderColorIdentity commanders := by
+theorem commanderColorIdentity_withKeyword_devoid (commanders : Array CardDef)
+    (extraColor? : Option Color := none) :
+    commanderColorIdentity (commanders.map (·.withKeyword Keyword.devoid)) extraColor? =
+      commanderColorIdentity commanders extraColor? := by
   unfold commanderColorIdentity
+  have hrb : ∀ c : CardDef, (c.withKeyword Keyword.devoid).rulebreaker? = c.rulebreaker? := fun _ => rfl
+  have hfm : (commanders.map (·.withKeyword Keyword.devoid)).filterMap CardDef.rulebreaker? =
+      commanders.filterMap CardDef.rulebreaker? := by
+    rw [Array.filterMap_map]
+    rfl
+  rw [hfm]
   rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
   have hstep :
       (fun (acc : ColorSet) (c : CardDef) =>

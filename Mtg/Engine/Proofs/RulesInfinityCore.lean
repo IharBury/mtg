@@ -1690,13 +1690,20 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
     simp [hz, hfd]
   have hbcFd : ∀ (bc : CardDef), bc = (if o.status.faceDownForest then
       ({ name := "", types := #[.land], subtypes := #[.forest] } : CardDef)
+    else if o.status.faceDownCyberman then
+      ({ name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+         power := some (.fixed 2), toughness := some (.fixed 2) } : CardDef)
     else ({ name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } : CardDef)) →
     bc.staticAbilities = #[] ∧ bc.isRoomCard = false := by
     intro bc hEq; subst hEq
-    cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;>
+      simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
   have hcv : g.copiableValues o =
       (if o.status.faceDownForest then
         { name := "", types := #[.land], subtypes := #[.forest] }
+      else if o.status.faceDownCyberman then
+        { name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+          power := some (.fixed 2), toughness := some (.fixed 2) }
       else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }) := by
     unfold copiableValues unmaskedCopiableValues
     simp [hfdm, hnoWard]

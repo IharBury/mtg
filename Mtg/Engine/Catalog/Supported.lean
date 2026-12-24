@@ -65,6 +65,7 @@ import Mtg.Engine.Catalog.LostCavernsOfIxalan
 import Mtg.Engine.Catalog.JurassicWorldCollection
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
+import Mtg.Engine.Catalog.DoctorWho
 
 /-!
 # Supported catalog
@@ -148,5 +149,6 @@ open Catalog
     ++ Catalog.jurassicWorldCollectionCards
     ++ Catalog.lordOfTheRingsTalesOfMiddleEarthCards
     ++ Catalog.lordOfTheRingsTalesOfMiddleEarthCommanderCards
+    ++ Catalog.doctorWhoCards
 
 end Mtg.Engine

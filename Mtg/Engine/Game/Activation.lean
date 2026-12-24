@@ -540,7 +540,9 @@ def foretellCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
   if o.zone != .hand p || !isDiscardableCard o then
     throw "You can only foretell a card from your hand (CR 702.143a)"
   let bc := g.baseCard o
-  if !(g.currentKeywords o).any (fun | .foretell _ => true | _ => false) then
+  let printedForetell := (g.currentKeywords o).any (fun | .foretell _ => true | _ => false)
+  let grantedForetell? := if printedForetell then none else g.grantedForetellCost? p o
+  if !printedForetell && grantedForetell?.isNone then
     throw s!"{bc.name} doesn't have foretell"
   let some pl := g.findPlayer? p | throw "no such player"
   let cost := ManaCost.ofGeneric 2
@@ -553,6 +555,20 @@ def foretellCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game 
   let (g', newId) := g.move id .exile none
     (verb := some .exile) (actor := some p) (faceDown? := some true) (cause := some cause)
   let g'' := (g'.changeObject newId (.foretoldTurn (some g.turnNumber))).changeObject newId (.foretoldBy (some p))
+  let g'' :=
+    match grantedForetell? with
+    | some ftCost =>
+      g''.createEffect
+        (.permission p (.playFromExile newId {
+          player := p
+          whileExiled := true
+          faceDown := true
+          landsAllowed := false
+          afterTurn := some g.turnNumber
+          foretellCost? := some ftCost
+        }) (.whileInZone newId .exile))
+        (cause := some cause)
+    | none => g''
   return (g''.change (.consecutivePasses 0)).logMsg
     s!"{pl.name} foretells a card face down (CR 702.143a)"
 

@@ -361,6 +361,10 @@ open Mtg.Engine.OracleNorm
   if let some rest := sl.dropPrefixLow? "you get " then
     if let some emb := parseEmblemSpec? qp rest then
       return some (.create (.emblem .you emb), false, ctx)
+  if sl.low == "you flip a coin" then
+    return some (.player (.flipCoin .you (.const 1)), true, ctx)
+  if let some rest := sl.dropPrefixLow? "you flip " then
+    if let some res := hooks.parseAtomic ctx ("flip " ++ rest) then return some res
   return none
 
 @[noinline] private def parseYouRuleLead? (hooks : AtomicInstrHooks)

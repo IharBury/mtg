@@ -122,7 +122,7 @@ termination_by e => sizeOf e
 private def valExprMentionsThatPlayer : ValueExpr → Bool
   | .aggregate _ _ e | .basicLandTypeCount e | .cardTypeCount e
   | .subtypeCount _ e | .colorCountAmong e | .objectStat _ e
-  | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e =>
+  | .counterCount _ e | .manaSymbols _ e _ | .manaSpent e _ _ _ | .castCount _ e =>
     objExprMentionsThatPlayer e
   | .playerMetric _ pe =>
     match pe with
@@ -1114,6 +1114,10 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
     let cause := interpCause g ctx
     let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .beginning .current (cause := cause))
     g.logMsg "After this phase, there is an additional beginning phase"
+  | .reverseTurnOrder =>
+    let cause := interpCause g ctx
+    let g := g.record (GameEvent.turnOrderReversed g.turnNumber (cause := cause))
+    g.logMsg "The game's turn order is reversed"
   | .extraPhase .. => g
 
 end Game

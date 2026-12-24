@@ -91,6 +91,8 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
       return some { minModes := .const 0, maxModes := v, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to x" then
     return some { minModes := .const 0, maxModes := .chosenX, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
+  if hl.contains "choose x" then
+    return some { minModes := .chosenX, maxModes := .chosenX, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to that many" then
     return some { minModes := .const 0, maxModes := .eventAmount, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose up to one" || hl.contains "choose up to 1" then
@@ -347,37 +349,100 @@ def tryParsePawprintEffect? (raw : String) (opts : EffectParseOpts)
     }
   }
 
-/-- Parse a CR 701.55 villainous choice clause:
-`"<who> faces a villainous choice — <mode1>, or <mode2>"`. -/
-def tryParseVillainousChoice? (cleaned : String) (opts : EffectParseOpts)
-    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
-  let sl := LowerSlice.of cleaned
-  let some (whoStr, bodyStr) :=
+/-- Parse a CR 701.55 villainous choice clause inside a discourse context:
+`"[Then ]<who> faces a villainous choice — <mode1>, or <mode2>"` or
+`"For each of them, that creature's controller faces a villainous choice — <mode1>, or <mode2>"`. -/
+def parseVillainousChoiceClause? (ctx : DiscourseCtx) (raw : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option (Instruction × DiscourseCtx) := Id.run do
+  let cleaned := cleanClause raw
+  let sNoThen := ((LowerSlice.of cleaned).dropPrefixLow? "then ").getD cleaned
+  let sl := LowerSlice.of sNoThen
+  let some (whoStr0, bodyStr) :=
       (sl.splitFirstLow? " faces a villainous choice — ").orElse
         (fun _ => (sl.splitFirstLow? " faces a villainous choice—").orElse
           (fun _ => sl.splitFirstLow? " face a villainous choice — ")) | return none
+  let some (m1Str, m2Str) := splitFirstUnquotedCI? bodyStr ", or " | return none
+  -- `Hunted by The Family`: `"For each of them, that creature's controller faces a villainous choice — ..."`
+  if let some restEach := (LowerSlice.of whoStr0).dropPrefixLow? "for each of them, " then
+    let rLow := lower (cleanClause restEach)
+    if rLow == "that creature's controller" || rLow == "that permanent's controller" || rLow == "its controller" then
+      let subj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
+      let (vObj, ctx1) := ctx.allocLoopVar
+      let mOpts : EffectParseOpts := {
+        opts with
+        initLastSubject? := some (.stepObjects vObj)
+        initLastPlayer? := some (.controllerOf (.stepObjects vObj))
+        initNextVarIdx := ctx1.nextVarIdx
+      }
+      let some e1 := recParse m1Str mOpts | return none
+      let some e2 := recParse m2Str mOpts | return none
+      return some (.forEach (.eachObject subj) vObj (.chooseModes {
+        minModes := .const 1
+        maxModes := .const 1
+        modes := #[e1, e2]
+        chooseAtResolution := true
+        chooser? := some (.controllerOf (.stepObjects vObj))
+        isVillainousChoice := true
+      }), ctx1)
+  if whoStr0.contains '.' then return none
+  let some (who, ctx1) := (parsePlayerWithCtx ctx whoStr0).orElse
+      (fun _ => (parsePlayerFilter? whoStr0).map fun pf => (.matching pf.relation pf.pred, ctx)) | return none
+  match who with
+  | .matching rel pred =>
+    let (vLoop, ctx2) := ctx1.allocLoopVar
+    let mOpts : EffectParseOpts := {
+      opts with
+      initLastPlayer? := some (.stepPlayers vLoop)
+      initLastSubject? := ctx2.lastSubject?
+      initLastActionVar? := ctx2.lastActionVar?
+      initNextVarIdx := ctx2.nextVarIdx
+    }
+    let some e1 := recParse m1Str mOpts | return none
+    let some e2 := recParse m2Str mOpts | return none
+    return some (.forEach (.eachPlayer { relation := rel, pred }) vLoop (.chooseModes {
+      minModes := .const 1
+      maxModes := .const 1
+      modes := #[e1, e2]
+      chooseAtResolution := true
+      chooser? := some (.stepPlayers vLoop)
+      isVillainousChoice := true
+    }), ctx2)
+  | _ =>
+    let mOpts : EffectParseOpts := {
+      opts with
+      initLastPlayer? := some who
+      initLastSubject? := ctx1.lastSubject?
+      initLastActionVar? := ctx1.lastActionVar?
+      initNextVarIdx := ctx1.nextVarIdx
+    }
+    let some e1 := recParse m1Str mOpts | return none
+    let some e2 := recParse m2Str mOpts | return none
+    return some (.chooseModes {
+      minModes := .const 1
+      maxModes := .const 1
+      modes := #[e1, e2]
+      chooseAtResolution := true
+      chooser? := some who
+      isVillainousChoice := true
+    }, ctx1)
+
+/-- Parse a standalone CR 701.55 villainous choice effect (only when the villainous
+choice header begins in the first sentence; multi-sentence effects with a preceding
+sentence fall through to `InstructionGrammar` where `parseVillainousChoiceClause?` runs). -/
+def tryParseVillainousChoice? (cleaned : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
   let baseCtx : DiscourseCtx := {
     cardName := opts.cardName
     isTrigger := opts.isTrigger
     isSelfTrigger := opts.isSelfTrigger
     isSpell := opts.isSpell
     lastPlayer? := opts.initLastPlayer?
+    lastSubject? := opts.initLastSubject?
     triggerPlayerRole? := opts.initTriggerPlayerRole?
+    lastActionVar? := opts.initLastActionVar?
+    nextVarIdx := opts.initNextVarIdx
   }
-  let some (who, ctx1) := parsePlayerWithCtx baseCtx whoStr | return none
-  let some (m1Str, m2Str) := splitFirstUnquotedCI? bodyStr ", or " | return none
-  let mOpts : EffectParseOpts := { opts with initLastPlayer? := some who }
-  let some e1 := recParse m1Str mOpts | return none
-  let some e2 := recParse m2Str mOpts | return none
-  return some {
-    targets := ctx1.toTargetSpec
-    body := .chooseModes {
-      minModes := .const 1
-      maxModes := .const 1
-      modes := #[e1, e2]
-      chooseAtResolution := true
-      chooser? := some who
-    }
-  }
+  let some (body, ctx1) := parseVillainousChoiceClause? baseCtx cleaned opts recParse | return none
+  return some { targets := ctx1.toTargetSpec, body }
 
 end Mtg.Engine.Parser

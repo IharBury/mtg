@@ -176,9 +176,11 @@ open Mtg.Engine.OracleNorm
       (landsAllowed := false) (linkedExile := true) (castAnyColorMana := anyType)
       (asFlash := true) (duringYourTurnOnly := true) (castAnyTypeMana := anyType)))]
 
-  -- `Theater of Horrors`: play lands and cast spells from among cards exiled with this permanent
+  -- `Theater of Horrors` / `The Matrix of Time`: play lands and cast spells (or play cards) from among cards exiled with this permanent
   if bSl.startsWithLow "you may play lands and cast spells from among cards exiled with " ||
-      bSl.startsWithLow "during your turn, you may play lands and cast spells from among cards exiled with " then
+      bSl.startsWithLow "during your turn, you may play lands and cast spells from among cards exiled with " ||
+      bSl.startsWithLow "you may play cards from among cards exiled with " ||
+      bSl.startsWithLow "during your turn, you may play cards from among cards exiled with " then
     let dyt := bSl.startsWithLow "during your turn, " || cond? == some .isYourTurn
     let outCond? := match cond? with
       | some .isYourTurn => none
@@ -327,7 +329,7 @@ open Mtg.Engine.OracleNorm
                 (enterCounter? := enterCtr?) (extraCost? := extraCost?) (asSneak := asSneak)
                 (enterCounterCreaturesOnly := ctrCreaturesOnly) (grantHaste := grantHaste)))]
 
-  -- Additional lands: `"you/each player/each opponent may play N additional land(s) on each of your/their turns"`
+  -- Additional lands: `"you/each player/each opponent/<pf> may play N additional land(s) on/during each of your/their turns"`
   for (pfx, who, sfx) in #[
       ("you may play ", PlayerFilter.you, " on each of your turns"),
       ("each player may play ", PlayerFilter.any, " on each of their turns"),
@@ -341,6 +343,17 @@ open Mtg.Engine.OracleNorm
       if let some nStr := dropSuffixCI? beforeAdd " additional lands" then
         if let some n := parseNatWord? nStr then
           return some #[.ruleModifying cond? (.player (.additionalLands who n))]
+  if let some (whoStr, addTail) := bSl.splitFirstLow? " may play " false then
+    let beforeAdd? :=
+      (dropSuffixCI? addTail " during each of their turns").orElse fun _ =>
+      dropSuffixCI? addTail " on each of their turns"
+    if let some beforeAdd := beforeAdd? then
+      if let some pf := parsePlayerFilter? whoStr then
+        if lower beforeAdd == "an additional land" then
+          return some #[.ruleModifying cond? (.player (.additionalLands pf 1))]
+        if let some nStr := dropSuffixCI? beforeAdd " additional lands" then
+          if let some n := parseNatWord? nStr then
+            return some #[.ruleModifying cond? (.player (.additionalLands pf n))]
 
   -- Player protection: `"you have protection from <quality>"`
   if let some qStr := bSl.dropPrefixLow? "you have protection from " then
@@ -618,9 +631,21 @@ open Mtg.Engine.OracleNorm
               | other => #[other]
             let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
             (.you, if withPerm.isEmpty then .anyObject else ObjectPred.andAll withPerm)
+        else if sSl.low == "spells" || sSl.low == "all spells" then
+          some (.any, .anyObject)
+        else if let some pStr := sSl.dropSuffixLow? " spells" then
+          (parseNounPhrase (pStr ++ " spells")).map fun np =>
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            (.any, if basePs.isEmpty then .anyObject else ObjectPred.andAll basePs)
         else none
       if let some (caster, sp) := casterPred? then
         let kwLow := lower (stripTrailingPeriod (cleanClause kwStr))
+        if kwLow == "replicate. the replicate cost is equal to its mana cost" ||
+            kwLow == "replicate. the replicate cost is equal to their mana costs" then
+          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp (.replicate {}) false (fromZone? := grantFromZone?) (costEqualManaCost := true)))]
         if kwLow == "emerge. the emerge cost is equal to its mana cost" ||
             kwLow == "emerge. the emerge cost is equal to their mana costs" then
           return some #[.ruleModifying cond? (.play (.grantEmerge caster sp none none))]
@@ -678,7 +703,8 @@ open Mtg.Engine.OracleNorm
         let afClean := cleanClause afterFb
         let afLow := lower afClean
         if afLow.contains "the flashback cost is equal to that card's mana cost" ||
-            afLow.contains "the flashback cost is equal to the card's mana cost" then
+            afLow.contains "the flashback cost is equal to the card's mana cost" ||
+            afLow.contains "its flashback cost is equal to its mana cost" then
           return some #[.ruleModifying cond? (.play (.grantFlashback .you cardPred none))]
         else
           let costStr :=
@@ -686,6 +712,22 @@ open Mtg.Engine.OracleNorm
              (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
           if let some cost := parseCostSpec costStr then
             return some #[.ruleModifying cond? (.play (.grantFlashback .you cardPred (some cost)))]
+    -- Hand foretell grant (`"Each <pred> card in your hand [without foretell] has foretell. Its foretell cost is equal to its mana cost reduced by {N}"`, `Singing Towers of Darillium`)
+    if let some (cardPart0, afterFt) := (splitFirstCI? restEach " in your hand without foretell has foretell").orElse
+        (fun _ => splitFirstCI? restEach " in your hand has foretell") then
+      let cardPred? : Option ObjectPred :=
+        let cLow := lower (cleanClause cardPart0)
+        if cLow == "card" then some .anyObject
+        else (parseNounPhrase cardPart0).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cardPred := cardPred? then
+        let afLow := lower (cleanClause afterFt)
+        if afLow.contains "its foretell cost is equal to its mana cost reduced by " then
+          if let some red := firstGenericBraceNat? afterFt then
+            return some #[.ruleModifying cond? (.play (.grantForetell .you cardPred red))]
     -- Hand miracle grant (`"Each <pred> card in your hand has miracle. Its miracle cost is equal to its mana cost reduced by {N}"`, Aminatou, Veil Piercer)
     if let some (cardPart, afterMir) := splitFirstCI? restEach " in your hand has miracle" then
       let cardPred? : Option ObjectPred :=
@@ -747,10 +789,17 @@ open Mtg.Engine.OracleNorm
           return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } .grantEncoreEqualManaValue]
     if let some (subjStr, kwStr) := splitFirstCI? restEach " has " then
       if !kwStr.contains '"' then
+        let (subjCore0, grantFromZone?) : String × Option ZoneKind :=
+          match dropSuffixCI? subjStr " from exile" with
+          | some pre => (pre, some .exile)
+          | none =>
+            match dropSuffixCI? subjStr " from your graveyard" with
+            | some pre => (pre, some .graveyard)
+            | none => (subjStr, none)
         let (subjCore, oneOrMoreColors) :=
-          match dropSuffixCI? subjStr " that's one or more colors" with
+          match dropSuffixCI? subjCore0 " that's one or more colors" with
           | some pre => (pre, true)
-          | none => (subjStr, false)
+          | none => (subjCore0, false)
         let scSl := LowerSlice.of subjCore
         let pred? : Option ObjectPred :=
           if scSl.low == "spell you cast" then some .anyObject
@@ -768,6 +817,9 @@ open Mtg.Engine.OracleNorm
               else ObjectPred.andAll #[basePred, .colorCount .ge 1]
             else basePred
           let kwLow := lower (stripTrailingPeriod (cleanClause kwStr))
+          if kwLow == "replicate. the replicate cost is equal to its mana cost" ||
+              kwLow == "replicate. the replicate cost is equal to their mana costs" then
+            return some #[.ruleModifying cond? (.play (.grantKeywordToSpells .you fullPred (.replicate {}) false (fromZone? := grantFromZone?) (costEqualManaCost := true)))]
           if kwLow == "emerge. the emerge cost is equal to its mana cost" ||
               kwLow == "emerge. the emerge cost is equal to their mana costs" then
             return some #[.ruleModifying cond? (.play (.grantEmerge .you fullPred none none))]
@@ -779,7 +831,7 @@ open Mtg.Engine.OracleNorm
                 if let some qual := parseEmergeQuality? qStr then
                   return some #[.ruleModifying cond? (.play (.grantEmerge .you fullPred (some qual) none))]
           if let some kw := parseKeywordAbility kwStr then
-            return some #[.ruleModifying cond? (.play (.grantKeywordToSpells .you fullPred kw false))]
+            return some #[.ruleModifying cond? (.play (.grantKeywordToSpells .you fullPred kw false (fromZone? := grantFromZone?)))]
   return none
 
 @[noinline] private def parseNovelPTBuffOrGoadStatic? (cond? : Option Condition)

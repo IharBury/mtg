@@ -419,6 +419,8 @@ private theorem matchDamageAndLifePattern_poisonous_eq_spec (pre : GameSnapshot)
               | .playerOrObject _ f, .permanent eo | .playerOrObject _ f, .battle eo =>
                 let ro := findTriggerEventObj post eo
                 (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
+              | .ownerOfSource, .player d =>
+                (post.stillInGame d && d == pkt.source.owner, none, some d)
               | _, _ => (false, none, none)
             if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
             else pure (ForInStep.yield matched)
@@ -475,6 +477,8 @@ private theorem matchDamageAndLifePattern_poisonous_eq_spec (pre : GameSnapshot)
                       | .playerOrObject _ f, .permanent eo | .playerOrObject _ f, .battle eo =>
                         let ro := findTriggerEventObj post eo
                         (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
+                      | .ownerOfSource, .player d =>
+                        (post.stillInGame d && d == pkt.source.owner, none, some d)
                       | _, _ => (false, none, none)
                     if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
                     else pure (ForInStep.yield matched)

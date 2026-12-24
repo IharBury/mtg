@@ -1062,6 +1062,57 @@ def playerCantDrawCards (g : Game) (p : PlayerId) : Bool :=
           | _ => false
   byEffect || g.battlefield.any byStatic || (g.zoneObjects .command).any byStatic
 
+/-- True when `p` currently draws cards from the bottom of their library instead of the top
+(River Song). -/
+def playerDrawsFromBottom (g : Game) (p : PlayerId) : Bool :=
+  let byEffect := g.activeEffects.any fun (_, eff) =>
+    match eff with
+    | .playerRule q .drawFromBottom d => q == p && g.durationActive d
+    | _ => false
+  let byStatic (o : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    g.stillInGame srcCtrl &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.drawFromBottom who) =>
+            cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+  byEffect || g.battlefieldAndEmblems.any byStatic
+
+/-- True when `p` may foretell card `o` from hand via printed/Layer-6 foretell OR a granted
+`StaticPlayRule.grantForetell` / `PlayerRule.grantForetell` (CR 702.143a / Singing Towers of Darillium).
+Returns `some foretellCost` when granted via `grantForetell` (mana cost reduced by `{reduceGeneric}`). -/
+def grantedForetellCost? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec := Id.run do
+  let bc := g.playBaseCard o
+  if bc.isLand || bc.manaCost.symbols.isEmpty then return none
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .playerRule q (.grantForetell cardPred red) d =>
+      if q == p && g.durationActive d &&
+          EvalExpr.evalObjectPred g { controller := p } (.live o) cardPred then
+        return some (CostSpec.ofMana (bc.manaCost.reduceGeneric red))
+    | _ => pure ()
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            for r in rm.flatten do
+              match r with
+              | .play (.grantForetell who cardPred red) =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.live o) cardPred then
+                  return some (CostSpec.ofMana (bc.manaCost.reduceGeneric red))
+              | _ => pure ()
+        | _ => pure ()
+  return none
+
 /-- Cards in exile that `p` currently may play. -/
 def exiledPlayable (g : Game) (p : PlayerId) : Array GameObject :=
   g.objects.filter (fun o => g.mayPlayFromExile p o || g.mayCastExiledBySource p o)
@@ -1697,6 +1748,19 @@ def discardPredOfCostSpec? (cs : CostSpec) : Option ObjectPred :=
     | .discard _ (.matching pred) => some pred
     | _ => none
 
+/-- True when `cs` contains only at most one single-card discard (`.discard (.exact 1)`)
+and/or life payment, handled via the single-card `needsDiscardCard` proposal slot
+(e.g. Alien Symbiosis, Retrace). Multi-card discards (e.g. Me, the Immortal's
+`"discard two cards"`) or other object-pick extra costs route through
+`costPicksOfCostSpec` via `origPerm.extraCost?`. -/
+def isSimpleSelfGyExtraCost (cs : CostSpec) : Bool :=
+  let discCount := (cs.items.filter fun | .discard .. => true | _ => false).size
+  discCount ≤ 1 &&
+    cs.items.all fun
+      | .discard (.exact 1) .hand | .discard (.exact 1) (.matching _)
+      | .payLife _ => true
+      | _ => false
+
 /-- Discardable cards in `p`'s hand matching an optional `ObjectPred`, excluding `excludeId?`. -/
 def discardableHandIdsMatching (g : Game) (p : PlayerId)
     (pred? : Option ObjectPred := none) (excludeId? : Option ObjectId := none) : Array ObjectId :=
@@ -2128,6 +2192,46 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           (g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).isSome) ||
       (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome ||
       (g.graveyardStaticPayLifePermissionsFor p o).any (fun pm => !g.isLand o || pm.landsAllowed)))
+
+/-- If `p` controls a permanent with a static `.mayPlayFrom (reflexiveCreateFood := true)`
+permission matching `o` from zone `zk` (The Fourth Doctor), return that source permanent. -/
+def staticPlayReflexiveFoodSource? (g : Game) (p : PlayerId) (o : GameObject)
+    (zk : ZoneKind) : Option GameObject :=
+  g.battlefieldAndEmblems.find? fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    srcCtrl == p &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            match r with
+            | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+                (landsAllowed := landsAllowed) (reflexiveCreateFood := true) ..) =>
+              z == zk &&
+                (!g.isLand o || landsAllowed) &&
+                EvalExpr.matchesPlayerFilter g env who p &&
+                EvalExpr.evalObjectPred g env (.live o) pred
+            | _ => false
+
+/-- True when `p` controls a permanent with a static `.mayPlayFrom (exileIfWouldLeaveBattlefield := true)`
+permission matching `o` from zone `zk` (The Eighth Doctor). -/
+def staticPlayExileOnLeave? (g : Game) (p : PlayerId) (o : GameObject)
+    (zk : ZoneKind) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    srcCtrl == p &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            match r with
+            | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+                (landsAllowed := landsAllowed) (exileIfWouldLeaveBattlefield := true) ..) =>
+              z == zk &&
+                (!g.isLand o || landsAllowed) &&
+                EvalExpr.matchesPlayerFilter g env who p &&
+                EvalExpr.evalObjectPred g env (.live o) pred
+            | _ => false
 
 /-- True when `p` controls a permanent or active effect that lets them look at the library top. -/
 def controlsLookAtTop (g : Game) (p : PlayerId) : Bool :=

@@ -63,6 +63,31 @@ def attachSourceTo (g : Game) (src host : GameObject)
       let srcObj := (g.findObject? src.id).getD src
       let hostObj := (g.findObject? host.id).getD host
       let g := g.logMsg s!"{g.name srcObj} attaches to {g.name hostObj}"
+      -- CR 614.1c (Psychic Paper): "As this Equipment becomes attached to a creature, choose
+      -- a creature card name and a creature type."
+      let g :=
+        if g.isCreature hostObj then
+          let attachChooseKind? : Option AsEntersChoiceKind :=
+            (g.staticAbilities srcObj).findSome? fun ab =>
+              match ab with
+              | .replacement _ (.asAttachedChoose k) => some k
+              | .replacement _ (.all rs) =>
+                rs.findSome? fun | .asAttachedChoose k => some k | _ => none
+              | _ => none
+          match attachChooseKind? with
+          | some .creatureNameAndType =>
+            let eqCtrl := (g.controllerOf srcObj).getD srcObj.owner
+            if !g.stillInGame eqCtrl then g
+            else
+              let defName :=
+                if !(g.name hostObj).isEmpty then g.name hostObj else "Doctor"
+              let defType :=
+                (g.subtypes hostObj).find? (fun s => !s.isNoncreature) |>.getD (CardSubtype.ofName "Doctor")
+              let g := g.change (.object srcObj.id (.chosenName (some defName)))
+              let g := g.change (.object srcObj.id (.chosenCreatureType (some defType)))
+              g.logMsg s!"{g.playerName eqCtrl} chooses {defName} and {defType.englishName} for {g.name srcObj}"
+          | _ => g
+        else g
       -- CR 702.167c (*Dinosaur Headdress*): "As this Equipment becomes attached to a creature,
       -- choose an exiled creature card used to craft this Equipment."
       if g.isCreature hostObj && !srcObj.status.craftedWith.isEmpty then

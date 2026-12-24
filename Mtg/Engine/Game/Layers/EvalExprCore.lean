@@ -791,6 +791,8 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     let myChoices : Array VoteChoice := env.triggerVotes.filterMap fun (v, c) =>
       if v == env.controller then some c else none
     env.triggerVotes.any fun (v, c) => v == p && !myChoices.contains c
+  | .lastChoseAnchor anchor =>
+    (st.findPlayer? p).any (fun pl => pl.lastChosenAnchor == some anchor)
   | _ => false
 
 @[noinline] def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -917,6 +919,9 @@ private def pickRandomFromLegal (ops : CharacteristicOps) (st : Game) (env : Eva
         isAtk &&
           (st.battlefield.filter (fun x => x.status.attacking)).size == 1
     | .blocking => !o.status.blocking.isEmpty
+    | .blockingAlone =>
+      !o.status.blocking.isEmpty &&
+        (st.battlefield.filter (fun x => !x.status.blocking.isEmpty)).size == 1
     | .blocked => isAtk && o.status.blocked
     | .unblocked => isAtk && !o.status.blocked
     | _ => false
@@ -925,6 +930,9 @@ private def pickRandomFromLegal (ops : CharacteristicOps) (st : Game) (env : Eva
     | .attacking => eo.attacking
     | .attackingAlone => eo.attackingAlone
     | .blocking => eo.blocking
+    | .blockingAlone =>
+      eo.blocking &&
+        (st.battlefield.filter (fun x => !x.status.blocking.isEmpty && some x.id != eo.id)).isEmpty
     | .blocked => eo.attacking && eo.blocked
     | .unblocked => eo.attacking && !eo.blocked
     | _ => false
@@ -980,6 +988,15 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     match v with
     | .live o => o.zone == .exile && o.status.warpedTurn.isSome
     | .lki eo => eo.zone == .exile && eo.warpedTurn.isSome
+  | .suspended =>
+    let hasSusp := viewHasKeywordWith ops st v (.param .suspend)
+    match v with
+    | .live o => o.zone == .exile && o.status.counterCount .time > 0 && hasSusp
+    | .lki eo => eo.zone == .exile && CounterBag.count eo.counters .time > 0 && hasSusp
+  | .foretold =>
+    match v with
+    | .live o => o.zone == .exile && o.status.faceDown && o.status.foretoldTurn.isSome
+    | .lki eo => eo.zone == .exile && eo.faceDown && eo.printed.isSome
   | .permanentCard => viewIsPermanentCard st v
   | .spell => viewIsSpell st v
   | .stackAbility =>
@@ -1199,6 +1216,16 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
   | .named .chosenOnSource =>
     match (sourceViewWith? ops g env).bind viewChosenName? with
     | some nm => !nm.isEmpty && (viewNames st v).contains nm
+    | none => false
+  | .named .anyChosenOnSource =>
+    match sourceViewWith? ops g env with
+    | some (.live src) =>
+      let nms := viewNames st v
+      src.status.chosenName.any (fun nm => !nm.isEmpty && nms.contains nm) ||
+        src.status.chosenNames.any (fun nm => !nm.isEmpty && nms.contains nm)
+    | some (.lki eo) =>
+      let nms := viewNames st v
+      eo.chosenName.any (fun nm => !nm.isEmpty && nms.contains nm)
     | none => false
   | .hasKeyword kw => viewHasKeywordWith ops st v kw
   | .statParity kind parity =>
@@ -1961,6 +1988,8 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .movedFromHandCount => Int.ofNat out.movedFromHandCount
       | .movedToGraveyardCount => Int.ofNat out.movedToGraveyardCount
       | .putOnTopCount => Int.ofNat out.putOnTopCount
+      | .optACount => Int.ofNat out.optACount
+      | .optBCount => Int.ofNat out.optBCount
       | .headsCount => Int.ofNat out.headsCount
       | .clashWon => if out.clashWon then 1 else 0
       | .controllerLifeLost => out.controllerLifeLost
@@ -2251,7 +2280,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .cardTypeCount e | .permanentTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
   | .chosenColorsMatchingCount e
   | .distinctExactTwoColorPairs e
-  | .manaSymbols _ e | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
+  | .manaSymbols _ e _ | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
   | _ => none
 
@@ -2357,7 +2386,12 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
       let cs := viewColorsWith ops st v
       if cs.count == 2 && !acc.contains cs then acc.push cs else acc) (#[] : Array ColorSet)
     Int.ofNat pairs.size
-  | .manaSymbols cols _ => evalManaSymbols st cols views
+  | .manaSymbols cols _ fromStepColor? =>
+    let effCols :=
+      match fromStepColor?.bind (fun v => (env.stepOutcome? v).bind (·.chosenColor?)) with
+      | some c => ColorSet.singleton c
+      | none => cols
+    evalManaSymbols st effCols views
   | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? =>
     evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype?
   | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
@@ -2507,10 +2541,32 @@ def evalPlayerFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | .randomPlayer filter =>
       pickRandomFromLegal ops st env (evalPlayerFilterFuel ops g env filter fuel)
     | .playerToRight who =>
-      (evalPlayerFuel ops g env who fuel).foldl (fun acc p =>
-        let ordered := st.playersInOrderFrom p (fun pl => st.stillInGame pl.id)
+      (evalPlayerFuel ops g env who fuel).foldl (fun acc (p : PlayerId) =>
+        let n := st.players.size
+        let ordered : Array PlayerId := Id.run do
+          let mut res : Array PlayerId := #[]
+          for h : k in [0:n] do
+            have hk : k < n := h.upper
+            have hq : (p.idx + k) % n < st.players.size := Nat.mod_lt _ (by omega)
+            let q : PlayerId := ⟨(p.idx + k) % n⟩
+            if st.stillInGame q then res := res.push q
+          return res
         match ordered.back? with
         | some r => pushUnique acc r
+        | none => acc) #[]
+    | .playerToLeft who =>
+      (evalPlayerFuel ops g env who fuel).foldl (fun acc (p : PlayerId) =>
+        let n := st.players.size
+        let ordered : Array PlayerId := Id.run do
+          let mut res : Array PlayerId := #[]
+          for h : k in [0:n] do
+            have hk : k < n := h.upper
+            have hq : (p.idx + k) % n < st.players.size := Nat.mod_lt _ (by omega)
+            let q : PlayerId := ⟨(p.idx + k) % n⟩
+            if st.stillInGame q then res := res.push q
+          return res
+        match ordered[1]?.orElse (fun _ => ordered[0]?) with
+        | some l => pushUnique acc l
         | none => acc) #[]
     | other => evalPlayerLeaf ops g env st other
 
@@ -2625,6 +2681,13 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           match r with
           | .player p => matchesPlayerFilterFuel ops g env pf p false fuel
           | .permanent eo | .battle eo => evalObjectPredFuel ops g env (.lki eo) fpred {} fuel
+        | some .ownerOfSource =>
+          match r with
+          | .player p =>
+            match v with
+            | .live o => o.owner == p
+            | .lki eo => eo.owner == p
+          | _ => false
       evalDealtDamageThisTurnCore st v combatOnly thisTurnOnly recMatches
     | .receivedCounterThisTurn kind? byPlayer? =>
       let playerMatches? : Option (PlayerId → Bool) :=
@@ -3197,6 +3260,21 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | _ => pure ()
             return sum
           Int.ofNat total
+      | .sumPowerDiedThisTurn pred =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        let hi' := min hi st.events.size
+        Id.run do
+          let mut total : Int := 0
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == st.turnNumber then
+              match e.change with
+              | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) =>
+                if !before.phasedOut &&
+                    evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki before) pred {} fuel then
+                  total := total + before.power.getD 0
+              | _ => pure ()
+          return total
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

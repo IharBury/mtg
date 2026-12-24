@@ -36,6 +36,7 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each upkeep", .stepEachUpkeep),
     ("each player's upkeep", .stepEachUpkeep),
     ("the next upkeep", .stepEachUpkeep),
+    ("the first upkeep of the game", .stepBegins .upkeep (.player .any) false true),
     ("each opponent's upkeep", .stepBegins .upkeep (.player .opponent)),
     ("an opponent's upkeep", .stepBegins .upkeep (.player .opponent)),
     ("the chosen player's upkeep", .stepBegins .upkeep (.player { relation := .anyPlayer, pred := .isChosenPlayer })),
@@ -536,6 +537,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.graveyard, .battlefield], owner := .any }) .exile),
       (" are put into exile from your library and/or your graveyard",
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library, .graveyard], owner := .matching .you }) .exile),
+      (" are put into exile from anywhere", fun p => TriggerPattern.zoneChange p .any .exile),
+      (" is put into exile from anywhere", fun p => TriggerPattern.zoneChange p .any .exile),
       (" are put into exile", fun p => TriggerPattern.zoneChange p .any .exile),
       (" is put into exile", fun p => TriggerPattern.zoneChange p .any .exile),
       (" is put into exile from your library and/or your graveyard",
@@ -841,13 +844,43 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" dies or is put into exile",
         fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile)),
       (" die or are put into exile",
-        fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile))
+        fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile)),
+      (" becomes untapped or leaves the battlefield",
+        fun p => TriggerPattern.or (.becomesUntapped p) (.permanentLeaves p)),
+      (" become untapped or leave the battlefield",
+        fun p => TriggerPattern.or (.becomesUntapped p) (.permanentLeaves p))
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
         return some (mkPat pred, grp, .unlimited, #[.battlefield])
 
+  if sl.low == "chaos ensues" then
+    return some (.chaosEnsues, .perOccurrence, .unlimited, #[.command])
+  if sl.low == "a player planeswalks" then
+    return some (.planeswalk, .perOccurrence, .unlimited, #[.command])
+  if let some pwRest := sl.dropPrefixLow? "you planeswalk to " then
+    if let some (planeStr, stepStr) := splitFirstCI? pwRest " and at " then
+      let pNorm := cleanClause (replaceCardNameOutsideQuotes planeStr cardName "this permanent")
+      if isSelfObjectPhrase pNorm then
+        if let some stepPat := parseStepClause? stepStr then
+          return some (.or .planeswalkToThis stepPat, .perOccurrence, .unlimited, #[.command])
+    let pNorm := cleanClause (replaceCardNameOutsideQuotes pwRest cardName "this permanent")
+    if isSelfObjectPhrase pNorm then
+      return some (.planeswalkToThis, .perOccurrence, .unlimited, #[.command])
+  if let some encRest := sl.dropPrefixLow? "you encounter " then
+    let eNorm := cleanClause (replaceCardNameOutsideQuotes encRest cardName "this permanent")
+    if isSelfObjectPhrase eNorm then
+      return some (.encounterThis, .perOccurrence, .unlimited, #[.command])
+  if let some (whoStr, dieRest) := (sl.splitFirstLow? " roll " false).orElse
+      (fun _ => sl.splitFirstLow? " rolls " false) then
+    let dLow := lower (cleanClause dieRest)
+    if dLow == "the planar die" then
+      if let some pf := parsePlayerFilter? whoStr then
+        return some (.rollPlanarDie pf false, .perOccurrence, .unlimited, #[.command])
+    if dLow == "a blank on the planar die" then
+      if let some pf := parsePlayerFilter? whoStr then
+        return some (.rollPlanarDie pf true, .perOccurrence, .unlimited, #[.command])
   if sl.low == "one or more cards enter or leave enchanted zone" then
     return some (.enchantedZoneCardMove, .oncePerBatch, .unlimited, #[.battlefield])
   if sl.low == "two or more creatures you control attack in a band" then
@@ -873,6 +906,10 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     if sl.low == "you play a land or cast a spell from anywhere other than your hand" then
       return some (.or (.playLand .you (.hasType .land) none (some .hand))
         (.castSpell .you .anyObject (notFromZone? := some .hand)), .perOccurrence, .unlimited, #[.battlefield])
+    if let some exRest := sl.dropPrefixLow? "you play a land or cast a spell from among cards exiled with " then
+      let eNorm := cleanClause (replaceCardNameOutsideQuotes exRest cardName "this permanent")
+      if isSelfObjectPhrase eNorm then
+        return some (.playLandOrCastSpell .you (.isKind .exiledWithSource), .perOccurrence, .unlimited, #[.battlefield])
     let castSplit? :=
       (sl.splitFirstLow? " or you cast " false).orElse fun _ =>
       sl.splitFirstLow? " or cast " false
@@ -898,6 +935,21 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     return some res
   if let some res := parseTapAndZoneTrigger? sl cardName then
     return some res
+  -- Disjunctive `"<pat1> phases out or <pat2>"` (`The War Doctor` RT)
+  if let some (lhsPre, rhsRaw) := sl.splitFirstLow? " phases out or " false then
+    match parseTapAndZoneTrigger? (LowerSlice.of (lhsPre ++ " phases out")) cardName,
+          parseAtomicTriggerEvent? rhsRaw cardName with
+    | some (p1, g1, l1, z1), some (p2, g2, _, _) =>
+      let g := if g1 == .oncePerBatch || g2 == .oncePerBatch then BatchGrouping.oncePerBatch else .perOccurrence
+      return some (.or p1 p2, g, l1, z1)
+    | _, _ => pure ()
+  if let some (lhsPre, rhsRaw) := sl.splitFirstLow? " phase out or " false then
+    match parseTapAndZoneTrigger? (LowerSlice.of (lhsPre ++ " phase out")) cardName,
+          parseAtomicTriggerEvent? rhsRaw cardName with
+    | some (p1, g1, l1, z1), some (p2, g2, _, _) =>
+      let g := if g1 == .oncePerBatch || g2 == .oncePerBatch then BatchGrouping.oncePerBatch else .perOccurrence
+      return some (.or p1 p2, g, l1, z1)
+    | _, _ => pure ()
   -- CR 603.8 state-triggered abilities (`"When there are nine or more incarnation counters on this enchantment, ..."`, `"When Dark Depths has no ice counters on it, ..."`)
   if !s.contains '.' && (sl.startsWithLow "there are " || sl.startsWithLow "there is " ||
       sl.startsWithLow "the number of " || sl.startsWithLow "you control " ||

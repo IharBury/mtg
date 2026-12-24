@@ -845,8 +845,8 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
   let idx := st.idx
   let cardName := opts.cardName
 
-  -- 2h. `"If <cond>, <then>. Otherwise, <else>."` AND `"<then> if <cond>.[ Otherwise, <else>.]"`
-  if let some ifRest := sl.dropPrefixLow? "if " then
+  -- 2h. `"[Then ]If <cond>, <then>. Otherwise, <else>."` AND `"<then> if <cond>.[ Otherwise, <else>.]"`
+  if let some ifRest := (sl.dropPrefixLow? "then if ").orElse (fun _ => sl.dropPrefixLow? "if ") then
     if h1 : idx + 1 < sents.size then
       let nxt := cleanClause sents[idx + 1]
       if let some elseStr := dropPrefixCI? nxt "otherwise, " then

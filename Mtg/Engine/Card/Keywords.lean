@@ -1283,6 +1283,7 @@ def readAhead : KeywordAbility := .simple (.mechanic .readAhead)
 def banding : KeywordAbility := .simple (.mechanic .banding)
 def jumpStart : KeywordAbility := .simple (.mechanic .jumpStart)
 def provoke : KeywordAbility := .simple (.mechanic .provoke)
+def doctorsCompanion : KeywordAbility := .simple (.mechanic .doctorsCompanion)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def amplify (n : Nat) : KeywordAbility := .counted .amplify n

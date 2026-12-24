@@ -304,6 +304,8 @@ private structure PredPartAcc where
   | .rolledSixCount => "the number of times you rolled 6"
   | .matchingManaValueCount => "the number of cards revealed this way that share a mana value with another card revealed this way"
   | .putOnTopCount => "the number of cards you put on top of your library this way"
+  | .optACount => "the number of votes for the first option"
+  | .optBCount => "the number of votes for the second option"
 
 mutual
 
@@ -451,6 +453,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .attackingYouDirectly => "is attacking you"
   | .votedForYourChoice => "voted for a choice you voted for"
   | .votedAgainstYourChoice => "voted for a choice you didn't vote for"
+  | .lastChoseAnchor anchor => s!"last chose {anchor}"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
@@ -460,6 +463,8 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .monarch => "the monarch"
   | .playerToRight .you => "the player to your right"
   | .playerToRight who => s!"the player to the right of {printPlayerExpr ctx who}"
+  | .playerToLeft .you => "the player to your left"
+  | .playerToLeft who => s!"the player to the left of {printPlayerExpr ctx who}"
   | .target _ => "target player"
   | .allTargets => "those players"
   | .targetOrController _ => "that player or that planeswalker's controller"
@@ -678,6 +683,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         | some (.object f) => s!" to {printObjectFilter { ctx with capitalize := false } f}"
         | some (.playerOrObject pf f) =>
           s!" to {printPlayerFilter { ctx with capitalize := false } pf} or {printObjectFilter { ctx with capitalize := false } f}"
+        | some .ownerOfSource => " to its owner"
       let whenS := if thisTurnOnly then " this turn" else ""
       s!"that dealt {dmg}{recS}{whenS}"
     | .wasDealtDamageThisTurn => "that was dealt damage this turn"
@@ -760,6 +766,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .history .activatedThisTurn =>
     { acc with thatClauses := acc.thatClauses ++
         [if ctx.plural then "that weren't activated this turn" else "that wasn't activated this turn"] }
+  | .history .attackedThisTurn =>
+    { acc with thatClauses := acc.thatClauses ++ ["that didn't attack this turn"] }
+  | .history .enteredThisTurn =>
+    { acc with thatClauses := acc.thatClauses ++ ["that didn't enter this turn"] }
   | .any #[.combatRole .attacking, .combatRole .blocking] =>
     { acc with thatClauses := acc.thatClauses ++ ["that isn't attacking or blocking"] }
   | .shares .name o =>
@@ -848,6 +858,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     addObjectPredAtomRelStat ctx a acc
   | .named (.literal n) => { acc with thatClauses := acc.thatClauses ++ [s!"named {n}"] }
   | .named .chosenOnSource => { acc with thatClauses := acc.thatClauses ++ ["with the chosen name"] }
+  | .named .anyChosenOnSource => { acc with thatClauses := acc.thatClauses ++ ["with a name chosen for this permanent"] }
   | .hasDesignation d =>
     match d with
     | .ringBearer => { acc with thatClauses := acc.thatClauses ++ ["that's a Ring-bearer"] }
@@ -965,6 +976,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .combatRole .blocked => { acc with preMods := acc.preMods ++ ["blocked"] }
   | .combatRole .unblocked => { acc with preMods := acc.preMods ++ ["unblocked"] }
   | .combatRole .attackingAlone => { acc with thatClauses := acc.thatClauses ++ ["that's attacking alone"] }
+  | .combatRole .blockingAlone => { acc with thatClauses := acc.thatClauses ++ ["that's blocking alone"] }
   | .combatRole (.attackingPlayer who) =>
     { acc with thatClauses := acc.thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who}"] }
   | .combatRole (.attackingPlayerOrPlaneswalker .you) =>
@@ -1033,6 +1045,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that have an activated ability with {T} in its cost" else "that has an activated ability with {T} in its cost"] }
   | .isKind .doubleFaced =>
     { acc with preMods := acc.preMods ++ ["double-faced"] }
+  | .isKind .suspended =>
+    { acc with preMods := acc.preMods ++ ["suspended"] }
+  | .isKind .foretold =>
+    { acc with preMods := acc.preMods ++ ["foretold"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -1080,11 +1096,42 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     let s1 := printObjectPredParts { ctx with plural := false, capitalize := false } (.all #[p1, .isKind .card]) zones
     let s2 := printObjectPredParts { ctx with plural := false, capitalize := false } (.all #[p2, .isKind .card]) zones
     s!"{s1} or {indefinite s2} {s2}"
+  else if let some ps :=
+      (match pred with
+       | .all #[.any xs, .isKind .card]
+       | .all #[.isKind .card, .any xs] =>
+         if xs.size ≥ 3 then
+           let hasTrailing (x : ObjectPred) : Bool :=
+             match x with
+             | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ | .hasSubtype _ | .not (.hasSubtype _) => true | _ => false
+             | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true
+             | _ => false
+           if xs.any hasTrailing then some xs else none
+         else none
+       | _ => none) then
+    let items := ps.toList.map fun p =>
+      printObjectPredParts { ctx with plural := false, capitalize := false } (.all #[p, .isKind .card]) zones
+    match items with
+    | first :: rest =>
+      match rest.reverse with
+      | last :: revMid =>
+        let midStrs := revMid.reverse.map fun s => s!"{indefinite s} {s}"
+        let parts := first :: midStrs
+        s!"{String.intercalate ", " parts}, or {indefinite last} {last}"
+      | [] => first
+    | [] => ""
   else
   let rec flattenAll : ObjectPred → List ObjectPred
     | .all ps => ps.toList.flatMap flattenAll
     | single => [single]
   let rawAtoms : List ObjectPred := flattenAll pred
+  let hasNotAtkAndEnt :=
+    rawAtoms.contains (.not (.history .attackedThisTurn)) &&
+    rawAtoms.contains (.not (.history .enteredThisTurn))
+  let rawAtoms :=
+    if hasNotAtkAndEnt then
+      rawAtoms.filter fun a => a != .not (.history .attackedThisTurn) && a != .not (.history .enteredThisTurn)
+    else rawAtoms
   let worthyAtoms : List ObjectPred :=
     [.hasSupertype .legendary,
      .not (.hasSubtype (.literal .villain)),
@@ -1109,6 +1156,9 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     typeWords := if isWorthy then [if ctx.plural && typeIsHead then "creatures" else "creature"] else []
   }
   let acc := atoms.foldl (addObjectPredAtom ctx zones typeIsHead hasCard hasSpell hasPermCard hasToken) initAcc
+  let acc :=
+    if hasNotAtkAndEnt then { acc with thatClauses := acc.thatClauses ++ ["that didn't attack or enter this turn"] }
+    else acc
   let zoneSuffix :=
     match printZoneSetSuffix ctx zones with
     | some z => [z]
@@ -1257,7 +1307,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let whoS := printPlayerFilter { ctx with plural := false, capitalize := false } who
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"the greatest number of {noun} {whoS} controls"
-  | .manaSymbols cols objs =>
+  | .manaSymbols _ objs (some _) =>
+    s!"the number of mana symbols of the chosen color in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
+  | .manaSymbols cols objs none =>
     if cols.isColorless then
       s!"the number of mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
     else
@@ -1427,6 +1479,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
       else if who == .any then ""
       else s!" {printPlayerFilter { ctx with capitalize := false } who} controlled"
     s!"the amount of {dmgW} {spS}{whoS} dealt this turn"
+  | .sumPowerDiedThisTurn pred =>
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    s!"the total power of {predS} that died this turn"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1768,10 +1823,18 @@ private def printCastPred : CastContextPred → String
     "this spell was cast for its flashback cost"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
+  | .exists (.filter .triggerSubject (.any #[.combatRole .attackingAlone, .combatRole .blockingAlone])) =>
+    "it was attacking or blocking alone"
   | .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.all #[.otherThan (.target _), .hasType .creature]))) =>
     "another creature died this turn"
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
   | .cmp .ge (.playerMetric .one (.matching .opponent .isMonarch)) (.const 1) => "an opponent is the monarch"
+  | .cmp .ge (.playerMetric .one (.matching .opponent (.metric .lifeLostThisTurn .ge (.const n)))) (.const 1) =>
+    s!"an opponent lost {n.toNat} or more life this turn"
+  | .cmp .ge (.playerMetric .one (.matching .opponent (.metric .life .le (.const 0)))) (.const 1) =>
+    "an opponent has 0 or less life"
+  | .cmp .ge (.aggregate .count .one (.linkedExile .this)) (.const n) =>
+    s!"there are {n.toNat} or more cards exiled with {ctx.selfRef}"
   | .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.not (.matchesExpr .you), .isOpponentOf .activePlayer, .not .beingAttacked]))) (.const 1) =>
     "that player has another opponent who isn't being attacked"
   | .cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const n)) =>
@@ -2169,6 +2232,8 @@ instance : ToOracle DurationExpr where
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains in {renderZonePhrase z}"
       | .whileTapped obj =>
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains tapped"
+      | .whileFaceUp obj =>
+        s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains face up"
       | .untilAnotherExiledWith obj =>
         s!"until you exile another card with {printObjectExpr { ctx with capitalize := false } obj}"
       | .whilePlayerIsMonarch .you => "for as long as you're the monarch"

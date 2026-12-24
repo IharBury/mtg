@@ -265,7 +265,15 @@ theorem attachSourceTo_legal_records_attached_fort (g : Game) (src host liveSrc 
     (hnoCraft : (((g.record (GameEvent.attached g.turnNumber (g.snapshot liveSrc) liveHost.id
       (previous := liveSrc.attachedTo)
       (cause := g.resolveOptionalCause cause (fallbackSrc := some liveSrc.id)
-        (fallbackCtrl := g.controllerOf liveSrc)))).findObject? liveSrc.id).getD liveSrc).status.craftedWith = #[]) :
+        (fallbackCtrl := g.controllerOf liveSrc)))).findObject? liveSrc.id).getD liveSrc).status.craftedWith = #[])
+    (hnotCrea :
+      let effCause := g.resolveOptionalCause cause (fallbackSrc := some liveSrc.id)
+        (fallbackCtrl := g.controllerOf liveSrc)
+      let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot liveSrc) liveHost.id
+        (previous := liveSrc.attachedTo) (cause := effCause))
+      let srcObj := (g1.findObject? liveSrc.id).getD liveSrc
+      let hostObj := (g1.findObject? liveHost.id).getD liveHost
+      (g1.logMsg s!"{g1.name srcObj} attaches to {g1.name hostObj}").isCreature hostObj = false) :
     let effCause := g.resolveOptionalCause cause (fallbackSrc := some liveSrc.id)
       (fallbackCtrl := g.controllerOf liveSrc)
     let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot liveSrc) liveHost.id
@@ -276,7 +284,8 @@ theorem attachSourceTo_legal_records_attached_fort (g : Game) (src host liveSrc 
       g1.logMsg s!"{g1.name srcObj} attaches to {g1.name hostObj}" := by
   unfold attachSourceTo
   have hbeq : (liveSrc.attachedTo == some liveHost.id) = false := beq_false_of_ne hne
-  simp [hsrc, hhost, hbeq, hlegal, hnoCraft]
+  dsimp only at hnotCrea
+  simp [hsrc, hhost, hbeq, hlegal, hnoCraft, hnotCrea]
 
 /-! ### 3. CR 702.67a / CR 301.5b–c / CR 301.6 Interpreter Resolution -/
 

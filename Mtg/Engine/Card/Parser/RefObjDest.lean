@@ -120,6 +120,11 @@ private inductive DestModPeelResult where
       (fun _ => (sl.dropSuffixLow? " tapped and converted").orElse
       (fun _ => sl.dropSuffixLow? ", tapped and converted"))) then
     return some (b, { mods with tapped := true, enterTransformed := true }, ctx)
+  else if let some b := (sl.dropSuffixLow? " face down and tapped").orElse
+      (fun _ => (sl.dropSuffixLow? ", face down and tapped").orElse
+      (fun _ => (sl.dropSuffixLow? " tapped and face down").orElse
+      (fun _ => sl.dropSuffixLow? ", tapped and face down"))) then
+    return some (b, { mods with enterFaceDown := true, tapped := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " tapped").orElse (fun _ => sl.dropSuffixLow? ", tapped") then
     return some (b, { mods with tapped := true }, ctx)
   else if let some b := (sl.dropSuffixLow? " and attacking").orElse
@@ -468,6 +473,13 @@ private structure GrantPlayPeelState where
           (fun _ => (slTrail.dropSuffixLow? " for as long as you control this artifact").orElse
             (fun _ => slTrail.dropSuffixLow? " for as long as you control this")))) then
     st := { spec := { st.spec with duration := .whileControlledBy .this .you }, hasDur := true }; s := b
+  else if let some b := (slTrail.dropSuffixLow? " for as long as this saga remains on the battlefield").orElse
+      (fun _ => (slTrail.dropSuffixLow? " for as long as this permanent remains on the battlefield").orElse
+        (fun _ => (slTrail.dropSuffixLow? " for as long as this creature remains on the battlefield").orElse
+          (fun _ => (slTrail.dropSuffixLow? " for as long as this enchantment remains on the battlefield").orElse
+            (fun _ => (slTrail.dropSuffixLow? " for as long as this artifact remains on the battlefield").orElse
+              (fun _ => slTrail.dropSuffixLow? " for as long as this remains on the battlefield"))))) then
+    st := { spec := { st.spec with duration := .whileInZone .this .battlefield }, hasDur := true }; s := b
   else if let some b := slTrail.dropSuffixLow? " until your next turn" then
     st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " until end of turn").orElse
@@ -641,6 +653,11 @@ private structure GrantPlayPeelState where
     if let some pre := dropSuffixCI? objRaw " from your graveyard" then
       objRaw := pre ++ " in your graveyard"
       spec := { spec with castNow := !st0.hasDur && !spec.asFlashback && !spec.asHarmonize }
+  else if let some pre := dropSuffixCI? objRaw " from exile" then
+    let pLow := lower pre
+    if spec.maxCasts?.isNone && (pLow.startsWith "a " || pLow.startsWith "an ") then
+      spec := { spec with maxCasts? := some 1 }
+    objRaw := pre ++ " in exile"
   else if lower objRaw == "it from your graveyard" || lower objRaw == "this card from your graveyard" ||
       lower objRaw == "this permanent from your graveyard" then
     objRaw := "this card"
@@ -676,6 +693,9 @@ private structure GrantPlayPeelState where
   if spec.castNow && spec.maxCasts?.isNone &&
       (lObj.startsWith "a " || lObj.startsWith "an ") && lObj.contains " exiled with " &&
       !lObj.startsWith "a card exiled with " then
+    spec := { spec with maxCasts? := some 1 }
+  if spec.maxCasts?.isNone &&
+      (lObj.startsWith "a " || lObj.startsWith "an ") && lObj.contains " from exile" then
     spec := { spec with maxCasts? := some 1 }
   if lObj == "a card that player milled this way" || lObj == "a card that player exiled this way" ||
       lObj == "a card they milled this way" || lObj == "a card they exiled this way" then

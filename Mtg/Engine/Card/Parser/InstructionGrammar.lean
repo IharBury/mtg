@@ -111,6 +111,30 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     if let some st' := tryFoldPostStepModifier? qp opts sents sent sl st then
       st := st'; continue
 
+    -- Mid-sequence CR 701.55 villainous choice (`Davros`, `Great Intelligence's Plan`, `Hunted by The Family`, `The Master, Gallifrey's End`, `This Is How It Ends`)
+    if sl.low.contains " faces a villainous choice" || sl.low.contains " face a villainous choice" then
+      if let some (lhsPre, vcTail) := sl.splitFirstLow? ", then faces a villainous choice" then
+        if let some (preI, bPre, ctx1) := parseSingleClause qp st.ctx lhsPre then
+          let (vPre?, ctxMid) := if bPre then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+          let ownerCtx :=
+            match preI with
+            | .moveZone obj .. => { ctxMid with lastPlayer? := some (.ownerOf obj), lastSubject? := some obj }
+            | _ => ctxMid
+          if let some (vcI, ctx2) := parseVillainousChoiceClause? ownerCtx ("that player faces a villainous choice" ++ vcTail) opts recParse then
+            st := {
+              ctx := ctx2
+              steps := st.steps.push (vPre?, preI) |>.push (none, vcI)
+              idx := st.idx + 1
+            }
+            continue
+      if let some (vcI, ctx1) := parseVillainousChoiceClause? st.ctx sent opts recParse then
+        st := {
+          ctx := ctx1
+          steps := st.steps.push (none, vcI)
+          idx := st.idx + 1
+        }
+        continue
+
     -- Standard single-sentence clause
     match parseSingleClause qp st.ctx sent with
     | some (.bind vRem iRem@(.permanent (.removeFromCombat _)) iNext, _, ctx1) =>
@@ -183,13 +207,22 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
               nl.contains "put into a graveyard this way" || nl.contains "put into your graveyard this way" ||
                 nl.contains "destroyed this way" ||
               nl.contains "those objects" || nl.contains "those cards")
+      let preserveEventAmount : Bool :=
+        st.ctx.isTrigger &&
+          (match instr with
+            | .moveZone .this .graveyard .sacrifice _
+            | .player (.drawCards .you .eventAmount false) => true
+            | _ => false) &&
+          (sents[st.idx + 1]?.any fun nxt =>
+            let nl := lower nxt
+            nl.contains "that much" && !nl.contains "this way")
       let (v?, ctx2a) :=
         if preserveExileVar then
           let subj' :=
             if prevWasExile && (st.ctx.lastSubject?.isNone || st.ctx.lastSubject? == some .this) then none
             else st.ctx.lastSubject?
           (none, { ctx1b with lastSubject? := subj' })
-        else if preservePutOnStepVar || preserveMillStepVar then
+        else if preservePutOnStepVar || preserveMillStepVar || preserveEventAmount then
           (none, ctx1b)
         else if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
         else (none, ctx1b)
@@ -199,12 +232,14 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           if hxs : xs.size >= 2 then
             match xs[xs.size - 1]'(by omega) with
             | .player (.choose _ .opponent)
-            | .player (.choose _ (.opponentAtRandom _)) =>
+            | .player (.choose _ (.opponentAtRandom _))
+            | .player (.choose _ (.playerAtRandom _)) =>
               { ctx2a with lastPlayer? := some (.stepPlayers v) }
             | _ => ctx2a
           else ctx2a
         | some v, .player (.choose _ .opponent)
-        | some v, .player (.choose _ (.opponentAtRandom _)) =>
+        | some v, .player (.choose _ (.opponentAtRandom _))
+        | some v, .player (.choose _ (.playerAtRandom _)) =>
           { ctx2a with lastPlayer? := some (.stepPlayers v) }
         | some v, .moveZone obj (.battlefield _) _ mods
         | some v, .optional _ none (.moveZone obj (.battlefield _) _ mods) .noop _ =>
@@ -222,8 +257,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else if !nextIsInstead && !isTargetObj then
             { ctx2a with lastSubject? := some (.stepObjects v) }
           else ctx2a
-        | some v, .moveZone _ .exile _ mods =>
-          if mods.choice?.isSome && ctx2a.lastSubject?.isNone &&
+        | some v, .moveZone obj .exile _ mods =>
+          let isTopLib : Bool := match obj with | .topOfLibrary .. => true | _ => false
+          if (mods.choice?.isSome || isTopLib) && ctx2a.lastSubject?.isNone &&
               (sents[st.idx + 1]?.any fun nxt => (lower nxt).contains "its mana value") then
             { ctx2a with lastSubject? := some (.stepObjects v) }
           else ctx2a
@@ -240,6 +276,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
             (sents.extract (st.idx + 1) sents.size).any fun nxt =>
               let nl := lower nxt
               nl.startsWith "the token " || nl.startsWith "that token " || nl.contains "that token" ||
+              nl.startsWith "the tokens " || nl.startsWith "those tokens " ||
               nl.startsWith "at the beginning of your next end step, sacrifice it" ||
               nl.startsWith "at the beginning of the next end step, sacrifice it" ||
               nl.startsWith "at the beginning of your next end step, sacrifice those" ||

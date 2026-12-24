@@ -1296,29 +1296,51 @@ namespace Game
 
 @[noinline] private def applyGyCastSelfExtra (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
-  let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-  let discPred? := discardPredOfCostSpec? cs
-  if needsDisc && (g.discardableHandIdsMatching p discPred?).isEmpty then
-    throw s!"{g.name spell} requires discarding a matching card"
   if !g.canPayLife p cs.payLife then
     throw s!"{g.playerName p} cannot pay {cs.toNotation}"
-  let prop' : ProposedSpell :=
-    { prop with
-      gyCastAnnounced := true
-      gyCastOptions := #[]
-      needsDiscardCard := prop.needsDiscardCard || needsDisc
-      discardCardPred? := discPred? <|> prop.discardCardPred?
-      payLife := cs.payLife }
-  let (_, newCost) := prop'.effectiveFaceAndCost g spell
-  let g := g.changes #[
-    .pending .none,
-    .proposal (.gyCastAnnounced true),
-    .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
-    .proposal (.discardCardPred (discPred? <|> prop.discardCardPred?)),
-    .proposal (.payLife cs.payLife),
-    .proposal (.cost newCost)]
-  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
-  return g.advanceProposalWindow .entry
+  if isSimpleSelfGyExtraCost cs then
+    let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+    let discPred? := discardPredOfCostSpec? cs
+    if needsDisc && (g.discardableHandIdsMatching p discPred?).isEmpty then
+      throw s!"{g.name spell} requires discarding a matching card"
+    let prop' : ProposedSpell :=
+      { prop with
+        gyCastAnnounced := true
+        gyCastOptions := #[]
+        needsDiscardCard := prop.needsDiscardCard || needsDisc
+        discardCardPred? := discPred? <|> prop.discardCardPred?
+        payLife := cs.payLife }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.gyCastAnnounced true),
+      .proposal (.needsDiscardCard (prop.needsDiscardCard || needsDisc)),
+      .proposal (.discardCardPred (discPred? <|> prop.discardCardPred?)),
+      .proposal (.payLife cs.payLife),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
+    return g.advanceProposalWindow .entry
+  else
+    if !g.costPicksPayable p (some spell.id) (costPicksOfCostSpec cs) then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let effOrigPerm : Option PlayPermission :=
+      prop.origPerm.orElse fun _ =>
+        some { player := p, landsAllowed := false, extraCost? := some cs }
+    let prop' : ProposedSpell :=
+      { prop with
+        gyCastAnnounced := true
+        gyCastOptions := #[]
+        origPerm := effOrigPerm
+        payLife := cs.payLife }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.gyCastAnnounced true),
+      .proposal (.origPerm effOrigPerm),
+      .proposal (.payLife cs.payLife),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
+    return g.advanceProposalWindow .entry
 
 @[noinline] private def applyGyCastJumpStart (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) : Except String Game := do

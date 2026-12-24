@@ -547,9 +547,11 @@ private structure SearchAfterParsed where
   if h : idx + consumed < sents.size then
     let nxt := pClean sents[idx + consumed]
     if let some restIf := pDropPrefixCI? nxt "if " then
-      if let some (condPair, putTail) := pSplitFirstCI? restIf ", put that card " then
+      if let some (condPair, putTail) := (pSplitFirstCI? restIf ", put that card ").orElse
+          (fun _ => pSplitFirstCI? restIf ", put those cards ") then
         if let some (cStr, predPart) := pSplitFirstCI? condPair " and the revealed card is " then
-          if let some (d2Raw, _) := pSplitFirstCI? putTail " instead of putting it " then
+          if let some (d2Raw, _) := (pSplitFirstCI? putTail " instead of putting it ").orElse
+              (fun _ => pSplitFirstCI? putTail " instead of putting them ") then
             let pred? : Option ObjectPred :=
               let pl := pLower predPart
               if pl == "the chosen type" || pl == "permanent of the chosen type" then some (.hasSubtype .chosenOnSource)
@@ -560,7 +562,8 @@ private structure SearchAfterParsed where
               consumed := consumed + 1
             | _, _, _ => pure ()
         else if let some predPart := pDropPrefixCI? condPair "the revealed card is " then
-          if let some (d2Raw, _) := pSplitFirstCI? putTail " instead of putting it " then
+          if let some (d2Raw, _) := (pSplitFirstCI? putTail " instead of putting it ").orElse
+              (fun _ => pSplitFirstCI? putTail " instead of putting them ") then
             let pred? : Option ObjectPred :=
               let pl := pLower predPart
               if pl == "the chosen type" || pl == "permanent of the chosen type" then some (.hasSubtype .chosenOnSource)
@@ -582,12 +585,20 @@ private structure SearchAfterParsed where
           | _, _ => pure ()
         else if let some mvTail := pDropPrefixCI? condPair "its mana value is " then
           if let some mvStr := pDropSuffixCI? mvTail " or less" then
-            if let some (d2Raw, _) := pSplitFirstCI? putTail " instead of putting it " then
+            if let some (d2Raw, _) := (pSplitFirstCI? putTail " instead of putting it ").orElse
+                (fun _ => pSplitFirstCI? putTail " instead of putting them ") then
               match parseCountVal? mvStr, parseDestZoneWithMods? ctx d2Raw with
               | some mvVal, some (d2, m2, _) =>
                 conditionalDest? := some (.all #[], .stat .manaValue .le mvVal false, d2, m2)
                 consumed := consumed + 1
               | _, _ => pure ()
+        else if let some (d2Raw, _) := (pSplitFirstCI? putTail " instead of putting it ").orElse
+            (fun _ => pSplitFirstCI? putTail " instead of putting them ") then
+          match parseCondition condPair, parseDestZoneWithMods? ctx d2Raw with
+          | some cond, some (d2, m2, _) =>
+            conditionalDest? := some (cond, .anyObject, d2, m2)
+            consumed := consumed + 1
+          | _, _ => pure ()
 
   -- Optional next sentence: `"If <cond>, you may put that card <altDest> instead."` (`Scholar of New Horizons` canonical RT)
   let mut altDestIfOut? : Option (Condition × DestZoneSpec × MoveMods) := none

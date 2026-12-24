@@ -3586,6 +3586,39 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           .pending (.resolveRandom (.chooseIndex oppIds.size)),
           .afterRandom (.continueInterpreter ctx.controller)]
         (g1, none, #[.afterRandomIndex (.chooseRandomPlayer chooser oppIds)])
+    | .playerAtRandom pred =>
+      let cands := g.livingPlayers.filter fun pl =>
+        pred == .any || EvalExpr.evalPlayerPred g env pl.id pred
+      match cands.toList with
+      | [] => (g, some { players := #[], succeeded := false }, #[])
+      | [pl] =>
+        let g := g.logMsg s!"{g.playerName chooser} chooses {g.playerName pl.id} at random"
+        (g, some { players := #[pl.id], succeeded := true }, #[])
+      | _ =>
+        let pIds := cands.map (·.id)
+        let g1 := g.changes #[
+          .pending (.resolveRandom (.chooseIndex pIds.size)),
+          .afterRandom (.continueInterpreter ctx.controller)]
+        (g1, none, #[.afterRandomIndex (.chooseRandomPlayer chooser pIds)])
+    | .creatureCardName recordOnSource =>
+      let oppCreature? :=
+        g.battlefield.find? fun o =>
+          g.isCreature o && !(g.name o).isEmpty &&
+            (g.controllerOf o).any (· != chooser)
+      let anyCreature? :=
+        g.battlefield.find? fun o => g.isCreature o && !(g.name o).isEmpty
+      let chosenNm : String :=
+        ((oppCreature?.orElse fun _ => anyCreature?).map g.name).getD "Doctor"
+      let g1 :=
+        if recordOnSource then
+          match ctx.sourceId with
+          | some sid =>
+            let g0 := g.changeObject sid (.chosenName (some chosenNm))
+            g0.changeObject sid (.addChosenName chosenNm)
+          | none => g
+        else g
+      let g1 := g1.logMsg s!"{g1.playerName chooser} chooses the card name {chosenNm}"
+      (g1, some { chosenName? := some chosenNm, succeeded := true }, #[])
     | .numberRange lo hi =>
       if hi < lo then
         (g, some { chosenNumber := Int.ofNat lo, succeeded := true }, #[])
@@ -4752,6 +4785,241 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
           (.chooseOption (.gollumChooseKind owner opps))
           s!"{g.playerName owner} chooses land (0) or nonland (1)",
          none, #[])
+  | .mayCastWithSuspendCostFromHand =>
+    if !g.stillInGame ctx.controller then
+      (g, some { succeeded := false }, #[])
+    else
+      let handSuspend : Array GameObject :=
+        match g.findPlayer? ctx.controller with
+        | none => #[]
+        | some pl =>
+          pl.hand.filterMap fun cid =>
+            (g.findObject? cid).filter fun o =>
+              isDiscardableCard o &&
+                (g.currentKeywords o).any (fun | .suspend _ _ => true | _ => false)
+      if handSuspend.isEmpty then
+        (g, some { succeeded := false }, #[])
+      else
+        let g1 := g.logMsg s!"{g.playerName ctx.controller} may cast a spell with suspend from their hand by paying its suspend cost"
+        (g1, some { objects := handSuspend.map (·.id), succeeded := true }, #[])
+  | .seventhDoctorGuess =>
+    if !g.stillInGame ctx.controller then
+      (g, some { succeeded := false }, #[])
+    else
+      let handCards : Array GameObject :=
+        match g.findPlayer? ctx.controller with
+        | none => #[]
+        | some pl => pl.hand.filterMap fun cid => (g.findObject? cid).filter isDiscardableCard
+      let artCount := (g.battlefield.filter fun o => g.controlledBy o ctx.controller && g.isArtifact o).size
+      let nonlands := handCards.filter fun o => !(g.baseCard o).isLand
+      match nonlands[0]? with
+      | none =>
+        -- No castable card in hand → investigate (create a Clue token).
+        let (g1, _) := g.createToken ctx.controller clueToken (cause := some cause)
+        let g1 := g1.record (GameEvent.investigated g1.turnNumber ctx.controller (cause := cause))
+        (g1.logMsg s!"{g1.playerName ctx.controller} investigates", some { createdCount := 1, succeeded := true }, #[])
+      | some card =>
+        let mv := g.objectManaValue card
+        let guessedWrong := mv > artCount
+        if guessedWrong then
+          let g1 := g.logMsg s!"The defending player guessed wrong on {g.name card} (MV {mv} vs {artCount} artifacts)"
+          let g2 := g1.createEffect
+            (.permission ctx.controller (.playFromExile card.id {
+              player := ctx.controller
+              withoutManaCost := true
+              landsAllowed := false
+            }) .untilEndOfTurn) (cause := some cause)
+          (g2, some { objects := #[card.id], succeeded := true }, #[])
+        else
+          let (g1, _) := g.createToken ctx.controller clueToken (cause := some cause)
+          let g1 := g1.record (GameEvent.investigated g1.turnNumber ctx.controller (cause := cause))
+          (g1.logMsg s!"{g1.playerName ctx.controller} investigates", some { createdCount := 1, succeeded := true }, #[])
+  | .toymakersTrapGuess =>
+    if !g.stillInGame ctx.controller then
+      (g, some { succeeded := false }, #[])
+    else
+      let alreadyChosen : Array String :=
+        match ctx.sourceId.bind g.findObject? with
+        | some src => src.status.chosenNames
+        | none => #[]
+      let avail : Array Nat := (#[5, 4, 3, 2, 1]).filter fun n => !alreadyChosen.contains (toString n)
+      match avail[0]? with
+      | none =>
+        -- All 5 numbers already chosen; sacrifice source if still on battlefield.
+        let g1 :=
+          match ctx.sourceId.bind g.findObject? with
+          | some src =>
+            if src.isOnBattlefield && !g.cantSacrificeObject ctx.controller src then
+              (g.move src.id (.graveyard src.owner) none (verb := some .sacrifice)
+                (actor := some ctx.controller) (cause := some cause)).1
+            else g
+          | none => g
+        (g1, some { succeeded := false }, #[])
+      | some picked =>
+        let g1 :=
+          match ctx.sourceId with
+          | some sid => g.changeObject sid (.addChosenName (toString picked))
+          | none => g
+        let opp? := (g1.livingOpponents ctx.controller)[0]?
+        match opp? with
+        | none => (g1, some { chosenNumber := Int.ofNat picked, succeeded := true }, #[])
+        | some opp =>
+          let g2 :=
+            if !g1.lifeCantChange opp.id then
+              (g1.record (GameEvent.life g1.turnNumber opp.id picked (gained := false)
+                (cause := cause))).logMsg
+                s!"{g1.playerName opp.id} guesses wrong and loses {picked} life"
+            else g1
+          let g3 := g2.draw ctx.controller 1 (cause := some cause)
+          (g3, some { chosenNumber := Int.ofNat picked, players := #[opp.id], succeeded := true }, #[])
+  | .exileHandWithMvSuspend whoExpr cardPred _optional =>
+    let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let (g1, movedIds) := ps.foldl (fun (acc, ids) p =>
+      match acc.findPlayer? p with
+      | none => (acc, ids)
+      | some pl =>
+        let cands := pl.hand.filterMap fun cid =>
+          (acc.findObject? cid).filter fun o =>
+            isDiscardableCard o && EvalExpr.evalObjectPred acc env (.live o) cardPred
+        match cands[0]? with
+        | none => (acc, ids)
+        | some card =>
+          let mv := acc.objectManaValue card
+          let ctrs : CounterBag := if mv > 0 then #[(.time, mv)] else #[]
+          let (acc1, newId) := acc.move card.id Zone.exile none
+            (verb := some .exile) (actor := some p) (extraEntersWith := ctrs) (cause := some cause)
+          let acc2 :=
+            match acc1.findObject? newId with
+            | some moved =>
+              if moved.zone == Zone.exile &&
+                  !(acc1.evalLayer6Fast moved).kw.any (fun | .suspend _ _ => true | _ => false) then
+                acc1.createEffect
+                  (.layered (.objects #[newId])
+                    (.abilities { keywords := #[.suspend 0 {}] } .none)
+                    (.whileInZone newId .exile))
+                  (cause := some cause)
+              else acc1
+            | none => acc1
+          let acc3 := acc2.logMsg s!"{acc2.playerName p} exiles {acc.name card} with {mv} time counter(s) and suspend"
+          (acc3, ids.push newId)) (g, #[])
+    (g1, some { objects := movedIds, movedCount := movedIds.size, succeeded := !movedIds.isEmpty }, #[])
+  | .eachPlayerMayDrawNoAttackNextTurn =>
+    let order := g.apnapOrder.filter g.stillInGame
+    let (g1, drewPlayers) := order.foldl (fun (acc, ps) p =>
+      let hasLib := (acc.findPlayer? p).any (fun pl => !pl.library.isEmpty)
+      if !hasLib || acc.playerCantDrawCards p then (acc, ps)
+      else
+        let acc1 := acc.draw p 1 (cause := some cause)
+        let acc2 :=
+          if acc1.isLivingOpponentOf ctx.controller p then
+            (acc1.createEffect
+              (.playerRule p (.cantAttackPlayerAndPermanents ctx.controller) (.untilEndOfNextTurnOf p))
+              (cause := some cause)).logMsg
+              s!"{acc1.playerName p} can't attack {acc1.playerName ctx.controller} or permanents they control during their next turn"
+          else acc1
+        (acc2, ps.push p)) (g, #[])
+    (g1, some { players := drewPlayers, succeeded := !drewPlayers.isEmpty }, #[])
+  | .secretVoteCount optA optB =>
+    let order := g.apnapOrder.filter g.stillInGame
+    let extraVotesFor (p : PlayerId) : Nat :=
+      let effExtra := g.activeEffects.foldl (fun acc (_, s) =>
+        match s with
+        | .playerRule q (.extraVote n _) d => if q == p && g.durationActive d then acc + n else acc
+        | _ => acc) 0
+      let statExtra := g.battlefieldAndEmblems.foldl (fun acc src =>
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        (g.staticAbilities src).foldl (fun a ab =>
+          match ab with
+          | .ruleModifying cond? rm =>
+            if cond?.all (EvalExpr.evalCondition g sEnv) then
+              rm.flatten.foldl (fun b r =>
+                match r with
+                | .player (.extraVote who n _) =>
+                  if EvalExpr.matchesPlayerFilter g sEnv who p then b + n else b
+                | _ => b) a
+            else a
+          | _ => a) acc) 0
+      effExtra + statExtra
+    let (aCnt, bCnt, voteLog) := order.foldl (fun (a, b, vl) p =>
+      let votes := 1 + extraVotesFor p
+      let pickA := p == ctx.controller
+      let choice : VoteChoice := .label (if pickA then optA else optB)
+      let vl' := vl ++ Array.replicate votes (p, choice)
+      if pickA then (a + votes, b, vl') else (a, b + votes, vl')) (0, 0, #[])
+    let g1 := (g.record (GameEvent.finishedVoting g.turnNumber voteLog (cause := some cause)))
+      |>.logMsg s!"Secret council vote: {aCnt} for {optA}, {bCnt} for {optB}"
+    (g1, some { players := order, optACount := aCnt, optBCount := bCnt, succeeded := !order.isEmpty }, #[])
+  | .chaosEnsues =>
+    let g1 := (g.record (GameEvent.chaosEnsued g.turnNumber ctx.controller (cause := cause)))
+      |>.logMsg s!"Chaos ensues! (CR 901.9)"
+    (g1, some { players := #[ctx.controller], succeeded := true }, #[])
+  | .chooseNamedAnchor whoExpr options swapExisting =>
+    let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let g1 := ps.foldl (fun acc p =>
+      let cur? := (acc.findPlayer? p).bind (·.lastChosenAnchor)
+      let nextOpt? : Option String :=
+        if swapExisting then
+          match cur? with
+          | some cur => (options.find? (· != cur)).orElse (fun _ => options[0]?)
+          | none => options[0]?
+        else options[0]?
+      match nextOpt? with
+      | some nm =>
+        (acc.change (.player p (.lastChosenAnchor (some nm)))).logMsg
+          s!"{acc.playerName p} chooses {nm}"
+      | none => acc) g
+    (g1, some { players := ps, succeeded := !ps.isEmpty }, #[])
+  | .eachPlayerCopiesLeftCreature grantMenace =>
+    let order := g.apnapOrder.filter g.stillInGame
+    let (g1, createdIds) := order.foldl (fun (acc, ids) p =>
+      let n := acc.players.size
+      let leftP? : Option PlayerId := Id.run do
+        for k in [1:n] do
+          let q : PlayerId := ⟨(p.idx + k) % n⟩
+          if acc.stillInGame q then return some q
+        return none
+      match leftP? with
+      | none => (acc, ids)
+      | some leftP =>
+        let creatures := acc.battlefield.filter fun o => acc.controlledBy o leftP && acc.isCreature o
+        let best? := creatures.foldl (fun best o =>
+          match best with
+          | none => some o
+          | some b => if acc.power o > acc.power b then some o else some b) none
+        match best? with
+        | none => (acc, ids)
+        | some chosen =>
+          let baseCard := acc.copiableValues chosen
+          let tokCard : CardDef :=
+            { baseCard with
+              isToken := true
+              keywords := if grantMenace then KeywordAbility.merge baseCard.keywords #[Keyword.menace] else baseCard.keywords }
+          let (acc1, tok) := acc.createToken p tokCard (cause := some cause)
+          (acc1, ids.push tok.id)) (g, #[])
+    (g1, some { objects := createdIds, createdCount := createdIds.size, succeeded := !createdIds.isEmpty }, #[])
+  | .humanTimeLordMetaCrisis =>
+    let order := g.apnapOrder.filter g.stillInGame
+    let (g1, createdIds) := order.foldl (fun (acc, ids) p =>
+      let creatures := (acc.battlefield.filter fun o => acc.controlledBy o p && acc.isCreature o).qsort
+        (fun a b => acc.power a > acc.power b)
+      match creatures[0]? with
+      | none => (acc, ids)
+      | some first =>
+        let baseCard := acc.copiableValues first
+        let tokCard : CardDef :=
+          { baseCard with
+            isToken := true
+            supertypes := baseCard.supertypes.filter (· != .legendary) }
+        let extraCtrs : CounterBag :=
+          match creatures[1]? with
+          | some second =>
+            let pw := acc.power second
+            if pw > 0 then #[(.plusOnePlusOne, pw.toNat)] else #[]
+          | none => #[]
+        let (acc1, tok) := acc.createToken p tokCard (extraCounters := extraCtrs) (cause := some cause)
+        (acc1, ids.push tok.id)) (g, #[])
+    (g1, some { objects := createdIds, createdCount := createdIds.size, succeeded := !createdIds.isEmpty }, #[])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .flipCoinForEach .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

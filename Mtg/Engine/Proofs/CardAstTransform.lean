@@ -600,7 +600,7 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     exact id_mapCopyModification m
   · rename_i emb
     rw [id_mapEmblemSpec emb]
-  · rename_i sc tok? _ _
+  · rename_i sc tok? _ _ _
     rw [ExprTransform.id_mapObjectFilter sc]
     cases tok? with
     | none => rfl
@@ -707,13 +707,13 @@ termination_by sizeOf d
 
 theorem id_mapModalSpec (m : ModalSpec) : ({} : AstTransform).mapModalSpec m = m := by
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, atRandom, modeCosts, pawprintBudget?, modePawprints, optional, distinctTargets, alwaysEffect?, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, isVillainousChoice, randomUnless?, atRandom, modeCosts, pawprintBudget?, modePawprints, optional, distinctTargets, alwaysEffect?, modes⟩ =>
     unfold mapModalSpec
     have hmodes :
         (modes.attach.map fun ⟨eff, _⟩ => ({} : AstTransform).mapEffect eff) = modes := by
       rw [array_attach_map_id]
       intro eff heff
-      have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? atRandom modeCosts pawprintBudget? modePawprints optional distinctTargets alwaysEffect? modes) := by
+      have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? isVillainousChoice randomUnless? atRandom modeCosts pawprintBudget? modePawprints optional distinctTargets alwaysEffect? modes) := by
         have := Array.sizeOf_lt_of_mem heff; simp; omega
       exact id_mapEffect eff
     cases alwaysEffect? with
@@ -724,7 +724,7 @@ theorem id_mapModalSpec (m : ModalSpec) : ({} : AstTransform).mapModalSpec m = m
           option_map_id_of ExprTransform.id_mapCondition,
           array_map_id_of id_mapCostSpec, hmodes]
     | some ae =>
-      have : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? atRandom modeCosts pawprintBudget? modePawprints optional distinctTargets (some ae) modes) := by
+      have : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? isVillainousChoice randomUnless? atRandom modeCosts pawprintBudget? modePawprints optional distinctTargets (some ae) modes) := by
         simp; omega
       dsimp only
       rw [ExprTransform.id_mapValueExpr minModes, ExprTransform.id_mapValueExpr maxModes,

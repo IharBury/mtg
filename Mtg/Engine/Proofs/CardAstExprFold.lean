@@ -130,7 +130,9 @@ private theorem foldObjectExprLeaf_rel {α : Type} {f : ExprFold α} {R : α →
 private theorem foldValueExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (ve : ValueExpr) :
     R acc (f.foldValueExprLeaf acc ve) := by
-  cases ve <;> first | exact h.refl acc | exact h.onVar _ acc
+  cases ve with
+  | manaSymbols _ _ fsc => cases fsc <;> first | exact h.refl acc | exact h.onVar _ acc
+  | _ => first | exact h.refl acc | exact h.onVar _ acc
 
 mutual
 
@@ -152,7 +154,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn
-  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice =>
+  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice | .lastChoseAnchor _ =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
@@ -202,7 +204,7 @@ theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .enchantedPlayer => exact h.refl _
   | .stepPlayers v | .stepSecondaryPlayers v => exact h.onVar v _
   | .controllerOf obj | .ownerOf obj => exact foldObjectExpr_rel h _ obj
-  | .playerToRight who => exact foldPlayerExpr_rel h _ who
+  | .playerToRight who | .playerToLeft who => exact foldPlayerExpr_rel h _ who
   | .matching _ pred => exact foldPlayerPred_rel h _ pred
   | .chosenBy ch _ flt =>
     exact step_if h.trans (foldPlayerExpr_rel h _ ch) (foldPlayerFilter_rel h _ flt)
@@ -213,7 +215,7 @@ theorem foldCombatRolePred_rel {α : Type} {f : ExprFold α} {R : α → α → 
     (h : f.Preserves R) (acc : α) (r : CombatRolePred) :
     R acc (f.foldCombatRolePred acc r) := by
   match r with
-  | .attacking | .attackingAlone | .blocking | .blocked | .unblocked =>
+  | .attacking | .attackingAlone | .blocking | .blockingAlone | .blocked | .unblocked =>
     unfold foldCombatRolePred; exact h.refl acc
   | .attackingPlayer who | .attackingPlayerOrPlaneswalker who =>
     unfold foldCombatRolePred; exact foldPlayerExpr_rel h acc who
@@ -236,7 +238,7 @@ theorem foldRecipientFilter_rel {α : Type} {f : ExprFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (rf : RecipientFilter) :
     R acc (f.foldRecipientFilter acc rf) := by
   match rf with
-  | .any => unfold foldRecipientFilter; exact h.refl acc
+  | .any | .ownerOfSource => unfold foldRecipientFilter; exact h.refl acc
   | .player pf => unfold foldRecipientFilter; exact foldPlayerFilter_rel h acc pf
   | .object of => unfold foldRecipientFilter; exact foldObjectFilter_rel h acc of
   | .playerOrObject pf of =>
@@ -392,6 +394,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i recObj byP _ _; exact step_if h.trans (foldObjectExpr_rel h _ recObj) (foldPlayerExpr_rel h _ byP)
     · rename_i pf sp _ _ _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ sp)
+    · rename_i pred _ _; exact foldObjectPred_rel h _ pred
     · rename_i _ a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
     · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve
@@ -481,7 +484,7 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>
     exact step_if h.trans (foldObjectExpr_rel h acc o) (foldPlayerExpr_rel h _ w)
-  | untilLeavesBattlefield o | whileHasCounter o _ | whileInZone o _ | whileTapped o
+  | untilLeavesBattlefield o | whileHasCounter o _ | whileInZone o _ | whileTapped o | whileFaceUp o
   | untilAnotherExiledWith o =>
     exact foldObjectExpr_rel h acc o
   | whileAttached att host =>

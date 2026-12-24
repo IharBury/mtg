@@ -92,6 +92,19 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
           | other => other
       if let some cp := cardPred? then
         return some #[.ruleModifying none (.play (.cardsNotOnBattlefieldHaveFlash who cp))]
+  if sl.low == "players have no maximum hand size" then
+    return some #[.ruleModifying none (.player (.maxHandSize .any none))]
+  if sl.low == "you draw cards from the bottom of your library rather than the top" then
+    return some #[.ruleModifying none (.player (.drawFromBottom .you))]
+  if sl.low == "while voting, you may vote an additional time" then
+    return some #[.ruleModifying none (.player (.extraVote .you 1 true))]
+  if sl.low == "while voting, you vote an additional time" then
+    return some #[.ruleModifying none (.player (.extraVote .you 1 false))]
+  if let some restTrig := sl.dropPrefixLow? "triggered abilities you control can't cause you to sacrifice or exile " then
+    if let some np := parseNounPhrase restTrig then
+      return some #[.ruleModifying none (.player (.cantSacrificeOrExileFromOwnTriggers .you np.filter.pred))]
+  if sl.startsWithLow "counters remain on " && sl.endsWithLow " as it moves to any zone other than a player's hand or library" then
+    return some #[.ruleModifying none (.game (.countersRemainAcrossZones .self))]
   if sl.low == "you have no maximum hand size and don't lose the game for having 0 or less life" then
     return some #[
       .ruleModifying none (.player (.maxHandSize .you none)),
@@ -631,8 +644,10 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           if (lower replPart).contains " deals damage equal to " && (lower replPart).endsWith " instead" then
             return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 (.const 0) (some minVal))]
   let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal noncombat damage").orElse
-      (fun _ => splitFirstCI? rest " would deal damage") | return none
+      (fun _ => (splitFirstCI? rest " would deal combat damage").orElse
+        (fun _ => splitFirstCI? rest " would deal damage")) | return none
   let noncombat := selfLow.contains " would deal noncombat damage"
+  let combatOnly := selfLow.contains " would deal combat damage"
   if let some (recPart0, replPart) := splitFirstCI? dmgTail ", " then
     let (recPart, whileCond?) : String × Option Condition :=
       match splitFirstCI? recPart0 " while " with
@@ -683,6 +698,12 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
       else if sLow == "a source you control" then
         some { zones := .allZones, pred := .controlledBy .you }
+      else if sLow == "enchanted creature" then
+        some ObjectFilter.enchantedCreature
+      else if sLow == "equipped creature" then
+        some ObjectFilter.equippedCreature
+      else if sLow == "enchanted permanent" then
+        some ObjectFilter.enchantedPermanent
       else (parseNounPhrase srcStr).map fun np =>
         if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
     if let (some srcSc, some rec) := (srcSc?, rec?) then
@@ -691,7 +712,7 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         if let some amtStr0 := dropSuffixCI? afterPlus " instead" then
           let amtStr := (dropPrefixCI? amtStr0 "an amount of damage equal to ").getD amtStr0
           if let some amt := parseValueExpr amtStr then
-            return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 1 amt)]
+            return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 1 amt none combatOnly)]
       else if let some (_, afterDeals) := splitFirstCI? replPart " deals " then
         if let some multPart := (dropSuffixCI? afterDeals " that much damage instead").orElse
             (fun _ => dropSuffixCI? afterDeals " that much instead") then
@@ -700,11 +721,11 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
             else none
           if let some m := mult? then
-            return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec m (.const 0))]
+            return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec m (.const 0) none combatOnly)]
       if rLow.contains "triple" then
-        return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 3 (.const 0))]
+        return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 3 (.const 0) none combatOnly)]
       else if rLow.contains "double" then
-        return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 2 (.const 0))]
+        return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 2 (.const 0) none combatOnly)]
   return none
 
 @[noinline] private def parseIfLifeMillDamageReplStatic? (sl : LowerSlice) :
@@ -979,8 +1000,26 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     let ctrlMayPlay := selfLow.contains "you may play those cards"
     let anyColor := selfLow.contains "mana of any color"
     return some #[.replacement none (.exileFoundWhileSearching .opponent ctrlMayPlay anyColor)]
+  if sl.low == "if an opponent would face a villainous choice, they face that choice an additional time" then
+    return some #[.replacement none (.extraVillainousChoice .opponent 1)]
+  if sl.low == "if one or more creatures would enter from exile or after being cast from exile, their owners shuffle them into their libraries instead" then
+    return some #[.replacement none (.shuffleInsteadOfEnteringFromExile { zones := .battlefield, pred := .hasType .creature })]
+  if sl.low == "if you would planeswalk, instead look at the top two cards of your planar deck, put one on the bottom of your planar deck and the other on top, then planeswalk" then
+    return some #[.replacement none (.planeswalkLookTopTwo .you)]
+  if sl.low == "if a player would planeswalk as a result of rolling the planar die, chaos ensues instead" then
+    return some #[.replacement none .planeswalkBecomesChaos]
+  if sl.startsWithLow "if " && selfLow.contains " would deal combat damage to a creature, prevent that damage and that creature's owner shuffles it into their library" then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (subjStr, _) := splitFirstCI? rest " would deal combat damage to a creature" then
+        if isSelfObjectPhrase subjStr then
+          return some #[.replacement none (.preventCombatDamageToCreatureShuffle .self)]
   if let some restDie := sl.dropPrefixLow? "if " then
     if let some (subjStr, dieTail) := splitFirstCI? restDie " would die, " then
+      if let some lifeRest := (dropPrefixCI? dieTail "instead exile it and that creature's controller loses ").orElse
+          (fun _ => dropPrefixCI? dieTail "exile it instead and that creature's controller loses ") then
+        if let some nStr := dropSuffixCI? lifeRest " life" then
+          if let (some np, some n) := (parseNounPhrase subjStr, parseNatWord? nStr) then
+            return some #[.replacement none (.exileInsteadOfDying np.filter none 0 true n)]
       if let some lifeRest := (dropPrefixCI? dieTail "instead exile it and you gain ").orElse
           (fun _ => dropPrefixCI? dieTail "exile it instead and you gain ") then
         if let some nStr := dropSuffixCI? lifeRest " life" then
@@ -1936,6 +1975,33 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     return some #[.replacement none (.all #[.entersTapped .self none, .asEntersChoose .sharedCraftCardType])]
   if sl.startsWithLow "as " && selfLow.contains " enters, choose a card type shared among two exiled cards used to craft " then
     return some #[.replacement none (.asEntersChoose .sharedCraftCardType)]
+  -- `Displaced Dinosaurs`: `"As a historic permanent you control enters, it becomes a 7/7 Dinosaur creature in addition to its other types."`
+  if let some afterAs := sl.dropPrefixLow? "as " then
+    if let some (scopeStr, becomeRest) := splitFirstCI? afterAs " enters, it becomes " then
+      if let some body0 := (dropSuffixCI? becomeRest " in addition to its other types").orElse
+          (fun _ => dropSuffixCI? becomeRest " in addition to their other types") then
+        let body := ((dropPrefixCI? body0 "an ").orElse fun _ => dropPrefixCI? body0 "a ") |>.getD body0
+        let ws := splitWordsRaw body
+        let mut pt? : Option (Int × Int) := none
+        let mut tys : Array CardType := #[]
+        let mut subs : Array CardSubtype := #[]
+        let mut ok := !ws.isEmpty
+        for w in ws do
+          if w.contains '/' then
+            match w.splitOn "/" with
+            | [pS, tS] =>
+              match pS.toInt?, tS.toInt? with
+              | some p, some t => pt? := some (p, t)
+              | _, _ => ok := false
+            | _ => ok := false
+          else if let some ty := CardType.ofOracle? (lower w) then tys := tys.push ty
+          else if let some sub := CardSubtype.ofOracle? w then subs := subs.push sub
+          else ok := false
+        if ok && (!subs.isEmpty || !tys.isEmpty) then
+          if let some np := parseNounPhrase scopeStr then
+            return some #[.replacement none (.entersWithAddedSubtypes np.filter subs none tys pt?)]
+  if sl.startsWithLow "as " && selfLow.contains " becomes attached to a creature, choose a creature card name and a creature type" then
+    return some #[.replacement none (.asAttachedChoose .creatureNameAndType)]
   if sl.startsWithLow "as " && selfLow.contains " becomes attached to a creature, choose " && selfLow.contains " used to craft " then
     if let some (_, afterCh) := sl.splitFirstLow? " becomes attached to a creature, choose " false then
       if let some (cardPart0, _) := splitFirstCI? afterCh " used to craft " then
@@ -2114,6 +2180,13 @@ private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticA
   if selfLow == "all cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors" then
     return some #[.continuous none { zones := .allZones, pred := .anyObject }
       (.modifyColors { colors := ColorSet.empty, mode := .add, useChosenColorOnSource := true })]
+  if selfLow == "this permanent has all activated and triggered abilities of the exiled card and gets +x/+x, where x is the exiled card's mana value" ||
+      selfLow == "this creature has all activated and triggered abilities of the exiled card and gets +x/+x, where x is the exiled card's mana value" ||
+      selfLow == "this permanent has all activated and triggered abilities of the exiled card and gets +x/+x, where x is cards exiled with this permanent's mana value" then
+    return some #[.continuous none StaticAbility.scopeSelf (.all #[
+      .copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } true,
+      .modifyPT (.objectStat .manaValue (.linkedExile .this)) (.objectStat .manaValue (.linkedExile .this))
+    ])]
   if selfLow.contains "creatures you control have" && selfLow.contains "add one mana of any color" then
     return some #[StaticAbility.grantCreaturesTapAddAnyColor]
   if selfLow.contains "lands you control have" && selfLow.contains "add one mana of any color" then

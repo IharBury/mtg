@@ -149,6 +149,8 @@ structure CoreGameState where
   /-- True while executing an upkeep-only additional beginning phase (CR 500.8, Obeka),
   so its upkeep step ends the beginning phase directly without entering a draw step. -/
   inUpkeepOnlyBeginningPhase : Bool := false
+  /-- True when turn order has been reversed (CR 901 / Temple of Atropos). -/
+  turnOrderReversed : Bool := false
 deriving Inhabited, BEq
 
 /-- Pre-proposal game checkpoint for CR 734.1 reversal, paired with the length
@@ -1037,6 +1039,8 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
   | .whileEncoded exId crId =>
     (g.findObject? exId).any (fun o => o.zone == .exile && o.encodedOn? == some crId) &&
       (g.findObject? crId).any (·.isOnBattlefield)
+  | .whileFaceUp src =>
+    (g.findObject? src).any (fun o => (o.zone == .command || o.zone == .battlefield) && !o.status.faceDown)
   | _ => true
 
 def isOneShotEffectCause : EventCause → Bool

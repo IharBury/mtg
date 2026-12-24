@@ -418,6 +418,8 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
               | .playerOrObject _ f, .permanent eo | .playerOrObject _ f, .battle eo =>
                 let ro := findTriggerEventObj post eo
                 (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
+              | .ownerOfSource, .player d =>
+                (post.stillInGame d && d == pkt.source.owner, none, some d)
               | _, _ => (false, none, none)
             if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
             else pure (ForInStep.yield matched)
@@ -474,6 +476,8 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
                       | .playerOrObject _ f, .permanent eo | .playerOrObject _ f, .battle eo =>
                         let ro := findTriggerEventObj post eo
                         (post.evalTriggerPred src srcCtrl ro f.pred none matchCtx?, some ro, none)
+                      | .ownerOfSource, .player d =>
+                        (post.stillInGame d && d == pkt.source.owner, none, some d)
                       | _, _ => (false, none, none)
                     if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
                     else pure (ForInStep.yield matched)
@@ -1464,7 +1468,8 @@ theorem moveOneObject_ingest_exile_dispatch (g : Game) (env : EvalEnv) (ctx : In
         (finishExileMove g1 env ctx o.id (g.name o) {} cause, none) := by
   unfold moveOneObject
   have hne : (o.zone == Zone.exile) = false := by rw [hzone]; rfl
-  simp [hne]
+  have hnotBf : o.isOnBattlefield = false := by unfold GameObject.isOnBattlefield; rw [hzone]; rfl
+  simp [hne, hnotBf]
 
 /-- CR 702.115a: Stepping `ingestTrigger.effect.body` in `stepInterpInstr` when the
 damaged player `d`'s library is empty leaves `g` and `(ctx, queue, pc, stack)` completely unchanged

@@ -791,5 +791,29 @@ def schemeAbandoned (turn : Nat) (player : PlayerId) (schemeId : ObjectId)
   rules turn (.player (.schemeAbandoned player schemeId))
     (cause.getD (.oneShotEffect none (some schemeId) (some player)))
 
+/-- `player` planeswalked (CR 901.9). -/
+def planeswalked (turn : Nat) (player : PlayerId) (toPlane? : Option ObjectId := none)
+    (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
+  rules turn (.player (.planeswalked player toPlane?)) cause
+
+/-- Chaos ensued under `player`'s control (CR 901.9). -/
+def chaosEnsued (turn : Nat) (player : PlayerId)
+    (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
+  rules turn (.player (.chaosEnsued player)) cause
+
+/-- `player` rolled the planar die (`0` = blank, `1` = planeswalk, `2` = chaos; CR 901.9). -/
+def rolledPlanarDie (turn : Nat) (player : PlayerId) (outcome : Nat)
+    (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
+  rules turn (.player (.rolledPlanarDie player outcome)) cause
+
+/-- `player` encountered phenomenon `phenomenon` (CR 901.9). -/
+def encounteredPhenomenon (turn : Nat) (player : PlayerId) (phenomenon : ObjectId)
+    (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
+  rules turn (.player (.encounteredPhenomenon player phenomenon)) cause
+
+/-- The game's turn order reversed direction (CR 901 / Temple of Atropos). -/
+def turnOrderReversed (turn : Nat) (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
+  rules turn (.turn .turnOrderReversed) cause
+
 end GameEvent
 end Mtg.Engine
