@@ -41,12 +41,17 @@ CR 805.4a–b / 810.2, and CR 903.4:
   `untapPhaseOutTargetIds_disjoint_untapPhaseInTargetIds` proving strict
   disjointness of simultaneous phase-out and phase-in sets under `Game.CoreInv`,
   `untapStepPhasing_noop_of_empty`, and `untapStepPhasing_paused_chains`)
-- **CR 702.26b–d, g, i, j & CR 702.103g** (`applyPermanentTapPhaseEvent`
-  reducer exact contracts for direct and indirect phase-out preserving zone,
-  counters, tapped, and attachment fields without zone/attach events; indirect
-  phase-in preserving attachments; direct phase-in keeping live phased-in hosts
-  and in-game players while unattaching from missing/phased-out hosts and
-  departed players and clearing `Status.bestowed` when phasing in unattached)
+- **CR 702.26b–d, g, i, j, CR 702.103f–g & CR 704.5m–n**
+  (`applyPermanentTapPhaseEvent` reducer exact contracts for direct and indirect
+  phase-out preserving zone, counters, tapped, and attachment fields without
+  zone/attach events; indirect phase-in preserving attachments; direct phase-in
+  keeping attachments whenever the host remains in `.battlefield` — including
+  while phased out per CR 702.26d — or the attached player remains in the game,
+  while unattaching from missing/other-zone hosts and departed players and
+  clearing `Status.bestowed` when phasing in unattached per CR 702.103g; plus
+  post-phase-in CR 704.5m / CR 704.5n / CR 702.103f SBA contracts for phased-out
+  hosts via `sbaAuraAttachmentLegal`, `sbaEquipOrFortAttachmentLegal`,
+  `applyPermanentAttachEvent`, and `finishSbaSweep`)
 - **CR 702.26m / CR 500.11 / CR 614.10** (`skipsStepByRule_of_active_playerRule`
   and `stepTurnMachineWith_beginStep_untap_skipped_eq` proving that skipping the
   untap step records `phaseBegan .beginning` and never enters
