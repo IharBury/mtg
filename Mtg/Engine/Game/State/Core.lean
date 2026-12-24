@@ -1077,7 +1077,7 @@ def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) 
 @[noinline] def eventObjectPreSnapshotOf? (ch : GameChange) (oid : ObjectId) : Option EventObject :=
   match ch with
   | .rules (.permanent (.counters (.object eo) ..))
-  | .rules (.permanent (.tapped eo _))
+  | .rules (.permanent (.tapped eo _ _))
   | .rules (.permanent (.untapped eo))
   | .rules (.permanent (.phasedOut eo _))
   | .rules (.permanent (.phasedIn eo _))

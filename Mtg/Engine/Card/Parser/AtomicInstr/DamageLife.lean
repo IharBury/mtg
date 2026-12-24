@@ -151,21 +151,31 @@ open Mtg.Engine.OracleNorm
           .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true,
           .preventDamageToPlayer .any none true (some (.sameAs .this))
         ])), false, ctx)
-  if let some (rest, combatOnly) :=
+  if let some (rest0, combatOnly) :=
       ((sl.dropPrefixLow? "prevent all combat damage that would be dealt to ").map (·, true)).orElse
         (fun _ => (sl.dropPrefixLow? "prevent all damage that would be dealt to ").map (·, false)) then
-    let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
-    let dur := dur?.getD .untilEndOfTurn
+    -- Peel optional trailing duration and `" by <srcPred>"` (e.g. *Eerie Interference*:
+    -- `"to you and creatures you control this turn by creatures"` or `"... by creatures until end of turn"`).
+    let (rest0NoDur, durTrail?) := peelTrailingDuration rest0 (some ctx)
+    let (rest, srcPred?) : String × Option ObjectPred :=
+      match splitLastUnquotedCI? rest0NoDur " by " with
+      | some (pre, srcStr) =>
+        match parseNounPhrase srcStr with
+        | some srcNp => (pre, some srcNp.filter.pred)
+        | none => (rest0NoDur, none)
+      | none => (rest0NoDur, none)
+    let (whoStr, durPre?) := peelTrailingDuration rest (some ctx)
+    let dur := durTrail?.orElse (fun _ => durPre?) |>.getD .untilEndOfTurn
     if lower whoStr == "you" then
-      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer .you none combatOnly)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer .you none combatOnly srcPred?)), false, ctx)
     if let some (pStr, objStr) := splitFirstUnquotedCI? whoStr " and " then
       let pf? : Option PlayerFilter :=
         if lower pStr == "you" then some .you else parsePlayerFilter? pStr
       if let some pf := pf? then
         if let some np := parseNounPhrase objStr then
           return some (.installEffect (.applyReplacement dur
-            (.all #[.preventDamageToPlayer pf none combatOnly,
-                    .preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none combatOnly none none false true])), false, ctx)
+            (.all #[.preventDamageToPlayer pf none combatOnly srcPred?,
+                    .preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none srcPred? combatOnly none none false true])), false, ctx)
     if let some pf := parsePlayerFilter? whoStr then
       return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer pf none combatOnly)), false, ctx)
     if DiscourseCtx.isSelfPhrase whoStr then

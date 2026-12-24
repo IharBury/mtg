@@ -279,9 +279,14 @@ inductive StaticReplacementSpec where
   matching `cardPred`; it enters with one counter of each kind in `keywordCounters` for which
   at least one card discarded this way has the corresponding keyword ability. -/
   | asEntersDiscardForKeywordCounters (cardPred : ObjectPred) (keywordCounters : Array CounterKind)
-  /-- CR 106.12b / 614.1a: If `who` taps a permanent for mana, it produces `factor` times as
-  much of that mana instead (e.g. Nyxbloom Ancient). -/
+  /-- CR 106.12b / 614.1a: If `who` taps a permanent (optionally matching `sourcePred?`, e.g. basic
+  land on *Virtue of Strength*) for mana, it produces `factor` times as much of that mana instead
+  (e.g. Nyxbloom Ancient, Virtue of Strength). -/
   | multiplyTappedMana (who : PlayerFilter := .you) (factor : Nat := 3)
+      (sourcePred? : Option ObjectPred := none)
+  /-- CR 614.1a / 118.3 (*Ashiok, Wicked Manipulator*): If `who` would pay life while their library
+  has at least that many cards in it, exile that many cards from the top of their library instead. -/
+  | replacePayLifeWithExileTop (who : PlayerFilter := .you)
   /-- CR 614.1c–d: If a permanent matching `scope` would enter the battlefield and wasn't cast,
   exile it instead (Containment Priest). -/
   | exileIfNotCast (scope : ObjectFilter)

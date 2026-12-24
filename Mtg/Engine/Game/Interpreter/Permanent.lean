@@ -38,7 +38,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if g.stillInGame p then
         let resolvedTok? := g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)
         let isAuraToken :=
-          spec == .predefined .monsterRole || spec == .predefined .royalRole ||
+          (match spec with | .predefined pt => pt.isRole | _ => false) ||
             resolvedTok?.any (·.subtypes.contains .aura)
         let auraCanAttachHost : Bool :=
           match attachHost?.bind g.findObject?, resolvedTok? with
@@ -1089,13 +1089,13 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           requireUntapped := true
         })
         s!"{g.playerName chooser} may tap any number of untapped Humans they control",
-       #[.onObjectsChoice (.setTappedObjects true cause)])
+       #[.onObjectsChoice (.setTappedObjects true cause (some chooser))])
     else if cands.size ≤ lo then
       (g.withBatch (some cause) fun g =>
         if tapped then
           cands.foldl (fun g o =>
             match g.findObject? o.id with
-            | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) else g
+            | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) (actor := some chooser) else g
             | none => g) g
         else
           g.untapPermanentsLoop (cands.map (·.id)) (cause := some cause) (logged := true)
@@ -1124,7 +1124,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           requireUntapped := reqUntapped
         })
         s!"{g.playerName chooser} chooses permanent(s) to {verbWord}",
-       #[.onObjectsChoice (.setTappedObjects tapped cause)])
+       #[.onObjectsChoice (.setTappedObjects tapped cause (some chooser))])
   | none =>
     if live.isEmpty then (g, #[])
     else

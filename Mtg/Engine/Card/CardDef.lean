@@ -217,6 +217,10 @@ def giftKind? (c : CardDef) : Option GiftKind :=
 def hasGift (c : CardDef) : Bool :=
   c.giftKind?.isSome
 
+/-- True when `c` has the Bargain keyword ability (CR 702.166). -/
+def hasBargain (c : CardDef) : Bool :=
+  c.hasSimpleKeyword (.mechanic .bargain)
+
 /-- Printed Kicker `CostSpec`, if any (CR 702.33). -/
 def kickerCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .kicker cost _ => some cost | _ => none

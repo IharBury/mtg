@@ -445,9 +445,9 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
                   | none => (nonTap, taps)
                 | none => (nonTap, taps)
             else (nonTap, taps)
-          | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _))
-          | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _))
-          | some (.costPayment .saddle _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
+          | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _ _))
+          | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _ _))
+          | some (.costPayment .saddle _ (some forObj)), .rules (.permanent (.tapped eo _ _)) =>
             if matchIds.contains forObj then
               match eo.id.bind (resolveObjectView? g env) with
               | some v => (nonTap, taps.push v)
@@ -1410,6 +1410,10 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     | .lki _ => false
   | .hasNonbasicLandType =>
     (viewSubtypes st v).any CardSubtype.isNonbasicLandType
+  | .hasAdventure =>
+    match v with
+    | .live o => (st.baseCard o).adventure.isSome && !o.isAdventureSpell
+    | .lki eo => eo.printed.any (fun c => c.adventure.isSome) && !eo.subtypes.contains .adventure
   | _ => false
 
 @[noinline] private def evalAttachedToHostIds (st : Game) (v : ObjectView)
@@ -1820,7 +1824,7 @@ first-time when evaluated right after the triggering counter placement). -/
     | some sid =>
       let tappedIds : Array ObjectId := st.events.foldl (fun acc e =>
         match e.change, e.cause? with
-        | .rules (.permanent (.tapped tappedObj)), some (.costPayment .convoke _ forObj) =>
+        | .rules (.permanent (.tapped tappedObj _ _)), some (.costPayment .convoke _ forObj) =>
           if forObj == some sid then
             match tappedObj.id with
             | some oid => pushUnique acc oid
@@ -2719,7 +2723,7 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             return acc
           GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
             match e.change, e.cause? with
-            | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
+            | .rules (.permanent (.tapped eo _ _)), some (.costPayment .crew _ (some forObj)) =>
               eo.id == some oid && (vehicleIds.contains forObj || crewAbilityIds.contains forObj)
             | _, _ => false) lo hi
     | .wasCrewedByMatchingThisTurn crewerPred =>
@@ -2741,7 +2745,7 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           return acc
         GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
           match e.change, e.cause? with
-          | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
+          | .rules (.permanent (.tapped eo _ _)), some (.costPayment .crew _ (some forObj)) =>
             (forObj == oid || crewAbilityIds.contains forObj) &&
               evalObjectPredFuel ops g env (.lki eo) crewerPred {} fuel
           | _, _ => false) lo hi
@@ -2767,7 +2771,7 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             return acc
           GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
             match e.change, e.cause? with
-            | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
+            | .rules (.permanent (.tapped eo _ _)), some (.costPayment .crew _ (some forObj)) =>
               eo.id.any crewerIds.contains && (forObj == oid || crewAbilityIds.contains forObj)
             | _, _ => false) lo hi
     | .saddledThisTurn mountExpr =>
@@ -2792,7 +2796,7 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             return acc
           GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
             match e.change, e.cause? with
-            | .rules (.permanent (.tapped eo _)), some (.costPayment .saddle _ (some forObj)) =>
+            | .rules (.permanent (.tapped eo _ _)), some (.costPayment .saddle _ (some forObj)) =>
               eo.id == some oid && (mountIds.contains forObj || saddleAbilityIds.contains forObj)
             | _, _ => false) lo hi
     | .wasDealtDamageByMatchingThisTurn srcPred =>
@@ -2899,11 +2903,12 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | .hasAttachment f => evalHasAttachmentPredFuel ops g env st v f fuel
     | .targets tgtExpr => evalTargetsPredFuel ops g env st v tgtExpr fuel
     | .shares ch withExpr =>
-      let rawOthers := evalObjectsFuel ops g env withExpr fuel
+      let ops' := if ops.candidateView?.isNone then { ops with candidateView? := some v } else ops
+      let rawOthers := evalObjectsFuel ops' g env withExpr fuel
       let others :=
         if objectExprUsesMovedLki withExpr then rawOthers.map (lkiBeforeLeavingBattlefield st)
         else rawOthers
-      evalSharesWith ops st v ch others
+      evalSharesWith ops' st v ch others
     | .history hp => evalObjectHistoryPredFuel ops g env st v hp fuel
     | .unlessBracketRemoved idx inner =>
       let removed : Bool :=
@@ -3090,7 +3095,7 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             if xs.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtxFuel ops g env pred fuel
             else {}
           let rec predChecksController : ObjectPred → Bool
-            | .controlledBy _ => true
+            | .controlledBy _ | .isToken _ => true
             | .all ps | .any ps => ps.any predChecksController
             | .not p | .unlessBracketRemoved _ p => predChecksController p
             | _ => false
@@ -3178,6 +3183,40 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
               nms.foldl (fun a nm => if nm.isEmpty || a.contains nm then a else a.push nm) acc
             else acc) #[]
           Int.ofNat seen.size
+      | .damageDealtToThisTurn recExpr =>
+        let rawViews := evalObjectsFuel ops g env recExpr fuel
+        let rawRecIds := rawViews.foldl (fun acc v =>
+          let acc := match v.id? with | some oid => pushUnique acc oid | none => acc
+          match (lkiBeforeLeavingBattlefield st v).id? with
+          | some bid => pushUnique acc bid
+          | none => acc) #[]
+        let recIds : Array ObjectId :=
+          if !rawRecIds.isEmpty then rawRecIds
+          else if recExpr == .triggerSubject then
+            let ids0 := match env.triggerSubjectId with | some sid => #[sid] | none => #[]
+            match env.triggerSubjectSnapshot.bind (·.id) with
+            | some sid => pushUnique ids0 sid
+            | none => ids0
+          else if recExpr == .this then
+            let ids0 := match env.sourceId with | some sid => #[sid] | none => #[]
+            match env.sourceSnapshot.bind (·.id) with
+            | some sid => pushUnique ids0 sid
+            | none => ids0
+          else #[]
+        if recIds.isEmpty then 0
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let total : Nat := GameEvent.foldTurnRange st.events st.turnNumber 0 (fun acc e =>
+            match e.change with
+            | .rules (.damage (.dealt pkts)) =>
+              pkts.foldl (fun a pkt =>
+                let recOk :=
+                  match pkt.recipient with
+                  | .permanent eo | .battle eo => eo.id.any recIds.contains
+                  | .player _ => false
+                if pkt.amount > 0 && recOk then a + pkt.amount else a) acc
+            | _ => acc) lo hi
+          Int.ofNat total
       | .damageDealtToByPlayerThisTurn recExpr byCtrlExpr =>
         let rawRecIds := (evalObjectsFuel ops g env recExpr fuel).filterMap ObjectView.id?
         let recIds : Array ObjectId :=

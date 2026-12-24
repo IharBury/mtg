@@ -200,7 +200,7 @@ private def gJaceOpp := mustApply gJacePrompt ⟨0⟩ .decline
   let tapDuringOf (oid : ObjectId) : Option Bool :=
     gTap2.events.findSomeRev? fun e =>
       match e.change with
-      | .rules (.permanent (.tapped eo d)) => if eo.id == some oid then some d else none
+      | .rules (.permanent (.tapped eo d _)) => if eo.id == some oid then some d else none
       | _ => none
   let jace2Obj := (gJaceBoard.battlefield.filter (fun o => o.name == jacePw24i4.name && o.controller == some ⟨2⟩))[0]!
   let gJaceMate := gJaceBoard.applyAbilityEffect ⟨1⟩ jaceTaxEff #[]

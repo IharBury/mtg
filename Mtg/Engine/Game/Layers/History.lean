@@ -102,7 +102,7 @@ def objectTappedAt (g : Game) (oid : ObjectId) (evIdx : Nat) : Bool :=
     for h : i in [0:bound] do
       let ch := (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change
       match ch with
-      | .rules (.permanent (.tapped eo _)) =>
+      | .rules (.permanent (.tapped eo _ _)) =>
         if eo.id == some oid then
           tapped? := some true
           departed := false
@@ -139,7 +139,7 @@ def objectTappedAt (g : Game) (oid : ObjectId) (evIdx : Nat) : Bool :=
     for h : i in [bound : g.events.size] do
       let ch := (g.events[i]'h.upper).change
       match ch with
-      | .rules (.permanent (.tapped eo _)) =>
+      | .rules (.permanent (.tapped eo _ _)) =>
         if eo.id == some oid then return false
       | .rules (.permanent (.untapped eo)) =>
         if eo.id == some oid then return true
@@ -1543,7 +1543,7 @@ def becameTappedThisTurn (g : Game) (id : ObjectId) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
   GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
     match e.change with
-    | .rules (.permanent (.tapped obj _)) => obj.id == some id
+    | .rules (.permanent (.tapped obj _ _)) => obj.id == some id
     | _ => false) lo hi
 
 /-- True when a +1/+1 counter was put on `id` this turn (CR 122.1 / 122.6). -/

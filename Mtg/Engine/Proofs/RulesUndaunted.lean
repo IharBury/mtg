@@ -1423,7 +1423,7 @@ theorem applyCastCostReductions_undaunted_exact (g : Game) (card : GameObject) (
       let cardForCaster :=
         if card.controller.isSome then card else { card with controller := some caster }
       let cda := g.faceCdaCharacteristics cardForCaster face
-      thisTurnSpellCostReduction g caster cda.1 cda.2.1 (some cardForCaster) = 0) :
+      thisTurnSpellCostReduction g caster cda.1 cda.2.1 (some { cardForCaster with printed := face }) = 0) :
     g.applyCastCostReductions card face start (some caster) =
       (match card.chosenX with | none => start | some x => start.substituteX x).reduceGeneric
         (if g.stillInGame caster then k * (g.livingOpponents caster).size else 0) := by

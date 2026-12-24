@@ -98,6 +98,7 @@ Tales of Middle-earth (LTR) live in
 the Rings: Tales of Middle-earth Commander (LTC) live in
 `Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander`. Cards from
 Magic: The Gathering—Doctor Who (WHO) live in `Mtg.Engine.Catalog.DoctorWho`.
+Cards from Wilds of Eldraine (WOE) live in `Mtg.Engine.Catalog.WildsOfEldraine`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

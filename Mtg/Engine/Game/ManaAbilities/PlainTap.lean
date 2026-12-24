@@ -710,9 +710,11 @@ def canPayExileManaSymbols (g : Game) (p : PlayerId) (srcId : ObjectId)
     let total := eligible.foldl (fun acc card => acc + g.manaSymbolsCountFor card col?) 0
     !eligible.isEmpty && total ≥ minSyms
 
-/-- Multiplicative mana factor when `p` taps a permanent for mana (CR 106.12 / 614.1a,
-e.g. Nyxbloom Ancient). Multiple instances multiply cumulatively (e.g. two = 9×). -/
-def tappedManaMultiplier (g : Game) (p : PlayerId) : Nat :=
+/-- Multiplicative mana factor when `p` taps a permanent (`tappedSource?`) for mana
+(CR 106.12 / 614.1a, e.g. Nyxbloom Ancient, Virtue of Strength). Multiple instances
+multiply cumulatively (e.g. two = 9×). -/
+def tappedManaMultiplier (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject := none) : Nat :=
   g.battlefieldAndEmblems.foldl (fun acc o =>
     let ctrl := (g.controllerOf o).getD o.owner
     if !g.stillInGame ctrl then acc
@@ -720,9 +722,12 @@ def tappedManaMultiplier (g : Game) (p : PlayerId) : Nat :=
       let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
       (g.staticAbilities o).foldl (fun acc ab =>
         match ab with
-        | .replacement cond? (.multiplyTappedMana who factor) =>
+        | .replacement cond? (.multiplyTappedMana who factor srcPred?) =>
+          let srcOk :=
+            srcPred?.all fun sp =>
+              tappedSource?.any fun src => EvalExpr.evalObjectPred g env (.live src) sp
           if factor > 1 && cond?.all (EvalExpr.evalCondition g env) &&
-              EvalExpr.matchesPlayerFilter g env who p then
+              EvalExpr.matchesPlayerFilter g env who p && srcOk then
             acc * factor
           else acc
         | _ => acc) acc) 1

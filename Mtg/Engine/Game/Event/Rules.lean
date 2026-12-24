@@ -21,7 +21,8 @@ deriving Inhabited, BEq
 /-- Permanent status, counter, attachment, control, and designation events
 (CR 110.5, 122, 701.3, 701.26, 702.26, 708, 712). -/
 inductive PermanentEvent where
-  | tapped (object : EventObject) (duringControllersTurn : Bool := false)    -- 701.26a
+  | tapped (object : EventObject) (duringControllersTurn : Bool := false)
+      (actor : Option PlayerId := none)                                      -- 701.26a
   | untapped (object : EventObject)                                          -- 701.26b
   | phasedOut (object : EventObject) (indirectly : Bool := false)            -- 702.26b / 702.26g
   | phasedIn (object : EventObject) (indirectly : Bool := false)             -- 702.26c / 702.26g

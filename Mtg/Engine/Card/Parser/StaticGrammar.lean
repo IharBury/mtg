@@ -452,6 +452,23 @@ open Mtg.Engine.OracleNorm
                 | other => other
               (some .you, some "", some sp)
             | none => (none, none, none)
+          else if let some (headPred, thatTail) := sSl.splitFirstLow? " spells you cast that " false then
+            let headP? : Option ObjectPred :=
+              if lower (cleanClause headPred) == "permanent" then some (.isKind .permanentCard)
+              else (parseNounPhrase (headPred ++ " spells")).map fun np =>
+                match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+            let tailP? : Option ObjectPred :=
+              (parseNounPhrase ("spells that " ++ thatTail)).map fun np =>
+                match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+            match headP?, tailP? with
+            | some hp, some tp => (some .you, some "", some (ObjectPred.andAll (rankObjectPreds #[hp, tp])))
+            | _, _ => (none, none, none)
           else if let some (headPred, withTail) := sSl.splitFirstLow? " spells you cast with " false then
             match parseNounPhrase (headPred ++ " spells with " ++ withTail) with
             | some np =>
@@ -1827,8 +1844,19 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
       if let some (amtPart, minPart) := splitFirstUnquotedCI? rest " less to activate. this effect can't reduce the mana in that cost to less than " then
         if let some minWord := dropSuffixCI? minPart " mana" then
-          if let (some mc, some minN, some scope) := (parseManaCost? amtPart, parseNatWord? minWord, parseStaticScope? scopeStr cardName) then
-            return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGenericMin (.const (Int.ofNat mc.genericCount)) minN)]
+          if let (some minN, some scope) := (parseNatWord? minWord, parseStaticScope? scopeStr cardName) then
+            if let some mc := parseManaCost? amtPart then
+              return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGenericMin (.const (Int.ofNat mc.genericCount)) minN)]
+            if let some xValStr := dropPrefixCI? amtPart "{x}, where x is " then
+              if let some v := parseValueExpr (replaceCardNameOutsideQuotes xValStr cardName "this creature") then
+                return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGenericMin v minN)]
+      if let some (valPre, minPart) := splitFirstUnquotedCI? rest ". this effect can't reduce the mana in that cost to less than " then
+        if let some minWord := dropSuffixCI? minPart " mana" then
+          if let some xValStr := dropPrefixCI? valPre "{x} less to activate, where x is " then
+            if let (some minN, some scope, some v) :=
+                (parseNatWord? minWord, parseStaticScope? scopeStr cardName,
+                 parseValueExpr (replaceCardNameOutsideQuotes xValStr cardName "this creature")) then
+              return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGenericMin v minN)]
       if let some amtStr := dropSuffixCI? rest " less to activate" then
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then

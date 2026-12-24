@@ -137,7 +137,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
           players := pushUniq out.players p
           succeeded := true }, movedByPlayer)
       else (out, movedByPlayer)
-    | .permanent (.tapped eo _) | .permanent (.untapped eo) =>
+    | .permanent (.tapped eo _ _) | .permanent (.untapped eo) =>
       let objs :=
         match eo.id with
         | some oid => pushUniq out.objects oid

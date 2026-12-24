@@ -889,6 +889,13 @@ def expand : KeywordAbility → ExpandedKeyword
           .controlledBy .you,
           .shares .color .this])))
         none] }
+  -- CR 702.166a: Bargain (optional additional cost sacrificing an artifact, enchantment, or token)
+  | .simple (.mechanic .bargain) =>
+    { additionalCosts := #[AdditionalCostSpec.opt
+        (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.all #[
+          .any #[.hasType .artifact, .hasType .enchantment, .isToken true],
+          .controlledBy .you]))))
+        none] }
   -- CR 702.114a: Devoid (Layer-5 CDA: this object is colorless in all zones)
   | .simple (.mechanic .devoid) =>
     { staticAbilities := #[.characteristicDefining (.setColors ColorSet.empty)] }

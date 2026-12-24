@@ -974,7 +974,7 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
               let (o', s') := addCand ro roCtrl post false out seen
               out := o'; seen := s'
             | _ => pure ()
-      | .rules (.permanent (.tapped obj _)) =>
+      | .rules (.permanent (.tapped obj _ _)) =>
         if !obj.phasedOut then
           let tObj := findTriggerEventObj post obj
           -- CR 603.2e / 400.7: `becomesTapped` is NOT a look-back trigger; if the tapped permanent

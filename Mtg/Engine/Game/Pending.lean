@@ -644,6 +644,8 @@ inductive ObjectChoiceAction where
   | chooseAdditionalSacrifice (spellId : ObjectId)
   /-- Choose a creature with power ≥ `minPower` to sacrifice for Casualty N (CR 702.153a). -/
   | chooseCasualtySacrifice (spellId : ObjectId) (minPower : Nat)
+  /-- Choose an artifact, enchantment, or token to sacrifice for Bargain (CR 702.166a). -/
+  | chooseBargainSacrifice (spellId : ObjectId)
   /-- Choose two untapped creatures sharing a color with `spellId` to tap for Conspire (CR 702.78a). -/
   | chooseConspireTap (spellId : ObjectId)
   /-- Choose a creature you control to put `amount` -1 / -1 counters on for Blight N (CR 701.68a). -/

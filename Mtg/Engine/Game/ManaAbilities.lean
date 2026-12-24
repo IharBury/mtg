@@ -136,7 +136,7 @@ private def manaSourceTapPaidSinceCkpt (g : Game) (p : PlayerId) (id : ObjectId)
   | some ckpt =>
     let slice := g.events.extract (min ckpt.eventsSize g.events.size) g.events.size
     slice.any fun
-      | .rules _ (.permanent (.tapped snap _)) cause _ =>
+      | .rules _ (.permanent (.tapped snap _ _)) cause _ =>
         snap.id == some id &&
           match unwrapReplaced cause with
           | .costPayment .tap q (some f) => q == p && f == id
@@ -181,7 +181,8 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
   let isArtifact := srcSnap.types.contains .artifact
   let isSnow := srcSnap.supertypes.contains .snow
   let isLegendary := srcSnap.supertypes.contains .legendary
-  let effMana := if tap && !mana.isEmpty then scaleManaTypes (g.tappedManaMultiplier p) mana else mana
+  let tappedSrc? := (g.findObject? id).orElse (fun _ => some (Game.lkiEventObjectAsGameObject srcSnap))
+  let effMana := if tap && !mana.isEmpty then scaleManaTypes (g.tappedManaMultiplier p (tappedSource? := tappedSrc?)) mana else mana
   let verb := if tap then "taps" else if untap then "untaps" else "activates"
   if !effMana.isEmpty || extraEffect?.isNone then
     let addedUnits := effMana.map (fun t =>

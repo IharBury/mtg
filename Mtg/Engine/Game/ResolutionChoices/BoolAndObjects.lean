@@ -970,6 +970,13 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       .proposal (.casualtyPendingIdx nextIdx),
       .proposal (.casualtyAnnounced done)]
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseBargainSacrifice _ =>
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.bargained false),
+      .proposal (.bargainAnnounced true),
+      .proposal (.bargainSacrificeId none)]
+    return g.advanceProposalWindow .afterAdditionalCost
   | .chooseConspireTap _ =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
@@ -1241,6 +1248,35 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
         .proposal (.casualtyPendingIdx nextIdx),
         .proposal (.casualtyAnnounced done)]
       let g := g.logMsg s!"{g.playerName p} announces casualty {minPower} (sacrificing {g.name perm})"
+      return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseBargainSacrifice _ =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    match ids[0]? with
+    | none =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.bargained false),
+        .proposal (.bargainAnnounced true),
+        .proposal (.bargainSacrificeId none)]
+      return g.advanceProposalWindow .afterAdditionalCost
+    | some cid =>
+      let some perm := g.findObject? cid | throw "That permanent is no longer on the battlefield"
+      if !(perm.isOnBattlefield && g.controlledBy perm p &&
+          !g.cantSacrificeObject p perm &&
+          (g.isArtifact perm || g.isEnchantment perm || perm.printed.isToken) &&
+          !prop.additionalSacrificeIds.contains cid && !prop.casualtySacrificeIds.contains cid) then
+        throw "Must choose an artifact, enchantment, or token you control not already chosen (CR 702.166a)"
+      let prop' := { prop with bargained := true, bargainAnnounced := true, bargainSacrificeId := some cid }
+      let gWithProp := g.changes #[
+        .pending .none,
+        .proposal (.bargained true),
+        .proposal (.bargainAnnounced true),
+        .proposal (.bargainSacrificeId (some cid))]
+      let gWithProp := gWithProp.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.bargain cid]))
+      let (_, newCost) := prop'.effectiveFaceAndCost gWithProp spell
+      let g := gWithProp.changeProposal (.cost newCost)
+      let g := g.logMsg s!"{g.playerName p} announces bargain (sacrificing {g.name perm})"
       return g.advanceProposalWindow .afterAdditionalCost
   | .chooseConspireTap _ =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
@@ -1640,7 +1676,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     answerChooseObjectsAttachEquipment g p hostId anyNumber ids
   | .putFromHand tapped isArtifact =>
     answerChooseObjectsPutFromHand g p tapped isArtifact ids
-  | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseConspireTap _
+  | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseBargainSacrifice _ | .chooseConspireTap _
   | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .chooseEscalateDiscard _
   | .chooseEmergeSacrifice _ _ | .chooseSpellCostObject _ _ | .choosePreUnattach _ =>
     answerChooseObjectsProposalPick g p spec.action ids

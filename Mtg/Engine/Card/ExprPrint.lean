@@ -556,6 +556,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
           ps == #[.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) },
                   .hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }] then
     { acc with thatClauses := acc.thatClauses ++ ["that's enchanted or equipped"] }
+  else if ps == #[.hasType .instant, .hasType .sorcery, .hasAdventure] then
+    { acc with thatClauses := acc.thatClauses ++
+        [if ctx.plural then "that are instant cards, sorcery cards, and/or have an Adventure"
+         else "that is an instant card, a sorcery card, or has an Adventure"] }
   else if let some (op0, rhs0, base0) :=
       (match ps.toList with
        | .stat _ op0 rhs0 base0 :: rest =>
@@ -564,8 +568,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
          else none
        | _ => none) then
     let ks := ps.toList.filterMap (fun | .stat k _ _ _ => some (if base0 then s!"base {k.oracleWord}" else k.oracleWord) | _ => none)
-    { acc with withClauses := acc.withClauses ++
-        [s!"{orJoin ks} {renderCmpBound op0 (printValueExpr { ctx with capitalize := false } rhs0)}"] }
+    let rhsS := printValueExpr { ctx with capitalize := false } rhs0
+    let cmpS := match op0, rhs0 with | .eq, .const _ => rhsS | .eq, _ => s!"equal to {rhsS}" | _, _ => renderCmpBound op0 rhsS
+    { acc with withClauses := acc.withClauses ++ [s!"{orJoin ks} {cmpS}"] }
   else if ps.all (fun | .hasType _ => true | _ => false) then
     let ws := ps.toList.filterMap (fun
       | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
@@ -952,6 +957,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["that spell could target"] }
   | .hasActivatedAbility =>
     { acc with thatClauses := acc.thatClauses ++ ["with activated abilities"] }
+  | .hasAdventure =>
+    { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that have an Adventure" else "that has an Adventure"] }
   | .inZone z =>
     { acc with thatClauses := acc.thatClauses ++ [s!"in {renderZonePhrase z}"] }
   | _ => acc
@@ -1454,6 +1461,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let recS := printObjectExpr { ctx with capitalize := false } recObj
     let byS := printPlayerExpr { ctx with capitalize := false } byP
     s!"the amount of damage dealt to {recS} this turn by sources {byS} controlled"
+  | .damageDealtToThisTurn recObj =>
+    let recS := printObjectExpr { ctx with capitalize := false } recObj
+    s!"the amount of damage dealt to {recS} this turn"
   | .playersWhoLostCount =>
     "the number of players who have lost the game"
   | .excessDamageDealtThisTurn obj =>
@@ -1719,6 +1729,7 @@ where
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
   | .wasKickedWith cost _ => s!"it was kicked with its {cost} kicker"
+  | .wasBargained _ => "this spell was bargained"
   | .giftPromised _ => "the gift was promised"
   | .impendingPaid _ => "its impending cost was paid"
   | .teamworkPaid _ => "its teamwork cost was paid"
@@ -1859,6 +1870,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       "this card is in your graveyard"
     else if zs == .exile && pred == .sameAs .this then
       "this card is exiled"
+    else if zs == .exile && pred == .all #[.isKind .card, .ownedBy .you, .hasAdventure] then
+      "you own a card in exile that has an Adventure"
     else if zs == { zones := #[.battlefield, .command], owner := .any } && pred == .sameAs .this then
       s!"{ctx.selfRef} is in the command zone or on the battlefield"
     else if zs == .anyGraveyard && (match pred with | .sameAs (.stepVar _) => true | _ => false) then

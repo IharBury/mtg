@@ -199,7 +199,7 @@ inductive StaticPlayerRule where
   (e.g. Chromatic Orrery, Quicksilver Elemental, Vizier of the Menagerie). -/
   | spendManaAsAnyColor (who : PlayerFilter := .you) (fromColor? : Option Color := none)
       (forAbilitiesOfThisOnly : Bool := false) (spellPred? : Option ObjectPred := none)
-      (anyType : Bool := false)
+      (anyType : Bool := false) (abilitySourcePred? : Option ObjectPred := none)
   /-- CR 724: you control matching players while they're searching their libraries (e.g. Opposition Agent). -/
   | controlWhileSearching (who : PlayerFilter := .opponent)
   /-- Any time matching players could activate a mana ability, they may pay 1 life to add `{C}` (e.g. Channel). -/
@@ -820,10 +820,18 @@ inductive PredefinedToken where
   | vibranium
   /-- CR 111.10x: Red and green Heartwood artifact token. -/
   | heartwood
+  /-- CR 111.10j: Colorless Cursed Role enchantment Aura token ("Enchant creature; base P/T 1/1"). -/
+  | cursedRole
   /-- CR 111.10k: Colorless Monster Role enchantment Aura token ("Enchant creature; +1/+1 and trample"). -/
   | monsterRole
   /-- CR 111.10m: Colorless Royal Role enchantment Aura token ("Enchant creature; +1/+1 and ward {1}"). -/
   | royalRole
+  /-- CR 111.10n: Colorless Sorcerer Role enchantment Aura token ("Enchant creature; +1/+1 and attack scry 1"). -/
+  | sorcererRole
+  /-- CR 111.10q: Colorless Wicked Role enchantment Aura token ("Enchant creature; +1/+1; LTB to GY each opponent loses 1 life"). -/
+  | wickedRole
+  /-- CR 111.10r: Colorless Young Hero Role enchantment Aura token ("Enchant creature; attack trigger if toughness ≤ 3 put +1/+1 counter"). -/
+  | youngHeroRole
   /-- MB2 Questing Cosplayer: Questing Role enchantment Aura token granting all abilities of Questing Beast. -/
   | questingRole
   /-- CR 111.10g: Colorless Shard enchantment token ("{2}, Sacrifice this token: Scry 1, then draw a card."). -/

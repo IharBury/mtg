@@ -370,7 +370,7 @@ private def maskAddRuleSpecEx (m : BatchEventMask) : RulesEvent → BatchEventMa
       else m
   | .permanent p =>
     match p with
-    | .tapped _ _ => { m with hasTap := true }
+    | .tapped _ _ _ => { m with hasTap := true }
     | .untapped _ => { m with hasUntap := true }
     | .transformed _ _ => { m with hasTransform := true }
     | .exerted _ _ => { m with hasExert := true }

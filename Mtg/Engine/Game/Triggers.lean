@@ -483,7 +483,8 @@ Entering the battlefield tapped is not becoming tapped; only a change from
 untapped to tapped fires these abilities (Hawkeye's Bow, Trick Arrows,
 Captain America, Living Legend). -/
 def becomeTapped (g : Game) (o : GameObject)
-    (cause : Option EventCause := none) : Game :=
+    (cause : Option EventCause := none)
+    (actor : Option PlayerId := none) : Game :=
   let oName := g.name o
   if o.status.tapped then
     g.logMsg s!"{oName} is already tapped"
@@ -491,8 +492,17 @@ def becomeTapped (g : Game) (o : GameObject)
     g.logMsg s!"{oName} can't become tapped unless it's being declared as an attacker"
   else
     let during := (g.controllerOf o).any g.isOnActiveTeam
+    let effCause := g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o)
+    let effActor : Option PlayerId :=
+      actor.orElse fun _ =>
+        match effCause.unreplaced with
+        | .costPayment _ payer _ => some payer
+        | .specialAction _ payer => some payer
+        | .oneShotEffect _ _ ctrl? => ctrl?
+        | .turnBased .declareAttackers => g.controllerOf o
+        | _ => none
     let happened := GameEvent.tapped g.turnNumber (g.snapshot o) true during
-      (cause := g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
+      (cause := effCause) (actor := effActor)
     (g.record happened).logMsg s!"{oName} becomes tapped"
 
 def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=

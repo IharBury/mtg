@@ -209,7 +209,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
   | .hasNonbasicLandType | .couldBeTargetedByTriggerSpell _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
-  | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasCardTypeFromStep _ | .hasActivatedAbility => unfold mapObjectPred; rfl
+  | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasCardTypeFromStep _ | .hasActivatedAbility | .hasAdventure => unfold mapObjectPred; rfl
   | .adjacentTo r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .hostedAt r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .unlessBracketRemoved _ p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]

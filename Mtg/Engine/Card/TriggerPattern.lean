@@ -260,9 +260,12 @@ inductive TriggerPattern where
   only discards paying a cycling cost (CR 702.29a). -/
   | discard (who : PlayerFilter) (cardPred : ObjectPred := .anyObject)
       (mustBeCycle : Bool := false)
-  /-- A matching permanent becomes tapped (CR 603.2e). -/
+  /-- A matching permanent becomes tapped (CR 603.2e). When `byPlayer?` is `some pf`, matches only
+  when an effect instructs a player matching `pf` to tap an untapped permanent (WOE *Hylda of the
+  Icy Crown*, *Icewrought Sentry*, *Sharae of Numbing Depths*, *Solitary Sanctuary*). -/
   | becomesTapped (subject : ObjectPred) (onlyDuringYourTurn : Bool := false)
       (firstTimeThisTurn : Bool := false) (costKind? : Option CostKind := none)
+      (byPlayer? : Option PlayerFilter := none)
   /-- A matching permanent becomes untapped (CR 603.2e). When `duringYourUntapStep := true`
   (The Millennium Calendar), matches only during the controller's untap step. -/
   | becomesUntapped (subject : ObjectPred) (duringYourUntapStep : Bool := false)
@@ -363,11 +366,14 @@ inductive TriggerPattern where
   (e.g. Growing Dread: `"Whenever you turn a permanent face up"`). -/
   | turnedFaceUp (subject : ObjectPred) (actor? : Option PlayerFilter := none)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). When `equalToToughness := true`
-  (Taii Wakeen, Perfect Shot), requires damage dealt to that creature in this event to equal its toughness. -/
+  (Taii Wakeen, Perfect Shot), requires damage dealt to that creature in this event to equal its toughness.
+  When `sourceOnlySingleTarget?` is `some p` (Imodane, the Pyrohammer), requires the source spell to
+  target only a single permanent matching `p` (and that permanent is the recipient). -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
       (duringYourTurn : Bool := false) (exactAmount? : Option Nat := none)
       (minAmount? : Option Nat := none) (equalToToughness : Bool := false)
+      (sourceOnlySingleTarget? : Option ObjectPred := none)
   /-- Excess damage (CR 120.10, `excess > 0`) is dealt from `source` to `recipient`
   (e.g. Magmatic Galleon). -/
   | excessDamageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
@@ -633,10 +639,10 @@ def label : TriggerPattern → String
   | .drawCard _ _ _ => "draw trigger"
   | .discard _ _ true => "cycle trigger"
   | .discard _ _ false => "discard trigger"
-  | .becomesTapped _ _ _ (some .teamwork) => "teamwork-tap trigger"
-  | .becomesTapped (.sameAs .this) _ _ _ => "becomes-tapped trigger"
-  | .becomesTapped (.sameAs .attachedHost) _ _ _ => "equipped-tapped trigger"
-  | .becomesTapped _ _ _ _ => "tap trigger"
+  | .becomesTapped _ _ _ (some .teamwork) _ => "teamwork-tap trigger"
+  | .becomesTapped (.sameAs .this) _ _ _ _ => "becomes-tapped trigger"
+  | .becomesTapped (.sameAs .attachedHost) _ _ _ _ => "equipped-tapped trigger"
+  | .becomesTapped _ _ _ _ _ => "tap trigger"
   | .becomesUntapped _ _ => "untap trigger"
   | .exerts _ => "exert trigger"
   | .exploits _ _ => "exploit trigger"
@@ -676,10 +682,10 @@ def label : TriggerPattern → String
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ | .blocksCreature _ _ => "blocks trigger"
   | .becomesBlocked _ _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
-  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ _ => "noncombat-damage trigger"
-  | .damageDealt _ (.object _) _ _ _ _ _ _ => "dealt-damage trigger"
-  | .damageDealt _ _ true _ _ _ _ _ => "combat-damage trigger"
-  | .damageDealt _ _ _ _ _ _ _ _ => "damage trigger"
+  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ _ _ => "noncombat-damage trigger"
+  | .damageDealt _ (.object _) _ _ _ _ _ _ _ => "dealt-damage trigger"
+  | .damageDealt _ _ true _ _ _ _ _ _ => "combat-damage trigger"
+  | .damageDealt _ _ _ _ _ _ _ _ _ => "damage trigger"
   | .excessDamageDealt _ _ _ => "excess-damage trigger"
   | .exiledWhileActivating _ _ .craft => "craft-exile trigger"
   | .exiledWhileActivating _ _ _ => "cost-exile trigger"

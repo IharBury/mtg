@@ -41,7 +41,7 @@ Live `Game` checks in `Part2` exercise official Gatherer RVR rulings and mechani
 namespace Mtg.Engine.RvrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 13502
+#guard uniqueOracleRulingCount == 13704
 #guard uniqueRvrOracleRulingCount == 507
 #guard uniqueRvrOracleRulings.all (fun r => (rvrRuling r.id).id == r.id)
 #guard uniqueRvrOracleRulings.all (fun r => r.sets.any (· == "rvr"))

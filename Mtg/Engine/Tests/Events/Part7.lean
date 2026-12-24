@@ -2064,7 +2064,7 @@ private def sacArtOrCrPick : CostPick := .custom CostSpec.sacrificeArtifactOrCre
     let slice := g.events.extract startIdx g.events.size
     let tapIdx? := slice.findIdx? (fun e =>
       match e.change with
-      | .rules (.permanent (.tapped snap _)) => snap.id == some oid
+      | .rules (.permanent (.tapped snap _ _)) => snap.id == some oid
       | _ => false)
     let sacIdx? := slice.findIdx? (fun e =>
       match e.change with

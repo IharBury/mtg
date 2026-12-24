@@ -27,8 +27,12 @@ def name : PredefinedToken → String
   | .mutagen => "Mutagen"
   | .vibranium => "Vibranium"
   | .heartwood => "Heartwood"
+  | .cursedRole => "Cursed Role"
   | .monsterRole => "Monster Role"
   | .royalRole => "Royal Role"
+  | .sorcererRole => "Sorcerer Role"
+  | .wickedRole => "Wicked Role"
+  | .youngHeroRole => "Young Hero Role"
   | .questingRole => "Questing Role"
   | .shard => "Shard"
 
@@ -50,11 +54,21 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   | "mutagen" => some .mutagen
   | "vibranium" => some .vibranium
   | "heartwood" => some .heartwood
+  | "cursed role" => some .cursedRole
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
+  | "sorcerer role" => some .sorcererRole
+  | "wicked role" => some .wickedRole
+  | "young hero role" => some .youngHeroRole
   | "questing role" => some .questingRole
   | "shard" => some .shard
   | _ => none
+
+/-- True iff `p` is one of the predefined Role Aura tokens (CR 111.10j–r / 303.7). -/
+def isRole : PredefinedToken → Bool
+  | .cursedRole | .monsterRole | .royalRole | .sorcererRole | .wickedRole
+  | .youngHeroRole | .questingRole => true
+  | _ => false
 
 end PredefinedToken
 

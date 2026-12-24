@@ -1026,17 +1026,29 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         !forcedPerm && !g.spellNameForbidden ""
     let isEligibleCard (o : GameObject) : Bool :=
       let evalO := Game.unmaskExiledForPlay o
+      let bc := g.playBaseCard o
       let castableOrCopy :=
         isCastableObject o ||
           (o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
+      -- CR 715.3 / 712.8 / 721.3 / WOE *Beseech the Mirror* ruling: when checking a
+      -- cast-now max mana value cap, any castable face (front nonland, Adventure, Omen,
+      -- or modal DFC nonland back face) with MV ≤ m makes the exiled card eligible.
+      let altFaces : Array CardDef :=
+        (bc.adventure.map (·.toCardDef)).toArray ++
+        (bc.omenFace.map (·.toCardDef)).toArray ++
+        (g.modalBackFaceCardDef? o).toArray
+      let anyCastFaceWithinMv (m : Nat) : Bool :=
+        (!g.isLand evalO && g.faceManaValue o none ≤ m) ||
+          altFaces.any (fun f => !f.isLand && g.faceManaValue o (some f) ≤ m)
       let landOrSpellOk :=
         if g.isLand evalO then
-          (permSpec.landsAllowed && !o.isCopy && !o.printed.isToken) || canMorphObj o
+          (permSpec.landsAllowed && !o.isCopy && !o.printed.isToken) || canMorphObj o ||
+            (castableOrCopy && altFaces.any (!·.isLand))
         else
           castableOrCopy
       landOrSpellOk &&
         permSpec.filter?.all (evalCastFilter g env evalO) &&
-        maxMv?.all (fun m => g.faceManaValue o none ≤ m)
+        maxMv?.all anyCastFaceWithinMv
     let eligibleObjs := cards.filter isEligibleCard
     let eligible := eligibleObjs.map (·.id)
     let castsAllowed : Nat :=

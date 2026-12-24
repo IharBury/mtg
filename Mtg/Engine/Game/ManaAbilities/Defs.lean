@@ -419,7 +419,7 @@ def baseManaTypesFromTap (g : Game) (o : GameObject) (mana : ManaType)
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : Array ManaType :=
   let defs := g.manaAbilityDefs o
   let p := (g.controllerOf o).getD o.owner
-  let mult := g.tappedManaMultiplier p
+  let mult := g.tappedManaMultiplier p (tappedSource? := some o)
   match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
   | some i =>
     match defs[i]? with
@@ -477,7 +477,7 @@ def addTapManaToPool (g : Game) (pool : ManaPool) (o : GameObject) (mana : ManaT
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : ManaPool :=
   let defs := g.manaAbilityDefs o
   let p := (g.controllerOf o).getD o.owner
-  let mult := g.tappedManaMultiplier p
+  let mult := g.tappedManaMultiplier p (tappedSource? := some o)
   let (base, r, riders) :=
     match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
     | some i =>
@@ -570,7 +570,7 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
       | none =>
         let idx? := g.manaAbilityIndexForWithDefs o defs t (plainOnly := true) (prop? := activeProp?)
         (idx?, cache.push (t, idx?))
-    let mult := g.tappedManaMultiplier p
+    let mult := g.tappedManaMultiplier p (tappedSource? := some o)
     let pushChoice (abilityIdx : Nat) (tup : Array ManaType) (d : ManaAbilityDef)
         (singleCands : Array ManaType) (curOut : Array TapManaChoice)
         (cache : Array (ManaType × Option Nat)) :

@@ -373,7 +373,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .drawCard who ex nth? => .drawCard (tr.expr.mapPlayerFilter who) ex nth?
   | .discard who cp cyc =>
     .discard (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred cp) cyc
-  | .becomesTapped subj yt ft ck => .becomesTapped (tr.expr.mapObjectPred subj) yt ft ck
+  | .becomesTapped subj yt ft ck byP? =>
+    .becomesTapped (tr.expr.mapObjectPred subj) yt ft ck (byP?.map tr.expr.mapPlayerFilter)
   | .becomesUntapped subj dyu => .becomesUntapped (tr.expr.mapObjectPred subj) dyu
   | .phasesOut subj => .phasesOut (tr.expr.mapObjectPred subj)
   | .phasesIn subj => .phasesIn (tr.expr.mapObjectPred subj)
@@ -414,8 +415,9 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .trains s => .trains (tr.expr.mapObjectPred s)
   | .mentors m t => .mentors (tr.expr.mapObjectPred m) (tr.expr.mapObjectPred t)
   | .mutates s => .mutates (tr.expr.mapObjectPred s)
-  | .damageDealt src rec co nco yt exact? minAmt? eqTough =>
+  | .damageDealt src rec co nco yt exact? minAmt? eqTough singleTgt? =>
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact? minAmt? eqTough
+      (singleTgt?.map tr.expr.mapObjectPred)
   | .excessDamageDealt src rec nco =>
     .excessDamageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) nco
   | .exiledWhileActivating subj fromZ ck =>
@@ -549,8 +551,9 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .cantPlayLands w => .cantPlayLands (tr.expr.mapPlayerFilter w)
   | .cantPlayFromZone w z p => .cantPlayFromZone (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
   | .gainLifeFromRadiation w => .gainLifeFromRadiation (tr.expr.mapPlayerFilter w)
-  | .spendManaAsAnyColor w c? thisOnly sp? anyT =>
+  | .spendManaAsAnyColor w c? thisOnly sp? anyT abSrc? =>
     .spendManaAsAnyColor (tr.expr.mapPlayerFilter w) c? thisOnly (sp?.map tr.expr.mapObjectPred) anyT
+      (abSrc?.map tr.expr.mapObjectPred)
   | .controlWhileSearching w => .controlWhileSearching (tr.expr.mapPlayerFilter w)
   | .payLifeForColorlessAsManaAbility w => .payLifeForColorlessAsManaAbility (tr.expr.mapPlayerFilter w)
   | .damageReducesLifeToAtLeastOne w => .damageReducesLifeToAtLeastOne (tr.expr.mapPlayerFilter w)
@@ -1321,7 +1324,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .entersExilingCardsForCounters (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred p) (tr.expr.mapValueExpr mc) k pc l
   | .entersWithEachCounterKindOf sc => .entersWithEachCounterKindOf (tr.expr.mapObjectFilter sc)
   | .asEntersDiscardForKeywordCounters p ks => .asEntersDiscardForKeywordCounters (tr.expr.mapObjectPred p) ks
-  | .multiplyTappedMana w factor => .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor
+  | .multiplyTappedMana w factor sp? =>
+    .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor (sp?.map tr.expr.mapObjectPred)
+  | .replacePayLifeWithExileTop w => .replacePayLifeWithExileTop (tr.expr.mapPlayerFilter w)
   | .exileSpellOnResolve sp wc? bp cc gs lts => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc? bp cc gs lts
   | .exileIfNotCast sc => .exileIfNotCast (tr.expr.mapObjectFilter sc)
   | .asEntersExileTwoCopyAndCounters sc => .asEntersExileTwoCopyAndCounters (tr.expr.mapObjectFilter sc)

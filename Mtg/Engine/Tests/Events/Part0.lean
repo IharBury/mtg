@@ -294,7 +294,7 @@ do not mint `EffectId`s. -/
     | _ => false)
   let hasTap := g8.events.any (fun e =>
     match e.change with
-    | .rules (.permanent (.tapped obj true)) => obj.id == some b.id
+    | .rules (.permanent (.tapped obj true _)) => obj.id == some b.id
     | _ => false)
   let hasUntap := g8.events.any (fun e =>
     match e.change with
@@ -2281,7 +2281,7 @@ private def testPlaneswalker : CardDef :=
     | _ => false)
   let separateTapEvents := g1.events.filter (fun e =>
     match e.change with
-    | .rules (.permanent (.tapped _ _)) => true
+    | .rules (.permanent (.tapped _ _ _)) => true
     | _ => false)
   let putProjection := GameEvent.countersPut g1.events
   moveEvents.size == 4 &&

@@ -237,6 +237,15 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
             else { amount := amt, condition? := some cond }
           r := { r with costReductions := r.costReductions.push red }
         | none => kept := kept.push s0
+      else if let some amtPart := rSl.dropSuffixLow? " less to activate during your turn" then
+        match parseManaCost? amtPart with
+        | some mc =>
+          let red : ActivationCostReduction :=
+            if mc.symbols.any (fun | .generic _ => false | _ => true) then
+              { amount := .const 0, manaReduction? := some mc, condition? := some .isYourTurn }
+            else { amount := .const (Int.ofNat mc.genericCount), condition? := some .isYourTurn }
+          r := { r with costReductions := r.costReductions.push red }
+        | none => kept := kept.push s0
       else if let some amtPart := rSl.dropSuffixLow? " less to activate" then
         match parseManaCost? amtPart with
         | some mc =>

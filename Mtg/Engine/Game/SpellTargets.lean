@@ -158,15 +158,16 @@ def combineTriggerModes (modes : Array Effect) (chosen : Array Nat)
       targets
       body := .seq shiftedBodies }
 
-/-- Apply kicked or gift-promised target-domain / target-count overrides to `e`
-(CR 702.33g / 702.174m / 601.2c). -/
-def applyCastContextTargetMods (e : Effect) (kicked giftPromised : Bool) : Effect :=
-  if !kicked && !giftPromised then e
+/-- Apply kicked, gift-promised, or bargained target-domain / target-count overrides to `e`
+(CR 702.33g / 702.166 / 702.174m / 601.2c). -/
+def applyCastContextTargetMods (e : Effect) (kicked giftPromised : Bool) (bargained : Bool := false) : Effect :=
+  if !kicked && !giftPromised && !bargained then e
   else
     let predActive (c : Condition) : Bool :=
       match c with
       | .castPred (.wasKicked .this) => kicked
       | .castPred (.giftPromised .this) => giftPromised
+      | .castPred (.wasBargained .this) => bargained
       | _ => false
     { e with
       targets := { e.targets with
@@ -212,7 +213,8 @@ def evalSpellModes (g : Game) (p : PlayerId) (spell : GameObject) : Array Effect
 after Layer 1 copy and Layer 3 text-changing effects (CR 612 / 613.1c).
 With `extra` modes, the combined effect of all of them. -/
 def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
-    (extra : Array Nat := #[]) (kicked : Bool := false) (giftPromised : Bool := false) : Option Effect :=
+    (extra : Array Nat := #[]) (kicked : Bool := false) (giftPromised : Bool := false)
+    (bargained : Bool := false) : Option Effect :=
   let bc := g.baseCard o
   let tcs := g.evalLayer3 o
   let caster :=
@@ -222,7 +224,7 @@ def spellEffectOf (g : Game) (o : GameObject) (chosenMode : Option Nat)
   let chosenX? :=
     if o.zone == .stack then o.chosenX.orElse (fun _ => g.chosenXOf? o.id) else none
   let evalEff (e : Effect) : Effect :=
-    let e' := applyCastContextTargetMods e kicked giftPromised
+    let e' := applyCastContextTargetMods e kicked giftPromised bargained
     let e'' := if tcs.isEmpty then e' else TextChange.applyEffect tcs e'
     let e3 := g.expandEachOpponentEffect caster e'' stackId (sourceId := o.sourceId.orElse (fun _ => some o.id))
     match chosenX? with
@@ -253,9 +255,11 @@ def currentSpellEffect (g : Game) (o : GameObject) : Option Effect :=
   let kicked := g.wasKicked o.id
   let giftProm := (g.giftPromisedTo? o.id).isSome ||
     g.proposedSpell.any (fun p => p.spellId == o.id && p.giftTo.isSome)
+  let bargained := g.wasBargained o.id ||
+    g.proposedSpell.any (fun p => p.spellId == o.id && p.bargained)
   match g.stack.find? (fun e => e.objectId == o.id) with
-  | some e => g.spellEffectOf o e.chosenMode e.extraModes (kicked := kicked) (giftPromised := giftProm)
-  | none => g.spellEffectOf o none (kicked := kicked) (giftPromised := giftProm)
+  | some e => g.spellEffectOf o e.chosenMode e.extraModes (kicked := kicked) (giftPromised := giftProm) (bargained := bargained)
+  | none => g.spellEffectOf o none (kicked := kicked) (giftPromised := giftProm) (bargained := bargained)
 
 /-- Legal targets for card face `c`, using `chosenMode` when a modal mode has
 been announced (CR 115.1, 303.4, 601.2c). `none` on a modal card unions every
@@ -323,6 +327,28 @@ def giftFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
         !ge'.requiresTarget || ge'.targets.allowsZero ||
           g.effectHasEnoughTargets p ge' sourceId
     | none => false
+
+/-- True when `c` has Bargain and bargaining gives a legal target set
+(CR 702.166 / 601.2b–c, e.g. *Brave the Wilds* WOE ruling 140). -/
+def bargainFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
+    (tcs : Array TextChange := #[]) (sourceId : Option ObjectId := none) : Bool :=
+  if !c.hasBargain || c.isModal then false
+  else
+    let hasCand := (g.permanentsOf p).any fun perm =>
+      sourceId.all (perm.id != ·) && !g.cantSacrificeObject p perm &&
+        (g.isArtifact perm || g.isEnchantment perm || perm.printed.isToken)
+    if !hasCand then false
+    else
+      match c.spellEffect with
+      | some e =>
+        let be := applyCastContextTargetMods e false false true
+        if be == e then false
+        else
+          let be' := g.expandEachOpponentEffect p (if tcs.isEmpty then be else TextChange.applyEffect tcs be)
+            (sourceId := sourceId)
+          !be'.requiresTarget || be'.targets.allowsZero ||
+            g.effectHasEnoughTargets p be' sourceId
+      | none => false
 
 /-- Whether `e` currently has enough legal targets, or does not require one
 (CR 601.2c / 602.2b / 115.3 / 115.5). -/

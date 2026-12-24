@@ -1747,15 +1747,19 @@ def playerCantPlayLands (g : Game) (p : PlayerId) : Bool :=
           | _ => false
 
 /-- Whether player `p` may spend mana of color `manaColor` (`none` = colorless) as though it
-were mana of any color when paying for `forSource?` (Chromatic Orrery, Quicksilver Elemental). -/
+were mana of any color when paying for `forSource?` (Chromatic Orrery, Quicksilver Elemental,
+Agatha's Soul Cauldron). -/
 def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
     (manaColor : Option Color := none) (forSource? : Option ObjectId := none) : Bool :=
   g.activeEffects.any (fun (_, s) =>
     match s with
-    | .playerRule q (.spendManaAsAnyColor fromColor? forSrc? none false) d =>
+    | .playerRule q (.spendManaAsAnyColor fromColor? forSrc? none false abSrcPred?) d =>
       q == p && g.durationActive d &&
         fromColor?.all (fun c => manaColor == some c) &&
-        forSrc?.all (fun sid => forSource? == some sid)
+        forSrc?.all (fun sid => forSource? == some sid) &&
+        abSrcPred?.all (fun pred =>
+          forSource?.any fun sid =>
+            (g.findObject? sid).any fun so => g.evalStaticPredFull so q so pred)
     | _ => false) ||
   g.battlefieldAndEmblems.any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
@@ -1763,10 +1767,13 @@ def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .player (.spendManaAsAnyColor pf fromColor? forAbilitiesOfThisOnly none false) =>
+          | .player (.spendManaAsAnyColor pf fromColor? forAbilitiesOfThisOnly none false abSrcPred?) =>
             g.matchStaticPlayerFilterFull src srcCtrl pf p &&
               fromColor?.all (fun c => manaColor == some c) &&
-              (!forAbilitiesOfThisOnly || forSource? == some src.id)
+              (!forAbilitiesOfThisOnly || forSource? == some src.id) &&
+              abSrcPred?.all (fun pred =>
+                forSource?.any fun sid =>
+                  (g.findObject? sid).any fun so => g.evalStaticPredFull src srcCtrl so pred)
           | _ => false
 
 /-- Whether player `p` may spend mana as though it were mana of any type when paying
@@ -1775,9 +1782,12 @@ def playerCanSpendManaAsAnyType (g : Game) (p : PlayerId)
     (forSource? : Option ObjectId := none) : Bool :=
   g.activeEffects.any (fun (_, s) =>
     match s with
-    | .playerRule q (.spendManaAsAnyColor none forSrc? none true) d =>
+    | .playerRule q (.spendManaAsAnyColor none forSrc? none true abSrcPred?) d =>
       q == p && g.durationActive d &&
-        forSrc?.all (fun sid => forSource? == some sid)
+        forSrc?.all (fun sid => forSource? == some sid) &&
+        abSrcPred?.all (fun pred =>
+          forSource?.any fun sid =>
+            (g.findObject? sid).any fun so => g.evalStaticPredFull so q so pred)
     | _ => false) ||
   g.battlefieldAndEmblems.any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
@@ -1785,9 +1795,12 @@ def playerCanSpendManaAsAnyType (g : Game) (p : PlayerId)
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .player (.spendManaAsAnyColor pf none forAbilitiesOfThisOnly none true) =>
+          | .player (.spendManaAsAnyColor pf none forAbilitiesOfThisOnly none true abSrcPred?) =>
             g.matchStaticPlayerFilterFull src srcCtrl pf p &&
-              (!forAbilitiesOfThisOnly || forSource? == some src.id)
+              (!forAbilitiesOfThisOnly || forSource? == some src.id) &&
+              abSrcPred?.all (fun pred =>
+                forSource?.any fun sid =>
+                  (g.findObject? sid).any fun so => g.evalStaticPredFull src srcCtrl so pred)
           | _ => false
 
 /-- Whether `p` may spend mana of any type to cast `card` with face `face`
@@ -1797,7 +1810,7 @@ def playerCanSpendAnyTypeManaForSpell (g : Game) (p : PlayerId) (card : GameObje
   let spellObj : GameObject := { card with printed := face, controller := some p }
   g.activeEffects.any (fun (_, s) =>
     match s with
-    | .playerRule q (.spendManaAsAnyColor none none spellPred? true) d =>
+    | .playerRule q (.spendManaAsAnyColor none none spellPred? true none) d =>
       q == p && g.durationActive d &&
         spellPred?.all (fun pred => g.evalStaticPredFull spellObj p spellObj pred)
     | _ => false) ||
@@ -1807,7 +1820,7 @@ def playerCanSpendAnyTypeManaForSpell (g : Game) (p : PlayerId) (card : GameObje
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .player (.spendManaAsAnyColor pf none false spellPred? true) =>
+          | .player (.spendManaAsAnyColor pf none false spellPred? true none) =>
             g.matchStaticPlayerFilterFull src srcCtrl pf p &&
               spellPred?.all (fun pred => g.evalStaticPredFull src srcCtrl spellObj pred)
           | _ => false

@@ -603,6 +603,63 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
         ])
       ]
     }
+  | .cursedRole => {
+      name := "Cursed"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.setBasePT (some (.const 1)) (some (.const 1)))
+      ]
+    }
+  | .sorcererRole => {
+      name := "Sorcerer"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.all #[
+          .modifyPT (.const 1) (.const 1),
+          .grantTriggered #[{
+            word := .whenever
+            pattern := .thisAttacks
+            effect := { body := .player (.scry .you (.const 1)) }
+          }]
+        ])
+      ]
+    }
+  | .wickedRole => {
+      name := "Wicked"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.modifyPT (.const 1) (.const 1))
+      ]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := .thisDies
+        effect := { body := .life (.lose .opponents (.const 1)) }
+      }]
+    }
+  | .youngHeroRole => {
+      name := "Young Hero"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.grantTriggered #[{
+          word := .whenever
+          pattern := .thisAttacks
+          interveningIf? := some (.forAll .this (.stat .toughness .le (.const 3) false))
+          effect := { body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) }
+        }])
+      ]
+    }
   | .questingRole => {
       name := "Questing"
       types := #[.enchantment]

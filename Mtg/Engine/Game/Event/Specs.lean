@@ -122,6 +122,9 @@ inductive ProposalChange where
   | casualtyAnnounced (v : Bool)
   | casualtyPendingIdx (n : Nat)
   | casualtySacrificeIds (ids : Array ObjectId)
+  | bargained (v : Bool)
+  | bargainAnnounced (v : Bool)
+  | bargainSacrificeId (v : Option ObjectId)
   | timesConspire (n : Nat)
   | conspireAnnounced (v : Bool)
   | conspirePendingIdx (n : Nat)
@@ -751,6 +754,7 @@ inductive PlayerRule where
   | cantPlayLands
   | typeSpellCostLess (cardType : CardType) (n : Nat)
   | supertypeSpellCostLess (supertype : Supertype) (n : Nat)
+  | spellsCostLess (pred : ObjectPred) (n : Nat)
   | jaceLoyaltyAtInstantSpeed
   | legendRuleOff
   | mountainExtraRed (n : Nat := 1)
@@ -779,6 +783,7 @@ inductive PlayerRule where
   | maxBlockersPerPlayer (maxBlockers : Nat)
   | spendManaAsAnyColor (fromColor? : Option Color := none) (forSource? : Option ObjectId := none)
       (spellPred? : Option ObjectPred := none) (anyType : Bool := false)
+      (abilitySourcePred? : Option ObjectPred := none)
   /-- Any time this player could activate a mana ability, they may pay 1 life to add `{C}` (Channel). -/
   | payLifeForColorlessAsManaAbility
   /-- Spells this player casts cost `{n}` more to cast (CR 601.2f, e.g. Tax Collector). -/
@@ -1238,6 +1243,7 @@ inductive AdditionalCostChoice where
   | offspring (times : Nat) (origin : OffspringOrigin)
   | replicate (times : Nat)
   | casualty (times : Nat)
+  | bargain (sacrificed : ObjectId)
   | conspire (times : Nat)
   | blight (amount : Nat)
   | chooseTypeAndBehold (sub : CardSubtype) (chosen : Array ObjectId)
