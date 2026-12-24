@@ -471,6 +471,55 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
   susan1PromptOk && agSusan1 && after1Ok && susan2PromptOk && after2Ok &&
     susanSbaPromptOk && sbaComposeOk
 
+/-! ### The Doctor's Childhood Barn: chaos untap + phase out + `.whileFaceUp` `.cantPhaseIn` + planeswalk (incl. phenomenon) phase-in + replay -/
+
+#guard
+  let g0 := addPermanent whoReplayMain grizzlyBears ⟨1⟩ ⟨1⟩
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let g0 := setTapped g0 bear.id true
+  let g0 := addCommandPlanarWhoR g0 theDoctorsChildhoodBarn ⟨0⟩ false
+  let g0 := addCommandPlanarWhoR g0 fixedPointInTime ⟨0⟩ true
+  let g0 := addCommandPlanarWhoR g0 oodSphere ⟨0⟩ true
+  let barnId := (commandCardNamedWhoR? g0 "The Doctor's Childhood Barn").get!.id
+  -- 1) Roll chaos (outcome 2) -> Barn chaos trigger prompts P0 for target nonland permanent P1 controls
+  let gC0 := g0.rollPlanarDie ⟨0⟩ 2
+  let gC1 := gC0.receivePriority gC0.activePlayer
+  let gC2 := match gC1.pending with
+    | .chooseTargets p => mustApply gC1 p (.target (.permanent bear.id))
+    | _ => gC1
+  let gAfterChaos := Idle.settle gC2 20
+  let bearAfterChaos := gAfterChaos.object! bear.id
+  let chaosOk :=
+    !bearAfterChaos.status.tapped &&
+    bearAfterChaos.status.phasedOut &&
+    gAfterChaos.cantPhaseIn bearAfterChaos &&
+    gAfterChaos.activeEffects.any (fun (_, s) =>
+      match s with
+      | .gameRule (.cantPhaseIn oid) (.whileFaceUp srcId) => oid == bear.id && srcId == barnId
+      | _ => false)
+  -- 2) Advance to P1's precombat main phase (past P1's untap step): Bear MUST remain phased out!
+  let gEnd0 := skipTo gAfterChaos .end 40
+  let gP1Main := skipTo (passBoth gEnd0) .precombatMain 40
+  let bearStillPhased := (gP1Main.object! bear.id).status.phasedOut &&
+    gP1Main.cantPhaseIn (gP1Main.object! bear.id)
+  -- 3) Planeswalk onto the PHENOMENON Fixed Point in Time:
+  --    - Barn turns face down -> cantPhaseIn immediately ends!
+  --    - Encountering a phenomenon emits planeswalked (CR 901.11) -> Barn's delayed trigger fires IMMEDIATELY!
+  let (gPw0, _) := gP1Main.planeswalk ⟨1⟩
+  let barnFaceDownNow := (commandCardNamedWhoR? gPw0 "The Doctor's Childhood Barn").any (·.status.faceDown)
+  let lockClearedNow := !gPw0.cantPhaseIn (gPw0.object! bear.id)
+  let delayedQueuedOnPhenom := gPw0.waitingTriggers.any fun wt =>
+    wt.delayedTrigger.isSome && wt.source.id == barnId
+  -- 4) Resolve both Fixed Point in Time's encounter trigger AND Barn's delayed phase-in trigger!
+  let gDone := Idle.settle (gPw0.receivePriority gPw0.activePlayer) 30
+  let bearPhasedIn := !(gDone.object! bear.id).status.phasedOut && (gDone.object! bear.id).isOnBattlefield
+  let phenDepartedToOod :=
+    (commandCardNamedWhoR? gDone "Fixed Point in Time").any (·.status.faceDown) &&
+    (commandCardNamedWhoR? gDone "Ood Sphere").any (!·.status.faceDown)
+  chaosOk && bearStillPhased && barnFaceDownNow && lockClearedNow &&
+    delayedQueuedOnPhenom && bearPhasedIn && phenDepartedToOod &&
+    replayMatchesWho g0 gDone
+
 /-! ### Cyber Conversion: Layer 1b face-down 2/2 Cyberman & replay determinism -/
 
 #guard

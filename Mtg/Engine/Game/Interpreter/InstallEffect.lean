@@ -1105,6 +1105,33 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.cantTransform o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} can't transform") g
+    | .cantPhaseIn sc =>
+      -- Include phased-out battlefield permanents (e.g., *The Doctor's Childhood Barn*
+      -- phases targets out before installing `"They can't phase in for as long as ..."`).
+      let ids : Array ObjectId :=
+        match sc.pred with
+        | .sameAs (.target slot) =>
+          let slotTs := ctx.targetSlots[slot]?.getD #[]
+          let ts := if !slotTs.isEmpty then slotTs else if slot == 0 then ctx.targets else #[]
+          ts.filterMap fun
+            | .permanent oid =>
+              (g.findObject? oid).bind fun o =>
+                if o.zone == .battlefield then some o.id else none
+            | _ => none
+        | .sameAs (.stepVar v) =>
+          ((env.stepOutcome? v).map (·.objects) |>.getD #[]).filter fun oid =>
+            (g.findObject? oid).any (·.zone == .battlefield)
+        | .sameAs .this =>
+          (ctx.sourceId.bind g.findObject?).toArray.filterMap fun o =>
+            if o.zone == .battlefield then some o.id else none
+        | _ =>
+          (g.objects.filter fun o =>
+            o.zone == .battlefield &&
+              EvalExpr.evalObjectPred g env (.live o) sc.pred).map (·.id)
+      ids.foldl (fun g oid =>
+        let nm := ((g.findObject? oid).map g.name).getD "permanent"
+        (g.createEffect (.gameRule (.cantPhaseIn oid) dur) (cause := some cause)).logMsg
+          s!"{nm} can't phase in") g
     | _ => g
   | .costMod target mod nextOnly =>
     match target, mod with

@@ -460,13 +460,13 @@ inductive TriggerPattern where
   | setSchemeInMotion (thisScheme : Bool := true) (nonOngoingOnly : Bool := false)
   /-- CR 702.55c: The creature haunted by this exiled card dies. -/
   | hauntedCreatureDies
-  /-- CR 901.9: When a player planeswalks to this plane. -/
+  /-- CR 701.31 / 901.11: When a player planeswalks to this plane. -/
   | planeswalkToThis
-  /-- CR 901.9: When a player planeswalks. -/
+  /-- CR 701.31 / 901.11: When a player planeswalks. -/
   | planeswalk
-  /-- CR 901.9: Whenever chaos ensues. -/
+  /-- CR 901.9 / 311.5: Whenever chaos ensues. -/
   | chaosEnsues
-  /-- CR 901.9 / 310: When a player encounters this phenomenon. -/
+  /-- CR 312.5 / 901.11: When a player encounters this phenomenon. -/
   | encounterThis
   /-- CR 901.9: Whenever `who` rolls the planar die (optionally only a blank face when `blankOnly`). -/
   | rollPlanarDie (who : PlayerFilter := .you) (blankOnly : Bool := false)

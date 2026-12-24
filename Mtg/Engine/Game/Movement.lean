@@ -3689,8 +3689,11 @@ def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
             let g2 := g1.change (.object c0.id (.faceDown false))
             let bc := g2.baseCard c0
             if bc.types.contains .phenomenon then
-              let g3 := g2.record (GameEvent.encounteredPhenomenon g2.turnNumber p c0.id (cause := effCause))
-              (g3.logMsg s!"{g3.playerName p} encounters {bc.name}", some c0.id)
+              -- CR 901.11 / 312.5: turning the top planar card face up is planeswalking
+              -- (firing `"When a player planeswalks"` triggers) as well as encountering the phenomenon.
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none) (cause := effCause))
+              let g4 := g3.record (GameEvent.encounteredPhenomenon g3.turnNumber p c0.id (cause := effCause))
+              (g4.logMsg s!"{g4.playerName p} encounters {bc.name}", some c0.id)
             else
               let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some c0.id) (cause := effCause))
               (g3.logMsg s!"{g3.playerName p} planeswalks to {bc.name}", some c0.id)
@@ -3703,8 +3706,11 @@ def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
             let g2 := g1.change (.object nextCard.id (.faceDown false))
             let bc := g2.baseCard nextCard
             if bc.types.contains .phenomenon then
-              let g3 := g2.record (GameEvent.encounteredPhenomenon g2.turnNumber p nextCard.id (cause := effCause))
-              (g3.logMsg s!"{g3.playerName p} encounters {bc.name}", some nextCard.id)
+              -- CR 901.11 / 312.5: turning the top planar card face up is planeswalking
+              -- (firing `"When a player planeswalks"` triggers) as well as encountering the phenomenon.
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none) (cause := effCause))
+              let g4 := g3.record (GameEvent.encounteredPhenomenon g3.turnNumber p nextCard.id (cause := effCause))
+              (g4.logMsg s!"{g4.playerName p} encounters {bc.name}", some nextCard.id)
             else
               let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some nextCard.id) (cause := effCause))
               (g3.logMsg s!"{g3.playerName p} planeswalks to {bc.name}", some nextCard.id)

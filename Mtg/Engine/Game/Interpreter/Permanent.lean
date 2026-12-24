@@ -1690,11 +1690,24 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
       let fromExprPhased := fromExpr.filter (fun o => o.zone == .battlefield && o.status.phasedOut)
       if !fromExprPhased.isEmpty then fromExprPhased
       else
+        let collectTargets (ts : Array Target) : Array GameObject :=
+          ts.foldl (fun acc t =>
+            match t with
+            | .permanent oid =>
+              match (g.findObject? oid).filter (fun o => o.zone == .battlefield && o.status.phasedOut) with
+              | some o => if acc.any (·.id == o.id) then acc else acc.push o
+              | none => acc
+            | _ => acc) #[]
         match objs with
         | .target slot =>
-          (ctx.targetSlots[slot]?.getD #[]).filterMap fun
-            | .permanent oid => (g.findObject? oid).filter (fun o => o.zone == .battlefield && o.status.phasedOut)
-            | _ => none
+          let slotTs := ctx.targetSlots[slot]?.getD #[]
+          collectTargets (if !slotTs.isEmpty then slotTs else if slot == 0 then ctx.targets else #[])
+        | .allTargets =>
+          let allTs := if !ctx.targets.isEmpty then ctx.targets else ctx.targetSlots.foldl (· ++ ·) #[]
+          collectTargets allTs
+        | .stepObjects v =>
+          ((env.stepOutcome? v).map (·.objects) |>.getD #[]).filterMap fun oid =>
+            (g.findObject? oid).filter (fun o => o.zone == .battlefield && o.status.phasedOut)
         | .inZones _ pred =>
           g.objects.filter fun o =>
             o.zone == .battlefield && o.status.phasedOut &&
